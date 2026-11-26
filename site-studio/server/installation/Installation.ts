@@ -35,6 +35,15 @@ import {
   type InvitationCreated,
   type InvitationInfo,
 } from "./invitationStore";
+import {
+  accountProfileInput,
+  AccountStore,
+  changeNameInput,
+  changePasswordInput,
+  type AccountProfile,
+  type NameChanged,
+  type PasswordChanged,
+} from "./accountStore";
 import { deploymentKeyStateInput, KeyGuard, type DeploymentKeyState } from "./keyGuard";
 import {
   accountCheckInput,
@@ -57,7 +66,8 @@ import {
 // public address, and the set-up code's fingerprint and wrong-code counts; from story 1.3 its
 // identifier, sessions, sign-in failure counts and tickets (signInStore.ts); from story 1.4 its
 // invitations (invitationStore.ts); from story 1.5 the deployment key's fingerprint (keyGuard.ts)
-// and two-step verification: secrets, set-ups, recovery codes and account checks (twoStepStore.ts).
+// and two-step verification: secrets, set-ups, recovery codes and account checks (twoStepStore.ts);
+// from story 1.6 the person's own name and password change (accountStore.ts), with marker floors.
 
 export interface InstallationStatus {
   dataFormat: number;
@@ -73,6 +83,8 @@ export class Installation extends ObjectBase<Env> {
   readonly keyGuard: KeyGuard;
   /** Two-step verification's storage and account actions (story 1.5). */
   readonly twoStep: TwoStepStore;
+  /** The person's own profile, name and password change (story 1.6, spec 3). */
+  readonly account: AccountStore;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -86,6 +98,8 @@ export class Installation extends ObjectBase<Env> {
     this.twoStep = new TwoStepStore(ctx.storage, this.signIn, this.keyGuard);
     // The second sign-in step reads and changes the two-step rows through this (story 1.5, spec 3).
     this.signIn.attachTwoStep(this.twoStep);
+    // After both: the password change completes the two-step store's counted check (story 1.6).
+    this.account = new AccountStore(ctx.storage, this.signIn, this.twoStep);
 
     this.ops.set("status", {
       run: (): InstallationStatus => {
@@ -199,6 +213,35 @@ export class Installation extends ObjectBase<Env> {
       run: (raw): Promise<OtherSessionsEnded> => {
         const input = parseOperationInput(endOtherSessionsInput, raw);
         return this.signIn.endOtherSessions(input, Date.now(), () => Date.now());
+      },
+    });
+
+    // My account (story 1.6, spec 3). The presented session's account, name and email: writes
+    // nothing, so it may be retried. The deciding clock is read after the cookie's hash (D-15).
+    this.ops.set("accountProfile", {
+      run: (raw): Promise<AccountProfile> => {
+        const input = parseOperationInput(accountProfileInput, raw);
+        return this.account.accountProfile(input, Date.now(), () => Date.now());
+      },
+    });
+
+    // Changes the presented account's name, or refuses `account_changed` (D-8). A write: never
+    // retried after a bare reset.
+    this.ops.set("changeName", {
+      run: (raw): Promise<NameChanged> => {
+        const input = parseOperationInput(changeNameInput, raw);
+        return this.account.changeName(input, Date.now(), () => Date.now());
+      },
+    });
+
+    // Completes a password change's counted check (D-5) with the Worker's outcome and new hash, never
+    // a password: ends the account's other sessions, pending sign-ins and tickets, rotates the
+    // current session and sets the marker floor (D-6). A write: never retried after a bare reset (a
+    // retry would find its ticket consumed and its session rotated away).
+    this.ops.set("changePassword", {
+      run: (raw): Promise<PasswordChanged> => {
+        const input = parseOperationInput(changePasswordInput, raw);
+        return this.account.changePassword(input, Date.now(), () => Date.now());
       },
     });
 

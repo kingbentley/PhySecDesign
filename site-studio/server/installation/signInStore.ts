@@ -10,6 +10,7 @@ import {
   markerClearsAt,
   markerWaitMs,
   secondsLeft,
+  MARKER_MAX_AGE_MS,
   SESSION_MAX_AGE_MS,
   signInEmailField,
   SIGNIN_TICKET_TTL_MS,
@@ -90,6 +91,11 @@ import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 //   such a hash answers signed out without the clearing line; every other operation finds no
 //   session under it, so it opens nothing. Rows go with the bounded prune.
 //
+// Story 1.6, spec 3 (D-6): `marker_floors` holds, per account, the deciding time of its last password
+// change. A marker counts only if its issue time (its expiry less MARKER_MAX_AGE_MS) is at or after
+// its account's floor; the floor is compared in the deciding step of `attempt` (after its last await)
+// and of the two-step store's `accountCheck`, never in `countingInputs`, which reads no storage.
+//
 // The second sign-in step (story 1.5, spec 3: D-3, D-4, D-6, D-13, D-15, CA-46, CA-47). For an
 // active account with two-step verification on, a correct completion writes no session: in the
 // step that consumes the ticket it writes a pending row carrying the ticket's bindings, keyed by the
@@ -116,6 +122,8 @@ export const PENDING_TABLE = "signin_pending";
 export const SESSION_DETAILS_TABLE = "session_details";
 /** The hash of each replaced or rotated-away session, kept 60 seconds (story 1.6, collision C1). */
 export const SESSION_ROTATIONS_TABLE = "session_rotations";
+/** Each account's marker floor: the deciding time of its last password change (story 1.6, D-6). */
+export const MARKER_FLOORS_TABLE = "marker_floors";
 export const SIGNIN_TABLES = [
   SESSIONS_TABLE,
   EMAIL_FAILURES_TABLE,
@@ -126,6 +134,7 @@ export const SIGNIN_TABLES = [
   PENDING_TABLE,
   SESSION_DETAILS_TABLE,
   SESSION_ROTATIONS_TABLE,
+  MARKER_FLOORS_TABLE,
 ] as const;
 
 /** How long a replaced or rotated-away session's hash is kept in `session_rotations` (C1 as ruled). */
@@ -164,6 +173,11 @@ const SCHEMA = [
      until INTEGER NOT NULL
    )`,
   `CREATE INDEX IF NOT EXISTS session_rotations_until ON ${SESSION_ROTATIONS_TABLE} (until)`,
+  // Story 1.6, D-6: one row per account that has changed its password, never pruned.
+  `CREATE TABLE IF NOT EXISTS ${MARKER_FLOORS_TABLE} (
+     account_id TEXT PRIMARY KEY,
+     not_before INTEGER NOT NULL
+   )`,
   // Story 1.6, D-3: a new table, so existing installations get it too (standing rule 8); `sessions`
   // keeps its shape. `address` is canonical (at most 45 characters), `city` at most 80, `country`
   // two letters; each may be null.
@@ -357,7 +371,10 @@ export interface TwoStepAccess {
   setLastStep(accountId: string, step: number): void;
   /** Synchronous: deletes the account's recovery code with this hash; true when one was deleted. */
   useRecoveryCode(accountId: string, codeHash: string): boolean;
-  /** Synchronous: deletes the account's unused account-check tickets (story 1.6, D-7). */
+  /**
+   * Synchronous: deletes the account's unused account-check tickets and password-change tickets
+   * (story 1.6, D-7; spec 3).
+   */
   deleteAccountChecks(accountId: string): void;
 }
 
@@ -807,7 +824,8 @@ export class SignInStore {
     if (pendingHash !== null) this.exec(`DELETE FROM ${PENDING_TABLE} WHERE token_hash = ?`, pendingHash);
     const user = this.findUser(email);
     const account = user && user.active === 1 ? user : null;
-    const markerId = marker && account && marker.accountId === account.id ? marker.markerId : null;
+    // The marker's floor is read here, in the deciding step, after the last await (D-6).
+    const markerId = marker && account && marker.accountId === account.id && this.markerAboveFloor(marker) ? marker.markerId : null;
 
     const ticket = randomHex(TICKET_BYTES);
     this.storage.transactionSync(() => {
@@ -1198,7 +1216,8 @@ export class SignInStore {
 
   /**
    * Ends every session of the account but `keptHash`, with their details, deletes the account's
-   * pending sign-ins, sign-in tickets and unused account-check tickets, and rotates the kept session
+   * pending sign-ins, sign-in tickets and unused account-check and password-change tickets (through
+   * `TwoStepAccess.deleteAccountChecks`, story 1.6 spec 3), and rotates the kept session
    * to `newHash` (story 1.6, D-7). Answers how many of the ended sessions were live at `now`; dead
    * rows are deleted but not counted (finding 25). Synchronous: call it inside the step that found
    * `keptHash` live for this account. Spec 3's password change uses it too. Throws (rolling the
@@ -1286,6 +1305,29 @@ export class SignInStore {
       return this.endOthersAndRotate(account.id, tokenHash, session.tokenHash, decideAt);
     });
     return { sessionsEnded, identifier, sessionToken: session.sessionToken };
+  }
+
+  /**
+   * Synchronous and read-only: whether a valid marker is issued at or after its account's floor,
+   * the deciding time of the account's last password change (story 1.6, D-6). Call it inside the
+   * deciding step, after the last await, so a change committed meanwhile is seen.
+   */
+  markerAboveFloor(marker: Marker): boolean {
+    const floor = this.exec<{ not_before: number }>(`SELECT not_before FROM ${MARKER_FLOORS_TABLE} WHERE account_id = ?`, marker.accountId)[0];
+    return floor === undefined || marker.expiresAt - MARKER_MAX_AGE_MS >= floor.not_before;
+  }
+
+  /**
+   * Sets the account's marker floor to `at`, never lowering it (story 1.6, D-6). Synchronous: call
+   * it inside the password change's deciding step, with that step's deciding time.
+   */
+  setMarkerFloor(accountId: string, at: number): void {
+    this.exec(
+      `INSERT INTO ${MARKER_FLOORS_TABLE} (account_id, not_before) VALUES (?, ?)
+       ON CONFLICT (account_id) DO UPDATE SET not_before = MAX(${MARKER_FLOORS_TABLE}.not_before, excluded.not_before)`,
+      accountId,
+      at,
+    );
   }
 
   /** The signed marker for the account just signed in (story 1.3's D-3). */

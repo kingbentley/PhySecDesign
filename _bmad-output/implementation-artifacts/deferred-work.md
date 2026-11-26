@@ -465,3 +465,11 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Raised by the Blind Hunter and the Edge Case Hunter in round 1, read in the code: `endOtherSessions` rotates the current session in its step and is correctly not retried after a bare reset. The same holds for spec 3's password change. The person signs in again; the session-ended state (spec 7a1) shows the dialog. Options: accept it as a stated cost of the rotation (finding 4), or make a repeat within 60 s on the old cookie answer the same new token (a stored mapping, a new design).
   owner: story 1.6 spec 4b (the sign-out-others and password routes); its builder records how the route and the page meet a lost reply, after the orchestrator's ruling.
   Status: open, deferred.
+
+## Deferred from: story 1.6 spec 3 review (2026-11-26)
+
+- source_spec: `_bmad-output/specs/spec-story-1-6-my-account-and-sessions/stories/3-name-and-password-change-in-the-store.md` (Review Triage Log, row 4)
+  summary: The password change's ticket records the stored hash's identity (`hash_identity`), but `changePassword` does not compare it, so a hash replaced between the check and the completion without ending the presenting session would be overwritten by a success the Worker checked against the old hash.
+  evidence: Raised by the Blind Hunter and the Edge Case Hunter in round 1 and read in the code (`accountStore.ts`, `changePassword`). The frozen spec rules "No refusal for a hash changed since the check: a second change in flight meets a rotated-away session first". That holds today, because a password change is the only writer of a hash and it rotates the presenting session and ends every other one. A later writer that leaves sessions alive (an administrator's reset link, CA-54, which leaves the current password working until the link is used) would make the case reachable.
+  owner: story 1.11 (administration: reset links); its spec writer decides whether `changePassword` compares the ticket's `hash_identity` (refused `account_password_wrong`, as `checkedAccount` does) once a second writer of hashes exists.
+  Status: open, deferred.

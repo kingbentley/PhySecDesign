@@ -18,7 +18,7 @@ import { matchingStep } from "../auth/totp";
 import { OperationRefusal } from "../objects/ObjectBase";
 import { deploymentKeyField, type KeyGuard, type KeyStatus, type PendingEncryption } from "./keyGuard";
 import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
-import { cookiesField, hashIdentity, type SignInStore, type TwoStepAccess } from "./signInStore";
+import { accountIdField, cookiesField, hashIdentity, type SignInStore, type TwoStepAccess } from "./signInStore";
 
 // Two-step storage in the installation object (story 1.5, spec 2: D-5, D-6, D-9, D-10, D-12, D-15,
 // D-22). Tables are created if absent under data format 1 (standing rule 8).
@@ -33,13 +33,18 @@ import { cookiesField, hashIdentity, type SignInStore, type TwoStepAccess } from
 // - `account_check_tickets`: the counted password check of an account action (D-5). Like a sign-in
 //   ticket it binds the account, the presented session's hash, the email key, the address failure
 //   row, the counted marker and the stored hash's identity, plus the purpose; it lasts 5 minutes.
+// - `account_password_tickets` (story 1.6, spec 3, D-5): the same check for a password change, with
+//   the same columns but no purpose. A table of its own, so `account_check_tickets` and the CHECK
+//   constraint every installation since story 1.5 has (`purpose IN (...)`) never change (finding 1).
+//   The account store (accountStore.ts) completes it through `consumePasswordTicket`.
 //
 // Every operation identifies the account from this installation's session cookie as a live session
 // (`liveSessionAccount`); none is `not_signed_in`. The deployment key arrives only in an operation's
 // input (D-22) and only the key guard handles it.
 //
-// An account action (turn on, turn off, fresh codes) is two calls. `accountCheck` refuses before
-// counting when the action cannot apply (already on, off, no usable key), then counts exactly as a
+// An account action (turn on, turn off, fresh codes, and from story 1.6 a password change) is two
+// calls. `accountCheck` refuses before counting when the action cannot apply (already on, off, no
+// usable key; for a password change none of these, D-5), then counts exactly as a
 // sign-in attempt (SignInStore.countAttempt) and answers the stored hash and a ticket; the Worker
 // checks the password through the hash queue and completes with the outcome. The completion
 // consumes the ticket whatever the outcome; a ticket of another purpose, session or stored hash, or
@@ -57,7 +62,15 @@ export const TWO_STEP_TABLE = "two_step";
 export const TWO_STEP_SETUPS_TABLE = "two_step_setups";
 export const RECOVERY_CODES_TABLE = "recovery_codes";
 export const ACCOUNT_CHECK_TICKETS_TABLE = "account_check_tickets";
-export const TWO_STEP_TABLES = [TWO_STEP_TABLE, TWO_STEP_SETUPS_TABLE, RECOVERY_CODES_TABLE, ACCOUNT_CHECK_TICKETS_TABLE] as const;
+/** A password change's counted check (story 1.6, D-5): `account_check_tickets`' columns without `purpose`. */
+export const ACCOUNT_PASSWORD_TICKETS_TABLE = "account_password_tickets";
+export const TWO_STEP_TABLES = [
+  TWO_STEP_TABLE,
+  TWO_STEP_SETUPS_TABLE,
+  RECOVERY_CODES_TABLE,
+  ACCOUNT_CHECK_TICKETS_TABLE,
+  ACCOUNT_PASSWORD_TICKETS_TABLE,
+] as const;
 
 /** The most expired rows deleted from one table by one write. */
 export const TWO_STEP_PRUNE_BATCH = 20;
@@ -98,18 +111,47 @@ const SCHEMA = [
      expires_at INTEGER NOT NULL
    )`,
   `CREATE INDEX IF NOT EXISTS account_check_tickets_expires_at ON ${ACCOUNT_CHECK_TICKETS_TABLE} (expires_at)`,
+  `CREATE TABLE IF NOT EXISTS ${ACCOUNT_PASSWORD_TICKETS_TABLE} (
+     ticket TEXT PRIMARY KEY,
+     account_id TEXT NOT NULL,
+     session_hash TEXT NOT NULL,
+     email_key TEXT NOT NULL,
+     address_failure_id INTEGER,
+     marker_id TEXT,
+     hash_identity TEXT NOT NULL,
+     expires_at INTEGER NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS account_password_tickets_expires_at ON ${ACCOUNT_PASSWORD_TICKETS_TABLE} (expires_at)`,
 ];
 
 const addressField = z.string().min(1).max(100);
-const ticketField = z.string().regex(/^[0-9a-f]{64}$/);
+/** A ticket as an operation receives it: 64 hex digits. Shared with the password change (accountStore.ts). */
+export const ticketField = z.string().regex(/^[0-9a-f]{64}$/);
 const outcomeField = z.enum(["success", "failure"]);
-export const accountCheckPurposeField = z.enum(["turn_on", "turn_off", "fresh_codes"]);
+export const accountCheckPurposeField = z.enum(["turn_on", "turn_off", "fresh_codes", "change_password"]);
 export type AccountCheckPurpose = z.infer<typeof accountCheckPurposeField>;
 
+/** The purposes whose action encrypts or decrypts under the deployment key (story 1.6, D-5, finding 5: an explicit list). */
+function needsKey(purpose: AccountCheckPurpose): boolean {
+  return purpose === "turn_on" || purpose === "fresh_codes";
+}
+
 export const twoStepStateInput = z.object({ cookies: cookiesField, deploymentKey: deploymentKeyField }).strict();
+/**
+ * An account check (story 1.5, D-5). From story 1.6 (D-8) it takes the account the page shows,
+ * required for `change_password` and compared, when given, with the session's account in the
+ * deciding step before anything is counted.
+ */
 export const accountCheckInput = z
-  .object({ cookies: cookiesField, address: addressField, purpose: accountCheckPurposeField, deploymentKey: deploymentKeyField })
-  .strict();
+  .object({
+    cookies: cookiesField,
+    address: addressField,
+    purpose: accountCheckPurposeField,
+    deploymentKey: deploymentKeyField,
+    accountId: accountIdField.optional(),
+  })
+  .strict()
+  .refine((input) => input.purpose !== "change_password" || input.accountId !== undefined, { path: ["accountId"] });
 export const startTwoStepInput = z
   .object({ cookies: cookiesField, ticket: ticketField, outcome: outcomeField, deploymentKey: deploymentKeyField })
   .strict();
@@ -168,13 +210,17 @@ interface SessionAccountRow {
   password_hash: string;
 }
 
-interface TicketRow {
+/** A consumed password-change ticket (story 1.6, D-5): its bindings, for the account store's deciding step. */
+export interface PasswordTicketRow {
   account_id: string;
   session_hash: string;
   email_key: string;
   address_failure_id: number | null;
   marker_id: string | null;
   hash_identity: string;
+}
+
+interface TicketRow extends PasswordTicketRow {
   purpose: AccountCheckPurpose;
 }
 
@@ -240,7 +286,7 @@ export class TwoStepStore implements TwoStepAccess {
 
   /** Deletes expired set-ups and tickets, at most TWO_STEP_PRUNE_BATCH per table, oldest first. */
   private prune(now: number): void {
-    for (const table of [TWO_STEP_SETUPS_TABLE, ACCOUNT_CHECK_TICKETS_TABLE]) {
+    for (const table of [TWO_STEP_SETUPS_TABLE, ACCOUNT_CHECK_TICKETS_TABLE, ACCOUNT_PASSWORD_TICKETS_TABLE]) {
       this.sql.exec(
         `DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} WHERE expires_at <= ? ORDER BY expires_at LIMIT ?)`,
         now,
@@ -291,11 +337,13 @@ export class TwoStepStore implements TwoStepAccess {
   }
 
   /**
-   * Synchronous: deletes the account's account-check tickets, all of them unused, since a completion
-   * consumes its ticket (story 1.6, D-7: "Sign out everywhere else").
+   * Synchronous: deletes the account's account-check tickets and password-change tickets, all of
+   * them unused, since a completion consumes its ticket (story 1.6, D-7: "Sign out everywhere else";
+   * spec 3: the password change, through the same helper).
    */
   deleteAccountChecks(accountId: string): void {
     this.sql.exec(`DELETE FROM ${ACCOUNT_CHECK_TICKETS_TABLE} WHERE account_id = ?`, accountId);
+    this.sql.exec(`DELETE FROM ${ACCOUNT_PASSWORD_TICKETS_TABLE} WHERE account_id = ?`, accountId);
   }
 
   /** Synchronous: deletes the account's recovery code with this hash, once (`DELETE … RETURNING`). */
@@ -337,23 +385,44 @@ export class TwoStepStore implements TwoStepAccess {
   }
 
   /**
-   * Consumes a ticket in its own synchronous step, so it is gone whatever follows, and prunes in
-   * the same committed step, so a refused completion still prunes.
+   * Consumes a ticket from `table` in its own synchronous step, so it is gone whatever follows, and
+   * prunes in the same committed step, so a refused completion still prunes. A password-change
+   * ticket's table has no purpose column; its rows answer the purpose `change_password`.
    */
-  private consumeTicket(ticket: string, now: number): TicketRow | null {
+  private consumeTicket(table: typeof ACCOUNT_CHECK_TICKETS_TABLE | typeof ACCOUNT_PASSWORD_TICKETS_TABLE, ticket: string, now: number): TicketRow | null {
+    const purpose = table === ACCOUNT_PASSWORD_TICKETS_TABLE ? "'change_password' AS purpose" : "purpose";
     return this.storage.transactionSync(() => {
       this.prune(now);
       return (
         this.sql
           .exec<TicketRow & Record<string, SqlStorageValue>>(
-            `DELETE FROM ${ACCOUNT_CHECK_TICKETS_TABLE} WHERE ticket = ? AND expires_at > ?
-             RETURNING account_id, session_hash, email_key, address_failure_id, marker_id, hash_identity, purpose`,
+            `DELETE FROM ${table} WHERE ticket = ? AND expires_at > ?
+             RETURNING account_id, session_hash, email_key, address_failure_id, marker_id, hash_identity, ${purpose}`,
             ticket,
             now,
           )
           .toArray()[0] ?? null
       );
     });
+  }
+
+  /**
+   * Consumes a password-change ticket (story 1.6, D-5) in its own committed synchronous step, with
+   * the two-step tables' pruning, whatever the completion then decides. Answers its bindings, or
+   * null when it is missing, used or expired at `now`. Call it, as the completions here do, after
+   * the last await and just before the deciding step.
+   */
+  consumePasswordTicket(ticket: string, now: number): PasswordTicketRow | null {
+    const row = this.consumeTicket(ACCOUNT_PASSWORD_TICKETS_TABLE, ticket, now);
+    if (!row) return null;
+    return {
+      account_id: row.account_id,
+      session_hash: row.session_hash,
+      email_key: row.email_key,
+      address_failure_id: row.address_failure_id,
+      marker_id: row.marker_id,
+      hash_identity: row.hash_identity,
+    };
   }
 
   /**
@@ -404,10 +473,14 @@ export class TwoStepStore implements TwoStepAccess {
 
   /**
    * Counts the password check of an account action (D-5) and answers the stored hash and a ticket.
-   * Refuses before counting: `not_signed_in`; `two_step_already_on` (turn on while on);
+   * Refuses before counting: `not_signed_in`; `account_changed` when the input's `accountId` is not
+   * the session's account (story 1.6, D-8); `two_step_already_on` (turn on while on);
    * `two_step_off` (turn off or fresh codes while off); for turn on and fresh codes,
    * `deployment_key_missing` or `deployment_key_mismatch` (finding 14); then `signin_wait` while a
-   * wait applies to the account's email, the browser's usable marker or the known address.
+   * wait applies to the account's email, the browser's usable marker or the known address. A
+   * password change (`change_password`, story 1.6, D-5) meets none of the two-step or key
+   * conditions; its ticket goes into `account_password_tickets`. The browser's marker counts only
+   * when it is at or above its account's floor, read in the deciding step (D-6).
    *
    * `now` is the request's time, for the reads before the cryptography and the marker;
    * `decidingClock` is read once after the last await, and the deciding step's session check,
@@ -420,7 +493,8 @@ export class TwoStepStore implements TwoStepAccess {
     const { tokenHash } = await this.signIn.presentedSession(input.cookies);
     const before = this.sessionAccount(tokenHash, now);
     if (!before || tokenHash === null) throw new OperationRefusal("not_signed_in");
-    const status = input.purpose === "turn_off" ? null : await this.keyGuard.keyStatus(input.deploymentKey);
+    // The key's status only for the actions that use the key (an explicit list, story 1.6, D-5).
+    const status = needsKey(input.purpose) ? await this.keyGuard.keyStatus(input.deploymentKey) : null;
     const { emailKey, marker } = await this.signIn.countingInputs(before.email, input.cookies, now);
     const ticket = randomHex(TICKET_BYTES);
 
@@ -432,27 +506,48 @@ export class TwoStepStore implements TwoStepAccess {
       const account = this.sessionAccount(tokenHash, decideAt);
       // The email key was computed for the email read before; a changed email is a changed account.
       if (!account || account.id !== before.id || account.email !== before.email) throw new OperationRefusal("not_signed_in");
+      // The page's account, compared before anything is counted (story 1.6, D-8).
+      if (input.accountId !== undefined && input.accountId !== account.id) throw new OperationRefusal("account_changed");
+      // Explicit lists (story 1.6, D-5, finding 5): a password change meets none of these.
       const on = this.twoStepRow(account.id) !== null;
       if (input.purpose === "turn_on" && on) throw new OperationRefusal("two_step_already_on");
-      if (input.purpose !== "turn_on" && !on) throw new OperationRefusal("two_step_off");
-      const refusal = status === null ? null : keyRefusal(status);
-      if (refusal) throw refusal;
+      if ((input.purpose === "turn_off" || input.purpose === "fresh_codes") && !on) throw new OperationRefusal("two_step_off");
+      if (needsKey(input.purpose) && status !== null) {
+        const refusal = keyRefusal(status);
+        if (refusal) throw refusal;
+      }
 
-      const markerId = marker && marker.accountId === account.id ? marker.markerId : null;
+      // The marker's floor is read here, in the deciding step (story 1.6, D-6).
+      const markerId = marker && marker.accountId === account.id && this.signIn.markerAboveFloor(marker) ? marker.markerId : null;
       const counted = this.signIn.countAttempt({ emailKey, markerId, address: input.address }, decideAt);
-      this.sql.exec(
-        `INSERT INTO ${ACCOUNT_CHECK_TICKETS_TABLE} (ticket, account_id, session_hash, email_key, address_failure_id, marker_id,
-           hash_identity, purpose, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ticket,
-        account.id,
-        tokenHash,
-        emailKey,
-        counted.addressFailureId,
-        counted.usableMarker,
-        hashIdentity(account),
-        input.purpose,
-        decideAt + ACCOUNT_CHECK_TTL_MS,
-      );
+      if (input.purpose === "change_password") {
+        this.sql.exec(
+          `INSERT INTO ${ACCOUNT_PASSWORD_TICKETS_TABLE} (ticket, account_id, session_hash, email_key, address_failure_id, marker_id,
+             hash_identity, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          ticket,
+          account.id,
+          tokenHash,
+          emailKey,
+          counted.addressFailureId,
+          counted.usableMarker,
+          hashIdentity(account),
+          decideAt + ACCOUNT_CHECK_TTL_MS,
+        );
+      } else {
+        this.sql.exec(
+          `INSERT INTO ${ACCOUNT_CHECK_TICKETS_TABLE} (ticket, account_id, session_hash, email_key, address_failure_id, marker_id,
+             hash_identity, purpose, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ticket,
+          account.id,
+          tokenHash,
+          emailKey,
+          counted.addressFailureId,
+          counted.usableMarker,
+          hashIdentity(account),
+          input.purpose,
+          decideAt + ACCOUNT_CHECK_TTL_MS,
+        );
+      }
       return {
         ticket,
         passwordHash: {
@@ -488,7 +583,7 @@ export class TwoStepStore implements TwoStepAccess {
 
     // One reading of the clock, after the cryptography, for the ticket's consumption and the deciding step (D-15).
     const decideAt = Math.max(now, decidingClock());
-    const row = this.consumeTicket(input.ticket, decideAt);
+    const row = this.consumeTicket(ACCOUNT_CHECK_TICKETS_TABLE, input.ticket, decideAt);
     return this.storage.transactionSync(() => {
       const account = this.checkedAccount(row, "turn_on", input.outcome, tokenHash, decideAt);
       if (!encrypted || !before || before.id !== account.id) throw new OperationRefusal("two_step_password_wrong");
@@ -575,7 +670,7 @@ export class TwoStepStore implements TwoStepAccess {
     const { tokenHash } = await this.signIn.presentedSession(input.cookies);
     // One reading of the clock, after the last await, for the ticket's consumption and the deciding step (D-15).
     const decideAt = Math.max(now, decidingClock());
-    const row = this.consumeTicket(input.ticket, decideAt);
+    const row = this.consumeTicket(ACCOUNT_CHECK_TICKETS_TABLE, input.ticket, decideAt);
     return this.storage.transactionSync(() => {
       const account = this.checkedAccount(row, "turn_off", input.outcome, tokenHash, decideAt);
       if (this.twoStepRow(account.id) === null) throw new OperationRefusal("two_step_off");
@@ -611,7 +706,7 @@ export class TwoStepStore implements TwoStepAccess {
     // One reading of the clock, after the cryptography, for the ticket's consumption and the
     // deciding step (D-15). The code was matched at `now`.
     const decideAt = Math.max(now, decidingClock());
-    const row = this.consumeTicket(input.ticket, decideAt);
+    const row = this.consumeTicket(ACCOUNT_CHECK_TICKETS_TABLE, input.ticket, decideAt);
     return this.storage.transactionSync(() => {
       const account = this.checkedAccount(row, "fresh_codes", input.outcome, tokenHash, decideAt);
       if (!before || before.id !== account.id) throw new OperationRefusal("two_step_password_wrong");

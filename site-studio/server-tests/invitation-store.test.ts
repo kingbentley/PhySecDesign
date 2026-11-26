@@ -656,10 +656,11 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       if (!result?.ok) throw new Error(`${operation} did not succeed`);
       return result.value as T;
     };
-    // The sweep's session: the completed sign-in's, or its new token once endOtherSessions has rotated it (story 1.6 spec 2b).
+    // The sweep's session: the completed sign-in's, or its new token once endOtherSessions (story 1.6
+    // spec 2b) or changePassword (spec 3) has rotated it.
     const sessionCookies = () => {
       const done = value<SignInCompleted>("completeSignIn");
-      const rotated = results.get("endOtherSessions");
+      const rotated = results.get("changePassword") ?? results.get("endOtherSessions");
       const token = rotated?.ok ? (rotated.value as { sessionToken: string }).sessionToken : done.sessionToken;
       return { [sessionCookieName(done.identifier)]: token };
     };
@@ -727,6 +728,22 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
           return { cookies: sessionCookies(), accountId: value<SignInCompleted>("completeSignIn").account.id };
         },
       ],
+      // The account's profile, its name and a password change (story 1.6 spec 3). The change gets a
+      // second session and its counted check first, so it succeeds with one to end; it rotates the
+      // sweep's session.
+      ["accountProfile", async () => ({ cookies: sessionCookies() })],
+      ["changeName", async () => ({ cookies: sessionCookies(), accountId: value<SignInCompleted>("completeSignIn").account.id, name: "Dana Renamed" })],
+      [
+        "changePassword",
+        async () => {
+          const attempt = await call("signInAttempt", { email: ADMIN_EMAIL, address: "198.51.100.7", cookies: {} });
+          const second = attempt.ok ? await call("completeSignIn", { ticket: (attempt.value as SignInAttemptCounted).ticket, outcome: "success" }) : null;
+          if (!second?.ok) throw new Error("changePassword fixture: the second session was refused");
+          const accountId = value<SignInCompleted>("completeSignIn").account.id;
+          const ticket = await ticketFor("accountCheck", { cookies: sessionCookies(), address: "unknown", purpose: "change_password", accountId });
+          return { cookies: sessionCookies(), accountId, ticket, outcome: "success", email: ADMIN_EMAIL, newPasswordHash: madeUpHash() };
+        },
+      ],
       ["endSession", async () => ({ cookies: sessionCookies() })],
     ];
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
@@ -744,7 +761,7 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       if (operation === "recordUse") expect(result).toMatchObject({ ok: true, value: { live: true } });
       // The fixture made a second session, so at least one is ended (the exact count is the sign-in sweep's).
-      if (operation === "endOtherSessions") expect((result.ok && (result.value as { sessionsEnded: number }).sessionsEnded) || 0).toBeGreaterThanOrEqual(1);
+      if (operation === "endOtherSessions" || operation === "changePassword") expect((result.ok && (result.value as { sessionsEnded: number }).sessionsEnded) || 0).toBeGreaterThanOrEqual(1);
       results.set(operation, result);
       if (JSON.stringify(await invitationRows(name)) !== before.invitations) changedInvitations.push(operation);
       const after = await userIds();

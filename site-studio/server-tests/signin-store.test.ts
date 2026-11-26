@@ -816,7 +816,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
     expect(await sessionsOf(name)).toHaveLength(2);
   });
 
-  it("is changed only by completeSignIn, acceptInvitation, secondStep, recordUse, endOtherSessions, endSession and the bounded pruning; sessionInfo and accountSessions change nothing; session_rotations only by endOtherSessions here", async () => {
+  it("is changed only by completeSignIn, acceptInvitation, secondStep, recordUse, endOtherSessions, changePassword, endSession and the bounded pruning; sessionInfo, accountSessions, accountProfile and changeName change nothing; session_rotations only by endOtherSessions and changePassword here", async () => {
     const name = "sessions-operations";
     const fingerprint = await setupCodeFingerprint("a-set-up-code-for-this-test");
     await seedUser(name, "dana@acme.test");
@@ -826,7 +826,10 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
     expect(operations).toEqual([
       "acceptInvitation",
       "accountCheck",
+      "accountProfile",
       "accountSessions",
+      "changeName",
+      "changePassword",
       "completeSignIn",
       "confirmTwoStep",
       "createFirstAdministrator",
@@ -855,8 +858,14 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       if (!attempt.ok) throw new Error(attempt.body.error.code);
       return (attempt.value as SignInAttemptCounted).ticket;
     };
-    // Set by endOtherSessions' fixture: the account's other live sessions just before the call.
+    // Set by endOtherSessions' and changePassword's fixtures: the account's other live sessions just before the call.
     let othersBefore = 0;
+    const liveOthers = async () => {
+      const at = Date.now();
+      return (await sessionsOf(name)).filter(
+        (row) => row.user_id === live.done.account.id && Number(row.expires_at) > at && Number(row.last_used_at) > at - IDLE_LIMIT_MS,
+      ).length - 1;
+    };
     const fixtures: Record<string, () => Promise<unknown>> = {
       status: async () => null,
       setupState: async () => null,
@@ -886,11 +895,23 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         const second = await call("completeSignIn", { ticket: await ticket(), outcome: "success" });
         if (!second.ok) throw new Error(second.body.error.code);
         // The other sessions live now (review round 1): the count answered is of live sessions only.
-        const at = Date.now();
-        othersBefore = (await sessionsOf(name)).filter(
-          (row) => row.user_id === live.done.account.id && Number(row.expires_at) > at && Number(row.last_used_at) > at - IDLE_LIMIT_MS,
-        ).length - 1;
+        othersBefore = await liveOthers();
         return { cookies: live.cookies, accountId: live.done.account.id };
+      },
+      // The account's profile and its name (story 1.6 spec 3): neither changes the sessions table.
+      accountProfile: async () => ({ cookies: live.cookies }),
+      changeName: async () => ({ cookies: live.cookies, accountId: live.done.account.id, name: "Dana Renamed" }),
+      // A password change (story 1.6 spec 3), after making a second session and counting the check,
+      // so the succeeding completion is seen to end one and rotate the live session (whose new
+      // cookie the sweep then uses).
+      changePassword: async () => {
+        const second = await call("completeSignIn", { ticket: await ticket(), outcome: "success" });
+        if (!second.ok) throw new Error(second.body.error.code);
+        const check = await call("accountCheck", { cookies: live.cookies, address: "unknown", purpose: "change_password", accountId: live.done.account.id });
+        if (!check.ok) throw new Error(check.body.error.code);
+        othersBefore = await liveOthers();
+        const newPasswordHash = { algorithm: "scrypt", n: 131_072, r: 8, p: 1, keyLength: 32, salt: randomBase64(16), hash: randomBase64(32) };
+        return { cookies: live.cookies, accountId: live.done.account.id, ticket: (check.value as { ticket: string }).ticket, outcome: "success", email: "dana@acme.test", newPasswordHash };
       },
       acceptInvitation: async () => {
         const created = await call("createInvitation", { email: "accepting@acme.test", name: "Accepting Person", role: "standard", cookies: live.cookies });
@@ -908,7 +929,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
     // The two-step operations in the order their fixtures need; endOtherSessions (which rotates the
     // live session) and endSession last, so the live session is there for the others.
     const twoStepOperations: readonly string[] = TWO_STEP_OPERATIONS;
-    const last = ["endOtherSessions", "endSession"];
+    const last = ["endOtherSessions", "changePassword", "endSession"];
     const order = [...operations.filter((op) => !last.includes(op) && !twoStepOperations.includes(op)), ...TWO_STEP_OPERATIONS, ...last];
     expect([...order].sort()).toEqual(operations);
     for (const operation of order) {
@@ -924,7 +945,9 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       if (twoStepOperations.includes(operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       if (operation === "recordUse") expect(result).toMatchObject({ ok: true, value: { live: true } });
       if (operation === "accountSessions") expect(result).toMatchObject({ ok: true, value: { accountId: live.done.account.id } });
-      if (operation === "endOtherSessions") {
+      if (operation === "accountProfile") expect(result).toMatchObject({ ok: true, value: { accountId: live.done.account.id } });
+      if (operation === "changeName") expect(result).toMatchObject({ ok: true, value: { name: "Dana Renamed" } });
+      if (operation === "endOtherSessions" || operation === "changePassword") {
         expect(othersBefore).toBeGreaterThanOrEqual(1);
         expect(result).toMatchObject({ ok: true, value: { sessionsEnded: othersBefore } });
         if (result.ok) live.cookies = { [sessionCookieName(live.done.identifier)]: (result.value as { sessionToken: string }).sessionToken };
@@ -932,9 +955,9 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       if ((await snapshot()) !== before) changed.push(operation);
       if ((await rotations()) !== rotationsBefore) changedRotations.push(operation);
     }
-    expect(changed.sort()).toEqual(["acceptInvitation", "completeSignIn", "endOtherSessions", "endSession", "recordUse", "secondStep"]);
-    // No fixture here presents a session to a replacing sign-in, so only the rotation writes a tombstone.
-    expect(changedRotations).toEqual(["endOtherSessions"]);
+    expect(changed.sort()).toEqual(["acceptInvitation", "changePassword", "completeSignIn", "endOtherSessions", "endSession", "recordUse", "secondStep"]);
+    // No fixture here presents a session to a replacing sign-in, so only the rotations write a tombstone.
+    expect(changedRotations).toEqual(["endOtherSessions", "changePassword"]);
 
     // The pruning: an attempt or a completion removes an expired session row; the read does not.
     const expiredHash = "e".repeat(64);

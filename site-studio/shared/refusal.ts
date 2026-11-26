@@ -77,6 +77,9 @@ export const REFUSALS = {
     status: 409,
     message: "This page was showing a different account from the one now signed in. Nothing was changed.",
   },
+  // A password change whose current password was wrong, or whose ticket is missing, used, expired,
+  // of another purpose or of another account (story 1.6, D-5); the counts are left raised.
+  account_password_wrong: { status: 403, message: "That password is not correct." },
   // The deployment key (story 1.5, D-14, D-15): no key and nothing encrypted, or a key that does
   // not match the fingerprint stored with the first encrypted value (or none once one is stored).
   deployment_key_missing: {
