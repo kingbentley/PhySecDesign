@@ -700,6 +700,14 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       ["acceptInvitation", async () => ({ secretHash: await liveHash("accept@acme.test"), name: "Accepting Person", passwordHash: madeUpHash(), cookies: {} })],
       // Two-step verification (story 1.5, spec 2), in the order its fixtures need.
       ...TWO_STEP_OPERATIONS.map((operation) => [operation, twoStep[operation]] as [string, () => Promise<unknown>]),
+      // Records a use of the live session (story 1.6 spec 2a), after ageing its last use, so it succeeds and writes.
+      [
+        "recordUse",
+        async () => {
+          await runInDurableObject(stubFor(name), (_instance, state) => void state.storage.sql.exec(`UPDATE ${SESSIONS_TABLE} SET last_used_at = last_used_at - 60000`));
+          return { cookies: sessionCookies(), client: { address: "198.51.100.5", city: null, country: null } };
+        },
+      ],
       // Discards only a presented pending sign-in (D-3; pull request 13, review round 1).
       ["discardPending", async () => ({ cookies: sessionCookies() })],
       ["endSession", async () => ({ cookies: sessionCookies() })],
@@ -717,6 +725,7 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       const before = { invitations: JSON.stringify(await invitationRows(name)), users: await userIds() };
       const result = await call(operation, input);
       expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
+      if (operation === "recordUse") expect(result).toMatchObject({ ok: true, value: { live: true } });
       results.set(operation, result);
       if (JSON.stringify(await invitationRows(name)) !== before.invitations) changedInvitations.push(operation);
       const after = await userIds();

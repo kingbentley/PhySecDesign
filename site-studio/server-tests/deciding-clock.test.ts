@@ -92,8 +92,11 @@ const twoStepRows = (name: string) => query<{ last_step: number; turned_on_at: n
 const recoveryRows = (name: string) =>
   query<{ code_hash: string; made_at: number }>(name, `SELECT code_hash, made_at FROM ${RECOVERY_CODES_TABLE} ORDER BY code_hash`);
 
-/** Seeds an active administrator and a live session signed in at `signedInAt`; answers the session cookie. */
-async function signedInAccount(name: string, signedInAt: number): Promise<{ id: string; cookies: Record<string, string> }> {
+/**
+ * Seeds an active administrator and a live session signed in at `signedInAt` and last used at
+ * `lastUsedAt` (by default its sign-in; story 1.6 spec 2a's idle limit); answers the session cookie.
+ */
+async function signedInAccount(name: string, signedInAt: number, lastUsedAt = signedInAt): Promise<{ id: string; cookies: Record<string, string> }> {
   const id = crypto.randomUUID();
   const random = (bytes: number) => toBase64(crypto.getRandomValues(new Uint8Array(bytes)));
   const token = newSessionToken();
@@ -118,7 +121,7 @@ async function signedInAccount(name: string, signedInAt: number): Promise<{ id: 
       tokenHash,
       id,
       signedInAt,
-      signedInAt,
+      lastUsedAt,
       signedInAt + SESSION_MAX_AGE_MS,
     );
     return { [sessionCookieName(instance.signIn.identifier())]: token };
@@ -153,9 +156,9 @@ async function startedAt(name: string, cookies: Record<string, string>, key: str
   return { setupId: started.setupId, secret: base32Decode(started.secret)! };
 }
 
-/** A signed-in account with two-step verification turned on at `at`. */
-async function twoStepAccount(name: string, at: number) {
-  const { id, cookies } = await signedInAccount(name, at);
+/** A signed-in account with two-step verification turned on at `at`; its session last used at `lastUsedAt`. */
+async function twoStepAccount(name: string, at: number, lastUsedAt = at) {
+  const { id, cookies } = await signedInAccount(name, at, lastUsedAt);
   const key = newDeploymentKey();
   const { setupId, secret } = await startedAt(name, cookies, key, at);
   valueOf(await inObject(name, async (i) => confirm(i, cookies, setupId, await totpAt(secret, stepAt(at)), key, at)));
@@ -634,8 +637,8 @@ describe("the deciding clock through the installation object's operations (D-15)
 
   it("accountCheck: a session that ends while the counting inputs are made is not_signed_in, counting nothing", async () => {
     const name = "op-check";
-    // Signed in so long ago that the session has one minute left.
-    const { cookies } = await signedInAccount(name, Date.now() - SESSION_MAX_AGE_MS + MINUTE);
+    // Signed in so long ago that the session has one minute left; used just now, so it is not idle (story 1.6 spec 2a).
+    const { cookies } = await signedInAccount(name, Date.now() - SESSION_MAX_AGE_MS + MINUTE, Date.now());
     const { outcome, later } = await throughWrapped(
       name,
       "accountCheck",
@@ -719,10 +722,12 @@ describe("the session check at the deciding time (review round 1)", () => {
   const END = T0 + SESSION_MAX_AGE_MS;
   const checkAt = END - 2 * MINUTE;
   const entry = END - MINUTE;
+  // Last used an hour before END, so the 30-day limit ends it, not the idle limit (story 1.6 spec 2a).
+  const lastUse = END - 60 * MINUTE;
 
   it("startTwoStep is not_signed_in when the session ends between the request's time and the deciding clock, writing no set-up", async () => {
     const name = "session-end-start";
-    const { cookies } = await signedInAccount(name, T0);
+    const { cookies } = await signedInAccount(name, T0, lastUse);
     const key = newDeploymentKey();
     const { ticket } = valueOf(await inObject(name, (i) => check(i, cookies, "turn_on", key, checkAt)));
     expect(await inObject(name, (i) => start(i, cookies, ticket, key, entry, () => END))).toEqual({ ok: false, code: "not_signed_in" });
@@ -732,7 +737,7 @@ describe("the session check at the deciding time (review round 1)", () => {
 
   it("confirmTwoStep is not_signed_in when the session ends between the request's time and the deciding clock, turning nothing on", async () => {
     const name = "session-end-confirm";
-    const { cookies } = await signedInAccount(name, T0);
+    const { cookies } = await signedInAccount(name, T0, lastUse);
     const key = newDeploymentKey();
     const { setupId, secret } = await startedAt(name, cookies, key, checkAt);
     const code = await totpAt(secret, stepAt(entry));
@@ -743,7 +748,7 @@ describe("the session check at the deciding time (review round 1)", () => {
 
   it("turnOffTwoStep is not_signed_in when the session ends between the request's time and the deciding clock, leaving two-step verification on", async () => {
     const name = "session-end-off";
-    const { cookies, key } = await twoStepAccount(name, T0);
+    const { cookies, key } = await twoStepAccount(name, T0, lastUse);
     const { ticket } = valueOf(await inObject(name, (i) => check(i, cookies, "turn_off", key, checkAt)));
     const codesBefore = await recoveryRows(name);
     const stepsBefore = await twoStepRows(name);
@@ -754,7 +759,7 @@ describe("the session check at the deciding time (review round 1)", () => {
 
   it("renewRecoveryCodes is not_signed_in when the session ends between the request's time and the deciding clock, replacing no code", async () => {
     const name = "session-end-renew";
-    const { cookies, key, secret } = await twoStepAccount(name, T0);
+    const { cookies, key, secret } = await twoStepAccount(name, T0, lastUse);
     const { ticket } = valueOf(await inObject(name, (i) => check(i, cookies, "fresh_codes", key, checkAt)));
     const code = await totpAt(secret, stepAt(entry));
     const codesBefore = await recoveryRows(name);

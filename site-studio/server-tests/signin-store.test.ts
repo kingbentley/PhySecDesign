@@ -11,9 +11,11 @@ import {
   EMAIL_FAILURES_TABLE,
   IDENTITY_TABLE,
   PRUNE_BATCH,
+  SESSION_DETAILS_TABLE,
   SESSIONS_TABLE,
   SIGNIN_TABLES,
   TICKETS_TABLE,
+  recordUseInput,
   type SignInAttemptCounted,
   type SignInCompleted,
 } from "../server/installation/signInStore";
@@ -32,6 +34,7 @@ import { newDeploymentKey, TWO_STEP_OPERATIONS, twoStepFixtures } from "./two-st
 
 const SECOND = 1000;
 const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 const T0 = Date.UTC(2026, 10, 20, 12, 0, 0);
 const ADDRESS = "198.51.100.1";
 
@@ -706,6 +709,10 @@ describe("the session read (D-4 as amended, V-18)", () => {
     const name = "session-30-days";
     await seedUser(name, "dana@acme.test");
     const { cookies } = await signInAt(name, "dana@acme.test", T0);
+    // Used every 23 hours (story 1.6 spec 2a), so the idle limit never ends it and this still proves the 30-day limit.
+    for (let at = T0 + 23 * HOUR; at < T0 + SESSION_MAX_AGE_MS; at += 23 * HOUR) {
+      await runInDurableObject(stubFor(name), (instance: Installation) => instance.signIn.recordUse(recordUseInput.parse({ cookies, client: { address: null, city: null, country: null } }), at));
+    }
     expect((await sessionInfoAt(name, cookies, T0 + SESSION_MAX_AGE_MS - 1)).signedIn).toBe(true);
     expect(await sessionInfoAt(name, cookies, T0 + SESSION_MAX_AGE_MS)).toMatchObject({ signedIn: false, clearSession: true });
   });
@@ -803,7 +810,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
     expect(await sessionsOf(name)).toHaveLength(2);
   });
 
-  it("is changed only by completeSignIn, acceptInvitation, secondStep, endSession and the bounded pruning; sessionInfo changes nothing", async () => {
+  it("is changed only by completeSignIn, acceptInvitation, secondStep, recordUse, endSession and the bounded pruning; sessionInfo changes nothing", async () => {
     const name = "sessions-operations";
     const fingerprint = await setupCodeFingerprint("a-set-up-code-for-this-test");
     await seedUser(name, "dana@acme.test");
@@ -821,6 +828,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "discardPending",
       "endSession",
       "invitationInfo",
+      "recordUse",
       "renewRecoveryCodes",
       "secondStep",
       "sessionInfo",
@@ -853,6 +861,12 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       deploymentKeyState: async () => ({}),
       // Discards only a presented pending sign-in (D-3; pull request 13, review round 1).
       discardPending: async () => ({ cookies: live.cookies }),
+      // Records a use of the live session (story 1.6 spec 2a), after ageing its last use, so a
+      // succeeding use is seen to write.
+      recordUse: async () => {
+        await runInDurableObject(stubFor(name), (_instance, state) => void state.storage.sql.exec(`UPDATE ${SESSIONS_TABLE} SET last_used_at = last_used_at - ?`, MINUTE));
+        return { cookies: live.cookies, client: { address: "198.51.100.204", city: null, country: null } };
+      },
       acceptInvitation: async () => {
         const created = await call("createInvitation", { email: "accepting@acme.test", name: "Accepting Person", role: "standard", cookies: live.cookies });
         if (!created.ok) throw new Error(created.body.error.code);
@@ -872,13 +886,16 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
     expect([...order].sort()).toEqual(operations);
     for (const operation of order) {
       const input = await fixtures[operation]!();
-      const before = await sessionsOf(name);
+      // The sessions and their details rows (story 1.6 spec 2a).
+      const snapshot = async () => JSON.stringify([await sessionsOf(name), await runInDurableObject(stubFor(name), (_instance, state) => state.storage.sql.exec(`SELECT * FROM ${SESSION_DETAILS_TABLE} ORDER BY token_hash`).toArray())]);
+      const before = await snapshot();
       const result = await call(operation, input);
       // Each two-step operation must succeed, so its success is what the sessions table is compared against.
       if (twoStepOperations.includes(operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
-      if (JSON.stringify(await sessionsOf(name)) !== JSON.stringify(before)) changed.push(operation);
+      if (operation === "recordUse") expect(result).toMatchObject({ ok: true, value: { live: true } });
+      if ((await snapshot()) !== before) changed.push(operation);
     }
-    expect(changed.sort()).toEqual(["acceptInvitation", "completeSignIn", "endSession", "secondStep"]);
+    expect(changed.sort()).toEqual(["acceptInvitation", "completeSignIn", "endSession", "recordUse", "secondStep"]);
 
     // The pruning: an attempt or a completion removes an expired session row; the read does not.
     const expiredHash = "e".repeat(64);

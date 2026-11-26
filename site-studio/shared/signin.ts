@@ -41,6 +41,11 @@ export const SIGNIN_TICKET_TTL_MS = 5 * 60_000;
 /** A session lasts 30 days from sign-in (D-4); the cookie's `Max-Age` is the same. */
 export const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 export const SESSION_MAX_AGE_MS = SESSION_MAX_AGE_SECONDS * 1000;
+/**
+ * A session also ends 24 hours after its last counted use (story 1.6, D-2, CA-18): it is live only
+ * while `now < expires_at` and `now < last_used_at + IDLE_LIMIT_MS`.
+ */
+export const IDLE_LIMIT_MS = 24 * 60 * 60_000;
 /** The marker lasts 1 year and is renewed at each sign-in (D-3). */
 export const MARKER_MAX_AGE_SECONDS = 365 * 24 * 60 * 60;
 export const MARKER_MAX_AGE_MS = MARKER_MAX_AGE_SECONDS * 1000;

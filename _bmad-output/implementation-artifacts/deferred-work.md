@@ -433,6 +433,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   Status: open, deferred.
   update (2026-11-26, story 1.6 spec, draft, deferred-intake.md row 30): taken by draft spec 1 (the deciding clock in the stores), pending D-15.
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 30): D-15 was ruled on 2026-11-26 (Claude, accepted on Kevin's instruction), as recommended with the review's amendments; the verdict above stands; see story 1.6's decisions.md for the ruled text.
+  update (2026-11-26, orchestrator): closed by story 1.6 spec 1, commit 4fe29b0.
 
 ## Deferred from: story 1.6 spec rulings (2026-11-26)
 
@@ -455,3 +456,4 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Unverified (maybe-false; medium if true). Raised by two review layers from the runtime's documented timer behaviour; every test stubs `Date.now`, so none shows the clock moving. `Math.max(now, …)` keeps the reading harmless either way. Settled by an unstubbed run that measures `Date.now()` before and after these awaits in workerd and on Cloudflare.
   owner: the story 1.6 orchestrator, for a ruling with Kevin (accept as a stated limit of D-15, or measure it, for example in the optional deployed run of spec 9).
   Status: open, deferred.
+  update (2026-11-26, orchestrator ruling, Claude, accepted on Kevin's instruction): no code change. To be measured on the next deployed run on the test account (story 1.6 spec 9 if Kevin approves it, otherwise story 1.18): whether the clock read after scrypt in the installation object differs from the request's time. Until then the deciding clock is at worst equal to the request's time, which is the behaviour before spec 1.

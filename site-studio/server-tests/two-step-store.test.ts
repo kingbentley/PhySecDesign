@@ -968,6 +968,14 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       ["deploymentKeyState", async () => ({})],
       ["acceptInvitation", async () => ({ secretHash: await liveHash("accept@acme.test"), name: "Accepting Person", passwordHash: passwordHash(), cookies: {} })],
       ...TWO_STEP_OPERATIONS.map((operation) => [operation, twoStep[operation]] as [string, () => Promise<unknown>]),
+      // Records a use of the live session (story 1.6 spec 2a), after ageing its last use, so it succeeds and writes.
+      [
+        "recordUse",
+        async () => {
+          await runInDurableObject(stubFor(name), (_instance, state) => void state.storage.sql.exec(`UPDATE ${SESSIONS_TABLE} SET last_used_at = last_used_at - 60000`));
+          return { cookies: sessionCookies(), client: { address: "198.51.100.5", city: null, country: null } };
+        },
+      ],
       // Discards only a presented pending sign-in (D-3; pull request 13, review round 1).
       ["discardPending", async () => ({ cookies: sessionCookies() })],
       ["endSession", async () => ({ cookies: sessionCookies() })],
@@ -982,6 +990,7 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       const before = await snapshot();
       const result = await call(operation, input);
       expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
+      if (operation === "recordUse") expect(result).toMatchObject({ ok: true, value: { live: true } });
       if (operation === "completeSignIn" && result.ok) done = result.value as SignInCompleted;
       if ((await snapshot()) !== before) changed.push(operation);
     }

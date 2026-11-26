@@ -12,6 +12,7 @@ import {
 import {
   completeSignInInput,
   cookiesInput,
+  recordUseInput,
   secondStepOperationInput,
   signInAttemptInput,
   SignInStore,
@@ -133,7 +134,7 @@ export class Installation extends ObjectBase<Env> {
         const input = parseOperationInput(completeSignInInput, raw);
         // A fresh reading for the deciding step, so a ticket that expires while the session is
         // prepared is expired there (D-15).
-        return this.signIn.complete(input.ticket, input.outcome, Date.now(), () => Date.now());
+        return this.signIn.complete(input.ticket, input.outcome, Date.now(), () => Date.now(), input.client ?? null);
       },
     });
 
@@ -164,6 +165,17 @@ export class Installation extends ObjectBase<Env> {
       run: (raw): Promise<SessionInfo> => {
         const input = parseOperationInput(cookiesInput, raw);
         return this.signIn.sessionInfo(input.cookies, Date.now());
+      },
+    });
+
+    // Records one counted use of the presented session (story 1.6, D-1): for a live session only,
+    // the last use and the details row's address and place; answers whether it was live. It only
+    // moves a time forward (MAX), so it may be retried once after a bare reset (SPEC.md,
+    // Constraints). The deciding clock is read after the cookie's hash is made (D-15).
+    this.ops.set("recordUse", {
+      run: (raw): Promise<{ identifier: string; live: boolean }> => {
+        const input = parseOperationInput(recordUseInput, raw);
+        return this.signIn.recordUse(input, Date.now(), () => Date.now());
       },
     });
 

@@ -5,7 +5,7 @@ import { newMarkerId } from "../auth/marker";
 import { sha256Hex, TOKEN_HASH_PATTERN, toBase64Url } from "../auth/session";
 import { OperationRefusal } from "../objects/ObjectBase";
 import { insertUser, passwordHashInput, SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
-import { cookiesField, type AccountRole, type SignInStore } from "./signInStore";
+import { cookiesField, sessionClientField, type AccountRole, type SignInStore } from "./signInStore";
 
 // Invitation storage in the installation object (story 1.4, spec 1). The table is created if
 // absent under data format 1 (standing rule 8).
@@ -62,6 +62,8 @@ export const acceptInvitationInput = z
     name: personNameField,
     passwordHash: passwordHashInput,
     cookies: cookiesField,
+    /** The new session's details (story 1.6, D-3), optional until spec 4a passes them. */
+    client: sessionClientField.optional(),
   })
   .strict();
 
@@ -237,7 +239,7 @@ export class InvitationStore {
       const role = invitation.role as AccountRole;
       const userId = insertUser(this.sql, { email: invitation.email, name: input.name, role, passwordHash: input.passwordHash }, now);
       this.sql.exec(`DELETE FROM ${INVITATIONS_TABLE} WHERE secret_hash = ?`, input.secretHash);
-      this.signIn.writeSession(userId, presentedHash, session.tokenHash, now);
+      this.signIn.writeSession(userId, presentedHash, session.tokenHash, now, input.client ?? null);
       this.prune(now);
       return { id: userId, name: input.name, role };
     });

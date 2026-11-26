@@ -616,6 +616,7 @@ describe("accounts and the installation's name are outside project revisions (CA
       "discardPending",
       "endSession",
       "invitationInfo",
+      "recordUse",
       "renewRecoveryCodes",
       "secondStep",
       "sessionInfo",
