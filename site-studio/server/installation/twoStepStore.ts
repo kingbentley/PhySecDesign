@@ -400,8 +400,14 @@ export class TwoStepStore implements TwoStepAccess {
    * `two_step_off` (turn off or fresh codes while off); for turn on and fresh codes,
    * `deployment_key_missing` or `deployment_key_mismatch` (finding 14); then `signin_wait` while a
    * wait applies to the account's email, the browser's usable marker or the known address.
+   *
+   * `now` is the request's time, for the reads before the cryptography and the marker;
+   * `decidingClock` is read once after the last await, and the deciding step's session check,
+   * counting and ticket expiry use that reading (never earlier than `now`; story 1.6's D-15). It
+   * defaults to `now`; the installation object passes the real clock. The same holds for the three
+   * ticket completions (start, turn off, fresh codes) and the confirm below.
    */
-  async accountCheck(input: z.output<typeof accountCheckInput>, now: number): Promise<AccountCheckCounted> {
+  async accountCheck(input: z.output<typeof accountCheckInput>, now: number, decidingClock: () => number = () => now): Promise<AccountCheckCounted> {
     // Cryptography and reads that need no deciding first.
     const { tokenHash } = await this.signIn.presentedSession(input.cookies);
     const before = this.sessionAccount(tokenHash, now);
@@ -410,10 +416,12 @@ export class TwoStepStore implements TwoStepAccess {
     const { emailKey, marker } = await this.signIn.countingInputs(before.email, input.cookies, now);
     const ticket = randomHex(TICKET_BYTES);
 
-    // From here to the return there is no await: the checks, the counting and the ticket are one step.
+    // From here to the return there is no await: the checks, the counting and the ticket are one
+    // step, decided with one reading of the clock (D-15).
+    const decideAt = Math.max(now, decidingClock());
     return this.storage.transactionSync(() => {
-      this.prune(now);
-      const account = this.sessionAccount(tokenHash, now);
+      this.prune(decideAt);
+      const account = this.sessionAccount(tokenHash, decideAt);
       // The email key was computed for the email read before; a changed email is a changed account.
       if (!account || account.id !== before.id || account.email !== before.email) throw new OperationRefusal("not_signed_in");
       const on = this.twoStepRow(account.id) !== null;
@@ -423,7 +431,7 @@ export class TwoStepStore implements TwoStepAccess {
       if (refusal) throw refusal;
 
       const markerId = marker && marker.accountId === account.id ? marker.markerId : null;
-      const counted = this.signIn.countAttempt({ emailKey, markerId, address: input.address }, now);
+      const counted = this.signIn.countAttempt({ emailKey, markerId, address: input.address }, decideAt);
       this.sql.exec(
         `INSERT INTO ${ACCOUNT_CHECK_TICKETS_TABLE} (ticket, account_id, session_hash, email_key, address_failure_id, marker_id,
            hash_identity, purpose, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -435,7 +443,7 @@ export class TwoStepStore implements TwoStepAccess {
         counted.usableMarker,
         hashIdentity(account),
         input.purpose,
-        now + ACCOUNT_CHECK_TTL_MS,
+        decideAt + ACCOUNT_CHECK_TTL_MS,
       );
       return {
         ticket,
@@ -455,9 +463,10 @@ export class TwoStepStore implements TwoStepAccess {
   /**
    * Starts a set-up after a correct password (ticket purpose `turn_on`): a new 20-byte secret,
    * encrypted, under a new set-up identifier, replacing any earlier set-up, for 10 minutes (D-10).
-   * Clears the counts. Answers the only reply that holds the secret.
+   * Clears the counts. Answers the only reply that holds the secret. `decidingClock` is read once,
+   * after the encryption, for the ticket's consumption, the deciding step and the set-up's expiry (see `accountCheck`).
    */
-  async startTwoStep(input: z.output<typeof startTwoStepInput>, now: number): Promise<TwoStepStarted> {
+  async startTwoStep(input: z.output<typeof startTwoStepInput>, now: number, decidingClock: () => number = () => now): Promise<TwoStepStarted> {
     const { tokenHash } = await this.signIn.presentedSession(input.cookies);
     const before = this.sessionAccount(tokenHash, now);
     const secret = crypto.getRandomValues(new Uint8Array(TOTP_SECRET_BYTES));
@@ -469,9 +478,11 @@ export class TwoStepStore implements TwoStepAccess {
         ? await keyAttempt(() => this.keyGuard.encrypt(input.deploymentKey, secret, `two-step-setup:${before.id}`))
         : null;
 
-    const row = this.consumeTicket(input.ticket, now);
+    // One reading of the clock, after the cryptography, for the ticket's consumption and the deciding step (D-15).
+    const decideAt = Math.max(now, decidingClock());
+    const row = this.consumeTicket(input.ticket, decideAt);
     return this.storage.transactionSync(() => {
-      const account = this.checkedAccount(row, "turn_on", input.outcome, tokenHash, now);
+      const account = this.checkedAccount(row, "turn_on", input.outcome, tokenHash, decideAt);
       if (!encrypted || !before || before.id !== account.id) throw new OperationRefusal("two_step_password_wrong");
       if (this.twoStepRow(account.id) !== null) throw new OperationRefusal("two_step_already_on");
       if ("refusal" in encrypted) throw encrypted.refusal;
@@ -483,7 +494,7 @@ export class TwoStepStore implements TwoStepAccess {
         account.id,
         setupId,
         encrypted.value.value,
-        now + TWO_STEP_SETUP_TTL_MS,
+        decideAt + TWO_STEP_SETUP_TTL_MS,
       );
       this.clearCounts(row!);
       const text = base32Encode(secret);
@@ -502,9 +513,10 @@ export class TwoStepStore implements TwoStepAccess {
    * two-step verification on with the secret re-encrypted for the account and the matched step as
    * the last accepted one, and stores 10 new recovery codes' hashes (D-9). Answers the codes once.
    * Refuses `two_step_already_on`, `two_step_setup_expired` (expired, replaced or changed since it
-   * was read), `two_step_code_wrong` (the set-up kept) or a key refusal.
+   * was read), `two_step_code_wrong` (the set-up kept) or a key refusal. `decidingClock` is read
+   * once, after the cryptography, for the deciding step; the code is matched at `now` (see `accountCheck`).
    */
-  async confirmTwoStep(input: z.output<typeof confirmTwoStepInput>, now: number): Promise<RecoveryCodesMade> {
+  async confirmTwoStep(input: z.output<typeof confirmTwoStepInput>, now: number, decidingClock: () => number = () => now): Promise<RecoveryCodesMade> {
     const { tokenHash } = await this.signIn.presentedSession(input.cookies);
     const before = this.sessionAccount(tokenHash, now);
     if (!before) throw new OperationRefusal("not_signed_in");
@@ -519,13 +531,15 @@ export class TwoStepStore implements TwoStepAccess {
     const encrypted = await this.keyGuard.encrypt(input.deploymentKey, secret, `two-step:${before.id}`);
     const { codes, hashes } = await newRecoveryCodeSet();
 
-    // From here to the return there is no await: every row decided on is read again.
+    // From here to the return there is no await: every row decided on is read again, with one
+    // reading of the clock taken after the cryptography (D-15). The code was matched at `now`.
+    const decideAt = Math.max(now, decidingClock());
     return this.storage.transactionSync(() => {
-      this.prune(now);
-      const account = this.sessionAccount(tokenHash, now);
+      this.prune(decideAt);
+      const account = this.sessionAccount(tokenHash, decideAt);
       if (!account || account.id !== before.id) throw new OperationRefusal("not_signed_in");
       if (this.twoStepRow(account.id) !== null) throw new OperationRefusal("two_step_already_on");
-      const current = this.liveSetup(account.id, now);
+      const current = this.liveSetup(account.id, decideAt);
       if (!current || current.setup_id !== input.setupId || current.secret_ciphertext !== setup.secret_ciphertext) {
         throw new OperationRefusal("two_step_setup_expired");
       }
@@ -536,9 +550,9 @@ export class TwoStepStore implements TwoStepAccess {
         account.id,
         encrypted.value,
         matched,
-        now,
+        decideAt,
       );
-      this.storeRecoveryCodes(account.id, hashes, now);
+      this.storeRecoveryCodes(account.id, hashes, decideAt);
       return { recoveryCodes: codes.map(formatRecoveryCode) };
     });
   }
@@ -546,13 +560,16 @@ export class TwoStepStore implements TwoStepAccess {
   /**
    * Turns two-step verification off after a correct password (ticket purpose `turn_off`): deletes
    * the secret, any set-up and every recovery code of the account, and clears the counts. Ends no
-   * session (D-10). Needs no key, so it works under a key mismatch (D-15).
+   * session (D-10). Needs no key, so it works under a key mismatch (D-15). `decidingClock` is read
+   * once, after the last await, for the ticket's consumption and the deciding step (see `accountCheck`).
    */
-  async turnOffTwoStep(input: z.output<typeof turnOffTwoStepInput>, now: number): Promise<TwoStepTurnedOff> {
+  async turnOffTwoStep(input: z.output<typeof turnOffTwoStepInput>, now: number, decidingClock: () => number = () => now): Promise<TwoStepTurnedOff> {
     const { tokenHash } = await this.signIn.presentedSession(input.cookies);
-    const row = this.consumeTicket(input.ticket, now);
+    // One reading of the clock, after the last await, for the ticket's consumption and the deciding step (D-15).
+    const decideAt = Math.max(now, decidingClock());
+    const row = this.consumeTicket(input.ticket, decideAt);
     return this.storage.transactionSync(() => {
-      const account = this.checkedAccount(row, "turn_off", input.outcome, tokenHash, now);
+      const account = this.checkedAccount(row, "turn_off", input.outcome, tokenHash, decideAt);
       if (this.twoStepRow(account.id) === null) throw new OperationRefusal("two_step_off");
       this.sql.exec(`DELETE FROM ${TWO_STEP_TABLE} WHERE account_id = ?`, account.id);
       this.sql.exec(`DELETE FROM ${TWO_STEP_SETUPS_TABLE} WHERE account_id = ?`, account.id);
@@ -566,9 +583,11 @@ export class TwoStepStore implements TwoStepAccess {
    * Makes fresh recovery codes after a correct password (ticket purpose `fresh_codes`) and a code
    * of a step later than the last accepted one (D-6): raises the last accepted step, replaces the
    * codes and clears the counts. A wrong or reused code is `two_step_code_wrong` with the counts
-   * left raised; so is a `two_step` row changed since it was decrypted (finding 18).
+   * left raised; so is a `two_step` row changed since it was decrypted (finding 18). `decidingClock`
+   * is read once, after the cryptography, for the ticket's consumption and the deciding step; the
+   * code is matched at `now` (see `accountCheck`).
    */
-  async renewRecoveryCodes(input: z.output<typeof renewRecoveryCodesInput>, now: number): Promise<RecoveryCodesMade> {
+  async renewRecoveryCodes(input: z.output<typeof renewRecoveryCodesInput>, now: number, decidingClock: () => number = () => now): Promise<RecoveryCodesMade> {
     const { tokenHash } = await this.signIn.presentedSession(input.cookies);
     const before = this.sessionAccount(tokenHash, now);
     const stored = before ? this.twoStepRow(before.id) : null;
@@ -581,9 +600,12 @@ export class TwoStepStore implements TwoStepAccess {
     }
     const { codes, hashes } = await newRecoveryCodeSet();
 
-    const row = this.consumeTicket(input.ticket, now);
+    // One reading of the clock, after the cryptography, for the ticket's consumption and the
+    // deciding step (D-15). The code was matched at `now`.
+    const decideAt = Math.max(now, decidingClock());
+    const row = this.consumeTicket(input.ticket, decideAt);
     return this.storage.transactionSync(() => {
-      const account = this.checkedAccount(row, "fresh_codes", input.outcome, tokenHash, now);
+      const account = this.checkedAccount(row, "fresh_codes", input.outcome, tokenHash, decideAt);
       if (!before || before.id !== account.id) throw new OperationRefusal("two_step_password_wrong");
       const current = this.twoStepRow(account.id);
       if (!current) throw new OperationRefusal("two_step_off");
@@ -593,7 +615,7 @@ export class TwoStepStore implements TwoStepAccess {
         throw new OperationRefusal("two_step_code_wrong");
       }
       this.sql.exec(`UPDATE ${TWO_STEP_TABLE} SET last_step = ? WHERE account_id = ?`, matched, account.id);
-      this.storeRecoveryCodes(account.id, hashes, now);
+      this.storeRecoveryCodes(account.id, hashes, decideAt);
       this.clearCounts(row!);
       return { recoveryCodes: codes.map(formatRecoveryCode) };
     });

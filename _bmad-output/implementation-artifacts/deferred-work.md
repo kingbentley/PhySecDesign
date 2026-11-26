@@ -447,3 +447,11 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Ruled in story 1.6's SPEC.md "Constraints" as a reading for Kevin to confirm (Claude, accepted on Kevin's instruction, 2026-11-26). UX S-30 later lets an administrator rename a person, which makes the name a field two people can edit.
   owner: story 1.9 (installation roles, S-30); its spec writer revisits the reading for the administrator's rename (a base version, or a stated last-write-wins rule).
   Status: open, deferred.
+
+## Deferred from: story 1.6 spec 1 review (2026-11-26)
+
+- source_spec: `_bmad-output/specs/spec-story-1-6-my-account-and-sessions/stories/1-deciding-clock-in-the-stores.md` (Review Triage Log, row 8)
+  summary: In workerd, `Date.now()` is said to advance only across I/O, so the deciding clock `() => Date.now()` may read the entry time during the stores' `crypto.subtle` work and synchronous SQL, and D-15's guard (like `secondStep`'s) may rarely fire on Cloudflare or self-hosted.
+  evidence: Unverified (maybe-false; medium if true). Raised by two review layers from the runtime's documented timer behaviour; every test stubs `Date.now`, so none shows the clock moving. `Math.max(now, …)` keeps the reading harmless either way. Settled by an unstubbed run that measures `Date.now()` before and after these awaits in workerd and on Cloudflare.
+  owner: the story 1.6 orchestrator, for a ruling with Kevin (accept as a stated limit of D-15, or measure it, for example in the optional deployed run of spec 9).
+  Status: open, deferred.

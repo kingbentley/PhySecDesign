@@ -458,14 +458,18 @@ export class SignInStore {
 
   private raiseCount(table: string, keyColumn: string, key: string, current: CountRow | null, now: number, clearsAt: (last: number, n: number) => number): void {
     const failures = (current?.failures ?? 0) + 1;
+    // A failure's time never moves backward: two requests deciding out of order keep the later time,
+    // and the clearing time is computed from the kept one (story 1.6's D-15). `clears_at` is not
+    // kept at its maximum: it legitimately drops when the count reaches its threshold.
+    const kept = Math.max(current?.last_failure_at ?? now, now);
     this.exec(
       `INSERT INTO ${table} (${keyColumn}, failures, last_failure_at, clears_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT (${keyColumn}) DO UPDATE SET failures = excluded.failures, last_failure_at = excluded.last_failure_at,
-         clears_at = excluded.clears_at`,
+       ON CONFLICT (${keyColumn}) DO UPDATE SET failures = excluded.failures,
+         last_failure_at = MAX(${table}.last_failure_at, excluded.last_failure_at), clears_at = excluded.clears_at`,
       key,
       failures,
       now,
-      clearsAt(now, failures),
+      clearsAt(kept, failures),
     );
   }
 
@@ -582,8 +586,17 @@ export class SignInStore {
    * (not counted). `email` is compared exactly after `normaliseEmail` (D-15); `address` is the
    * request's address key, `unknown` when absent (D-11); `cookies` are the request's cookies with
    * the session prefix, of which this object uses the two named with its identifier.
+   *
+   * `now` is the request's time, used to read the marker; `decidingClock` is read once, after the
+   * last await before the deciding step, and the pruning, the counting and the ticket's expiry use that reading (never
+   * earlier than `now`; story 1.6's D-15). It defaults to `now`; the installation object passes the
+   * real clock.
    */
-  async attempt(input: { email: string; address: string; cookies: Record<string, string> }, now: number): Promise<SignInAttemptCounted> {
+  async attempt(
+    input: { email: string; address: string; cookies: Record<string, string> },
+    now: number,
+    decidingClock: () => number = () => now,
+  ): Promise<SignInAttemptCounted> {
     this.work = { rowsRead: 0, rowsWritten: 0 };
     const email = normaliseEmail(input.email);
     // Work that needs no storage first, the same steps for every email.
@@ -595,8 +608,10 @@ export class SignInStore {
     const marker = markerValue !== undefined ? await readMarker(keys.marker, markerValue, now) : null;
     const pendingHash = await this.presentedPendingHash(keys.identifier, input.cookies);
 
-    // From here to the return there is no await: counting and the ticket are one step.
-    this.prune(now);
+    // From here to the return there is no await: counting and the ticket are one step, decided with
+    // one reading of the clock taken after the cryptography (D-15).
+    const decideAt = Math.max(now, decidingClock());
+    this.prune(decideAt);
     // A new attempt discards the pending sign-in this browser presents, before the wait check and
     // outside the counting transaction, so an attempt refused with a wait discards it too (D-3).
     if (pendingHash !== null) this.exec(`DELETE FROM ${PENDING_TABLE} WHERE token_hash = ?`, pendingHash);
@@ -606,7 +621,7 @@ export class SignInStore {
 
     const ticket = randomHex(TICKET_BYTES);
     this.storage.transactionSync(() => {
-      const counted = this.countAttempt({ emailKey, markerId, address: input.address }, now);
+      const counted = this.countAttempt({ emailKey, markerId, address: input.address }, decideAt);
       this.exec(
         `INSERT INTO ${TICKETS_TABLE} (ticket, user_id, email_key, address_failure_id, marker_id, hash_identity,
            presented_session_hash, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -617,7 +632,7 @@ export class SignInStore {
         counted.usableMarker,
         account ? hashIdentity(account) : null,
         presentedSessionHash,
-        now + SIGNIN_TICKET_TTL_MS,
+        decideAt + SIGNIN_TICKET_TTL_MS,
       );
     });
 
@@ -651,8 +666,13 @@ export class SignInStore {
    * pending row with the ticket's bindings, expiring 5 minutes later (CA-46), clears no count,
    * writes no session and answers the pending token; only the token's hash is stored. The row is
    * written under a key mismatch too, so recovery codes still work (D-15).
+   *
+   * `decidingClock` is read once, after the last await before the deciding step; the ticket's consumption, the pending row's
+   * expiry, the session, the marker and the answered sign-in time all use that reading (never
+   * earlier than `now`; story 1.6's D-15). It defaults to `now`; the installation object passes the
+   * real clock.
    */
-  async complete(ticket: string, outcome: "success" | "failure", now: number): Promise<SignInCompletion> {
+  async complete(ticket: string, outcome: "success" | "failure", now: number, decidingClock: () => number = () => now): Promise<SignInCompletion> {
     this.work = { rowsRead: 0, rowsWritten: 0 };
     const session = await this.prepareSession();
     const freshMarkerId = newMarkerId();
@@ -660,15 +680,17 @@ export class SignInStore {
     const pendingHash = await sessionTokenHash(pendingToken);
 
     // From here to the end of the write there is no await: the ticket's consumption, the account
-    // check and the session or pending row are one synchronous step (finding 22).
-    this.prune(now);
+    // check and the session or pending row are one synchronous step (finding 22), decided with one
+    // reading of the clock taken after the cryptography (D-15).
+    const decideAt = Math.max(now, decidingClock());
+    this.prune(decideAt);
     const row = this.storage.transactionSync(
       () =>
         this.exec<TicketRow & Record<string, SqlStorageValue>>(
           `DELETE FROM ${TICKETS_TABLE} WHERE ticket = ? AND expires_at > ?
            RETURNING user_id, email_key, address_failure_id, marker_id, hash_identity, presented_session_hash`,
           ticket,
-          now,
+          decideAt,
         )[0] ?? null,
     );
     if (!row || outcome !== "success" || row.user_id === null) throw new OperationRefusal("signin_failed");
@@ -691,7 +713,7 @@ export class SignInStore {
           row.marker_id,
           row.hash_identity,
           row.presented_session_hash,
-          now + PENDING_SIGNIN_TTL_MS,
+          decideAt + PENDING_SIGNIN_TTL_MS,
         );
       });
       return { kind: "pending", identifier: session.identifier, pendingToken };
@@ -700,16 +722,16 @@ export class SignInStore {
     const markerId = row.marker_id ?? freshMarkerId;
     this.storage.transactionSync(() => {
       this.clearCounts({ emailKey: row.email_key, markerId: row.marker_id, addressFailureId: row.address_failure_id });
-      this.writeSession(user.id, row.presented_session_hash, session.tokenHash, now);
+      this.writeSession(user.id, row.presented_session_hash, session.tokenHash, decideAt);
     });
 
     return {
       kind: "signedIn",
       identifier: session.identifier,
       sessionToken: session.sessionToken,
-      marker: await this.sessionMarker(session, user.id, markerId, now),
+      marker: await this.sessionMarker(session, user.id, markerId, decideAt),
       account: { id: user.id, name: user.name },
-      signedInAt: new Date(now).toISOString(),
+      signedInAt: new Date(decideAt).toISOString(),
     };
   }
 

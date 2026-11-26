@@ -120,7 +120,9 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("signInAttempt", {
       run: (raw): Promise<SignInAttemptCounted> => {
         const input = parseOperationInput(signInAttemptInput, raw);
-        return this.signIn.attempt(input, Date.now());
+        // The request's time, and a fresh reading for the deciding step after the cryptography, so
+        // counts are raised and the ticket dated at the time they are decided (story 1.6's D-15).
+        return this.signIn.attempt(input, Date.now(), () => Date.now());
       },
     });
 
@@ -129,7 +131,9 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("completeSignIn", {
       run: (raw): Promise<SignInCompletion> => {
         const input = parseOperationInput(completeSignInInput, raw);
-        return this.signIn.complete(input.ticket, input.outcome, Date.now());
+        // A fresh reading for the deciding step, so a ticket that expires while the session is
+        // prepared is expired there (D-15).
+        return this.signIn.complete(input.ticket, input.outcome, Date.now(), () => Date.now());
       },
     });
 
@@ -209,7 +213,9 @@ export class Installation extends ObjectBase<Env> {
 
     // Two-step verification (story 1.5, spec 2). Each identifies the account from the presented
     // session cookie; the key arrives only in the input (D-22). Every one but the state read
-    // writes, and none is retried after a bare reset.
+    // writes, and none is retried after a bare reset. Each one that writes is passed the real clock
+    // as its deciding clock, read once after its cryptography, so a ticket or set-up that expires
+    // while the cryptography runs is expired at the deciding step (story 1.6's D-15).
 
     // The signed-in account's state (D-12): writes nothing, so it may be retried.
     this.ops.set("twoStepState", {
@@ -224,7 +230,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("accountCheck", {
       run: (raw): Promise<AccountCheckCounted> => {
         const input = parseOperationInput(accountCheckInput, raw);
-        return this.twoStep.accountCheck(input, Date.now());
+        return this.twoStep.accountCheck(input, Date.now(), () => Date.now());
       },
     });
 
@@ -232,7 +238,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("startTwoStep", {
       run: (raw): Promise<TwoStepStarted> => {
         const input = parseOperationInput(startTwoStepInput, raw);
-        return this.twoStep.startTwoStep(input, Date.now());
+        return this.twoStep.startTwoStep(input, Date.now(), () => Date.now());
       },
     });
 
@@ -240,7 +246,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("confirmTwoStep", {
       run: (raw): Promise<RecoveryCodesMade> => {
         const input = parseOperationInput(confirmTwoStepInput, raw);
-        return this.twoStep.confirmTwoStep(input, Date.now());
+        return this.twoStep.confirmTwoStep(input, Date.now(), () => Date.now());
       },
     });
 
@@ -248,7 +254,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("turnOffTwoStep", {
       run: (raw): Promise<TwoStepTurnedOff> => {
         const input = parseOperationInput(turnOffTwoStepInput, raw);
-        return this.twoStep.turnOffTwoStep(input, Date.now());
+        return this.twoStep.turnOffTwoStep(input, Date.now(), () => Date.now());
       },
     });
 
@@ -256,7 +262,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("renewRecoveryCodes", {
       run: (raw): Promise<RecoveryCodesMade> => {
         const input = parseOperationInput(renewRecoveryCodesInput, raw);
-        return this.twoStep.renewRecoveryCodes(input, Date.now());
+        return this.twoStep.renewRecoveryCodes(input, Date.now(), () => Date.now());
       },
     });
   }
