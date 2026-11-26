@@ -290,6 +290,14 @@ export class TwoStepStore implements TwoStepAccess {
     this.sql.exec(`UPDATE ${TWO_STEP_TABLE} SET last_step = ? WHERE account_id = ?`, step, accountId);
   }
 
+  /**
+   * Synchronous: deletes the account's account-check tickets, all of them unused, since a completion
+   * consumes its ticket (story 1.6, D-7: "Sign out everywhere else").
+   */
+  deleteAccountChecks(accountId: string): void {
+    this.sql.exec(`DELETE FROM ${ACCOUNT_CHECK_TICKETS_TABLE} WHERE account_id = ?`, accountId);
+  }
+
   /** Synchronous: deletes the account's recovery code with this hash, once (`DELETE … RETURNING`). */
   useRecoveryCode(accountId: string, codeHash: string): boolean {
     return (

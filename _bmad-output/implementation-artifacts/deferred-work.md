@@ -457,3 +457,11 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: the story 1.6 orchestrator, for a ruling with Kevin (accept as a stated limit of D-15, or measure it, for example in the optional deployed run of spec 9).
   Status: open, deferred.
   update (2026-11-26, orchestrator ruling, Claude, accepted on Kevin's instruction): no code change. To be measured on the next deployed run on the test account (story 1.6 spec 9 if Kevin approves it, otherwise story 1.18): whether the clock read after scrypt in the installation object differs from the request's time. Until then the deciding clock is at worst equal to the request's time, which is the behaviour before spec 1.
+
+## Deferred from: story 1.6 spec 2b review (2026-11-26)
+
+- source_spec: `_bmad-output/specs/spec-story-1-6-my-account-and-sessions/stories/2b-session-list-ending-others-rotation-and-tombstone.md` (Review Triage Log, row 10)
+  summary: If "Sign out everywhere else" commits but its reply never reaches the browser, the browser keeps only the rotated-away cookie, which grants nothing, so the current device is signed out with the others.
+  evidence: Raised by the Blind Hunter and the Edge Case Hunter in round 1, read in the code: `endOtherSessions` rotates the current session in its step and is correctly not retried after a bare reset. The same holds for spec 3's password change. The person signs in again; the session-ended state (spec 7a1) shows the dialog. Options: accept it as a stated cost of the rotation (finding 4), or make a repeat within 60 s on the old cookie answer the same new token (a stored mapping, a new design).
+  owner: story 1.6 spec 4b (the sign-out-others and password routes); its builder records how the route and the page meet a lost reply, after the orchestrator's ruling.
+  Status: open, deferred.

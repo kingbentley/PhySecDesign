@@ -16,7 +16,7 @@ import {
   type InvitationCreated,
 } from "../server/installation/invitationStore";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
-import { SESSIONS_TABLE, type SignInAttemptCounted, type SignInCompleted } from "../server/installation/signInStore";
+import { SESSION_ROTATION_TTL_MS, SESSIONS_TABLE, type SignInAttemptCounted, type SignInCompleted } from "../server/installation/signInStore";
 import { callObject } from "../server/objects/call";
 import { INVITATION_TTL_MS } from "../shared/invitation";
 import { SESSION_MAX_AGE_MS } from "../shared/signin";
@@ -500,7 +500,9 @@ describe("accepting an invitation", () => {
     );
     const sessions = await sessionsOf(name);
     expect(sessions.map((row) => row.user_id)).toEqual([done.account.id]);
-    expect(await sessionInfoAt(name, cookies, T0 + 2 * SECOND)).toMatchObject({ signedIn: false, clearSession: true });
+    // Read once the replaced session's 60-second tombstone is over (story 1.6 spec 2b, C1): before
+    // then the read answers signed out without clearing (session-list-store.test.ts).
+    expect(await sessionInfoAt(name, cookies, T0 + SECOND + SESSION_ROTATION_TTL_MS)).toMatchObject({ signedIn: false, clearSession: true });
     expect(done.marker.split(".")[2]).not.toBe("a".repeat(32));
     expect(done.marker.split(".")[2]).toMatch(/^[0-9a-f]{32}$/);
   });
@@ -654,9 +656,12 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       if (!result?.ok) throw new Error(`${operation} did not succeed`);
       return result.value as T;
     };
+    // The sweep's session: the completed sign-in's, or its new token once endOtherSessions has rotated it (story 1.6 spec 2b).
     const sessionCookies = () => {
       const done = value<SignInCompleted>("completeSignIn");
-      return { [sessionCookieName(done.identifier)]: done.sessionToken };
+      const rotated = results.get("endOtherSessions");
+      const token = rotated?.ok ? (rotated.value as { sessionToken: string }).sessionToken : done.sessionToken;
+      return { [sessionCookieName(done.identifier)]: token };
     };
     const ticketFor = async (operation: string, input: unknown) => {
       const result = await call(operation, input);
@@ -710,6 +715,18 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       ],
       // Discards only a presented pending sign-in (D-3; pull request 13, review round 1).
       ["discardPending", async () => ({ cookies: sessionCookies() })],
+      // The account's session list and ending its other sessions (story 1.6 spec 2b): a second
+      // session first, so the end succeeds with one to end; it rotates the sweep's session.
+      ["accountSessions", async () => ({ cookies: sessionCookies() })],
+      [
+        "endOtherSessions",
+        async () => {
+          const attempt = await call("signInAttempt", { email: ADMIN_EMAIL, address: "198.51.100.6", cookies: {} });
+          const second = attempt.ok ? await call("completeSignIn", { ticket: (attempt.value as SignInAttemptCounted).ticket, outcome: "success" }) : null;
+          if (!second?.ok) throw new Error("endOtherSessions fixture: the second session was refused");
+          return { cookies: sessionCookies(), accountId: value<SignInCompleted>("completeSignIn").account.id };
+        },
+      ],
       ["endSession", async () => ({ cookies: sessionCookies() })],
     ];
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
@@ -726,6 +743,8 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       const result = await call(operation, input);
       expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       if (operation === "recordUse") expect(result).toMatchObject({ ok: true, value: { live: true } });
+      // The fixture made a second session, so at least one is ended (the exact count is the sign-in sweep's).
+      if (operation === "endOtherSessions") expect((result.ok && (result.value as { sessionsEnded: number }).sessionsEnded) || 0).toBeGreaterThanOrEqual(1);
       results.set(operation, result);
       if (JSON.stringify(await invitationRows(name)) !== before.invitations) changedInvitations.push(operation);
       const after = await userIds();

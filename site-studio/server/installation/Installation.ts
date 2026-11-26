@@ -10,12 +10,16 @@ import {
   type SetupAttemptCounted,
 } from "./setupStore";
 import {
+  accountSessionsInput,
   completeSignInInput,
   cookiesInput,
+  endOtherSessionsInput,
   recordUseInput,
   secondStepOperationInput,
   signInAttemptInput,
   SignInStore,
+  type AccountSessionsListed,
+  type OtherSessionsEnded,
   type SessionEnded,
   type SessionInfo,
   type SignInAttemptCounted,
@@ -176,6 +180,25 @@ export class Installation extends ObjectBase<Env> {
       run: (raw): Promise<{ identifier: string; live: boolean }> => {
         const input = parseOperationInput(recordUseInput, raw);
         return this.signIn.recordUse(input, Date.now(), () => Date.now());
+      },
+    });
+
+    // The presented session's account and its live sessions, current first (story 1.6, D-4). Writes
+    // nothing, so it may be retried. The deciding clock is read after the cookie's hash (D-15).
+    this.ops.set("accountSessions", {
+      run: (raw): Promise<AccountSessionsListed> => {
+        const input = parseOperationInput(accountSessionsInput, raw);
+        return this.signIn.accountSessions(input, Date.now(), () => Date.now());
+      },
+    });
+
+    // "Sign out everywhere else" (story 1.6, D-7): ends the account's other sessions, pending
+    // sign-ins and tickets, and rotates the current session's token, or refuses `account_changed`.
+    // A write: never retried after a bare reset (a retry would find the old token rotated away).
+    this.ops.set("endOtherSessions", {
+      run: (raw): Promise<OtherSessionsEnded> => {
+        const input = parseOperationInput(endOtherSessionsInput, raw);
+        return this.signIn.endOtherSessions(input, Date.now(), () => Date.now());
       },
     });
 

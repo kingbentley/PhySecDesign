@@ -921,7 +921,7 @@ describe("secrets in logs (standing rule 14)", () => {
 });
 
 describe("the installation object's operations (criterion 28, standing rule 9)", () => {
-  it("change the two-step tables only in accountCheck, startTwoStep, confirmTwoStep, turnOffTwoStep, renewRecoveryCodes, secondStep and the bounded pruning", async () => {
+  it("change the two-step tables only in accountCheck, startTwoStep, confirmTwoStep, turnOffTwoStep, renewRecoveryCodes, secondStep, endOtherSessions and the bounded pruning", async () => {
     const name = "operations";
     const fingerprint = await setupCodeFingerprint("a-two-step-sweep-code");
     const call = (operation: string, input: unknown) => callObject(env.INSTALLATION, idFor(name), operation, input);
@@ -938,7 +938,8 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       if (!result.ok) throw new Error(result.body.error.code);
       return invitationSecretHash((result.value as InvitationCreated).secret);
     };
-    const twoStep = twoStepFixtures(call, sessionCookies, newDeploymentKey());
+    const sweepKey = newDeploymentKey();
+    const twoStep = twoStepFixtures(call, sessionCookies, sweepKey);
 
     // In an order that lets each fixture use what the earlier operations made; endSession last.
     const fixtures: [string, () => Promise<unknown>][] = [
@@ -978,6 +979,20 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       ],
       // Discards only a presented pending sign-in (D-3; pull request 13, review round 1).
       ["discardPending", async () => ({ cookies: sessionCookies() })],
+      // The account's session list and ending its other sessions (story 1.6 spec 2b). The end gets a
+      // second session and an unused account-check ticket first, so it succeeds with one to end and
+      // is seen to delete the account's ticket; it rotates the sweep's session.
+      ["accountSessions", async () => ({ cookies: sessionCookies() })],
+      [
+        "endOtherSessions",
+        async () => {
+          const attempt = await call("signInAttempt", { email: EMAIL, address: "198.51.100.6", cookies: {} });
+          const second = attempt.ok ? await call("completeSignIn", { ticket: (attempt.value as SignInAttemptCounted).ticket, outcome: "success" }) : null;
+          if (!second?.ok) throw new Error("endOtherSessions fixture: the second session was refused");
+          await ticketOf("accountCheck", { cookies: sessionCookies(), address: "unknown", purpose: "turn_on", deploymentKey: sweepKey });
+          return { cookies: sessionCookies(), accountId: done!.account.id };
+        },
+      ],
       ["endSession", async () => ({ cookies: sessionCookies() })],
     ];
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
@@ -992,9 +1007,12 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       if (operation === "recordUse") expect(result).toMatchObject({ ok: true, value: { live: true } });
       if (operation === "completeSignIn" && result.ok) done = result.value as SignInCompleted;
+      // The fixture made a second session, so at least one is ended (the exact count is the sign-in sweep's).
+      if (operation === "endOtherSessions") expect((result.ok && (result.value as { sessionsEnded: number }).sessionsEnded) || 0).toBeGreaterThanOrEqual(1);
+      if (operation === "endOtherSessions" && result.ok) done = { ...done!, sessionToken: (result.value as { sessionToken: string }).sessionToken };
       if ((await snapshot()) !== before) changed.push(operation);
     }
-    expect(changed.sort()).toEqual(["accountCheck", "confirmTwoStep", "renewRecoveryCodes", "secondStep", "startTwoStep", "turnOffTwoStep"]);
+    expect(changed.sort()).toEqual(["accountCheck", "confirmTwoStep", "endOtherSessions", "renewRecoveryCodes", "secondStep", "startTwoStep", "turnOffTwoStep"]);
     expect(operations.some((operation) => /restore|revision/i.test(operation))).toBe(false);
 
     // Two-step rows live only in the installation object: project rooms have none of the tables.

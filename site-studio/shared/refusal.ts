@@ -70,6 +70,13 @@ export const REFUSALS = {
   two_step_setup_expired: { status: 409, message: "This set-up has expired or was replaced. Start again." },
   two_step_already_on: { status: 409, message: "Two-step verification is already on for this account." },
   two_step_off: { status: 409, message: "Two-step verification is off for this account." },
+  // My account (story 1.6, D-8): an account-changing request whose page shows another account than
+  // the presented session's, refused in the store's deciding step. Worded so it does not tell the
+  // person to reload: the page reloads by itself for another account (wording.md).
+  account_changed: {
+    status: 409,
+    message: "This page was showing a different account from the one now signed in. Nothing was changed.",
+  },
   // The deployment key (story 1.5, D-14, D-15): no key and nothing encrypted, or a key that does
   // not match the fingerprint stored with the first encrypted value (or none once one is stored).
   deployment_key_missing: {

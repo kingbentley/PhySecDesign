@@ -12,6 +12,7 @@ import {
   IDENTITY_TABLE,
   PRUNE_BATCH,
   SESSION_DETAILS_TABLE,
+  SESSION_ROTATIONS_TABLE,
   SESSIONS_TABLE,
   SIGNIN_TABLES,
   TICKETS_TABLE,
@@ -23,7 +24,7 @@ import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import { invitationSecretHash, type InvitationCreated } from "../server/installation/invitationStore";
 import { callObject } from "../server/objects/call";
 import type { ObjectBase } from "../server/objects/ObjectBase";
-import { BELOW_THRESHOLD_CLEAR_MS, MARKER_MAX_AGE_MS, SESSION_MAX_AGE_MS, SIGNIN_TICKET_TTL_MS } from "../shared/signin";
+import { BELOW_THRESHOLD_CLEAR_MS, IDLE_LIMIT_MS, MARKER_MAX_AGE_MS, SESSION_MAX_AGE_MS, SIGNIN_TICKET_TTL_MS } from "../shared/signin";
 import { tableExists } from "./helpers";
 import { newDeploymentKey, TWO_STEP_OPERATIONS, twoStepFixtures } from "./two-step-fixtures";
 
@@ -751,11 +752,16 @@ describe("the session read (D-4 as amended, V-18)", () => {
     expect((await sessionInfoAt(name, cookies, T0 + SECOND)).signedIn).toBe(false);
   });
 
-  it("writes nothing: last use, expired rows and every table stay as they were", async () => {
+  it("writes nothing: last use, expired rows, tombstones and every table stay as they were", async () => {
     const name = "session-read-only";
     await seedUser(name, "dana@acme.test");
     const { cookies } = await signInAt(name, "dana@acme.test", T0);
     await failTimes(name, "dana@acme.test", 1, T0 + SECOND);
+    // A sign-in presenting the first session replaces it, keeping its hash as a tombstone for 60
+    // seconds (story 1.6 spec 2b, C1 test 4); the reads below present the replaced cookie, within the
+    // 60 seconds and long after, and neither deletes the tombstone.
+    await signInAt(name, "dana@acme.test", T0 + 2 * SECOND, { cookies });
+    expect(await runInDurableObject(stubFor(name), (_instance, state) => state.storage.sql.exec(`SELECT * FROM ${SESSION_ROTATIONS_TABLE}`).toArray())).toHaveLength(1);
     const everything = () =>
       runInDurableObject(stubFor(name), (_instance, state) =>
         SIGNIN_TABLES.map((table) => state.storage.sql.exec(`SELECT * FROM ${table} ORDER BY 1`).toArray()),
@@ -810,7 +816,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
     expect(await sessionsOf(name)).toHaveLength(2);
   });
 
-  it("is changed only by completeSignIn, acceptInvitation, secondStep, recordUse, endSession and the bounded pruning; sessionInfo changes nothing", async () => {
+  it("is changed only by completeSignIn, acceptInvitation, secondStep, recordUse, endOtherSessions, endSession and the bounded pruning; sessionInfo and accountSessions change nothing; session_rotations only by endOtherSessions here", async () => {
     const name = "sessions-operations";
     const fingerprint = await setupCodeFingerprint("a-set-up-code-for-this-test");
     await seedUser(name, "dana@acme.test");
@@ -820,12 +826,14 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
     expect(operations).toEqual([
       "acceptInvitation",
       "accountCheck",
+      "accountSessions",
       "completeSignIn",
       "confirmTwoStep",
       "createFirstAdministrator",
       "createInvitation",
       "deploymentKeyState",
       "discardPending",
+      "endOtherSessions",
       "endSession",
       "invitationInfo",
       "recordUse",
@@ -847,6 +855,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       if (!attempt.ok) throw new Error(attempt.body.error.code);
       return (attempt.value as SignInAttemptCounted).ticket;
     };
+    // Set by endOtherSessions' fixture: the account's other live sessions just before the call.
+    let othersBefore = 0;
     const fixtures: Record<string, () => Promise<unknown>> = {
       status: async () => null,
       setupState: async () => null,
@@ -867,6 +877,21 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         await runInDurableObject(stubFor(name), (_instance, state) => void state.storage.sql.exec(`UPDATE ${SESSIONS_TABLE} SET last_used_at = last_used_at - ?`, MINUTE));
         return { cookies: live.cookies, client: { address: "198.51.100.204", city: null, country: null } };
       },
+      // The account's session list (story 1.6 spec 2b): a read, so it changes nothing.
+      accountSessions: async () => ({ cookies: live.cookies }),
+      // Ends the account's other sessions (story 1.6 spec 2b), after making a second session, so the
+      // succeeding call is seen to end one and rotate the live session (whose new cookie the sweep
+      // then uses).
+      endOtherSessions: async () => {
+        const second = await call("completeSignIn", { ticket: await ticket(), outcome: "success" });
+        if (!second.ok) throw new Error(second.body.error.code);
+        // The other sessions live now (review round 1): the count answered is of live sessions only.
+        const at = Date.now();
+        othersBefore = (await sessionsOf(name)).filter(
+          (row) => row.user_id === live.done.account.id && Number(row.expires_at) > at && Number(row.last_used_at) > at - IDLE_LIMIT_MS,
+        ).length - 1;
+        return { cookies: live.cookies, accountId: live.done.account.id };
+      },
       acceptInvitation: async () => {
         const created = await call("createInvitation", { email: "accepting@acme.test", name: "Accepting Person", role: "standard", cookies: live.cookies });
         if (!created.ok) throw new Error(created.body.error.code);
@@ -879,23 +904,37 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       ...twoStepFixtures(call, () => live.cookies, newDeploymentKey()),
     };
     const changed: string[] = [];
-    // The two-step operations in the order their fixtures need; endSession last, so the live session
-    // is there for the others.
+    const changedRotations: string[] = [];
+    // The two-step operations in the order their fixtures need; endOtherSessions (which rotates the
+    // live session) and endSession last, so the live session is there for the others.
     const twoStepOperations: readonly string[] = TWO_STEP_OPERATIONS;
-    const order = [...operations.filter((op) => op !== "endSession" && !twoStepOperations.includes(op)), ...TWO_STEP_OPERATIONS, "endSession"];
+    const last = ["endOtherSessions", "endSession"];
+    const order = [...operations.filter((op) => !last.includes(op) && !twoStepOperations.includes(op)), ...TWO_STEP_OPERATIONS, ...last];
     expect([...order].sort()).toEqual(operations);
     for (const operation of order) {
       const input = await fixtures[operation]!();
       // The sessions and their details rows (story 1.6 spec 2a).
       const snapshot = async () => JSON.stringify([await sessionsOf(name), await runInDurableObject(stubFor(name), (_instance, state) => state.storage.sql.exec(`SELECT * FROM ${SESSION_DETAILS_TABLE} ORDER BY token_hash`).toArray())]);
+      // The tombstones (story 1.6 spec 2b, C1 test 4).
+      const rotations = () => runInDurableObject(stubFor(name), (_instance, state) => JSON.stringify(state.storage.sql.exec(`SELECT * FROM ${SESSION_ROTATIONS_TABLE} ORDER BY old_hash`).toArray()));
       const before = await snapshot();
+      const rotationsBefore = await rotations();
       const result = await call(operation, input);
       // Each two-step operation must succeed, so its success is what the sessions table is compared against.
       if (twoStepOperations.includes(operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       if (operation === "recordUse") expect(result).toMatchObject({ ok: true, value: { live: true } });
+      if (operation === "accountSessions") expect(result).toMatchObject({ ok: true, value: { accountId: live.done.account.id } });
+      if (operation === "endOtherSessions") {
+        expect(othersBefore).toBeGreaterThanOrEqual(1);
+        expect(result).toMatchObject({ ok: true, value: { sessionsEnded: othersBefore } });
+        if (result.ok) live.cookies = { [sessionCookieName(live.done.identifier)]: (result.value as { sessionToken: string }).sessionToken };
+      }
       if ((await snapshot()) !== before) changed.push(operation);
+      if ((await rotations()) !== rotationsBefore) changedRotations.push(operation);
     }
-    expect(changed.sort()).toEqual(["acceptInvitation", "completeSignIn", "endSession", "recordUse", "secondStep"]);
+    expect(changed.sort()).toEqual(["acceptInvitation", "completeSignIn", "endOtherSessions", "endSession", "recordUse", "secondStep"]);
+    // No fixture here presents a session to a replacing sign-in, so only the rotation writes a tombstone.
+    expect(changedRotations).toEqual(["endOtherSessions"]);
 
     // The pruning: an attempt or a completion removes an expired session row; the read does not.
     const expiredHash = "e".repeat(64);
@@ -913,10 +952,11 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
     await call("signInAttempt", { email: "dana@acme.test", address: "198.51.100.203", cookies: {} });
     expect(await hashes()).toEqual(beforeAttempt);
 
-    // Sessions are only in the installation object: project rooms have no sessions table.
+    // Sessions and their tombstones (story 1.6 spec 2b) are only in the installation object: project
+    // rooms have neither table.
     const room = env.PROJECT_ROOM.get(env.PROJECT_ROOM.idFromName(name));
     const roomHasSessions = await runInDurableObject(room as unknown as DurableObjectStub<Installation>, (_instance, state) =>
-      tableExists(state.storage.sql, SESSIONS_TABLE),
+      [SESSIONS_TABLE, SESSION_ROTATIONS_TABLE].some((table) => tableExists(state.storage.sql, table)),
     );
     expect(roomHasSessions).toBe(false);
   });

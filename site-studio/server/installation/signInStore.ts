@@ -81,6 +81,15 @@ import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 //   through `deleteSessions`, which deletes the details rows of the hashes it removed; `prune` also
 //   sweeps a bounded number of details rows left without a session. No foreign key or trigger.
 //
+// Story 1.6, spec 2b (D-4 order, D-7 and D-8 store side, collision C1 as ruled):
+// - `accountSessions` lists the presented account's live sessions, current first; it writes nothing.
+// - `endOtherSessions` ends every other session of the account with its pending sign-ins and
+//   tickets, and gives the current session a new token with its times kept (`rotateSession`), or
+//   refuses `account_changed` when the page shows another account.
+// - `session_rotations` keeps each replaced or rotated-away hash 60 seconds. The session read on
+//   such a hash answers signed out without the clearing line; every other operation finds no
+//   session under it, so it opens nothing. Rows go with the bounded prune.
+//
 // The second sign-in step (story 1.5, spec 3: D-3, D-4, D-6, D-13, D-15, CA-46, CA-47). For an
 // active account with two-step verification on, a correct completion writes no session: in the
 // step that consumes the ticket it writes a pending row carrying the ticket's bindings, keyed by the
@@ -105,6 +114,8 @@ export const IDENTITY_TABLE = "signin_identity";
 export const PENDING_TABLE = "signin_pending";
 /** Each session's device label, address and place (story 1.6, D-3), keyed by the token's hash. */
 export const SESSION_DETAILS_TABLE = "session_details";
+/** The hash of each replaced or rotated-away session, kept 60 seconds (story 1.6, collision C1). */
+export const SESSION_ROTATIONS_TABLE = "session_rotations";
 export const SIGNIN_TABLES = [
   SESSIONS_TABLE,
   EMAIL_FAILURES_TABLE,
@@ -114,7 +125,11 @@ export const SIGNIN_TABLES = [
   IDENTITY_TABLE,
   PENDING_TABLE,
   SESSION_DETAILS_TABLE,
+  SESSION_ROTATIONS_TABLE,
 ] as const;
+
+/** How long a replaced or rotated-away session's hash is kept in `session_rotations` (C1 as ruled). */
+export const SESSION_ROTATION_TTL_MS = 60_000;
 
 /** The most expired rows deleted from one table by one attempt or completion. */
 export const PRUNE_BATCH = 20;
@@ -138,6 +153,17 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS sessions_expires_at ON ${SESSIONS_TABLE} (expires_at)`,
   // For the idle prune (story 1.6, D-2).
   `CREATE INDEX IF NOT EXISTS sessions_last_used_at ON ${SESSIONS_TABLE} (last_used_at)`,
+  // For an account's session list and ending its other sessions (story 1.6, D-4, D-7); an index,
+  // not a column, so `sessions` keeps its shape.
+  `CREATE INDEX IF NOT EXISTS sessions_user_id ON ${SESSIONS_TABLE} (user_id)`,
+  // Story 1.6, collision C1 as ruled: the tombstone of a replaced or rotated-away session. It holds
+  // the old token's hash and the time it stops being answered without the clearing line, never a
+  // token, and grants nothing.
+  `CREATE TABLE IF NOT EXISTS ${SESSION_ROTATIONS_TABLE} (
+     old_hash TEXT PRIMARY KEY,
+     until INTEGER NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS session_rotations_until ON ${SESSION_ROTATIONS_TABLE} (until)`,
   // Story 1.6, D-3: a new table, so existing installations get it too (standing rule 8); `sessions`
   // keeps its shape. `address` is canonical (at most 45 characters), `city` at most 80, `country`
   // two letters; each may be null.
@@ -242,6 +268,14 @@ export const useClientField = z
 export const recordUseInput = z.object({ cookies: cookiesField, client: useClientField }).strict();
 export type RecordUseInput = z.output<typeof recordUseInput>;
 
+/** An account's identifier as a page sends it (story 1.6, D-8); compared, never looked up by itself. */
+export const accountIdField = z.string().min(1).max(100);
+/** The account's session list (story 1.6, D-4): the request's cookies only. */
+export const accountSessionsInput = z.object({ cookies: cookiesField }).strict();
+/** "Sign out everywhere else" (story 1.6, D-7): the request's cookies and the account the page shows. */
+export const endOtherSessionsInput = z.object({ cookies: cookiesField, accountId: accountIdField }).strict();
+export type EndOtherSessionsInput = z.output<typeof endOtherSessionsInput>;
+
 export const signInAttemptInput = z.object({ email: signInEmailField, address: addressField, cookies: cookiesField }).strict();
 export const completeSignInInput = z
   .object({ ticket: z.string().regex(/^[0-9a-f]{64}$/), outcome: z.enum(["success", "failure"]), client: sessionClientField.optional() })
@@ -323,6 +357,8 @@ export interface TwoStepAccess {
   setLastStep(accountId: string, step: number): void;
   /** Synchronous: deletes the account's recovery code with this hash; true when one was deleted. */
   useRecoveryCode(accountId: string, codeHash: string): boolean;
+  /** Synchronous: deletes the account's unused account-check tickets (story 1.6, D-7). */
+  deleteAccountChecks(accountId: string): void;
 }
 
 /** An installation role (story 1.2's `users.role`). */
@@ -368,6 +404,35 @@ export type SessionInfo =
 export interface SessionEnded {
   identifier: string;
   ended: boolean;
+}
+
+/** One live session of the account, as the list shows it (story 1.6, D-4, D-8): no hash or token. */
+export interface AccountSession {
+  /** The session the request presented. */
+  current: boolean;
+  /** The label `deviceLabel` made from the browser's `User-Agent`, or null when none was recorded (the page shows "Unknown device"). */
+  device: string | null;
+  /** UTC, ISO 8601. */
+  lastUsedAt: string;
+  address: string | null;
+  city: string | null;
+  country: string | null;
+}
+
+/** The presented session's account and its live sessions, current first (story 1.6, D-4). */
+export interface AccountSessionsListed {
+  identifier: string;
+  accountId: string;
+  sessions: AccountSession[];
+}
+
+/** What "Sign out everywhere else" answers the Worker (story 1.6, D-7). */
+export interface OtherSessionsEnded {
+  /** The other sessions that were live at the deciding time; dead rows are deleted but not counted. */
+  sessionsEnded: number;
+  identifier: string;
+  /** The current session's new token: goes only into the `Set-Cookie` line; never logged. */
+  sessionToken: string;
 }
 
 /** Rows read and written by the store's last attempt or completion, for the bounded-work test. */
@@ -437,6 +502,19 @@ interface Keys {
   identifier: string;
   marker: CryptoKey;
   email: CryptoKey;
+}
+
+/**
+ * The one live-session condition on a `sessions` row (story 1.6, D-2): before 30 days after its
+ * sign-in and before 24 hours after its last use, at `now`. `liveSessionAccount`, the session list
+ * and the count of sessions ended all use it (review round 1), with `liveSessionBindings(now)`.
+ */
+function liveSessionCondition(alias: string): string {
+  return `${alias}.expires_at > ? AND ${alias}.last_used_at > ?`;
+}
+
+function liveSessionBindings(now: number): [number, number] {
+  return [now, now - IDLE_LIMIT_MS];
 }
 
 export class SignInStore {
@@ -552,6 +630,8 @@ export class SignInStore {
       [EMAIL_FAILURES_TABLE, "clears_at"],
       [MARKER_FAILURES_TABLE, "clears_at"],
       [ADDRESS_FAILURES_TABLE, "clears_at"],
+      // Tombstones whose 60 seconds are over (story 1.6, C1), with the sessions' bounded prune.
+      [SESSION_ROTATIONS_TABLE, "until"],
     ];
     for (const [table, column] of batches) {
       this.exec(`DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} WHERE ${column} <= ? ORDER BY ${column} LIMIT ?)`, now, PRUNE_BATCH);
@@ -988,7 +1068,7 @@ export class SignInStore {
       discard();
       if (input.method === "code") access.setLastStep(row.user_id, matched!);
       this.clearCounts({ emailKey: row.email_key, markerId: row.marker_id, addressFailureId: row.address_failure_id });
-      if (presentedNow !== null && presentedNow !== row.presented_session_hash) this.deleteSessions("token_hash = ?", presentedNow);
+      if (presentedNow !== null && presentedNow !== row.presented_session_hash) this.replaceSession(presentedNow, decideAt);
       this.writeSession(row.user_id, row.presented_session_hash, session.tokenHash, decideAt, input.client ?? null);
       return { userId: user.id, name: user.name, markerId: row.marker_id ?? freshMarkerId };
     });
@@ -1037,13 +1117,13 @@ export class SignInStore {
   }
 
   /**
-   * Ends the presented session, if any, and stores the new session's hash with its sign-in time and
-   * last use set to `now` and its expiry 30 days later, with its details row (story 1.6, D-3): the
-   * client's details, or a row of nulls when the caller has none. Synchronous: call it inside the
-   * transaction that decides the account.
+   * Ends the presented session, if any, keeping its hash 60 seconds as a tombstone (story 1.6, C1),
+   * and stores the new session's hash with its sign-in time and last use set to `now` and its expiry
+   * 30 days later, with its details row (story 1.6, D-3): the client's details, or a row of nulls
+   * when the caller has none. Synchronous: call it inside the transaction that decides the account.
    */
   writeSession(userId: string, presentedSessionHash: string | null, tokenHash: string, now: number, details: SessionDetails | null): void {
-    if (presentedSessionHash !== null) this.deleteSessions("token_hash = ?", presentedSessionHash);
+    if (presentedSessionHash !== null) this.replaceSession(presentedSessionHash, now);
     this.exec(
       `INSERT INTO ${SESSIONS_TABLE} (token_hash, user_id, signed_in_at, last_used_at, expires_at) VALUES (?, ?, ?, ?, ?)`,
       tokenHash,
@@ -1075,6 +1155,139 @@ export class SignInStore {
     return hashes;
   }
 
+  /**
+   * Ends a session another one replaces (sign-in completion, second step, accepted invitation) or a
+   * rotation moves away from (story 1.6, C1 as ruled): deleted through `deleteSessions`, and its hash
+   * written to `session_rotations` until `now + SESSION_ROTATION_TTL_MS`, so a session read still in
+   * flight on the old cookie does not clear the new one. Written whether or not the hash named a
+   * session still stored: the browser held that cookie either way. The tombstone grants nothing.
+   * Synchronous: call it inside the caller's step.
+   */
+  private replaceSession(oldHash: string, now: number): void {
+    this.deleteSessions("token_hash = ?", oldHash);
+    this.exec(
+      `INSERT INTO ${SESSION_ROTATIONS_TABLE} (old_hash, until) VALUES (?, ?)
+       ON CONFLICT (old_hash) DO UPDATE SET until = MAX(${SESSION_ROTATIONS_TABLE}.until, excluded.until)`,
+      oldHash,
+      now + SESSION_ROTATION_TTL_MS,
+    );
+  }
+
+  /**
+   * Gives a live session a new token (story 1.6, D-5, D-7; finding 4): the new hash gets the old
+   * row's account, sign-in time, last use and expiry (CA-47 not extended), the details row moves to
+   * it, and the old hash is deleted and kept as a tombstone (`replaceSession`). Synchronous: call it
+   * inside the caller's step, after `prepareSession` made the new token and after the caller found
+   * the old session live. Used by `endOtherSessions` and, from spec 3, the password change. Throws
+   * (rolling the caller's step back) when no session is stored under `oldHash`, so a wrong call
+   * never answers a token naming no session (review round 1). Answers the session's account.
+   */
+  rotateSession(oldHash: string, newHash: string, now: number): string {
+    const moved = this.exec<{ user_id: string }>(
+      `INSERT INTO ${SESSIONS_TABLE} (token_hash, user_id, signed_in_at, last_used_at, expires_at)
+         SELECT ?, user_id, signed_in_at, last_used_at, expires_at FROM ${SESSIONS_TABLE} WHERE token_hash = ?
+       RETURNING user_id`,
+      newHash,
+      oldHash,
+    );
+    if (moved.length !== 1) throw new Error("rotateSession: no session is stored under the old hash.");
+    this.exec(`UPDATE ${SESSION_DETAILS_TABLE} SET token_hash = ? WHERE token_hash = ?`, newHash, oldHash);
+    this.replaceSession(oldHash, now);
+    return moved[0]!.user_id;
+  }
+
+  /**
+   * Ends every session of the account but `keptHash`, with their details, deletes the account's
+   * pending sign-ins, sign-in tickets and unused account-check tickets, and rotates the kept session
+   * to `newHash` (story 1.6, D-7). Answers how many of the ended sessions were live at `now`; dead
+   * rows are deleted but not counted (finding 25). Synchronous: call it inside the step that found
+   * `keptHash` live for this account. Spec 3's password change uses it too. Throws (rolling the
+   * caller's step back) when `keptHash` is not a stored session of `accountId` (review round 1).
+   */
+  endOthersAndRotate(accountId: string, keptHash: string, newHash: string, now: number): number {
+    const access = this.twoStep;
+    if (!access) throw new Error("The two-step rows are not attached to the sign-in store.");
+    const kept = this.exec<{ user_id: string }>(`SELECT user_id FROM ${SESSIONS_TABLE} WHERE token_hash = ?`, keptHash)[0];
+    if (kept?.user_id !== accountId) throw new Error("endOthersAndRotate: the kept session is not the account's.");
+    const live = this.exec<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM ${SESSIONS_TABLE} s WHERE s.user_id = ? AND s.token_hash != ? AND ${liveSessionCondition("s")}`,
+      accountId,
+      keptHash,
+      ...liveSessionBindings(now),
+    )[0]!.n;
+    this.deleteSessions("user_id = ? AND token_hash != ?", accountId, keptHash);
+    this.exec(`DELETE FROM ${PENDING_TABLE} WHERE user_id = ?`, accountId);
+    this.exec(`DELETE FROM ${TICKETS_TABLE} WHERE user_id = ?`, accountId);
+    access.deleteAccountChecks(accountId);
+    this.rotateSession(keptHash, newHash, now);
+    return live;
+  }
+
+  /**
+   * The presented session's account and its sessions live at the deciding time (story 1.6, D-4):
+   * the current one first, then by `last_used_at DESC, signed_in_at DESC, token_hash`, each with its
+   * device, canonical address and place (null where none is recorded), never its hash. Writes
+   * nothing. `not_signed_in` without a live presented session; a rotated-away hash is one.
+   *
+   * `decidingClock` is read once, after the cookie's hash is made (story 1.6's D-15). It defaults to
+   * `now`; the installation object passes the real clock.
+   */
+  async accountSessions(input: { cookies: Record<string, string> }, now: number, decidingClock: () => number = () => now): Promise<AccountSessionsListed> {
+    const { identifier, tokenHash } = await this.presentedSession(input.cookies);
+    // From here to the return there is no await.
+    const decideAt = Math.max(now, decidingClock());
+    const account = this.liveSessionAccount(tokenHash, decideAt);
+    if (!account || tokenHash === null) throw new OperationRefusal("not_signed_in");
+    const rows = this.sql
+      .exec<{ current: number; last_used_at: number; device: string | null; address: string | null; city: string | null; country: string | null }>(
+        `SELECT s.token_hash = ? AS current, s.last_used_at AS last_used_at, d.device AS device, d.address AS address, d.city AS city,
+           d.country AS country
+         FROM ${SESSIONS_TABLE} s LEFT JOIN ${SESSION_DETAILS_TABLE} d ON d.token_hash = s.token_hash
+         WHERE s.user_id = ? AND ${liveSessionCondition("s")}
+         ORDER BY current DESC, s.last_used_at DESC, s.signed_in_at DESC, s.token_hash`,
+        tokenHash,
+        account.id,
+        ...liveSessionBindings(decideAt),
+      )
+      .toArray();
+    return {
+      identifier,
+      accountId: account.id,
+      sessions: rows.map((row) => ({
+        current: row.current === 1,
+        device: row.device,
+        lastUsedAt: new Date(row.last_used_at).toISOString(),
+        address: row.address,
+        city: row.city,
+        country: row.country,
+      })),
+    };
+  }
+
+  /**
+   * "Sign out everywhere else" (story 1.6, D-7 store side): in one synchronous step after the new
+   * token is made, refuses `not_signed_in` without a live presented session and `account_changed`
+   * when its account is not `accountId` (D-8), both changing nothing; otherwise `endOthersAndRotate`.
+   * Answers the live sessions ended, the identifier and the current session's new token.
+   *
+   * `decidingClock` is read once, after the cryptography, and the checks, the deletes and the
+   * tombstone use that reading (never earlier than `now`; story 1.6's D-15). It defaults to `now`;
+   * the installation object passes the real clock.
+   */
+  async endOtherSessions(input: EndOtherSessionsInput, now: number, decidingClock: () => number = () => now): Promise<OtherSessionsEnded> {
+    const { identifier, tokenHash } = await this.presentedSession(input.cookies);
+    const session = await this.prepareSession();
+    // From here to the return there is no await: the checks and every write are one step.
+    const decideAt = Math.max(now, decidingClock());
+    const sessionsEnded = this.storage.transactionSync(() => {
+      const account = this.liveSessionAccount(tokenHash, decideAt);
+      if (!account || tokenHash === null) throw new OperationRefusal("not_signed_in");
+      if (account.id !== input.accountId) throw new OperationRefusal("account_changed");
+      return this.endOthersAndRotate(account.id, tokenHash, session.tokenHash, decideAt);
+    });
+    return { sessionsEnded, identifier, sessionToken: session.sessionToken };
+  }
+
   /** The signed marker for the account just signed in (story 1.3's D-3). */
   sessionMarker(session: PreparedSession, userId: string, markerId: string, now: number): Promise<string> {
     return makeMarker(session.markerKey, userId, markerId, now);
@@ -1095,18 +1308,18 @@ export class SignInStore {
   /**
    * The account of a live session: one stored under this hash, before 30 days after its sign-in and
    * before 24 hours after its last use (story 1.6, D-2), for an active account. Synchronous and
-   * read-only, so a caller can decide and write in one step. This is the one live-session condition:
-   * the session read, `recordUse` and every operation that finds an account by its session use it.
+   * read-only, so a caller can decide and write in one step. The session read, `recordUse` and every
+   * operation that finds an account by its session use it; its time condition is
+   * `liveSessionCondition`, which the session list and the count of sessions ended share.
    */
   liveSessionAccount(tokenHash: string | null, now: number): LiveSessionAccount | null {
     if (tokenHash === null) return null;
     const found = this.sql
       .exec<{ id: string; name: string; role: string; signed_in_at: number }>(
         `SELECT u.id AS id, u.name AS name, u.role AS role, s.signed_in_at AS signed_in_at FROM ${SESSIONS_TABLE} s
-           JOIN ${USERS_TABLE} u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ? AND s.last_used_at > ? AND u.active = 1`,
+           JOIN ${USERS_TABLE} u ON u.id = s.user_id WHERE s.token_hash = ? AND ${liveSessionCondition("s")} AND u.active = 1`,
         tokenHash,
-        now,
-        now - IDLE_LIMIT_MS,
+        ...liveSessionBindings(now),
       )
       .toArray()[0];
     if (!found) return null;
@@ -1118,8 +1331,9 @@ export class SignInStore {
    * no pruning, no last-use update. A session is live before 30 days after its sign-in and before
    * 24 hours after its last use (story 1.6, D-2), for an active account. Anything else, including a
    * cookie that is ended, unknown or malformed, is "not signed in"; a presented but dead cookie is
-   * flagged for clearing. A cookie named with another identifier is not this installation's and is
-   * left alone.
+   * flagged for clearing, except a replaced or rotated-away one before its tombstone's `until`
+   * (story 1.6, C1 as ruled), so a read in flight on the old cookie does not clear the new one. A
+   * cookie named with another identifier is not this installation's and is left alone.
    */
   async sessionInfo(cookies: Record<string, string>, now: number): Promise<SessionInfo> {
     const { identifier, presented, tokenHash } = await this.presentedSession(cookies);
@@ -1137,7 +1351,10 @@ export class SignInStore {
         installationName,
       };
     }
-    return { identifier, signedIn: false, installationName, clearSession: true };
+    const tombstoned =
+      tokenHash !== null &&
+      this.sql.exec(`SELECT 1 FROM ${SESSION_ROTATIONS_TABLE} WHERE old_hash = ? AND until > ?`, tokenHash, now).toArray().length > 0;
+    return { identifier, signedIn: false, installationName, clearSession: !tombstoned };
   }
 
   /**

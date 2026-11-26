@@ -11,7 +11,7 @@ import { newSessionToken, sessionCookieName, sessionTokenHash } from "../server/
 import { HSTS_HEADER, HSTS_VALUE } from "../server/httpsRedirect";
 import type { Env } from "../server/env";
 import type { Installation } from "../server/installation/Installation";
-import { SESSIONS_TABLE, SIGNIN_TABLES } from "../server/installation/signInStore";
+import { SESSION_ROTATIONS_TABLE, SESSIONS_TABLE, SIGNIN_TABLES } from "../server/installation/signInStore";
 import {
   completeSetup,
   installationFor,
@@ -457,6 +457,10 @@ describe("POST /api/v1/session/sign-in", { timeout: 120_000 }, () => {
     const first = await signedIn(installed.env, EMAIL, PASSWORD);
     const second = await signedIn(installed.env, EMAIL, PASSWORD, { cookies: first });
     expect(second[name]).not.toBe(first[name]);
+    // X's hash is kept 60 seconds as a tombstone, during which the read does not clear it (story 1.6
+    // spec 2b, C1; the route row for that read is spec 4a's). End the tombstone so this read is the
+    // one after it, which clears X as before.
+    await runInDurableObject(installed.stub, (_instance, state) => void state.storage.sql.exec(`UPDATE ${SESSION_ROTATIONS_TABLE} SET until = 0`));
     const old = await readSession(installed.env, { cookies: { [name]: first[name]! } });
     expectClearsSession(old, identifier);
     expect(await old.json()).toEqual({ signedIn: false, installationName: "Acme Security" });
