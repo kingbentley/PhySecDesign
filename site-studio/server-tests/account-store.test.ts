@@ -53,7 +53,9 @@ const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-// A 30-second step boundary, for the two-step rows.
+// A 30-second step boundary, for the two-step rows. Only the store's methods called with an explicit
+// time may use it: a call through the object (`callObject`) reads the real clock, so it presents
+// rows seeded at `Date.now()`, never at T0 (as invitation-store.test.ts's `withAdministrator` says).
 const T0 = Date.UTC(2026, 10, 26, 12, 0, 0);
 const ADDRESS = "198.51.100.60";
 const EMAIL = "dana@acme.test";
@@ -608,7 +610,8 @@ describe("the password change (criterion 4, CA-16; D-5)", () => {
   it("refuses its input with a password in it, a malformed or foreign new hash, or a check for change_password without accountId (invalid_input, naming at most a field)", async () => {
     const name = "inputs";
     const a = await seedUser(name);
-    const s1 = await seedSession(name, a, { signedInAt: T0 });
+    // Every call below goes through the object, which reads the real clock.
+    const s1 = await seedSession(name, a, { signedInAt: Date.now() });
     const call = (operation: string, input: unknown) => callObject(env.INSTALLATION, idFor(name), operation, input);
     const good = { cookies: s1.cookies, accountId: a, ticket: NO_TICKET, outcome: "success", email: EMAIL, newPasswordHash: newHash() };
     const refused = async (operation: string, input: unknown) => {
@@ -862,8 +865,10 @@ describe("the account's profile and its name (D-8; CAP-1 store side)", () => {
     expect(valueOf(await nameAt(name, s2.cookies, a, eighty, T0 + 3 * SECOND))).toEqual({ name: eighty });
     expect((await userRow(name, a)).name).toBe(eighty);
     // Empty after trimming, or longer than 80: refused naming the field, through the object.
+    // Through the object, which reads the real clock: a session seeded at it.
+    const current = await seedSession(name, a, { signedInAt: Date.now() });
     for (const bad of ["   ", "N".repeat(81)]) {
-      const result = await callObject(env.INSTALLATION, idFor(name), "changeName", { cookies: s1.cookies, accountId: a, name: bad });
+      const result = await callObject(env.INSTALLATION, idFor(name), "changeName", { cookies: current.cookies, accountId: a, name: bad });
       expect(result.ok ? null : result.body.error).toMatchObject({ code: "invalid_input", field: "name" });
     }
     expect((await userRow(name, a)).name).toBe(eighty);
@@ -878,12 +883,17 @@ describe("the account's profile and its name (D-8; CAP-1 store side)", () => {
     expect(await nameAt(name, s1.cookies, b, "Someone Else", T0 + SECOND)).toEqual({ ok: false, code: "account_changed" });
     expect(await nameAt(name, {}, a, "Someone Else", T0 + SECOND)).toEqual({ ok: false, code: "not_signed_in" });
     expect(await everything(name)).toBe(before);
-    // Through the object, account_changed is a 409 with its message.
-    const result = await callObject(env.INSTALLATION, idFor(name), "changeName", { cookies: s1.cookies, accountId: b, name: "Someone Else" });
+    // Through the object, account_changed is a 409 with its message. The object reads the real clock,
+    // so this step presents a session seeded at `Date.now()`; one seeded at T0 is past IDLE_LIMIT_MS
+    // once the real clock is a day past T0.
+    const current = await seedSession(name, a, { signedInAt: Date.now() });
+    const unchanged = await everything(name);
+    const result = await callObject(env.INSTALLATION, idFor(name), "changeName", { cookies: current.cookies, accountId: b, name: "Someone Else" });
     expect(result.ok ? null : { status: result.status, error: result.body.error }).toEqual({
       status: 409,
       error: { code: "account_changed", message: REFUSALS.account_changed.message },
     });
+    expect(await everything(name)).toBe(unchanged);
   });
 });
 
