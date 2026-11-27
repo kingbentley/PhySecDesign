@@ -4,7 +4,7 @@ import { expect } from "vitest";
 import { APP_HEADER, APP_HEADER_VALUE, ROUTES } from "../shared/routes";
 import { base32Decode, TOTP_STEP_SECONDS, TOTP_WINDOW } from "../shared/twoStep";
 import { stepAt, totpAt } from "../server/auth/totp";
-import { hashQueue } from "../server/auth/password";
+import { HASH_QUEUE_MAX_WAITING, hashQueue } from "../server/auth/password";
 import type { Env } from "../server/env";
 import { handleRequest } from "../server/index";
 import type { Installation } from "../server/installation/Installation";
@@ -331,6 +331,39 @@ export function holdHashSlot() {
   return async () => {
     release();
     await running;
+  };
+}
+
+/**
+ * Fills the hash queue behind the hash running now (story 1.6, spec 4b, C2): the request whose hash
+ * runs is let through, and its next hash finds holdHashSlot's hold plus 20 waiting. Called as the
+ * running hash's task starts (scrypt may hold the isolate while it runs). The first waiter
+ * is handed the slot when the running hash ends and adds one more waiter before it holds, so 20 wait
+ * again; it runs a microtask ahead of the request's own continuation, which asks for its next hash
+ * only after its `verifyPassword` returns (a microtask order: an `await` added to `verifyPassword`'s
+ * return path or to the queue would break it, and the test would then answer 200). It answers the
+ * queue's state when it was called, for the caller to assert outside the queue's task (an assertion
+ * inside the task would surface as a 500), and the release.
+ */
+export function fillBehindRunningHash(): { startedWith: ReturnType<typeof hashQueue.stats>; release: () => Promise<void> } {
+  const startedWith = hashQueue.stats();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const tasks: Promise<unknown>[] = [];
+  tasks.push(
+    hashQueue.run(() => {
+      tasks.push(hashQueue.run(async () => undefined));
+      return held;
+    }),
+  );
+  while (hashQueue.stats().waiting < HASH_QUEUE_MAX_WAITING) tasks.push(hashQueue.run(async () => undefined));
+  return {
+    startedWith,
+    release: async () => {
+      release();
+      // The refill is pushed only once the hold starts, so the list is read as it grows.
+      for (let index = 0; index < tasks.length; index += 1) await tasks[index];
+    },
   };
 }
 

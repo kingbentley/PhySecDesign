@@ -194,6 +194,14 @@ export interface RecoveryCodesMade {
   recoveryCodes: string[];
 }
 
+/**
+ * A fresh set (story 1.6, D-9): also the email of the account whose password and code were checked,
+ * read in the deciding step, for the page's file.
+ */
+export interface FreshRecoveryCodesMade extends RecoveryCodesMade {
+  email: string;
+}
+
 export interface TwoStepTurnedOff {
   enabled: false;
 }
@@ -690,7 +698,7 @@ export class TwoStepStore implements TwoStepAccess {
    * is read once, after the cryptography, for the ticket's consumption and the deciding step; the
    * code is matched at `now` (see `accountCheck`).
    */
-  async renewRecoveryCodes(input: z.output<typeof renewRecoveryCodesInput>, now: number, decidingClock: () => number = () => now): Promise<RecoveryCodesMade> {
+  async renewRecoveryCodes(input: z.output<typeof renewRecoveryCodesInput>, now: number, decidingClock: () => number = () => now): Promise<FreshRecoveryCodesMade> {
     const { tokenHash } = await this.signIn.presentedSession(input.cookies);
     const before = this.sessionAccount(tokenHash, now);
     const stored = before ? this.twoStepRow(before.id) : null;
@@ -720,7 +728,8 @@ export class TwoStepStore implements TwoStepAccess {
       this.sql.exec(`UPDATE ${TWO_STEP_TABLE} SET last_step = ? WHERE account_id = ?`, matched, account.id);
       this.storeRecoveryCodes(account.id, hashes, decideAt);
       this.clearCounts(row!);
-      return { recoveryCodes: codes.map(formatRecoveryCode) };
+      // The checked account's email (story 1.6, D-9).
+      return { recoveryCodes: codes.map(formatRecoveryCode), email: account.email };
     });
   }
 }

@@ -5,6 +5,7 @@ import {
   APP_HEADER,
   APP_HEADER_VALUE,
   deploymentKeyStateReply,
+  freshRecoveryCodesReply,
   recoveryCodesReply,
   ROUTE_LIST,
   ROUTES,
@@ -443,13 +444,16 @@ describe("POST /api/v1/account/two-step/turn-off", { timeout: 120_000 }, () => {
 });
 
 describe("POST /api/v1/account/two-step/recovery-codes", { timeout: 120_000 }, () => {
-  it("with the password and a current code answers 10 new codes; an old code is then refused at the second step and a new one accepted (Fresh codes; criterion 8)", async () => {
+  it("with the password and a current code answers 10 new codes and the account's email; an old code is then refused at the second step and a new one accepted (Fresh codes; criterion 8; story 1.6, D-9)", async () => {
     const { installed, cookies } = await signedInAccount("fresh");
     const on = await turnedOnByRoutes(installed.env, cookies, PASSWORD);
     const response = await post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { password: PASSWORD, code: await on.codes.next() }, { cookies });
     expect(response.status, await response.clone().text()).toBe(200);
-    const body = (await response.json()) as { recoveryCodes: string[] };
-    expect(recoveryCodesReply.parse(body)).toEqual(body);
+    const body = (await response.json()) as { recoveryCodes: string[]; email: string };
+    // Story 1.6, D-9: the fresh-codes reply has its own schema, with the checked account's email.
+    expect(Object.keys(body).sort()).toEqual(["email", "recoveryCodes"]);
+    expect(body.email).toBe(EMAIL);
+    expect(freshRecoveryCodesReply.parse(body)).toEqual(body);
     for (const code of body.recoveryCodes) expect(on.recoveryCodes).not.toContain(code);
 
     const old = await signInWithRecoveryCode(installed.env, on.recoveryCodes[0]!);
@@ -669,6 +673,12 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       // Story 1.6, spec 4a.
       sessionUse: () => post(installed.env, ROUTES.sessionUse.path, {}, { cookies }),
       account: () => get(installed.env, ROUTES.account.path, { cookies }),
+      // Story 1.6, spec 4b: refused account_changed before anything changes or is counted, so the
+      // later calls keep this session.
+      accountName: () => post(installed.env, ROUTES.accountName.path, { accountId: "another-account", name: "X" }, { cookies }),
+      accountPassword: () =>
+        post(installed.env, ROUTES.accountPassword.path, { accountId: "another-account", currentPassword: PASSWORD, newPassword: "a brand new long password" }, { cookies }),
+      signOutOthers: () => post(installed.env, ROUTES.signOutOthers.path, { accountId: "another-account" }, { cookies }),
     };
     for (const route of ROUTE_LIST) {
       const id = route.id as RouteId;

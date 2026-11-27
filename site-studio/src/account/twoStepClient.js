@@ -187,10 +187,18 @@ export function startOutcome(status, body, retryAfter = null) {
   return refusalOutcome(status, body, retryAfter);
 }
 
-/** Maps a confirm or fresh-codes reply: `{ kind: 'codes', codes }`, or as `refusalOutcome`. */
+/**
+ * Maps a confirm or fresh-codes reply: `{ kind: 'codes', codes }` for confirm's `{ recoveryCodes }`,
+ * and `{ kind: 'codes', codes, email }` for fresh codes' `{ recoveryCodes, email }` (story 1.6, D-9:
+ * the email of the account whose password and code were checked); otherwise as `refusalOutcome`.
+ */
 export function codesOutcome(status, body, retryAfter = null) {
   if (status >= 200 && status < 300) {
-    if (isObject(body) && isCodeSet(body.recoveryCodes)) return { kind: 'codes', codes: body.recoveryCodes.map(shownRecoveryCode) };
+    if (isObject(body) && isCodeSet(body.recoveryCodes)) {
+      const codes = body.recoveryCodes.map(shownRecoveryCode);
+      if (!('email' in body)) return { kind: 'codes', codes };
+      if (typeof body.email === 'string') return { kind: 'codes', codes, email: body.email };
+    }
     return { kind: 'refused', message: SIGN_IN_MESSAGES.network };
   }
   return refusalOutcome(status, body, retryAfter);

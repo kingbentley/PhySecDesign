@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { acceptInput, INVITATION_ROLES, invitationSecretField, inviteInput } from "./invitation";
-import { SETUP_STATES, setupInput } from "./setup";
-import { signInInput } from "./signin";
+import { passwordField, personNameField, SETUP_STATES, setupInput } from "./setup";
+import { signInInput, signInPasswordField } from "./signin";
 import { RECOVERY_CODE_COUNT, secondStepInput, twoStepConfirmInput, twoStepPasswordInput, twoStepRecoveryCodesInput } from "./twoStep";
 
 // Route declarations (AD-22). Every server address other than the app's own pages and files is
@@ -145,8 +145,14 @@ export const twoStepStartReply = z
   })
   .strict();
 
-/** A new set of recovery codes, answered once: confirm and fresh codes only (CAP-9). */
+/** A new set of recovery codes, answered once: the confirm's reply (CAP-9). */
 export const recoveryCodesReply = z.object({ recoveryCodes: z.array(z.string()).length(RECOVERY_CODE_COUNT) }).strict();
+
+/**
+ * A fresh set of recovery codes, answered once (story 1.6, D-9): the codes and the email of the
+ * account whose password and code were checked, which the page's file names.
+ */
+export const freshRecoveryCodesReply = recoveryCodesReply.extend({ email: z.string() }).strict();
 
 /** What turning off confirms. */
 export const twoStepTurnOffReply = z.object({ enabled: z.literal(false) }).strict();
@@ -212,6 +218,35 @@ export const accountSessionReply = z
 export const accountReply = z
   .object({ accountId: z.string(), name: z.string(), email: z.string(), sessions: z.array(accountSessionReply) })
   .strict();
+
+/**
+ * The account the page shows (story 1.6, D-8): the random identifier the session read answers. The
+ * installation object refuses `account_changed` when the session's account is another.
+ */
+export const accountIdField = z.string().min(1).max(100);
+
+/** A name change (D-8): the page's account and the new name, 1 to 80 characters after trimming. */
+export const accountNameInput = z.object({ accountId: accountIdField, name: personNameField }).strict();
+
+/** What a name change confirms: the name as stored. */
+export const accountNameReply = z.object({ name: z.string() }).strict();
+
+/**
+ * A password change (D-5): the page's account, the current password (as at sign-in) and the new one
+ * (story 1.2's length rule here; that it is not the email is checked against the account's email).
+ */
+export const accountPasswordInput = z
+  .object({ accountId: accountIdField, currentPassword: signInPasswordField, newPassword: passwordField })
+  .strict();
+
+/** "Sign out everywhere else" (D-7): the page's account. */
+export const signOutOthersInput = z.object({ accountId: accountIdField }).strict();
+
+/**
+ * What a password change or "Sign out everywhere else" confirms (D-5, D-7): the other sessions that
+ * were live and are now ended. The current session's new token travels only as a cookie.
+ */
+export const sessionsEndedReply = z.object({ sessionsEnded: z.number().int().min(0) }).strict();
 
 export const ROUTES = {
   status: declareRoute({
@@ -352,6 +387,45 @@ export const ROUTES = {
       "address and place, the current one first. Never a session's hash or token.",
     readsSessionCookie: true,
   }),
+  // My account's changes (story 1.6, D-5, D-7, D-8): each takes the account the page shows.
+  // Route class (story 1.8): person only.
+  accountName: declareRoute({
+    id: "accountName",
+    method: "POST",
+    path: "/api/v1/account/name",
+    input: accountNameInput,
+    reply: accountNameReply,
+    summary: "Changes the signed-in account's name, for the account the page shows; answers the name as stored.",
+    appOriginOnly: true,
+    readsSessionCookie: true,
+    countsAsUse: true,
+  }),
+  // Route class (story 1.8): person only.
+  accountPassword: declareRoute({
+    id: "accountPassword",
+    method: "POST",
+    path: "/api/v1/account/password",
+    input: accountPasswordInput,
+    reply: sessionsEndedReply,
+    summary:
+      "Changes the signed-in account's password after the current one, counted as a sign-in attempt; ends every other " +
+      "session of the account and gives this one a new session cookie and a fresh browser marker.",
+    appOriginOnly: true,
+    readsSessionCookie: true,
+    countsAsUse: true,
+  }),
+  // Route class (story 1.8): person only.
+  signOutOthers: declareRoute({
+    id: "signOutOthers",
+    method: "POST",
+    path: "/api/v1/account/sessions/sign-out-others",
+    input: signOutOthersInput,
+    reply: sessionsEndedReply,
+    summary: "Ends every other session of the signed-in account and gives this one a new session cookie; answers how many ended.",
+    appOriginOnly: true,
+    readsSessionCookie: true,
+    countsAsUse: true,
+  }),
   // Two-step verification for the signed-in account (story 1.5).
   // Route class (story 1.8): person only.
   twoStepState: declareRoute({
@@ -409,8 +483,8 @@ export const ROUTES = {
     method: "POST",
     path: "/api/v1/account/two-step/recovery-codes",
     input: twoStepRecoveryCodesInput,
-    reply: recoveryCodesReply,
-    summary: "Replaces the recovery codes after the password and a current code; answers the 10 new codes once.",
+    reply: freshRecoveryCodesReply,
+    summary: "Replaces the recovery codes after the password and a current code; answers the 10 new codes once, with the account's email.",
     appOriginOnly: true,
     readsSessionCookie: true,
     countsAsUse: true,

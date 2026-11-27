@@ -38,17 +38,20 @@ describe("the route declarations", () => {
     expect(unguarded([...ROUTE_LIST, broken])).toEqual(["brokenSignOut"]);
   });
 
-  it("declare the sign-in routes, the invite and accept routes, the second step, the account two-step routes, the use route and the account read under /api/v1/ with the flag; the session read, the two-step state read and the account read are the only GETs among them", () => {
+  it("declare the sign-in routes, the invite and accept routes, the second step, the account two-step routes, the use route, the account read and the name, password and sign-out-others routes under /api/v1/ with the flag; the session read, the two-step state read and the account read are the only GETs among them", () => {
     const flagged = ROUTE_LIST.filter((route) => route.readsSessionCookie);
     expect(flagged.map((route) => [route.id, route.method]).sort()).toEqual([
       ["acceptInvite", "POST"],
       ["account", "GET"],
+      ["accountName", "POST"],
+      ["accountPassword", "POST"],
       ["invite", "POST"],
       ["secondStep", "POST"],
       ["session", "GET"],
       ["sessionUse", "POST"],
       ["signIn", "POST"],
       ["signOut", "POST"],
+      ["signOutOthers", "POST"],
       ["twoStepConfirm", "POST"],
       ["twoStepRecoveryCodes", "POST"],
       ["twoStepStart", "POST"],
@@ -70,6 +73,15 @@ describe("the route declarations", () => {
     expect(ROUTES.sessionUse.appOriginOnly).toBe(true);
     expect(ROUTES.account.appOriginOnly).toBeUndefined();
     expect([ROUTES.sessionUse.path, ROUTES.account.path]).toEqual(["/api/v1/session/use", "/api/v1/account"]);
+    // Story 1.6, spec 4b (D-8, standing rule 13): the name, password and sign-out-others routes.
+    for (const id of ["accountName", "accountPassword", "signOutOthers"] as const) {
+      expect(ROUTES[id].appOriginOnly, id).toBe(true);
+    }
+    expect([ROUTES.accountName.path, ROUTES.accountPassword.path, ROUTES.signOutOthers.path]).toEqual([
+      "/api/v1/account/name",
+      "/api/v1/account/password",
+      "/api/v1/account/sessions/sign-out-others",
+    ]);
   });
 
   // Story 1.6, D-1 (finding 7): every non-GET route that reads the session cookie states countsAsUse.
@@ -77,7 +89,7 @@ describe("the route declarations", () => {
     expect(useUndeclared(ROUTE_LIST)).toEqual([]);
     const counted = ROUTE_LIST.filter((route) => route.countsAsUse === true).map((route) => route.id).sort();
     const notCounted = ROUTE_LIST.filter((route) => route.countsAsUse === false).map((route) => route.id).sort();
-    expect(counted).toEqual(["invite", "twoStepConfirm", "twoStepRecoveryCodes", "twoStepStart", "twoStepTurnOff"]);
+    expect(counted).toEqual(["accountName", "accountPassword", "invite", "signOutOthers", "twoStepConfirm", "twoStepRecoveryCodes", "twoStepStart", "twoStepTurnOff"]);
     expect(notCounted).toEqual(["acceptInvite", "secondStep", "sessionUse", "signIn", "signOut"]);
   });
 

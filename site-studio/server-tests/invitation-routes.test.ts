@@ -506,6 +506,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       setupId: string;
       code: string;
       cookies?: Record<string, string>;
+      /** The account the page shows, for story 1.6's account-changing routes (spec 4b). */
+      accountId?: string;
     }
     const prepare: Partial<Record<RouteId, (admin: Admin) => Promise<TwoStepPrepared>>> = {
       twoStepConfirm: async (admin) => {
@@ -527,6 +529,10 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
         expect(pending.status).toBe(200);
         return { setupId: "", code: await on.codes.next(), cookies: jarFrom(pending, admin.cookies) };
       },
+      // Story 1.6, spec 4b.
+      accountName: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
+      accountPassword: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
+      signOutOthers: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
     };
     const none: TwoStepPrepared = { setupId: "", code: "" };
 
@@ -557,6 +563,10 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       // Story 1.6, spec 4a.
       sessionUse: () => ({}),
       account: () => ({}),
+      // Story 1.6, spec 4b.
+      accountName: (_secret, _installed, two) => ({ accountId: two.accountId, name: "Dana Renamed" }),
+      accountPassword: (_secret, _installed, two) => ({ accountId: two.accountId, currentPassword: ADMIN_PASSWORD, newPassword: NEW_PASSWORD }),
+      signOutOthers: (_secret, _installed, two) => ({ accountId: two.accountId }),
     };
 
     const reached: Record<string, string[]> = {};

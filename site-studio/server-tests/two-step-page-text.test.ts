@@ -149,7 +149,12 @@ describe("the replies as the page shows them", () => {
   });
 
   it("maps confirm, fresh codes and turning off", () => {
+    // Confirm's reply: the codes alone.
     expect(codesOutcome(200, { recoveryCodes: CODES })).toEqual({ kind: "codes", codes: CODES });
+    // Fresh codes' reply (story 1.6, D-9): the codes and the checked account's email.
+    expect(codesOutcome(200, { recoveryCodes: CODES, email: "dana@acme.test" })).toEqual({ kind: "codes", codes: CODES, email: "dana@acme.test" });
+    expect(codesOutcome(200, { recoveryCodes: CODES, email: 7 }).kind).toBe("refused");
+    expect(codesOutcome(200, { recoveryCodes: CODES.slice(1), email: "dana@acme.test" }).kind).toBe("refused");
     expect(codesOutcome(200, { recoveryCodes: CODES.slice(1) }).kind).toBe("refused");
     expect(codesOutcome(409, { error: { code: "two_step_setup_expired", message: "" } })).toEqual({
       kind: "expired", message: "This set-up has expired or was replaced. Start again.",

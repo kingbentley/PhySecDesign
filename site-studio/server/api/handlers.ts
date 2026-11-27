@@ -25,11 +25,12 @@ import { deviceLabel } from "../auth/device";
 import { setupCodeFingerprint, setupCodesMatch } from "../auth/setupCode";
 import { INSTALLATION_NAME, type Env } from "../env";
 import type { InstallationStatus } from "../installation/Installation";
-import type { AccountProfile } from "../installation/accountStore";
+import type { AccountProfile, NameChanged, PasswordChanged } from "../installation/accountStore";
 import type { DeploymentKeyState } from "../installation/keyGuard";
 import type {
   AccountCheckCounted,
   AccountCheckPurpose,
+  FreshRecoveryCodesMade,
   RecoveryCodesMade,
   TwoStepStarted,
   TwoStepState,
@@ -44,6 +45,7 @@ import {
 import type { FirstAdministratorCreated, SetupAttemptCounted } from "../installation/setupStore";
 import type {
   AccountSessionsListed,
+  OtherSessionsEnded,
   SessionEnded,
   SessionInfo,
   SignInAttemptCounted,
@@ -215,14 +217,17 @@ async function discardPendingLines(env: Env, context: RequestContext): Promise<s
  * The counted password check of a two-step account action (story 1.5, D-5): a full hash queue is
  * refused as busy before anything is counted; the installation object refuses before counting when
  * the action cannot apply, or counts it and answers the stored hash and a ticket; the password is
- * checked here through the queue. The key is passed only for turning on and fresh codes (finding
- * 14). Never retried after a bare reset.
+ * checked here through the queue. The key is passed only for turning on and fresh codes, an
+ * explicit list as the store's (finding 14; story 1.6, D-5: a password change needs none). A
+ * password change passes the account the page shows (story 1.6, D-8). Never retried after a bare
+ * reset.
  */
 async function checkAccountPassword(
   env: Env,
   context: RequestContext,
   password: string,
   purpose: AccountCheckPurpose,
+  accountId?: string,
 ): Promise<{ ok: true; ticket: string; outcome: "success" | "failure" } | Refusal> {
   if (!hashQueue.hasRoom()) return refused("signin_busy");
   const { namespace, id } = installation(env);
@@ -230,7 +235,8 @@ async function checkAccountPassword(
     cookies: context.cookies,
     address: clientAddressKey(context.request),
     purpose,
-    ...(purpose === "turn_off" ? {} : deploymentKeyInput(env)),
+    ...(purpose === "turn_on" || purpose === "fresh_codes" ? deploymentKeyInput(env) : {}),
+    ...(accountId === undefined ? {} : { accountId }),
   });
   if (!check.ok) return check;
   let correct: boolean;
@@ -557,6 +563,102 @@ export const HANDLERS: RouteHandlers = {
     return { ok: true, value: { accountId, name, email, sessions } };
   },
 
+  // A name change (story 1.6, D-8). The router has already checked the origin and the app's header,
+  // then the input (the name trimmed, 1 to 80 characters), and recorded the use. The object refuses
+  // `account_changed` when the session's account is not the page's. An account change: never retried.
+  async accountName(input, env, context) {
+    const { namespace, id } = installation(env);
+    const changed = await callObject<NameChanged>(namespace, id, "changeName", {
+      cookies: context.cookies,
+      accountId: input.accountId,
+      name: input.name,
+    });
+    if (!changed.ok) return changed;
+    return { ok: true, value: { name: changed.value.name } };
+  },
+
+  // A password change (story 1.6, D-5; C2 as ruled). The router has already checked the origin and
+  // the app's header, then the input (the new password's length after NFKC), and recorded the use.
+  // Order: a full hash queue is refused as busy before anything else; the account's email is read
+  // (read-only, retried once); a new password equal to it is `invalid_input` naming `newPassword`,
+  // before anything is counted; the counted check (`accountCheck`, purpose `change_password`, with
+  // the page's account); the current password through the queue; a wrong one completes the ticket as
+  // a failure with no second hash; a right one is followed by the new hash through the queue, then
+  // the completion with the email read and the hash. A busy second hash completes the ticket as a
+  // failure, so it is consumed with the count left raised, and answers busy. Never retried.
+  async accountPassword(input, env, context) {
+    if (!hashQueue.hasRoom()) return refused("signin_busy");
+    const { namespace, id } = installation(env);
+    const profile = await callObject<AccountProfile>(namespace, id, "accountProfile", { cookies: context.cookies }, { idempotent: true });
+    if (!profile.ok) return profile;
+    const email = profile.value.email;
+    if (passwordEqualsEmail(input.newPassword, email)) {
+      return { ok: false, status: REFUSALS.invalid_input.status, body: refusalBody("invalid_input", { field: "newPassword" }) };
+    }
+
+    const checked = await checkAccountPassword(env, context, input.currentPassword, "change_password", input.accountId);
+    if (!checked.ok) return checked;
+    // The completion; the email passed is exactly the one read above, which the object re-checks.
+    const complete = (outcome: "success" | "failure", newPasswordHash: CurrentPasswordHash) =>
+      callObject<PasswordChanged>(namespace, id, "changePassword", {
+        cookies: context.cookies,
+        accountId: input.accountId,
+        ticket: checked.ticket,
+        outcome,
+        email,
+        newPasswordHash,
+      });
+    // A failure completion stores no hash; the stand-in (made from no password) fills the field.
+    const failed = async (): Promise<Refusal> => {
+      const result = await complete("failure", standInPasswordHash());
+      return result.ok ? refused("account_password_wrong") : result;
+    };
+    if (checked.outcome === "failure") return failed();
+
+    let newPasswordHash: CurrentPasswordHash;
+    try {
+      // The schema has already normalised the new password to NFKC (story 1.2's D-9).
+      newPasswordHash = await hashPassword(input.newPassword, context.request.signal);
+    } catch (error) {
+      if (error instanceof HashQueueBusy || context.request.signal.aborted) {
+        // The busy reply stands whatever the completion answers: a refusal here (say the session
+        // rotated meanwhile) changed nothing, and the person is told only to try again.
+        try {
+          await failed();
+        } catch (completion) {
+          // Only the error's own text, which names the operation and never a value. The ticket
+          // then expires unused, the count still raised (E-17).
+          console.error(`changePassword failed: ${completion instanceof Error ? completion.message : "unknown error"}`);
+        }
+        return busyOrGone();
+      }
+      throw error;
+    }
+    const changed = await complete("success", newPasswordHash);
+    if (!changed.ok) return changed;
+    const done = changed.value;
+    return {
+      ok: true,
+      value: { sessionsEnded: done.sessionsEnded },
+      cookies: [sessionCookieLine(done.identifier, done.sessionToken), markerCookieLine(done.identifier, done.marker)],
+    };
+  },
+
+  // "Sign out everywhere else" (story 1.6, D-7, D-8). The router has already checked the origin and
+  // the app's header, then the input, and recorded the use. The object ends every other session of
+  // the account and gives this one a new token, its old hash kept 60 seconds as a tombstone (C1).
+  // An account change: never retried.
+  async signOutOthers(input, env, context) {
+    const { namespace, id } = installation(env);
+    const ended = await callObject<OtherSessionsEnded>(namespace, id, "endOtherSessions", {
+      cookies: context.cookies,
+      accountId: input.accountId,
+    });
+    if (!ended.ok) return ended;
+    const done = ended.value;
+    return { ok: true, value: { sessionsEnded: done.sessionsEnded }, cookies: [sessionCookieLine(done.identifier, done.sessionToken)] };
+  },
+
   // Two-step verification for the signed-in account (story 1.5, CAP-1, CAP-2, CAP-7, D-12). The
   // installation object identifies the account from this installation's session cookie; with no
   // live session every one is `not_signed_in`. The Worker's key goes only in the input (D-22).
@@ -622,13 +724,13 @@ export const HANDLERS: RouteHandlers = {
     return { ok: true, value: { enabled: false } };
   },
 
-  // Fresh recovery codes: the password and a current code (CA-13). Answers the new codes once.
-  // Never retried.
+  // Fresh recovery codes: the password and a current code (CA-13). Answers the new codes once, with
+  // the email of the account the object checked (story 1.6, D-9). Never retried.
   async twoStepRecoveryCodes(input, env, context) {
     const checked = await checkAccountPassword(env, context, input.password, "fresh_codes");
     if (!checked.ok) return checked;
     const { namespace, id } = installation(env);
-    const made = await callObject<RecoveryCodesMade>(namespace, id, "renewRecoveryCodes", {
+    const made = await callObject<FreshRecoveryCodesMade>(namespace, id, "renewRecoveryCodes", {
       cookies: context.cookies,
       ticket: checked.ticket,
       outcome: checked.outcome,
@@ -636,7 +738,7 @@ export const HANDLERS: RouteHandlers = {
       ...deploymentKeyInput(env),
     });
     if (!made.ok) return made;
-    return { ok: true, value: { recoveryCodes: made.value.recoveryCodes } };
+    return { ok: true, value: { recoveryCodes: made.value.recoveryCodes, email: made.value.email } };
   },
 
   // The public key-state read (D-18 as ruled): read-only, so retried once after a bare reset.

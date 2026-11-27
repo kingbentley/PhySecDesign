@@ -27,6 +27,7 @@ import {
   twoStepStateInput,
   type AccountCheckCounted,
   type AccountCheckPurpose,
+  type FreshRecoveryCodesMade,
   type RecoveryCodesMade,
   type TwoStepStarted,
   type TwoStepState,
@@ -642,6 +643,23 @@ describe("fresh recovery codes (D-5, D-6)", () => {
     expect(newRows.some((row) => oldHashes.includes(row.code_hash))).toBe(false);
     expect((await rowsOf(name, TWO_STEP_TABLE))[0]!.last_step).toBe(stepAt(now));
     expect(await countsOf(name)).toEqual({ byEmail: [], byMarker: [], byAddress: [], tickets: 0 });
+  });
+
+  // Story 1.6, spec 4b (D-9, orchestrator ruling of 2026-11-26): the fresh set answers the email of
+  // the account its deciding step checked, beside another account's live session.
+  it("answers with the fresh codes the email of the account whose password and code were checked, and no other account's", async () => {
+    const name = "fresh-email";
+    const first = await withAccount(name);
+    const second = await withAccount(name, "robin@acme.test");
+    const key = newDeploymentKey();
+    const { secret } = await turnedOnAt(name, second.cookies, key, T0);
+    await turnedOnAt(name, first.cookies, key, T0);
+    const now = T0 + STEP;
+    const ticket = await ticketFor(name, second.cookies, "fresh_codes", key, now);
+    // The shared `renew` helper is typed for the codes alone; the fresh set's own type has the email.
+    const made = valueOf(await renew(name, second.cookies, ticket, "success", await totpAt(secret, stepAt(now)), key, now)) as FreshRecoveryCodesMade;
+    expect(Object.keys(made).sort()).toEqual(["email", "recoveryCodes"]);
+    expect(made.email).toBe("robin@acme.test");
   });
 
   it("refuses a wrong code after the right password two_step_code_wrong, keeping the old set, with the email count one higher (finding 19)", async () => {
