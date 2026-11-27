@@ -5,6 +5,7 @@ import { SIGNIN_PASSWORD_MAX_UNITS, signInEmailField, signInPasswordField } from
 import { CODE_FIELD_MAX_LENGTH } from '../../shared/twoStep.ts';
 import { SIGN_IN_FIELDS, createSecondStepRun, requestSignOut, submitSignIn } from './signInClient.js';
 import { SECOND_STEP_FIELD_MESSAGES, checkSecondStepCode } from './secondStepRules.js';
+import { SIGN_OUT_NOT_CONFIRMED } from '../AccountMenu.jsx';
 import './signin.css';
 
 // The sign-in page (S-26, FR-67, story 1.3). Shown to anyone not signed in once an administrator
@@ -34,8 +35,10 @@ function checkFields(values) {
   return errors;
 }
 
-function useDocumentTitle(title) {
+/** The page's title and body class; nothing in the dialog variant (story 1.6, spec 7a1). */
+function useDocumentTitle(title, { enabled = true } = {}) {
   useEffect(() => {
+    if (!enabled) return undefined;
     document.body.classList.add('signin-open');
     const previous = document.title;
     document.title = title;
@@ -43,7 +46,7 @@ function useDocumentTitle(title) {
       document.body.classList.remove('signin-open');
       document.title = previous;
     };
-  }, [title]);
+  }, [title, enabled]);
 }
 
 function Field({ id, label, error, hint, inputRef, ...rest }) {
@@ -73,25 +76,45 @@ function Frame({ installationName, children }) {
   );
 }
 
-/** The page shown when the session read could not be checked (D-7 amended, A-3, E-5). */
-export function SignInUnknown({ onRetry }) {
-  useDocumentTitle('Sign in · Site Survey Design');
+/**
+ * Inside the session-ended dialog (story 1.6, spec 7a1): the forms without the page's side panel
+ * and own heading; the dialog around it holds its heading.
+ */
+function DialogBody({ children }) {
+  return <div className="signin-dialog-body">{children}</div>;
+}
+
+/**
+ * The page shown when the session read could not be checked (D-7 amended, A-3, E-5). With
+ * `variant="dialog"`, the same text and Try again inside the session-ended dialog, when the read
+ * after its sign-in cannot be checked (story 1.6, spec 7a1): no page title, a level-3 heading.
+ */
+export function SignInUnknown({ onRetry, variant = 'page' }) {
+  const inDialog = variant === 'dialog';
+  useDocumentTitle('Sign in · Site Survey Design', { enabled: !inDialog });
   const heading = useRef(null);
   const [checking, setChecking] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   useLayoutEffect(() => { heading.current?.focus(); }, []);
   async function retry() {
     if (checking) return;
     setChecking(true);
-    try { await onRetry(); } finally { setChecking(false); }
+    try { await onRetry(); } finally { if (mounted.current) setChecking(false); }
   }
+  const Shell = inDialog ? DialogBody : Frame;
+  const Heading = inDialog ? 'h3' : 'h1';
   return (
-    <Frame installationName={null}>
-      <h1 ref={heading} tabIndex={-1}>Sign-in cannot be checked</h1>
+    <Shell installationName={null}>
+      <Heading ref={heading} tabIndex={-1}>Sign-in cannot be checked</Heading>
       <p className="signin-lead">The server did not say whether you are signed in. Check the connection and try again.</p>
       <button type="button" className="signin-button" onClick={retry} aria-disabled={checking ? true : undefined}>
         {checking ? 'Checking…' : 'Try again'}
       </button>
-    </Frame>
+    </Shell>
   );
 }
 
@@ -102,9 +125,19 @@ export function SignInUnknown({ onRetry }) {
  * a sign-out is sent, and again when a sign-in's or a second step's reply is applied, so a session
  * read in flight across them is not applied (story 1.6, spec 5, ruling 1). A sign-out's reply tells
  * `onSessionEnded` only when it confirms the sign-out; an unconfirmed reply tells neither callback.
+ *
+ * Story 1.6, spec 7a1 (D-10, D-13): with `variant="dialog"` the same forms, second step and
+ * sign-out paths are shown inside the session-ended dialog, without the page's title, side panel or
+ * heading, and with a "Sign out" button: a deliberate sign-out, which calls `onSignedOut()` once
+ * the server confirms it and otherwise says "You are still signed in. Try again.". Nothing here
+ * reloads the page, in either variant; the dialog is given an `onSessionEnded` that only retires
+ * the session reads in flight. `onInFlight(busy)` is told when a sign-in, a second step or a
+ * sign-out this page sends starts and stops being in flight, so the reads the page would start
+ * meanwhile wait for it.
  */
-export default function SignInPage({ installationName, onSignedIn, onSessionEnded, onSessionChanging }) {
-  useDocumentTitle('Sign in · Site Survey Design');
+export default function SignInPage({ installationName, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, variant = 'page' }) {
+  const inDialog = variant === 'dialog';
+  useDocumentTitle('Sign in · Site Survey Design', { enabled: !inDialog });
   const [values, setValues] = useState({ email: '', password: '' });
   // Which form is shown: the password form, or the second step asking for a code from the
   // authenticator app or a recovery code (story 1.5).
@@ -118,6 +151,27 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
   const [focusTo, setFocusTo] = useState(null);
   const [sending, setSending] = useState(false);
   const inFlight = useRef(false);
+  const inFlightChanged = useRef(onInFlight);
+  inFlightChanged.current = onInFlight;
+  // The dialog's "Sign out" while it runs (story 1.6, spec 7a1): no sign-in is sent meanwhile.
+  const [signingOut, setSigningOut] = useState(false);
+  const signOutRunning = useRef(false);
+  // What `onInFlight` was last told: true while a sign-in, a second step, the dialog's sign-out, or
+  // a sign-out of a left second step (`endAbandonedSession`) is in flight, so a session read the
+  // page would start meanwhile cannot find a session that is about to end (spec 7a1, review).
+  const reportedBusy = useRef(false);
+  function reportBusy() {
+    const busy = inFlight.current || signOutRunning.current || leftSessionEnding.current !== null;
+    if (reportedBusy.current === busy) return;
+    reportedBusy.current = busy;
+    inFlightChanged.current?.(busy);
+  }
+  /** Marks a sign-in or a second step as in flight, or no longer. */
+  function setInFlight(next) {
+    if (inFlight.current === next) return;
+    inFlight.current = next;
+    reportBusy();
+  }
   // Raised by "Back to sign in", so a second-step reply that arrives afterwards changes nothing on
   // screen, a late success included: the person has left that sign-in and may be signing in as
   // someone else; a late success's session is ended (`endLeftSession`; pull request 13, review
@@ -174,13 +228,13 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
 
   async function submit(event) {
     event.preventDefault();
-    if (inFlight.current) return;
+    if (inFlight.current || signOutRunning.current) return;
     setGeneral({ message: '' });
     const found = checkFields(values);
     setErrors(found);
     const first = SIGN_IN_FIELDS.find((field) => found[field]);
     if (first) { refs.current[first]?.focus(); return; }
-    inFlight.current = true;
+    setInFlight(true);
     setSending(true);
     let result;
     try {
@@ -192,7 +246,7 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
       // The values as typed: the server trims and lower-cases the email and normalises the password.
       result = await submitSignIn({ email: values.email, password: values.password });
     } finally {
-      inFlight.current = false;
+      setInFlight(false);
       setSending(false);
     }
     onSessionChanging?.();
@@ -247,7 +301,7 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
       endAbandonedSession();
     }
     // The abandoned request no longer holds the page: the password form can be sent at once.
-    inFlight.current = false;
+    setInFlight(false);
     setSending(false);
     showPasswordForm(null);
   }
@@ -295,7 +349,11 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
       onSessionEnded?.();
     })();
     leftSessionEnding.current = ending;
-    ending.finally(() => { if (leftSessionEnding.current === ending) leftSessionEnding.current = null; });
+    reportBusy();
+    ending.finally(() => {
+      if (leftSessionEnding.current === ending) leftSessionEnding.current = null;
+      reportBusy();
+    });
     return ending;
   }
 
@@ -321,9 +379,45 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
     if (confirmed) onSessionEnded?.();
   }
 
+  /**
+   * The dialog's "Sign out" (story 1.6, spec 7a1, E7): a deliberate sign-out, not while a sign-in
+   * or a second step is in flight. A sign-out still running from `endAbandonedSession` finishes
+   * first, so the two replies cannot cross. Confirmed: `onSignedOut()` shows the full sign-in page.
+   * Not confirmed: the dialog stays and says so; nothing retries (D-12).
+   */
+  async function signOutFromDialog() {
+    if (inFlight.current || signOutRunning.current) return;
+    signOutRunning.current = true;
+    reportBusy();
+    setSigningOut(true);
+    setGeneral({ message: '' });
+    let confirmed = false;
+    try {
+      while (leftSessionEnding.current) await leftSessionEnding.current;
+      leftSessionUnended.current = false;
+      onSessionChanging?.();
+      confirmed = await requestSignOut();
+    } catch {
+      confirmed = false;
+    } finally {
+      signOutRunning.current = false;
+      reportBusy();
+      if (mounted.current) setSigningOut(false);
+    }
+    onSessionChanging?.();
+    if (!mounted.current) return;
+    if (confirmed) { onSignedOut?.(); return; }
+    setGeneral({ message: SIGN_OUT_NOT_CONFIRMED });
+  }
+
+  const dialogSignOut = inDialog ? (
+    <button type="button" className="signin-link-button" onClick={signOutFromDialog} aria-disabled={signingOut ? true : undefined}>Sign out</button>
+  ) : null;
+  const Shell = inDialog ? DialogBody : Frame;
+
   /** "Use a recovery code" and "Use a code from your authenticator app"; not while a code is being checked. */
   function switchMode(next) {
-    if (inFlight.current) return;
+    if (inFlight.current || signOutRunning.current) return;
     setView(next);
     setErrors({});
     setGeneral({ message: '' });
@@ -332,7 +426,7 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
 
   async function submitSecondStepForm(event) {
     event.preventDefault();
-    if (inFlight.current) return;
+    if (inFlight.current || signOutRunning.current) return;
     const method = view === 'recovery' ? 'recovery' : 'code';
     setGeneral({ message: '' });
     // The server's own rules, before sending (standing rule 6); the normalised value is sent.
@@ -344,7 +438,7 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
     }
     setErrors({});
     const run = secondStepRun.current;
-    inFlight.current = true;
+    setInFlight(true);
     setSending(true);
     let request = null;
     let result;
@@ -361,7 +455,7 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
       if (request && secondStepRequest.current === request) secondStepRequest.current = null;
       // After "Back to sign in" this request no longer owns the page's sending state.
       if (run === secondStepRun.current) {
-        inFlight.current = false;
+        setInFlight(false);
         setSending(false);
       }
     }
@@ -429,9 +523,10 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
 
   if (view !== 'password') {
     const recovery = view === 'recovery';
+    const SecondHeading = inDialog ? 'h3' : 'h1';
     return (
-      <Frame installationName={installationName}>
-        <h1 ref={secondHeading} tabIndex={-1}>Two-step verification</h1>
+      <Shell installationName={installationName}>
+        <SecondHeading ref={secondHeading} tabIndex={-1}>Two-step verification</SecondHeading>
         <p className="signin-lead">
           {recovery
             ? 'Enter one of the recovery codes you saved when you turned on two-step verification. Each code works once.'
@@ -454,14 +549,15 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
             {recovery ? 'Use a code from your authenticator app' : 'Use a recovery code'}
           </button>
           <button type="button" className="signin-link-button" onClick={backToSignIn}>Back to sign in</button>
+          {dialogSignOut}
         </div>
-      </Frame>
+      </Shell>
     );
   }
 
   return (
-    <Frame installationName={installationName}>
-      <h1>{installationName ? `Sign in to ${installationName}` : 'Sign in'}</h1>
+    <Shell installationName={installationName}>
+      {!inDialog && <h1>{installationName ? `Sign in to ${installationName}` : 'Sign in'}</h1>}
       {alert}
       <form className="signin-form" noValidate onSubmit={submit}>
         <Field {...field('email')} label="Email" type="email" autoComplete="username" spellCheck={false} autoCapitalize="none"/>
@@ -472,6 +568,7 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
       </form>
       <p className="signin-note">Accounts are created by invitation. If you do not have one, ask an administrator at your organisation.</p>
       <p className="signin-note">Reviewing a design for someone? Open the review link they sent you. You do not need an account.</p>
-    </Frame>
+      {dialogSignOut && <div className="signin-second-actions">{dialogSignOut}</div>}
+    </Shell>
   );
 }

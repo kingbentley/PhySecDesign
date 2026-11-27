@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { X } from '@phosphor-icons/react';
 import { normaliseCode } from '../../shared/twoStep.ts';
 import { readSession } from '../admin/setupState.js';
+import { openLayer } from '../modalLayer.js';
 import { ruleItems } from '../admin/invitationRules.js';
 import TwoStepSetup, { Alert, CodeField, Heading, PasswordField, RecoveryCodes } from './TwoStepSetup.jsx';
 import { TWO_STEP_MESSAGES, freshRecoveryCodes, readTwoStepState, recoveryCodesLeftLine, turnOffTwoStep } from './twoStepClient.js';
@@ -663,8 +664,23 @@ export default function MyAccount({ onClose, onSignedOut, onAccountChanged, onSe
     }
   });
 
+  // The dialog stack (story 1.6, spec 7a1, D-10): the key handler below acts only while My account
+  // is the top dialog, so the session-ended dialog opened over it takes Tab and Escape; when that
+  // dialog closes after a sign-in as the same account, My account reads its data again.
+  const layer = useRef(null);
+  const loadNow = useRef(load);
+  loadNow.current = load;
+  useLayoutEffect(() => {
+    layer.current = openLayer({ element: dialog.current, onResume: () => { loadNow.current(); } });
+    return () => {
+      layer.current?.close();
+      layer.current = null;
+    };
+  }, []);
+
   useEffect(() => {
     function keydown(event) {
+      if (layer.current && !layer.current.isTop()) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();

@@ -2,7 +2,8 @@
 title: 'Story 1.6, spec 7a1: The session-ended state and the dialog'
 type: 'feature'
 created: '2026-11-26'
-status: 'ready-for-dev'
+status: 'done'
+baseline_commit: 'c97057aee01194784e5d2e3171172419104849ec'
 route: 'dispatch'
 story_key: '1-6-my-account-and-sessions'
 context:
@@ -72,16 +73,16 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `site-studio/browser-tests/session-in-place.spec.mjs` (new) -- the matrix, written first and seen failing.
-- [ ] `site-studio/src/main.jsx`, `src/admin/SignInPage.jsx`, `src/admin/signin.css`, `src/modalLayer.js` (new) -- the kind, the dialog variant, the stack, the preload, the first-deliberate-action rule.
-- [ ] `site-studio/src/account/MyAccount.jsx`, `src/admin/InvitePanel.jsx` -- their key handlers yield to the top dialog (only that).
-- [ ] `site-studio/browser-tests/signin.spec.mjs` 305 changed.
+- [x] `site-studio/browser-tests/session-in-place.spec.mjs` (new) -- the matrix, written first and seen failing.
+- [x] `site-studio/src/main.jsx`, `src/admin/SignInPage.jsx`, `src/admin/signin.css`, `src/modalLayer.js` (new) -- the kind, the dialog variant, the stack, the preload, the first-deliberate-action rule.
+- [x] `site-studio/src/account/MyAccount.jsx`, `src/admin/InvitePanel.jsx` -- their key handlers yield to the top dialog (only that).
+- [x] `site-studio/browser-tests/signin.spec.mjs` 305 changed.
 
 **Acceptance Criteria** (the builder records each proving test's title after the arrow):
-- Given a session ended while a page is open, the page asks to sign in again in place, also with the second step (criterion 12). → Test:
-- Given the same account signing in, the typed name is still there and can be saved (criterion 13). → Test:
-- Given a held second step and Back in the dialog, the page does not reload (finding 2). → Test:
-- Given the dialog over My account, focus stays in the dialog and nothing behind it is readable (finding 18). → Test:
+- Given a session ended while a page is open, the page asks to sign in again in place, also with the second step (criterion 12). → Test: "Criterion 12: a session ended under My account asks to sign in again in place, over the mounted app behind an opaque backdrop, with My account and the typed name kept (axe)" and "Criterion 12, two-step in place: the second step shows in the dialog; Back to sign in returns to the dialog's password form; a code signs in and the typed name is kept" (`session-in-place.spec.mjs`, both projects)
+- Given the same account signing in, the typed name is still there and can be saved (criterion 13). → Test: "Criterion 13: signing in again in place as the same account closes the dialog; the typed name is still there and Save stores it" (both projects)
+- Given a held second step and Back in the dialog, the page does not reload (finding 2). → Test: "Held second step, Back: Back to sign in while the second step's reply is held signs out without reloading; the same account then signs in and the typed name is still there" (both projects)
+- Given the dialog over My account, focus stays in the dialog and nothing behind it is readable (finding 18). → Test: "Focus and stack: over My account, Tab and Shift+Tab stay in the dialog and Escape does nothing; after a same-account sign-in My account reads again and its own trap and Escape work", with the opaque backdrop and the inert siblings checked in criterion 12's test (both projects)
 
 **Deliberate breakages** (each seen failing): the dialog shown before any deliberate action (the nothing-done row fails); the dialog replaced by the sign-in page; `endLeftSession` reloading in the dialog (the held-second-step row fails); `inert` set on `#root` only (the focus and stack row fails).
 
@@ -92,3 +93,98 @@ In `site-studio/`: `npm test`, `npm run typecheck`, `npm run build`, `npx playwr
 ## Done looks like
 
 Criteria 12 and 13 proven in both projects with axe; rows 1 (in place) and 21 met as `deferred-intake.md` says; only `signin.spec.mjs` 305 changed among existing tests.
+
+## Build record (2026-11-27)
+
+Dated notes, outside the frozen block. Built on `story/1.6` from `c97057aee01194784e5d2e3171172419104849ec` (spec 6) by this spec's own session, directly from the spec: the orchestrator's brief adds rules (tests first, the deliberate breakages, one browser run at a time on this machine, `test-addresses.mjs`) that a context-free implementation subagent would not have, so no implementation subagent was launched.
+
+### Matrix rows and their tests (`browser-tests/session-in-place.spec.mjs`)
+
+| Row | Test |
+|---|---|
+| Ended under My account | "Criterion 12: a session ended under My account asks to sign in again in place, …" |
+| Same account | "Criterion 13: signing in again in place as the same account closes the dialog; …" |
+| Two-step in place | "Criterion 12, two-step in place: …" |
+| Held second step, Back | "Held second step, Back: …" |
+| Another account | "Another account: signing in in the dialog as another account reloads the page as that account" |
+| Another account found by a check | "Another account found by a check: …" |
+| Nothing done yet | "Nothing done yet: …" |
+| Live again elsewhere | "Live again elsewhere: …" |
+| Cannot be checked after sign-in | "Cannot be checked after sign-in: …" |
+| Deferred check | "Deferred check: …" |
+| Focus and stack | "Focus and stack: …" |
+| Chunk fails | "Chunk fails: …" |
+| Dialog's Sign out | "Dialog's Sign out: with no pending input it signs out and shows the full sign-in page" |
+| Unchanged | "Unchanged: after something was typed, the account menu's Sign out still shows the full sign-in page, never the dialog", with `signin.spec.mjs` 294 (a fresh load with an ended cookie, unchanged) and "Held second step, Back" (`sessionEnded` while `ended` does not reload) |
+
+Seen failing first (Chromium, before any code change): 12 of the 14 failed; the two that passed ("Nothing done yet", "Unchanged") pin today's behaviour, which this spec keeps.
+
+### Deliberate breakages
+
+1. `deliberate` starting true (the dialog before any deliberate action): "Nothing done yet" failed (no sign-in heading).
+2. The signed-out visibility read applying `signedOut` instead of `ended` (the dialog replaced by the sign-in page): criterion 12's test failed (no dialog).
+3. A reload in the dialog's sign-out paths. As the spec words it, in `endLeftSession` (3a), the held-second-step row still passed: Back aborts the held request, so the path that runs is `endAbandonedSession`, and `endLeftSession` runs in the dialog only on a late success after Back or on the dialog going while a step is in flight, which 7a1 cannot reach (visibility reads are deferred and the dialog's Sign out is refused while a step is in flight). The same reload in `endAbandonedSession` (3b) failed the row (the page navigated). Both are guarded the same way: the dialog variant never reloads, and the dialog is given an `onSessionEnded` that only advances `sessionCheck`.
+4. `inert` and `aria-hidden` on `#root` only: criterion 12's test failed (My account's portal not inert). The focus and stack row first still passed, because the dialog's own Tab trap holds focus; two assertions were then added to it (My account is not in the accessibility tree, and its Name field cannot take focus when asked), and with them the row failed under the breakage too.
+
+Each breakage was restored from a kept copy and checked equal by hash.
+
+### Readings and choices (for the orchestrator)
+
+- **The first deliberate action** (ruling 3) is any `input`, `submit` or `click` event, captured at the document, while the app is shown signed in and outside the session-ended dialog. The sign-in page's own fields and button do not count, so a page whose only action was signing in shows the full sign-in page. A click anywhere in the app counts (wider than "a deliberate opening"), which errs towards keeping what is on screen.
+- **Deferral** is applied to the dialog's sign-in and second step only, as this spec's Always says. `SPEC.md`'s rule also names the full page; there the generation rule already retires a read in flight, and deferring it there too would add a read after every full-page sign-in. Left for spec 7b, which adds message-started reads.
+- **Coalescing with E6.** When the dialog's sign-in succeeds, the deferred visibility read is not run separately: E6's own read (`signedInAgain`), made in the same task, is the one read after settling. After a refusal or Back the deferred read runs once.
+- **A failed chunk load.** Chromium and WebKit both keep a failed dynamic import failed for the life of the document, so a plain retry fails again. The retry asks for the chunk's address with a `?retry=n` query; the address is read from the source text of the import function as the build wrote it (`signInChunkAddress`). If it cannot be found, the retry asks as before. Tested in both projects.
+- **`signin.css`** is also imported by `main.jsx`, so the dialog's opaque backdrop is drawn when the chunk fails.
+- **Keys in the dialog** stop at its backdrop (a bubbling listener), so the app's own window shortcuts (Escape, which clears drafts; undo) never act behind it. Escape is also stopped in the dialog's capture handler.
+- **My account re-runs its load** when the session-ended dialog closes (the layer's `onResume`), which is the one change to `MyAccount.jsx` besides the key handler's yield. It resets the two-step section's view to the overview, as any load does.
+- **Spec 5's deferred row 10** is settled in `main.jsx` (`signedInFromPage`, `sessionApplied`); see `deferred-work.md`.
+- **Files outside the Code Map:** `browser-tests/test-addresses.mjs` gains `session-in-place.spec.mjs` (number 6), as every file with a counted failure needs. No server file changed.
+- **Existing tests changed:** `signin.spec.mjs` 305 only: title "when the tab becomes visible again after a sign-out elsewhere, the session-ended dialog shows over the app (D-16; story 1.6, D-10)"; it opens the account menu first (a deliberate action) and expects the dialog over the app instead of the sign-in page.
+
+## Review Triage Log
+
+Review layers, started together by Kevin's instruction (relayed by the orchestrator on 2026-11-27: "I'm ok with reviews using Opus Medium") on the latest Opus model (`opus`) at medium effort: Blind Hunter (17 findings), Edge Case Hunter (8), Verification Gap (5 gaps). Each layer reported its own model as Claude Opus 5.5 (`claude-opus-5-5`) and its effort as "low, as far as I can tell", not the medium it was started with; the difference is recorded as reported. All three read `C:\Users\Kevin\AppData\Local\Temp\7a1-review.diff` (95.3 kB, the diff from the baseline with the new files). BH = Blind Hunter, ECH = Edge Case Hunter, VG = Verification Gap.
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| 1 | BH1, ECH4: a visibility read can run while a sign-out this page sent is in flight (Back's `endAbandonedSession`; the dialog's Sign out), find the session still live, close the dialog, and the sign-out then ends it | medium | Read in the code: `backToSignIn` cleared `inFlight` before its sign-out settled, and `signOutFromDialog` reported nothing. | patch (`reportBusy`: `onInFlight` is true while a sign-in, a second step, the dialog's sign-out or a left second step's sign-out runs) |
+| 2 | BH2, ECH2: `deliberate` is never reset, so after a sign-out and a fresh sign-in with nothing done the dialog shows | medium | As cited: the ref lived for the document. | patch (reset in `applySession` when the app opens from a kind other than `signedIn` or `ended`); test "Nothing done yet, after signing out and in again: …" |
+| 3 | BH3: keyboard-only changes (undo, Escape) do not count as deliberate; a click anywhere counts | low (rejected) | Undo and Escape act on edits that were made by a click or typing, which already count; a keyboard user typing or pressing Enter on a button produces `input` or `click`. The click reading is recorded for the orchestrator in the build record. | reject; leftover note |
+| 4 | BH4: when focus falls to the body as the dialog's content changes, a key reaches the app's window shortcuts | low | Real: the backdrop's bubbling stop sees only keys targeted inside it. The fix is one line. | patch (the dialog's capture handler stops a key whose target is outside it while it is on top) |
+| 5 | BH5, ECH6: the dialog's cleanup always resumes the layer beneath, also after a sign-out or before a reload | low | Real but harmless (a load on an unmounting My account); the fix is a direct correction. | patch (`closingSignedIn`: resume only when the page is signed in again) |
+| 6 | BH6, VG3: the dialog's Sign out when the server does not confirm it is untested | gap | Pre-verified (VG). | patch (test "Dialog's Sign out, not confirmed: …") |
+| 7 | BH7: no row for the dialog's Sign out with pending input | false | E7 is built "without spec 8's warning yet" (this spec's Always); the warning and its row are spec 8's. | reject |
+| 8 | BH8, VG1: the invite panel's yield to the dialog is untested | gap | Pre-verified (VG). | patch (test "Focus and stack, the invite panel: …") |
+| 9 | BH9: the coalescing of a waiting read with E6's read on a successful sign-in rests on timing no test checks | low (rejected) | The sign-in page calls `onInFlight(false)` and `onSignedIn` in one synchronous continuation, and `signedInAgain` clears the waiting read before the timer runs; since row 19's fix it also holds reads while it runs. A test would need a held visibility event across a held sign-in with a success, a branch of the "Deferred check" test that adds two minutes per run for a structural property. | reject |
+| 10 | BH10, VG4: spec 5's row 10 is marked closed with no test of `signedInFromPage` | gap | Pre-verified (VG). | patch (test "Spec 5's row 10: …", both cases: a newer read that fails, and one that answers first) |
+| 11 | BH11: the Deferral reading (dialog only) and the click reading are tracked nowhere | medium (tracking) | As cited. | defer (full-page deferral: `deferred-work.md`, owner spec 7b); the click reading goes to the orchestrator as a leftover note |
+| 12 | BH12: the build record has no verification results | low | As cited, at the time of review. | patch (Final verification, below) |
+| 13 | BH13: `restoreAll` writes back the snapshot over changes made while isolated, and keeps detached nodes until the layer closes | low (rejected) | Nothing in the app sets `inert` or `aria-hidden` on a child of the body; the detached references are released when the dialog closes, minutes at most. | reject |
+| 14 | BH14: `SignInPage.jsx` imports `SIGN_OUT_NOT_CONFIRMED` from `AccountMenu.jsx` | low (rejected) | `AccountMenu.jsx` is in the main chunk, which `App` imports statically, so the sign-in chunk gains no new request; one source for the reused line. | reject |
+| 15 | BH15: `signInChunkAddress` depends on how the build prints the import; the retry skips `__vitePreload` | false | The "Chunk fails" browser test runs on the built output in both projects and fails if the address is not found (checked: it failed before the address was read this way). The chunk's own static imports load its dependencies; `__vitePreload` only starts them earlier. | reject |
+| 16 | BH16: two `@media (max-width:900px)` blocks in `signin.css` | low | As cited. | patch (merged) |
+| 17 | BH17: fixed `waitForTimeout(500)` in the "Deferred check" test | low (rejected) | A negative assertion ("no read") needs a window; the window is bounded and the following `expect.poll` waits for the positive. | reject |
+| 18 | ECH1, ECH7: My account's or the invite panel's code finishing loading after the dialog opened puts its layer on top, so the dialog's trap and Escape stop | medium | Real: `AccountMenu` mounts them after an awaited import. | patch (`openLayer`: a layer that does not isolate goes beneath the topmost isolating one) |
+| 19 | ECH3: a visibility read started while `signedInAgain`'s read runs can retire it and fail, leaving the dialog on its form with no "cannot be checked" | medium | Real: only the sign-in in flight deferred reads. | patch (`endedReading`: reads wait while that read runs; one that waited runs after, only if the dialog is still open) |
+| 20 | ECH5: `accountChanged` finding the session signed out after something was done shows the sign-in page instead of the dialog | medium | Real: it applied `signedOut`. | patch (`endedFrom`, shared with the visibility read) |
+| 21 | ECH8: `MyAccount.jsx` changes beyond its key handler (`onResume` re-runs the load) | false (recorded) | This spec's Always requires "After a same-account sign-in, My account (if open) re-runs its load"; the change is the layer that carries it, recorded in the build record with its effect on the two-step view. | reject |
+| 22 | VG2: the "never at /invite" guard on entering `ended` is untested | gap | Pre-verified (VG). | patch (test "At /invite nothing changes: …") |
+| 23 | VG5: "Nothing done yet" reloads before ending the session, so the sign-in page's own actions are not shown not to count | gap | Pre-verified (VG). | patch (the reload dropped from that test; with row 2's test) |
+
+Tally: 30 findings in 23 rows. Fixed: 14 rows (1, 2, 4, 5, 6, 8, 10, 12, 16, 18, 19, 20, 22, 23). Declined: 8 rows (3, 7, 9, 13, 14, 15, 17, 21). Deferred: 1 row (11, with an entry in `deferred-work.md` naming spec 7b). No intent_gap or bad_spec entry, so no loopback. There was no implementation subagent to re-engage, so this session applied the patches. The patches were not reviewed again by a layer.
+
+### Review fixes seen failing
+
+Two of the review's new tests were run against the code with their fix taken out (Chromium): without the reset of `deliberate`, "Nothing done yet, after signing out and in again" failed (the dialog showed); with `signedInFromPage` back on a plain generation check (the trap spec 5's row 10 names), "Spec 5's row 10" failed (the person stayed on the sign-in page when the newer read failed). Both restored and checked equal by hash. The other review-fix tests were not run against their breakages.
+
+### Final verification (2026-11-27)
+
+Run in `site-studio/` on the final code, one command at a time, Playwright output in the system temp folder:
+
+- `npm run typecheck`: no errors.
+- `npm test`: 355 of 355 passed (unchanged).
+- `npm run build`: built.
+- `npx playwright test --config browser-tests/playwright.config.mjs session-in-place.spec.mjs signin.spec.mjs second-step.spec.mjs two-step.spec.mjs`: 184 passed, 92 per project (chromium and webkit-iphone), none failed, skipped or flaky.
+- The whole browser suite (`npm run test:browser` run as its two parts, the build then Playwright, so the output stays outside the repository): 324 passed, 162 per project, none failed, skipped or flaky; 143 per project at the start, plus the 19 in `session-in-place.spec.mjs`.
+
+Not run: `npm run test:server` and `npm run smoke:selfhost` (no server file changed, and this spec's Verification does not name them). Nothing was deployed.

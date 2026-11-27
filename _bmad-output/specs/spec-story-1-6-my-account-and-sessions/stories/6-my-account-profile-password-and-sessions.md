@@ -212,3 +212,7 @@ Run in `site-studio/` on the committed code, one command at a time, Playwright o
 - The full browser suite (`npm run test:browser` run as its two parts, the build then Playwright, so the output stays outside the repository): 286 passed, 143 per project (chromium and webkit-iphone), none failed, skipped or flaky; 119 per project at the start, plus the 24 in `account.spec.mjs`.
 
 Not run: `npm run smoke:selfhost` (no server file changed, and this spec's Verification does not name it). Nothing was deployed.
+
+### Orchestrator's verdict on the build (2026-11-27)
+
+Dated note, outside the frozen block; recorded by spec 7a1's build at the orchestrator's request. Orchestrator ruling (Claude, accepted on Kevin's instruction, 2026-11-27): the nine declined triage rows and the leftover notes are accepted as built. The orchestrator's rerun on commit `c97057aee01194784e5d2e3171172419104849ec` gave 355 unit tests, 730 server tests, 286 browser tests (143 per project) and a passing self-hosted smoke test. Tests for the review fixes of rows 1, 3 and 4 are deferred to spec 7a2 (`deferred-work.md`, "Deferred from: story 1.6 spec 6's untested review fixes (2026-11-27)"); rows 14 and 15 stay untested.

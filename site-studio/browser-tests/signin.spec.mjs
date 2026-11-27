@@ -302,14 +302,21 @@ test("a session ended elsewhere shows the sign-in page, not the prototype, and i
   await expect.poll(async () => (await cookiesNamed(context, SESSION_COOKIE)).length).toBe(0);
 });
 
-test("when the tab becomes visible again after a sign-out elsewhere, the sign-in page shows (D-16)", async ({ page, context, playwright }, testInfo) => {
+// Story 1.6, spec 7a1 (D-10): once the person has done something in the app (here, opened the
+// account menu), a sign-out elsewhere asks to sign in again in place, over the app, instead of
+// replacing it with the sign-in page. A page where nothing was done still shows the sign-in page
+// (session-in-place.spec.mjs, "Nothing done yet").
+test("when the tab becomes visible again after a sign-out elsewhere, the session-ended dialog shows over the app (D-16; story 1.6, D-10)", async ({ page, context, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   await signIn(page, server.origin);
+  await openAccountMenu(page);
   await setVisibility(page, "hidden");
   await endSessionThroughApi(playwright, context, server.origin);
   await expect(page.getByTestId("account-name")).toHaveText(ADMIN.name);
   await setVisibility(page, "visible");
-  await expect(signInHeading(page)).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Your session has ended" })).toBeVisible();
+  await expect(signInHeading(page)).toHaveCount(0);
+  await expect(page.getByTestId("account-name")).toHaveCount(1);
 });
 
 test("restoring a named revision leaves the account menu showing the name (V-13)", async ({ page }, testInfo) => {

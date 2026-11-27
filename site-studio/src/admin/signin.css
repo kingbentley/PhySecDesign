@@ -29,7 +29,21 @@ body.signin-open{min-width:0;background:#fff}
 .signin-main>.signin-button{align-self:flex-start}
 .signin-button:hover{background:#006c63}
 .signin-button[aria-disabled="true"]{cursor:progress;background:#006c63}
+/* Signing in again in place (story 1.6, spec 7a1): the session-ended dialog over the app. The
+   backdrop is opaque, so nothing of the app or My account can be read behind it, and sits above
+   My account's and the invite panel's (4000). */
+.signin-dialog-backdrop{position:fixed;inset:0;z-index:5000;display:flex;align-items:flex-start;justify-content:center;padding:64px 16px 16px;background:#eef3f1;overflow-y:auto;color:#17231f;font-size:15px;line-height:1.45}
+.signin-dialog{width:100%;max-width:480px;display:flex;flex-direction:column;gap:18px;padding:28px 28px 24px;background:#fff;border:1px solid #d9e0db;border-radius:12px;box-shadow:0 10px 30px #183c2224;min-width:0}
+.signin-dialog h2{font-size:24px;font-weight:700;line-height:1.2;overflow-wrap:anywhere}
+.signin-dialog h3{font-size:20px;font-weight:700;line-height:1.25}
+.signin-dialog h2:focus,.signin-dialog h3:focus{outline:none}
+.signin-dialog h2:focus-visible,.signin-dialog h3:focus-visible{outline:2px solid #007e73;outline-offset:4px}
+.signin-dialog-body{display:flex;flex-direction:column;gap:18px;min-width:0}
+.signin-dialog-body>.signin-button{align-self:flex-start}
+.signin-dialog input:focus-visible,.signin-dialog button:focus-visible,.signin-dialog .signin-alert:focus-visible{outline:2px solid #007e73;outline-offset:2px}
 @media (max-width:900px){
+  .signin-dialog-backdrop{padding:16px}
+  .signin-dialog{padding:20px 16px}
   .signin-page{flex-direction:column}
   .signin-side{flex:none;justify-content:flex-start;gap:6px;padding:20px 16px 18px}
   .signin-brand{font-size:20px}

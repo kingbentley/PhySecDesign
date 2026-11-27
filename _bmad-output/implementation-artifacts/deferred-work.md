@@ -484,6 +484,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Raised by the Blind Hunter and the Edge Case Hunter and read in the code (`main.jsx`, the `Signed` callbacks); pre-existing (story 1.4 added the read; spec 5 only added the bump before it). The overwrite needs a visibility read started and answered during that one read, with a different answer; no harmful case was shown. The obvious guard (drop the callback's read when the generation moved) is not trivial: a newer visibility read that fails is itself ignored, which would leave a person who has just signed in on the sign-in page.
   owner: story 1.6 spec 7a1 (`7a1-session-ended-state-and-dialog`), which reworks `main.jsx`'s session kinds and these callbacks; its builder decides whether those reads take a generation, or records why not.
   Status: open, deferred.
+  update (2026-11-27, story 1.6 spec 7a1, `stories/7a1-session-ended-state-and-dialog.md`): closed by spec 7a1's commit on `story/1.6`. Not a generation (the trap this entry names): `onSignedIn` and `onRetry` now share `signedInFromPage`, which still advances `sessionCheck` first (retiring older reads) and then applies its read unless another session state was applied while it ran (`sessionApplied`, counted in `applySession`). So a visibility read started after it that answers first is not overwritten, and a newer read that fails or is still running does not leave the person on the sign-in page. The dialog's own sign-in read (`signedInAgain`) takes a generation, as the state table's E6 says. Status: closed.
 
 - source_spec: `_bmad-output/specs/spec-story-1-6-my-account-and-sessions/stories/5-sign-in-page-leftovers.md` (Review Triage Log, row 11)
   summary: The CI browser job's 30-minute limit (`.github/workflows/test.yml`) may now be too short for the whole browser suite, which runs with one worker and gains 26 tests (13 per project) in spec 5.
@@ -506,3 +507,19 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Raised by the Blind Hunter in spec 6's round 1 and read in the code: each form guards only its own double submit. Spec 6's frozen block keeps today's `onSignedOut` call for `not_signed_in` ("spec 7a2 changes it"), and D-5's ruling on a second change in flight relies on E1's session read ("That did not go through because your session was renewed meanwhile. Try again."), which spec 7a2 builds. No test covers it.
   owner: story 1.6 spec 7a2 (`7a2-refused-requests-reach-the-dialog`); its builder makes the password change's and the sign-out of others' `not_signed_in` take E1's read, and adds a test with both in flight.
   Status: open, deferred.
+
+## Deferred from: story 1.6 spec 7a1 review (2026-11-27)
+
+- source_spec: `_bmad-output/specs/spec-story-1-6-my-account-and-sessions/stories/7a1-session-ended-state-and-dialog.md` (Review Triage Log, row 11)
+  summary: `SPEC.md`'s Deferral rule names the full sign-in page as well as the dialog ("in the dialog or on the full page"), but spec 7a1 defers visibility reads only while the session-ended dialog's sign-in, second step or sign-outs are in flight, as its own Always says; on the full page the generation rule still only retires a read in flight across a sign-in.
+  evidence: Raised by the Blind Hunter (the reading was in the build record but tracked nowhere). On the full page no state is lost either way (a retired read changes nothing; the sign-in's own read applies), and deferring there would add a read after every full-page sign-in. Spec 7b adds message-started reads, which the same rule covers.
+  owner: story 1.6 spec 7b (`7b-use-ping-and-cross-tab-message`); its builder defers visibility and message-started reads on the full page too, coalesced into one, or records why not.
+  Status: open, deferred.
+
+## Deferred from: story 1.6 spec 6's untested review fixes (2026-11-27)
+
+- source_spec: `_bmad-output/specs/spec-story-1-6-my-account-and-sessions/stories/6-my-account-profile-password-and-sessions.md` (Review Triage Log, rows 1, 3 and 4)
+  summary: No test reaches three of spec 6's review fixes in `MyAccount.jsx` and `main.jsx`: Close and Escape held while a name, password or sign-out-others request is in flight (row 1); `accountChanged` applying a signed-out or other-account answer (row 3); the account read again after a sign-out-others refusal or no answer, and a password change with no answer (row 4).
+  evidence: Orchestrator ruling of 2026-11-27 on spec 6's build (Claude, accepted on Kevin's instruction), recorded in spec 6's file.
+  owner: story 1.6 spec 7a2 (`7a2-refused-requests-reach-the-dialog`); its builder adds a test for each in both projects, or says why one cannot be written.
+  Status: open, deferred. Recorded by orchestrator ruling (Claude, accepted on Kevin's instruction, 2026-11-27).

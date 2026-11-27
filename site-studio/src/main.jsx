@@ -2,20 +2,190 @@
 // taken from the address into memory and the address loses its fragment (story 1.4, D-1, D-8;
 // review finding 3). ES modules run in import order, so this import must stay the first.
 import { invitationSecret, isInvitePath } from "./admin/invitationAddress.js";
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.jsx";
 import { RevisionReviewPage } from "./RevisionReview.jsx";
 import { readReviewLink } from "./reviewClient.js";
 import { SETUP_PATH, isSetupPath, readSession, readSetupState } from "./admin/setupState.js";
+import { openLayer } from "./modalLayer.js";
 import "./styles.css";
+// The session-ended dialog's own styles, here so its opaque backdrop is drawn even when the sign-in
+// form's code could not be loaded (story 1.6, spec 7a1).
+import "./admin/signin.css";
+
+// The sign-in page's code, loaded once and kept (story 1.6, spec 7a1): preloaded as the app opens,
+// so the session-ended dialog can show its forms without a request. A failed load is kept as failed
+// until something asks again with `retry` (the dialog's Try again, or the full page, which shows
+// its own load failure as before); a page reload is never needed.
+let signInModule = null;
+let signInLoad = null;
+let signInRetries = 0;
+const importSignInPage = () => import("./admin/SignInPage.jsx");
+/**
+ * The address of the sign-in page's chunk, read from the import above as the build wrote it.
+ * Chromium and WebKit both keep a failed import as failed for the life of the document, so asking
+ * for the same address again fails again; a retry asks for the chunk with a query added, which the
+ * browser fetches afresh. Null if the address cannot be found: the retry then asks as before.
+ */
+function signInChunkAddress() {
+  const found = /["'`]([^"'`]*SignInPage[^"'`]*\.jsx?)["'`]/.exec(String(importSignInPage));
+  if (!found) return null;
+  try {
+    const address = new URL(found[1], import.meta.url);
+    return address.origin === location.origin ? address.href : null;
+  } catch {
+    return null;
+  }
+}
+function loadSignIn({ retry = false } = {}) {
+  if (signInModule) return Promise.resolve(signInModule);
+  if (signInLoad && !(retry && signInLoad.failed)) return signInLoad.promise;
+  const address = signInLoad?.failed ? signInChunkAddress() : null;
+  const load = { failed: false, promise: null };
+  const importing = address ? import(/* @vite-ignore */ `${address}?retry=${++signInRetries}`) : importSignInPage();
+  load.promise = importing.then((module) => {
+    signInModule = module;
+    return module;
+  }, (error) => {
+    load.failed = true;
+    throw error;
+  });
+  signInLoad = load;
+  return load.promise;
+}
 
 // The set-up page (S-25), the sign-in page (S-26) and the invitation page (S-27) load only when
 // they are needed.
 const SetupPage = lazy(() => import("./admin/SetupPage.jsx"));
-const SignInPage = lazy(() => import("./admin/SignInPage.jsx"));
-const SignInUnknown = lazy(() => import("./admin/SignInPage.jsx").then((module) => ({ default: module.SignInUnknown })));
+const SignInPage = lazy(() => loadSignIn({ retry: true }));
+const SignInUnknown = lazy(() => loadSignIn({ retry: true }).then((module) => ({ default: module.SignInUnknown })));
 const InvitationPage = lazy(() => import("./admin/InvitationPage.jsx"));
+
+const SESSION_ENDED_HEADING = "Your session has ended";
+const SESSION_ENDED_TEXT = "Sign in again to carry on. What you were doing is kept on this page.";
+const SIGN_IN_FORM_NOT_LOADED = "The sign-in form could not be loaded. Check the connection and try again.";
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * The session-ended dialog (story 1.6, spec 7a1; D-10, finding 18): drawn on the document's body
+ * over the mounted app, behind an opaque backdrop. It is the top of the dialog stack
+ * (`modalLayer.js`): everything else under the body is inert and hidden from assistive technology
+ * while it is open, only its key handler acts (Tab and Shift+Tab stay inside; Escape does
+ * nothing), and no key pressed in it reaches the app's own handlers. Focus moves to its heading as
+ * it opens and goes back where it was when it closes. It shows `SignInPage` with
+ * `variant="dialog"`, or, when the read after its sign-in could not be checked, `SignInUnknown`'s
+ * text and Try again; when the sign-in form's code could not be loaded, a line and Try again,
+ * which loads it again.
+ */
+function SessionEndedDialog({ installationName, checkFailed, onRecheck, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, closingSignedIn }) {
+  const backdrop = useRef(null);
+  const heading = useRef(null);
+  const [module, setModule] = useState(signInModule);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const live = useRef(true);
+  const layer = useRef(null);
+
+  useLayoutEffect(() => {
+    live.current = true;
+    const previous = document.activeElement;
+    layer.current = openLayer({ element: backdrop.current, isolate: true });
+    heading.current?.focus();
+    return () => {
+      live.current = false;
+      // My account, if open beneath, reads its data again, only after a same-account sign-in (D-10).
+      layer.current?.close({ resume: closingSignedIn?.() === true });
+      layer.current = null;
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (module) return;
+    loadSignIn().then((loaded) => { if (live.current) setModule(loaded); }, () => { if (live.current) setLoadFailed(true); });
+  }, [module]);
+
+  useEffect(() => {
+    function keydown(event) {
+      if (!layer.current?.isTop()) return;
+      // A key whose target is outside the dialog (focus fell to the page's body as the dialog's
+      // content changed) goes no further either: nothing behind the dialog acts on it.
+      if (backdrop.current && !backdrop.current.contains(event.target)) event.stopPropagation();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      if (event.key !== "Tab" || !backdrop.current) return;
+      const items = [...backdrop.current.querySelectorAll(FOCUSABLE)].filter((element) => element.offsetParent !== null || element === document.activeElement);
+      if (items.length === 0) { event.preventDefault(); heading.current?.focus(); return; }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      const inside = backdrop.current.contains(active);
+      const outOfOrder = inside && !items.includes(active);
+      const beforeFirst = outOfOrder && Boolean(first.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_PRECEDING);
+      const afterLast = outOfOrder && Boolean(last.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING);
+      if (event.shiftKey && (active === first || !inside || beforeFirst)) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && (active === last || !inside || afterLast)) { event.preventDefault(); first.focus(); }
+    }
+    // Keys pressed in the dialog stop here, so the app's own shortcuts (Escape, undo) never act on
+    // the page behind it.
+    const element = backdrop.current;
+    const contain = (event) => event.stopPropagation();
+    document.addEventListener("keydown", keydown, true);
+    element?.addEventListener("keydown", contain);
+    return () => {
+      document.removeEventListener("keydown", keydown, true);
+      element?.removeEventListener("keydown", contain);
+    };
+  }, []);
+
+  async function retryLoad() {
+    if (loading) return;
+    setLoading(true);
+    try {
+      const loaded = await loadSignIn({ retry: true });
+      if (live.current) { setLoadFailed(false); setModule(loaded); }
+    } catch {
+      // Still not loaded: the line and Try again stay.
+    } finally {
+      if (live.current) setLoading(false);
+    }
+  }
+
+  let body = null;
+  if (module && checkFailed) {
+    body = <module.SignInUnknown variant="dialog" onRetry={onRecheck}/>;
+  } else if (module) {
+    body = (
+      <module.default
+        variant="dialog" installationName={installationName} onSignedIn={onSignedIn} onSessionEnded={onSessionEnded}
+        onSessionChanging={onSessionChanging} onSignedOut={onSignedOut} onInFlight={onInFlight}
+      />
+    );
+  } else if (loadFailed) {
+    body = (
+      <div className="signin-dialog-body">
+        <p className="signin-lead" role="alert">{SIGN_IN_FORM_NOT_LOADED}</p>
+        <button type="button" className="signin-button" onClick={retryLoad} aria-disabled={loading ? true : undefined}>Try again</button>
+      </div>
+    );
+  }
+
+  return createPortal(
+    <div ref={backdrop} className="signin-dialog-backdrop" data-testid="session-ended">
+      <div className="signin-dialog" role="dialog" aria-modal="true" aria-labelledby="session-ended-heading">
+        <h2 id="session-ended-heading" ref={heading} tabIndex={-1}>{SESSION_ENDED_HEADING}</h2>
+        <p className="signin-lead">{SESSION_ENDED_TEXT}</p>
+        {body}
+      </div>
+    </div>,
+    document.body,
+  );
+}
 
 // If a page's code cannot be loaded (a dropped connection, or a deploy replaced the files the page
 // was built with), say so instead of leaving the page blank.
@@ -62,19 +232,31 @@ function wellFormedReviewLink(hash) {
 // Signed out, only a well-formed reviewer link skips sign-in, also when it arrives by a hash change
 // on the sign-in page (D-14); anything else shows the sign-in page. When the session read could not
 // be checked, the "Sign-in cannot be checked" page offers Try again (D-7 amended).
-function Signed({ session, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onRetry }) {
+//
+// Story 1.6, spec 7a1 (D-10): in `ended`, the session this page showed was found signed out after
+// the person had done something in it. The app stays mounted, exactly as it was (the same element
+// in the same place, so nothing is remounted), and the session-ended dialog is drawn over it.
+function Signed({ session, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onRetry, ended }) {
   const hash = useSyncExternalStore(observeHash, currentHash);
-  if (session.kind === "signedIn" || session.kind === "none") {
+  if (session.kind === "signedIn" || session.kind === "ended" || session.kind === "none") {
     const access = readReviewLink(hash);
-    if (access) return <RevisionReviewPage key={hash} access={access}/>;
+    const withAccount = session.kind !== "none";
     // Keyed on the account's identifier, not its name: two accounts may share a name (CAP-9). So a
     // name saved on My account is applied with the same key and <App> is not remounted (story 1.6).
-    const account = session.kind === "signedIn" ? { name: session.name, role: session.role } : null;
+    const account = withAccount ? { name: session.name, role: session.role } : null;
+    const page = access
+      ? <RevisionReviewPage key={hash} access={access}/>
+      : (
+        <App
+          key={withAccount ? `account:${session.accountId}` : "none"} account={account}
+          onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}
+        />
+      );
     return (
-      <App
-        key={session.kind === "signedIn" ? `account:${session.accountId}` : "none"} account={account}
-        onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}
-      />
+      <>
+        {page}
+        {session.kind === "ended" && <SessionEndedDialog installationName={session.installationName} {...ended}/>}
+      </>
     );
   }
   const access = wellFormedReviewLink(hash);
@@ -110,11 +292,34 @@ function Start() {
     return () => { live.current = false; };
   }, []);
 
+  // Counts the session states applied, so a read can tell whether a newer one was applied while it
+  // ran (`signedInFromPage`).
+  const sessionApplied = useRef(0);
+  // Story 1.6, spec 7a1 (ruling 3): whether the person has done something deliberate in the app
+  // since it last opened (typed in a field, submitted a form, or pressed something, such as opening
+  // a dialog). Until then a session found signed out shows the full sign-in page: there is nothing
+  // to keep. Only what happens while the app is shown counts, not the sign-in page's own fields or
+  // the session-ended dialog; it starts again each time the app opens from the sign-in page.
+  const deliberate = useRef(false);
   const applySession = useCallback((next) => {
     if (!live.current) return;
     if (next.installationName !== undefined) installationName.current = next.installationName;
+    const before = sessionNow.current?.kind;
+    if (next.kind === "signedIn" && before !== "signedIn" && before !== "ended") deliberate.current = false;
+    sessionApplied.current += 1;
     sessionNow.current = next;
     setSession(next);
+  }, []);
+
+  // The `ended` kind for the account the page showed (spec 7a1), when a read finds the session
+  // signed out after something was done in the app; null when the full sign-in page is due (nothing
+  // done yet, or at /invite, story 1.4's D-4).
+  const endedFrom = useCallback((previous, next) => {
+    if (previous?.kind !== "signedIn" || next.kind !== "signedOut" || !deliberate.current || isInvitePath(location.pathname)) return null;
+    return {
+      kind: "ended", accountId: previous.accountId, name: previous.name, role: previous.role,
+      installationName: next.installationName ?? previous.installationName ?? installationName.current,
+    };
   }, []);
 
   // A change of session is under way or has just been applied (a sign-in, a second step or a
@@ -146,12 +351,130 @@ function Start() {
     const next = await readSession();
     if (!live.current || mine !== sessionCheck.current || (next.kind !== "signedIn" && next.kind !== "signedOut")) return;
     const previous = sessionNow.current;
-    if (previous?.kind === "signedIn" && next.kind === "signedIn" && previous.accountId !== next.accountId && !isInvitePath(location.pathname)) {
+    if ((previous?.kind === "signedIn" || previous?.kind === "ended") && next.kind === "signedIn" && previous.accountId !== next.accountId && !isInvitePath(location.pathname)) {
       location.reload();
       return;
     }
-    applySession(next);
+    // In `ended` the session-ended dialog stays until a sign-in; signed in, a session found signed
+    // out after something was done moves to `ended`, as the visibility read does (spec 7a1).
+    if (previous?.kind === "ended" && next.kind === "signedOut") return;
+    applySession(endedFrom(previous, next) ?? next);
+  }, [applySession, endedFrom]);
+
+  // What counts as deliberate (`deliberate`, above).
+  useEffect(() => {
+    function acted(event) {
+      if (sessionNow.current?.kind !== "signedIn") return;
+      if (event.target instanceof Element && event.target.closest('[data-testid="session-ended"]')) return;
+      deliberate.current = true;
+    }
+    const kinds = ["input", "submit", "click"];
+    for (const kind of kinds) document.addEventListener(kind, acted, true);
+    return () => { for (const kind of kinds) document.removeEventListener(kind, acted, true); };
+  }, []);
+
+  // The sign-in page's code is loaded as soon as the app opens, so the session-ended dialog can show
+  // its forms at once; a failure here is shown only if the dialog opens (spec 7a1).
+  const preloadSignIn = session?.kind === "signedIn";
+  useEffect(() => {
+    if (preloadSignIn) loadSignIn().catch(() => {});
+  }, [preloadSignIn]);
+
+  // The session-ended dialog's state (spec 7a1): its sign-in or second step in flight, a visibility
+  // read waiting for it to settle, and the read after its sign-in that could not be checked.
+  const dialogInFlight = useRef(false);
+  const deferredCheck = useRef(false);
+  const visibleCheck = useRef(null);
+  const [endedCheckFailed, setEndedCheckFailed] = useState(false);
+
+  // E6: the dialog's sign-in (password, or second step) completed. A read, which takes the next
+  // generation: the same account closes the dialog (`signedIn`, every field as it was; My account
+  // reads its data again as the dialog leaves the stack); another account reloads, so its page
+  // shows nothing of this one; signed out keeps the dialog; a read that cannot be checked keeps it,
+  // showing "Sign-in cannot be checked" with Try again, which runs this again. A visibility read
+  // waiting for the sign-in to settle is covered by this read.
+  //
+  // While this read runs, visibility reads wait too (`endedReading`), so a newer read that fails
+  // cannot retire it and leave the dialog on its form; one that waited runs afterwards only if the
+  // dialog is still open (otherwise this read was the one read after settling).
+  const endedReading = useRef(false);
+  const signedInAgain = useCallback(async () => {
+    deferredCheck.current = false;
+    endedReading.current = true;
+    try {
+      const mine = ++sessionCheck.current;
+      const next = await readSession();
+      if (!live.current || mine !== sessionCheck.current) return;
+      const previous = sessionNow.current;
+      if (previous?.kind !== "ended") return;
+      if (next.kind === "signedIn") {
+        if (next.accountId !== previous.accountId) { location.reload(); return; }
+        setEndedCheckFailed(false);
+        deferredCheck.current = false;
+        applySession(next);
+        return;
+      }
+      setEndedCheckFailed(next.kind !== "signedOut");
+    } finally {
+      endedReading.current = false;
+      runDeferredCheck();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refs and a function that reads refs only
   }, [applySession]);
+
+  /** True while visibility reads in `ended` wait: the dialog's sign-in, second step or sign-out, or its own read. */
+  function readsWait() {
+    return dialogInFlight.current || endedReading.current;
+  }
+
+  /** Runs a visibility read that waited, once nothing holds it, in a later task. */
+  function runDeferredCheck() {
+    if (!deferredCheck.current || readsWait()) return;
+    setTimeout(() => {
+      if (!deferredCheck.current || readsWait()) return;
+      deferredCheck.current = false;
+      if (sessionNow.current?.kind === "ended") visibleCheck.current?.();
+    }, 0);
+  }
+
+  // The dialog's sign-in, second step or sign-out (or a sign-out the sign-in page runs as the person
+  // leaves a second step) started or stopped being in flight. A visibility read that came meanwhile
+  // runs once it has settled, unless the sign-in succeeded and `signedInAgain`'s read covers it (it
+  // starts in the same task as the settling, before this timer).
+  const dialogBusy = useCallback((busy) => {
+    dialogInFlight.current = busy;
+    if (!busy) runDeferredCheck();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refs and a function that reads refs only
+  }, []);
+
+  // The full sign-in page's sign-in, and its "Sign-in cannot be checked" page's Try again: the
+  // session is read and applied, unless something newer was applied while it ran (a visibility read
+  // started after it that answered first). A newer read that failed, or is still running, does not
+  // hold it back: one that failed applies nothing, which would leave a person who has just signed in
+  // on the sign-in page, and one still running applies after it (spec 7a1, settling spec 5's
+  // deferred row 10).
+  const signedInFromPage = useCallback(async () => {
+    sessionChanging();
+    const appliedBefore = sessionApplied.current;
+    const next = await readSession();
+    if (!live.current || sessionApplied.current !== appliedBefore) return;
+    applySession(next);
+  }, [applySession, sessionChanging]);
+
+  // A deliberate sign-out the server confirmed (the account menu's, or the dialog's): the full
+  // sign-in page.
+  const signedOut = useCallback(() => {
+    sessionChanging();
+    applySession({ kind: "signedOut", installationName: installationName.current });
+  }, [applySession, sessionChanging]);
+
+  // Leaving `ended` (or entering it) starts the dialog afresh.
+  const endedNow = session?.kind === "ended";
+  useEffect(() => {
+    dialogInFlight.current = false;
+    deferredCheck.current = false;
+    setEndedCheckFailed(false);
+  }, [endedNow]);
 
   const applySetupState = useCallback(async (state) => {
     if (!live.current) return;
@@ -169,9 +492,16 @@ function Start() {
   // app. A read that fails leaves the page as it is. At /invite and /invite/ another account is
   // applied without a reload, which would lose the secret (already gone from the address) and what
   // was typed; the page's "You are signed in as" notice follows it (pull request 12, round 1).
+  //
+  // Story 1.6, spec 7a1 (E3; D-10): signed in, a read that finds the session signed out after the
+  // person did something in the app moves the page to `ended`: the app stays mounted under the
+  // session-ended dialog (never at /invite, story 1.4's D-4). In `ended`, the read waits while the
+  // dialog's sign-in or second step is in flight and runs once it settles; the same account signed
+  // in again (in another tab) closes the dialog, another account reloads, and signed out or a read
+  // that cannot be checked changes nothing.
   const signedState = session?.kind;
   useEffect(() => {
-    if (signedState !== "signedIn" && signedState !== "signedOut") return undefined;
+    if (signedState !== "signedIn" && signedState !== "signedOut" && signedState !== "ended") return undefined;
     let current = true;
     // Each check gets a generation; a read that an older check started and that finishes after a
     // newer one began, after the sign-in page confirmed a sign-out (`sessionEnded`), or after a change
@@ -179,22 +509,39 @@ function Start() {
     // so an out-of-date answer never replaces a newer one.
     async function visible() {
       if (document.visibilityState !== "visible") return;
+      if (sessionNow.current?.kind === "ended" && readsWait()) {
+        deferredCheck.current = true;
+        return;
+      }
       const mine = ++sessionCheck.current;
       const next = await readSession();
       if (!current || mine !== sessionCheck.current || (next.kind !== "signedIn" && next.kind !== "signedOut")) return;
       const previous = sessionNow.current;
+      if (previous?.kind === "ended") {
+        if (next.kind !== "signedIn") return;
+        if (next.accountId !== previous.accountId) { location.reload(); return; }
+        applySession(next);
+        return;
+      }
       // Accounts are told apart by their identifier, never their name (story 1.4, CAP-9).
       if (previous?.kind === "signedIn" && next.kind === "signedIn" && previous.accountId !== next.accountId
         && !isInvitePath(location.pathname)) {
         location.reload();
         return;
       }
+      const ended = endedFrom(previous, next);
+      if (ended) {
+        applySession(ended);
+        return;
+      }
       if (previous?.kind === next.kind && previous?.accountId === next.accountId && previous?.name === next.name && previous?.role === next.role) return;
       applySession(next);
     }
+    visibleCheck.current = visible;
     document.addEventListener("visibilitychange", visible);
     return () => {
       current = false;
+      if (visibleCheck.current === visible) visibleCheck.current = null;
       document.removeEventListener("visibilitychange", visible);
     };
   }, [signedState, applySession]);
@@ -220,13 +567,28 @@ function Start() {
       // The sign-in reply carries only the name, so the session is read once to learn the account's
       // identifier and role (story 1.4, CAP-9; review finding 29). Signed out shows the sign-in
       // page again; a read that cannot be checked shows "Sign-in cannot be checked". Each of these
-      // retires the visibility reads already started (story 1.6, spec 5).
-      onSignedIn={async () => { sessionChanging(); applySession(await readSession()); }}
-      onSignedOut={() => { sessionChanging(); applySession({ kind: "signedOut", installationName: installationName.current }); }}
+      // retires the visibility reads already started (story 1.6, spec 5), and takes its own
+      // generation, so a newer read started meanwhile is not overwritten by it (spec 7a1, settling
+      // spec 5's deferred row 10).
+      onSignedIn={signedInFromPage}
+      onSignedOut={signedOut}
       onSessionEnded={sessionEnded}
       onSessionChanging={sessionChanging}
       onAccountChanged={accountChanged}
-      onRetry={async () => { sessionChanging(); applySession(await readSession()); }}
+      onRetry={signedInFromPage}
+      ended={{
+        checkFailed: endedCheckFailed,
+        onRecheck: signedInAgain,
+        onSignedIn: signedInAgain,
+        // No path in the dialog reloads: a sign-out it confirms only retires the reads in flight
+        // (D-10, D-13; E10 in `ended`).
+        onSessionEnded: sessionChanging,
+        onSessionChanging: sessionChanging,
+        onSignedOut: signedOut,
+        onInFlight: dialogBusy,
+        // The dialog closes because the session is signed in again (as the same account).
+        closingSignedIn: () => sessionNow.current?.kind === "signedIn",
+      }}
     />
   );
 }

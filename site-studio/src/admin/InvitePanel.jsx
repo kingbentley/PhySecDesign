@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from '@phosphor-icons/react';
+import { openLayer } from '../modalLayer.js';
 import { INVITE_FIELDS, submitInvite } from './invitationClient.js';
 import { INVITE_FIELD_MESSAGES, checkInviteFields, expirySentence } from './invitationRules.js';
 import './invitation.css';
@@ -168,8 +169,20 @@ export default function InvitePanel({ onClose, onSignedOut }) {
 
   // A layout effect, so Escape and the Tab trap work from the moment the panel can be seen (it
   // appears once its code has loaded; a passive effect could run after a first key press).
+  // The dialog stack (story 1.6, spec 7a1, D-10): the key handler below acts only while the panel
+  // is the top dialog, so the session-ended dialog opened over it takes Tab and Escape.
+  const layer = useRef(null);
+  useLayoutEffect(() => {
+    layer.current = openLayer({ element: dialog.current });
+    return () => {
+      layer.current?.close();
+      layer.current = null;
+    };
+  }, []);
+
   useLayoutEffect(() => {
     function keydown(event) {
+      if (layer.current && !layer.current.isTop()) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
