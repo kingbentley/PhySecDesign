@@ -62,7 +62,7 @@ function wellFormedReviewLink(hash) {
 // Signed out, only a well-formed reviewer link skips sign-in, also when it arrives by a hash change
 // on the sign-in page (D-14); anything else shows the sign-in page. When the session read could not
 // be checked, the "Sign-in cannot be checked" page offers Try again (D-7 amended).
-function Signed({ session, onSignedIn, onSignedOut, onSessionEnded, onRetry }) {
+function Signed({ session, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onRetry }) {
   const hash = useSyncExternalStore(observeHash, currentHash);
   if (session.kind === "signedIn" || session.kind === "none") {
     const access = readReviewLink(hash);
@@ -74,7 +74,7 @@ function Signed({ session, onSignedIn, onSignedOut, onSessionEnded, onRetry }) {
   const access = wellFormedReviewLink(hash);
   if (access) return <RevisionReviewPage key={hash} access={access}/>;
   if (session.kind === "unknown") return <Lazy page="sign-in"><SignInUnknown onRetry={onRetry}/></Lazy>;
-  return <Lazy page="sign-in"><SignInPage installationName={session.installationName} onSignedIn={onSignedIn} onSessionEnded={onSessionEnded}/></Lazy>;
+  return <Lazy page="sign-in"><SignInPage installationName={session.installationName} onSignedIn={onSignedIn} onSessionEnded={onSessionEnded} onSessionChanging={onSessionChanging}/></Lazy>;
 }
 
 // While the installation has no users, every address shows set-up at /setup (story 1.2). Once an
@@ -111,14 +111,23 @@ function Start() {
     setSession(next);
   }, []);
 
-  // The sign-in page confirmed a sign-out of a session the browser may hold (`endAbandonedSession`):
-  // a visibility read started before it may have found that session and must not open the app with
-  // it; reads started afterwards apply as usual. If one already applied it and the app is opening,
-  // the page reloads so it shows the truth (pull request 13, review round 5).
-  const sessionEnded = useCallback(() => {
+  // A change of session is under way or has just been applied (a sign-in, a second step or a
+  // sign-out sent from the sign-in page, their replies, and the callbacks below): a visibility read
+  // started before it is not applied (story 1.6, spec 5, ruling 1; review round 5's T14).
+  const sessionChanging = useCallback(() => {
     sessionCheck.current += 1;
-    if (sessionNow.current?.kind === "signedIn") location.reload();
   }, []);
+
+  // The sign-in page confirmed a sign-out of a session the browser may hold (`endAbandonedSession`,
+  // `endLeftSession`): a visibility read started before it may have found that session and must not
+  // open the app with it; reads started afterwards apply as usual. If one already applied it and the
+  // app is opening or open, the page reloads so it shows the truth (pull request 13, review round 5).
+  // This is the only reload after such a sign-out: after any other change of page (a reviewer link
+  // arriving by a hash change, for example) nothing reloads (story 1.6, D-13).
+  const sessionEnded = useCallback(() => {
+    sessionChanging();
+    if (sessionNow.current?.kind === "signedIn") location.reload();
+  }, [sessionChanging]);
 
   const applySetupState = useCallback(async (state) => {
     if (!live.current) return;
@@ -141,7 +150,8 @@ function Start() {
     if (signedState !== "signedIn" && signedState !== "signedOut") return undefined;
     let current = true;
     // Each check gets a generation; a read that an older check started and that finishes after a
-    // newer one began, or after the sign-in page confirmed a sign-out (`sessionEnded`), is ignored,
+    // newer one began, after the sign-in page confirmed a sign-out (`sessionEnded`), or after a change
+    // of session began or was applied (`sessionChanging`), is ignored,
     // so an out-of-date answer never replaces a newer one.
     async function visible() {
       if (document.visibilityState !== "visible") return;
@@ -185,11 +195,13 @@ function Start() {
       session={session}
       // The sign-in reply carries only the name, so the session is read once to learn the account's
       // identifier and role (story 1.4, CAP-9; review finding 29). Signed out shows the sign-in
-      // page again; a read that cannot be checked shows "Sign-in cannot be checked".
-      onSignedIn={async () => applySession(await readSession())}
-      onSignedOut={() => applySession({ kind: "signedOut", installationName: installationName.current })}
+      // page again; a read that cannot be checked shows "Sign-in cannot be checked". Each of these
+      // retires the visibility reads already started (story 1.6, spec 5).
+      onSignedIn={async () => { sessionChanging(); applySession(await readSession()); }}
+      onSignedOut={() => { sessionChanging(); applySession({ kind: "signedOut", installationName: installationName.current }); }}
       onSessionEnded={sessionEnded}
-      onRetry={async () => applySession(await readSession())}
+      onSessionChanging={sessionChanging}
+      onRetry={async () => { sessionChanging(); applySession(await readSession()); }}
     />
   );
 }

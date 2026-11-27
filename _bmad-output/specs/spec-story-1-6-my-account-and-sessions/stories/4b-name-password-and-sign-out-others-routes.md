@@ -193,3 +193,7 @@ Before the review: `npm run typecheck` exit 0; `npm test` 355 passed, 0 failed; 
 After the review round 1 patches (final): `npm run typecheck` exit 0; `npm test` 355 passed, 0 failed; `npm run test:server` 45 files, 713 passed, 0 failed; `npm run build` exit 0; `npm run smoke:selfhost` passed (its log shows the rename and "the account read answered the changed name and no place for any session"); the browser suite, on that build, 212 passed, 0 failed (27.3 minutes, Chromium and WebKit iPhone, ports 8791–8796 free). Neither browser run met the harness item owned by story 10.1.
 
 Not run: nothing deployed; no Cloudflare or Wrangler account call. `sprint-status.yaml` not changed (the brief forbids it). `npm run test:browser` was run as its two parts (the build, then Playwright with `--output` outside the repository), as the brief asks.
+
+## Leftover notes: verdicts
+
+- 2026-11-26, Kevin's decision in the spec 4b build session ('Let's use your recommendations'): the five leftover notes are kept as built: the one `sed` over `smoke.mjs` (four name literals to a constant, checked line by line), the stand-in hash on a failure completion, the busy-second-hash test's dependence on microtask order, the second change in flight refused at its profile read before anything is counted, and the reviewers' effort level not confirmed and the reviews not rerun. The orchestrator read the seven declined triage rows (3, 4, 7, 8, 9, 16, 19) and accepts them (Claude, accepted on Kevin's instruction, 2026-11-26).

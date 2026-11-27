@@ -97,9 +97,13 @@ export function SignInUnknown({ onRetry }) {
 
 /**
  * The sign-in page. `onSignedIn({ name })` opens the app once the server has signed the person in;
- * `onSessionEnded()` is told when `endAbandonedSession` confirms a sign-out (review round 5).
+ * `onSessionEnded()` is told when `endAbandonedSession` or `endLeftSession` confirms a sign-out
+ * (review round 5; story 1.6, D-13); `onSessionChanging()` is told when a sign-in, a second step or
+ * a sign-out is sent, and again when a sign-in's or a second step's reply is applied, so a session
+ * read in flight across them is not applied (story 1.6, spec 5, ruling 1). A sign-out's reply tells
+ * `onSessionEnded` only when it confirms the sign-out; an unconfirmed reply tells neither callback.
  */
-export default function SignInPage({ installationName, onSignedIn, onSessionEnded }) {
+export default function SignInPage({ installationName, onSignedIn, onSessionEnded, onSessionChanging }) {
   useDocumentTitle('Sign in · Site Survey Design');
   const [values, setValues] = useState({ email: '', password: '' });
   // Which form is shown: the password form, or the second step asking for a code from the
@@ -137,7 +141,7 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
     return () => {
       mounted.current = false;
       // The page going while a second step is in flight leaves it as "Back to sign in" does: abandoned
-      // and signed out (then reloaded, the page having gone).
+      // and signed out (`endLeftSession`; the app reloads only if it holds a signed-in session, D-13).
       const request = secondStepRequest.current;
       secondStepRequest.current = null;
       if (request && inFlight.current) {
@@ -181,12 +185,17 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
     let result;
     try {
       await finishLeftSignOut();
+      // The page went while that sign-out ran (the app opened, for example): no sign-in is sent
+      // (story 1.6, spec 5; story 1.5 review round 5, T7).
+      if (!mounted.current) return;
+      onSessionChanging?.();
       // The values as typed: the server trims and lower-cases the email and normalises the password.
       result = await submitSignIn({ email: values.email, password: values.password });
     } finally {
       inFlight.current = false;
       setSending(false);
     }
+    onSessionChanging?.();
     if (result.kind === 'signedIn') return onSignedIn({ name: result.name });
     if (result.kind === 'field') {
       setErrors({ [result.field]: FIELD_MESSAGES[result.field] });
@@ -271,6 +280,7 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
   function endAbandonedSession({ retry = false } = {}) {
     const ending = (async () => {
       let confirmed = false;
+      onSessionChanging?.();
       try {
         confirmed = await requestSignOut();
       } catch {
@@ -278,11 +288,11 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
       }
       if (!confirmed) { if (!retry) leftSessionUnended.current = true; return; }
       // A visibility read started before this confirmation may have found the session: it is not
-      // applied (pull request 13, review round 5).
+      // applied (pull request 13, review round 5). If the app opened meanwhile (the visibility check
+      // found the session), `onSessionEnded` reloads it so it shows the truth; after any other
+      // unmount (a reviewer link arriving by a hash change, for example) nothing reloads (story 1.6,
+      // D-13).
       onSessionEnded?.();
-      // The app may have opened meanwhile (the visibility check found the session): it is reloaded
-      // so it shows the truth, as `endLeftSession` does (pull request 13, review round 3).
-      if (!mounted.current) window.location.reload();
     })();
     leftSessionEnding.current = ending;
     ending.finally(() => { if (leftSessionEnding.current === ending) leftSessionEnding.current = null; });
@@ -294,19 +304,21 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
    * success can reach here only if its body was already read when the abort came): a second step
    * that succeeded after the person went back: the server has signed that account in
    * and the browser holds its session, which no page shows. It is ended with the sign-out route and
-   * nothing changes on screen; if this page has already handed over to the app (someone signed in
-   * meanwhile), the page reloads after the sign-out so it shows the truth. A sign-out that is not
-   * confirmed leaves things as they are (pull request 13, review round 1; orchestrator ruling of
-   * 2026-11-24).
+   * nothing changes on screen. Also run when the page goes while a second step is in flight. A
+   * confirmed sign-out tells `onSessionEnded`, which retires the session reads already started and
+   * reloads the app if it holds a signed-in session (someone signed in meanwhile), so it shows the
+   * truth; nothing else reloads (story 1.6, D-13). A sign-out that is not confirmed leaves things as
+   * they are (pull request 13, review round 1; orchestrator ruling of 2026-11-24).
    */
   async function endLeftSession() {
     let confirmed = false;
+    onSessionChanging?.();
     try {
       confirmed = await requestSignOut();
     } catch {
       confirmed = false;
     }
-    if (confirmed && !mounted.current) window.location.reload();
+    if (confirmed) onSessionEnded?.();
   }
 
   /** "Use a recovery code" and "Use a code from your authenticator app"; not while a code is being checked. */
@@ -341,6 +353,7 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
       await finishLeftSignOut();
       // Back to sign in, or the page going, while that sign-out ran: the code is not sent.
       if (run !== secondStepRun.current || !mounted.current) return;
+      onSessionChanging?.();
       request = createSecondStepRun();
       secondStepRequest.current = request;
       result = await request.send({ method, code: checked.code });
@@ -356,6 +369,10 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
       if (result.kind === 'signedIn') endLeftSession();
       return;
     }
+    // The page went while the code was checked: its clean-up abandoned the request and ended the
+    // session (`endLeftSession`); nothing more is done here.
+    if (!mounted.current) return;
+    onSessionChanging?.();
     if (result.kind === 'signedIn') return onSignedIn({ name: result.name });
     switch (result.kind) {
       case 'restart':
