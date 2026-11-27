@@ -3,18 +3,34 @@ import { createPortal } from 'react-dom';
 import { X } from '@phosphor-icons/react';
 import { normaliseCode } from '../../shared/twoStep.ts';
 import { readSession } from '../admin/setupState.js';
+import { ruleItems } from '../admin/invitationRules.js';
 import TwoStepSetup, { Alert, CodeField, Heading, PasswordField, RecoveryCodes } from './TwoStepSetup.jsx';
 import { TWO_STEP_MESSAGES, freshRecoveryCodes, readTwoStepState, recoveryCodesLeftLine, turnOffTwoStep } from './twoStepClient.js';
+import {
+  ACCOUNT_MESSAGES,
+  addressLine,
+  changePassword,
+  checkName,
+  checkPasswordFields,
+  deviceLine,
+  lastUsedLine,
+  passwordChangedLine,
+  readAccount,
+  saveName,
+  signOutOthers,
+  signedOutOthersLine,
+} from './accountClient.js';
 import './account.css';
 
-// My account (S-29, story 1.5, spec 7; D-1): a dialog from the account menu holding only the
-// "Two-step verification" section in this story (story 1.6 adds the rest). It reads the two-step
-// state and the session (for the installation's name in a fresh set's file) when it opens and after
-// each change; it turns two-step verification on (`TwoStepSetup`), makes fresh recovery codes and
-// turns it off. Recovery codes are shown once: closing the dialog unmounts them (CAP-2).
+// My account (S-29; story 1.5, spec 7, D-1; story 1.6, spec 6, D-18): a dialog from the account
+// menu with, in UX 17.3's order, Profile (the name, the email read only), Password, Two-step
+// verification and Where you're signed in. It reads the account (`GET /api/v1/account`, which fills
+// Profile and the session list), the two-step state and the session (for the installation's name in
+// a fresh set's file) when it opens, and after each change. Every account change sends the
+// `accountId` the dialog shows (D-8). Recovery codes are shown once: closing the dialog unmounts them.
 //
-// Known limit (finding 33, ruled): when fresh codes are made in two tabs, the tab whose set was
-// replaced keeps showing its codes until closed; the dialog does not read again on focus.
+// Known limit (story 1.5, finding 33, ruled): when fresh codes are made in two tabs, the tab whose set
+// was replaced keeps showing its codes until closed; the dialog does not read again on focus.
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), [tabindex]:not([tabindex="-1"])';
 const QUIET = { message: '', at: 0 };
@@ -33,7 +49,319 @@ function StateChip({ on }) {
   );
 }
 
-/** "Make fresh recovery codes": the password and a current code (CA-13). */
+/** A field's message under it, named by the field's `aria-describedby`. */
+function FieldError({ id, error }) {
+  return error ? <p id={id} className="two-step-field-error">{error}</p> : null;
+}
+
+/**
+ * A status line (`role="status"`): what a change did. With `focusOnShow`, a new message takes focus
+ * in the same task that shows it (a layout effect), for a change whose button goes with it.
+ */
+function StatusLine({ status, focusOnShow = false, testId }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => { if (focusOnShow && status.message) ref.current?.focus(); }, [status, focusOnShow]);
+  return (
+    <p ref={ref} tabIndex={-1} role="status" className="account-status" data-testid={testId}>{status.message}</p>
+  );
+}
+
+/** Profile: the name (1 to 80 characters) and the email, read only (CAP-1). */
+function ProfileSection({ account, headingRef, onSaved, onSignedOut, onBusy }) {
+  const headingId = useId();
+  const fieldId = useId();
+  const fieldRef = useRef(null);
+  // The field starts from the account read and is then the person's own: a later read (after another
+  // change) does not replace what they typed.
+  const [name, setName] = useState(account.name);
+  const [error, setError] = useState('');
+  const [alert, setAlert] = useState(QUIET);
+  const [status, setStatus] = useState(QUIET);
+  const [sending, setSending] = useState(false);
+  const inFlight = useRef(false);
+
+  async function submit(event) {
+    event.preventDefault();
+    if (inFlight.current) return;
+    const fault = checkName(name);
+    setError(fault);
+    if (fault) { fieldRef.current?.focus(); return; }
+    inFlight.current = true;
+    setSending(true);
+    onBusy(true);
+    setAlert(QUIET);
+    setStatus(QUIET);
+    let result;
+    try {
+      result = await saveName({ accountId: account.accountId, name });
+    } finally {
+      inFlight.current = false;
+      setSending(false);
+      onBusy(false);
+    }
+    if (result.kind === 'saved') {
+      setName(result.name);
+      setStatus({ message: ACCOUNT_MESSAGES.nameSaved, at: Date.now() });
+      onSaved(result.name);
+      return;
+    }
+    if (result.kind === 'signedOut') { onSignedOut(); return; }
+    if (result.kind === 'field') {
+      setError(ACCOUNT_MESSAGES.nameField);
+      fieldRef.current?.focus();
+      return;
+    }
+    setAlert({ message: result.message, at: Date.now() });
+  }
+
+  const hintId = `${fieldId}-hint`;
+  const errorId = `${fieldId}-error`;
+  return (
+    <section className="account-section" data-testid="account-profile" aria-labelledby={headingId}>
+      <h3 id={headingId} ref={headingRef} tabIndex={-1} className="two-step-section-heading">Profile</h3>
+      <Alert alert={alert}/>
+      <form className="two-step-form" noValidate onSubmit={submit}>
+        <div className="two-step-field">
+          <label htmlFor={fieldId}>Name</label>
+          <input
+            id={fieldId} ref={fieldRef} type="text" autoComplete="name" value={name}
+            onChange={(event) => { setName(event.target.value); setError(''); setStatus(QUIET); }}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={[error ? errorId : null, hintId].filter(Boolean).join(' ')}
+          />
+          <p id={hintId} className="two-step-hint">{ACCOUNT_MESSAGES.nameHint}</p>
+          <FieldError id={errorId} error={error}/>
+        </div>
+        <div className="two-step-row">
+          <button type="submit" className="two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Saving…' : 'Save name'}</button>
+        </div>
+        <StatusLine status={status} testId="account-name-status"/>
+      </form>
+      <div className="account-email">
+        <p className="two-step-text" data-testid="account-email">Email: {account.email}</p>
+        <p className="two-step-hint">{ACCOUNT_MESSAGES.emailNote}</p>
+      </div>
+    </section>
+  );
+}
+
+/** A rule's shape in the live rule list (story 1.4's invitation page, D-11): a tick when met, a ring when not. */
+function RuleIcon({ met }) {
+  return met ? (
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 8.5l3 3 7-7"/></svg>
+  ) : (
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="8" cy="8" r="5"/></svg>
+  );
+}
+
+/** One of the password form's fields. */
+function SecretField({ id, label, autoComplete, value, onChange, error, inputRef, describedBy }) {
+  const errorId = `${id}-error`;
+  return (
+    <div className="two-step-field">
+      <label htmlFor={id}>{label}</label>
+      <input
+        id={id} ref={inputRef} type="password" autoComplete={autoComplete} value={value}
+        onChange={(event) => onChange(event.target.value)}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={[error ? errorId : null, describedBy].filter(Boolean).join(' ') || undefined}
+      />
+      <FieldError id={errorId} error={error}/>
+    </div>
+  );
+}
+
+const PASSWORD_FIELDS = ['currentPassword', 'newPassword', 'newPasswordAgain'];
+const EMPTY_PASSWORDS = { currentPassword: '', newPassword: '', newPasswordAgain: '' };
+
+/** Password: the current one and the new one twice (CAP-2, D-5). Only the new password is sent once. */
+function PasswordSection({ account, onChanged, onUnsettled, onSignedOut, onSessionChanging, onBusy }) {
+  const headingId = useId();
+  const baseId = useId();
+  const rulesId = `${baseId}-rules`;
+  const refs = { currentPassword: useRef(null), newPassword: useRef(null), newPasswordAgain: useRef(null) };
+  const [values, setValues] = useState(EMPTY_PASSWORDS);
+  const [errors, setErrors] = useState({});
+  const [alert, setAlert] = useState(QUIET);
+  const [status, setStatus] = useState(QUIET);
+  const [sending, setSending] = useState(false);
+  const inFlight = useRef(false);
+  const rules = ruleItems(values.newPassword, account.email);
+
+  const change = (field) => (value) => {
+    setValues((current) => ({ ...current, [field]: value }));
+    setErrors((current) => ({ ...current, [field]: undefined }));
+    setStatus(QUIET);
+  };
+
+  async function submit(event) {
+    event.preventDefault();
+    // One change at a time: the button is disabled while one is pending (D-5).
+    if (inFlight.current) return;
+    const found = checkPasswordFields(values, account.email);
+    setErrors(found);
+    const first = PASSWORD_FIELDS.find((field) => found[field]);
+    if (first) { refs[first].current?.focus(); return; }
+    inFlight.current = true;
+    setSending(true);
+    // Close and Escape wait for the reply, as for the two-step changes: its line says what happened.
+    onBusy(true);
+    setAlert(QUIET);
+    setStatus(QUIET);
+    let result;
+    // The change rotates this session's token (D-5): a session read in flight across it is from an
+    // older generation and ignored, both when it is sent and when its reply is applied (ruling 1).
+    onSessionChanging();
+    try {
+      result = await changePassword({ accountId: account.accountId, currentPassword: values.currentPassword, newPassword: values.newPassword });
+    } finally {
+      inFlight.current = false;
+      setSending(false);
+      onBusy(false);
+      onSessionChanging();
+    }
+    if (result.kind === 'done') {
+      setValues(EMPTY_PASSWORDS);
+      setErrors({});
+      setStatus({ message: passwordChangedLine(result.sessionsEnded), at: Date.now() });
+      onChanged();
+      return;
+    }
+    if (result.kind === 'signedOut') { onSignedOut(); return; }
+    if (result.kind === 'field') {
+      const message = result.message
+        ?? (result.field === 'newPassword' ? ACCOUNT_MESSAGES.newPasswordServer : ACCOUNT_MESSAGES.currentPasswordField);
+      const field = result.field === 'newPassword' ? 'newPassword' : 'currentPassword';
+      setErrors({ [field]: message });
+      refs[field].current?.focus();
+      return;
+    }
+    // No answer: the change may have been made and other sessions ended, so the list is read again.
+    if (result.kind === 'noAnswer') onUnsettled();
+    setAlert({ message: result.message, at: Date.now() });
+  }
+
+  return (
+    <section className="account-section" data-testid="account-password" aria-labelledby={headingId}>
+      <h3 id={headingId} tabIndex={-1} className="two-step-section-heading">Password</h3>
+      <p className="two-step-text">{ACCOUNT_MESSAGES.passwordIntro}</p>
+      <Alert alert={alert}/>
+      <form className="two-step-form" noValidate onSubmit={submit} data-testid="account-password-form">
+        <input type="email" name="username" autoComplete="username" value={account.email} readOnly hidden/>
+        <SecretField
+          id={`${baseId}-current`} label="Current password" autoComplete="current-password"
+          value={values.currentPassword} onChange={change('currentPassword')} error={errors.currentPassword} inputRef={refs.currentPassword}
+        />
+        <SecretField
+          id={`${baseId}-new`} label="New password" autoComplete="new-password"
+          value={values.newPassword} onChange={change('newPassword')} error={errors.newPassword} inputRef={refs.newPassword} describedBy={rulesId}
+        />
+        <div aria-live="polite">
+          <ul id={rulesId} className="account-rules" aria-label="Password rules">
+            {rules.map((rule) => (
+              <li key={rule.id} className="account-rule" data-rule={rule.id} data-met={rule.met ? 'true' : 'false'}>
+                <RuleIcon met={rule.met}/>
+                <span>{rule.label}</span>
+                <span className="account-rule-state">{rule.state}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <SecretField
+          id={`${baseId}-again`} label="New password again" autoComplete="new-password"
+          value={values.newPasswordAgain} onChange={change('newPasswordAgain')} error={errors.newPasswordAgain} inputRef={refs.newPasswordAgain}
+        />
+        <div className="two-step-row">
+          <button type="submit" className="two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Changing…' : 'Change password'}</button>
+        </div>
+        <StatusLine status={status} testId="account-password-status"/>
+      </form>
+    </section>
+  );
+}
+
+/** "This device": a filled dot and the label (standing rule 3). */
+function ThisDeviceChip() {
+  return (
+    <span className="account-chip" data-testid="account-this-device">
+      <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="currentColor"/></svg>
+      {ACCOUNT_MESSAGES.thisDevice}
+    </span>
+  );
+}
+
+/** Where you're signed in: each live session, the current first (CAP-3), and "Sign out everywhere else" (CAP-4). */
+function SessionsSection({ account, onChanged, onUnsettled, onSignedOut, onSessionChanging, onBusy }) {
+  const headingId = useId();
+  const [alert, setAlert] = useState(QUIET);
+  const [status, setStatus] = useState(QUIET);
+  const [sending, setSending] = useState(false);
+  const inFlight = useRef(false);
+  const now = Date.now();
+  const others = account.sessions.some((session) => !session.current);
+
+  async function signOutElsewhere() {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setSending(true);
+    onBusy(true);
+    setAlert(QUIET);
+    setStatus(QUIET);
+    let result;
+    // The current session is given a new token (D-7): as for a password change (ruling 1).
+    onSessionChanging();
+    try {
+      result = await signOutOthers({ accountId: account.accountId });
+    } finally {
+      inFlight.current = false;
+      setSending(false);
+      onBusy(false);
+      onSessionChanging();
+    }
+    if (result.kind === 'done') {
+      // The other rows go at once; the line saying what happened takes focus.
+      setStatus({ message: signedOutOthersLine(result.sessionsEnded), at: Date.now() });
+      onChanged();
+      return;
+    }
+    if (result.kind === 'signedOut') { onSignedOut(); return; }
+    // A refusal or no answer may follow a sign-out the server made: the list is read again.
+    onUnsettled();
+    setAlert({ message: result.message, at: Date.now() });
+  }
+
+  return (
+    <section className="account-section" data-testid="account-sessions-section" aria-labelledby={headingId}>
+      <h3 id={headingId} tabIndex={-1} className="two-step-section-heading">Where you&apos;re signed in</h3>
+      <Alert alert={alert}/>
+      <ul className="account-sessions" data-testid="account-sessions">
+        {account.sessions.map((session, index) => (
+          // A session has no identifier on the page (D-8): its place in the list keys it.
+          <li key={index} className="account-session" data-current={session.current ? 'true' : 'false'}>
+            <div className="account-session-device">
+              <span data-line="device">{deviceLine(session.device)}</span>
+              {session.current && <ThisDeviceChip/>}
+            </div>
+            <p className="two-step-text" data-line="last-used">{lastUsedLine(session.lastUsedAt, { current: session.current, now })}</p>
+            <p className="two-step-text" data-line="address">{addressLine(session)}</p>
+          </li>
+        ))}
+      </ul>
+      {others ? (
+        <div className="two-step-row">
+          <button type="button" className="two-step-secondary" onClick={signOutElsewhere} aria-disabled={sending ? true : undefined}>
+            {sending ? 'Signing out…' : 'Sign out everywhere else'}
+          </button>
+        </div>
+      ) : (
+        <p className="two-step-text">{ACCOUNT_MESSAGES.onlyThisDevice}</p>
+      )}
+      <StatusLine status={status} focusOnShow testId="account-sessions-status"/>
+    </section>
+  );
+}
+
+/** "Make fresh recovery codes": the password and a current code (CAP-13). */
 function FreshCodesForm({ email, onCodes, onCancel, onSignedOut, onBusy }) {
   const passwordRef = useRef(null);
   const codeRef = useRef(null);
@@ -71,7 +399,8 @@ function FreshCodesForm({ email, onCodes, onCancel, onSignedOut, onBusy }) {
       setSending(false);
       onBusy(false);
     }
-    if (result.kind === 'codes') return onCodes(result.codes);
+    // The reply names the account whose password and code were checked (story 1.6, D-9).
+    if (result.kind === 'codes') return onCodes(result.codes, result.email);
     if (result.kind === 'signedOut') return onSignedOut();
     if (result.kind === 'field') {
       setErrors({ [result.field]: result.field === 'code' ? TWO_STEP_MESSAGES.codeField : TWO_STEP_MESSAGES.passwordField });
@@ -91,7 +420,7 @@ function FreshCodesForm({ email, onCodes, onCancel, onSignedOut, onBusy }) {
         <PasswordField id="two-step-fresh-password" value={values.password} onChange={change('password')} error={errors.password} inputRef={passwordRef}/>
         <CodeField id="two-step-fresh-code" value={values.code} onChange={change('code')} error={errors.code} inputRef={codeRef}/>
         <div className="two-step-row">
-          <button type="submit" className="two-step-button" aria-disabled={sending ? true : undefined}>Make fresh codes</button>
+          <button type="submit" className="two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Making codes…' : 'Make fresh codes'}</button>
           {/* Nothing while the request is in flight: leaving would lose codes the server made. */}
           <button type="button" className="two-step-secondary" onClick={() => { if (!inFlight.current) onCancel(); }} aria-disabled={sending ? true : undefined}>Cancel</button>
         </div>
@@ -150,7 +479,7 @@ function TurnOffForm({ email, onOff, onCancel, onSignedOut, onBusy }) {
         <input type="email" name="username" autoComplete="username" value={email} readOnly hidden/>
         <PasswordField id="two-step-off-password" value={password} onChange={(value) => { setPassword(value); setError(''); }} error={error} inputRef={passwordRef}/>
         <div className="two-step-row">
-          <button type="submit" className="two-step-button" aria-disabled={sending ? true : undefined}>Turn off</button>
+          <button type="submit" className="two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Turning off…' : 'Turn off'}</button>
           {/* Nothing while the request is in flight: the overview would show On and then change
               when the request turns it off (pull request 13, review round 1). */}
           <button type="button" className="two-step-secondary" onClick={() => { if (!inFlight.current) onCancel(); }} aria-disabled={sending ? true : undefined}>Cancel</button>
@@ -160,7 +489,7 @@ function TurnOffForm({ email, onOff, onCancel, onSignedOut, onBusy }) {
   );
 }
 
-/** The section's resting view: the chip and what can be done, by the state read (D-21). */
+/** The two-step section's resting view: the chip and what can be done, by the state read (D-21). */
 function Overview({ state, notice, onTurnOn, onFresh, onTurnOff }) {
   const { enabled, recoveryCodesRemaining, availability } = state;
   return (
@@ -187,7 +516,7 @@ function Overview({ state, notice, onTurnOn, onFresh, onTurnOff }) {
       )}
       {enabled && (
         <>
-          <p className="two-step-text" data-testid="two-step-count">{recoveryCodesLeftLine(recoveryCodesRemaining)}</p>
+          <p className="two-step-text" data-testid="two-step-count">{recoveryCodesLeftLine(recoveryCodesRemaining, availability)}</p>
           <div className="two-step-row">
             {availability === 'available' && <button type="button" className="two-step-secondary" onClick={onFresh}>Make fresh recovery codes</button>}
             <button type="button" className="two-step-secondary" onClick={onTurnOff}>Turn off two-step verification</button>
@@ -198,19 +527,27 @@ function Overview({ state, notice, onTurnOn, onFresh, onTurnOff }) {
   );
 }
 
-/** The dialog. `onClose` closes it and returns focus to the menu trigger; `onSignedOut` shows the sign-in page. */
-export default function MyAccount({ onClose, onSignedOut }) {
+/**
+ * The dialog. `onClose` closes it and returns focus to the menu trigger; `onSignedOut` shows the
+ * sign-in page; `onAccountChanged` has the app read the session again after a saved name (the menu
+ * shows it); `onSessionChanging` retires the session reads in flight across a token rotation.
+ */
+export default function MyAccount({ onClose, onSignedOut, onAccountChanged, onSessionChanging }) {
   const headingId = useId();
   const sectionId = useId();
   const dialog = useRef(null);
   const dialogHeading = useRef(null);
   const sectionHeading = useRef(null);
-  // 'loading', 'failed', 'overview', 'setup', 'fresh', 'codes' or 'off'.
+  const firstSection = useRef(null);
+  // The two-step section's view: 'loading', 'failed', 'overview', 'setup', 'fresh', 'codes' or 'off'.
   const [view, setView] = useState('loading');
+  // The account as last read (Profile and the session list); null until the first read succeeds.
+  const [account, setAccount] = useState(null);
   // The two-step state and the installation's name, as last read.
   const [data, setData] = useState(null);
   const [notice, setNotice] = useState('');
-  // A fresh set, shown once; dropped when the view changes or the dialog closes.
+  // A fresh set, shown once, with the account its reply names; dropped when the view changes or the
+  // dialog closes.
   const [codes, setCodes] = useState(null);
   const [retrying, setRetrying] = useState(false);
   // True while a set-up start or confirm, fresh-codes or turn-off request is in flight: Escape and
@@ -227,32 +564,104 @@ export default function MyAccount({ onClose, onSignedOut }) {
   const close = useCallback(() => { if (!busyNow.current) onClose(); }, [onClose]);
   const live = useRef(true);
   const generation = useRef(0);
-  // The latest callback, so a parent's re-render never reads the state again.
+  const accountGeneration = useRef(0);
+  // Set by Try again when the sections were not shown: the first section's heading takes focus as
+  // soon as it is drawn.
+  const focusFirstSection = useRef(false);
+  // The latest callbacks, so a parent's re-render never reads the state again.
   const signedOut = useRef(onSignedOut);
   signedOut.current = onSignedOut;
+  const accountChanged = useRef(onAccountChanged);
+  accountChanged.current = onAccountChanged;
+  const sessionChangingNow = useRef(onSessionChanging);
+  sessionChangingNow.current = onSessionChanging;
+  // The account the dialog first read: every change sends its identifier (D-8). A later read that
+  // answers another account (another tab signed in as someone else) is not shown, so a change can
+  // never be sent for an account the dialog did not show; the server's `account_changed` covers the
+  // rest.
+  const shownAccountId = useRef(null);
+  // Counts this dialog's own token rotations (a password change, "Sign out everywhere else"), when
+  // each is sent and when its reply comes back. A read of its own that was in flight across one may
+  // have presented the rotated-away cookie, which answers signed out (C1's tombstone): that answer
+  // says nothing about the session now, so it is not taken as a sign-out.
+  const rotations = useRef(0);
+  const sessionChanging = useCallback(() => {
+    rotations.current += 1;
+    sessionChangingNow.current?.();
+  }, []);
 
   useEffect(() => {
     live.current = true;
     return () => { live.current = false; };
   }, []);
 
-  /** Reads the state and the session; answers true when the overview is shown. */
+  /** Shows an account read, unless it answers another account than the one the dialog first read. */
+  const showAccount = useCallback((read) => {
+    if (shownAccountId.current !== null && read.accountId !== shownAccountId.current) return false;
+    shownAccountId.current = read.accountId;
+    setAccount(read);
+    return true;
+  }, []);
+
+  /** Reads the account, the two-step state and the session; answers true when everything is shown. */
   const load = useCallback(async () => {
     const mine = ++generation.current;
-    const [state, session] = await Promise.all([readTwoStepState(), readSession()]);
+    const accountMine = ++accountGeneration.current;
+    const rotationsAtStart = rotations.current;
+    const [read, state, session] = await Promise.all([readAccount(), readTwoStepState(), readSession()]);
     if (!live.current || mine !== generation.current) return false;
-    if (state.kind === 'signedOut' || session.kind === 'signedOut') { signedOut.current(); return false; }
+    const anySignedOut = read.kind === 'signedOut' || state.kind === 'signedOut' || session.kind === 'signedOut';
+    if (anySignedOut && rotationsAtStart === rotations.current) { signedOut.current(); return false; }
     // The installation's name goes into a fresh set's file, so a session read without one fails.
-    const ok = state.kind === 'state' && session.kind === 'signedIn' && typeof session.installationName === 'string';
+    let ok = !anySignedOut && read.kind === 'account' && state.kind === 'state' && session.kind === 'signedIn' && typeof session.installationName === 'string';
+    if (ok && accountMine === accountGeneration.current) ok = showAccount(read.account);
     if (ok) setData({ state: state.state, installationName: session.installationName });
+    // A failure keeps the account as last read (D-18: the failure text names My account).
     setView(ok ? 'overview' : 'failed');
     return ok;
-  }, []);
+  }, [showAccount]);
+
+  /** Reads the account again after a change of Profile, Password or the sessions; a failure leaves it as last read. */
+  const refreshAccount = useCallback(async () => {
+    const mine = ++accountGeneration.current;
+    const rotationsAtStart = rotations.current;
+    const read = await readAccount();
+    if (!live.current || mine !== accountGeneration.current) return;
+    if (read.kind === 'signedOut') {
+      if (rotationsAtStart === rotations.current) signedOut.current();
+      return;
+    }
+    if (read.kind === 'account') showAccount(read.account);
+  }, [showAccount]);
+
+  // After a change, what its successful reply proves is shown whether or not the read after it
+  // succeeds (orchestrator ruling, 2026-11-27): the name as stored, and, once other sessions are
+  // ended, only this session's row. A read that fails then leaves the rest as last read, with no
+  // load-failure message beside the change's own line.
+  const nameSaved = useCallback((name) => {
+    ++accountGeneration.current;
+    setAccount((current) => (current ? { ...current, name } : current));
+    accountChanged.current?.();
+    refreshAccount();
+  }, [refreshAccount]);
+
+  const othersEnded = useCallback(() => {
+    ++accountGeneration.current;
+    setAccount((current) => (current ? { ...current, sessions: current.sessions.filter((session) => session.current) } : current));
+    refreshAccount();
+  }, [refreshAccount]);
 
   // Focus moves into the dialog in the same task that shows it (a layout effect): the dialog
   // appears after its code has loaded, not straight from the click.
   useLayoutEffect(() => { dialogHeading.current?.focus(); }, []);
   useEffect(() => { load(); }, [load]);
+  // Try again after a failed first read: the first section's heading takes focus as it is drawn.
+  useLayoutEffect(() => {
+    if (focusFirstSection.current && firstSection.current) {
+      focusFirstSection.current = false;
+      firstSection.current.focus();
+    }
+  });
 
   useEffect(() => {
     function keydown(event) {
@@ -282,7 +691,7 @@ export default function MyAccount({ onClose, onSignedOut }) {
     return () => document.removeEventListener('keydown', keydown, true);
   }, [close]);
 
-  /** Back to the overview after a change or a cancel: the state is read again. */
+  /** Back to the overview after a change or a cancel: everything is read again. */
   function backToOverview(nextNotice = '') {
     setCodes(null);
     setNotice(nextNotice);
@@ -296,14 +705,19 @@ export default function MyAccount({ onClose, onSignedOut }) {
   async function retry(event) {
     if (retrying) return;
     const button = event.currentTarget;
+    const sectionsShown = account !== null;
     setRetrying(true);
     let ok = false;
     try { ok = await load(); } finally { if (live.current) setRetrying(false); }
-    // Try again goes only when the overview is shown; focus then moves to the section heading,
-    // and only if it is still on that button or fell to the page as the button went (not if the
-    // person has moved it since).
+    // Try again goes only when everything is shown; focus then moves to a heading, and only if it is
+    // still on that button or fell to the page as the button went (not if the person has moved it
+    // since): the two-step section's when the failure was shown in it, else the first section's,
+    // once it is drawn.
     const active = document.activeElement;
-    if (ok && live.current && (active === button || active === document.body || active === null)) sectionHeading.current?.focus();
+    if (!ok || !live.current || !(active === button || active === document.body || active === null)) return;
+    if (sectionsShown) sectionHeading.current?.focus();
+    else if (firstSection.current) firstSection.current.focus();
+    else focusFirstSection.current = true;
   }
 
   function start(next) {
@@ -311,16 +725,18 @@ export default function MyAccount({ onClose, onSignedOut }) {
     setView(next);
   }
 
+  const failure = (
+    <>
+      <p className="two-step-text" data-testid="two-step-load-failed">{ACCOUNT_MESSAGES.loadFailed}</p>
+      <div className="two-step-row">
+        <button type="button" className="two-step-button" onClick={retry} aria-disabled={retrying ? true : undefined}>Try again</button>
+      </div>
+    </>
+  );
+
   let body = null;
   if (view === 'failed') {
-    body = (
-      <>
-        <p className="two-step-text" data-testid="two-step-load-failed">{TWO_STEP_MESSAGES.loadFailed}</p>
-        <div className="two-step-row">
-          <button type="button" className="two-step-button" onClick={retry} aria-disabled={retrying ? true : undefined}>Try again</button>
-        </div>
-      </>
-    );
+    body = failure;
   } else if (view === 'overview' && data) {
     body = (
       <Overview
@@ -336,16 +752,40 @@ export default function MyAccount({ onClose, onSignedOut }) {
       />
     );
   } else if (view === 'fresh' && data) {
-    body = <FreshCodesForm email={data.state.email} onCodes={(fresh) => { setCodes(fresh); setView('codes'); }} onCancel={() => backToOverview()} onSignedOut={onSignedOut} onBusy={onBusy}/>;
+    body = <FreshCodesForm email={data.state.email} onCodes={(fresh, email) => { setCodes({ codes: fresh, email }); setView('codes'); }} onCancel={() => backToOverview()} onSignedOut={onSignedOut} onBusy={onBusy}/>;
   } else if (view === 'codes' && codes && data) {
     body = (
       <RecoveryCodes
-        codes={codes} installationName={data.installationName} email={data.state.email}
+        codes={codes.codes} installationName={data.installationName} email={codes.email ?? data.state.email}
         headingLevel={4} doneLabel="I have saved my codes" onDone={() => backToOverview()}
       />
     );
   } else if (view === 'off' && data) {
     body = <TurnOffForm email={data.state.email} onOff={() => backToOverview(TWO_STEP_MESSAGES.turnedOff)} onCancel={() => backToOverview()} onSignedOut={onSignedOut} onBusy={onBusy}/>;
+  }
+
+  let content;
+  if (account === null) {
+    // Nothing read yet: the failure alone (D-18), or nothing while the first read runs.
+    content = view === 'failed' ? <div className="account-load-failed">{failure}</div> : <div aria-busy="true"/>;
+  } else {
+    content = (
+      <>
+        <ProfileSection account={account} headingRef={firstSection} onSaved={nameSaved} onSignedOut={onSignedOut} onBusy={onBusy}/>
+        <PasswordSection
+          account={account} onChanged={othersEnded} onUnsettled={refreshAccount} onSignedOut={onSignedOut}
+          onSessionChanging={sessionChanging} onBusy={onBusy}
+        />
+        <section className="two-step-section" data-testid="two-step-section" aria-labelledby={sectionId} aria-busy={view === 'loading' ? true : undefined}>
+          <h3 id={sectionId} ref={sectionHeading} tabIndex={-1} className="two-step-section-heading">Two-step verification</h3>
+          {body}
+        </section>
+        <SessionsSection
+          account={account} onChanged={othersEnded} onUnsettled={refreshAccount} onSignedOut={onSignedOut}
+          onSessionChanging={sessionChanging} onBusy={onBusy}
+        />
+      </>
+    );
   }
 
   // Drawn on the document's body, outside the app header, so no header style reaches it.
@@ -358,10 +798,7 @@ export default function MyAccount({ onClose, onSignedOut }) {
           <h2 id={headingId} ref={dialogHeading} tabIndex={-1}>My account</h2>
           <button type="button" className="my-account-close" onClick={close} aria-disabled={busy ? true : undefined}><X size={18} aria-hidden="true"/>Close</button>
         </div>
-        <section className="two-step-section" aria-labelledby={sectionId} aria-busy={view === 'loading' ? true : undefined}>
-          <h3 id={sectionId} ref={sectionHeading} tabIndex={-1} className="two-step-section-heading">Two-step verification</h3>
-          {body}
-        </section>
+        {content}
       </div>
     </div>,
     document.body,

@@ -217,6 +217,7 @@ function installFocusWatch({ kind: watched, text: wanted, match, fresh }) {
       return [...document.querySelectorAll("input, textarea")].filter((element) =>
         [...(element.labels ?? [])].some((label) => matches(label.textContent)));
     }
+    if (watched === "status") return [...document.querySelectorAll('[role="status"]')].filter((element) => matches(element.textContent));
     return [...document.querySelectorAll('[role="alert"]')].filter((element) => matches(element.textContent));
   };
   // With `fresh`, elements already shown are left out, and only a new one is watched for.
@@ -240,7 +241,8 @@ function installFocusWatch({ kind: watched, text: wanted, match, fresh }) {
 
 /**
  * Starts watching for an element to appear (two-step.spec.mjs keeps its own copy of the original):
- * a heading (h1 to h4) with exactly `text`, the role "alert" region once it holds exactly `text`, or
+ * a heading (h1 to h4) with exactly `text`, the role "alert" region once it holds exactly `text`,
+ * (kind "status") a role "status" region once it holds exactly `text` (story 1.6, spec 6), or
  * (kind "field") an input whose label reads exactly `text`. With `{ match: "contains" }` the text
  * need only contain `text` (for an alert whose message the test knows only in part). When it first
  * appears, records whether it already has focus. A MutationObserver callback runs right after the

@@ -62,14 +62,20 @@ function wellFormedReviewLink(hash) {
 // Signed out, only a well-formed reviewer link skips sign-in, also when it arrives by a hash change
 // on the sign-in page (D-14); anything else shows the sign-in page. When the session read could not
 // be checked, the "Sign-in cannot be checked" page offers Try again (D-7 amended).
-function Signed({ session, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onRetry }) {
+function Signed({ session, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onRetry }) {
   const hash = useSyncExternalStore(observeHash, currentHash);
   if (session.kind === "signedIn" || session.kind === "none") {
     const access = readReviewLink(hash);
     if (access) return <RevisionReviewPage key={hash} access={access}/>;
-    // Keyed on the account's identifier, not its name: two accounts may share a name (CAP-9).
+    // Keyed on the account's identifier, not its name: two accounts may share a name (CAP-9). So a
+    // name saved on My account is applied with the same key and <App> is not remounted (story 1.6).
     const account = session.kind === "signedIn" ? { name: session.name, role: session.role } : null;
-    return <App key={session.kind === "signedIn" ? `account:${session.accountId}` : "none"} account={account} onSignedOut={onSignedOut}/>;
+    return (
+      <App
+        key={session.kind === "signedIn" ? `account:${session.accountId}` : "none"} account={account}
+        onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}
+      />
+    );
   }
   const access = wellFormedReviewLink(hash);
   if (access) return <RevisionReviewPage key={hash} access={access}/>;
@@ -128,6 +134,24 @@ function Start() {
     sessionChanging();
     if (sessionNow.current?.kind === "signedIn") location.reload();
   }, [sessionChanging]);
+
+  // My account saved a change to the account (story 1.6, spec 6: the name): the session is read
+  // again and applied, so the account menu shows the new name without a reload or a remount (the
+  // same account keeps `<App>`'s key). The read takes the next generation, as every session read
+  // does, so it retires a visibility read in flight; it therefore applies what it finds as that read
+  // would: signed out shows the sign-in page, another account reloads (not at /invite), and a read
+  // that cannot be checked changes nothing.
+  const accountChanged = useCallback(async () => {
+    const mine = ++sessionCheck.current;
+    const next = await readSession();
+    if (!live.current || mine !== sessionCheck.current || (next.kind !== "signedIn" && next.kind !== "signedOut")) return;
+    const previous = sessionNow.current;
+    if (previous?.kind === "signedIn" && next.kind === "signedIn" && previous.accountId !== next.accountId && !isInvitePath(location.pathname)) {
+      location.reload();
+      return;
+    }
+    applySession(next);
+  }, [applySession]);
 
   const applySetupState = useCallback(async (state) => {
     if (!live.current) return;
@@ -201,6 +225,7 @@ function Start() {
       onSignedOut={() => { sessionChanging(); applySession({ kind: "signedOut", installationName: installationName.current }); }}
       onSessionEnded={sessionEnded}
       onSessionChanging={sessionChanging}
+      onAccountChanged={accountChanged}
       onRetry={async () => { sessionChanging(); applySession(await readSession()); }}
     />
   );

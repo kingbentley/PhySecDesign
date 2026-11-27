@@ -24,6 +24,7 @@ const FILES = {
   "setup.spec.mjs": 2,
   "signin.spec.mjs": 3,
   "two-step.spec.mjs": 4,
+  "account.spec.mjs": 5,
 };
 
 /** This test's own address: `fd00:<file>:<repeat>:<line>::1`, distinct per file, test and repeat. */

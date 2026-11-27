@@ -13,10 +13,16 @@ import './account-menu.css';
 export const SIGN_OUT_NOT_CONFIRMED = 'You are still signed in. Try again.';
 /** What the menu says when the invite panel's code could not be loaded. */
 export const INVITE_NOT_LOADED = 'The invite panel could not be loaded. Check the connection and try again.';
-/** What the menu says when My account's code could not be loaded (the dialog's own load-failure text, D-21). */
-export const MY_ACCOUNT_NOT_LOADED = 'Two-step verification could not be loaded. Check the connection and try again.';
+/** What the menu says when My account's code could not be loaded (the dialog's own load-failure text; story 1.6, D-18). */
+export const MY_ACCOUNT_NOT_LOADED = 'My account could not be loaded. Check the connection and try again.';
 
-export function AccountMenu({ name, role, onSignedOut }) {
+/**
+ * `onAccountChanged` re-reads the session after My account saved a change (story 1.6, spec 6);
+ * `onSessionChanging` retires the session reads in flight when a change of session is sent or applied
+ * (ruling 1): My account's password change and "Sign out everywhere else", and the menu's sign-out
+ * when it is sent (its confirmation goes through `onSignedOut`, which does the same).
+ */
+export function AccountMenu({ name, role, onSignedOut, onAccountChanged, onSessionChanging }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -103,6 +109,7 @@ export function AccountMenu({ name, role, onSignedOut }) {
     try {
       // Loaded only when needed, so the prototype's bundle does not carry the sign-in client.
       const { requestSignOut } = await import('./admin/signInClient.js');
+      onSessionChanging?.();
       confirmed = await requestSignOut();
     } catch {
       confirmed = false;
@@ -147,7 +154,7 @@ export function AccountMenu({ name, role, onSignedOut }) {
         </div>
       )}
       {InvitePanel && isAdministrator && <InvitePanel onClose={closeInvite} onSignedOut={onSignedOut}/>}
-      {MyAccount && <MyAccount onClose={closeMyAccount} onSignedOut={onSignedOut}/>}
+      {MyAccount && <MyAccount onClose={closeMyAccount} onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}/>}
     </div>
   );
 }

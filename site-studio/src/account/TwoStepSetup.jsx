@@ -348,7 +348,7 @@ export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, o
         <form className="two-step-form" noValidate onSubmit={submitCode}>
           <CodeField id="two-step-setup-code" value={code} onChange={(value) => { setCode(value); setErrors({}); }} error={errors.code} inputRef={codeRef}/>
           <div className="two-step-row">
-            <button type="submit" className="two-step-button" aria-disabled={sending ? true : undefined}>Turn on</button>
+            <button type="submit" className="two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Turning on…' : 'Turn on'}</button>
             <button type="button" className="two-step-secondary" onClick={cancel} aria-disabled={sending ? true : undefined}>Cancel</button>
           </div>
         </form>
@@ -365,7 +365,7 @@ export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, o
         <input type="email" name="username" autoComplete="username" value={email} readOnly hidden/>
         <PasswordField id="two-step-setup-password" value={password} onChange={(value) => { setPassword(value); setErrors({}); }} error={errors.password} inputRef={passwordRef}/>
         <div className="two-step-row">
-          <button type="submit" className="two-step-button" aria-disabled={sending ? true : undefined}>Continue</button>
+          <button type="submit" className="two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Checking…' : 'Continue'}</button>
           <button type="button" className="two-step-secondary" onClick={cancel} aria-disabled={sending ? true : undefined}>Cancel</button>
         </div>
       </form>

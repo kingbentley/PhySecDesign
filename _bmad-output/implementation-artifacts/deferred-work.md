@@ -490,3 +490,19 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Unverified (maybe-false; medium if true). Raised by the Verification Gap layer. Locally on this slow machine the suite took 27.3 to 44.6 minutes before spec 5 (spec 4b and story 1.5 round 5 records), and spec 5's new tests took 12.2 minutes for 24 of them; on CI, story 1.5 round 5 recorded a pull request run of 19.5 minutes on round 4's commit (210 tests). Settled by the next CI run of the pushed branch: its browser job's duration against the limit.
   owner: story 10.1 (the browser harness, as the orchestrator named it for the harness's known flake); its spec writer, or the orchestrator when the branch is pushed, decides whether to raise the limit or split the job.
   Status: open, deferred.
+
+## Deferred from: story 1.6 spec 3's date-dependence fix (2026-11-27)
+
+- source_spec: `_bmad-output/specs/spec-story-1-6-my-account-and-sessions/stories/3-name-and-password-change-in-the-store.md` (the date-dependent test in `server-tests/account-store.test.ts`, fixed in commit 5068945)
+  summary: The sweep that followed the date-dependent test in `account-store.test.ts` (commit 5068945) covered the twelve server test files with a fixed `T0`, by running the suite with `T0` in 2020 and in 2040; test files without a fixed time (the route tests and others) were not checked for other dependence on the real clock (a run crossing midnight or a limit), and the browser suite was not swept.
+  evidence: spec 3's build session's report of 2026-11-27; no failure seen.
+  owner: story 10.1 (test harness).
+  Status: open, deferred. Recorded by orchestrator ruling (Claude, accepted on Kevin's instruction, 2026-11-27).
+
+## Deferred from: story 1.6 spec 6 review (2026-11-27)
+
+- source_spec: `_bmad-output/specs/spec-story-1-6-my-account-and-sessions/stories/6-my-account-profile-password-and-sessions.md` (Review Triage Log, row 2)
+  summary: My account lets a password change and "Sign out everywhere else" be in flight at the same time; both rotate the session's token, so the one that reaches the server second is answered `not_signed_in`, which spec 6 still sends to `onSignedOut`, and the page shows the sign-in page although the browser holds a live session.
+  evidence: Raised by the Blind Hunter in spec 6's round 1 and read in the code: each form guards only its own double submit. Spec 6's frozen block keeps today's `onSignedOut` call for `not_signed_in` ("spec 7a2 changes it"), and D-5's ruling on a second change in flight relies on E1's session read ("That did not go through because your session was renewed meanwhile. Try again."), which spec 7a2 builds. No test covers it.
+  owner: story 1.6 spec 7a2 (`7a2-refused-requests-reach-the-dialog`); its builder makes the password change's and the sign-out of others' `not_signed_in` take E1's read, and adds a test with both in flight.
+  Status: open, deferred.

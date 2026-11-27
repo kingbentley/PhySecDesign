@@ -39,6 +39,8 @@ What stories 1.1 to 1.5 left in `site-studio/`, read on 2026-11-26 at `c19b07d` 
 | `browser-tests/second-step.spec.mjs` round 3 and 5 tests (662, 816) | the reload after a confirmed sign-out | spec 5 (D-13), where the reloads are narrowed |
 | Not changed: `signin.spec.mjs` 294 (a fresh load with an ended session shows the sign-in page) and `invitation.spec.mjs` 622 (a session read answering signed out straight after a sign-in) | no page with input was open | — |
 
+2026-11-27, for the `browser-tests/two-step.spec.mjs` entry above (spec 6's build, by orchestrator rulings of 2026-11-27, Claude, accepted on Kevin's instruction): besides the load-failure text (546), spec 6 changed lines 540 and 551 (a successful Try again after a failed first load now moves focus to "Profile", the first section, not "Two-step verification") and the nine `panel.getByLabel("Password")` selectors at 348, 572, 695, 716, 778, 1002, 1031, 1100 and 1136 (scoped to the two-step section and made exact, because the new "Current password", "New password" and "New password again" fields and the Password section's name also matched). Selectors and those two expectations only; no title or other step changed. Spec 6's build record lists each.
+
 ## Shared files and their order
 
 - `server/installation/signInStore.ts`, `twoStepStore.ts` and `Installation.ts`: specs 1, then 2a, then 2b, then 3; `invitationStore.ts`: spec 2a only.

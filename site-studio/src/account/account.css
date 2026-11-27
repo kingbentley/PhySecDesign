@@ -1,5 +1,5 @@
-/* My account (S-29) and the two-step set-up (story 1.5, spec 7), also shown in the invitation
-   page's offer (S-27). White and teal; text at least 4.5:1; 16 px fields; a 2 px focus ring;
+/* My account (S-29; story 1.6's Profile, Password and Where you're signed in) and the two-step
+   set-up (story 1.5, spec 7), also shown in the invitation page's offer (S-27). White and teal; text at least 4.5:1; 16 px fields; a 2 px focus ring;
    44 px targets (standing rule 5). */
 
 /* The dialog over the app, as the invite panel. */
@@ -9,7 +9,29 @@
 .my-account-header h2{font-size:22px;font-weight:700;line-height:1.2}
 .my-account-close{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border:1px solid #6f7c77;border-radius:8px;background:#fff;color:#17231f;font-size:15px;font-weight:600}
 .my-account-close:hover{background:#eaf6f1}
-.two-step-section{display:flex;flex-direction:column;gap:14px;padding-top:14px;border-top:1px solid #d9e0db}
+.two-step-section,.account-section{display:flex;flex-direction:column;gap:14px;padding-top:14px;border-top:1px solid #d9e0db}
+
+/* Profile, Password and Where you're signed in (story 1.6, spec 6, D-18). */
+.account-email{display:flex;flex-direction:column;gap:2px}
+.account-status{margin:0;color:#14532d;font-weight:700;overflow-wrap:anywhere}
+/* Kept in the page while empty, so what it says next is announced; it takes no room then, its
+   container's 14 px gap included. */
+.account-status:empty{margin:-14px 0 0;padding:0;line-height:0}
+.account-status:focus{outline:none}
+.account-status:focus-visible{outline:2px solid #007e73;outline-offset:4px}
+.account-load-failed{display:flex;flex-direction:column;gap:14px;padding-top:14px;border-top:1px solid #d9e0db}
+.account-rules{margin:-6px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px}
+.account-rule{display:flex;align-items:center;gap:8px;color:#4f5b57}
+.account-rule[data-met="true"]{color:#14532d;font-weight:600}
+.account-rule svg{flex:none}
+.account-rule-state{font-size:14px}
+.account-rule-state::before{content:"· "}
+.account-sessions{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px}
+.account-session{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px solid #d9e0db;border-radius:8px;background:#fff}
+.account-session[data-current="true"]{border-color:#007e73;background:#f3faf8}
+.account-session-device{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;font-weight:700;overflow-wrap:anywhere}
+.account-chip{display:inline-flex;align-items:center;gap:6px;min-height:24px;padding:1px 10px 1px 8px;border:1px solid #005a52;border-radius:999px;background:#eaf6f1;color:#005a52;font-size:13px;font-weight:700}
+.account-chip svg{flex:none}
 /* margin:0 on both headings: the app's styles.css gives h3 a bottom margin and leaves h4 the
    browser's, which opened a gap above each step's heading in My account. On the invitation page
    the steps' headings are h1, which styles.css already sets to margin 0. The flex gaps set the

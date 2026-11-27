@@ -37,7 +37,6 @@ export const TWO_STEP_MESSAGES = {
   noKey: REFUSALS.deployment_key_missing.message,
   mismatch: REFUSALS.deployment_key_mismatch.message,
   recoveryStillWorks: 'You can still sign in with a recovery code.',
-  loadFailed: 'Two-step verification could not be loaded. Check the connection and try again.',
   turnedOff: 'Two-step verification is off.',
   copyCodesFailed: 'The codes could not be copied. Select them and copy them, or download them.',
   copyKeyFailed: 'The key could not be copied. Select it and copy it.',
@@ -71,11 +70,15 @@ export function qrLabel(installationName) {
   return `QR code to add ${installationName} to your authenticator app`;
 }
 
-/** The count line (D-21). */
-export function recoveryCodesLeftLine(count) {
-  return count === 0
-    ? 'No recovery codes left. Make a fresh set so you can still sign in if you lose your phone.'
-    : `Recovery codes left: ${count} of ${RECOVERY_CODE_COUNT}`;
+/**
+ * The count line (D-21). With none left under a mismatched deployment key, where a fresh set cannot
+ * be made, it says when one can (story 1.6, `wording.md`, deferred from story 1.5).
+ */
+export function recoveryCodesLeftLine(count, availability = 'available') {
+  if (count !== 0) return `Recovery codes left: ${count} of ${RECOVERY_CODE_COUNT}`;
+  return availability === 'key_mismatch'
+    ? 'No recovery codes left. You can make a fresh set once the deployment key matches again.'
+    : 'No recovery codes left. Make a fresh set so you can still sign in if you lose your phone.';
 }
 
 /** A recovery code as shown: four groups of four joined by hyphens (D-9). */
