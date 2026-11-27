@@ -36,6 +36,14 @@ export interface RouteDeclaration<Input extends z.ZodType = z.ZodType, Reply ext
    * be `appOriginOnly` (standing rule 13); `server-tests/signin-declarations.test.ts` sweeps for it.
    */
   readsSessionCookie?: boolean;
+  /**
+   * Whether a request to the route is a counted use of the session (story 1.6, D-1): the router
+   * records use for `true` after the origin and input checks, before the handler. Required, with
+   * no default, on every non-GET route that reads the session cookie, and absent on a GET (GETs
+   * never record use, so the session read stays read-only) and on a route that does not read the
+   * cookie; `server-tests/signin-declarations.test.ts` sweeps for both.
+   */
+  countsAsUse?: boolean;
 }
 
 /** The header the app's own page adds to requests that must come from it (standing rule 13). */
@@ -47,8 +55,19 @@ export function isServerPath(path: string): boolean {
   return path.startsWith(API_PREFIX) || path === MCP_PATH || path.startsWith(WELL_KNOWN_PREFIX);
 }
 
-function declareRoute<Input extends z.ZodType, Reply extends z.ZodType>(
-  route: RouteDeclaration<Input, Reply>,
+/**
+ * Where a declaration must and must not state `countsAsUse` (story 1.6, D-1), checked by the type
+ * checker as well as by the declarations sweep: required on a non-GET route that reads the session
+ * cookie, absent everywhere else.
+ */
+type UseFlag<Method, ReadsCookie> = Method extends "GET"
+  ? { countsAsUse?: never }
+  : ReadsCookie extends true
+    ? { countsAsUse: boolean }
+    : { countsAsUse?: never };
+
+function declareRoute<Input extends z.ZodType, Reply extends z.ZodType, Method extends HttpMethod, ReadsCookie extends boolean | undefined = undefined>(
+  route: RouteDeclaration<Input, Reply> & { method: Method; readsSessionCookie?: ReadsCookie } & UseFlag<Method, ReadsCookie>,
 ): RouteDeclaration<Input, Reply> {
   if (!isServerPath(route.path)) throw new Error(`Route ${route.id} is outside the allowed address spaces.`);
   return route;
@@ -170,6 +189,30 @@ export const invitationReadReply = z
 /** What an accepted invitation confirms: the new account's name. The token and marker travel only as cookies. */
 export const acceptInviteReply = z.object({ name: z.string() }).strict();
 
+/** What a recorded use confirms (story 1.6, D-1, D-8): the session was live and its use is recorded. */
+export const sessionUseReply = z.object({ signedIn: z.literal(true) }).strict();
+
+/**
+ * One of the account's live sessions (story 1.6, D-4): whether it is this browser's, its device
+ * label, its last counted use (UTC, ISO 8601), and the canonical address and place of that use,
+ * each null when none is recorded. Never its hash, token or the raw `User-Agent`.
+ */
+export const accountSessionReply = z
+  .object({
+    current: z.boolean(),
+    device: z.string().nullable(),
+    lastUsedAt: z.iso.datetime(),
+    address: z.string().nullable(),
+    city: z.string().nullable(),
+    country: z.string().nullable(),
+  })
+  .strict();
+
+/** My account's read (story 1.6, D-8): the account's identifier, name and email, and its live sessions, the current first. */
+export const accountReply = z
+  .object({ accountId: z.string(), name: z.string(), email: z.string(), sessions: z.array(accountSessionReply) })
+  .strict();
+
 export const ROUTES = {
   status: declareRoute({
     id: "status",
@@ -219,6 +262,7 @@ export const ROUTES = {
       "two-step verification on, answers that a second step is needed and sets only the pending sign-in cookie.",
     appOriginOnly: true,
     readsSessionCookie: true,
+    countsAsUse: false,
   }),
   // The second sign-in step (story 1.5). Route class (story 1.8): person only.
   secondStep: declareRoute({
@@ -232,6 +276,7 @@ export const ROUTES = {
       "and the browser marker and clearing the pending sign-in cookie.",
     appOriginOnly: true,
     readsSessionCookie: true,
+    countsAsUse: false,
   }),
   signOut: declareRoute({
     id: "signOut",
@@ -242,6 +287,21 @@ export const ROUTES = {
     summary: "Ends the presented session, if any, and clears the session cookie. Always succeeds; keeps the marker.",
     appOriginOnly: true,
     readsSessionCookie: true,
+    countsAsUse: false,
+  }),
+  // A counted use of the session (story 1.6, D-1, D-8): the page's ping. Declared not counted, so the
+  // router does not record it; its handler records once and answers from that record.
+  // Route class (story 1.8): person only.
+  sessionUse: declareRoute({
+    id: "sessionUse",
+    method: "POST",
+    path: "/api/v1/session/use",
+    input: z.object({}).strict(),
+    reply: sessionUseReply,
+    summary: "Records a use of the presented session, which keeps it from ending as idle; answers signed in only when it was live.",
+    appOriginOnly: true,
+    readsSessionCookie: true,
+    countsAsUse: false,
   }),
   // Invitations (story 1.4). The secret travels only in a JSON body, never a path or query (D-1).
   invite: declareRoute({
@@ -255,6 +315,7 @@ export const ROUTES = {
       "Replaces any earlier invitation for the email.",
     appOriginOnly: true,
     readsSessionCookie: true,
+    countsAsUse: true,
   }),
   invitationRead: declareRoute({
     id: "invitationRead",
@@ -275,6 +336,20 @@ export const ROUTES = {
       "Accepts an invitation with a name and password: creates the account, ends any presented session and signs the person in, " +
       "setting the session cookie and the browser marker.",
     appOriginOnly: true,
+    readsSessionCookie: true,
+    countsAsUse: false,
+  }),
+  // My account (story 1.6, D-8): the account's name and email and its live sessions. A GET, so it
+  // records no use. Route class (story 1.8): person only.
+  account: declareRoute({
+    id: "account",
+    method: "GET",
+    path: "/api/v1/account",
+    input: z.object({}).strict(),
+    reply: accountReply,
+    summary:
+      "The signed-in account's identifier, name and email, and each of its live sessions with its device, last use, " +
+      "address and place, the current one first. Never a session's hash or token.",
     readsSessionCookie: true,
   }),
   // Two-step verification for the signed-in account (story 1.5).
@@ -302,6 +377,7 @@ export const ROUTES = {
       "set-up identifier and authenticator address. Replaces any earlier set-up.",
     appOriginOnly: true,
     readsSessionCookie: true,
+    countsAsUse: true,
   }),
   // Route class (story 1.8): person only.
   twoStepConfirm: declareRoute({
@@ -313,6 +389,7 @@ export const ROUTES = {
     summary: "Turns two-step verification on with the set-up's identifier and a current code; answers 10 recovery codes once.",
     appOriginOnly: true,
     readsSessionCookie: true,
+    countsAsUse: true,
   }),
   // Route class (story 1.8): person only.
   twoStepTurnOff: declareRoute({
@@ -324,6 +401,7 @@ export const ROUTES = {
     summary: "Turns two-step verification off after the password, deleting the secret and every recovery code.",
     appOriginOnly: true,
     readsSessionCookie: true,
+    countsAsUse: true,
   }),
   // Route class (story 1.8): person only.
   twoStepRecoveryCodes: declareRoute({
@@ -335,6 +413,7 @@ export const ROUTES = {
     summary: "Replaces the recovery codes after the password and a current code; answers the 10 new codes once.",
     appOriginOnly: true,
     readsSessionCookie: true,
+    countsAsUse: true,
   }),
   // The deployment key's state (story 1.5, D-18 as ruled). Route class (story 1.8): public.
   deploymentKeyState: declareRoute({

@@ -62,7 +62,7 @@ export const acceptInvitationInput = z
     name: personNameField,
     passwordHash: passwordHashInput,
     cookies: cookiesField,
-    /** The new session's details (story 1.6, D-3), optional until spec 4a passes them. */
+    /** The new session's details (story 1.6, D-3): passed by the route from spec 4a; without them, none ("Unknown device"). */
     client: sessionClientField.optional(),
   })
   .strict();

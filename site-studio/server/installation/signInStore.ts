@@ -265,7 +265,8 @@ const clientPlaceFields = {
 /**
  * The client of a request that writes a session (story 1.6, D-3, D-4): the device label, which must
  * be one `deviceLabel` answers (so the raw header is refused, never stored), and the address and
- * place, made canonical. Optional in each session writer's input until spec 4a passes it.
+ * place, made canonical. Optional in each session writer's input: the routes pass it from story 1.6
+ * spec 4a, and a session written without it has no details, shown as "Unknown device".
  */
 export const sessionClientField = z
   .object({ device: z.string().max(DEVICE_LABEL_MAX).regex(DEVICE_LABEL_PATTERN).nullable(), ...clientPlaceFields })
@@ -308,7 +309,7 @@ export const secondStepOperationInput = z
     method: z.enum(["code", "recovery"]),
     code: z.string().max(RECOVERY_CODE_FIELD_MAX_LENGTH),
     deploymentKey: deploymentKeyField,
-    /** The new session's details (story 1.6, D-3), optional until spec 4a passes them. */
+    /** The new session's details (story 1.6, D-3): passed by the route from spec 4a; without them, none ("Unknown device"). */
     client: sessionClientField.optional(),
   })
   .strict();

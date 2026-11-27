@@ -70,6 +70,10 @@ export interface RequestOptions {
   cookies?: Record<string, string>;
   /** Marks the request as arriving over TLS on Cloudflare, so the reply goes through the HSTS copy. */
   https?: boolean;
+  /** `User-Agent`; none by default (story 1.6, D-4). */
+  userAgent?: string;
+  /** The request's `cf` object, as Cloudflare would set it (story 1.6, D-4); none by default. */
+  cf?: Record<string, unknown>;
 }
 
 function headersFor(options: RequestOptions, json: boolean): Record<string, string> {
@@ -79,6 +83,7 @@ function headersFor(options: RequestOptions, json: boolean): Record<string, stri
   if (origin !== null) headers.origin = origin;
   if (header !== null) headers[APP_HEADER] = header;
   if (options.address) headers["cf-connecting-ip"] = options.address;
+  if (options.userAgent !== undefined) headers["user-agent"] = options.userAgent;
   if (options.cookies && Object.keys(options.cookies).length > 0) {
     headers.cookie = Object.entries(options.cookies)
       .map(([name, value]) => `${name}=${value}`)
@@ -87,19 +92,21 @@ function headersFor(options: RequestOptions, json: boolean): Record<string, stri
   return headers;
 }
 
-function build(url: string, init: RequestInit, https?: boolean): Request {
-  return https ? new Request(url, { ...init, cf: { tlsVersion: "TLSv1.3" } } as RequestInit) : new Request(url, init);
+function build(url: string, init: RequestInit, https?: boolean, cf?: Record<string, unknown>): Request {
+  if (!https && cf === undefined) return new Request(url, init);
+  // `https` wins over a `tlsVersion` in `cf`, so a test cannot turn it off by accident.
+  return new Request(url, { ...init, cf: { ...cf, ...(https ? { tlsVersion: "TLSv1.3" } : {}) } } as RequestInit);
 }
 
 export function post(target: Env, path: string, body: unknown, options: RequestOptions = {}): Promise<Response> {
   const init = { method: "POST", headers: headersFor(options, true), body: JSON.stringify(body) };
-  return handleRequest(build(ORIGIN + path, init, options.https), target);
+  return handleRequest(build(ORIGIN + path, init, options.https, options.cf), target);
 }
 
 export function get(target: Env, path: string, options: RequestOptions = {}): Promise<Response> {
   // A plain GET from the page: no Origin, no app header.
   const headers = headersFor({ origin: null, header: null, ...options }, false);
-  return handleRequest(build(ORIGIN + path, { headers }, options.https), target);
+  return handleRequest(build(ORIGIN + path, { headers }, options.https, options.cf), target);
 }
 
 export function signIn(target: Env, email: string, password: string, options: RequestOptions = {}): Promise<Response> {

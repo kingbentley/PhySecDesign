@@ -554,6 +554,9 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       twoStepTurnOff: () => ({ password: ADMIN_PASSWORD }),
       twoStepRecoveryCodes: (_secret, _installed, two) => ({ password: ADMIN_PASSWORD, code: two.code }),
       deploymentKeyState: () => ({}),
+      // Story 1.6, spec 4a.
+      sessionUse: () => ({}),
+      account: () => ({}),
     };
 
     const reached: Record<string, string[]> = {};

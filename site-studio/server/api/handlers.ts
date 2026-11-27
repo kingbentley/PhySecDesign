@@ -21,9 +21,11 @@ import {
   pendingCookieName,
   sessionCookieLine,
 } from "../auth/session";
+import { deviceLabel } from "../auth/device";
 import { setupCodeFingerprint, setupCodesMatch } from "../auth/setupCode";
 import { INSTALLATION_NAME, type Env } from "../env";
 import type { InstallationStatus } from "../installation/Installation";
+import type { AccountProfile } from "../installation/accountStore";
 import type { DeploymentKeyState } from "../installation/keyGuard";
 import type {
   AccountCheckCounted,
@@ -40,9 +42,16 @@ import {
   type InvitationInfo,
 } from "../installation/invitationStore";
 import type { FirstAdministratorCreated, SetupAttemptCounted } from "../installation/setupStore";
-import type { SessionEnded, SessionInfo, SignInAttemptCounted, SignInCompleted, SignInCompletion } from "../installation/signInStore";
+import type {
+  AccountSessionsListed,
+  SessionEnded,
+  SessionInfo,
+  SignInAttemptCounted,
+  SignInCompleted,
+  SignInCompletion,
+} from "../installation/signInStore";
 import { callObject, type ObjectCallResult } from "../objects/call";
-import { clientAddressKey } from "./clientAddress";
+import { canonicalAddress, CLIENT_ADDRESS_HEADER, clientAddressKey, sessionPlace } from "./clientAddress";
 
 // One handler per declared route. The mapped type makes a declared route without a handler, or a
 // handler without a declaration, a type error.
@@ -103,6 +112,57 @@ type Refusal = { ok: false; status: number; body: RefusalBody };
 export function deploymentKeyInput(env: Env): { deploymentKey?: string } {
   const key = env.DEPLOYMENT_KEY;
   return typeof key === "string" && key.length > 0 ? { deploymentKey: key } : {};
+}
+
+/**
+ * The address and place of a request, as a session records them (story 1.6, D-4): the canonical
+ * `CF-Connecting-IP`, and the city and country from `request.cf` by the place rule (CA-17), each
+ * null when absent or not valid. Self-hosted, workerd supplies no `request.cf`, so no place.
+ */
+export function requestPlace(request: Request): { address: string | null; city: string | null; country: string | null } {
+  const cf = (request as { cf?: unknown }).cf;
+  const fields = typeof cf === "object" && cf !== null ? (cf as { city?: unknown; country?: unknown }) : {};
+  return { address: canonicalAddress(request.headers.get(CLIENT_ADDRESS_HEADER)), ...sessionPlace(fields.city, fields.country) };
+}
+
+/**
+ * The client of a request that makes a session (story 1.6, D-3, D-4): the device label made from
+ * the `User-Agent` (the raw header is never passed on), and the request's address and place.
+ */
+export function sessionClient(request: Request): { device: string | null; address: string | null; city: string | null; country: string | null } {
+  return { device: deviceLabel(request.headers.get("user-agent")), ...requestPlace(request) };
+}
+
+/** What `recordUse` answers: the installation's identifier and whether the session was live. */
+type UseRecorded = { identifier: string; live: boolean };
+
+/**
+ * One `recordUse` call with the request's cookies, address and place (story 1.6, D-1). It only
+ * moves a time forward, so it is retried once after a bare reset (SPEC.md, Constraints).
+ */
+function recordUse(env: Env, context: RequestContext): Promise<ObjectCallResult<UseRecorded>> {
+  const { namespace, id } = installation(env);
+  return callObject<UseRecorded>(namespace, id, "recordUse", { cookies: context.cookies, client: requestPlace(context.request) }, { idempotent: true });
+}
+
+/**
+ * Records one counted use of the presented session (story 1.6, D-1): the router calls it for a
+ * route declared `countsAsUse: true`, after the origin and input checks and before the handler.
+ * It only moves a time forward, so it is retried once after a bare reset. A failure, thrown or
+ * refused, is logged once with the route's identifier only, never a cookie, address or
+ * `User-Agent`, and does not stop the request. A dead or absent session is not a failure.
+ */
+export async function recordRouteUse(env: Env, context: RequestContext, routeId: string): Promise<void> {
+  let recorded: ObjectCallResult<UseRecorded> | null;
+  try {
+    recorded = await recordUse(env, context);
+  } catch {
+    recorded = null;
+  }
+  // The refusal's code is one of the fixed refusal codes, never a request value, so an operator
+  // can tell an update in progress from a mismatch between the Worker and the object (review round 1).
+  if (recorded === null) console.error(JSON.stringify({ event: "record_use_failed", route: routeId }));
+  else if (!recorded.ok) console.error(JSON.stringify({ event: "record_use_failed", route: routeId, code: recorded.body.error.code }));
 }
 
 /** The prefix of every pending sign-in cookie's name, whatever the installation (D-2). */
@@ -323,6 +383,8 @@ export const HANDLERS: RouteHandlers = {
     const completed = await callObject<SignInCompletion>(namespace, id, "completeSignIn", {
       ticket: attempt.value.ticket,
       outcome: correct ? "success" : "failure",
+      // The new session's details (story 1.6, D-4), recorded only when a session is written.
+      client: sessionClient(context.request),
     });
     if (!completed.ok) return { ...completed, cookies: await pendingClearLines(env, context, identifier) };
     const done = completed.value;
@@ -356,6 +418,8 @@ export const HANDLERS: RouteHandlers = {
       method: input.method,
       code: input.code,
       ...deploymentKeyInput(env),
+      // The new session's details (story 1.6, D-4).
+      client: sessionClient(context.request),
     });
     if (!result.ok) {
       const code = result.body.error.code;
@@ -372,6 +436,16 @@ export const HANDLERS: RouteHandlers = {
         clearPendingCookieLine(done.identifier),
       ],
     };
+  },
+
+  // A counted use (story 1.6, D-1, D-8): the page's ping. Declared `countsAsUse: false`, so the router
+  // does not record it; this records once (retried once after a bare reset: it only moves a time
+  // forward) and answers signed in only when it found the session live. The router has already
+  // checked the origin and the app's header.
+  async sessionUse(_input, env, context) {
+    const recorded = await recordUse(env, context);
+    if (!recorded.ok) return recorded;
+    return recorded.value.live ? { ok: true, value: { signedIn: true } } : refused("not_signed_in");
   },
 
   // The sign-out request (story 1.3, CAP-5, D-13). After the origin check it always succeeds and
@@ -447,6 +521,8 @@ export const HANDLERS: RouteHandlers = {
       name: input.name,
       passwordHash,
       cookies: context.cookies,
+      // The new session's details (story 1.6, D-4).
+      client: sessionClient(context.request),
     });
     if (!accepted.ok) return accepted;
     const done = accepted.value;
@@ -455,6 +531,30 @@ export const HANDLERS: RouteHandlers = {
       value: { name: done.account.name },
       cookies: [sessionCookieLine(done.identifier, done.sessionToken), markerCookieLine(done.identifier, done.marker)],
     };
+  },
+
+  // My account's read (story 1.6, D-4, D-8): the account's identifier, name and email, then its live
+  // sessions, current first. Both reads write nothing, so each is retried once after a bare reset;
+  // a GET, so no use is recorded. A session ended between the two reads is `not_signed_in` from the
+  // second. One cookie names one account, so the two identifiers cannot differ; they are compared so
+  // a reply never mixes two. Nothing else is answered: no session hash, token or raw `User-Agent`.
+  async account(_input, env, context) {
+    const { namespace, id } = installation(env);
+    const profile = await callObject<AccountProfile>(namespace, id, "accountProfile", { cookies: context.cookies }, { idempotent: true });
+    if (!profile.ok) return profile;
+    const listed = await callObject<AccountSessionsListed>(namespace, id, "accountSessions", { cookies: context.cookies }, { idempotent: true });
+    if (!listed.ok) return listed;
+    if (listed.value.accountId !== profile.value.accountId) return refused("not_signed_in");
+    const { accountId, name, email } = profile.value;
+    const sessions = listed.value.sessions.map(({ current, device, lastUsedAt, address, city, country }) => ({
+      current,
+      device,
+      lastUsedAt,
+      address,
+      city,
+      country,
+    }));
+    return { ok: true, value: { accountId, name, email, sessions } };
   },
 
   // Two-step verification for the signed-in account (story 1.5, CAP-1, CAP-2, CAP-7, D-12). The

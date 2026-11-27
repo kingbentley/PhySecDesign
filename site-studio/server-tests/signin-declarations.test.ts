@@ -8,6 +8,21 @@ import { pendingCookieName, sessionCookieName } from "../server/auth/session";
 // not a GET must be `appOriginOnly`, so another site cannot drive a change made with a person's
 // cookie. Only routes declared as reading the session cookie are given it.
 
+/**
+ * The routes that break story 1.6's D-1 rule: a non-GET route that reads the session cookie without
+ * an explicit `countsAsUse` of its own (no default), or `countsAsUse` on a GET or on a route that
+ * does not read the session cookie.
+ */
+function useUndeclared(routes: readonly RouteDeclaration[]): string[] {
+  return routes
+    .filter((route) => {
+      const stated = Object.hasOwn(route, "countsAsUse");
+      if (route.method === "GET" || !route.readsSessionCookie) return stated;
+      return !stated || typeof route.countsAsUse !== "boolean";
+    })
+    .map((route) => route.id);
+}
+
 /** The routes that break the rule: non-GET, reading the session cookie, without the origin rule. */
 function unguarded(routes: readonly RouteDeclaration[]): string[] {
   return routes.filter((route) => route.readsSessionCookie && route.method !== "GET" && route.appOriginOnly !== true).map((route) => route.id);
@@ -23,13 +38,15 @@ describe("the route declarations", () => {
     expect(unguarded([...ROUTE_LIST, broken])).toEqual(["brokenSignOut"]);
   });
 
-  it("declare the sign-in routes, the invite and accept routes, the second step and the account two-step routes under /api/v1/ with the flag; the session read and the two-step state read are the only GETs among them", () => {
+  it("declare the sign-in routes, the invite and accept routes, the second step, the account two-step routes, the use route and the account read under /api/v1/ with the flag; the session read, the two-step state read and the account read are the only GETs among them", () => {
     const flagged = ROUTE_LIST.filter((route) => route.readsSessionCookie);
     expect(flagged.map((route) => [route.id, route.method]).sort()).toEqual([
       ["acceptInvite", "POST"],
+      ["account", "GET"],
       ["invite", "POST"],
       ["secondStep", "POST"],
       ["session", "GET"],
+      ["sessionUse", "POST"],
       ["signIn", "POST"],
       ["signOut", "POST"],
       ["twoStepConfirm", "POST"],
@@ -49,6 +66,28 @@ describe("the route declarations", () => {
     expect(ROUTES.twoStepState.appOriginOnly).toBeUndefined();
     expect(ROUTES.deploymentKeyState.appOriginOnly).toBeUndefined();
     expect(ROUTES.deploymentKeyState.readsSessionCookie).toBeUndefined();
+    // Story 1.6 (D-8, standing rule 13): the use route is appOriginOnly; the account read is a GET and is not.
+    expect(ROUTES.sessionUse.appOriginOnly).toBe(true);
+    expect(ROUTES.account.appOriginOnly).toBeUndefined();
+    expect([ROUTES.sessionUse.path, ROUTES.account.path]).toEqual(["/api/v1/session/use", "/api/v1/account"]);
+  });
+
+  // Story 1.6, D-1 (finding 7): every non-GET route that reads the session cookie states countsAsUse.
+  it("state countsAsUse on every non-GET route that reads the session cookie, and on no other", () => {
+    expect(useUndeclared(ROUTE_LIST)).toEqual([]);
+    const counted = ROUTE_LIST.filter((route) => route.countsAsUse === true).map((route) => route.id).sort();
+    const notCounted = ROUTE_LIST.filter((route) => route.countsAsUse === false).map((route) => route.id).sort();
+    expect(counted).toEqual(["invite", "twoStepConfirm", "twoStepRecoveryCodes", "twoStepStart", "twoStepTurnOff"]);
+    expect(notCounted).toEqual(["acceptInvite", "secondStep", "sessionUse", "signIn", "signOut"]);
+  });
+
+  it("would catch a route without countsAsUse, and countsAsUse on a GET or on a route that does not read the cookie", () => {
+    const { countsAsUse: _left, ...withoutFlag } = ROUTES.invite;
+    const missing = { ...withoutFlag, id: "missingFlag" } as RouteDeclaration;
+    const onGet = { ...ROUTES.session, id: "flaggedGet", countsAsUse: false } as RouteDeclaration;
+    const notReading = { ...ROUTES.invitationRead, id: "flaggedPublic", countsAsUse: true } as RouteDeclaration;
+    const notBoolean = { ...ROUTES.invite, id: "undefinedFlag", countsAsUse: undefined } as RouteDeclaration;
+    expect(useUndeclared([...ROUTE_LIST, missing, onGet, notReading, notBoolean])).toEqual(["missingFlag", "flaggedGet", "flaggedPublic", "undefinedFlag"]);
   });
 });
 
