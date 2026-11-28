@@ -35,6 +35,9 @@ import './account.css';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), [tabindex]:not([tabindex="-1"])';
 const QUIET = { message: '', at: 0 };
+// The two-step views that the resume after a same-account sign-in in place leaves on screen: what
+// they hold (a key being set up, a typed password, codes not yet saved) is the person's (spec 7a2).
+const KEPT_VIEWS = new Set(['setup', 'fresh', 'codes', 'off']);
 
 /** The On or Off chip: a label and a shape, never colour alone (standing rule 3). */
 function StateChip({ on }) {
@@ -67,8 +70,12 @@ function StatusLine({ status, focusOnShow = false, testId }) {
   );
 }
 
-/** Profile: the name (1 to 80 characters) and the email, read only (CAP-1). */
-function ProfileSection({ account, headingRef, onSaved, onSignedOut, onBusy }) {
+/**
+ * Profile: the name (1 to 80 characters) and the email, read only (CAP-1). `onSessionLost` takes a
+ * refusal as not signed in (E1: a session read first, then the line it resolves to, if any, by the
+ * form); `onWrongAccount` reads the session after an `account_changed` refusal (E11).
+ */
+function ProfileSection({ account, headingRef, onSaved, onSessionLost, onWrongAccount, onBusy }) {
   const headingId = useId();
   const fieldId = useId();
   const fieldRef = useRef(null);
@@ -93,8 +100,11 @@ function ProfileSection({ account, headingRef, onSaved, onSignedOut, onBusy }) {
     setAlert(QUIET);
     setStatus(QUIET);
     let result;
+    let lost = null;
     try {
       result = await saveName({ accountId: account.accountId, name });
+      // Nothing is shown until the session read answers; the form stays busy meanwhile (E1).
+      if (result.kind === 'signedOut') lost = await onSessionLost();
     } finally {
       inFlight.current = false;
       setSending(false);
@@ -106,13 +116,17 @@ function ProfileSection({ account, headingRef, onSaved, onSignedOut, onBusy }) {
       onSaved(result.name);
       return;
     }
-    if (result.kind === 'signedOut') { onSignedOut(); return; }
+    if (result.kind === 'signedOut') {
+      if (lost) setAlert({ message: lost, at: Date.now() });
+      return;
+    }
     if (result.kind === 'field') {
       setError(ACCOUNT_MESSAGES.nameField);
       fieldRef.current?.focus();
       return;
     }
     setAlert({ message: result.message, at: Date.now() });
+    if (result.kind === 'accountChanged') onWrongAccount();
   }
 
   const hintId = `${fieldId}-hint`;
@@ -175,8 +189,12 @@ function SecretField({ id, label, autoComplete, value, onChange, error, inputRef
 const PASSWORD_FIELDS = ['currentPassword', 'newPassword', 'newPasswordAgain'];
 const EMPTY_PASSWORDS = { currentPassword: '', newPassword: '', newPasswordAgain: '' };
 
-/** Password: the current one and the new one twice (CAP-2, D-5). Only the new password is sent once. */
-function PasswordSection({ account, onChanged, onUnsettled, onSignedOut, onSessionChanging, onBusy }) {
+/**
+ * Password: the current one and the new one twice (CAP-2, D-5). Only the new password is sent once.
+ * `onSessionLost` and `onWrongAccount` as for Profile: a second change in flight answers not signed
+ * in, and E1's read then finds the same account (the renewed-meanwhile line).
+ */
+function PasswordSection({ account, onChanged, onUnsettled, onSessionLost, onWrongAccount, onSessionChanging, onBusy }) {
   const headingId = useId();
   const baseId = useId();
   const rulesId = `${baseId}-rules`;
@@ -210,16 +228,22 @@ function PasswordSection({ account, onChanged, onUnsettled, onSignedOut, onSessi
     setAlert(QUIET);
     setStatus(QUIET);
     let result;
+    let lost = null;
     // The change rotates this session's token (D-5): a session read in flight across it is from an
     // older generation and ignored, both when it is sent and when its reply is applied (ruling 1).
     onSessionChanging();
     try {
-      result = await changePassword({ accountId: account.accountId, currentPassword: values.currentPassword, newPassword: values.newPassword });
+      try {
+        result = await changePassword({ accountId: account.accountId, currentPassword: values.currentPassword, newPassword: values.newPassword });
+      } finally {
+        onSessionChanging();
+      }
+      // After the reply is applied, so E1's read is not retired by it; the form stays busy.
+      if (result.kind === 'signedOut') lost = await onSessionLost();
     } finally {
       inFlight.current = false;
       setSending(false);
       onBusy(false);
-      onSessionChanging();
     }
     if (result.kind === 'done') {
       setValues(EMPTY_PASSWORDS);
@@ -228,7 +252,10 @@ function PasswordSection({ account, onChanged, onUnsettled, onSignedOut, onSessi
       onChanged();
       return;
     }
-    if (result.kind === 'signedOut') { onSignedOut(); return; }
+    if (result.kind === 'signedOut') {
+      if (lost) setAlert({ message: lost, at: Date.now() });
+      return;
+    }
     if (result.kind === 'field') {
       const message = result.message
         ?? (result.field === 'newPassword' ? ACCOUNT_MESSAGES.newPasswordServer : ACCOUNT_MESSAGES.currentPasswordField);
@@ -240,6 +267,7 @@ function PasswordSection({ account, onChanged, onUnsettled, onSignedOut, onSessi
     // No answer: the change may have been made and other sessions ended, so the list is read again.
     if (result.kind === 'noAnswer') onUnsettled();
     setAlert({ message: result.message, at: Date.now() });
+    if (result.kind === 'accountChanged') onWrongAccount();
   }
 
   return (
@@ -291,8 +319,11 @@ function ThisDeviceChip() {
   );
 }
 
-/** Where you're signed in: each live session, the current first (CAP-3), and "Sign out everywhere else" (CAP-4). */
-function SessionsSection({ account, onChanged, onUnsettled, onSignedOut, onSessionChanging, onBusy }) {
+/**
+ * Where you're signed in: each live session, the current first (CAP-3), and "Sign out everywhere
+ * else" (CAP-4). `onSessionLost` and `onWrongAccount` as for Profile.
+ */
+function SessionsSection({ account, onChanged, onUnsettled, onSessionLost, onWrongAccount, onSessionChanging, onBusy }) {
   const headingId = useId();
   const [alert, setAlert] = useState(QUIET);
   const [status, setStatus] = useState(QUIET);
@@ -309,15 +340,21 @@ function SessionsSection({ account, onChanged, onUnsettled, onSignedOut, onSessi
     setAlert(QUIET);
     setStatus(QUIET);
     let result;
+    let lost = null;
     // The current session is given a new token (D-7): as for a password change (ruling 1).
     onSessionChanging();
     try {
-      result = await signOutOthers({ accountId: account.accountId });
+      try {
+        result = await signOutOthers({ accountId: account.accountId });
+      } finally {
+        onSessionChanging();
+      }
+      // After the reply is applied, as for a password change; the button stays busy.
+      if (result.kind === 'signedOut') lost = await onSessionLost();
     } finally {
       inFlight.current = false;
       setSending(false);
       onBusy(false);
-      onSessionChanging();
     }
     if (result.kind === 'done') {
       // The other rows go at once; the line saying what happened takes focus.
@@ -325,10 +362,14 @@ function SessionsSection({ account, onChanged, onUnsettled, onSignedOut, onSessi
       onChanged();
       return;
     }
-    if (result.kind === 'signedOut') { onSignedOut(); return; }
+    if (result.kind === 'signedOut') {
+      if (lost) setAlert({ message: lost, at: Date.now() });
+      return;
+    }
     // A refusal or no answer may follow a sign-out the server made: the list is read again.
     onUnsettled();
     setAlert({ message: result.message, at: Date.now() });
+    if (result.kind === 'accountChanged') onWrongAccount();
   }
 
   return (
@@ -363,7 +404,7 @@ function SessionsSection({ account, onChanged, onUnsettled, onSignedOut, onSessi
 }
 
 /** "Make fresh recovery codes": the password and a current code (CAP-13). */
-function FreshCodesForm({ email, onCodes, onCancel, onSignedOut, onBusy }) {
+function FreshCodesForm({ email, onCodes, onCancel, onSessionLost, onBusy }) {
   const passwordRef = useRef(null);
   const codeRef = useRef(null);
   const [values, setValues] = useState({ password: '', code: '' });
@@ -393,8 +434,11 @@ function FreshCodesForm({ email, onCodes, onCancel, onSignedOut, onBusy }) {
     onBusy(true);
     setAlert(QUIET);
     let result;
+    let lost = null;
     try {
       result = await freshRecoveryCodes({ password: values.password, code });
+      // Nothing is shown until the session read answers; the form stays busy meanwhile (E1).
+      if (result.kind === 'signedOut') lost = await onSessionLost();
     } finally {
       inFlight.current = false;
       setSending(false);
@@ -402,7 +446,10 @@ function FreshCodesForm({ email, onCodes, onCancel, onSignedOut, onBusy }) {
     }
     // The reply names the account whose password and code were checked (story 1.6, D-9).
     if (result.kind === 'codes') return onCodes(result.codes, result.email);
-    if (result.kind === 'signedOut') return onSignedOut();
+    if (result.kind === 'signedOut') {
+      if (lost) setAlert({ message: lost, at: Date.now() });
+      return;
+    }
     if (result.kind === 'field') {
       setErrors({ [result.field]: result.field === 'code' ? TWO_STEP_MESSAGES.codeField : TWO_STEP_MESSAGES.passwordField });
       (result.field === 'code' ? codeRef : passwordRef).current?.focus();
@@ -431,7 +478,7 @@ function FreshCodesForm({ email, onCodes, onCancel, onSignedOut, onBusy }) {
 }
 
 /** "Turn off two-step verification": the password (CAP-7). */
-function TurnOffForm({ email, onOff, onCancel, onSignedOut, onBusy }) {
+function TurnOffForm({ email, onOff, onCancel, onSessionLost, onBusy }) {
   const passwordRef = useRef(null);
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -454,15 +501,21 @@ function TurnOffForm({ email, onOff, onCancel, onSignedOut, onBusy }) {
     onBusy(true);
     setAlert(QUIET);
     let result;
+    let lost = null;
     try {
       result = await turnOffTwoStep({ password });
+      // Nothing is shown until the session read answers; the form stays busy meanwhile (E1).
+      if (result.kind === 'signedOut') lost = await onSessionLost();
     } finally {
       inFlight.current = false;
       setSending(false);
       onBusy(false);
     }
     if (result.kind === 'off') return onOff();
-    if (result.kind === 'signedOut') return onSignedOut();
+    if (result.kind === 'signedOut') {
+      if (lost) setAlert({ message: lost, at: Date.now() });
+      return;
+    }
     if (result.kind === 'field') {
       setError(TWO_STEP_MESSAGES.passwordField);
       passwordRef.current?.focus();
@@ -529,11 +582,14 @@ function Overview({ state, notice, onTurnOn, onFresh, onTurnOff }) {
 }
 
 /**
- * The dialog. `onClose` closes it and returns focus to the menu trigger; `onSignedOut` shows the
- * sign-in page; `onAccountChanged` has the app read the session again after a saved name (the menu
- * shows it); `onSessionChanging` retires the session reads in flight across a token rotation.
+ * The dialog. `onClose` closes it and returns focus to the menu trigger; `onSessionLost` takes a
+ * request or read refused as not signed in: it reads the session first (the session-ended dialog
+ * over the app only when the session is really gone) and resolves to the line to show, or null
+ * (story 1.6, spec 7a2, E1); `onAccountChanged` has the app read the session again after a saved
+ * name (the menu shows it) or an `account_changed` refusal (E11); `onSessionChanging` retires the
+ * session reads in flight across a token rotation.
  */
-export default function MyAccount({ onClose, onSignedOut, onAccountChanged, onSessionChanging }) {
+export default function MyAccount({ onClose, onSessionLost, onAccountChanged, onSessionChanging }) {
   const headingId = useId();
   const sectionId = useId();
   const dialog = useRef(null);
@@ -542,6 +598,11 @@ export default function MyAccount({ onClose, onSignedOut, onAccountChanged, onSe
   const firstSection = useRef(null);
   // The two-step section's view: 'loading', 'failed', 'overview', 'setup', 'fresh', 'codes' or 'off'.
   const [view, setView] = useState('loading');
+  const viewNow = useRef(view);
+  viewNow.current = view;
+  // The failure's line when a read was refused as not signed in and E1's read answered with one (the
+  // renewed-meanwhile line, or the refusal's own); empty for the load-failure text.
+  const [failedLine, setFailedLine] = useState('');
   // The account as last read (Profile and the session list); null until the first read succeeds.
   const [account, setAccount] = useState(null);
   // The two-step state and the installation's name, as last read.
@@ -570,10 +631,12 @@ export default function MyAccount({ onClose, onSignedOut, onAccountChanged, onSe
   // soon as it is drawn.
   const focusFirstSection = useRef(false);
   // The latest callbacks, so a parent's re-render never reads the state again.
-  const signedOut = useRef(onSignedOut);
-  signedOut.current = onSignedOut;
+  const sessionLostNow = useRef(onSessionLost);
+  sessionLostNow.current = onSessionLost;
+  const sessionLost = useCallback(() => sessionLostNow.current?.() ?? Promise.resolve(null), []);
   const accountChanged = useRef(onAccountChanged);
   accountChanged.current = onAccountChanged;
+  const wrongAccount = useCallback(() => { accountChanged.current?.(); }, []);
   const sessionChangingNow = useRef(onSessionChanging);
   sessionChangingNow.current = onSessionChanging;
   // The account the dialog first read: every change sends its identifier (D-8). A later read that
@@ -604,23 +667,41 @@ export default function MyAccount({ onClose, onSignedOut, onAccountChanged, onSe
     return true;
   }, []);
 
-  /** Reads the account, the two-step state and the session; answers true when everything is shown. */
-  const load = useCallback(async () => {
+  /**
+   * Reads the account, the two-step state and the session; answers true when everything is shown.
+   * With `keepView` (the resume after a same-account sign-in in place), a set-up step, a fresh-codes
+   * or turn-off form, or recovery codes not yet saved stay on screen: only the data is read again.
+   */
+  const load = useCallback(async ({ keepView = false } = {}) => {
     const mine = ++generation.current;
     const accountMine = ++accountGeneration.current;
     const rotationsAtStart = rotations.current;
     const [read, state, session] = await Promise.all([readAccount(), readTwoStepState(), readSession()]);
     if (!live.current || mine !== generation.current) return false;
+    // Decided when the reply comes, so a step opened while the read ran stays too.
+    const kept = keepView && KEPT_VIEWS.has(viewNow.current);
     const anySignedOut = read.kind === 'signedOut' || state.kind === 'signedOut' || session.kind === 'signedOut';
-    if (anySignedOut && rotationsAtStart === rotations.current) { signedOut.current(); return false; }
+    if (anySignedOut && rotationsAtStart === rotations.current) {
+      // E1: nothing is shown until the session read answers. Signed out moves the page to the
+      // session-ended dialog, with this dialog left loading beneath it; the resume after the same
+      // account signs in again loads it. Signed in still, or a read that cannot be checked: the
+      // failure with E1's line and Try again (a kept view stays as it is).
+      const lost = await sessionLost();
+      if (!live.current || mine !== generation.current || !lost || kept) return false;
+      setFailedLine(lost);
+      setView('failed');
+      return false;
+    }
     // The installation's name goes into a fresh set's file, so a session read without one fails.
     let ok = !anySignedOut && read.kind === 'account' && state.kind === 'state' && session.kind === 'signedIn' && typeof session.installationName === 'string';
     if (ok && accountMine === accountGeneration.current) ok = showAccount(read.account);
     if (ok) setData({ state: state.state, installationName: session.installationName });
+    if (kept) return ok;
     // A failure keeps the account as last read (D-18: the failure text names My account).
+    setFailedLine('');
     setView(ok ? 'overview' : 'failed');
     return ok;
-  }, [showAccount]);
+  }, [showAccount, sessionLost]);
 
   /** Reads the account again after a change of Profile, Password or the sessions; a failure leaves it as last read. */
   const refreshAccount = useCallback(async () => {
@@ -629,11 +710,12 @@ export default function MyAccount({ onClose, onSignedOut, onAccountChanged, onSe
     const read = await readAccount();
     if (!live.current || mine !== accountGeneration.current) return;
     if (read.kind === 'signedOut') {
-      if (rotationsAtStart === rotations.current) signedOut.current();
+      // E1's read; the change's own line stays, so no line of E1 is added to it.
+      if (rotationsAtStart === rotations.current) sessionLost();
       return;
     }
     if (read.kind === 'account') showAccount(read.account);
-  }, [showAccount]);
+  }, [showAccount, sessionLost]);
 
   // After a change, what its successful reply proves is shown whether or not the read after it
   // succeeds (orchestrator ruling, 2026-11-27): the name as stored, and, once other sessions are
@@ -666,12 +748,13 @@ export default function MyAccount({ onClose, onSignedOut, onAccountChanged, onSe
 
   // The dialog stack (story 1.6, spec 7a1, D-10): the key handler below acts only while My account
   // is the top dialog, so the session-ended dialog opened over it takes Tab and Escape; when that
-  // dialog closes after a sign-in as the same account, My account reads its data again.
+  // dialog closes after a sign-in as the same account, My account reads its data again, keeping a
+  // two-step step or codes on screen as they were (spec 7a2, settling spec 7a1's resume).
   const layer = useRef(null);
   const loadNow = useRef(load);
   loadNow.current = load;
   useLayoutEffect(() => {
-    layer.current = openLayer({ element: dialog.current, onResume: () => { loadNow.current(); } });
+    layer.current = openLayer({ element: dialog.current, onResume: () => { loadNow.current({ keepView: true }); } });
     return () => {
       layer.current?.close();
       layer.current = null;
@@ -743,7 +826,7 @@ export default function MyAccount({ onClose, onSignedOut, onAccountChanged, onSe
 
   const failure = (
     <>
-      <p className="two-step-text" data-testid="two-step-load-failed">{ACCOUNT_MESSAGES.loadFailed}</p>
+      <p className="two-step-text" data-testid="two-step-load-failed">{failedLine || ACCOUNT_MESSAGES.loadFailed}</p>
       <div className="two-step-row">
         <button type="button" className="two-step-button" onClick={retry} aria-disabled={retrying ? true : undefined}>Try again</button>
       </div>
@@ -764,11 +847,11 @@ export default function MyAccount({ onClose, onSignedOut, onAccountChanged, onSe
     body = (
       <TwoStepSetup
         email={data.state.email} headingLevel={4} doneLabel="I have saved my codes"
-        onDone={() => backToOverview()} onCancel={() => backToOverview()} onSignedOut={onSignedOut} onBusy={onBusy}
+        onDone={() => backToOverview()} onCancel={() => backToOverview()} onSessionLost={sessionLost} onBusy={onBusy}
       />
     );
   } else if (view === 'fresh' && data) {
-    body = <FreshCodesForm email={data.state.email} onCodes={(fresh, email) => { setCodes({ codes: fresh, email }); setView('codes'); }} onCancel={() => backToOverview()} onSignedOut={onSignedOut} onBusy={onBusy}/>;
+    body = <FreshCodesForm email={data.state.email} onCodes={(fresh, email) => { setCodes({ codes: fresh, email }); setView('codes'); }} onCancel={() => backToOverview()} onSessionLost={sessionLost} onBusy={onBusy}/>;
   } else if (view === 'codes' && codes && data) {
     body = (
       <RecoveryCodes
@@ -777,7 +860,7 @@ export default function MyAccount({ onClose, onSignedOut, onAccountChanged, onSe
       />
     );
   } else if (view === 'off' && data) {
-    body = <TurnOffForm email={data.state.email} onOff={() => backToOverview(TWO_STEP_MESSAGES.turnedOff)} onCancel={() => backToOverview()} onSignedOut={onSignedOut} onBusy={onBusy}/>;
+    body = <TurnOffForm email={data.state.email} onOff={() => backToOverview(TWO_STEP_MESSAGES.turnedOff)} onCancel={() => backToOverview()} onSessionLost={sessionLost} onBusy={onBusy}/>;
   }
 
   let content;
@@ -787,9 +870,9 @@ export default function MyAccount({ onClose, onSignedOut, onAccountChanged, onSe
   } else {
     content = (
       <>
-        <ProfileSection account={account} headingRef={firstSection} onSaved={nameSaved} onSignedOut={onSignedOut} onBusy={onBusy}/>
+        <ProfileSection account={account} headingRef={firstSection} onSaved={nameSaved} onSessionLost={sessionLost} onWrongAccount={wrongAccount} onBusy={onBusy}/>
         <PasswordSection
-          account={account} onChanged={othersEnded} onUnsettled={refreshAccount} onSignedOut={onSignedOut}
+          account={account} onChanged={othersEnded} onUnsettled={refreshAccount} onSessionLost={sessionLost} onWrongAccount={wrongAccount}
           onSessionChanging={sessionChanging} onBusy={onBusy}
         />
         <section className="two-step-section" data-testid="two-step-section" aria-labelledby={sectionId} aria-busy={view === 'loading' ? true : undefined}>
@@ -797,7 +880,7 @@ export default function MyAccount({ onClose, onSignedOut, onAccountChanged, onSe
           {body}
         </section>
         <SessionsSection
-          account={account} onChanged={othersEnded} onUnsettled={refreshAccount} onSignedOut={onSignedOut}
+          account={account} onChanged={othersEnded} onUnsettled={refreshAccount} onSessionLost={sessionLost} onWrongAccount={wrongAccount}
           onSessionChanging={sessionChanging} onBusy={onBusy}
         />
       </>

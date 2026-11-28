@@ -5,6 +5,7 @@ import {
   SIGN_IN_ADMIN,
   accountThroughApi,
   completeSetupThroughApi,
+  currentCode,
   emailFor as emailForSpec,
   expectAccessible,
   nextCode,
@@ -761,4 +762,711 @@ test("Unchanged: after something was typed, the account menu's Sign out still sh
   await page.getByRole("group", { name: "Account" }).getByRole("button", { name: "Sign out" }).click();
   await expect(signInHeading(page)).toBeVisible();
   await expect(endedDialog(page)).toHaveCount(0);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Story 1.6, spec 7a2 (D-10, D-8; SPEC.md's events E1 and E11): a form or read refused
+// `not_signed_in` runs a session read first and reaches the session-ended dialog only when the
+// session is really gone; a request refused `account_changed` shows its line by the form and then
+// reads the session. Each form's test checks both: first with the session still live and only the
+// refusal mocked (a stale cookie: the renewed-meanwhile line, nothing else), then with the session
+// ended through the API (the dialog over the app, the form's own dialog still mounted beneath).
+
+const RENEWED = "That did not go through because your session was renewed meanwhile. Try again.";
+const NOT_SIGNED_IN = "Sign in to do this.";
+const ACCOUNT_CHANGED = "This page was showing a different account from the one now signed in. Nothing was changed.";
+const ACCOUNT_PATH = "/api/v1/account";
+const NAME_PATH = "/api/v1/account/name";
+const PASSWORD_PATH = "/api/v1/account/password";
+const SIGN_OUT_OTHERS_PATH = "/api/v1/account/sessions/sign-out-others";
+const TWO_STEP_START_PATH = "/api/v1/account/two-step/start";
+const FRESH_CODES_PATH = "/api/v1/account/two-step/recovery-codes";
+const TURN_OFF_PATH = "/api/v1/account/two-step/turn-off";
+const INVITE_PATH = "/api/v1/invitations";
+const NEW_PASSWORD = "a brand new in-place passphrase";
+const jsonReply = (status, body) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
+const notSignedInReply = () => jsonReply(401, { error: { code: "not_signed_in", message: NOT_SIGNED_IN } });
+
+/** Answers the page's `method` requests to `path` as refused `not_signed_in`; resolves to a function that removes it. */
+async function refuseNotSignedIn(page, path, method = "POST") {
+  const handler = (route) => (route.request().method() === method ? route.fulfill(notSignedInReply()) : route.fallback());
+  await page.route(pathIs(path), handler);
+  return () => page.unroute(pathIs(path), handler);
+}
+
+/** Answers the page's next session read (GET) with `body`, once; later reads go to the server. */
+async function answerNextSessionRead(page, reply) {
+  let answered = false;
+  const handler = async (route) => {
+    if (route.request().method() !== "GET" || answered) return route.fallback();
+    answered = true;
+    return route.fulfill(reply);
+  };
+  await page.route(pathIs(SESSION_PATH), handler);
+  return () => page.unroute(pathIs(SESSION_PATH), handler);
+}
+
+/** Signs the browser context in as `account` through the API (the context's cookie becomes that account's). */
+async function signInContextAs(context, origin, account) {
+  const reply = await context.request.post(`${origin}${SIGN_IN_PATH}`, { headers: { origin, ...APP }, data: { email: account.email, password: account.password } });
+  expect(reply.status(), "the sign-in through the API").toBe(200);
+}
+
+/** Leaves one more live session of `account` on the server, from a separate request context. */
+async function anotherSession(playwright, origin, account) {
+  const api = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  try {
+    const reply = await api.post(`${origin}${SIGN_IN_PATH}`, { headers: { origin, ...APP }, data: { email: account.email, password: account.password } });
+    expect(reply.status(), "another session through the API").toBe(200);
+  } finally {
+    await api.dispose();
+  }
+}
+
+/**
+ * Holds the page's POSTs to `path` until `release()`, then sends each to the server with the session
+ * cookie the browser held when this was set up (`old`), from a separate request context, and gives
+ * the page that reply: a request sent before a token rotation reaches the server on the old token,
+ * whatever the browser's cookie is by then. `arrived` settles at the first.
+ */
+async function holdOnOldCookie(page, playwright, origin, path) {
+  const [old] = await cookiesNamed(page.context(), SESSION_COOKIE);
+  expect(old, "the browser holds a session cookie").toBeTruthy();
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let arrive;
+  const arrived = new Promise((resolve) => { arrive = resolve; });
+  const handler = async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    arrive();
+    await held;
+    const api = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+    try {
+      const reply = await api.post(`${origin}${path}`, {
+        headers: { origin, ...APP, "content-type": "application/json", cookie: `${old.name}=${old.value}` },
+        data: route.request().postData() ?? "{}",
+      });
+      await route.fulfill({ status: reply.status(), contentType: "application/json", body: await reply.text() });
+    } finally {
+      await api.dispose();
+    }
+  };
+  await page.route(pathIs(path), handler);
+  return { arrived, release: () => release(), remove: () => page.unroute(pathIs(path), handler) };
+}
+
+/** Holds the page's GETs to `path` until `release()`; `arrived` settles at the first. */
+async function holdGets(page, path) {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let arrive;
+  const arrived = new Promise((resolve) => { arrive = resolve; });
+  const handler = async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    arrive();
+    await held;
+    await route.continue().catch(() => {});
+  };
+  await page.route(pathIs(path), handler);
+  return { arrived, release: () => release(), remove: () => page.unroute(pathIs(path), handler) };
+}
+
+/** Opens My account from the account menu and waits for its sections. */
+async function openMyAccount(page) {
+  await page.locator(".account-trigger").click();
+  await page.getByRole("button", { name: "My account" }).click();
+  await expect(myAccount(page).getByRole("heading", { name: "Profile" })).toBeVisible();
+}
+
+const twoStepSection = (page) => myAccount(page).getByTestId("two-step-section");
+const twoStepPassword = (page) => twoStepSection(page).getByLabel("Password", { exact: true });
+
+/**
+ * One form's E1 test: the refusal mocked while the session is live (one session read, then the
+ * renewed-meanwhile line by the form and nothing else), then the session ended through the API and
+ * the form sent again (the dialog over the app; the form's own dialog, `container`, still mounted).
+ */
+async function refusedFormRow(page, playwright, origin, { path, submit, alert, container }) {
+  await markDocument(page);
+  const restore = await refuseNotSignedIn(page, path);
+  const reads = countGets(page, SESSION_PATH);
+  await submit();
+  await expect(alert()).toHaveText(RENEWED);
+  expect(reads(), "one session read before the line was shown").toBe(1);
+  await expect(endedDialog(page)).toHaveCount(0);
+  await expect(signInHeading(page)).toHaveCount(0);
+  await restore();
+  await endSessionThroughApi(playwright, page.context(), origin);
+  await submit();
+  await expect(endedDialog(page)).toBeVisible();
+  await expect(page.locator(container)).toHaveCount(1);
+  await expect(signInHeading(page)).toHaveCount(0);
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+}
+
+test("Per form, Save name: refused as not signed in, a live session shows the renewed-meanwhile line; an ended one opens the dialog over My account, the typed name kept (E1)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "form-name", "Nora Formname");
+  await signIn(page, server.origin, account);
+  await typeNameInMyAccount(page);
+  const profile = () => myAccount(page).getByTestId("account-profile");
+  await refusedFormRow(page, playwright, server.origin, {
+    path: NAME_PATH, container: ".my-account-panel",
+    submit: () => profile().getByRole("button", { name: "Save name" }).click(),
+    alert: () => profile().getByRole("alert"),
+  });
+  expect(await typedName(page)).toBe(TYPED_NAME);
+  // A browser that supports it sends the dialog no close request (a precaution; deferred item D).
+  await expect(page.getByTestId("session-ended")).toHaveAttribute("closedby", "none");
+});
+
+test("Per form, Change password: refused as not signed in, a live session shows the renewed-meanwhile line; an ended one opens the dialog over My account (E1)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "form-password", "Pia Formpassword");
+  await useOwnAddress(page, testInfo);
+  await signIn(page, server.origin, account);
+  await openMyAccount(page);
+  const section = () => myAccount(page).getByTestId("account-password");
+  await section().getByLabel("Current password").fill(account.password);
+  await section().getByLabel("New password", { exact: true }).fill(NEW_PASSWORD);
+  await section().getByLabel("New password again").fill(NEW_PASSWORD);
+  await refusedFormRow(page, playwright, server.origin, {
+    path: PASSWORD_PATH, container: ".my-account-panel",
+    submit: () => section().getByRole("button", { name: "Change password" }).click(),
+    alert: () => section().getByRole("alert"),
+  });
+});
+
+test("Per form, Sign out everywhere else: refused as not signed in, a live session shows the renewed-meanwhile line; an ended one opens the dialog over My account (E1)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "form-others", "Olle Formothers");
+  await anotherSession(playwright, server.origin, account);
+  await signIn(page, server.origin, account);
+  await openMyAccount(page);
+  const section = () => myAccount(page).getByTestId("account-sessions-section");
+  await expect(section().getByRole("button", { name: "Sign out everywhere else" })).toBeVisible();
+  await refusedFormRow(page, playwright, server.origin, {
+    path: SIGN_OUT_OTHERS_PATH, container: ".my-account-panel",
+    submit: () => section().getByRole("button", { name: "Sign out everywhere else" }).click(),
+    alert: () => section().getByRole("alert"),
+  });
+});
+
+test("Per form, Make fresh codes: refused as not signed in, a live session shows the renewed-meanwhile line; an ended one opens the dialog over My account (E1)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "form-fresh", "Fred Formfresh", { twoStep: true });
+  await useOwnAddress(page, testInfo);
+  await signInContextWithRecoveryCode(page.context(), server.origin, account, account.recoveryCodes[0]);
+  await page.goto(`${server.origin}/`);
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  await openMyAccount(page);
+  await twoStepSection(page).getByRole("button", { name: "Make fresh recovery codes" }).click();
+  await twoStepPassword(page).fill(account.password);
+  await twoStepSection(page).getByLabel("Code from the app").fill(currentCode(account.secret).code);
+  await refusedFormRow(page, playwright, server.origin, {
+    path: FRESH_CODES_PATH, container: ".my-account-panel",
+    submit: () => twoStepSection(page).getByRole("button", { name: "Make fresh codes" }).click(),
+    alert: () => twoStepSection(page).getByRole("alert"),
+  });
+});
+
+test("Per form, Turn off: refused as not signed in, a live session shows the renewed-meanwhile line; an ended one opens the dialog over My account (E1)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "form-off", "Otto Formoff", { twoStep: true });
+  await useOwnAddress(page, testInfo);
+  await signInContextWithRecoveryCode(page.context(), server.origin, account, account.recoveryCodes[0]);
+  await page.goto(`${server.origin}/`);
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  await openMyAccount(page);
+  await twoStepSection(page).getByRole("button", { name: "Turn off two-step verification" }).click();
+  await twoStepPassword(page).fill(account.password);
+  await refusedFormRow(page, playwright, server.origin, {
+    path: TURN_OFF_PATH, container: ".my-account-panel",
+    submit: () => twoStepSection(page).getByRole("button", { name: "Turn off" }).click(),
+    alert: () => twoStepSection(page).getByRole("alert"),
+  });
+});
+
+test("Per form, two-step set-up's Continue: refused as not signed in, a live session shows the renewed-meanwhile line; an ended one opens the dialog over My account (E1)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "form-setup", "Siri Formsetup");
+  await useOwnAddress(page, testInfo);
+  await signIn(page, server.origin, account);
+  await openMyAccount(page);
+  await twoStepSection(page).getByRole("button", { name: "Turn on two-step verification" }).click();
+  await twoStepPassword(page).fill(account.password);
+  await refusedFormRow(page, playwright, server.origin, {
+    path: TWO_STEP_START_PATH, container: ".my-account-panel",
+    submit: () => twoStepSection(page).getByRole("button", { name: "Continue" }).click(),
+    alert: () => twoStepSection(page).getByRole("alert"),
+  });
+});
+
+test("Per form, the invite form: refused as not signed in, a live session shows the renewed-meanwhile line; an ended one opens the dialog over the invite panel, what was typed kept (E1)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  await signIn(page, server.origin, SIGN_IN_ADMIN);
+  await page.locator(".account-trigger").click();
+  await page.getByRole("button", { name: "Invite a person" }).click();
+  const panel = () => page.getByRole("dialog", { name: "Invite a person" });
+  await expect(panel()).toBeVisible();
+  const email = emailFor("form-invite", testInfo);
+  await panel().getByLabel("Email").fill(email);
+  await panel().getByLabel("Name").fill("Ines Forminvite");
+  await panel().getByRole("radio", { name: "Standard user" }).check();
+  await refusedFormRow(page, playwright, server.origin, {
+    path: INVITE_PATH, container: ".invite-panel",
+    submit: () => panel().getByRole("button", { name: "Create invitation" }).click(),
+    alert: () => panel().getByRole("alert"),
+  });
+  expect(await page.locator("#invite-email").inputValue()).toBe(email);
+});
+
+test("Per form, My account's load: refused as not signed in, a live session shows the renewed-meanwhile line with Try again; an ended one opens the dialog over My account, and a same-account sign-in then shows the overview (E1)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "form-load", "Lova Formload");
+  await signIn(page, server.origin, account);
+  await markDocument(page);
+  // Stale: the account read refused while the session is live.
+  const restore = await refuseNotSignedIn(page, ACCOUNT_PATH, "GET");
+  await page.locator(".account-trigger").click();
+  await page.getByRole("button", { name: "My account" }).click();
+  await expect(myAccount(page).getByTestId("two-step-load-failed")).toHaveText(RENEWED);
+  await expect(myAccount(page).getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(endedDialog(page)).toHaveCount(0);
+  await restore();
+  await myAccount(page).getByRole("button", { name: "Try again" }).click();
+  await expect(myAccount(page).getByRole("heading", { name: "Profile" })).toBeVisible();
+  await myAccount(page).getByRole("button", { name: "Close" }).click();
+  // Ended: My account's load is refused for real; the dialog opens over it.
+  await endSessionThroughApi(playwright, page.context(), server.origin);
+  await page.locator(".account-trigger").click();
+  await page.getByRole("button", { name: "My account" }).click();
+  await expect(endedDialog(page)).toBeVisible();
+  await expect(page.locator(".my-account-panel")).toHaveCount(1);
+  // My account load, then sign-in: it reads again and shows its overview, never staying on loading.
+  await passwordInDialog(page, account);
+  await expect(endedDialog(page)).toHaveCount(0);
+  await expect(myAccount(page).getByRole("heading", { name: "Profile" })).toBeVisible();
+  await expect(twoStepSection(page).getByTestId("two-step-chip")).toHaveText("Off");
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+});
+
+test("Another account, refused: a request refused as not signed in while another account is signed in reloads the page as that account (E1)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const first = await newAccount(playwright, server, testInfo, "refused-a", "Asta First");
+  const second = await newAccount(playwright, server, testInfo, "refused-b", "Berit Second");
+  await signIn(page, server.origin, first);
+  await typeNameInMyAccount(page);
+  await markDocument(page);
+  await signInContextAs(page.context(), server.origin, second);
+  await refuseNotSignedIn(page, NAME_PATH);
+  await myAccount(page).getByRole("button", { name: "Save name" }).click();
+  await expect(page.getByTestId("account-name")).toHaveText(second.name);
+  expect(await documentMarked(page), "the page reloaded").toBe(false);
+  await expect(endedDialog(page)).toHaveCount(0);
+});
+
+test("Cannot be checked, refused: a request refused as not signed in whose session read answers 500 leaves the page as it was, and the form shows 'Sign in to do this.' (E1)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "refused-unknown", "Ulla Unknown");
+  await signIn(page, server.origin, account);
+  await typeNameInMyAccount(page);
+  await markDocument(page);
+  await refuseNotSignedIn(page, NAME_PATH);
+  await answerNextSessionRead(page, jsonReply(500, { error: "server" }));
+  const profile = myAccount(page).getByTestId("account-profile");
+  await profile.getByRole("button", { name: "Save name" }).click();
+  await expect(profile.getByRole("alert")).toHaveText(NOT_SIGNED_IN);
+  await expect(endedDialog(page)).toHaveCount(0);
+  await expect(signInHeading(page)).toHaveCount(0);
+  await expect(profile.getByLabel("Name", { exact: true })).toHaveValue(TYPED_NAME);
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+});
+
+test("Wrong account: Save name answered account_changed shows its line by the form, then a session read reloads the page as the account now signed in (E11)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const first = await newAccount(playwright, server, testInfo, "changed-a", "Cleo First");
+  const second = await newAccount(playwright, server, testInfo, "changed-b", "Dag Second");
+  await signIn(page, server.origin, first);
+  await typeNameInMyAccount(page);
+  await markDocument(page);
+  await signInContextAs(page.context(), server.origin, second);
+  const read = await holdGets(page, SESSION_PATH);
+  const profile = myAccount(page).getByTestId("account-profile");
+  const refused = page.waitForResponse((response) => new URL(response.url()).pathname === NAME_PATH);
+  await profile.getByRole("button", { name: "Save name" }).click();
+  expect((await refused).status(), "the server refuses the change for the account the page showed").toBe(409);
+  await expect(profile.getByRole("alert")).toHaveText(ACCOUNT_CHANGED);
+  await read.arrived;
+  expect(await documentMarked(page), "nothing reloaded before the read answered").toBe(true);
+  read.release();
+  await expect(page.getByTestId("account-name")).toHaveText(second.name);
+  expect(await documentMarked(page), "the page reloaded").toBe(false);
+});
+
+test("Second password change: two tabs of the same account change the password; the second, answered not signed in, shows the renewed-meanwhile line and no dialog (E1, E9)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "two-tabs", "Tilde Twotabs");
+  await useOwnAddress(page, testInfo);
+  await signIn(page, server.origin, account);
+  const second = await page.context().newPage();
+  await useOwnAddress(second, testInfo);
+  await second.goto(`${server.origin}/`);
+  await expect(second.getByTestId("account-name")).toHaveText(account.name);
+  for (const tab of [page, second]) {
+    await openMyAccount(tab);
+    const section = myAccount(tab).getByTestId("account-password");
+    await section.getByLabel("Current password").fill(account.password);
+    await section.getByLabel("New password", { exact: true }).fill(NEW_PASSWORD);
+    await section.getByLabel("New password again").fill(NEW_PASSWORD);
+  }
+  await markDocument(second);
+  // The second tab's change is sent first and reaches the server only after the first tab's.
+  const held = await holdOnOldCookie(second, playwright, server.origin, PASSWORD_PATH);
+  await myAccount(second).getByTestId("account-password").getByRole("button", { name: "Change password" }).click();
+  await held.arrived;
+  await myAccount(page).getByTestId("account-password").getByRole("button", { name: "Change password" }).click();
+  await expect(myAccount(page).getByTestId("account-password-status")).toContainText("Password changed.");
+  held.release();
+  await expect(myAccount(second).getByTestId("account-password").getByRole("alert")).toHaveText(RENEWED);
+  await expect(endedDialog(second)).toHaveCount(0);
+  await expect(signInHeading(second)).toHaveCount(0);
+  expect(await documentMarked(second), "the page did not reload").toBe(true);
+  await second.close();
+});
+
+test("Both in flight: a password change and Sign out everywhere else sent together; the one answered not signed in shows the renewed-meanwhile line by its form, and no dialog (E1; spec 6's deferred row 2)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "both", "Bo Both");
+  await useOwnAddress(page, testInfo);
+  await anotherSession(playwright, server.origin, account);
+  await signIn(page, server.origin, account);
+  await openMyAccount(page);
+  await markDocument(page);
+  const password = myAccount(page).getByTestId("account-password");
+  const sessions = myAccount(page).getByTestId("account-sessions-section");
+  await password.getByLabel("Current password").fill(account.password);
+  await password.getByLabel("New password", { exact: true }).fill(NEW_PASSWORD);
+  await password.getByLabel("New password again").fill(NEW_PASSWORD);
+  const held = await holdOnOldCookie(page, playwright, server.origin, SIGN_OUT_OTHERS_PATH);
+  await sessions.getByRole("button", { name: "Sign out everywhere else" }).click();
+  await held.arrived;
+  await password.getByRole("button", { name: "Change password" }).click();
+  await expect(myAccount(page).getByTestId("account-password-status")).toContainText("Password changed.");
+  held.release();
+  await expect(sessions.getByRole("alert")).toHaveText(RENEWED);
+  await expect(endedDialog(page)).toHaveCount(0);
+  await expect(signInHeading(page)).toHaveCount(0);
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+  const session = await page.context().request.get(`${server.origin}${SESSION_PATH}`);
+  expect((await session.json()).signedIn, "the browser is still signed in").toBe(true);
+});
+
+test("Close and Escape held: while a name, sign-out-others or password request is in flight, Escape and Close leave My account open (spec 6's untested review fix, row 1)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "held-close", "Hilde Heldclose");
+  await useOwnAddress(page, testInfo);
+  await anotherSession(playwright, server.origin, account);
+  await signIn(page, server.origin, account);
+  await openMyAccount(page);
+  const password = myAccount(page).getByTestId("account-password");
+  await password.getByLabel("Current password").fill(account.password);
+  await password.getByLabel("New password", { exact: true }).fill(NEW_PASSWORD);
+  await password.getByLabel("New password again").fill(NEW_PASSWORD);
+  const cases = [
+    { path: NAME_PATH, send: () => myAccount(page).getByRole("button", { name: "Save name" }).click(), done: () => myAccount(page).getByTestId("account-name-status"), line: /^Name saved\.$/ },
+    { path: SIGN_OUT_OTHERS_PATH, send: () => myAccount(page).getByRole("button", { name: "Sign out everywhere else" }).click(), done: () => myAccount(page).getByTestId("account-sessions-status"), line: /^Signed out of \d+ other sessions?\.$/ },
+    { path: PASSWORD_PATH, send: () => password.getByRole("button", { name: "Change password" }).click(), done: () => myAccount(page).getByTestId("account-password-status"), line: /^Password changed\./ },
+  ];
+  for (const { path, send, done, line } of cases) {
+    const held = holdRoute(page, pathIs(path));
+    await held.ready;
+    await send();
+    await held.arrived;
+    await page.keyboard.press("Escape");
+    // Close is `aria-disabled` while the request is in flight, which Playwright's click waits out
+    // (until the request's own time limit ends it): pressed regardless, as a person can.
+    await myAccount(page).getByRole("button", { name: "Close" }).click({ force: true });
+    await settlePage(page);
+    await expect(myAccount(page), `My account stays open while ${path} is in flight`).toBeVisible();
+    held.release();
+    await expect(done(), `the change itself went through (${path})`).toHaveText(line);
+    await page.unroute(pathIs(path));
+  }
+  await myAccount(page).getByRole("button", { name: "Close" }).click();
+  await expect(myAccount(page)).toHaveCount(0);
+});
+
+test("After a saved name: the session read answering signed out opens the dialog over My account; answering another account reloads the page (spec 6's untested review fix, row 3)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "saved-read", "Selma Savedread");
+  await signIn(page, server.origin, account);
+  await typeNameInMyAccount(page);
+  await markDocument(page);
+  const remove = await answerNextSessionRead(page, jsonReply(200, { signedIn: false, installationName: SIGN_IN_ADMIN.installationName }));
+  await myAccount(page).getByRole("button", { name: "Save name" }).click();
+  await expect(endedDialog(page)).toBeVisible();
+  await expect(page.locator(".my-account-panel")).toHaveCount(1);
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+  await remove();
+  await passwordInDialog(page, account);
+  await expect(endedDialog(page)).toHaveCount(0);
+  // Only the session read after the second name's save answers another account: the resume's own
+  // reads may still be running here (review).
+  let saved = false;
+  page.on("request", (request) => { if (request.method() === "POST" && new URL(request.url()).pathname === NAME_PATH) saved = true; });
+  await page.route(pathIs(SESSION_PATH), (route) => {
+    if (route.request().method() !== "GET" || !saved) return route.fallback();
+    return route.fulfill(jsonReply(200, { signedIn: true, accountId: "another-account-from-the-test", name: "Another Answer", role: "standard", installationName: SIGN_IN_ADMIN.installationName }));
+  }, { times: 1 });
+  await myAccount(page).getByLabel("Name", { exact: true }).fill("A second name to save");
+  await myAccount(page).getByRole("button", { name: "Save name" }).click();
+  await page.waitForFunction(() => window.__notReloaded !== true);
+  await expect(page.getByTestId("account-name")).toHaveText("A second name to save");
+});
+
+test("Read again after an unsettled change: a sign-out-others refusal, a sign-out-others with no answer and a password change with no answer each read the account again (spec 6's untested review fix, row 4)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "unsettled", "Ursa Unsettled");
+  await anotherSession(playwright, server.origin, account);
+  await signIn(page, server.origin, account);
+  await openMyAccount(page);
+  const password = myAccount(page).getByTestId("account-password");
+  await password.getByLabel("Current password").fill(account.password);
+  await password.getByLabel("New password", { exact: true }).fill(NEW_PASSWORD);
+  await password.getByLabel("New password again").fill(NEW_PASSWORD);
+  const cases = [
+    { name: "a sign-out-others refusal", path: SIGN_OUT_OTHERS_PATH, answer: (route) => route.fulfill(jsonReply(503, { error: { code: "updating", message: "The server is being updated. Try again in a minute." } })), send: () => myAccount(page).getByRole("button", { name: "Sign out everywhere else" }).click() },
+    { name: "a sign-out-others with no answer", path: SIGN_OUT_OTHERS_PATH, answer: (route) => route.abort("failed"), send: () => myAccount(page).getByRole("button", { name: "Sign out everywhere else" }).click() },
+    { name: "a password change with no answer", path: PASSWORD_PATH, answer: (route) => route.abort("failed"), send: () => password.getByRole("button", { name: "Change password" }).click() },
+  ];
+  for (const { name, path, answer, send } of cases) {
+    const handler = (route) => (route.request().method() === "POST" ? answer(route) : route.fallback());
+    await page.route(pathIs(path), handler);
+    const reads = countGets(page, ACCOUNT_PATH);
+    await send();
+    await expect.poll(reads, `the account is read again after ${name}`).toBe(1);
+    await page.unroute(pathIs(path), handler);
+  }
+  await expect(myAccount(page).getByTestId("account-password").getByRole("alert")).toHaveText("The change may have been made. If your current password no longer works, sign in with the new one.");
+});
+
+test("Resume keeps the two-step view: after a same-account sign-in in place, My account reads again but a set-up step stays on screen (spec 7a1's resume)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "resume-setup", "Rut Resumesetup");
+  await useOwnAddress(page, testInfo);
+  await signIn(page, server.origin, account);
+  await openMyAccount(page);
+  await twoStepSection(page).getByRole("button", { name: "Turn on two-step verification" }).click();
+  await twoStepPassword(page).fill(account.password);
+  await twoStepSection(page).getByRole("button", { name: "Continue" }).click();
+  await expect(twoStepSection(page).getByRole("heading", { name: "Scan this code with your authenticator app" })).toBeVisible();
+  const key = await twoStepSection(page).getByTestId("two-step-key").textContent();
+  await markDocument(page);
+  await endSessionUnderPage(page, playwright, server.origin);
+  await expect(endedDialog(page)).toBeVisible();
+  const reads = countGets(page, ACCOUNT_PATH);
+  await passwordInDialog(page, account);
+  await expect(endedDialog(page)).toHaveCount(0);
+  await expect.poll(reads, "My account reads its data again").toBeGreaterThanOrEqual(1);
+  await settlePage(page);
+  await expect(twoStepSection(page).getByRole("heading", { name: "Scan this code with your authenticator app" })).toBeVisible();
+  await expect(twoStepSection(page).getByTestId("two-step-key")).toHaveText(key);
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+});
+
+test("Resume keeps the two-step view: after a same-account sign-in in place, fresh recovery codes not yet saved stay on screen (spec 7a1's resume)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "resume-codes", "Cai Resumecodes", { twoStep: true });
+  await useOwnAddress(page, testInfo);
+  await signInContextWithRecoveryCode(page.context(), server.origin, account, account.recoveryCodes[0]);
+  await page.goto(`${server.origin}/`);
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  await openMyAccount(page);
+  await twoStepSection(page).getByRole("button", { name: "Make fresh recovery codes" }).click();
+  await twoStepPassword(page).fill(account.password);
+  await twoStepSection(page).getByLabel("Code from the app").fill((await nextCode(account.secret, account.step)).code);
+  await twoStepSection(page).getByRole("button", { name: "Make fresh codes" }).click();
+  const codes = twoStepSection(page).getByTestId("two-step-codes");
+  await expect(codes.getByRole("listitem")).toHaveCount(10);
+  const shown = await codes.getByRole("listitem").allTextContents();
+  await markDocument(page);
+  await endSessionUnderPage(page, playwright, server.origin);
+  const dialog = endedDialog(page);
+  await expect(dialog).toBeVisible();
+  const reads = countGets(page, ACCOUNT_PATH);
+  await passwordInDialog(page, account);
+  await dialog.getByRole("button", { name: "Use a recovery code" }).click();
+  await dialog.getByLabel("Recovery code").fill(shown[0]);
+  await dialog.getByRole("button", { name: "Sign in with recovery code" }).click();
+  await expect(endedDialog(page)).toHaveCount(0);
+  await expect.poll(reads, "My account reads its data again").toBeGreaterThanOrEqual(1);
+  await settlePage(page);
+  await expect(twoStepSection(page).getByTestId("two-step-codes").getByRole("listitem")).toHaveText(shown);
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+});
+
+test("Resume keeps the two-step view: after a same-account sign-in in place, the turn-off form and its typed password stay on screen (spec 7a1's resume; review)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "resume-off", "Oda Resumeoff", { twoStep: true });
+  await useOwnAddress(page, testInfo);
+  await signInContextWithRecoveryCode(page.context(), server.origin, account, account.recoveryCodes[0]);
+  await page.goto(`${server.origin}/`);
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  await openMyAccount(page);
+  await twoStepSection(page).getByRole("button", { name: "Turn off two-step verification" }).click();
+  await twoStepPassword(page).fill(account.password);
+  await markDocument(page);
+  await endSessionUnderPage(page, playwright, server.origin);
+  const dialog = endedDialog(page);
+  await expect(dialog).toBeVisible();
+  const reads = countGets(page, ACCOUNT_PATH);
+  await passwordInDialog(page, account);
+  await dialog.getByRole("button", { name: "Use a recovery code" }).click();
+  await dialog.getByLabel("Recovery code").fill(account.recoveryCodes[1]);
+  await dialog.getByRole("button", { name: "Sign in with recovery code" }).click();
+  await expect(endedDialog(page)).toHaveCount(0);
+  await expect.poll(reads, "My account reads its data again").toBeGreaterThanOrEqual(1);
+  await settlePage(page);
+  await expect(twoStepSection(page).getByRole("heading", { name: "Turn off two-step verification" })).toBeVisible();
+  await expect(twoStepPassword(page)).toHaveValue(account.password);
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+});
+
+test("Two refusals at once: Save name and Make fresh codes refused together share one session read; each form stays busy, with no line and Close held, until it answers, then each shows the renewed-meanwhile line (E1; review)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "together", "Tore Together", { twoStep: true });
+  await signInContextWithRecoveryCode(page.context(), server.origin, account, account.recoveryCodes[0]);
+  await page.goto(`${server.origin}/`);
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  await typeNameInMyAccount(page);
+  await twoStepSection(page).getByRole("button", { name: "Make fresh recovery codes" }).click();
+  await twoStepPassword(page).fill(account.password);
+  await twoStepSection(page).getByLabel("Code from the app").fill(currentCode(account.secret).code);
+  await markDocument(page);
+  const profile = myAccount(page).getByTestId("account-profile");
+  await refuseNotSignedIn(page, NAME_PATH);
+  await refuseNotSignedIn(page, FRESH_CODES_PATH);
+  const read = await holdGets(page, SESSION_PATH);
+  const reads = countGets(page, SESSION_PATH);
+  // The session read gives up after 5 seconds (`STATE_TIMEOUT_MS`), which reads as "cannot be
+  // checked", so the held part is kept short: the busy checks, then the second refusal, then release.
+  await profile.getByRole("button", { name: "Save name" }).click();
+  await read.arrived;
+  // Busy while the read is held: the sending label, no line, and Close and Escape held.
+  await expect(profile.getByRole("button", { name: "Saving…" })).toBeVisible();
+  // An empty alert is hidden, so it is read by its attribute, not its role.
+  await expect(profile.locator('[role="alert"]')).toHaveText("");
+  await page.keyboard.press("Escape");
+  await myAccount(page).getByRole("button", { name: "Close" }).click({ force: true });
+  await expect(myAccount(page)).toBeVisible();
+  await twoStepSection(page).getByRole("button", { name: "Make fresh codes" }).click();
+  await expect(twoStepSection(page).getByRole("button", { name: "Making codes…" })).toBeVisible();
+  read.release();
+  await expect(profile.getByRole("alert")).toHaveText(RENEWED);
+  await expect(twoStepSection(page).getByRole("alert")).toHaveText(RENEWED);
+  expect(reads(), "one session read for both refusals").toBe(1);
+  await expect(endedDialog(page)).toHaveCount(0);
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+});
+
+test("Retired read: a refusal's session read retired by a newer read in the same tab is read again, and the form still shows the renewed-meanwhile line (E1; review)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "retired", "Rita Retired");
+  await signIn(page, server.origin, account);
+  await typeNameInMyAccount(page);
+  await markDocument(page);
+  const profile = myAccount(page).getByTestId("account-profile");
+  await refuseNotSignedIn(page, NAME_PATH);
+  // The refusal's read is held; a visibility read started meanwhile takes a newer generation.
+  let reads = 0;
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(pathIs(SESSION_PATH), async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    reads += 1;
+    if (reads === 1) await held;
+    return route.continue().catch(() => {});
+  });
+  await profile.getByRole("button", { name: "Save name" }).click();
+  await expect.poll(() => reads, "the refusal's read was sent").toBe(1);
+  await setVisibility(page, "hidden");
+  await setVisibility(page, "visible");
+  await expect.poll(() => reads, "the newer read was sent").toBe(2);
+  release();
+  await expect(profile.getByRole("alert")).toHaveText(RENEWED);
+  expect(reads, "the retired read was read again").toBe(3);
+  await expect(endedDialog(page)).toHaveCount(0);
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+});
+
+test("Renamed elsewhere: a refusal whose session read finds the same account with a new name shows the renewed-meanwhile line and the new name in the menu (E1; review)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "renamed", "Rolf Renamed");
+  await signIn(page, server.origin, account);
+  const current = await (await page.context().request.get(`${server.origin}${SESSION_PATH}`)).json();
+  await typeNameInMyAccount(page);
+  await markDocument(page);
+  await refuseNotSignedIn(page, NAME_PATH);
+  await answerNextSessionRead(page, jsonReply(200, { ...current, name: "Rolf Renamed Elsewhere" }));
+  const profile = myAccount(page).getByTestId("account-profile");
+  await profile.getByRole("button", { name: "Save name" }).click();
+  await expect(profile.getByRole("alert")).toHaveText(RENEWED);
+  await expect(page.getByTestId("account-name")).toHaveText("Rolf Renamed Elsewhere");
+  await expect(endedDialog(page)).toHaveCount(0);
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+});
+
+test("Wrong account, password and sessions: a password change or Sign out everywhere else answered account_changed shows its line by the form, then reloads as the account now signed in (E11; review)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const first = await newAccount(playwright, server, testInfo, "changed2-a", "Cora Firstagain");
+  const second = await newAccount(playwright, server, testInfo, "changed2-b", "Dora Secondagain");
+  await anotherSession(playwright, server.origin, first);
+  const changed = () => jsonReply(409, { error: { code: "account_changed", message: ACCOUNT_CHANGED } });
+  for (const form of ["password", "sessions"]) {
+    await signInContextAs(page.context(), server.origin, first);
+    await page.goto(`${server.origin}/`);
+    await expect(page.getByTestId("account-name")).toHaveText(first.name);
+    await openMyAccount(page);
+    await markDocument(page);
+    const section = myAccount(page).getByTestId(form === "password" ? "account-password" : "account-sessions-section");
+    const path = form === "password" ? PASSWORD_PATH : SIGN_OUT_OTHERS_PATH;
+    const handler = (route) => (route.request().method() === "POST" ? route.fulfill(changed()) : route.fallback());
+    await page.route(pathIs(path), handler);
+    await signInContextAs(page.context(), server.origin, second);
+    const read = await holdGets(page, SESSION_PATH);
+    if (form === "password") {
+      await section.getByLabel("Current password").fill(first.password);
+      await section.getByLabel("New password", { exact: true }).fill(NEW_PASSWORD);
+      await section.getByLabel("New password again").fill(NEW_PASSWORD);
+      await section.getByRole("button", { name: "Change password" }).click();
+    } else {
+      await section.getByRole("button", { name: "Sign out everywhere else" }).click();
+    }
+    await expect(section.getByRole("alert")).toHaveText(ACCOUNT_CHANGED);
+    await read.arrived;
+    expect(await documentMarked(page), "nothing reloaded before the read answered").toBe(true);
+    read.release();
+    await expect(page.getByTestId("account-name")).toHaveText(second.name);
+    expect(await documentMarked(page), `the page reloaded (${form})`).toBe(false);
+    await read.remove();
+    await page.unroute(pathIs(path), handler);
+  }
+});
+
+test("Read after a change refused: a sign-out-others with no answer, after the session ended elsewhere, reads the account again and opens the dialog over My account (E1; review)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "after-change", "Alma Afterchange");
+  await anotherSession(playwright, server.origin, account);
+  await signIn(page, server.origin, account);
+  await typeNameInMyAccount(page);
+  await markDocument(page);
+  await page.route(pathIs(SIGN_OUT_OTHERS_PATH), (route) => (route.request().method() === "POST" ? route.abort("failed") : route.fallback()));
+  await endSessionThroughApi(playwright, page.context(), server.origin);
+  const sessions = myAccount(page).getByTestId("account-sessions-section");
+  await sessions.getByRole("button", { name: "Sign out everywhere else" }).click();
+  await expect(endedDialog(page)).toBeVisible();
+  await expect(page.locator(".my-account-panel")).toHaveCount(1);
+  expect(await typedName(page)).toBe(TYPED_NAME);
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
 });

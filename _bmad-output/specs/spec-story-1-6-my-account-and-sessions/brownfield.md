@@ -41,6 +41,8 @@ What stories 1.1 to 1.5 left in `site-studio/`, read on 2026-11-26 at `c19b07d` 
 
 2026-11-27, for the `browser-tests/two-step.spec.mjs` entry above (spec 6's build, by orchestrator rulings of 2026-11-27, Claude, accepted on Kevin's instruction): besides the load-failure text (546), spec 6 changed lines 540 and 551 (a successful Try again after a failed first load now moves focus to "Profile", the first section, not "Two-step verification") and the nine `panel.getByLabel("Password")` selectors at 348, 572, 695, 716, 778, 1002, 1031, 1100 and 1136 (scoped to the two-step section and made exact, because the new "Current password", "New password" and "New password again" fields and the Password section's name also matched). Selectors and those two expectations only; no title or other step changed. Spec 6's build record lists each.
 
+2026-11-28, for spec 7a2 (orchestrator ruling of 2026-11-28, Claude, accepted on Kevin's instruction): besides `invitation.spec.mjs` 702 and `two-step.spec.mjs` 609–620, spec 7a2 changed the helper `expectSignedOut` in `browser-tests/account.spec.mjs` (148–153, written by spec 6 after this read), used by its "Password, supporting criteria 3 and 4" and "Sign out everywhere else, supporting criterion 7" tests: the other browser's refused My account now shows the session-ended dialog, not the sign-in page (E1). The helper asserts the 401 `not_signed_in`, the dialog, and that nothing of the account is readable behind it; the tests' titles and other steps are unchanged. Spec 7a2's build record lists it.
+
 ## Shared files and their order
 
 - `server/installation/signInStore.ts`, `twoStepStore.ts` and `Installation.ts`: specs 1, then 2a, then 2b, then 3; `invitationStore.ts`: spec 2a only.

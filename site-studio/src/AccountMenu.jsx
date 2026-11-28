@@ -21,8 +21,11 @@ export const MY_ACCOUNT_NOT_LOADED = 'My account could not be loaded. Check the 
  * `onSessionChanging` retires the session reads in flight when a change of session is sent or applied
  * (ruling 1): My account's password change and "Sign out everywhere else", and the menu's sign-out
  * when it is sent (its confirmation goes through `onSignedOut`, which does the same).
+ * `onSignedOut` is for the menu's deliberate sign-out only; a request of My account or the invite
+ * panel refused as not signed in goes to `onSessionLost`, which reads the session first and resolves
+ * to the line the form shows, or null (spec 7a2, E1).
  */
-export function AccountMenu({ name, role, onSignedOut, onAccountChanged, onSessionChanging }) {
+export function AccountMenu({ name, role, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -153,8 +156,8 @@ export function AccountMenu({ name, role, onSignedOut, onAccountChanged, onSessi
           </button>
         </div>
       )}
-      {InvitePanel && isAdministrator && <InvitePanel onClose={closeInvite} onSignedOut={onSignedOut}/>}
-      {MyAccount && <MyAccount onClose={closeMyAccount} onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}/>}
+      {InvitePanel && isAdministrator && <InvitePanel onClose={closeInvite} onSessionLost={onSessionLost}/>}
+      {MyAccount && <MyAccount onClose={closeMyAccount} onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}/>}
     </div>
   );
 }

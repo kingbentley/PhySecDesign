@@ -145,11 +145,38 @@ async function openMyAccount(page) {
   await expect(dialog(page).getByTestId("account-sessions").or(dialog(page).getByTestId("two-step-load-failed"))).toBeVisible();
 }
 
-/** The other browser's next action (opening My account) is refused: it shows the sign-in page. */
+/**
+ * The other browser's next action (opening My account) is refused: the account read is answered
+ * `not_signed_in`, and, the session being gone, the session-ended dialog opens over the app (story
+ * 1.6, spec 7a2, E1; orchestrator ruling of 2026-11-28), with none of the account's data readable
+ * or reachable behind it.
+ */
 async function expectSignedOut(page) {
+  const refused = page.waitForResponse((response) => response.request().method() === "GET" && new URL(response.url()).pathname === "/api/v1/account");
   await page.locator(".account-trigger").click();
   await page.getByRole("button", { name: "My account" }).click();
-  await expect(page.getByRole("heading", { name: `Sign in to ${SIGN_IN_ADMIN.installationName}` })).toBeVisible();
+  const reply = await refused;
+  expect(reply.status(), "My account's read is refused").toBe(401);
+  expect((await reply.json()).error?.code).toBe("not_signed_in");
+  await expect(page.getByRole("dialog", { name: "Your session has ended" })).toBeVisible();
+  // Nothing of the account behind it: My account shows none of its sections, and everything else
+  // under the body is inert and hidden, behind the dialog's opaque backdrop.
+  await expect(page.locator('.my-account-panel [data-testid="account-profile"], .my-account-panel [data-testid="account-sessions"], .my-account-panel [data-testid="account-email"]')).toHaveCount(0);
+  const behind = await page.evaluate(() => {
+    const backdrop = document.querySelector('[data-testid="session-ended"]');
+    const others = [...document.body.children].filter((child) => child !== backdrop && !["SCRIPT", "STYLE", "LINK", "TEMPLATE"].includes(child.tagName));
+    return {
+      opaque: getComputedStyle(backdrop).opacity === "1" && /^rgb\(\d+, \d+, \d+\)$/.test(getComputedStyle(backdrop).backgroundColor),
+      covered: [[0.02, 0.02], [0.5, 0.5], [0.98, 0.98]].every(([x, y]) => backdrop.contains(document.elementFromPoint(Math.floor(innerWidth * x), Math.floor(innerHeight * y)))),
+      others: others.map((child) => child.hasAttribute("inert") && child.getAttribute("aria-hidden") === "true"),
+    };
+  });
+  expect(behind.opaque, "the backdrop is opaque").toBe(true);
+  expect(behind.covered, "the dialog covers the page").toBe(true);
+  expect(behind.others.length).toBeGreaterThan(0);
+  expect(behind.others.every(Boolean), "everything behind is inert and hidden").toBe(true);
+  // The account menu (the name) is out of the accessibility tree.
+  await expect(page.getByRole("button", { name: /^Account:/ })).toHaveCount(0);
 }
 
 /** The session rows as the list shows them: `{ current, lines }`. */

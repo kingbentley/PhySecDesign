@@ -57,8 +57,9 @@ function Modal({title,description,children,onClose,wide=false,className=''}) {
 }
 // `account` is the signed-in person ({ name }) with `onSignedOut`, or null where there is no
 // server (the Sites package), which has no account menu (story 1.3). `onAccountChanged` and
-// `onSessionChanging` go to the account menu and My account (story 1.6, spec 6).
-export function App({ account = null, onSignedOut, onAccountChanged, onSessionChanging } = {}){
+// `onSessionChanging` go to the account menu and My account (story 1.6, spec 6); `onSessionLost`
+// takes their requests refused as not signed in (spec 7a2, E1).
+export function App({ account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost } = {}){
   const { project, revisions, setProject, replaceProject, setActiveFloor, addRevision, removeRevision,
     undo, redo, undoTarget, redoTarget, ready, saveStatus, error: saveError } = useProjectStore();
   const floor=project.floors.find(f=>f.id===project.activeFloorId)||project.floors[0];
@@ -652,7 +653,7 @@ export function App({ account = null, onSignedOut, onAccountChanged, onSessionCh
       <span className={'draft-status '+(saveStatus==='error'?'save-error':'')} title={saveError||'Saved in this browser on this device'}><span className={'status-dot '+(saveStatus!=='saved'?'changed':'')}/>{saveStatus==='saved'?'Saved locally':saveStatus==='error'?'Save failed':'Saving…'}</span>
       <button className="button secondary export-button" onClick={openExport}><DownloadSimple size={18}/>Export</button>
       <button className="button primary" onClick={()=>{setModal('review');setActiveTab('Review')}}>Review design<ArrowSquareOut size={16}/></button>
-      {account && <AccountMenu name={account.name} role={account.role} onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}/>}
+      {account && <AccountMenu name={account.name} role={account.role} onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging} onSessionLost={onSessionLost}/>}
     </header>
     <nav inert={alignment?true:undefined} className="workflow-nav" aria-label="Project workflow">
       <div className="revision-edit-controls" role="group" aria-label="Edit history">

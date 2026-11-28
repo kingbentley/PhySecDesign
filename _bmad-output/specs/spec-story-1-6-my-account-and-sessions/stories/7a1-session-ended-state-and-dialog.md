@@ -221,3 +221,7 @@ Tally: 7 findings in 7 rows. Fixed: 4 rows (1, 2, 5, 6 in part). Declined: 2 row
 ### Follow-up verification (2026-11-27)
 
 Run in `site-studio/` on the final code, one command at a time, Playwright output in the system temp folder: `npm run typecheck` no errors; `npm test` 355 of 355; `npm run build` built; `session-in-place.spec.mjs` 40 passed, 20 per project; the whole browser suite 326 passed, 163 per project (chromium and webkit-iphone), none failed, skipped or flaky. Not run: `npm run test:server` and `npm run smoke:selfhost` (no server file changed).
+
+## Orchestrator's verdict on the follow-up (2026-11-27)
+
+Dated note, outside the frozen block, recorded by spec 7a2's builder at the orchestrator's request. The orchestrator's rerun on `ccb5d02c298536a66f7cd601ffa80dbc0da00d89` gave 355 unit tests, 730 server tests, 326 browser tests (163 per project) and a passing self-hosted smoke test. It accepted the follow-up's two declined review rows (4 and 7) and leftover notes 2 and 3 as built, and moved the close-request check (review round 2, row 3) to story 10.6 (orchestrator ruling, Claude, accepted on Kevin's instruction, 2026-11-27; see `deferred-work.md`).

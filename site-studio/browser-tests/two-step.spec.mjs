@@ -606,7 +606,9 @@ test("No key / mismatch, a failed read, Set-up replaced or expired (replies mock
   await page.unroute(`**${STATE_PATH}/start`);
   await page.unroute(`**${STATE_PATH}/confirm`);
 
-  // The state read answering not signed in: the sign-in page, and the dialog gone.
+  // The state read answering not signed in while the session is still live (story 1.6, E1): a
+  // session read finds this account, so no sign-in page; My account stays and says the session was
+  // renewed meanwhile, with Try again.
   await panel.getByRole("button", { name: "Close" }).click();
   await page.route(isState, (route) => route.fulfill({
     status: 401,
@@ -615,8 +617,9 @@ test("No key / mismatch, a failed read, Set-up replaced or expired (replies mock
   }));
   await page.locator(".account-trigger").click();
   await page.getByRole("button", { name: "My account" }).click();
-  await expect(page.getByRole("heading", { name: `Sign in to ${ADMIN.installationName}` })).toBeVisible();
-  await expect(panel).toHaveCount(0);
+  await expect(panel.getByTestId("two-step-load-failed")).toHaveText("That did not go through because your session was renewed meanwhile. Try again.");
+  await expect(panel.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: `Sign in to ${ADMIN.installationName}` })).toHaveCount(0);
 });
 
 test("Count after use: a recovery code used at sign-in leaves 9 of 10", async ({ page, context, playwright }, testInfo) => {

@@ -10,6 +10,7 @@ import { RevisionReviewPage } from "./RevisionReview.jsx";
 import { readReviewLink } from "./reviewClient.js";
 import { SETUP_PATH, isSetupPath, readSession, readSetupState } from "./admin/setupState.js";
 import { openLayer } from "./modalLayer.js";
+import { REFUSALS } from "../shared/refusal.ts";
 import "./styles.css";
 // The session-ended dialog's own styles, here so its opaque backdrop is drawn even when the sign-in
 // form's code could not be loaded (story 1.6, spec 7a1).
@@ -66,6 +67,12 @@ const InvitationPage = lazy(() => import("./admin/InvitationPage.jsx"));
 const SESSION_ENDED_HEADING = "Your session has ended";
 const SESSION_ENDED_TEXT = "Sign in again to carry on. What you were doing is kept on this page.";
 const SIGN_IN_FORM_NOT_LOADED = "The sign-in form could not be loaded. Check the connection and try again.";
+// Shown by a form whose request was refused as not signed in while this browser is still signed in
+// as the same account (story 1.6, E1, finding 16).
+const SESSION_RENEWED = "That did not go through because your session was renewed meanwhile. Try again.";
+// A refused request's session read retired by a newer change of session is read again, this often
+// at most, before it is taken as one that cannot be checked.
+const SESSION_LOST_READS = 3;
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
@@ -195,11 +202,14 @@ function SessionEndedDialog({ installationName, checkFailed, onRecheck, onSigned
   // A native dialog opened with `showModal()` (follow-up to spec 7a1): the browser puts it last in
   // the top layer, so it is drawn above any of the app's own pop-ups (also native modals, opened
   // earlier) and makes everything else inert; when it closes, a pop-up opened earlier is the top
-  // modal again, as it was. Escape does nothing (its `cancel` is refused).
+  // modal again, as it was. Escape does nothing (its `cancel` is refused). `closedby="none"` asks a
+  // browser that supports it to send the dialog no close request at all (Android's back gesture, an
+  // assistive technology's escape), as a precaution: unverified on phones (spec 7a2; the check is
+  // story 10.6's). A browser without it ignores the attribute.
   return createPortal(
     <dialog
       ref={backdrop} className="signin-dialog-backdrop" data-testid="session-ended" aria-modal="true" aria-labelledby="session-ended-heading"
-      onCancel={(event) => event.preventDefault()}
+      closedby="none" onCancel={(event) => event.preventDefault()}
     >
       <div className="signin-dialog">
         <h2 id="session-ended-heading" ref={heading} tabIndex={-1}>{SESSION_ENDED_HEADING}</h2>
@@ -260,7 +270,7 @@ function wellFormedReviewLink(hash) {
 // Story 1.6, spec 7a1 (D-10): in `ended`, the session this page showed was found signed out after
 // the person had done something in it. The app stays mounted, exactly as it was (the same element
 // in the same place, so nothing is remounted), and the session-ended dialog is drawn over it.
-function Signed({ session, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onRetry, ended }) {
+function Signed({ session, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onRetry, ended }) {
   const hash = useSyncExternalStore(observeHash, currentHash);
   if (session.kind === "signedIn" || session.kind === "ended" || session.kind === "none") {
     const access = readReviewLink(hash);
@@ -274,6 +284,7 @@ function Signed({ session, onSignedIn, onSignedOut, onSessionEnded, onSessionCha
         <App
           key={withAccount ? `account:${session.accountId}` : "none"} account={account}
           onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}
+          onSessionLost={onSessionLost}
         />
       );
     return (
@@ -384,6 +395,54 @@ function Start() {
     if (previous?.kind === "ended" && next.kind === "signedOut") return;
     applySession(endedFrom(previous, next) ?? next);
   }, [applySession, endedFrom]);
+
+  // E1 (story 1.6, spec 7a2; D-10, finding 16): a request of the open app (a form, or My account's
+  // read) was refused as not signed in. The refusal may come from a cookie this browser has since
+  // replaced (a sign-in or a token rotation in this or another tab), so nothing is shown before a
+  // session read answers. The same account: the page stays, and the form shows the renewed-meanwhile
+  // line. Another account: the page reloads as that account (not at /invite, story 1.4's D-4).
+  // Signed out: the session-ended dialog over the app (`ended`), or the full sign-in page when
+  // nothing was done yet (ruling 3). A read that cannot be checked leaves the page as it is, and the
+  // form shows the refusal's own message. In `ended` (or any other kind) a late refusal is ignored:
+  // the app is inert under the dialog. Resolves to the line the form shows, or null for none.
+  //
+  // The read takes the next generation, as every session read does; if a newer change of session
+  // retires it (this tab's own token rotation applied meanwhile, say), its answer may come from the
+  // rotated-away cookie, so it is read again, a few times at most. Refusals that arrive while one
+  // such read runs share it (`sessionLost`, below), so they never retire each other's reads.
+  const readAfterRefusal = useCallback(async () => {
+    const notSignedIn = REFUSALS.not_signed_in.message;
+    for (let attempt = 0; attempt < SESSION_LOST_READS; attempt += 1) {
+      if (sessionNow.current?.kind !== "signedIn") return null;
+      const mine = ++sessionCheck.current;
+      const next = await readSession();
+      if (!live.current) return null;
+      if (mine !== sessionCheck.current) continue;
+      const previous = sessionNow.current;
+      if (previous?.kind !== "signedIn") return null;
+      if (next.kind === "signedIn") {
+        // The app is never shown at /invite (story 1.4's D-4), so another account always reloads.
+        if (next.accountId !== previous.accountId) {
+          location.reload();
+          return null;
+        }
+        if (next.name !== previous.name || next.role !== previous.role) applySession(next);
+        return SESSION_RENEWED;
+      }
+      if (next.kind === "signedOut") {
+        applySession(endedFrom(previous, next) ?? next);
+        return null;
+      }
+      return notSignedIn;
+    }
+    return notSignedIn;
+  }, [applySession, endedFrom]);
+
+  const lostRead = useRef(null);
+  const sessionLost = useCallback(() => {
+    if (!lostRead.current) lostRead.current = readAfterRefusal().finally(() => { lostRead.current = null; });
+    return lostRead.current;
+  }, [readAfterRefusal]);
 
   // What counts as deliberate (`deliberate`, above).
   useEffect(() => {
@@ -599,6 +658,7 @@ function Start() {
       onSessionEnded={sessionEnded}
       onSessionChanging={sessionChanging}
       onAccountChanged={accountChanged}
+      onSessionLost={sessionLost}
       onRetry={signedInFromPage}
       ended={{
         checkFailed: endedCheckFailed,

@@ -506,7 +506,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: My account lets a password change and "Sign out everywhere else" be in flight at the same time; both rotate the session's token, so the one that reaches the server second is answered `not_signed_in`, which spec 6 still sends to `onSignedOut`, and the page shows the sign-in page although the browser holds a live session.
   evidence: Raised by the Blind Hunter in spec 6's round 1 and read in the code: each form guards only its own double submit. Spec 6's frozen block keeps today's `onSignedOut` call for `not_signed_in` ("spec 7a2 changes it"), and D-5's ruling on a second change in flight relies on E1's session read ("That did not go through because your session was renewed meanwhile. Try again."), which spec 7a2 builds. No test covers it.
   owner: story 1.6 spec 7a2 (`7a2-refused-requests-reach-the-dialog`); its builder makes the password change's and the sign-out of others' `not_signed_in` take E1's read, and adds a test with both in flight.
-  Status: open, deferred.
+  Status: closed by spec 7a2's commit ("Story 1.6 spec 7a2: refused requests reach the dialog", 2026-11-27): both forms send `not_signed_in` to `onSessionLost`; test "Both in flight: …" in `session-in-place.spec.mjs`, both projects.
 
 ## Deferred from: story 1.6 spec 7a1 review (2026-11-27)
 
@@ -522,14 +522,15 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: When the session-ended dialog closes after a same-account sign-in, My account's `onResume` runs `load`, which sets the two-step section's view to the overview, so recovery codes on screen that the person has not yet saved (the `codes` view), or a set-up step in progress, are lost.
   evidence: Spec 7a1's builder's leftover note 3, read in `MyAccount.jsx` (`load` ends with `setView(ok ? 'overview' : 'failed')`).
   owner: story 1.6 spec 7a2 (`7a2-refused-requests-reach-the-dialog`); its builder makes the resume read the data again without changing the two-step view while it shows codes or a set-up step, with a test in both projects.
-  Status: open, deferred. Recorded by orchestrator ruling (Claude, accepted on Kevin's instruction, 2026-11-27).
+  Status: closed by spec 7a2's commit ("Story 1.6 spec 7a2: refused requests reach the dialog", 2026-11-27): the resume reads again and keeps the `setup`, `fresh`, `codes` and `off` views; tests "Resume keeps the two-step view: …" (a set-up step, fresh codes, the turn-off form) in `session-in-place.spec.mjs`, both projects. Recorded by orchestrator ruling (Claude, accepted on Kevin's instruction, 2026-11-27).
 
 ## Deferred from: story 1.6 spec 7a1's follow-up review (2026-11-27)
 
 - source_spec: `_bmad-output/specs/spec-story-1-6-my-account-and-sessions/stories/7a1-session-ended-state-and-dialog.md` (Review round 2, row 3)
   summary: With one of the app's own pop-ups open (a native modal) under the session-ended dialog, a close request that is not a key press (Android's back gesture, a VoiceOver escape gesture) may close the app's pop-up beneath, or both, because close watchers opened without user activation are grouped and a refused `cancel` is then not honoured; the pop-up's `onCancel` runs `closeModal`, losing what it held.
   evidence: Unverified (maybe-false; medium if true). Raised by the review layer of spec 7a1's follow-up from the HTML close-watcher rules; Escape on a keyboard is safe (the dialog's capture handler refuses it before any close request, and the dialog reopens if closed), but neither browser project can send a close request that is not a key press, so it could not be checked here. Settled by a manual check on an Android phone in Chrome and on an iPhone with VoiceOver, with the Review the design pop-up open when the session ends.
-  owner: story 1.6 spec 7a2 (`7a2-refused-requests-reach-the-dialog`), which next changes the session-ended dialog; its builder runs the check or records it as a known limit, and if it is real, ends the dialog's exposure to close requests (for example `closedby="none"` where supported) without leaving a close request to reach the pop-up.
+  owner: story 10.6 (show the tasks on real devices and browsers), with the check as written above: on an Android phone in Chrome and on an iPhone with VoiceOver, with the Review the design pop-up open when the session ends, a back gesture or an escape gesture must not close the pop-up beneath the session-ended dialog, nor the dialog. (Was: story 1.6 spec 7a2.)
+  2026-11-27: owner changed from story 1.6 spec 7a2 to story 10.6 by orchestrator ruling (Claude, accepted on Kevin's instruction, 2026-11-27): the manual phone check is not spec 7a2's. As a precaution only, spec 7a2 added `closedby="none"` to the session-ended `<dialog>` (`src/main.jsx`); it is unverified on phones, and neither browser project can send a close request that is not a key press.
   Status: open, deferred.
 
 ## Deferred from: story 1.6 spec 6's untested review fixes (2026-11-27)
@@ -538,4 +539,4 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: No test reaches three of spec 6's review fixes in `MyAccount.jsx` and `main.jsx`: Close and Escape held while a name, password or sign-out-others request is in flight (row 1); `accountChanged` applying a signed-out or other-account answer (row 3); the account read again after a sign-out-others refusal or no answer, and a password change with no answer (row 4).
   evidence: Orchestrator ruling of 2026-11-27 on spec 6's build (Claude, accepted on Kevin's instruction), recorded in spec 6's file.
   owner: story 1.6 spec 7a2 (`7a2-refused-requests-reach-the-dialog`); its builder adds a test for each in both projects, or says why one cannot be written.
-  Status: open, deferred. Recorded by orchestrator ruling (Claude, accepted on Kevin's instruction, 2026-11-27).
+  Status: closed by spec 7a2's commit ("Story 1.6 spec 7a2: refused requests reach the dialog", 2026-11-27): tests "Close and Escape held: …" (row 1), "After a saved name: …" (row 3) and "Read again after an unsettled change: …" (row 4) in `session-in-place.spec.mjs`, both projects. Recorded by orchestrator ruling (Claude, accepted on Kevin's instruction, 2026-11-27).

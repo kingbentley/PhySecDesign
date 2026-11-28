@@ -203,10 +203,12 @@ const QUIET = { message: '', at: 0 };
  * The set-up. `email` is the state read's (for the password form's hidden user name; the downloaded
  * file names the start reply's email); `headingLevel` the level of
  * each step's heading; `doneLabel` step 3's closing button; `onDone` closes it after step 3;
- * `onCancel` leaves steps 1 and 2; `onSignedOut` when the server answers that the session ended;
+ * `onCancel` leaves steps 1 and 2; `onSignedOut` when the server answers that the session ended (the
+ * invitation page's offer); `onSessionLost`, when given (My account, story 1.6, spec 7a2, E1), takes
+ * that answer instead: it reads the session first and resolves to the line the step shows, or null;
  * `onBusy(true | false)`, if given, as a request starts and settles (My account's Escape and Close).
  */
-export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, onCancel, onSignedOut, onBusy }) {
+export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, onCancel, onSignedOut, onSessionLost, onBusy }) {
   // 'password', 'scan' or 'codes'.
   const [step, setStep] = useState('password');
   const [password, setPassword] = useState('');
@@ -246,7 +248,11 @@ export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, o
     onBusy?.(true);
     setAlert(QUIET);
     try {
-      return await request();
+      const result = await request();
+      // Not signed in, with `onSessionLost`: nothing is shown until the session read answers (E1);
+      // the step stays busy meanwhile.
+      if (result?.kind === 'signedOut' && onSessionLost) return { ...result, lost: await onSessionLost() };
+      return result;
     } finally {
       inFlight.current = false;
       setSending(false);
@@ -255,7 +261,11 @@ export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, o
   }
 
   function refused(result) {
-    if (result.kind === 'signedOut') { onSignedOut(); return; }
+    if (result.kind === 'signedOut') {
+      if (!onSessionLost) onSignedOut();
+      else if (result.lost) say(result.lost);
+      return;
+    }
     if (result.kind === 'field') {
       setErrors({ [result.field]: result.field === 'code' ? TWO_STEP_MESSAGES.codeField : TWO_STEP_MESSAGES.passwordField });
       (result.field === 'code' ? codeRef : passwordRef).current?.focus();
