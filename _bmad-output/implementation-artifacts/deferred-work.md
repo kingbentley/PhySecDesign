@@ -516,6 +516,22 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: story 1.6 spec 7b (`7b-use-ping-and-cross-tab-message`); its builder defers visibility and message-started reads on the full page too, coalesced into one, or records why not.
   Status: open, deferred.
 
+## Deferred from: story 1.6 spec 7a1's resume of My account (2026-11-27)
+
+- source_spec: `_bmad-output/specs/spec-story-1-6-my-account-and-sessions/stories/7a1-session-ended-state-and-dialog.md` (build record, "My account re-runs its load"; leftover note 3)
+  summary: When the session-ended dialog closes after a same-account sign-in, My account's `onResume` runs `load`, which sets the two-step section's view to the overview, so recovery codes on screen that the person has not yet saved (the `codes` view), or a set-up step in progress, are lost.
+  evidence: Spec 7a1's builder's leftover note 3, read in `MyAccount.jsx` (`load` ends with `setView(ok ? 'overview' : 'failed')`).
+  owner: story 1.6 spec 7a2 (`7a2-refused-requests-reach-the-dialog`); its builder makes the resume read the data again without changing the two-step view while it shows codes or a set-up step, with a test in both projects.
+  Status: open, deferred. Recorded by orchestrator ruling (Claude, accepted on Kevin's instruction, 2026-11-27).
+
+## Deferred from: story 1.6 spec 7a1's follow-up review (2026-11-27)
+
+- source_spec: `_bmad-output/specs/spec-story-1-6-my-account-and-sessions/stories/7a1-session-ended-state-and-dialog.md` (Review round 2, row 3)
+  summary: With one of the app's own pop-ups open (a native modal) under the session-ended dialog, a close request that is not a key press (Android's back gesture, a VoiceOver escape gesture) may close the app's pop-up beneath, or both, because close watchers opened without user activation are grouped and a refused `cancel` is then not honoured; the pop-up's `onCancel` runs `closeModal`, losing what it held.
+  evidence: Unverified (maybe-false; medium if true). Raised by the review layer of spec 7a1's follow-up from the HTML close-watcher rules; Escape on a keyboard is safe (the dialog's capture handler refuses it before any close request, and the dialog reopens if closed), but neither browser project can send a close request that is not a key press, so it could not be checked here. Settled by a manual check on an Android phone in Chrome and on an iPhone with VoiceOver, with the Review the design pop-up open when the session ends.
+  owner: story 1.6 spec 7a2 (`7a2-refused-requests-reach-the-dialog`), which next changes the session-ended dialog; its builder runs the check or records it as a known limit, and if it is real, ends the dialog's exposure to close requests (for example `closedby="none"` where supported) without leaving a close request to reach the pop-up.
+  Status: open, deferred.
+
 ## Deferred from: story 1.6 spec 6's untested review fixes (2026-11-27)
 
 - source_spec: `_bmad-output/specs/spec-story-1-6-my-account-and-sessions/stories/6-my-account-profile-password-and-sessions.md` (Review Triage Log, rows 1, 3 and 4)

@@ -92,9 +92,26 @@ function SessionEndedDialog({ installationName, checkFailed, onRecheck, onSigned
     live.current = true;
     const previous = document.activeElement;
     layer.current = openLayer({ element: backdrop.current, isolate: true });
+    const element = backdrop.current;
+    // Opened as a modal; should that fail, it is shown as an ordinary fixed overlay over the inert
+    // page (its style's z-index), so the sign-in form is never hidden.
+    const open = () => {
+      try { element?.showModal(); } catch { element?.setAttribute("open", ""); }
+    };
+    open();
+    // Only signing in or the dialog's Sign out closes it: should the browser close it anyway (a
+    // close request it lets through), it is opened again at once, with focus on its heading.
+    const reopen = () => {
+      if (!live.current || !element?.isConnected || element.open) return;
+      open();
+      heading.current?.focus();
+    };
+    element?.addEventListener("close", reopen);
     heading.current?.focus();
     return () => {
       live.current = false;
+      element?.removeEventListener("close", reopen);
+      if (element?.open) element.close();
       // My account, if open beneath, reads its data again, only after a same-account sign-in (D-10).
       layer.current?.close({ resume: closingSignedIn?.() === true });
       layer.current = null;
@@ -175,14 +192,21 @@ function SessionEndedDialog({ installationName, checkFailed, onRecheck, onSigned
     );
   }
 
+  // A native dialog opened with `showModal()` (follow-up to spec 7a1): the browser puts it last in
+  // the top layer, so it is drawn above any of the app's own pop-ups (also native modals, opened
+  // earlier) and makes everything else inert; when it closes, a pop-up opened earlier is the top
+  // modal again, as it was. Escape does nothing (its `cancel` is refused).
   return createPortal(
-    <div ref={backdrop} className="signin-dialog-backdrop" data-testid="session-ended">
-      <div className="signin-dialog" role="dialog" aria-modal="true" aria-labelledby="session-ended-heading">
+    <dialog
+      ref={backdrop} className="signin-dialog-backdrop" data-testid="session-ended" aria-modal="true" aria-labelledby="session-ended-heading"
+      onCancel={(event) => event.preventDefault()}
+    >
+      <div className="signin-dialog">
         <h2 id="session-ended-heading" ref={heading} tabIndex={-1}>{SESSION_ENDED_HEADING}</h2>
         <p className="signin-lead">{SESSION_ENDED_TEXT}</p>
         {body}
       </div>
-    </div>,
+    </dialog>,
     document.body,
   );
 }

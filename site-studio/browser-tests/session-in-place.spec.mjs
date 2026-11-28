@@ -700,6 +700,57 @@ test("Spec 5's row 10: the sign-in page's own session read is not held back by a
   }
 });
 
+test("Over the app's own pop-up: with Review the design open (a native modal), the session-ended dialog is on top and usable, the pop-up out of reach, and after a same-account sign-in the pop-up is still open and usable (axe; follow-up)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "popup", "Pia Popup");
+  await signIn(page, server.origin, account);
+  await page.getByRole("button", { name: "Review design" }).click();
+  const popup = page.getByRole("dialog", { name: "Review the design" });
+  await expect(popup).toBeVisible();
+  await markDocument(page);
+  await endSessionUnderPage(page, playwright, server.origin);
+  const dialog = endedDialog(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: ENDED_HEADING })).toBeFocused();
+  // The dialog is on top: every point of the viewport is the dialog's, everything else under the
+  // body is inert and hidden, and the pop-up is out of the accessibility tree.
+  await expectNothingBehind(page);
+  await expect(popup).toHaveCount(0);
+  // Closed by the browser all the same (a close request it lets through): it opens again at once,
+  // with focus on its heading, and the pop-up stays open beneath.
+  await page.evaluate(() => document.querySelector('[data-testid="session-ended"]').close());
+  await expect(dialog).toBeVisible();
+  expect(await page.evaluate(() => document.querySelector('[data-testid="session-ended"]').open)).toBe(true);
+  await expect(dialog.getByRole("heading", { name: ENDED_HEADING })).toBeFocused();
+  await expectNothingBehind(page);
+  // Usable: the password field takes focus and typing; Tab stays in the dialog.
+  const password = dialog.getByLabel("Password");
+  await password.click();
+  await expect(password).toBeFocused();
+  await password.pressSequentially("abc");
+  await expect(password).toHaveValue("abc");
+  const insideDialog = () => page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="session-ended"]')));
+  for (let index = 0; index < 6; index += 1) {
+    await page.keyboard.press("Tab");
+    expect(await insideDialog(), `Tab ${index + 1} keeps focus in the dialog`).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await settlePage(page);
+  await expect(dialog).toBeVisible();
+  await expectAccessible(page);
+  await password.fill("");
+  await passwordInDialog(page, account);
+  await expect(endedDialog(page)).toHaveCount(0);
+  await expect(popup).toBeVisible();
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+  // The pop-up is usable again: a press reaches it, and its own Escape closes it.
+  await popup.getByRole("button", { name: "Back to design" }).focus();
+  await expect(popup.getByRole("button", { name: "Back to design" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(popup).toHaveCount(0);
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+});
+
 test("Unchanged: after something was typed, the account menu's Sign out still shows the full sign-in page, never the dialog", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const account = await newAccount(playwright, server, testInfo, "menuout", "Mona Menuout");

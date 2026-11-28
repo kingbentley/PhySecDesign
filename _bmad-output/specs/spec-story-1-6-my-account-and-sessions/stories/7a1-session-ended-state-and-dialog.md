@@ -188,3 +188,36 @@ Run in `site-studio/` on the final code, one command at a time, Playwright outpu
 - The whole browser suite (`npm run test:browser` run as its two parts, the build then Playwright, so the output stays outside the repository): 324 passed, 162 per project, none failed, skipped or flaky; 143 per project at the start, plus the 19 in `session-in-place.spec.mjs`.
 
 Not run: `npm run test:server` and `npm run smoke:selfhost` (no server file changed, and this spec's Verification does not name them). Nothing was deployed.
+
+## Orchestrator's verdict on the build (2026-11-27)
+
+Dated note, outside the frozen block. Orchestrator ruling (Claude, accepted on Kevin's instruction, 2026-11-27): the eight declined triage rows and leftover notes 1, 2 and 6 are accepted as built (a click anywhere counts as deliberate; the chunk retry by address; `signin.css` in the main chunk). Note 4 (a late refusal from My account in `ended`) is spec 7a2's own scope. Note 5 (the app's native pop-ups) is settled by the follow-up below. Note 3 (My account's resume resetting the two-step view) is deferred to spec 7a2 (`deferred-work.md`, "Deferred from: story 1.6 spec 7a1's resume of My account (2026-11-27)").
+
+## Follow-up: over the app's own pop-ups (2026-11-27)
+
+Asked for by the orchestrator after its rerun of `293c007b3960d557476fe38888f824dd9c805f78`. The app opens its pop-ups (`Modal`, `App.jsx` 55) with the native `showModal()`, which puts them in the browser's top layer, above any z-index.
+
+- **Test first.** "Over the app's own pop-up: with Review the design open (a native modal), …" (`session-in-place.spec.mjs`), run on `293c007`: it failed in both projects, at its first check (no point of the viewport was the dialog's: the pop-up was drawn over it).
+- **Fix (the orchestrator's option a).** The session-ended dialog's outer element is now a native `<dialog>` opened with `showModal()`, so it is the last in the top layer, above any pop-up opened earlier, and the browser makes everything else inert; the modal layer's `inert` and `aria-hidden` stay. Its `cancel` is refused (Escape does nothing); if the browser closes it all the same it is opened again at once with focus on its heading; if `showModal()` throws it is shown as an ordinary fixed overlay; it is closed before it unmounts. Its `::backdrop` is opaque. `App.jsx` is unchanged. The test checks focus on the heading as it opens, nothing behind (`expectNothingBehind`), the reopen after a forced close, the password field taking focus and typing, Tab staying in, Escape doing nothing, axe, and after a same-account sign-in the pop-up still open and its own Escape closing it.
+- **`aria-modal="true"`** is kept on the native dialog (redundant with `showModal()`, harmless), as criterion 12's test asserts it.
+- **Deliberate breakage.** The dialog opened with `show()` (not in the top layer) instead of `showModal()`: the pop-up row failed (no point of the viewport was the dialog's). Restored from a kept copy and checked equal by hash.
+
+### Review round 2
+
+One review subagent on the follow-up diff (`C:\Users\Kevin\AppData\Local\Temp\7a1-round2.diff`, 7.2 kB), started on `opus` at medium effort by Kevin's instruction of 2026-11-27; it reported its model as Claude Opus 5.5 (`claude-opus-5-5`) and its effort as "low, as far as I can tell".
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| 1 | If `showModal()` throws, the dialog stays closed (`display:none`) over an inert page: no sign-in form | low | Real if reached; the element is connected and never opened another way, so it is not reachable today. The fix is a direct fallback. | patch (`open` attribute on failure: shown as the fixed overlay) |
+| 2 | Reopening after a close leaves focus wherever the browser puts it, and a frame without the dialog | low | Real for the focus; the frame is the cost of reopening at all. | patch (focus the heading on reopen); the frame accepted |
+| 3 | A close request that is not a key press (Android back, VoiceOver escape) may close the app's pop-up beneath, through close-watcher grouping | maybe-false (medium if true) | Could not be checked here: neither browser project sends such a request. Escape is refused by the dialog's capture handler first. | defer (`deferred-work.md`, owner spec 7a2, with the manual check that settles it) |
+| 4 | A pop-up the app opens while the dialog is open goes above it | low (rejected) | The app is inert under the dialog, so nothing in it can be pressed; no timer or reply in `App.jsx` opens a `Modal` by itself. A watcher that re-raises the dialog adds a branch for a case not shown to happen. | reject |
+| 5 | The CSS comment still explains the dialog by its z-index | low | As cited. | patch (comment rewritten: the top layer, the opaque `::backdrop`, the z-index only for the fallback) |
+| 6 | Test gaps: the native close and reopen path; `expectNothingBehind` not used; focus on opening; the pop-up's own Escape after sign-in; Sign out, another account and a failed chunk with the pop-up open; plain Tab on the iPhone profile | low | The first four are cheap and cover what changed: added. The others run the same code paths the existing rows cover without the pop-up; the Tab loop checks focus stays in, as the other rows do. | patch (first four); the rest rejected |
+| 7 | `aria-modal` redundant on a native modal; the accessible name now on the full-viewport element | false | Harmless, and asserted by criterion 12's test; axe is clean. | reject |
+
+Tally: 7 findings in 7 rows. Fixed: 4 rows (1, 2, 5, 6 in part). Declined: 2 rows (4, 7) and row 6's other part. Deferred: 1 row (3). The patches were not reviewed again.
+
+### Follow-up verification (2026-11-27)
+
+Run in `site-studio/` on the final code, one command at a time, Playwright output in the system temp folder: `npm run typecheck` no errors; `npm test` 355 of 355; `npm run build` built; `session-in-place.spec.mjs` 40 passed, 20 per project; the whole browser suite 326 passed, 163 per project (chromium and webkit-iphone), none failed, skipped or flaky. Not run: `npm run test:server` and `npm run smoke:selfhost` (no server file changed).
