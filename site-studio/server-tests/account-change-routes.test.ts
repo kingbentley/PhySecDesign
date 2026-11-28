@@ -772,8 +772,13 @@ describe("a sign-out on the rotated-away cookie ends the rotation's session (Kev
       const read = await readSession(account.installed.env, { cookies: late });
       expect(await read.json()).toMatchObject({ signedIn: false });
       expect((await get(account.installed.env, ACCOUNT_PATH, { cookies: late })).status).toBe(401);
-      // Repeated (the route's one retry after a bare reset is the same call): still 200, nothing more.
+      // Repeated (the route's one retry after a bare reset is the same call): still 200, nothing more
+      // (finding 1's review: the sessions and tombstones are unchanged).
+      const sessionsBefore = await rows(account.installed, SESSIONS_TABLE);
+      const tombstonesBefore = await rows(account.installed, SESSION_ROTATIONS_TABLE);
       expect((await post(account.installed.env, "/api/v1/session/sign-out", {}, { cookies: account.cookies })).status).toBe(200);
+      expect(await rows(account.installed, SESSIONS_TABLE)).toEqual(sessionsBefore);
+      expect(await rows(account.installed, SESSION_ROTATIONS_TABLE)).toEqual(tombstonesBefore);
     });
   }
 });

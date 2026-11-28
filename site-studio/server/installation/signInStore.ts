@@ -91,9 +91,9 @@ import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 // - `session_rotations` keeps each replaced or rotated-away hash 60 seconds. The session read on
 //   such a hash answers signed out without the clearing line; every other operation finds no
 //   session under it, so it opens nothing. Rows go with the bounded prune.
-// - Each tombstone also names its successor's hash (`new_hash`), and a sign-out presenting a
-//   tombstoned hash before its `until` ends the successor too, following up to
-//   SUCCESSOR_CHAIN_LIMIT replacements: a deliberate sign-out leaves no live session for that
+// - Each tombstone also names its successor's hash (`new_hash`, one row per replacement), and a
+//   sign-out presenting a tombstoned hash before its `until` ends every successor too, following up
+//   to SUCCESSOR_CHAIN_LIMIT replacements: a deliberate sign-out leaves no live session for that
 //   browser, whichever reply arrives last (Kevin's decision of 2026-11-28 on pull request 14's
 //   review round 1, finding 1; D-5's C1 as amended). After the 60 seconds it reaches nothing.
 //
@@ -175,13 +175,16 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS sessions_user_id ON ${SESSIONS_TABLE} (user_id)`,
   // Story 1.6, collision C1 as ruled: the tombstone of a replaced or rotated-away session. It holds
   // the old token's hash, the time it stops being answered without the clearing line, and the hash
-  // of the session that replaced it (null for a row written before that column was added: none of
-  // story 1.6's installations predates it, as the table itself is new in this story), never a token.
-  // It grants nothing; only a sign-out uses `new_hash`, to end the successor (finding 1).
+  // of the session that replaced it, never a token: one row per replacement, so a hash replaced
+  // twice within the 60 seconds (a rotation and another tab's sign-in) names both successors. The
+  // table is new in this story, and story 1.6's one deployment (spec 9) was deleted, so no
+  // installation holds an earlier shape. It grants nothing; only
+  // a sign-out uses `new_hash`, to end the successors (finding 1 and its review).
   `CREATE TABLE IF NOT EXISTS ${SESSION_ROTATIONS_TABLE} (
-     old_hash TEXT PRIMARY KEY,
+     old_hash TEXT NOT NULL,
      until INTEGER NOT NULL,
-     new_hash TEXT
+     new_hash TEXT NOT NULL,
+     PRIMARY KEY (old_hash, new_hash)
    )`,
   `CREATE INDEX IF NOT EXISTS session_rotations_until ON ${SESSION_ROTATIONS_TABLE} (until)`,
   // Story 1.6, D-6: one row per account that has changed its password, never pruned.
@@ -1191,17 +1194,15 @@ export class SignInStore {
    * written to `session_rotations` until `now + SESSION_ROTATION_TTL_MS`, so a session read still in
    * flight on the old cookie does not clear the new one. Written whether or not the hash named a
    * session still stored: the browser held that cookie either way. The tombstone grants nothing; it
-   * names `successorHash`, which a sign-out on the old cookie before `until` ends (finding 1). Written
-   * again, it keeps the later `until` and the successor of the replacement that set it.
-   * Synchronous: call it inside the caller's step.
+   * names `successorHash`, which a sign-out on the old cookie before `until` ends (finding 1). Each
+   * replacement writes its own row, so every successor is named; written again for the same pair, the
+   * row keeps the later `until`. Synchronous: call it inside the caller's step.
    */
   private replaceSession(oldHash: string, now: number, successorHash: string): void {
     this.deleteSessions("token_hash = ?", oldHash);
     this.exec(
       `INSERT INTO ${SESSION_ROTATIONS_TABLE} (old_hash, until, new_hash) VALUES (?, ?, ?)
-       ON CONFLICT (old_hash) DO UPDATE SET
-         new_hash = CASE WHEN excluded.until >= ${SESSION_ROTATIONS_TABLE}.until THEN excluded.new_hash ELSE ${SESSION_ROTATIONS_TABLE}.new_hash END,
-         until = MAX(${SESSION_ROTATIONS_TABLE}.until, excluded.until)`,
+       ON CONFLICT (old_hash, new_hash) DO UPDATE SET until = MAX(${SESSION_ROTATIONS_TABLE}.until, excluded.until)`,
       oldHash,
       now + SESSION_ROTATION_TTL_MS,
       successorHash,
@@ -1476,11 +1477,12 @@ export class SignInStore {
 
   /**
    * Ends the session named with this installation's identifier, if any. Safe to repeat (E-6). When
-   * the presented hash names no stored session but has a tombstone whose `until` is after the
-   * deciding time, the session that replaced it is ended too, and so on along the chain, at most
-   * SUCCESSOR_CHAIN_LIMIT steps: a rotation or sign-in that committed while this sign-out was on its
-   * way cannot leave its new cookie live (Kevin's decision of 2026-11-28, finding 1). Answers whether
-   * any session was ended.
+   * the presented hash names no stored session but has tombstones whose `until` is after the
+   * deciding time, every session that replaced it is ended too, and so on along the chains, at most
+   * SUCCESSOR_CHAIN_LIMIT replacements from the presented hash: a rotation or sign-in that committed
+   * while this sign-out was on its way cannot leave its new cookie live (Kevin's decision of
+   * 2026-11-28, finding 1; one row per successor from its review). A successor still stored has no
+   * tombstone, so the walk goes on only through replaced ones. Answers whether any session was ended.
    *
    * `decidingClock` is read once, after the cookie's hash is made (never earlier than `now`; D-15).
    * Both default to the real clock; the installation object passes it.
@@ -1493,17 +1495,19 @@ export class SignInStore {
     // From here to the return there is no await: the deletes are one step.
     const decideAt = Math.max(now, decidingClock());
     const ended = this.storage.transactionSync(() => {
-      let any = this.endSessionByHash(presentedHash);
-      let hash = presentedHash;
-      for (let step = 0; !any && step < SUCCESSOR_CHAIN_LIMIT; step += 1) {
-        const next = this.exec<{ new_hash: string | null }>(
-          `SELECT new_hash FROM ${SESSION_ROTATIONS_TABLE} WHERE old_hash = ? AND until > ?`,
-          hash,
-          decideAt,
-        )[0]?.new_hash;
-        if (!next) break;
-        any = this.endSessionByHash(next);
-        hash = next;
+      if (this.endSessionByHash(presentedHash)) return true;
+      let any = false;
+      let frontier = [presentedHash];
+      for (let step = 0; frontier.length > 0 && step < SUCCESSOR_CHAIN_LIMIT; step += 1) {
+        const next: string[] = [];
+        for (const hash of frontier) {
+          const rows = this.exec<{ new_hash: string }>(`SELECT new_hash FROM ${SESSION_ROTATIONS_TABLE} WHERE old_hash = ? AND until > ?`, hash, decideAt);
+          for (const row of rows) {
+            if (this.endSessionByHash(row.new_hash)) any = true;
+            else next.push(row.new_hash);
+          }
+        }
+        frontier = next;
       }
       return any;
     });

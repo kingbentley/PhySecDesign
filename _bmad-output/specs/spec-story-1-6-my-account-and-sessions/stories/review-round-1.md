@@ -71,7 +71,7 @@ Tally: 31 findings. Fix: 28, of which 16 change application code (1, 2, 3, 4, 5,
 
 The options went to the orchestrator on 2026-11-28: (a) the tombstone names its successor and a sign-out on it ends that session, (a') the same for rotations only, (b) the page discards a late cookie (not workable: the browser applies `Set-Cookie` first), (c) decline. Kevin chose (a); his reply was "a". This is Kevin's decision, not a Claude ruling. It is recorded as a dated amendment to D-5's C1 in `decisions.md`.
 
-- `session_rotations` gains the nullable `new_hash` in its `CREATE TABLE`, with no migration (the table is new in this story). `replaceSession(oldHash, now, successorHash)` writes it. Written again for the same hash, a tombstone keeps the later `until` and that replacement's successor.
+- `session_rotations` gains the nullable `new_hash` in its `CREATE TABLE`, with no migration (the table is new in this story). `replaceSession(oldHash, now, successorHash)` writes it. Written again for the same hash, a tombstone keeps the later `until` and that replacement's successor. (Superseded on 2026-11-28 by "Finding 1's review" below: one row per successor.)
 - `endSession(cookies, now, decidingClock)`: if the presented hash names a stored session, only that session is ended, as before. Otherwise, while the hash has a tombstone whose `until` is after the deciding time, its successor is ended, up to `SUCCESSOR_CHAIN_LIMIT` (4) steps, stopping at the first session ended. It is one synchronous step after the hashing, and safe to repeat.
 - **The 60-second limit:** a sign-out 60 s or more after the replacement committed reaches nothing. Every other route still treats a tombstoned hash as a dead session.
 - **Callers checked.** `replaceSession` is called from `writeSession`, which serves the sign-in completion (`complete`), the second step's own session and an accepted invitation (`invitationStore.acceptInvitation`). It is also called from the second step's replacement of the cookie presented at that step (`secondStep`), and from `rotateSession`, which `endOthersAndRotate` calls for `endOtherSessions` and `changePassword`. Each now names its new session as the successor. `endSession` is called only by the `endSession` operation, which serves `POST /api/v1/session/sign-out`. That route is used by the account menu's and the session-ended dialog's sign-out, and by the sign-in page's `endAbandonedSession` and `endLeftSession`. Each sends the cookie the browser holds. A tombstoned cookie on one of them now also ends the session that replaced it, which is the decision's intent. The server tests that call `endSession(cookies)` with no time keep their behaviour: they present stored sessions, and the time defaults to the real clock.
@@ -99,6 +99,45 @@ One review layer ran, as the one-shot step defines it: the **Blind Hunter**, sta
 | R13 | A comment line in `handlers.ts` is over-long | low | True. | patch: rewrapped |
 
 Tally: 13 findings. Patched 9 (R2, R3, R4, R5, R6, R9, R10's first part, R11, R13). Deferred 2 (R7, R8). Rejected 2 (R1, R12), plus R10's second part (the channel name). No HALT.
+
+## Finding 1's review (2026-11-28, after commit `09d35e9`)
+
+The orchestrator asked for review layers on finding 1's code alone, since no layer had looked at it. The diff given to both was `0237d1a..09d35e9` for `signInStore.ts`, `Installation.ts`, `invitationStore.ts` and the two test files. Each layer was started on `opus` at medium (Kevin's instruction of 2026-11-27).
+
+- **Blind Hunter** (diff only): said it ran on "Opus 5.5 (claude-opus-5-5), low reasoning effort".
+- **Edge Case Hunter** (diff and project): said "Opus 5.5 (claude-opus-5-5), at low reasoning effort as far as I can tell".
+
+| # | Finding (layer) | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| F1 | A tombstone names one successor; a second replacement of the same hash within 60 s overwrote it, so a sign-out left the earlier successor live (both; BH medium, ECH low) | true | The upsert kept only the later `new_hash`. The case is real: test 682 sets it up (a rotation, then another tab's sign-in, both presenting the same cookie). The new test "ends every successor of one cookie …" failed against `09d35e9`: the rotation's session stayed signed in. | patch: `session_rotations` keyed by `(old_hash, new_hash)`, with `new_hash` NOT NULL, one row per replacement. The upsert keeps a pair's later `until`. `endSession` walks breadth-first, ending every stored successor and following only the replaced ones, at most 4 replacements from the presented hash. Dated note in `decisions.md`. |
+| F2 | `CREATE TABLE IF NOT EXISTS` adds no column to an existing table (both; BH medium, ECH low) | false | The table is new in story 1.6, which is not merged. The only deployment (spec 9) deleted its Worker and confirmed it gone (`9-acceptance-on-cloudflare.md`, check 5). Every test server starts empty. | reject; the schema comment now says why |
+| F3 | Someone holding a copy of the old cookie can sign out the successor within 60 s, including after a password change (both, low) | true, by design | It follows from decision (a). It is a forced sign-out only: no access is gained, and the new password still holds. | record: dated "known limit" note in `decisions.md`; changing it is Kevin's call |
+| F4 | `ended: true` now also means "a successor was ended" (BH, low) | false | The sign-out route ignores `ended` (`handlers.ts:463-465`); no caller reads it. | reject |
+| F5 | Untested: the second step's and the invitation's successors, fan-out, and the route's repeat checked by status only (both, low) | true | — | patch: tests for the second step (both presented cookies), an accepted invitation (the new account's session, same browser) and fan-out. The route repeat now asserts the sessions and tombstones are unchanged. |
+| F6 | No test of a successor of another account (BH, low) | covered | The invitation test's successor is another account's session, presented from the same browser. | — |
+
+Answers to the orchestrator's questions, checked against the code:
+
+- **A chain past the bound:** the walk stops after 4 replacements, and the session at the end stays live. That needs 5 or more replacements within 60 s; it is tested.
+- **A successor itself replaced, or already ended:**
+  - Replaced: its own tombstones are followed.
+  - Already ended: it has no tombstone, so nothing more happens.
+- **`until` equal to the deciding time:** not followed (`until > decideAt`). This is the same rule as the session read and the complement of the prune; it is tested.
+- **Two sign-outs racing:** each awaits only before one `transactionSync`, so the object runs them one after the other. The second ends nothing and writes nothing; it is tested.
+- **A token that is both a live session and a tombstone:** this cannot be made, because a tombstoned hash is deleted first and new tokens are random. If it were, only that session would be ended.
+- **Another route reaching a successor:** none. Only `endSession` reads `new_hash`; the "only the sign-out" test covers the other routes.
+- **Another account or another browser:**
+  - Another account: yes, but only through a cookie the same browser presented, which is the decision's intent.
+  - Another browser: only by someone holding a copied cookie (F3).
+
+Earlier tests changed, both because of F1's new key:
+
+- `session-list-store.test.ts`, test 682.
+  - Old: "keeps one row with the later time"; `[{ old_hash, until: later + TTL, new_hash }]`; a replacement written earlier leaves `new_hash` unchanged.
+  - New: "adds a row naming the new successor"; two rows, the rotation's at `t + TTL` and the sign-in's at `later + TTL`; the same pair written again at an earlier time keeps two rows and the later `until`.
+- The same file's helper `rotationOf` now reads `MAX(until)`, and the prune-bound test seeds its rows with a `new_hash`, which the new schema requires.
+
+Checks after the fix are under "After finding 1's review" in the build record. No browser tests were run: the orchestrator's own run held the ports and will cover them.
 
 ## Build record (2026-11-28)
 
@@ -145,5 +184,19 @@ Leftover notes:
 - The two whole-suite flakes above, one in this round's own test.
 - Finding 1's code was not reviewed by a review layer.
 - `sprint-status.yaml` was not changed, as the brief asks.
+
+### After finding 1's review (2026-11-28)
+
+On the fixed tree:
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | clean |
+| `npm test` | 422 passed |
+| `npm run test:server` | 746 passed, 46 files (3 tests added) |
+| build | passes |
+| `smoke:selfhost` | passes |
+
+Before the fix, the fan-out test failed against `09d35e9` and the other new tests passed. Browser tests were not run in this step, as the orchestrator asked: its own run will cover them.
 
 Not run: no deployed or Cloudflare check (no Wrangler or Cloudflare calls, as the brief asks), and no CodeRabbit review.
