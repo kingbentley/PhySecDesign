@@ -575,6 +575,8 @@ test("Nothing done yet, after signing out and in again: what was done before the
   await myAccount(page).getByRole("button", { name: "Close" }).click();
   await page.locator(".account-trigger").click();
   await page.getByRole("group", { name: "Account" }).getByRole("button", { name: "Sign out" }).click();
+  // Spec 8 (E8): the typed name is pending input, so the warning comes first; it is confirmed.
+  await page.getByRole("button", { name: "Sign out and remove it" }).click();
   await expect(signInHeading(page)).toBeVisible();
   await page.getByLabel("Email").fill(account.email);
   await page.getByLabel("Password").fill(account.password);
@@ -595,11 +597,16 @@ test("Dialog's Sign out, not confirmed: the dialog stays and says 'You are still
   await expect(dialog).toBeVisible();
   const refused = (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "server" }) });
   await page.route(pathIs("/api/v1/session/sign-out"), refused);
-  await dialog.getByRole("button", { name: "Sign out" }).click();
+  await dialog.getByRole("button", { name: "Sign out", exact: true }).click();
+  // Spec 8 (E7, ruling 5): the typed name is pending input, so the warning comes first; confirmed,
+  // the name is removed before the request, and stays removed when the sign-out is not confirmed.
+  await dialog.getByRole("button", { name: "Sign out and remove it" }).click();
   await expect(dialog.getByRole("alert")).toHaveText("You are still signed in. Try again.");
   await expect(signInHeading(page)).toHaveCount(0);
   await expect(page.locator(".my-account-panel")).toHaveCount(1);
-  expect(await typedName(page)).toBe(TYPED_NAME);
+  expect(await typedName(page)).toBe(account.name);
+  // The stored entry went on confirming and stays gone (ruling 5): no pending-input key is left.
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("site-survey-design:pending:")))).toEqual([]);
   await page.unroute(pathIs("/api/v1/session/sign-out"), refused);
 });
 
@@ -760,6 +767,8 @@ test("Unchanged: after something was typed, the account menu's Sign out still sh
   await myAccount(page).getByRole("button", { name: "Close" }).click();
   await page.locator(".account-trigger").click();
   await page.getByRole("group", { name: "Account" }).getByRole("button", { name: "Sign out" }).click();
+  // Spec 8 (E8): the typed name is pending input, so the warning comes first; it is confirmed.
+  await page.getByRole("button", { name: "Sign out and remove it" }).click();
   await expect(signInHeading(page)).toBeVisible();
   await expect(endedDialog(page)).toHaveCount(0);
 });

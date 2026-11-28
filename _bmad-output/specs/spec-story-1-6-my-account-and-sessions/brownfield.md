@@ -88,3 +88,10 @@ What stories 1.1 to 1.5 left in `site-studio/`, read on 2026-11-26 at `c19b07d` 
   - Miniflare's `cf` lines;
   - the bodies of `startTwoStep` and `turnOffTwoStep` beyond their `now` lines;
   - the invite panel's key handler.
+
+2026-11-28, for spec 8 (orchestrator ruling of 2026-11-28, Claude, accepted on Kevin's instruction: option (a), on conditions): spec 8's warning before a deliberate sign-out with pending input (E7, E8) and ruling 5's reset of the field changed four tests written by specs 7a1 and 7b, which type a name in My account and then sign out. Titles unchanged.
+- `browser-tests/session-in-place.spec.mjs` 570 "Nothing done yet, after signing out and in again": old, menu Sign out then the full sign-in page; new, the same with "Sign out and remove it" clicked after Sign out.
+- `browser-tests/session-in-place.spec.mjs` 762 (755 before) "Unchanged: after something was typed, …": old, menu Sign out, the full sign-in page, no dialog; new, the same with "Sign out and remove it" clicked.
+- `browser-tests/session-use.spec.mjs` 376 "Row 20, cross-tab sign-out": old, menu Sign out, both tabs on the full sign-in page, no dialog, the posts; new, the same with "Sign out and remove it" clicked.
+- `browser-tests/session-in-place.spec.mjs` 590 (588 before) "Dialog's Sign out, not confirmed": old, `typedName(page)` is `TYPED_NAME` after the refused sign-out; new, the warning confirmed, `typedName(page)` is the account's saved name, and no `site-survey-design:pending:` key is left in storage (ruling 5); the line, the absent sign-in page and the mounted My account asserted as before.
+Spec 8's build record lists each.

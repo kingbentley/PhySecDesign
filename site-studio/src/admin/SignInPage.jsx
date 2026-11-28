@@ -5,7 +5,7 @@ import { SIGNIN_PASSWORD_MAX_UNITS, signInEmailField, signInPasswordField } from
 import { CODE_FIELD_MAX_LENGTH } from '../../shared/twoStep.ts';
 import { SIGN_IN_FIELDS, createSecondStepRun, requestSignOut, submitSignIn } from './signInClient.js';
 import { SECOND_STEP_FIELD_MESSAGES, checkSecondStepCode } from './secondStepRules.js';
-import { SIGN_OUT_NOT_CONFIRMED } from '../AccountMenu.jsx';
+import { SIGN_OUT_NOT_CONFIRMED, SignOutWarning } from '../AccountMenu.jsx';
 import { postSessionChange } from '../sessionChannel.js';
 import './signin.css';
 
@@ -135,8 +135,12 @@ export function SignInUnknown({ onRetry, variant = 'page' }) {
  * the session reads in flight. `onInFlight(busy)` is told when a sign-in, a second step or a
  * sign-out this page sends starts and stops being in flight, so the reads the page would start
  * meanwhile wait for it.
+ *
+ * Story 1.6, spec 8 (D-14, E7): in the dialog, `pendingSignOut` tells whether the account has
+ * pending input (`has()`): its "Sign out" then shows the warning first, and confirming it removes
+ * the input (`remove()`) before the sign-out request is sent.
  */
-export default function SignInPage({ installationName, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, variant = 'page' }) {
+export default function SignInPage({ installationName, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, pendingSignOut, variant = 'page' }) {
   const inDialog = variant === 'dialog';
   useDocumentTitle('Sign in · Site Survey Design', { enabled: !inDialog });
   const [values, setValues] = useState({ email: '', password: '' });
@@ -157,6 +161,15 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
   // The dialog's "Sign out" while it runs (story 1.6, spec 7a1): no sign-in is sent meanwhile.
   const [signingOut, setSigningOut] = useState(false);
   const signOutRunning = useRef(false);
+  // The dialog's sign-out warning while it is shown (spec 8), and where focus goes once it has gone.
+  const [signOutWarning, setSignOutWarning] = useState(false);
+  const signOutButton = useRef(null);
+  const focusSignOut = useRef(false);
+  useLayoutEffect(() => {
+    if (!focusSignOut.current || signOutWarning) return;
+    focusSignOut.current = false;
+    signOutButton.current?.focus();
+  }, [signOutWarning]);
   // What `onInFlight` was last told: true while a sign-in, a second step, the dialog's sign-out, or
   // a sign-out of a left second step (`endAbandonedSession`) is in flight, so a session read the
   // page would start meanwhile cannot find a session that is about to end (spec 7a1, review).
@@ -230,6 +243,8 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
   async function submit(event) {
     event.preventDefault();
     if (inFlight.current || signOutRunning.current) return;
+    // A sign-in sent closes the sign-out warning (spec 8): its buttons would do nothing meanwhile.
+    setSignOutWarning(false);
     setGeneral({ message: '' });
     const found = checkFields(values);
     setErrors(found);
@@ -390,6 +405,31 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
    * first, so the two replies cannot cross. Confirmed: `onSignedOut()` shows the full sign-in page.
    * Not confirmed: the dialog stays and says so; nothing retries (D-12).
    */
+  function askSignOut() {
+    if (inFlight.current || signOutRunning.current) return;
+    if (pendingSignOut?.has()) {
+      setGeneral({ message: '' });
+      setSignOutWarning(true);
+      return;
+    }
+    signOutFromDialog();
+  }
+
+  // Confirmed (spec 8): the input is removed before the request; a sign-out not confirmed afterwards
+  // leaves it gone (ruling 5).
+  function confirmSignOut() {
+    if (inFlight.current || signOutRunning.current) return;
+    pendingSignOut?.remove();
+    focusSignOut.current = true;
+    setSignOutWarning(false);
+    signOutFromDialog();
+  }
+
+  function cancelSignOut() {
+    focusSignOut.current = true;
+    setSignOutWarning(false);
+  }
+
   async function signOutFromDialog() {
     if (inFlight.current || signOutRunning.current) return;
     signOutRunning.current = true;
@@ -415,9 +455,12 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
     setGeneral({ message: SIGN_OUT_NOT_CONFIRMED });
   }
 
-  const dialogSignOut = inDialog ? (
-    <button type="button" className="signin-link-button" onClick={signOutFromDialog} aria-disabled={signingOut ? true : undefined}>Sign out</button>
-  ) : null;
+  let dialogSignOut = null;
+  if (inDialog && signOutWarning) {
+    dialogSignOut = <SignOutWarning onConfirm={confirmSignOut} onCancel={cancelSignOut}/>;
+  } else if (inDialog) {
+    dialogSignOut = <button ref={signOutButton} type="button" className="signin-link-button" onClick={askSignOut} aria-disabled={signingOut ? true : undefined}>Sign out</button>;
+  }
   const Shell = inDialog ? DialogBody : Frame;
 
   /** "Use a recovery code" and "Use a code from your authenticator app"; not while a code is being checked. */
@@ -433,6 +476,7 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
     event.preventDefault();
     if (inFlight.current || signOutRunning.current) return;
     const method = view === 'recovery' ? 'recovery' : 'code';
+    setSignOutWarning(false);
     setGeneral({ message: '' });
     // The server's own rules, before sending (standing rule 6); the normalised value is sent.
     const checked = checkSecondStepCode(method, codes[method]);

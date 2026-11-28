@@ -38,6 +38,8 @@ const QUIET = { message: '', at: 0 };
 // The two-step views that the resume after a same-account sign-in in place leaves on screen: what
 // they hold (a key being set up, a typed password, codes not yet saved) is the person's (spec 7a2).
 const KEPT_VIEWS = new Set(['setup', 'fresh', 'codes', 'off']);
+// The unsaved name's state beside the field (story 1.6, spec 8; D-14).
+const NOT_SAVED = 'Not saved yet.';
 
 /** The On or Off chip: a label and a shape, never colour alone (standing rule 3). */
 function StateChip({ on }) {
@@ -70,18 +72,44 @@ function StatusLine({ status, focusOnShow = false, testId }) {
   );
 }
 
+/** The unsaved state's shape beside its label (standing rule 3): a ring with a gap, never colour alone. */
+function UnsavedShape() {
+  return (
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14">
+      <circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="3 2"/>
+    </svg>
+  );
+}
+
 /**
  * Profile: the name (1 to 80 characters) and the email, read only (CAP-1). `onSessionLost` takes a
  * refusal as not signed in (E1: a session read first, then the line it resolves to, if any, by the
  * form); `onWrongAccount` reads the session after an `account_changed` refusal (E11).
+ *
+ * Story 1.6, spec 8 (D-14): what is typed is pending input, held by the page above My account
+ * (`pendingInput`): its `value` is the unsaved name or null, `changed(value, saved)` is told of each
+ * change of the field, `saved(sent)` when a name was saved, `discarded()` on "Discard change", and
+ * `shown(true|false)` while this section is mounted. So closing My account keeps it, and a sign-out
+ * that removes it resets the field to the saved name. Without `pendingInput` it is kept here only.
  */
-function ProfileSection({ account, headingRef, onSaved, onSessionLost, onWrongAccount, onBusy }) {
+function ProfileSection({ account, headingRef, onSaved, onSessionLost, onWrongAccount, onBusy, pendingInput }) {
   const headingId = useId();
   const fieldId = useId();
   const fieldRef = useRef(null);
-  // The field starts from the account read and is then the person's own: a later read (after another
-  // change) does not replace what they typed.
-  const [name, setName] = useState(account.name);
+  // The field shows the unsaved name when there is one, else the account as read.
+  const [localName, setLocalName] = useState(null);
+  const held = pendingInput ? pendingInput.value ?? null : localName;
+  const name = held ?? account.name;
+  const pendingNow = useRef(pendingInput);
+  pendingNow.current = pendingInput;
+  useEffect(() => {
+    pendingNow.current?.shown?.(true);
+    return () => pendingNow.current?.shown?.(false);
+  }, []);
+  const setName = (value) => {
+    if (pendingNow.current) pendingNow.current.changed(value, account.name);
+    else setLocalName(value === account.name ? null : value);
+  };
   const [error, setError] = useState('');
   const [alert, setAlert] = useState(QUIET);
   const [status, setStatus] = useState(QUIET);
@@ -111,7 +139,9 @@ function ProfileSection({ account, headingRef, onSaved, onSessionLost, onWrongAc
       onBusy(false);
     }
     if (result.kind === 'saved') {
-      setName(result.name);
+      // The entry goes only while it still holds what was sent (compare and delete, ruling 4).
+      if (pendingNow.current) pendingNow.current.saved(name);
+      else setLocalName((current) => (current === name ? null : current));
       setStatus({ message: ACCOUNT_MESSAGES.nameSaved, at: Date.now() });
       onSaved(result.name);
       return;
@@ -129,8 +159,16 @@ function ProfileSection({ account, headingRef, onSaved, onSessionLost, onWrongAc
     if (result.kind === 'accountChanged') onWrongAccount();
   }
 
+  function discard() {
+    if (pendingNow.current) pendingNow.current.discarded();
+    else setLocalName(null);
+    setError('');
+    fieldRef.current?.focus();
+  }
+
   const hintId = `${fieldId}-hint`;
   const errorId = `${fieldId}-error`;
+  const unsavedId = `${fieldId}-unsaved`;
   return (
     <section className="account-section" data-testid="account-profile" aria-labelledby={headingId}>
       <h3 id={headingId} ref={headingRef} tabIndex={-1} className="two-step-section-heading">Profile</h3>
@@ -142,8 +180,14 @@ function ProfileSection({ account, headingRef, onSaved, onSessionLost, onWrongAc
             id={fieldId} ref={fieldRef} type="text" autoComplete="name" value={name}
             onChange={(event) => { setName(event.target.value); setError(''); setStatus(QUIET); }}
             aria-invalid={error ? true : undefined}
-            aria-describedby={[error ? errorId : null, hintId].filter(Boolean).join(' ')}
+            aria-describedby={[error ? errorId : null, held !== null ? unsavedId : null, hintId].filter(Boolean).join(' ')}
           />
+          {held !== null && (
+            <div className="account-unsaved-row">
+              <p id={unsavedId} className="account-unsaved" data-testid="account-name-unsaved"><UnsavedShape/>{NOT_SAVED}</p>
+              <button type="button" className="two-step-secondary" onClick={discard}>Discard change</button>
+            </div>
+          )}
           <p id={hintId} className="two-step-hint">{ACCOUNT_MESSAGES.nameHint}</p>
           <FieldError id={errorId} error={error}/>
         </div>
@@ -589,8 +633,9 @@ function Overview({ state, notice, onTurnOn, onFresh, onTurnOff }) {
  * name (the menu shows it) or an `account_changed` refusal (E11); `onSessionChanging` retires the
  * session reads in flight across a token rotation. `onSessionRotated` is told when a password change
  * or "Sign out everywhere else" succeeded, so the other tabs are told (story 1.6, spec 7b).
+ * `pendingInput` is the page's unsaved name for Profile (story 1.6, spec 8; see `ProfileSection`).
  */
-export default function MyAccount({ onClose, onSessionLost, onAccountChanged, onSessionChanging, onSessionRotated }) {
+export default function MyAccount({ onClose, onSessionLost, onAccountChanged, onSessionChanging, onSessionRotated, pendingInput }) {
   const headingId = useId();
   const sectionId = useId();
   const dialog = useRef(null);
@@ -876,7 +921,7 @@ export default function MyAccount({ onClose, onSessionLost, onAccountChanged, on
   } else {
     content = (
       <>
-        <ProfileSection account={account} headingRef={firstSection} onSaved={nameSaved} onSessionLost={sessionLost} onWrongAccount={wrongAccount} onBusy={onBusy}/>
+        <ProfileSection account={account} headingRef={firstSection} onSaved={nameSaved} onSessionLost={sessionLost} onWrongAccount={wrongAccount} onBusy={onBusy} pendingInput={pendingInput}/>
         <PasswordSection
           account={account} onChanged={othersEnded} onUnsettled={refreshAccount} onSessionLost={sessionLost} onWrongAccount={wrongAccount}
           onSessionChanging={sessionChanging} onBusy={onBusy}

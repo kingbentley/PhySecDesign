@@ -387,6 +387,8 @@ test("Row 20, cross-tab sign-out: a sign-out from the account menu in one tab sh
   await typeNameInMyAccount(other);
   await page.locator(".account-trigger").click();
   await page.getByRole("button", { name: "Sign out" }).click();
+  // Spec 8 (E8): the typed name is pending input, so the warning comes first; it is confirmed.
+  await page.getByRole("button", { name: "Sign out and remove it" }).click();
   await expect(signInHeading(page)).toBeVisible();
   await expect(signInHeading(other)).toBeVisible();
   await expect(endedDialog(other)).toHaveCount(0);

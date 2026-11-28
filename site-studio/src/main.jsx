@@ -12,6 +12,18 @@ import { SETUP_PATH, isSetupPath, readSession, readSetupState } from "./admin/se
 import { openLayer } from "./modalLayer.js";
 import { createUsePing, firstShowPingDue } from "./sessionUse.js";
 import { needsConfirmingRead, postSessionChange, subscribeSessionChanges } from "./sessionChannel.js";
+import {
+  pageStorage,
+  parseEntry,
+  pendingExpired,
+  pendingKey,
+  purgePending,
+  readPendingName,
+  removePending,
+  removePendingIfEquals,
+  removedName,
+  writePendingName,
+} from "./account/pendingInput.js";
 import { REFUSALS } from "../shared/refusal.ts";
 import "./styles.css";
 // The session-ended dialog's own styles, here so its opaque backdrop is drawn even when the sign-in
@@ -98,7 +110,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([t
  * text and Try again; when the sign-in form's code could not be loaded, a line and Try again,
  * which loads it again.
  */
-function SessionEndedDialog({ installationName, checkFailed, onRecheck, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, closingSignedIn }) {
+function SessionEndedDialog({ installationName, checkFailed, onRecheck, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, closingSignedIn, pendingSignOut }) {
   const backdrop = useRef(null);
   const heading = useRef(null);
   const [module, setModule] = useState(signInModule);
@@ -199,7 +211,7 @@ function SessionEndedDialog({ installationName, checkFailed, onRecheck, onSigned
     body = (
       <module.default
         variant="dialog" installationName={installationName} onSignedIn={onSignedIn} onSessionEnded={onSessionEnded}
-        onSessionChanging={onSessionChanging} onSignedOut={onSignedOut} onInFlight={onInFlight}
+        onSessionChanging={onSessionChanging} onSignedOut={onSignedOut} onInFlight={onInFlight} pendingSignOut={pendingSignOut}
       />
     );
   } else if (loadFailed) {
@@ -285,7 +297,11 @@ function wellFormedReviewLink(hash) {
 //
 // Story 1.6, spec 7b: `onDeliberateOpening` (the use ping on My account and the invite panel) and
 // `onSessionRotated` (this tab's own token rotation, told to the other tabs) go to the app.
-function Signed({ session, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onRetry, onDeliberateOpening, onSessionRotated, ended }) {
+//
+// Story 1.6, spec 8 (D-14): `pending` holds the pending input's parts for the app: `input` (My
+// account's unsaved name, held here), `offer` (the notice, or null), `myAccountRequest` (Review
+// opens My account) and `signOut` (the warning's check and the removal before a sign-out).
+function Signed({ session, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onRetry, onDeliberateOpening, onSessionRotated, ended, pending }) {
   const hash = useSyncExternalStore(observeHash, currentHash);
   if (session.kind === "signedIn" || session.kind === "ended" || session.kind === "none") {
     const access = readReviewLink(hash);
@@ -301,12 +317,14 @@ function Signed({ session, onSignedIn, onSignedOut, onSessionEnded, onSessionCha
           onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}
           onSessionLost={onSessionLost} onDeliberateOpening={withAccount ? onDeliberateOpening : undefined}
           onSessionRotated={withAccount ? onSessionRotated : undefined}
+          pendingInput={withAccount ? pending?.input : undefined} pendingOffer={withAccount ? pending?.offer ?? null : null}
+          myAccountRequest={pending?.myAccountRequest ?? 0} pendingSignOut={withAccount ? pending?.signOut : undefined}
         />
       );
     return (
       <>
         {page}
-        {session.kind === "ended" && <SessionEndedDialog installationName={session.installationName} {...ended}/>}
+        {session.kind === "ended" && <SessionEndedDialog installationName={session.installationName} {...ended} pendingSignOut={pending?.signOut}/>}
       </>
     );
   }
@@ -343,6 +361,95 @@ function Start() {
     return () => { live.current = false; };
   }, []);
 
+  // Story 1.6, spec 8 (D-14; CA-20, CA-48): My account's unsaved name, held here, above My account,
+  // so closing it (or storage that throws) loses nothing on the page: `{ accountId, value,
+  // changedAt }` or null, mirrored to storage under its account's key on each change. Only for the
+  // account the page shows (`signedIn` or `ended`); every other kind holds none. A tab never takes
+  // another tab's typing into it: storage is read only to offer an entry when the app opens (the
+  // notice, `offer`) and, through the `storage` event, to drop this value when its entry was removed.
+  const [pending, setPending] = useState(null);
+  const pendingNow = useRef(null);
+  const holdPending = useCallback((next) => {
+    pendingNow.current = next;
+    if (live.current) setPending(next);
+  }, []);
+  // The notice offering an entry again: `{ accountId, value, changedAt }` or null.
+  const [offer, setOffer] = useState(null);
+  const offerNow = useRef(null);
+  const holdOffer = useCallback((next) => {
+    offerNow.current = next;
+    if (live.current) setOffer(next);
+  }, []);
+  // Each Review asks the account menu to open My account.
+  const [myAccountRequest, setMyAccountRequest] = useState(0);
+  // Whether My account's Profile is mounted (it then shows this tab's value).
+  const profileShown = useRef(false);
+  const dropPending = useCallback(() => {
+    holdPending(null);
+    holdOffer(null);
+  }, [holdPending, holdOffer]);
+
+  /**
+   * The app opened, or a sign-in completed, as `accountId` (whose saved name is `savedName`): an
+   * entry of that account, its age checked again, is offered by the notice. When this tab holds a
+   * value of its own for the account (a sign-in in place), the notice offers that value, never
+   * another tab's, and none while My account shows it. An entry that only repeats the saved name is
+   * nothing unsaved: it goes, and nothing is offered.
+   */
+  const offerPending = useCallback((accountId, savedName) => {
+    const storage = pageStorage();
+    const entry = readPendingName({ storage, accountId, now: Date.now() });
+    const mine = pendingNow.current?.accountId === accountId ? pendingNow.current : null;
+    if (!entry || (mine && profileShown.current)) {
+      holdOffer(null);
+      return;
+    }
+    if (!mine && entry.value === savedName) {
+      removePendingIfEquals({ storage, accountId, value: entry.value });
+      holdOffer(null);
+      return;
+    }
+    const offered = mine ?? entry;
+    holdOffer({ accountId, value: offered.value, changedAt: offered.changedAt, own: Boolean(mine) });
+  }, [holdOffer]);
+
+  // The purge (D-14, ruling for finding 19) whenever the page becomes visible, before the session
+  // read the visibility change starts (this listener is added first); at the load it runs before
+  // the page is drawn (below, beside `createRoot`). This tab's own value goes too once 7 days old.
+  useEffect(() => {
+    function shown() {
+      if (document.visibilityState !== "visible") return;
+      const now = Date.now();
+      purgePending({ storage: pageStorage(), now });
+      if (pendingNow.current && pendingExpired(pendingNow.current.changedAt, now)) holdPending(null);
+      if (offerNow.current && pendingExpired(offerNow.current.changedAt, now)) holdOffer(null);
+    }
+    document.addEventListener("visibilitychange", shown);
+    return () => document.removeEventListener("visibilitychange", shown);
+  }, [holdPending, holdOffer]);
+
+  // Another tab removed this account's entry (a deliberate sign-out or the purge): this tab's value
+  // is dropped when the entry held it; a value of its own that another tab's later typing had
+  // overwritten in storage is kept (it is dropped on the `signed-out` message, E5). This tab's value
+  // never takes anything from the event. A notice offering the stored entry follows it: another
+  // tab's newer typing replaces what it offers, and a removed entry takes it away.
+  useEffect(() => {
+    function changed(event) {
+      if (typeof event.key !== "string") return;
+      const offered = offerNow.current;
+      if (offered && event.key === pendingKey(offered.accountId)) {
+        const name = event.newValue === null ? null : parseEntry(event.newValue)?.name ?? null;
+        if (!name) holdOffer(null);
+        else if (!offered.own) holdOffer({ ...offered, value: name.value, changedAt: name.changedAt });
+      }
+      if (event.newValue !== null) return;
+      const mine = pendingNow.current;
+      if (mine && event.key === pendingKey(mine.accountId) && removedName(event.oldValue) === mine.value) holdPending(null);
+    }
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [holdPending, holdOffer]);
+
   // Counts the session states applied, so a read can tell whether a newer one was applied while it
   // ran (`signedInFromPage`).
   const sessionApplied = useRef(0);
@@ -363,7 +470,13 @@ function Start() {
     sessionApplied.current += 1;
     sessionNow.current = next;
     setSession(next);
-  }, []);
+    // Spec 8: pending input belongs to the account the page shows; every other kind holds none. The
+    // app opening as an account (a load, a sign-in, or the dialog closing) offers its entry.
+    const shows = next.kind === "signedIn" || next.kind === "ended";
+    if (!shows || pendingNow.current?.accountId !== next.accountId) holdPending(null);
+    if (!shows || offerNow.current?.accountId !== next.accountId) holdOffer(null);
+    if (next.kind === "signedIn" && before !== "signedIn") offerPending(next.accountId, next.name);
+  }, [holdPending, holdOffer, offerPending]);
 
   // The `ended` kind for the account the page showed (spec 7a1), when a read finds the session
   // signed out after something was done in the app; null when the full sign-in page is due (nothing
@@ -569,6 +682,98 @@ function Start() {
   const sessionRotated = useCallback(() => {
     postSessionChange("session-changed");
   }, []);
+
+  // Spec 8: the account whose pending input the page may hold, or null.
+  const shownAccountId = () => {
+    const kind = sessionNow.current?.kind;
+    return kind === "signedIn" || kind === "ended" ? sessionNow.current.accountId : null;
+  };
+
+  // My account's Name field changed: this tab's value, mirrored at once. Typed back to the saved
+  // name, nothing is pending, and the entry goes if it still holds this tab's value.
+  const pendingChanged = useCallback((value, saved) => {
+    const accountId = shownAccountId();
+    if (accountId === null) return;
+    const storage = pageStorage();
+    holdOffer(null);
+    const before = pendingNow.current;
+    if (value === saved) {
+      holdPending(null);
+      if (before?.accountId === accountId) removePendingIfEquals({ storage, accountId, value: before.value });
+      return;
+    }
+    const changedAt = Date.now();
+    holdPending({ accountId, value, changedAt });
+    writePendingName({ storage, accountId, value, changedAt });
+  }, [holdPending, holdOffer]);
+
+  // A name was saved: the value goes if it is still what was sent, and the entry only while it still
+  // holds it (compare and delete, ruling 4), so another tab's later typing stays.
+  const pendingSaved = useCallback((sent) => {
+    const mine = pendingNow.current;
+    if (!mine || mine.accountId !== shownAccountId() || mine.value !== sent) return;
+    holdPending(null);
+    removePendingIfEquals({ storage: pageStorage(), accountId: mine.accountId, value: sent });
+  }, [holdPending]);
+
+  // "Discard change": the value goes, and the entry while it still holds it.
+  const pendingDiscarded = useCallback(() => {
+    const mine = pendingNow.current;
+    holdPending(null);
+    holdOffer(null);
+    if (mine) removePendingIfEquals({ storage: pageStorage(), accountId: mine.accountId, value: mine.value });
+  }, [holdPending, holdOffer]);
+
+  const pendingShown = useCallback((shown) => {
+    profileShown.current = shown;
+  }, []);
+
+  // The notice's Review: My account opens with the value offered (this tab's own, when it holds
+  // one, which is then what the notice offered). The entry's time is kept, so its 7 days are not
+  // restarted.
+  const reviewOffer = useCallback(() => {
+    const offered = offerNow.current;
+    if (!offered || offered.accountId !== shownAccountId()) return;
+    holdOffer(null);
+    if (pendingNow.current?.accountId !== offered.accountId) {
+      holdPending({ accountId: offered.accountId, value: offered.value, changedAt: offered.changedAt });
+    }
+    setMyAccountRequest((count) => count + 1);
+  }, [holdPending, holdOffer]);
+
+  // The notice's Discard: the offered entry goes (while it still holds what was offered), and so
+  // does this tab's value, so My account shows the saved name.
+  const discardOffer = useCallback(() => {
+    const offered = offerNow.current;
+    if (!offered) return;
+    const mine = pendingNow.current;
+    holdOffer(null);
+    holdPending(null);
+    const storage = pageStorage();
+    removePendingIfEquals({ storage, accountId: offered.accountId, value: offered.value });
+    if (mine && mine.accountId === offered.accountId && mine.value !== offered.value) {
+      removePendingIfEquals({ storage, accountId: mine.accountId, value: mine.value });
+    }
+  }, [holdPending, holdOffer]);
+
+  // A deliberate sign-out (E7, E8): the warning is due when the account has an entry in storage;
+  // confirmed, the entry and this tab's value go (the field shows the saved name) before the request
+  // is sent, and nothing writes them back, whatever the sign-out's answer (ruling 5).
+  const signOutPending = useRef(null);
+  if (signOutPending.current === null) {
+    signOutPending.current = {
+      has: () => {
+        const accountId = shownAccountId();
+        return accountId !== null && readPendingName({ storage: pageStorage(), accountId, now: Date.now() }) !== null;
+      },
+      remove: () => {
+        const accountId = shownAccountId();
+        if (accountId !== null) removePending({ storage: pageStorage(), accountId });
+        holdPending(null);
+        holdOffer(null);
+      },
+    };
+  }
 
   // What counts as deliberate (`deliberate`, above).
   useEffect(() => {
@@ -861,12 +1066,15 @@ function Start() {
   // One subscription to the module's one channel (spec 7b); a message this tab posted never comes
   // back to it.
   useEffect(() => subscribeSessionChanges((kind) => {
+    // E5 (spec 8): another tab's confirmed deliberate sign-out drops this tab's pending input at
+    // once, before the read and whatever it finds; it is never written back.
+    if (kind === "signed-out") dropPending();
     if (kind === "session-changed") {
       changedMessages.current += 1;
       lastChangedAt.current = Date.now();
     }
     checkSessionNow.current?.(kind);
-  }), []);
+  }), [dropPending]);
 
   if (setup === null) return null;
   if (setup.state === "open" || setup.state === "unknown" || (setup.state === "closed" && isSetupPath(location.pathname))) {
@@ -916,9 +1124,22 @@ function Start() {
         // The dialog closes because the session is signed in again (as the same account).
         closingSignedIn: () => sessionNow.current?.kind === "signedIn",
       }}
+      pending={{
+        input: {
+          value: pending && pending.accountId === session.accountId ? pending.value : null,
+          changed: pendingChanged, saved: pendingSaved, discarded: pendingDiscarded, shown: pendingShown,
+        },
+        offer: offer && offer.accountId === session.accountId ? { onReview: reviewOffer, onDiscard: discardOffer } : null,
+        myAccountRequest,
+        signOut: signOutPending.current,
+      }}
     />
   );
 }
+
+// Story 1.6, spec 8 (D-14): pending-input entries 7 days old or more, malformed or dated in the
+// future are removed at every page load, whatever the session, before anything is read or drawn.
+purgePending({ storage: pageStorage(), now: Date.now() });
 
 createRoot(document.getElementById("root")).render(
   <React.StrictMode>

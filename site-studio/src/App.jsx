@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo, lazy, Suspense } from 'react';
 import { Cube, CaretDown, CaretRight, Buildings, TreeStructure, Stack, Eye, EyeSlash, LockKey, LockKeyOpen, FileImage, UploadSimple, DownloadSimple, VideoCamera, CreditCard, Lightbulb, Cursor, Ruler, MagnifyingGlass, Crosshair, Plus, Minus, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, X, Check, CheckCircle, WarningCircle, Trash, MapTrifold, MapPin, ArrowSquareOut, ShieldCheck, ArrowsOut, NavigationArrow, DotsThree, Info, GearSix, Door, BellRinging, Phone, Network, HardDrives, Path, Package, PlusCircle, Wall, Polygon, NotePencil, ArrowUUpLeft, ArrowUUpRight } from '@phosphor-icons/react';
 import { BrandMark } from './BrandMark.jsx';
-import { AccountMenu } from './AccountMenu.jsx';
+import { AccountMenu, PendingNotice } from './AccountMenu.jsx';
 import MapCanvas from './MapCanvas.jsx';
 import AddressSearch from './AddressSearch.jsx';
 import AlignmentGuide from './AlignmentGuide.jsx';
@@ -60,8 +60,10 @@ function Modal({title,description,children,onClose,wide=false,className=''}) {
 // `onSessionChanging` go to the account menu and My account (story 1.6, spec 6); `onSessionLost`
 // takes their requests refused as not signed in (spec 7a2, E1). `onDeliberateOpening` sends the use
 // ping when the menu opens My account or the invite panel, and `onSessionRotated` tells the other
-// tabs of My account's own token rotation (spec 7b).
-export function App({ account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated } = {}){
+// tabs of My account's own token rotation (spec 7b). `pendingInput`, `myAccountRequest` and
+// `pendingSignOut` go to the account menu, and `pendingOffer` ({ onReview, onDiscard }, or null)
+// shows the notice offering pending input again under the header (spec 8, D-14).
+export function App({ account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut } = {}){
   const { project, revisions, setProject, replaceProject, setActiveFloor, addRevision, removeRevision,
     undo, redo, undoTarget, redoTarget, ready, saveStatus, error: saveError } = useProjectStore();
   const floor=project.floors.find(f=>f.id===project.activeFloorId)||project.floors[0];
@@ -655,8 +657,9 @@ export function App({ account = null, onSignedOut, onAccountChanged, onSessionCh
       <span className={'draft-status '+(saveStatus==='error'?'save-error':'')} title={saveError||'Saved in this browser on this device'}><span className={'status-dot '+(saveStatus!=='saved'?'changed':'')}/>{saveStatus==='saved'?'Saved locally':saveStatus==='error'?'Save failed':'Saving…'}</span>
       <button className="button secondary export-button" onClick={openExport}><DownloadSimple size={18}/>Export</button>
       <button className="button primary" onClick={()=>{setModal('review');setActiveTab('Review')}}>Review design<ArrowSquareOut size={16}/></button>
-      {account && <AccountMenu name={account.name} role={account.role} onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging} onSessionLost={onSessionLost} onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated}/>}
+      {account && <AccountMenu name={account.name} role={account.role} onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging} onSessionLost={onSessionLost} onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} pendingInput={pendingInput} myAccountRequest={myAccountRequest} pendingSignOut={pendingSignOut}/>}
     </header>
+    {account && pendingOffer && <PendingNotice onReview={pendingOffer.onReview} onDiscard={pendingOffer.onDiscard} inert={alignment?true:undefined}/>}
     <nav inert={alignment?true:undefined} className="workflow-nav" aria-label="Project workflow">
       <div className="revision-edit-controls" role="group" aria-label="Edit history">
         <IconButton label="Undo" disabled={!undoTarget || historyLocked} aria-keyshortcuts="Control+Z Meta+Z" onClick={()=>travelHistory('undo')}><ArrowUUpLeft size={18}/></IconButton>

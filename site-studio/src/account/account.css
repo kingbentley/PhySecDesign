@@ -32,6 +32,10 @@
 .account-session-device{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;font-weight:700;overflow-wrap:anywhere}
 .account-chip{display:inline-flex;align-items:center;gap:6px;min-height:24px;padding:1px 10px 1px 8px;border:1px solid #005a52;border-radius:999px;background:#eaf6f1;color:#005a52;font-size:13px;font-weight:700}
 .account-chip svg{flex:none}
+/* The unsaved name beside the field (story 1.6, spec 8): a label and a shape (standing rule 3). */
+.account-unsaved-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
+.account-unsaved{display:inline-flex;align-items:center;gap:6px;margin:0;color:#7a4d00;font-weight:700;font-size:14px}
+.account-unsaved svg{flex:none}
 /* margin:0 on both headings: the app's styles.css gives h3 a bottom margin and leaves h4 the
    browser's, which opened a gap above each step's heading in My account. On the invitation page
    the steps' headings are h1, which styles.css already sets to margin 0. The flex gaps set the

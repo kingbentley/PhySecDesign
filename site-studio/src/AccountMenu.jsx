@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { CaretDown, SignOut, UserCircle, UserGear, UserPlus } from '@phosphor-icons/react';
 import './account-menu.css';
 
@@ -15,6 +15,56 @@ export const SIGN_OUT_NOT_CONFIRMED = 'You are still signed in. Try again.';
 export const INVITE_NOT_LOADED = 'The invite panel could not be loaded. Check the connection and try again.';
 /** What the menu says when My account's code could not be loaded (the dialog's own load-failure text; story 1.6, D-18). */
 export const MY_ACCOUNT_NOT_LOADED = 'My account could not be loaded. Check the connection and try again.';
+// The warning before a deliberate sign-out with pending input (story 1.6, spec 8; CA-48, D-14).
+const WARNING_HEADING = 'Sign out and remove your unsaved change?';
+const WARNING_TEXT = 'Your name change on My account has not been saved. Signing out removes it from this browser.';
+// The notice offering pending input again (CA-20).
+const NOTICE_TEXT = 'A change to your name was not saved.';
+
+/**
+ * The warning before a deliberate sign-out while the account has pending input (story 1.6, spec 8;
+ * E7, E8), in the account menu and in the session-ended dialog alike: its heading takes focus as it
+ * appears. `onConfirm` removes the input and signs out; `onCancel` keeps both.
+ */
+export function SignOutWarning({ onConfirm, onCancel, headingLevel = 3 }) {
+  const headingId = useId();
+  const heading = useRef(null);
+  useLayoutEffect(() => { heading.current?.focus(); }, []);
+  const Heading = `h${headingLevel}`;
+  return (
+    <div className="signout-warning" role="group" aria-labelledby={headingId}>
+      <Heading id={headingId} ref={heading} tabIndex={-1} className="signout-warning-heading">{WARNING_HEADING}</Heading>
+      <p className="signout-warning-text">{WARNING_TEXT}</p>
+      <div className="signout-warning-actions">
+        <button type="button" className="signout-warning-confirm" onClick={onConfirm}>Sign out and remove it</button>
+        <button type="button" className="signout-warning-cancel" onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The notice under the header offering pending input again (story 1.6, spec 8; CA-20): "Review"
+ * opens My account with the value, "Discard" removes it. A region named by its own text (not a live
+ * region: it is there as the page opens). Its buttons go with it, so after Discard focus moves to
+ * the account menu's trigger, which stays.
+ */
+export function PendingNotice({ onReview, onDiscard, inert }) {
+  const textId = useId();
+  function discard() {
+    onDiscard();
+    document.querySelector('.account-trigger')?.focus();
+  }
+  return (
+    <section className="pending-notice" data-testid="pending-notice" aria-labelledby={textId} inert={inert}>
+      <p id={textId} className="pending-notice-text">{NOTICE_TEXT}</p>
+      <div className="pending-notice-actions">
+        <button type="button" className="pending-notice-review" onClick={onReview}>Review</button>
+        <button type="button" className="pending-notice-discard" onClick={discard}>Discard</button>
+      </div>
+    </section>
+  );
+}
 
 /**
  * `onAccountChanged` re-reads the session after My account saved a change (story 1.6, spec 6);
@@ -27,11 +77,24 @@ export const MY_ACCOUNT_NOT_LOADED = 'My account could not be loaded. Check the 
  * `onDeliberateOpening` is told when My account or the invite panel opens (the use ping, at most one
  * a minute; spec 7b, D-1); `onSessionRotated`, given to My account, when its password change or
  * "Sign out everywhere else" succeeded, so the other tabs are told (D-11).
+ * Story 1.6, spec 8 (D-14): `pendingInput` (the unsaved name held by the page) goes to My account;
+ * each change of `myAccountRequest` opens My account (the notice's Review); `pendingSignOut` tells
+ * whether the account has pending input in storage (`has()`, the warning is shown first) and removes
+ * it with the in-memory value (`remove()`, on confirming, before the sign-out request is sent).
  */
-export function AccountMenu({ name, role, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated }) {
+export function AccountMenu({ name, role, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, pendingInput, myAccountRequest = 0, pendingSignOut }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // The sign-out warning while it is shown (spec 8), and where focus goes once it has gone.
+  const [warning, setWarning] = useState(false);
+  const signOutButton = useRef(null);
+  const focusSignOut = useRef(false);
+  useLayoutEffect(() => {
+    if (!focusSignOut.current || warning) return;
+    focusSignOut.current = false;
+    signOutButton.current?.focus();
+  }, [warning]);
   // The invite panel's component once loaded and chosen (story 1.4); null while it is closed.
   const [InvitePanel, setInvitePanel] = useState(null);
   // The My account dialog's component once loaded and chosen (story 1.5); null while it is closed.
@@ -76,7 +139,8 @@ export function AccountMenu({ name, role, onSignedOut, onAccountChanged, onSessi
       setMyAccount(() => module.default);
       onDeliberateOpening?.();
     } catch {
-      if (mine === request.current) setError(MY_ACCOUNT_NOT_LOADED);
+      // The menu is opened to show it: My account may have been asked for by the notice's Review.
+      if (mine === request.current) { setError(MY_ACCOUNT_NOT_LOADED); setOpen(true); }
     }
   }
 
@@ -85,9 +149,19 @@ export function AccountMenu({ name, role, onSignedOut, onAccountChanged, onSessi
     trigger.current?.focus();
   }
 
+  // The notice's Review (spec 8): My account opens as from the menu, a deliberate opening.
+  const handledRequest = useRef(myAccountRequest);
+  useEffect(() => {
+    if (myAccountRequest === handledRequest.current) return;
+    handledRequest.current = myAccountRequest;
+    openMyAccount();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs for each new request only
+  }, [myAccountRequest]);
+
   // Opening or closing the menu clears a failed sign-out's message: it described that attempt only.
   function setMenu(next) {
     setError('');
+    setWarning(false);
     // Closing the menu (Escape, a press outside, the trigger) cancels a dialog still loading.
     if (!next) request.current += 1;
     setOpen(next);
@@ -109,7 +183,32 @@ export function AccountMenu({ name, role, onSignedOut, onAccountChanged, onSessi
     };
   }, [open]);
 
-  async function signOut() {
+  // The menu's Sign out (E8): the warning first when the account has pending input (spec 8).
+  function signOut() {
+    if (busy) return;
+    setError('');
+    if (pendingSignOut?.has()) {
+      setWarning(true);
+      return;
+    }
+    sendSignOut();
+  }
+
+  // Confirmed: the input is removed (the entry, the in-memory value, the field) before the request.
+  // A sign-out not confirmed afterwards leaves it gone (ruling 5).
+  function confirmSignOut() {
+    pendingSignOut?.remove();
+    focusSignOut.current = true;
+    setWarning(false);
+    sendSignOut();
+  }
+
+  function cancelSignOut() {
+    focusSignOut.current = true;
+    setWarning(false);
+  }
+
+  async function sendSignOut() {
     if (busy) return;
     setBusy(true);
     setError('');
@@ -156,13 +255,22 @@ export function AccountMenu({ name, role, onSignedOut, onAccountChanged, onSessi
               <UserPlus size={18} aria-hidden="true"/>Invite a person
             </button>
           )}
-          <button type="button" className="account-signout" onClick={signOut} aria-disabled={busy ? true : undefined}>
-            <SignOut size={18} aria-hidden="true"/>{busy ? 'Signing out…' : 'Sign out'}
-          </button>
+          {warning ? (
+            <SignOutWarning onConfirm={confirmSignOut} onCancel={cancelSignOut}/>
+          ) : (
+            <button ref={signOutButton} type="button" className="account-signout" onClick={signOut} aria-disabled={busy ? true : undefined}>
+              <SignOut size={18} aria-hidden="true"/>{busy ? 'Signing out…' : 'Sign out'}
+            </button>
+          )}
         </div>
       )}
       {InvitePanel && isAdministrator && <InvitePanel onClose={closeInvite} onSessionLost={onSessionLost}/>}
-      {MyAccount && <MyAccount onClose={closeMyAccount} onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging} onSessionRotated={onSessionRotated}/>}
+      {MyAccount && (
+        <MyAccount
+          onClose={closeMyAccount} onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}
+          onSessionRotated={onSessionRotated} pendingInput={pendingInput}
+        />
+      )}
     </div>
   );
 }

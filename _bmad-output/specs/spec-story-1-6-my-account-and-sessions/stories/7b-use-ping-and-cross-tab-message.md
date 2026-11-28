@@ -216,3 +216,7 @@ Run in `site-studio/` on the final code, one command at a time, Playwright outpu
   Both passed when rerun alone together (2 passed). Neither failure is shown to be caused by this spec's change, and neither is proven not to be.
 
 Not run: `npm run test:server` and `npm run smoke:selfhost` (no server file changed, and this spec's Verification does not name them). `sprint-status.yaml` was not changed (the brief forbids it; the workflow's sync to `review` was skipped). Nothing was deployed or pushed.
+
+## Orchestrator's acceptance of the build (2026-11-28)
+
+Dated note, outside the frozen block, recorded by spec 8's session at the orchestrator's request. Ruling (orchestrator; Claude, accepted on Kevin's instruction, 2026-11-28): the orchestrator's rerun on `d6d09ad6f742ec2fb19bb21ee48ade23543f1882` gave 366 unit tests, 730 server tests, 414 browser tests and a passing self-hosted smoke test; the two Chromium failures of the build session's whole-suite run did not recur. It accepted the four declined triage rows (4, 6, 10, 11) and the ten leftover notes as built. That includes: E2's "never the dialog" holds only while nothing has been done in the page; no page-open ping after a full-page sign-in, set-up, or "Sign-in cannot be checked"'s Try again, because sign-in and set-up write the last use themselves; the invitation page's accept is not announced to other tabs, which learn of it on their next visibility read; and the review fixes' tests were not run against the code with each fix removed, accepted as a stated gap.
