@@ -26,6 +26,7 @@ const FILES = {
   "two-step.spec.mjs": 4,
   "account.spec.mjs": 5,
   "session-in-place.spec.mjs": 6,
+  "session-use.spec.mjs": 7,
 };
 
 /** This test's own address: `fd00:<file>:<repeat>:<line>::1`, distinct per file, test and repeat. */

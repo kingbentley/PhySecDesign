@@ -10,6 +10,8 @@ import { RevisionReviewPage } from "./RevisionReview.jsx";
 import { readReviewLink } from "./reviewClient.js";
 import { SETUP_PATH, isSetupPath, readSession, readSetupState } from "./admin/setupState.js";
 import { openLayer } from "./modalLayer.js";
+import { createUsePing, firstShowPingDue } from "./sessionUse.js";
+import { needsConfirmingRead, postSessionChange, subscribeSessionChanges } from "./sessionChannel.js";
 import { REFUSALS } from "../shared/refusal.ts";
 import "./styles.css";
 // The session-ended dialog's own styles, here so its opaque backdrop is drawn even when the sign-in
@@ -73,6 +75,16 @@ const SESSION_RENEWED = "That did not go through because your session was renewe
 // A refused request's session read retired by a newer change of session is read again, this often
 // at most, before it is taken as one that cannot be checked.
 const SESSION_LOST_READS = 3;
+// What started a session read (story 1.6, spec 7b): a visibility change, or another tab's message.
+// Reads coalesced into one take the strongest: a `signed-out` message's read shows the full sign-in
+// page when the session is gone (E5); a `session-changed` message's read acts as a visibility read
+// but posts nothing when it moves the page into `ended` (E4); a visibility read posts that move (E3).
+const SOURCE_STRENGTH = { visibility: 0, "session-changed": 1, "signed-out": 2 };
+function strongerSource(a, b) {
+  if (!a) return b ?? null;
+  if (!b) return a;
+  return SOURCE_STRENGTH[b] > SOURCE_STRENGTH[a] ? b : a;
+}
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
@@ -270,7 +282,10 @@ function wellFormedReviewLink(hash) {
 // Story 1.6, spec 7a1 (D-10): in `ended`, the session this page showed was found signed out after
 // the person had done something in it. The app stays mounted, exactly as it was (the same element
 // in the same place, so nothing is remounted), and the session-ended dialog is drawn over it.
-function Signed({ session, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onRetry, ended }) {
+//
+// Story 1.6, spec 7b: `onDeliberateOpening` (the use ping on My account and the invite panel) and
+// `onSessionRotated` (this tab's own token rotation, told to the other tabs) go to the app.
+function Signed({ session, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onRetry, onDeliberateOpening, onSessionRotated, ended }) {
   const hash = useSyncExternalStore(observeHash, currentHash);
   if (session.kind === "signedIn" || session.kind === "ended" || session.kind === "none") {
     const access = readReviewLink(hash);
@@ -284,7 +299,8 @@ function Signed({ session, onSignedIn, onSignedOut, onSessionEnded, onSessionCha
         <App
           key={withAccount ? `account:${session.accountId}` : "none"} account={account}
           onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}
-          onSessionLost={onSessionLost}
+          onSessionLost={onSessionLost} onDeliberateOpening={withAccount ? onDeliberateOpening : undefined}
+          onSessionRotated={withAccount ? onSessionRotated : undefined}
         />
       );
     return (
@@ -341,6 +357,9 @@ function Start() {
     if (next.installationName !== undefined) installationName.current = next.installationName;
     const before = sessionNow.current?.kind;
     if (next.kind === "signedIn" && before !== "signedIn" && before !== "ended") deliberate.current = false;
+    // Spec 7b: a page loaded hidden that leaves the app before its first show has no page-open ping
+    // left to send; a later visibility change must not send one.
+    if (next.kind !== "signedIn" && next.kind !== "ended" && pageOpen.current) pageOpen.current.loadedHidden = false;
     sessionApplied.current += 1;
     sessionNow.current = next;
     setSession(next);
@@ -356,6 +375,42 @@ function Start() {
       installationName: next.installationName ?? previous.installationName ?? installationName.current,
     };
   }, []);
+
+  // Story 1.6, spec 7b (ruling 1): the `session-changed` messages from other tabs, counted, and the
+  // page's time when the last one came, for the confirming read.
+  const changedMessages = useRef(0);
+  const lastChangedAt = useRef(null);
+
+  /**
+   * A session read under the generation rule (it takes the next `sessionCheck`; null when a newer
+   * one retired it). Ruling 1's confirming read: signed in, a read answered signed out while a
+   * `session-changed` message came within the last 2 seconds or while it ran is read once more, so
+   * a token rotation in another tab (whose old cookie answers signed out) does not end the page.
+   */
+  const readConfirmed = useCallback(async () => {
+    let confirmed = false;
+    for (;;) {
+      const seen = changedMessages.current;
+      const startedAt = Date.now();
+      const mine = ++sessionCheck.current;
+      const next = await readSession();
+      if (!live.current || mine !== sessionCheck.current) return null;
+      if (!confirmed && sessionNow.current?.kind === "signedIn" && needsConfirmingRead({
+        answer: next.kind, messagesBefore: seen, messagesNow: changedMessages.current, lastMessageAt: lastChangedAt.current, now: startedAt,
+      })) {
+        confirmed = true;
+        continue;
+      }
+      return next;
+    }
+  }, []);
+
+  // This tab's own first move into `ended` (a read it started itself, not one a message started):
+  // the other tabs are told, so each runs one read (D-11).
+  const enterEnded = useCallback((ended) => {
+    applySession(ended);
+    postSessionChange("session-changed");
+  }, [applySession]);
 
   // A change of session is under way or has just been applied (a sign-in, a second step or a
   // sign-out sent from the sign-in page, their replies, and the callbacks below): a visibility read
@@ -382,9 +437,8 @@ function Start() {
   // would: signed out shows the sign-in page, another account reloads (not at /invite), and a read
   // that cannot be checked changes nothing.
   const accountChanged = useCallback(async () => {
-    const mine = ++sessionCheck.current;
-    const next = await readSession();
-    if (!live.current || mine !== sessionCheck.current || (next.kind !== "signedIn" && next.kind !== "signedOut")) return;
+    const next = await readConfirmed();
+    if (!next || (next.kind !== "signedIn" && next.kind !== "signedOut")) return;
     const previous = sessionNow.current;
     if ((previous?.kind === "signedIn" || previous?.kind === "ended") && next.kind === "signedIn" && previous.accountId !== next.accountId && !isInvitePath(location.pathname)) {
       location.reload();
@@ -393,8 +447,10 @@ function Start() {
     // In `ended` the session-ended dialog stays until a sign-in; signed in, a session found signed
     // out after something was done moves to `ended`, as the visibility read does (spec 7a1).
     if (previous?.kind === "ended" && next.kind === "signedOut") return;
-    applySession(endedFrom(previous, next) ?? next);
-  }, [applySession, endedFrom]);
+    const ended = endedFrom(previous, next);
+    if (ended) enterEnded(ended);
+    else applySession(next);
+  }, [applySession, endedFrom, enterEnded, readConfirmed]);
 
   // E1 (story 1.6, spec 7a2; D-10, finding 16): a request of the open app (a form, or My account's
   // read) was refused as not signed in. The refusal may come from a cookie this browser has since
@@ -414,10 +470,9 @@ function Start() {
     const notSignedIn = REFUSALS.not_signed_in.message;
     for (let attempt = 0; attempt < SESSION_LOST_READS; attempt += 1) {
       if (sessionNow.current?.kind !== "signedIn") return null;
-      const mine = ++sessionCheck.current;
-      const next = await readSession();
+      const next = await readConfirmed();
       if (!live.current) return null;
-      if (mine !== sessionCheck.current) continue;
+      if (next === null) continue;
       const previous = sessionNow.current;
       if (previous?.kind !== "signedIn") return null;
       if (next.kind === "signedIn") {
@@ -430,19 +485,90 @@ function Start() {
         return SESSION_RENEWED;
       }
       if (next.kind === "signedOut") {
-        applySession(endedFrom(previous, next) ?? next);
+        const ended = endedFrom(previous, next);
+        if (ended) enterEnded(ended);
+        else applySession(next);
         return null;
       }
       return notSignedIn;
     }
     return notSignedIn;
-  }, [applySession, endedFrom]);
+  }, [applySession, endedFrom, enterEnded, readConfirmed]);
 
   const lostRead = useRef(null);
   const sessionLost = useCallback(() => {
     if (!lostRead.current) lostRead.current = readAfterRefusal().finally(() => { lostRead.current = null; });
     return lostRead.current;
   }, [readAfterRefusal]);
+
+  // The use ping (story 1.6, spec 7b; D-1, criterion 11): one per page, reading the page's clock.
+  // Only the three callers below send it: the page opening, a sign-in in place, and a deliberate
+  // opening; never a timer, a visibility change (but a hidden load's first show), a message or a
+  // read.
+  const usePing = useRef(null);
+  if (usePing.current === null) usePing.current = createUsePing();
+  // Whether the load's session read has decided the page-open ping, whether the page was loaded
+  // hidden (the ping then waits for the first show), and whether the page-open ping went out.
+  const pageOpen = useRef({ decided: false, loadedHidden: false, sent: false });
+
+  // E2: the page-open ping was refused on a load, before any deliberate action. A read: signed out
+  // shows the full sign-in page, never the dialog; the same account stays; another account reloads;
+  // a read that cannot be checked changes nothing. Should the person have done something while the
+  // ping was out, ruling 3 decides as everywhere else: the dialog, which keeps it.
+  const refusedOnLoad = useCallback(async () => {
+    const next = await readConfirmed();
+    const previous = sessionNow.current;
+    if (!next || previous?.kind !== "signedIn") return;
+    if (next.kind === "signedIn") {
+      if (next.accountId !== previous.accountId) { location.reload(); return; }
+      if (next.name !== previous.name || next.role !== previous.role) applySession(next);
+      return;
+    }
+    if (next.kind !== "signedOut") return;
+    const ended = endedFrom(previous, next);
+    if (ended) enterEnded(ended);
+    else applySession(next);
+  }, [applySession, endedFrom, enterEnded, readConfirmed]);
+
+  /** The page-open ping, once per page load; always sent. */
+  const pageOpened = useCallback(async () => {
+    if (pageOpen.current.sent) return;
+    pageOpen.current.sent = true;
+    const outcome = await usePing.current.pageOpened();
+    if (outcome === "signedOut" && live.current) refusedOnLoad();
+  }, [refusedOnLoad]);
+
+  /**
+   * The load's session read answered: signed in and visible sends the page-open ping now; signed in
+   * and hidden waits for the first show. Not at /invite, where the app is never shown.
+   */
+  const decidePageOpen = useCallback((next) => {
+    if (pageOpen.current.decided) return;
+    pageOpen.current.decided = true;
+    if (next.kind !== "signedIn" || isInvitePath(location.pathname)) return;
+    if (document.visibilityState === "visible") pageOpened();
+    else pageOpen.current.loadedHidden = true;
+  }, [pageOpened]);
+
+  // A deliberate in-app opening (My account, the invite panel): a ping unless one went out less than
+  // 60 seconds before, only while the page is visible and signed in. A refusal is E1.
+  const deliberateOpening = useCallback(async () => {
+    if (sessionNow.current?.kind !== "signedIn" || document.visibilityState !== "visible") return;
+    const outcome = await usePing.current.deliberateOpening();
+    if (outcome === "signedOut" && live.current) sessionLost();
+  }, [sessionLost]);
+
+  // The sign-in in place (E6, the same account): always sent. A refusal is E1.
+  const signedInInPlace = useCallback(async () => {
+    const outcome = await usePing.current.signedInInPlace();
+    if (outcome === "signedOut" && live.current) sessionLost();
+  }, [sessionLost]);
+
+  // This tab's own token rotation (a password change, "Sign out everywhere else") succeeded: the
+  // other tabs are told, so a read of theirs on the old cookie is confirmed (ruling 1).
+  const sessionRotated = useCallback(() => {
+    postSessionChange("session-changed");
+  }, []);
 
   // What counts as deliberate (`deliberate`, above).
   useEffect(() => {
@@ -465,9 +591,17 @@ function Start() {
 
   // The session-ended dialog's state (spec 7a1): its sign-in or second step in flight, a visibility
   // read waiting for it to settle, and the read after its sign-in that could not be checked.
+  //
+  // Story 1.6, spec 7b: message-started reads wait as visibility reads do. While held they are
+  // coalesced into one: `deferredCheck` is the strongest source that waited (a `signed-out` message,
+  // then a `session-changed` message, then a visibility change), and it runs only if the dialog is
+  // still open. Only the dialog holds reads: on the full sign-in
+  // page nothing is kept, and the generation rule stops a stale read being applied, so reads there
+  // run at once, as spec 5's round-5 path and spec 7a1's row-10 settlement rely on (orchestrator
+  // ruling of 2026-11-28, closing spec 7a1's deferred row 11 as not built).
   const dialogInFlight = useRef(false);
-  const deferredCheck = useRef(false);
-  const visibleCheck = useRef(null);
+  const deferredCheck = useRef(null);
+  const checkSessionNow = useRef(null);
   const [endedCheckFailed, setEndedCheckFailed] = useState(false);
 
   // E6: the dialog's sign-in (password, or second step) completed. A read, which takes the next
@@ -481,8 +615,11 @@ function Start() {
   // cannot retire it and leave the dialog on its form; one that waited runs afterwards only if the
   // dialog is still open (otherwise this read was the one read after settling).
   const endedReading = useRef(false);
+  //
+  // Spec 7b: the same account sends the sign-in-in-place ping, always. A `signed-out` message that
+  // waited is not covered by this read (it shows the full sign-in page when the dialog stays).
   const signedInAgain = useCallback(async () => {
-    deferredCheck.current = false;
+    if (deferredCheck.current !== "signed-out") deferredCheck.current = null;
     endedReading.current = true;
     try {
       const mine = ++sessionCheck.current;
@@ -493,8 +630,9 @@ function Start() {
       if (next.kind === "signedIn") {
         if (next.accountId !== previous.accountId) { location.reload(); return; }
         setEndedCheckFailed(false);
-        deferredCheck.current = false;
+        deferredCheck.current = null;
         applySession(next);
+        signedInInPlace();
         return;
       }
       setEndedCheckFailed(next.kind !== "signedOut");
@@ -503,20 +641,26 @@ function Start() {
       runDeferredCheck();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refs and a function that reads refs only
-  }, [applySession]);
+  }, [applySession, signedInInPlace]);
 
-  /** True while visibility reads in `ended` wait: the dialog's sign-in, second step or sign-out, or its own read. */
+  /** True while visibility and message-started reads in `ended` wait: the dialog's sign-in, second step or sign-out, or its own read. */
   function readsWait() {
     return dialogInFlight.current || endedReading.current;
   }
 
-  /** Runs a visibility read that waited, once nothing holds it, in a later task. */
+  /** Holds a read of `source` until `readsWait()` is over; the strongest source that waited is kept. */
+  function deferCheck(source) {
+    deferredCheck.current = strongerSource(deferredCheck.current, source);
+  }
+
+  /** Runs the one read that waited, once nothing holds it, in a later task, if the dialog is still open. */
   function runDeferredCheck() {
     if (!deferredCheck.current || readsWait()) return;
     setTimeout(() => {
       if (!deferredCheck.current || readsWait()) return;
-      deferredCheck.current = false;
-      if (sessionNow.current?.kind === "ended") visibleCheck.current?.();
+      const source = deferredCheck.current;
+      deferredCheck.current = null;
+      if (sessionNow.current?.kind === "ended") checkSessionNow.current?.(source);
     }, 0);
   }
 
@@ -545,17 +689,18 @@ function Start() {
   }, [applySession, sessionChanging]);
 
   // A deliberate sign-out the server confirmed (the account menu's, or the dialog's): the full
-  // sign-in page.
+  // sign-in page, and the other tabs are told (spec 7b).
   const signedOut = useCallback(() => {
     sessionChanging();
     applySession({ kind: "signedOut", installationName: installationName.current });
+    postSessionChange("signed-out");
   }, [applySession, sessionChanging]);
 
   // Leaving `ended` (or entering it) starts the dialog afresh.
   const endedNow = session?.kind === "ended";
   useEffect(() => {
     dialogInFlight.current = false;
-    deferredCheck.current = false;
+    deferredCheck.current = null;
     setEndedCheckFailed(false);
   }, [endedNow]);
 
@@ -563,8 +708,13 @@ function Start() {
     if (!live.current) return;
     if (state === "open" && !isSetupPath(location.pathname)) history.replaceState(null, "", SETUP_PATH);
     setSetup((current) => ({ state, attempt: (current?.attempt ?? 0) + 1 }));
-    if (state === "closed" && !isSetupPath(location.pathname)) applySession(await readSession());
-  }, [applySession]);
+    if (state === "closed" && !isSetupPath(location.pathname)) {
+      const next = await readSession();
+      applySession(next);
+      // Spec 7b: the load's read decides the page-open ping.
+      if (live.current) decidePageOpen(next);
+    }
+  }, [applySession, decidePageOpen]);
 
   useEffect(() => {
     readSetupState().then(applySetupState);
@@ -582,52 +732,141 @@ function Start() {
   // dialog's sign-in or second step is in flight and runs once it settles; the same account signed
   // in again (in another tab) closes the dialog, another account reloads, and signed out or a read
   // that cannot be checked changes nothing.
+  //
+  // Story 1.6, spec 7b (E4, E5; D-11): a message from another tab runs the same read, in any kind but
+  // set-up (a visibility read does not run in `unknown`, as before). A `session-changed` message's
+  // read acts as the visibility read, except that a move into `ended` posts nothing; a `signed-out`
+  // message's read shows the full sign-in page when the session is gone, closes the dialog for the
+  // same account, reloads for another, and shows "Sign-in cannot be checked" when it cannot be
+  // checked. A visibility read's own move into `ended` tells the other tabs. A page loaded hidden
+  // sends its page-open ping after its first show's read answers signed in. Messages that come
+  // while such a read runs do not start another: once it answers, it is read once more (the
+  // confirming read when it answered signed out, ruling 1): however many came, they share that one
+  // read, which starts after every one of them.
+  // In `ended`, a read waits while the dialog's sign-in, second step or sign-out is in flight and
+  // runs once it settles (`deferCheck`); on the full sign-in page it runs at once, under the
+  // generation rule (orchestrator ruling of 2026-11-28).
+  const checkRun = useRef(null);
+  const checkSession = useCallback(async (source) => {
+    const kind = sessionNow.current?.kind;
+    if (kind !== "signedIn" && kind !== "signedOut" && kind !== "ended" && kind !== "unknown") return;
+    if (kind === "unknown" && source === "visibility") return;
+    if (kind === "ended" && readsWait()) {
+      deferCheck(source);
+      return;
+    }
+    const running = checkRun.current;
+    if (running && source !== "visibility") {
+      running.pending = strongerSource(running.pending, source);
+      return;
+    }
+    // A newer visibility read takes over the one running, and what came while it ran.
+    const run = { source: strongerSource(running?.source, source), pending: running?.pending ?? null };
+    checkRun.current = run;
+    const firstShow = source === "visibility" && kind === "signedIn" && firstShowPingDue({
+      loadedHidden: pageOpen.current.loadedHidden, pageOpenSent: pageOpen.current.sent, visibilityState: document.visibilityState,
+    });
+    // `loadedHidden` is not cleared here: the page-open ping, once sent, rules out any other (a show
+    // whose read is retired, taken over or cannot be checked leaves it for the next show).
+    let leftOver = null;
+    try {
+      let confirmed = false;
+      for (;;) {
+        const seen = changedMessages.current;
+        const startedAt = Date.now();
+        // Each read gets a generation; a read that finishes after a newer one began, after the
+        // sign-in page confirmed a sign-out (`sessionEnded`), or after a change of session began or
+        // was applied (`sessionChanging`), is ignored, so an out-of-date answer never replaces a
+        // newer one. So is one that finishes after the page changed kind.
+        const mine = ++sessionCheck.current;
+        const next = await readSession();
+        if (!live.current || checkRun.current !== run) return;
+        if (mine !== sessionCheck.current || sessionNow.current?.kind !== kind) {
+          // A message's read retired by a newer change is read again (it is never dropped); a
+          // visibility read retired so is not, as before.
+          leftOver = strongerSource(run.source === "visibility" ? null : run.source, run.pending);
+          return;
+        }
+        if (!confirmed && kind === "signedIn" && needsConfirmingRead({
+          answer: next.kind, messagesBefore: seen, messagesNow: changedMessages.current, lastMessageAt: lastChangedAt.current, now: startedAt,
+        })) {
+          confirmed = true;
+          run.source = strongerSource(run.source, run.pending);
+          run.pending = null;
+          continue;
+        }
+        if (run.pending) {
+          run.source = strongerSource(run.source, run.pending);
+          run.pending = null;
+          continue;
+        }
+        applyChecked(run.source, kind, next, firstShow);
+        return;
+      }
+    } finally {
+      if (checkRun.current === run) checkRun.current = null;
+      if (leftOver) checkSessionNow.current?.(leftOver);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refs and functions that read refs only
+  }, [applySession, endedFrom, enterEnded, pageOpened]);
+  checkSessionNow.current = checkSession;
+
+  /** Applies a read `checkSession` made in `kind`, started by `source`. */
+  function applyChecked(source, kind, next, firstShow) {
+    const previous = sessionNow.current;
+    const sameAccount = next.kind === "signedIn" && previous?.accountId === next.accountId;
+    const unchanged = previous?.kind === next.kind && previous?.accountId === next.accountId && previous?.name === next.name && previous?.role === next.role;
+    if (source === "signed-out" && (kind === "signedIn" || kind === "ended")) {
+      if (next.kind === "signedIn" && !sameAccount && !isInvitePath(location.pathname)) { location.reload(); return; }
+      if (!unchanged) applySession(next);
+      if (firstShow && next.kind === "signedIn") pageOpened();
+      return;
+    }
+    if (next.kind !== "signedIn" && next.kind !== "signedOut") return;
+    if (kind === "ended") {
+      if (next.kind !== "signedIn") return;
+      if (!sameAccount) { location.reload(); return; }
+      applySession(next);
+      return;
+    }
+    if (kind === "signedOut" || kind === "unknown") {
+      if (!unchanged) applySession(next);
+      return;
+    }
+    // Accounts are told apart by their identifier, never their name (story 1.4, CAP-9).
+    if (next.kind === "signedIn" && !sameAccount && !isInvitePath(location.pathname)) {
+      location.reload();
+      return;
+    }
+    const ended = endedFrom(previous, next);
+    if (ended) {
+      if (source === "visibility") enterEnded(ended);
+      else applySession(ended);
+      return;
+    }
+    if (!unchanged) applySession(next);
+    if (firstShow && next.kind === "signedIn") pageOpened();
+  }
+
   const signedState = session?.kind;
   useEffect(() => {
     if (signedState !== "signedIn" && signedState !== "signedOut" && signedState !== "ended") return undefined;
-    let current = true;
-    // Each check gets a generation; a read that an older check started and that finishes after a
-    // newer one began, after the sign-in page confirmed a sign-out (`sessionEnded`), or after a change
-    // of session began or was applied (`sessionChanging`), is ignored,
-    // so an out-of-date answer never replaces a newer one.
-    async function visible() {
-      if (document.visibilityState !== "visible") return;
-      if (sessionNow.current?.kind === "ended" && readsWait()) {
-        deferredCheck.current = true;
-        return;
-      }
-      const mine = ++sessionCheck.current;
-      const next = await readSession();
-      if (!current || mine !== sessionCheck.current || (next.kind !== "signedIn" && next.kind !== "signedOut")) return;
-      const previous = sessionNow.current;
-      if (previous?.kind === "ended") {
-        if (next.kind !== "signedIn") return;
-        if (next.accountId !== previous.accountId) { location.reload(); return; }
-        applySession(next);
-        return;
-      }
-      // Accounts are told apart by their identifier, never their name (story 1.4, CAP-9).
-      if (previous?.kind === "signedIn" && next.kind === "signedIn" && previous.accountId !== next.accountId
-        && !isInvitePath(location.pathname)) {
-        location.reload();
-        return;
-      }
-      const ended = endedFrom(previous, next);
-      if (ended) {
-        applySession(ended);
-        return;
-      }
-      if (previous?.kind === next.kind && previous?.accountId === next.accountId && previous?.name === next.name && previous?.role === next.role) return;
-      applySession(next);
+    function visible() {
+      if (document.visibilityState === "visible") checkSessionNow.current?.("visibility");
     }
-    visibleCheck.current = visible;
     document.addEventListener("visibilitychange", visible);
-    return () => {
-      current = false;
-      if (visibleCheck.current === visible) visibleCheck.current = null;
-      document.removeEventListener("visibilitychange", visible);
-    };
-  }, [signedState, applySession]);
+    return () => document.removeEventListener("visibilitychange", visible);
+  }, [signedState]);
+
+  // One subscription to the module's one channel (spec 7b); a message this tab posted never comes
+  // back to it.
+  useEffect(() => subscribeSessionChanges((kind) => {
+    if (kind === "session-changed") {
+      changedMessages.current += 1;
+      lastChangedAt.current = Date.now();
+    }
+    checkSessionNow.current?.(kind);
+  }), []);
 
   if (setup === null) return null;
   if (setup.state === "open" || setup.state === "unknown" || (setup.state === "closed" && isSetupPath(location.pathname))) {
@@ -660,6 +899,10 @@ function Start() {
       onAccountChanged={accountChanged}
       onSessionLost={sessionLost}
       onRetry={signedInFromPage}
+      // Spec 7b: the app's deliberate openings send the use ping; its own token rotations are told
+      // to the other tabs.
+      onDeliberateOpening={deliberateOpening}
+      onSessionRotated={sessionRotated}
       ended={{
         checkFailed: endedCheckFailed,
         onRecheck: signedInAgain,

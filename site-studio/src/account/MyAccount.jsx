@@ -587,9 +587,10 @@ function Overview({ state, notice, onTurnOn, onFresh, onTurnOff }) {
  * over the app only when the session is really gone) and resolves to the line to show, or null
  * (story 1.6, spec 7a2, E1); `onAccountChanged` has the app read the session again after a saved
  * name (the menu shows it) or an `account_changed` refusal (E11); `onSessionChanging` retires the
- * session reads in flight across a token rotation.
+ * session reads in flight across a token rotation. `onSessionRotated` is told when a password change
+ * or "Sign out everywhere else" succeeded, so the other tabs are told (story 1.6, spec 7b).
  */
-export default function MyAccount({ onClose, onSessionLost, onAccountChanged, onSessionChanging }) {
+export default function MyAccount({ onClose, onSessionLost, onAccountChanged, onSessionChanging, onSessionRotated }) {
   const headingId = useId();
   const sectionId = useId();
   const dialog = useRef(null);
@@ -639,6 +640,8 @@ export default function MyAccount({ onClose, onSessionLost, onAccountChanged, on
   const wrongAccount = useCallback(() => { accountChanged.current?.(); }, []);
   const sessionChangingNow = useRef(onSessionChanging);
   sessionChangingNow.current = onSessionChanging;
+  const sessionRotatedNow = useRef(onSessionRotated);
+  sessionRotatedNow.current = onSessionRotated;
   // The account the dialog first read: every change sends its identifier (D-8). A later read that
   // answers another account (another tab signed in as someone else) is not shown, so a change can
   // never be sent for an account the dialog did not show; the server's `account_changed` covers the
@@ -728,7 +731,10 @@ export default function MyAccount({ onClose, onSessionLost, onAccountChanged, on
     refreshAccount();
   }, [refreshAccount]);
 
+  // Called only on a `done` reply of the password change or "Sign out everywhere else", each of which
+  // rotated this session's token (spec 7b: the other tabs are told).
   const othersEnded = useCallback(() => {
+    sessionRotatedNow.current?.();
     ++accountGeneration.current;
     setAccount((current) => (current ? { ...current, sessions: current.sessions.filter((session) => session.current) } : current));
     refreshAccount();

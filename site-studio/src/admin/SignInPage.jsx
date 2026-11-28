@@ -6,6 +6,7 @@ import { CODE_FIELD_MAX_LENGTH } from '../../shared/twoStep.ts';
 import { SIGN_IN_FIELDS, createSecondStepRun, requestSignOut, submitSignIn } from './signInClient.js';
 import { SECOND_STEP_FIELD_MESSAGES, checkSecondStepCode } from './secondStepRules.js';
 import { SIGN_OUT_NOT_CONFIRMED } from '../AccountMenu.jsx';
+import { postSessionChange } from '../sessionChannel.js';
 import './signin.css';
 
 // The sign-in page (S-26, FR-67, story 1.3). Shown to anyone not signed in once an administrator
@@ -250,7 +251,11 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
       setSending(false);
     }
     onSessionChanging?.();
-    if (result.kind === 'signedIn') return onSignedIn({ name: result.name });
+    if (result.kind === 'signedIn') {
+      // This tab's own sign-in: the other tabs are told, so each runs one read (story 1.6, spec 7b).
+      postSessionChange('session-changed');
+      return onSignedIn({ name: result.name });
+    }
     if (result.kind === 'field') {
       setErrors({ [result.field]: FIELD_MESSAGES[result.field] });
       refs.current[result.field]?.focus();
@@ -467,7 +472,11 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
     // session (`endLeftSession`); nothing more is done here.
     if (!mounted.current) return;
     onSessionChanging?.();
-    if (result.kind === 'signedIn') return onSignedIn({ name: result.name });
+    if (result.kind === 'signedIn') {
+      // As for the password sign-in: this tab's own sign-in is told to the other tabs (spec 7b).
+      postSessionChange('session-changed');
+      return onSignedIn({ name: result.name });
+    }
     switch (result.kind) {
       case 'restart':
         showPasswordForm(result.message);

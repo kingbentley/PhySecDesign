@@ -196,3 +196,7 @@ Run in `site-studio/` on the final code, one command at a time, Playwright outpu
 - The whole browser suite (`npm run test:browser` run as its two parts, the build then Playwright, so the output stays outside the repository): 374 passed, 187 per project, none failed, skipped or flaky; 163 per project at the start, plus the 24 new tests in `session-in-place.spec.mjs`.
 
 Not run: `npm run test:server` and `npm run smoke:selfhost` (no server file changed, and this spec's Verification does not name them). `sprint-status.yaml` was not changed (the brief forbids it; the workflow's sync to `review` was skipped). Nothing was deployed or pushed.
+
+### Orchestrator ruling on the build (2026-11-28)
+
+Dated note, outside the frozen block, recorded by spec 7b's build session at the orchestrator's request. Orchestrator ruling (Claude, accepted on Kevin's instruction, 2026-11-28): the orchestrator's rerun on `2d6e402` gave 355 unit tests, 730 server tests, 374 browser tests and a passing self-hosted smoke test. It accepted the seven declined triage rows (4, 7, 8, 9, 12, 13, 18) and the nine leftover notes as built. That includes two points: the resume keeps all four two-step views, and when My account's load is refused while the session is live, it shows the renewed-meanwhile line with Try again.

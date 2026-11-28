@@ -24,8 +24,11 @@ export const MY_ACCOUNT_NOT_LOADED = 'My account could not be loaded. Check the 
  * `onSignedOut` is for the menu's deliberate sign-out only; a request of My account or the invite
  * panel refused as not signed in goes to `onSessionLost`, which reads the session first and resolves
  * to the line the form shows, or null (spec 7a2, E1).
+ * `onDeliberateOpening` is told when My account or the invite panel opens (the use ping, at most one
+ * a minute; spec 7b, D-1); `onSessionRotated`, given to My account, when its password change or
+ * "Sign out everywhere else" succeeded, so the other tabs are told (D-11).
  */
-export function AccountMenu({ name, role, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost }) {
+export function AccountMenu({ name, role, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -51,6 +54,7 @@ export function AccountMenu({ name, role, onSignedOut, onAccountChanged, onSessi
       if (mine !== request.current) return;
       setOpen(false);
       setInvitePanel(() => module.default);
+      onDeliberateOpening?.();
     } catch {
       if (mine === request.current) setError(INVITE_NOT_LOADED);
     }
@@ -70,6 +74,7 @@ export function AccountMenu({ name, role, onSignedOut, onAccountChanged, onSessi
       if (mine !== request.current) return;
       setOpen(false);
       setMyAccount(() => module.default);
+      onDeliberateOpening?.();
     } catch {
       if (mine === request.current) setError(MY_ACCOUNT_NOT_LOADED);
     }
@@ -157,7 +162,7 @@ export function AccountMenu({ name, role, onSignedOut, onAccountChanged, onSessi
         </div>
       )}
       {InvitePanel && isAdministrator && <InvitePanel onClose={closeInvite} onSessionLost={onSessionLost}/>}
-      {MyAccount && <MyAccount onClose={closeMyAccount} onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}/>}
+      {MyAccount && <MyAccount onClose={closeMyAccount} onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging} onSessionRotated={onSessionRotated}/>}
     </div>
   );
 }
