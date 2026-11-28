@@ -24,7 +24,9 @@ import { ticketField, type TwoStepStore } from "./twoStepStore";
 //   whatever follows; then the refusals in D-5's order; on success the new hash, the counts cleared,
 //   the account's other sessions, pending sign-ins and tickets ended and the current session rotated
 //   (spec 2b's `endOthersAndRotate`, with its 60-second tombstone), and the marker floor set to the
-//   deciding time. The reply's marker is signed with that same time, so it is never below its floor.
+//   deciding time, never lowered. The reply's marker is signed with the floor as stored (the deciding
+//   time, or a higher floor an earlier change left when the two decided out of order), so it is never
+//   below its floor (pull request 14, review round 1).
 //
 // No refusal carries a value; nothing here logs.
 
@@ -71,7 +73,7 @@ export interface PasswordChanged {
   identifier: string;
   /** The current session's new token: goes only into the `Set-Cookie` line; never logged. */
   sessionToken: string;
-  /** A fresh marker signed with the deciding time, which is the account's new marker floor. */
+  /** A fresh marker signed with the account's marker floor as stored after the change (the deciding time, or a higher floor already there). */
   marker: string;
 }
 
@@ -179,15 +181,17 @@ export class AccountStore {
       );
       this.signIn.clearCounts({ emailKey: ticket.email_key, markerId: ticket.marker_id, addressFailureId: ticket.address_failure_id });
       const sessionsEnded = this.signIn.endOthersAndRotate(live.id, tokenHash, session.tokenHash, decideAt);
-      this.signIn.setMarkerFloor(live.id, decideAt);
-      return { sessionsEnded, accountId: live.id, markerId: ticket.marker_id ?? freshMarkerId };
+      const floor = this.signIn.setMarkerFloor(live.id, decideAt);
+      return { sessionsEnded, accountId: live.id, markerId: ticket.marker_id ?? freshMarkerId, floor };
     });
 
     return {
       sessionsEnded: decided.sessionsEnded,
       identifier,
       sessionToken: session.sessionToken,
-      marker: await this.signIn.sessionMarker(session, decided.accountId, decided.markerId, decideAt),
+      // Signed at the floor as stored, so a change deciding before an earlier change's floor still
+      // answers a marker that counts (pull request 14, review round 1).
+      marker: await this.signIn.sessionMarker(session, decided.accountId, decided.markerId, decided.floor),
     };
   }
 }

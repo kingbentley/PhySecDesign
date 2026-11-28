@@ -580,9 +580,12 @@ export const HANDLERS: RouteHandlers = {
   // A password change (story 1.6, D-5; C2 as ruled). The router has already checked the origin and
   // the app's header, then the input (the new password's length after NFKC), and recorded the use.
   // Order: a full hash queue is refused as busy before anything else; the account's email is read
-  // (read-only, retried once); a new password equal to it is `invalid_input` naming `newPassword`,
-  // before anything is counted; the counted check (`accountCheck`, purpose `change_password`, with
-  // the page's account); the current password through the queue; a wrong one completes the ticket as
+  // (read-only, retried once); a page showing another account than that read's is `account_changed`
+  // (pull request 14, review round 1: so a password equal to another account's email never answers a
+  // field error; the deciding step checks again); a new password equal to the email is
+  // `invalid_input` naming `newPassword`, before anything is counted; the counted check
+  // (`accountCheck`, purpose `change_password`, with the page's account); the current password
+  // through the queue; a wrong one completes the ticket as
   // a failure with no second hash; a right one is followed by the new hash through the queue, then
   // the completion with the email read and the hash. A busy second hash completes the ticket as a
   // failure, so it is consumed with the count left raised, and answers busy. Never retried.
@@ -591,6 +594,7 @@ export const HANDLERS: RouteHandlers = {
     const { namespace, id } = installation(env);
     const profile = await callObject<AccountProfile>(namespace, id, "accountProfile", { cookies: context.cookies }, { idempotent: true });
     if (!profile.ok) return profile;
+    if (profile.value.accountId !== input.accountId) return refused("account_changed");
     const email = profile.value.email;
     if (passwordEqualsEmail(input.newPassword, email)) {
       return { ok: false, status: REFUSALS.invalid_input.status, body: refusalBody("invalid_input", { field: "newPassword" }) };

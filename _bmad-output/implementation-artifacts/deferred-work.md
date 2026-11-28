@@ -542,3 +542,29 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Orchestrator ruling of 2026-11-27 on spec 6's build (Claude, accepted on Kevin's instruction), recorded in spec 6's file.
   owner: story 1.6 spec 7a2 (`7a2-refused-requests-reach-the-dialog`); its builder adds a test for each in both projects, or says why one cannot be written.
   Status: closed by spec 7a2's commit ("Story 1.6 spec 7a2: refused requests reach the dialog", 2026-11-27): tests "Close and Escape held: …" (row 1), "After a saved name: …" (row 3) and "Read again after an unsettled change: …" (row 4) in `session-in-place.spec.mjs`, both projects. Recorded by orchestrator ruling (Claude, accepted on Kevin's instruction, 2026-11-27).
+
+## Deferred from: story 1.6, pull request 14, CodeRabbit review round 1 (2026-11-28)
+
+- source_spec: `_bmad-output/specs/spec-story-1-6-my-account-and-sessions/stories/review-round-1.md` (finding 26, `src/account/pendingInput.js` ~133)
+  summary: `removePendingIfEquals` reads the entry and then removes it in two steps, so another tab's name written between the read and the removal can be removed with it; compare and delete is not atomic across tabs.
+  evidence: Holds as described. Web Storage gives no lock across tabs, so closing the gap needs cross-tab locking (Web Locks, or a lock record kept in storage). The window is the few milliseconds between two synchronous storage calls, on one display-name field, after a save in another tab. The lost value is a name not yet saved; it is still on that other tab's screen and in its memory, and its next keystroke writes it again.
+  owner: none named. Revisit if pending input grows beyond the display name (more fields, or content where losing a draft costs more).
+  Status: declined by orchestrator ruling of 2026-11-28 (Kevin approved the orchestrator's recommended verdicts the same day: "Yes, start the fixes"); open as a known limit.
+
+- source_spec: `_bmad-output/specs/spec-story-1-6-my-account-and-sessions/stories/review-round-1.md` (finding 27, `src/account/pendingInput.js` ~144)
+  summary: `removePending` returns nothing when `storage.removeItem` throws, so a deliberate sign-out that confirmed "Sign out and remove it" cannot tell the person the removal failed; the entry could stay in storage.
+  evidence: Holds as described. It happens only when storage throws on a removal after the entry was written. The spec already rules that storage that throws gives no warning (spec 8's frozen block, "No storage … sign-out has no warning"). The entry is offered only to its own account, after that account signs in again in this browser, and is purged at 7 days.
+  owner: none named.
+  Status: declined by orchestrator ruling of 2026-11-28 (Kevin approved the orchestrator's recommended verdicts the same day); open as a known limit.
+
+- source_spec: `_bmad-output/specs/spec-story-1-6-my-account-and-sessions/stories/review-round-1.md` (finding 6; spec 8's triage row 19)
+  summary: In two tabs where tab 2 still shows account A and B has signed in elsewhere in the browser, Save name in tab 2 sends A's typed name with A's `accountId` under B's cookie; the server refuses it `account_changed` and stores nothing, but the name is sent.
+  evidence: Holds as described. The page cannot know that the cookie changed before it sends. Finding 2 of the same round binds My account to the page's account, which closes the case where the dialog is first opened after the change (no Profile, and so no A's name, is drawn for B's read). Spec 8's triage row 19 said the claim was false; it is corrected by a dated note in that file (the name is sent and refused).
+  owner: none named.
+  Status: declined (no code change) by orchestrator ruling of 2026-11-28 (Kevin approved the orchestrator's recommended verdicts the same day).
+
+- source_spec: `_bmad-output/specs/spec-story-1-6-my-account-and-sessions/stories/review-round-1.md` (Review Triage Log, rows R7 and R8)
+  summary: Four branches added this round have no browser test: My account's load when the session read names another account than the account read (only the two-step email arm is tested), the page's session read that `wrongAccount` starts on that mismatch, `refreshAccount` meeting a read of another account, and two of Save name's settle paths (an edit typed back to the saved name during a save that fails; a stored name that differs from the one sent).
+  evidence: Raised by this round's review layer (Blind Hunter) and confirmed against `src/account/MyAccount.jsx`. The code paths are small and reuse paths that are tested (`wrongAccount`, compare and delete). A mocked session read naming another account also drives the page's own reload logic, so a test needs its own fixtures.
+  owner: story 1.6's next review round if one is run, else story 10.1 (the browser harness).
+  Status: open, deferred.

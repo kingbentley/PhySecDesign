@@ -21,7 +21,7 @@ import {
   readPendingName,
   removePending,
   removePendingIfEquals,
-  removedName,
+  removedEntryHolds,
   writePendingName,
 } from "./account/pendingInput.js";
 import { REFUSALS } from "../shared/refusal.ts";
@@ -308,7 +308,8 @@ function Signed({ session, onSignedIn, onSignedOut, onSessionEnded, onSessionCha
     const withAccount = session.kind !== "none";
     // Keyed on the account's identifier, not its name: two accounts may share a name (CAP-9). So a
     // name saved on My account is applied with the same key and <App> is not remounted (story 1.6).
-    const account = withAccount ? { name: session.name, role: session.role } : null;
+    // The identifier goes to My account too, which shows only this account (pull request 14, review round 1).
+    const account = withAccount ? { name: session.name, role: session.role, accountId: session.accountId } : null;
     const page = access
       ? <RevisionReviewPage key={hash} access={access}/>
       : (
@@ -420,7 +421,8 @@ function Start() {
     function shown() {
       if (document.visibilityState !== "visible") return;
       const now = Date.now();
-      purgePending({ storage: pageStorage(), now });
+      // The purge reads the clock after each entry it reads (pull request 14, review round 1).
+      purgePending({ storage: pageStorage(), now: () => Date.now() });
       if (pendingNow.current && pendingExpired(pendingNow.current.changedAt, now)) holdPending(null);
       if (offerNow.current && pendingExpired(offerNow.current.changedAt, now)) holdOffer(null);
     }
@@ -444,7 +446,9 @@ function Start() {
       }
       if (event.newValue !== null) return;
       const mine = pendingNow.current;
-      if (mine && event.key === pendingKey(mine.accountId) && removedName(event.oldValue) === mine.value) holdPending(null);
+      // The removed entry must be this tab's draft itself, its `changedAt` too: the same text written
+      // again after the removal is a newer draft (pull request 14, review round 1).
+      if (mine && event.key === pendingKey(mine.accountId) && removedEntryHolds(event.oldValue, mine)) holdPending(null);
     }
     window.addEventListener("storage", changed);
     return () => window.removeEventListener("storage", changed);
@@ -453,6 +457,11 @@ function Start() {
   // Counts the session states applied, so a read can tell whether a newer one was applied while it
   // ran (`signedInFromPage`).
   const sessionApplied = useRef(0);
+  // Counts the conclusive answers (signed in or signed out) of the visibility and message reads,
+  // applied or not: a newer read that found the session signed out on the sign-in page changes
+  // nothing on screen, yet makes an older sign-in-page read stale (`signedInFromPage`; pull request
+  // 14, review round 1). A read that cannot be checked, or is still running, does not count.
+  const sessionObserved = useRef(0);
   // Story 1.6, spec 7a1 (ruling 3): whether the person has done something deliberate in the app
   // since it last opened (typed in a field, submitted a form, or pressed something, such as opening
   // a dialog). Until then a session found signed out shows the full sign-in page: there is nothing
@@ -493,6 +502,8 @@ function Start() {
   // page's time when the last one came, for the confirming read.
   const changedMessages = useRef(0);
   const lastChangedAt = useRef(null);
+  // The `signed-out` messages from other tabs, counted (`signedInAgain`; review round 1).
+  const signedOutMessages = useRef(0);
 
   /**
    * A session read under the generation rule (it takes the next `sessionCheck`; null when a newer
@@ -822,10 +833,15 @@ function Start() {
   const endedReading = useRef(false);
   //
   // Spec 7b: the same account sends the sign-in-in-place ping, always. A `signed-out` message that
-  // waited is not covered by this read (it shows the full sign-in page when the dialog stays).
+  // waited is not covered by this read (it shows the full sign-in page when the dialog stays). When
+  // the dialog closes as the same account, a `signed-out` message that came while this read ran (so
+  // after it was sent: a message before it is covered by it, spec 7b) is not dropped: its own read
+  // starts right after the session is applied and the ping sent, so another tab's deliberate
+  // sign-out still applies (pull request 14, review round 1).
   const signedInAgain = useCallback(async () => {
     if (deferredCheck.current !== "signed-out") deferredCheck.current = null;
     endedReading.current = true;
+    const signedOutBefore = signedOutMessages.current;
     try {
       const mine = ++sessionCheck.current;
       const next = await readSession();
@@ -835,9 +851,11 @@ function Start() {
       if (next.kind === "signedIn") {
         if (next.accountId !== previous.accountId) { location.reload(); return; }
         setEndedCheckFailed(false);
+        const signedOutWaited = signedOutMessages.current !== signedOutBefore;
         deferredCheck.current = null;
         applySession(next);
         signedInInPlace();
+        if (signedOutWaited) checkSessionNow.current?.("signed-out");
         return;
       }
       setEndedCheckFailed(next.kind !== "signedOut");
@@ -884,12 +902,15 @@ function Start() {
   // started after it that answered first). A newer read that failed, or is still running, does not
   // hold it back: one that failed applies nothing, which would leave a person who has just signed in
   // on the sign-in page, and one still running applies after it (spec 7a1, settling spec 5's
-  // deferred row 10).
+  // deferred row 10). A newer read that concluded (signed in or signed out) while it ran makes it
+  // stale even when that answer changed nothing on screen: another tab's sign-out meanwhile must not
+  // be undone by this older answer (`sessionObserved`; pull request 14, review round 1).
   const signedInFromPage = useCallback(async () => {
     sessionChanging();
     const appliedBefore = sessionApplied.current;
+    const observedBefore = sessionObserved.current;
     const next = await readSession();
-    if (!live.current || sessionApplied.current !== appliedBefore) return;
+    if (!live.current || sessionApplied.current !== appliedBefore || sessionObserved.current !== observedBefore) return;
     applySession(next);
   }, [applySession, sessionChanging]);
 
@@ -1005,6 +1026,7 @@ function Start() {
           run.pending = null;
           continue;
         }
+        if (next.kind === "signedIn" || next.kind === "signedOut") sessionObserved.current += 1;
         applyChecked(run.source, kind, next, firstShow);
         return;
       }
@@ -1068,7 +1090,10 @@ function Start() {
   useEffect(() => subscribeSessionChanges((kind) => {
     // E5 (spec 8): another tab's confirmed deliberate sign-out drops this tab's pending input at
     // once, before the read and whatever it finds; it is never written back.
-    if (kind === "signed-out") dropPending();
+    if (kind === "signed-out") {
+      signedOutMessages.current += 1;
+      dropPending();
+    }
     if (kind === "session-changed") {
       changedMessages.current += 1;
       lastChangedAt.current = Date.now();
@@ -1139,7 +1164,7 @@ function Start() {
 
 // Story 1.6, spec 8 (D-14): pending-input entries 7 days old or more, malformed or dated in the
 // future are removed at every page load, whatever the session, before anything is read or drawn.
-purgePending({ storage: pageStorage(), now: Date.now() });
+purgePending({ storage: pageStorage(), now: () => Date.now() });
 
 createRoot(document.getElementById("root")).render(
   <React.StrictMode>

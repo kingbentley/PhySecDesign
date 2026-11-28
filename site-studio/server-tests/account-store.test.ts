@@ -619,8 +619,15 @@ describe("the password change (criterion 4, CA-16; D-5)", () => {
       expect(result.ok).toBe(false);
       return result.ok ? null : result.body.error;
     };
-    expect(await refused("changePassword", { ...good, newPassword: randomBase64(12) })).toMatchObject({ code: "invalid_input" });
-    expect(await refused("changePassword", { ...good, currentPassword: randomBase64(12) })).toMatchObject({ code: "invalid_input" });
+    // Neither password is repeated anywhere in the refusal (review round 1).
+    const newPassword = randomBase64(12);
+    const newRefusal = await refused("changePassword", { ...good, newPassword });
+    expect(newRefusal).toMatchObject({ code: "invalid_input" });
+    expect(JSON.stringify(newRefusal)).not.toContain(newPassword);
+    const currentPassword = randomBase64(12);
+    const currentRefusal = await refused("changePassword", { ...good, currentPassword });
+    expect(currentRefusal).toMatchObject({ code: "invalid_input" });
+    expect(JSON.stringify(currentRefusal)).not.toContain(currentPassword);
     expect(await refused("changePassword", { ...good, newPasswordHash: { ...newHash(), n: 16_384 } })).toMatchObject({ code: "invalid_input", field: "newPasswordHash.n" });
     expect(await refused("changePassword", { ...good, newPasswordHash: { ...newHash(), salt: randomBase64(8) } })).toMatchObject({ code: "invalid_input" });
     expect(await refused("accountCheck", { cookies: s1.cookies, address: "unknown", purpose: "change_password" })).toMatchObject({ code: "invalid_input", field: "accountId" });
@@ -761,8 +768,13 @@ describe("markers on a password change (deferred-intake row 2, D-6)", () => {
     expect(await countOf(name, MARKER_FLOORS_TABLE)).toBe(1);
     // A third change deciding at a time earlier than the floor (requests deciding out of order).
     const ticket = valueOf(await checkAt(name, second.cookies, T0 + 2 * MINUTE + SECOND, { accountId: a })).ticket;
-    valueOf(await changeAt(name, { cookies: second.cookies, accountId: a, ticket }, T0 + 90 * SECOND));
+    const third = valueOf(await changeAt(name, { cookies: second.cookies, accountId: a, ticket }, T0 + 90 * SECOND));
     expect(await floorOf(name, a)).toBe(secondFloor);
+    // Its reply's marker is issued at the floor, not before it, so it counts in a sign-in attempt
+    // while the email waits (pull request 14, review round 1).
+    expect(markerIssuedAt(third.marker)).toBe(secondFloor);
+    await emailWaitFrom(name, T0 + 3 * MINUTE);
+    valueOf(await attemptAt(name, { [markerCookieName(third.identifier)]: third.marker }, T0 + 3 * MINUTE + SECOND));
   });
 
   it("a fresh marker whose issue time equals the floor counts (the deciding clock ahead of the request's time)", async () => {

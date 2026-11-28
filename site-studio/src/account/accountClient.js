@@ -67,13 +67,14 @@ export function deviceLine(device) {
 
 /**
  * A session's second line: "Last used ‹local date and time›" in story 1.4's expiry format, or, for
- * the current session within the last minute, "Last used now". `timeZone` is for tests.
+ * the current session within the last minute (and not after this browser's clock), "Last used now". `timeZone` is for tests.
  * @param {string} lastUsedAt
  * @param {{ current?: boolean, now?: number, timeZone?: string }} [options]
  */
 export function lastUsedLine(lastUsedAt, { current = false, now = Date.now(), timeZone } = {}) {
   const at = Date.parse(lastUsedAt);
-  if (current && Number.isFinite(at) && now - at < LAST_USED_NOW_MS) return 'Last used now';
+  // Not for a time after this browser's clock (one behind the server's): pull request 14, review round 1.
+  if (current && Number.isFinite(at) && now - at >= 0 && now - at < LAST_USED_NOW_MS) return 'Last used now';
   return `Last used ${expiryWording(lastUsedAt, timeZone)}`;
 }
 

@@ -310,6 +310,12 @@ test("when the tab becomes visible again after a sign-out elsewhere, the session
   const [server] = servers(testInfo);
   await signIn(page, server.origin);
   await openAccountMenu(page);
+  // The app's own nodes are marked, so a remount (which would draw new ones with the same text and
+  // drop the open menu) cannot pass for the app kept (pull request 14, review round 1).
+  await page.evaluate(() => {
+    document.querySelector('[data-testid="account-name"]').__keptNode = true;
+    document.querySelector('.account-panel[role="group"]').__keptNode = true;
+  });
   await setVisibility(page, "hidden");
   await endSessionThroughApi(playwright, context, server.origin);
   await expect(page.getByTestId("account-name")).toHaveText(ADMIN.name);
@@ -317,6 +323,10 @@ test("when the tab becomes visible again after a sign-out elsewhere, the session
   await expect(page.getByRole("dialog", { name: "Your session has ended" })).toBeVisible();
   await expect(signInHeading(page)).toHaveCount(0);
   await expect(page.getByTestId("account-name")).toHaveCount(1);
+  expect(await page.evaluate(() => ({
+    name: document.querySelector('[data-testid="account-name"]')?.__keptNode === true,
+    menu: document.querySelector('.account-panel[role="group"]')?.__keptNode === true,
+  })), "the same app, with its account menu still open under the dialog").toEqual({ name: true, menu: true });
 });
 
 test("restoring a named revision leaves the account menu showing the name (V-13)", async ({ page }, testInfo) => {

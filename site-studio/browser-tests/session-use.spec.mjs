@@ -252,7 +252,11 @@ test("Deliberate opening, the invite panel: opened 60 seconds after the page-ope
   const requests = watchRequests(page);
   await openApp(page, server.origin, SIGN_IN_ADMIN);
   await expect.poll(requests.uses).toBe(1);
-  await moveClock(page, 60_000);
+  // The page's clock is held at fixed times (timers keep running), so the second opening is exactly
+  // 59 seconds after the first deliberate ping however long the steps between take (pull request 14,
+  // review round 1).
+  const firstOpeningAt = (await page.evaluate(() => Date.now())) + 60_000;
+  await page.clock.setFixedTime(firstOpeningAt);
   const openInvite = async () => {
     await page.locator(".account-trigger").click();
     await page.getByRole("button", { name: "Invite a person" }).click();
@@ -262,7 +266,7 @@ test("Deliberate opening, the invite panel: opened 60 seconds after the page-ope
   await expect.poll(requests.uses).toBe(2);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog", { name: "Invite a person" })).toHaveCount(0);
-  await moveClock(page, 59_000);
+  await page.clock.setFixedTime(firstOpeningAt + 59_000);
   await openInvite();
   await settlePage(page);
   expect(requests.uses()).toBe(2);
@@ -869,9 +873,23 @@ test("Refused deliberate ping, and E1's post: My account opened after the minute
     await endSessionThroughApi(playwright, context, server.origin);
     await route.continue();
   });
+  // My account's own account read is held for the whole test, so its refusal cannot be what opens
+  // the dialog: only the ping's can (pull request 14, review round 1). Its load waits for all three
+  // of its reads, so the two-step and session reads report nothing either.
+  let accountReads = 0;
+  await page.route((url) => new URL(url).pathname === "/api/v1/account", (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    accountReads += 1;
+    return new Promise(() => {});
+  });
+  const pingReply = page.waitForResponse((response) => new URL(response.url()).pathname === USE_PATH);
   await page.locator(".account-trigger").click();
   await page.getByRole("button", { name: "My account" }).click();
+  const ping = await pingReply;
+  expect(ping.status(), "the ping is refused").toBe(401);
+  expect((await ping.json()).error?.code).toBe("not_signed_in");
   await expect(endedDialog(page)).toBeVisible();
+  expect(accountReads, "My account's read was sent and is still held").toBe(1);
   expect(requests.uses()).toBe(2);
   expect(await posts(page)).toEqual([JSON.stringify({ kind: "session-changed" })]);
 });

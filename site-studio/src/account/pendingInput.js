@@ -74,9 +74,15 @@ export function entryShouldGo(text, now) {
   return pendingExpired(newestChange(items), now);
 }
 
-/** Removes every entry under the prefix that is to go at `now`; other keys are left alone. Never throws. */
+/**
+ * Removes every entry under the prefix that is to go; other keys are left alone. Never throws.
+ * `now` is a clock (`() => number`), read after each entry is read, so an entry another tab writes
+ * while the purge runs is never taken as dated in the future (pull request 14, review round 1); a
+ * fixed time is accepted too.
+ */
 export function purgePending({ storage, now }) {
   if (!storage) return;
+  const clock = typeof now === 'function' ? now : () => now;
   try {
     const keys = [];
     for (let index = 0; index < storage.length; index += 1) {
@@ -84,7 +90,8 @@ export function purgePending({ storage, now }) {
       if (typeof key === 'string' && key.startsWith(PENDING_PREFIX)) keys.push(key);
     }
     for (const key of keys) {
-      if (entryShouldGo(storage.getItem(key), now)) storage.removeItem(key);
+      const text = storage.getItem(key);
+      if (entryShouldGo(text, clock())) storage.removeItem(key);
     }
   } catch {
     // Storage that cannot be read holds nothing the page can offer.
@@ -147,7 +154,22 @@ export function removePending({ storage, accountId }) {
   }
 }
 
-/** The name a removed entry held, from a `storage` event's old value; null when it held none. */
+/**
+ * Whether a removed entry (a `storage` event's old value) held exactly this tab's draft `{ value,
+ * changedAt }`: the same text written again later is a newer draft, and is kept (pull request 14,
+ * review round 1).
+ */
+export function removedEntryHolds(oldValue, draft) {
+  if (!draft) return false;
+  const name = parseEntry(oldValue)?.name;
+  return Boolean(name) && name.value === draft.value && name.changedAt === draft.changedAt;
+}
+
+/**
+ * The name a removed entry held, from a `storage` event's old value; null when it held none. The
+ * page's `storage` listener now uses `removedEntryHolds` (pull request 14, review round 1); this
+ * stays as the plain reading, covered by its unit test.
+ */
 export function removedName(oldValue) {
   return parseEntry(oldValue)?.name?.value ?? null;
 }

@@ -81,8 +81,10 @@ export function PendingNotice({ onReview, onDiscard, inert }) {
  * each change of `myAccountRequest` opens My account (the notice's Review); `pendingSignOut` tells
  * whether the account has pending input in storage (`has()`, the warning is shown first) and removes
  * it with the in-memory value (`remove()`, on confirming, before the sign-out request is sent).
+ * `accountId` is the account the page shows; My account shows that account only (pull request 14,
+ * review round 1).
  */
-export function AccountMenu({ name, role, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, pendingInput, myAccountRequest = 0, pendingSignOut }) {
+export function AccountMenu({ name, role, accountId = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, pendingInput, myAccountRequest = 0, pendingSignOut }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -267,7 +269,7 @@ export function AccountMenu({ name, role, onSignedOut, onAccountChanged, onSessi
       {InvitePanel && isAdministrator && <InvitePanel onClose={closeInvite} onSessionLost={onSessionLost}/>}
       {MyAccount && (
         <MyAccount
-          onClose={closeMyAccount} onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}
+          accountId={accountId} onClose={closeMyAccount} onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}
           onSessionRotated={onSessionRotated} pendingInput={pendingInput}
         />
       )}

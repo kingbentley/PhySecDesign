@@ -760,14 +760,19 @@ describe("the session read (D-4 as amended, V-18)", () => {
     // A sign-in presenting the first session replaces it, keeping its hash as a tombstone for 60
     // seconds (story 1.6 spec 2b, C1 test 4); the reads below present the replaced cookie, within the
     // 60 seconds and long after, and neither deletes the tombstone.
-    await signInAt(name, "dana@acme.test", T0 + 2 * SECOND, { cookies });
+    const replacement = await signInAt(name, "dana@acme.test", T0 + 2 * SECOND, { cookies });
     expect(await runInDurableObject(stubFor(name), (_instance, state) => state.storage.sql.exec(`SELECT * FROM ${SESSION_ROTATIONS_TABLE}`).toArray())).toHaveLength(1);
     const everything = () =>
       runInDurableObject(stubFor(name), (_instance, state) =>
         SIGNIN_TABLES.map((table) => state.storage.sql.exec(`SELECT * FROM ${table} ORDER BY 1`).toArray()),
       );
     const before = await everything();
-    // Long after everything expired: the read still deletes nothing.
+    // A live session read inside the idle limit: signed in, and its last use not moved (pull request
+    // 14, review round 1: the replaced cookie alone never reads a live session).
+    expect((await sessionInfoAt(name, replacement.cookies, T0 + MINUTE)).signedIn).toBe(true);
+    expect(await everything()).toEqual(before);
+    // The replaced cookie, within the tombstone's 60 seconds and long after everything expired: the
+    // read still deletes nothing.
     await sessionInfoAt(name, cookies, T0 + MINUTE);
     await sessionInfoAt(name, cookies, T0 + 2 * SESSION_MAX_AGE_MS);
     expect(await everything()).toEqual(before);

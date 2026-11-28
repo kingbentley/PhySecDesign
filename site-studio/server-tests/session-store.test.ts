@@ -230,6 +230,39 @@ describe("the idle limit (D-2; criteria 8, 18)", () => {
     expect(await state(T0 + IDLE_LIMIT_MS)).toEqual({ ok: false, code: "not_signed_in" });
     expect(await invite(T0 + IDLE_LIMIT_MS)).toEqual({ ok: false, code: "not_signed_in" });
   });
+
+  it("the session read and an invitation decide with the deciding clock, read once after their cryptography (review round 1)", async () => {
+    const name = "idle-deciding-clock";
+    await seedUser(name);
+    const { cookies } = await signInAt(name, T0);
+    let readings = 0;
+    const atLimit = () => (readings += 1, T0 + IDLE_LIMIT_MS);
+    // The request's time is before the limit; the deciding time is at it.
+    const info = await runInDurableObject(stubFor(name), (instance: Installation) => instance.signIn.sessionInfo(cookies, T0 + IDLE_LIMIT_MS - 1, atLimit));
+    expect(info).toMatchObject({ signedIn: false, clearSession: true });
+    expect(readings).toBe(1);
+    const invited = await inObject(name, (i) =>
+      i.invitations.createInvitation({ email: "pat.clock@acme.test", name: "Pat Person", role: "standard", cookies }, T0 + IDLE_LIMIT_MS - 1, atLimit),
+    );
+    expect(invited).toEqual({ ok: false, code: "not_signed_in" });
+    expect(readings).toBe(2);
+    expect(await sql(name, `SELECT 1 FROM invitations`)).toHaveLength(0);
+    // A deciding time before the request's is never used.
+    expect(await runInDurableObject(stubFor(name), (instance: Installation) => instance.signIn.sessionInfo(cookies, T0 + IDLE_LIMIT_MS, () => T0))).toMatchObject({
+      signedIn: false,
+    });
+    expect(
+      await inObject(name, (i) => i.invitations.createInvitation({ email: "pat.early@acme.test", name: "Pat Person", role: "standard", cookies }, T0 + IDLE_LIMIT_MS, () => T0)),
+    ).toEqual({ ok: false, code: "not_signed_in" });
+    // A session still live at the deciding time succeeds.
+    const fresh = await signInAt(name, T0 + 2 * DAY);
+    expect(await runInDurableObject(stubFor(name), (instance: Installation) => instance.signIn.sessionInfo(fresh.cookies, T0 + 2 * DAY, () => T0 + 2 * DAY + MINUTE))).toMatchObject({
+      signedIn: true,
+    });
+    expect(
+      (await inObject(name, (i) => i.invitations.createInvitation({ email: "pat.live@acme.test", name: "Pat Person", role: "standard", cookies: fresh.cookies }, T0 + 2 * DAY, () => T0 + 2 * DAY + MINUTE))).ok,
+    ).toBe(true);
+  });
 });
 
 describe("the 30-day limit with use (D-2; criteria 9, 19)", () => {
@@ -257,9 +290,35 @@ describe("recording use (D-1 store side)", () => {
       expect(await recordUseAt(name, cookies, at)).toEqual({ identifier: await identifierOf(name), live: true });
       expect(await lastUsedAt(name, hash)).toBe(at);
     }
-    // Decided with an earlier time than the stored last use (two uses out of order): the later time is kept.
-    expect((await recordUseAt(name, cookies, T0 + SECOND)).live).toBe(true);
+    // Decided with an earlier time than the stored last use (two uses out of order): the later time is
+    // kept, and so is that use's place (pull request 14, review round 1): the list never pairs the newer
+    // time with the older use's address and place.
+    expect(await detailsOf(name, hash)).toMatchObject({ address: "203.0.113.9", city: "York", country: "GB" });
+    expect((await recordUseAt(name, cookies, T0 + SECOND, { address: "203.0.113.77", city: "Paris", country: "FR" })).live).toBe(true);
     expect(await lastUsedAt(name, hash)).toBe(T0 + 2 * SECOND);
+    expect(await detailsOf(name, hash)).toEqual({ device: CLIENT.device, address: "203.0.113.9", city: "York", country: "GB" });
+  });
+
+  it("a use deciding at or after the stored last use replaces the place, also for a session made before story 1.6 with no details row (review round 1)", async () => {
+    const name = "use-place-follows-newest";
+    const userId = await seedUser(name);
+    const { cookies, hash } = await signInAt(name, T0, { client: CLIENT });
+    // At the stored time itself: replaced.
+    expect((await recordUseAt(name, cookies, T0, { address: "203.0.113.20", city: "Bath", country: "GB" })).live).toBe(true);
+    expect(await detailsOf(name, hash)).toEqual({ device: CLIENT.device, address: "203.0.113.20", city: "Bath", country: "GB" });
+    expect((await recordUseAt(name, cookies, T0 + SECOND, { address: "203.0.113.21", city: "Paris", country: "FR" })).live).toBe(true);
+    expect(await detailsOf(name, hash)).toEqual({ device: CLIENT.device, address: "203.0.113.21", city: "Paris", country: "FR" });
+    // An older session: its first use writes its details row.
+    const older = await olderSession(name, userId, T0);
+    expect(await detailsOf(name, older.hash)).toBeNull();
+    expect((await recordUseAt(name, older.cookies, T0 + SECOND)).live).toBe(true);
+    expect(await detailsOf(name, older.hash)).toEqual({ device: null, address: "203.0.113.9", city: "York", country: "GB" });
+    // An older session whose first recorded use decides before its stored last use still gets a
+    // place, its time kept (review round 1's review layer).
+    const early = await olderSession(name, userId, T0 + MINUTE);
+    expect((await recordUseAt(name, early.cookies, T0 + SECOND)).live).toBe(true);
+    expect(await lastUsedAt(name, early.hash)).toBe(T0 + MINUTE);
+    expect(await detailsOf(name, early.hash)).toEqual({ device: null, address: "203.0.113.9", city: "York", country: "GB" });
   });
 
   it("decides with the deciding clock, read once after its cryptography", async () => {
@@ -667,5 +726,62 @@ describe("the raw User-Agent (D-4)", () => {
     expect(everything.text).toContain("Chrome on Windows");
     expect(everything.text).not.toContain("ZebraProbe");
     expect(everything.text).not.toContain("Mozilla");
+  });
+});
+
+describe("the deciding clock through the installation object's operations (pull request 14, review round 1)", () => {
+  /** Runs `operation` through `instance.ops` with the real clock moved `jump` ms on once the cookie's hash is made. */
+  function runWithJump(name: string, operation: string, input: unknown, jump: number) {
+    return runInDurableObject(stubFor(name), async (instance: Installation) => {
+      const store = instance.signIn as unknown as { presentedSession: (...args: unknown[]) => Promise<unknown>; loadKeys: (...args: unknown[]) => Promise<unknown> };
+      const realNow = Date.now;
+      const originals = { presentedSession: store.presentedSession, loadKeys: store.loadKeys };
+      const later = realNow() + jump;
+      // Each wrapped step runs the real one, then moves the clock: only a reading taken after it sees the move.
+      store.presentedSession = async (...args: unknown[]) => {
+        const result = await originals.presentedSession.apply(store, args);
+        Date.now = () => later;
+        return result;
+      };
+      store.loadKeys = async (...args: unknown[]) => {
+        const result = await originals.loadKeys.apply(store, args);
+        if (operation === "endSession") Date.now = () => later;
+        return result;
+      };
+      try {
+        return await refusedOr(() => instance.ops.get(operation)!.run(input) as Promise<unknown>);
+      } finally {
+        Date.now = realNow;
+        store.presentedSession = originals.presentedSession;
+        store.loadKeys = originals.loadKeys;
+      }
+    });
+  }
+
+  it("sessionInfo and createInvitation read it after hashing: a session that goes idle meanwhile is signed out and invites nobody", async () => {
+    const name = "operation-clock-read";
+    await seedUser(name);
+    const { cookies } = await signInAt(name, Date.now());
+    expect(await runWithJump(name, "sessionInfo", { cookies }, IDLE_LIMIT_MS + MINUTE)).toMatchObject({ ok: true, value: { signedIn: false } });
+    expect(await runWithJump(name, "createInvitation", { email: "pat.op@acme.test", name: "Pat Person", role: "standard", cookies }, IDLE_LIMIT_MS + MINUTE)).toEqual({
+      ok: false,
+      code: "not_signed_in",
+    });
+    expect(await sql(name, "SELECT 1 FROM invitations")).toHaveLength(0);
+  });
+
+  it("endSession reads it after hashing: a sign-out whose deciding time is past the tombstone's until does not reach the successor", async () => {
+    const name = "operation-clock-sign-out";
+    const a = await seedUser(name);
+    const current = await signInAt(name, Date.now());
+    const rotated = await runInDurableObject(stubFor(name), (instance: Installation) =>
+      instance.ops.get("endOtherSessions")!.run({ cookies: current.cookies, accountId: a }) as Promise<{ identifier: string; sessionToken: string }>,
+    );
+    const late = { [sessionCookieName(rotated.identifier)]: rotated.sessionToken };
+    expect(await runWithJump(name, "endSession", { cookies: current.cookies }, 2 * MINUTE)).toMatchObject({ ok: true, value: { ended: false } });
+    expect(await liveAt(name, late, Date.now())).toBe(true);
+    // Without the jump, the same sign-out ends it.
+    expect(await runWithJump(name, "endSession", { cookies: current.cookies }, 0)).toMatchObject({ ok: true, value: { ended: true } });
+    expect(await liveAt(name, late, Date.now())).toBe(false);
   });
 });

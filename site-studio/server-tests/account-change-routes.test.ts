@@ -544,6 +544,21 @@ describe("POST /api/v1/account/password (story 1.6, D-5, criterion 3)", { timeou
     expect(await countsOf(account.installed)).toEqual(countsBefore);
     expect(await signInStatus(account.installed, PASSWORD)).toBe(200);
   });
+
+  it("with another account's accountId and a new password equal to the session's own email is refused 409 account_changed, not a password-field error (pull request 14, review round 1)", async () => {
+    const account = await signedInAccount("password-wrong-account-email");
+    const otherId = await seedAccount(account.installed.stub, { email: OTHER_EMAIL, hash, name: "Robin Other" });
+    const countsBefore = await countsOf(account.installed);
+    // The page shows Robin; the cookie is Dana's, and the new password equals Dana's email.
+    const response = await changePassword(account, { accountId: otherId, newPassword: EMAIL });
+    expect(response.status).toBe(409);
+    expect((await refusalOf(response, [PASSWORD, EMAIL])).code).toBe("account_changed");
+    expect(await countsOf(account.installed)).toEqual(countsBefore);
+    // The page's own account with that password still gets the field error.
+    const own = await changePassword(account, { newPassword: EMAIL });
+    expect(own.status).toBe(400);
+    expect(await refusalOf(own, [PASSWORD, EMAIL])).toMatchObject({ code: "invalid_input", field: "newPassword" });
+  });
 });
 
 describe("POST /api/v1/account/sessions/sign-out-others (story 1.6, D-7, criterion 7)", { timeout: 120_000 }, () => {
@@ -741,4 +756,24 @@ describe('"Sign out everywhere else" with no other session (review round 1)', { 
     const fresh = rotatedCookies(account, response);
     expect(await signedInStatus(account.installed, fresh)).toBe(true);
   });
+});
+
+describe("a sign-out on the rotated-away cookie ends the rotation's session (Kevin's decision of 2026-11-28; pull request 14, review round 1, finding 1)", { timeout: 120_000 }, () => {
+  for (const kind of ["sign-out-others", "password"] as const) {
+    it(`after ${kind === "password" ? "a password change" : "Sign out everywhere else"} commits, a sign-out presenting the old cookie leaves the cookie its late reply sets signed out`, async () => {
+      const account = await signedInAccount(`successor-${kind}`);
+      const response = kind === "password" ? await changePassword(account) : await signOutOthers(account);
+      expect(response.status, await response.clone().text()).toBe(200);
+      const late = rotatedCookies(account, response);
+      // Another tab's sign-out, sent with the cookie the browser held before the reply arrived.
+      const signOut = await post(account.installed.env, "/api/v1/session/sign-out", {}, { cookies: account.cookies });
+      expect(signOut.status).toBe(200);
+      // The reply's Set-Cookie, applied after it: that session is gone.
+      const read = await readSession(account.installed.env, { cookies: late });
+      expect(await read.json()).toMatchObject({ signedIn: false });
+      expect((await get(account.installed.env, ACCOUNT_PATH, { cookies: late })).status).toBe(401);
+      // Repeated (the route's one retry after a bare reset is the same call): still 200, nothing more.
+      expect((await post(account.installed.env, "/api/v1/session/sign-out", {}, { cookies: account.cookies })).status).toBe(200);
+    });
+  }
 });

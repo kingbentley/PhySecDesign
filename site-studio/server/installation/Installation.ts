@@ -178,11 +178,12 @@ export class Installation extends ObjectBase<Env> {
       },
     });
 
-    // The public session read: writes nothing (D-4 amended), so it may be retried.
+    // The public session read: writes nothing (D-4 amended), so it may be retried. The deciding clock
+    // is read after the cookie's hash (D-15; pull request 14, review round 1).
     this.ops.set("sessionInfo", {
       run: (raw): Promise<SessionInfo> => {
         const input = parseOperationInput(cookiesInput, raw);
-        return this.signIn.sessionInfo(input.cookies, Date.now());
+        return this.signIn.sessionInfo(input.cookies, Date.now(), () => Date.now());
       },
     });
 
@@ -246,20 +247,23 @@ export class Installation extends ObjectBase<Env> {
     });
 
     // Ends the presented session; ending one already gone succeeds, so it may be retried (D-13, E-6).
+    // A tombstoned hash ends its successor too (Kevin's decision of 2026-11-28, finding 1); the
+    // deciding clock is read after the cookie's hash (D-15).
     this.ops.set("endSession", {
       run: (raw): Promise<SessionEnded> => {
         const input = parseOperationInput(cookiesInput, raw);
-        return this.signIn.endSession(input.cookies);
+        return this.signIn.endSession(input.cookies, Date.now(), () => Date.now());
       },
     });
 
     // Invitations (story 1.4). Creates one for the presented session's administrator, checking the
     // inviter in the same step as the write (D-6); answers the secret once. A write: never retried
-    // after a bare reset.
+    // after a bare reset. The deciding clock is read after the hashing (story 1.6's D-15; pull
+    // request 14, review round 1).
     this.ops.set("createInvitation", {
       run: (raw): Promise<InvitationCreated> => {
         const input = parseOperationInput(createInvitationInput, raw);
-        return this.invitations.createInvitation(input, Date.now());
+        return this.invitations.createInvitation(input, Date.now(), () => Date.now());
       },
     });
 

@@ -193,13 +193,24 @@ async function watchSignOut(page, { fail = false } = {}) {
   return seen;
 }
 
-/** Collects the address, headers and body of every request the page sends (all as text). */
-function watchBodies(page) {
-  const bodies = [];
-  page.on("request", (request) => {
-    bodies.push(decodeURIComponent(request.url()), JSON.stringify(request.headers()), request.postData() ?? "");
-  });
-  return bodies;
+/**
+ * Collects every request the page sends; `texts()` gives, per request, its address (for the
+ * message only) and its address, every header (`allHeaders()`, which includes `Cookie`, unlike
+ * `headers()`; pull request 14, review round 1) and body as one text. A request whose full headers
+ * can no longer be read falls back to `headers()`.
+ */
+function watchRequests(page) {
+  const requests = [];
+  page.on("request", (request) => { requests.push(request); });
+  return {
+    async texts() {
+      return Promise.all(requests.map(async (request) => {
+        let headers;
+        try { headers = await request.allHeaders(); } catch { headers = request.headers(); }
+        return { url: new URL(request.url()).pathname, text: [decodeURIComponent(request.url()), JSON.stringify(headers), request.postData() ?? ""].join(" | ") };
+      }));
+    },
+  };
 }
 
 /**
@@ -232,7 +243,7 @@ test("Criterion 14, another account in the dialog: A's unsaved name, the session
   const typed = "Ann's name, typed and not saved";
   await signInContext(context, server.origin, ann);
   const annId = (await sessionOf(context, server.origin)).accountId;
-  const bodies = watchBodies(page);
+  const requests = watchRequests(page);
   await openApp(page, server.origin, ann);
   await typeName(page, typed);
   expect(await pendingEntries(page)).toHaveLength(1);
@@ -252,7 +263,8 @@ test("Criterion 14, another account in the dialog: A's unsaved name, the session
   await expect(myAccount(page).getByText(NOT_SAVED)).toHaveCount(0);
   expect(await pendingAccounts(page)).toEqual([annId]);
   expect(await pendingValue(page, annId)).toBe(typed);
-  for (const body of bodies) expect(body, "no request carries A's typed name").not.toContain(typed);
+  // Only the request's path is reported, never its headers.
+  for (const { url, text } of await requests.texts()) expect(text.includes(typed), `a request to ${url} carries A's typed name`).toBe(false);
 });
 
 test("Criterion 14, another tab signed in as another account: tab 2 shows A's My account with an unsaved name, B signs in elsewhere, Save in tab 2 is refused account_changed; B's name is unchanged and A's entry stays under A's key", async ({ page, playwright }, testInfo) => {
@@ -610,6 +622,11 @@ test("Criterion 17, signed in and shown again: an entry that turns 7 days old wh
   await settlePage(page);
   expect(await pendingAccounts(page)).toEqual([annId, SEEDED_OTHER].sort());
   await setVisibility(page, "hidden");
+  // Two minutes of timers run while hidden, every one as often as it is due (`runFor`), past the
+  // seeded entry's expiry 60 seconds on: nothing purges on a timer (pull request 14, review round 1).
+  await page.clock.runFor(2 * 60_000);
+  await settlePage(page);
+  expect(await pendingAccounts(page), "no periodic purge while hidden").toEqual([annId, SEEDED_OTHER].sort());
   // 7 days after the typed name's last change, firing every timer due meanwhile: none removes it.
   await page.clock.fastForward(SEVEN_DAYS);
   await settlePage(page);
@@ -765,4 +782,63 @@ test("Header stacking: the header is raised only while the account menu is open;
   await expect(page.getByRole("dialog", { name: "Export design" })).toBeVisible();
   expect(await headerLayer(page)).toBe("600");
   expect(await drawnOverTrigger(page)).toMatchObject({ inHeader: false, layer: "DIALOG" });
+});
+
+// Pull request 14, review round 1.
+
+test("Round 1, first open bound to the page's account: with A's unsaved name offered and the cookie now B's, Review draws no Profile (and so no A's name under B), sends no name change, and the page reloads as B", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const context = page.context();
+  const abe = await newAccount(playwright, server, testInfo, "bound-a", "Abe Bound");
+  const bea = await newAccount(playwright, server, testInfo, "bound-b", "Bea Bound");
+  await signInContext(context, server.origin, abe);
+  const abeId = (await sessionOf(context, server.origin)).accountId;
+  await page.goto(`${server.origin}/`);
+  await expect(page.getByTestId("account-name")).toHaveText(abe.name);
+  await seedEntry(page, abeId, { value: "Abe's name, not saved", changedAt: await page.evaluate(() => Date.now()) });
+  await page.reload();
+  await expect(page.getByTestId("account-name")).toHaveText(abe.name);
+  await expect(notice(page)).toBeVisible();
+  // Any Profile drawn is recorded in the tab's session storage, which survives the reload.
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      if (document.querySelector('[data-testid="account-profile"]')) sessionStorage.setItem("__profileDrawn", "yes");
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  let namePosts = 0;
+  page.on("request", (request) => { if (request.method() === "POST" && new URL(request.url()).pathname === "/api/v1/account/name") namePosts += 1; });
+  // B signs in in this browser elsewhere (no visibility change reaches this page).
+  await signInContext(context, server.origin, bea);
+  expect((await sessionOf(context, server.origin)).accountId).not.toBe(abeId);
+  await notice(page).getByRole("button", { name: "Review" }).click();
+  await expect(page.getByTestId("account-name")).toHaveText(bea.name);
+  expect(await page.evaluate(() => sessionStorage.getItem("__profileDrawn")), "no Profile was drawn for B's read").toBeNull();
+  expect(namePosts).toBe(0);
+  expect(await pendingValue(page, abeId), "A's entry stays under A's key").toBe("Abe's name, not saved");
+});
+
+test("Round 1, the storage event: a removed entry clears this tab's draft only when it held that draft itself, its changedAt too", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const context = page.context();
+  const ann = await newAccount(playwright, server, testInfo, "removal-identity", "Ann Removal");
+  await signInContext(context, server.origin, ann);
+  const annId = (await sessionOf(context, server.origin)).accountId;
+  await openApp(page, server.origin, ann);
+  const typed = "Robin H.";
+  await typeName(page, typed);
+  const stored = JSON.parse((await pendingEntries(page)).find((entry) => entry.key === annId).text).items.name;
+  expect(stored.value).toBe(typed);
+  // A removal event that comes late, for an entry of the same text written earlier (another tab's
+  // removal of an older draft): this tab's newer draft stays.
+  const removal = (changedAt) => page.evaluate(({ key, oldValue }) => {
+    window.dispatchEvent(new StorageEvent("storage", { key, oldValue, newValue: null, storageArea: localStorage }));
+  }, { key: `${PREFIX}${annId}`, oldValue: JSON.stringify({ v: 1, items: { name: { value: typed, changedAt } } }) });
+  await removal(stored.changedAt - 1_000);
+  await settlePage(page);
+  await expect(nameField(page)).toHaveValue(typed);
+  await expect(myAccount(page).getByText(NOT_SAVED)).toBeVisible();
+  // The removal of this very draft clears it.
+  await removal(stored.changedAt);
+  await expect(nameField(page)).toHaveValue(ann.name);
+  await expect(myAccount(page).getByText(NOT_SAVED)).toHaveCount(0);
 });

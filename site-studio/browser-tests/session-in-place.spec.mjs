@@ -661,7 +661,11 @@ test("At /invite nothing changes: a session found signed out there shows no dial
   await expect(name).toBeVisible();
   await name.fill("Typed at the invitation");
   await markDocument(page);
+  // The read the show starts is awaited: it answers signed out, and nothing changes (pull request
+  // 14, review round 1: asserted after that read, not after a fixed wait).
+  const shownRead = page.waitForResponse((response) => response.request().method() === "GET" && new URL(response.url()).pathname === SESSION_PATH);
   await endSessionUnderPage(page, playwright, origin);
+  expect((await (await shownRead).json()).signedIn, "the show's read found the session signed out").toBe(false);
   await settlePage(page);
   await page.waitForTimeout(500);
   await expect(endedDialog(page)).toHaveCount(0);
@@ -683,11 +687,12 @@ test("Spec 5's row 10: the sign-in page's own session read is not held back by a
     // with another account signed in.
     let reads = 0;
     let release;
+    let heldRequest = null;
     const held = new Promise((resolve) => { release = resolve; });
     const steer = async (route) => {
       if (route.request().method() !== "GET") return route.fallback();
       reads += 1;
-      if (reads === 1) { await held; return route.continue().catch(() => {}); }
+      if (reads === 1) { heldRequest = route.request(); await held; return route.continue().catch(() => {}); }
       if (newer === "fails") return route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "server" }) });
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ signedIn: true, accountId: "another-account-from-the-test", name: "Newer Answer", role: "standard", installationName: SIGN_IN_ADMIN.installationName }) });
     };
@@ -700,7 +705,14 @@ test("Spec 5's row 10: the sign-in page's own session read is not held back by a
     await setVisibility(page, "visible");
     await expect.poll(() => reads, "the newer read was sent").toBe(2);
     if (newer === "answers") await expect(page.getByTestId("account-name")).toHaveText("Newer Answer");
+    // The older read is released and its reply reaches the page whole, not aborted (the page's own
+    // 5-second limit would abort it, and a read that cannot be checked is ignored whatever the fix):
+    // only then is the winner asserted (pull request 14, review round 1).
+    // `requestfinished` comes only for a request whose reply was received whole; an aborted one
+    // gives `requestfailed`, and the wait then times out.
+    const finished = page.waitForEvent("requestfinished", { predicate: (request) => request === heldRequest, timeout: 4_000 });
     release();
+    await finished;
     await settlePage(page);
     await page.waitForTimeout(300);
     await expect(page.getByTestId("account-name")).toHaveText(newer === "fails" ? account.name : "Newer Answer");
@@ -1478,4 +1490,156 @@ test("Read after a change refused: a sign-out-others with no answer, after the s
   await expect(page.locator(".my-account-panel")).toHaveCount(1);
   expect(await typedName(page)).toBe(TYPED_NAME);
   expect(await documentMarked(page), "the page did not reload").toBe(true);
+});
+
+// Pull request 14, review round 1.
+
+/**
+ * Takes the server's answer to the page's next session read (GET) when it arrives, but gives the
+ * page that answer only at `release()`: the read is answered as it was at the moment it was sent.
+ * `arrived` settles with the server's body; `request()` is the held request.
+ */
+async function holdNextSessionAnswer(page) {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  let arrive;
+  const arrived = new Promise((resolve) => { arrive = resolve; });
+  let heldRequest = null;
+  const handler = async (route) => {
+    if (route.request().method() !== "GET" || heldRequest) return route.fallback();
+    heldRequest = route.request();
+    const real = await route.fetch();
+    arrive(await real.json());
+    await gate;
+    await route.fulfill({ response: real }).catch(() => {});
+  };
+  await page.route(pathIs(SESSION_PATH), handler);
+  return { arrived, release: () => release(), request: () => heldRequest, remove: () => page.unroute(pathIs(SESSION_PATH), handler) };
+}
+
+test("Round 1, a form opened while the resume's session check runs stays: the turn-on step opened during E1's read is not replaced by the failure text", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "resume-wait", "Ros Resumewait");
+  await useOwnAddress(page, testInfo);
+  await signIn(page, server.origin, account);
+  await openMyAccount(page);
+  await expect(twoStepSection(page).getByRole("button", { name: "Turn on two-step verification" })).toBeVisible();
+  await markDocument(page);
+  await endSessionUnderPage(page, playwright, server.origin);
+  await expect(endedDialog(page)).toBeVisible();
+  // After the same-account sign-in, the resume's account read is refused not_signed_in, answered only
+  // once the load's own session read (issued just after it) has had its reply; E1's session read,
+  // which starts only once all three of the load's reads have answered, is then held until a form
+  // has been opened.
+  let accountRequestSeen = false;
+  let loadSessionRequest = null;
+  let loadSessionSettle;
+  const loadSessionSettled = new Promise((resolve) => { loadSessionSettle = resolve; });
+  const isGet = (request, path) => request.method() === "GET" && new URL(request.url()).pathname === path;
+  page.on("request", (request) => {
+    if (!accountRequestSeen && isGet(request, ACCOUNT_PATH)) accountRequestSeen = true;
+    else if (accountRequestSeen && !loadSessionRequest && isGet(request, SESSION_PATH)) loadSessionRequest = request;
+  });
+  page.on("requestfinished", (request) => { if (request === loadSessionRequest) loadSessionSettle(); });
+  page.on("requestfailed", (request) => { if (request === loadSessionRequest) loadSessionSettle(); });
+  let refusedServed = false;
+  let releaseLost;
+  const lostGate = new Promise((resolve) => { releaseLost = resolve; });
+  let lostArrive;
+  const lostArrived = new Promise((resolve) => { lostArrive = resolve; });
+  let lostHeld = false;
+  const accountHandler = async (route) => {
+    if (route.request().method() !== "GET" || refusedServed) return route.fallback();
+    await loadSessionSettled;
+    refusedServed = true;
+    return route.fulfill(notSignedInReply());
+  };
+  const sessionHandler = async (route) => {
+    if (route.request().method() !== "GET" || !refusedServed || lostHeld) return route.fallback();
+    lostHeld = true;
+    lostArrive();
+    await lostGate;
+    return route.continue().catch(() => {});
+  };
+  await page.route(pathIs(ACCOUNT_PATH), accountHandler);
+  await page.route(pathIs(SESSION_PATH), sessionHandler);
+  await passwordInDialog(page, account);
+  await expect(endedDialog(page)).toHaveCount(0);
+  await lostArrived;
+  // While E1's read is out, the overview is on screen: the turn-on step is opened and a password typed.
+  await twoStepSection(page).getByRole("button", { name: "Turn on two-step verification" }).click();
+  await twoStepPassword(page).fill("typed while the check ran");
+  releaseLost();
+  await settlePage(page);
+  await page.waitForTimeout(300);
+  await expect(twoStepPassword(page)).toHaveValue("typed while the check ran");
+  await expect(twoStepSection(page).getByTestId("two-step-load-failed")).toHaveCount(0);
+  await page.unroute(pathIs(ACCOUNT_PATH), accountHandler);
+  await page.unroute(pathIs(SESSION_PATH), sessionHandler);
+  expect(await documentMarked(page)).toBe(true);
+});
+
+test("Round 1, a signed-out message during the dialog's same-account read: the read answered signed in still closes the dialog, then the message's own read runs and shows the full sign-in page", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const context = page.context();
+  const account = await newAccount(playwright, server, testInfo, "signedout-wait", "Sid Signedoutwait");
+  await signIn(page, server.origin, account);
+  await openMyAccount(page);
+  await endSessionUnderPage(page, playwright, server.origin);
+  await expect(endedDialog(page)).toBeVisible();
+  // The dialog's read after its sign-in is answered as the server answered it when it arrived
+  // (signed in), but only after another tab has signed out deliberately and said so.
+  const read = await holdNextSessionAnswer(page);
+  await passwordInDialog(page, account);
+  expect((await read.arrived).signedIn, "the held read found the new session signed in").toBe(true);
+  const other = await context.newPage();
+  try {
+    await other.goto(`${server.origin}/`);
+    await expect(other.getByTestId("account-name")).toHaveText(account.name);
+    await endSessionThroughApi(playwright, context, server.origin);
+    await other.evaluate(() => {
+      const channel = new BroadcastChannel("site-survey-design-session");
+      channel.postMessage({ kind: "signed-out" });
+      channel.close();
+    });
+    await settlePage(page);
+    // The dialog first closes as the same account: the sign-in-in-place ping goes out.
+    const ping = page.waitForRequest((request) => request.method() === "POST" && new URL(request.url()).pathname === "/api/v1/session/use");
+    read.release();
+    await ping;
+    await expect(signInHeading(page)).toBeVisible();
+    await expect(endedDialog(page)).toHaveCount(0);
+    await expect(page.getByTestId("account-name")).toHaveCount(0);
+  } finally {
+    await read.remove();
+    await other.close();
+  }
+});
+
+test("Round 1, the sign-in page's own read made stale by a newer one that found the session signed out: the older answer (signed in) does not open the app", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "stale-signin-read", "Sol Stalesignin");
+  await page.goto(`${server.origin}/`);
+  await expect(signInHeading(page)).toBeVisible();
+  const read = await holdNextSessionAnswer(page);
+  await page.getByLabel("Email").fill(account.email);
+  await page.getByLabel("Password").fill(account.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  expect((await read.arrived).signedIn, "the sign-in's own read found the session signed in").toBe(true);
+  // Another tab signs out; this page's visibility read finds it signed out, which changes nothing
+  // on the sign-in page.
+  await endSessionThroughApi(playwright, page.context(), server.origin);
+  const newer = page.waitForResponse((response) => response.request().method() === "GET" && new URL(response.url()).pathname === SESSION_PATH && response.request() !== read.request());
+  await setVisibility(page, "hidden");
+  await setVisibility(page, "visible");
+  expect((await (await newer).json()).signedIn, "the newer read found the session signed out").toBe(false);
+  await settlePage(page);
+  const finished = page.waitForEvent("requestfinished", { predicate: (request) => request === read.request(), timeout: 4_000 });
+  read.release();
+  await finished;
+  await settlePage(page);
+  await page.waitForTimeout(300);
+  await expect(signInHeading(page)).toBeVisible();
+  await expect(page.getByTestId("account-name")).toHaveCount(0);
+  await read.remove();
 });

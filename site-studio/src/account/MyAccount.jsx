@@ -106,9 +106,19 @@ function ProfileSection({ account, headingRef, onSaved, onSessionLost, onWrongAc
     pendingNow.current?.shown?.(true);
     return () => pendingNow.current?.shown?.(false);
   }, []);
+  // While Save name is pending, an edit is held whatever it is: the name it would be compared with is
+  // about to change. The latest edit is compared with the saved name once the request settles (pull
+  // request 14, review round 1).
+  const saving = useRef(false);
   const setName = (value) => {
-    if (pendingNow.current) pendingNow.current.changed(value, account.name);
-    else setLocalName(value === account.name ? null : value);
+    const saved = saving.current ? null : account.name;
+    if (pendingNow.current) pendingNow.current.changed(value, saved);
+    else setLocalName(value === saved ? null : value);
+  };
+  // After the request settles: the pending edit goes when it equals `name` (compare and delete).
+  const settle = (name) => {
+    if (pendingNow.current) pendingNow.current.saved(name);
+    else setLocalName((current) => (current === name ? null : current));
   };
   const [error, setError] = useState('');
   const [alert, setAlert] = useState(QUIET);
@@ -123,6 +133,7 @@ function ProfileSection({ account, headingRef, onSaved, onSessionLost, onWrongAc
     setError(fault);
     if (fault) { fieldRef.current?.focus(); return; }
     inFlight.current = true;
+    saving.current = true;
     setSending(true);
     onBusy(true);
     setAlert(QUIET);
@@ -135,17 +146,21 @@ function ProfileSection({ account, headingRef, onSaved, onSessionLost, onWrongAc
       if (result.kind === 'signedOut') lost = await onSessionLost();
     } finally {
       inFlight.current = false;
+      saving.current = false;
       setSending(false);
       onBusy(false);
     }
     if (result.kind === 'saved') {
-      // The entry goes only while it still holds what was sent (compare and delete, ruling 4).
-      if (pendingNow.current) pendingNow.current.saved(name);
-      else setLocalName((current) => (current === name ? null : current));
+      // The entry goes only while it still holds what was sent, or the name as stored (compare and
+      // delete, ruling 4); an edit typed while the save was pending stays (review round 1).
+      settle(name);
+      if (result.name !== name) settle(result.name);
       setStatus({ message: ACCOUNT_MESSAGES.nameSaved, at: Date.now() });
       onSaved(result.name);
       return;
     }
+    // Not saved: an edit typed back to the saved name while the request was pending is nothing unsaved.
+    settle(account.name);
     if (result.kind === 'signedOut') {
       if (lost) setAlert({ message: lost, at: Date.now() });
       return;
@@ -635,7 +650,7 @@ function Overview({ state, notice, onTurnOn, onFresh, onTurnOff }) {
  * or "Sign out everywhere else" succeeded, so the other tabs are told (story 1.6, spec 7b).
  * `pendingInput` is the page's unsaved name for Profile (story 1.6, spec 8; see `ProfileSection`).
  */
-export default function MyAccount({ onClose, onSessionLost, onAccountChanged, onSessionChanging, onSessionRotated, pendingInput }) {
+export default function MyAccount({ accountId: pageAccountId = null, onClose, onSessionLost, onAccountChanged, onSessionChanging, onSessionRotated, pendingInput }) {
   const headingId = useId();
   const sectionId = useId();
   const dialog = useRef(null);
@@ -662,14 +677,18 @@ export default function MyAccount({ onClose, onSessionLost, onAccountChanged, on
   // Close then do nothing, as Cancel does, so codes the server makes are not lost unseen while their
   // reply can still come (pull request 13, review round 1; orchestrator ruling of 2026-11-24).
   // Cleared when the request settles, whatever its outcome, including the client's own time limit:
-  // a reply lost after that limit is the limit spec 7's triage row 2 accepted.
+  // a reply lost after that limit is the limit spec 7's triage row 2 accepted. Sections can each have
+  // a request in flight at once (Save name beside Change password, say, or beside a two-step request),
+  // so the requests are counted and the dialog stays held until the last one settles, on failure too
+  // (pull request 14, review round 1). Every caller pairs `onBusy(true)` with `onBusy(false)` in a
+  // `finally`; the count never goes below 0.
   const [busy, setBusy] = useState(false);
-  const busyNow = useRef(false);
+  const busyCount = useRef(0);
   const onBusy = useCallback((next) => {
-    busyNow.current = next;
-    if (live.current) setBusy(next);
+    busyCount.current = Math.max(0, busyCount.current + (next ? 1 : -1));
+    if (live.current) setBusy(busyCount.current > 0);
   }, []);
-  const close = useCallback(() => { if (!busyNow.current) onClose(); }, [onClose]);
+  const close = useCallback(() => { if (busyCount.current === 0) onClose(); }, [onClose]);
   const live = useRef(true);
   const generation = useRef(0);
   const accountGeneration = useRef(0);
@@ -687,11 +706,13 @@ export default function MyAccount({ onClose, onSessionLost, onAccountChanged, on
   sessionChangingNow.current = onSessionChanging;
   const sessionRotatedNow = useRef(onSessionRotated);
   sessionRotatedNow.current = onSessionRotated;
-  // The account the dialog first read: every change sends its identifier (D-8). A later read that
-  // answers another account (another tab signed in as someone else) is not shown, so a change can
-  // never be sent for an account the dialog did not show; the server's `account_changed` covers the
-  // rest.
-  const shownAccountId = useRef(null);
+  // The account the page shows (`accountId`), or, without one, the account the dialog first read:
+  // every change sends its identifier (D-8). A read that answers another account (another tab signed
+  // in as someone else) is never shown, the first one included, so the dialog never draws editable
+  // sections, or the page's pending name, for an account the page does not show; it takes the
+  // account-change path instead (the page reads the session and reloads as the other account), and
+  // the server's `account_changed` covers the rest (pull request 14, review round 1).
+  const shownAccountId = useRef(pageAccountId);
   // Counts this dialog's own token rotations (a password change, "Sign out everywhere else"), when
   // each is sent and when its reply comes back. A read of its own that was in flight across one may
   // have presented the rotated-away cookie, which answers signed out (C1's tombstone): that answer
@@ -707,13 +728,16 @@ export default function MyAccount({ onClose, onSessionLost, onAccountChanged, on
     return () => { live.current = false; };
   }, []);
 
-  /** Shows an account read, unless it answers another account than the one the dialog first read. */
+  /** Shows an account read, unless it answers another account than the page's (or the first read's): that takes the account-change path. */
   const showAccount = useCallback((read) => {
-    if (shownAccountId.current !== null && read.accountId !== shownAccountId.current) return false;
+    if (shownAccountId.current !== null && read.accountId !== shownAccountId.current) {
+      wrongAccount();
+      return false;
+    }
     shownAccountId.current = read.accountId;
     setAccount(read);
     return true;
-  }, []);
+  }, [wrongAccount]);
 
   /**
    * Reads the account, the two-step state and the session; answers true when everything is shown.
@@ -735,13 +759,24 @@ export default function MyAccount({ onClose, onSessionLost, onAccountChanged, on
       // account signs in again loads it. Signed in still, or a read that cannot be checked: the
       // failure with E1's line and Try again (a kept view stays as it is).
       const lost = await sessionLost();
-      if (!live.current || mine !== generation.current || !lost || kept) return false;
+      // Decided again after the wait: a step opened while the session was checked stays too (pull
+      // request 14, review round 1).
+      const keptNow = keepView && KEPT_VIEWS.has(viewNow.current);
+      if (!live.current || mine !== generation.current || !lost || keptNow) return false;
       setFailedLine(lost);
       setView('failed');
       return false;
     }
     // The installation's name goes into a fresh set's file, so a session read without one fails.
     let ok = !anySignedOut && read.kind === 'account' && state.kind === 'state' && session.kind === 'signedIn' && typeof session.installationName === 'string';
+    // The three replies must describe one account (the cookie may have changed between them): the
+    // session by its identifier, the two-step state by its email. Otherwise nothing is committed, the
+    // page reads the session (another account reloads), and Try again reads all three again (pull
+    // request 14, review round 1).
+    if (ok && (session.accountId !== read.account.accountId || state.state.email !== read.account.email)) {
+      ok = false;
+      wrongAccount();
+    }
     if (ok && accountMine === accountGeneration.current) ok = showAccount(read.account);
     if (ok) setData({ state: state.state, installationName: session.installationName });
     if (kept) return ok;
@@ -749,7 +784,7 @@ export default function MyAccount({ onClose, onSessionLost, onAccountChanged, on
     setFailedLine('');
     setView(ok ? 'overview' : 'failed');
     return ok;
-  }, [showAccount, sessionLost]);
+  }, [showAccount, sessionLost, wrongAccount]);
 
   /** Reads the account again after a change of Profile, Password or the sessions; a failure leaves it as last read. */
   const refreshAccount = useCallback(async () => {

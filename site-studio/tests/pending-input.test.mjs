@@ -12,6 +12,7 @@ import {
   readPendingName,
   removePending,
   removePendingIfEquals,
+  removedEntryHolds,
   removedName,
   writePendingName,
 } from "../src/account/pendingInput.js";
@@ -142,4 +143,39 @@ test("a removed entry's name is read from the storage event's old value, or null
   assert.equal(removedName(entry("Ann", NOW)), "Ann");
   assert.equal(removedName(null), null);
   assert.equal(removedName("{"), null);
+});
+
+test("the purge reads the clock after reading each entry, so a draft another tab writes meanwhile is not taken as future-dated (pull request 14, review round 1)", () => {
+  let clock = NOW;
+  const storage = memoryStorage({ [pendingKey("a")]: entry("Ann", NOW - 10), [pendingKey("b")]: "placeholder" });
+  const getItem = storage.getItem;
+  storage.getItem = (key) => {
+    // Another tab writes B's entry after the purge started, just before it is read.
+    if (key === pendingKey("b")) storage.map.set(key, entry("Bea", NOW + 5));
+    const text = getItem(key);
+    clock += 10;
+    return text;
+  };
+  purgePending({ storage, now: () => clock });
+  assert.notEqual(storage.map.get(pendingKey("b")), undefined, "the fresh entry is kept");
+  assert.notEqual(storage.map.get(pendingKey("a")), undefined);
+  // An entry dated after the clock read for it still goes.
+  const later = memoryStorage({ [pendingKey("c")]: entry("Cal", NOW + 60_000) });
+  purgePending({ storage: later, now: () => NOW });
+  assert.equal(later.map.get(pendingKey("c")), undefined);
+  // A fixed time is still accepted.
+  const fixed = memoryStorage({ [pendingKey("d")]: entry("Dee", NOW - PENDING_MAX_AGE_MS) });
+  purgePending({ storage: fixed, now: NOW });
+  assert.equal(fixed.map.get(pendingKey("d")), undefined);
+});
+
+test("a removal matches this tab's draft only when the removed entry held the same value and the same changedAt (review round 1)", () => {
+  const mine = { value: "Robin H.", changedAt: NOW };
+  assert.equal(removedEntryHolds(entry("Robin H.", NOW), mine), true);
+  // The same text written again later: a newer draft, kept.
+  assert.equal(removedEntryHolds(entry("Robin H.", NOW - 1000), mine), false);
+  assert.equal(removedEntryHolds(entry("Robin", NOW), mine), false);
+  assert.equal(removedEntryHolds(null, mine), false);
+  assert.equal(removedEntryHolds("{", mine), false);
+  assert.equal(removedEntryHolds(entry("Robin H.", NOW), null), false);
 });

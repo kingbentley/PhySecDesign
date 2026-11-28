@@ -75,8 +75,9 @@ import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 //   (24 hours), in the one condition `liveSessionAccount` uses, which the session read and every
 //   operation that finds an account by its session go through.
 // - `recordUse` is the only writer of `last_used_at` after sign-in: for a live session it moves it
-//   to the deciding time (never backward) and replaces the address and place of its details row;
-//   a session past either limit is never revived.
+//   to the deciding time (never backward) and replaces the address and place of its details row,
+//   both only for a use deciding at or after the stored last use, so the time and the place come
+//   from the same use (pull request 14, review round 1); a session past either limit is never revived.
 // - `session_details` holds each session's device label, canonical address and place, keyed by the
 //   token's hash. `writeSession` writes it with every new session; every delete of a session goes
 //   through `deleteSessions`, which deletes the details rows of the hashes it removed; `prune` also
@@ -90,6 +91,11 @@ import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 // - `session_rotations` keeps each replaced or rotated-away hash 60 seconds. The session read on
 //   such a hash answers signed out without the clearing line; every other operation finds no
 //   session under it, so it opens nothing. Rows go with the bounded prune.
+// - Each tombstone also names its successor's hash (`new_hash`), and a sign-out presenting a
+//   tombstoned hash before its `until` ends the successor too, following up to
+//   SUCCESSOR_CHAIN_LIMIT replacements: a deliberate sign-out leaves no live session for that
+//   browser, whichever reply arrives last (Kevin's decision of 2026-11-28 on pull request 14's
+//   review round 1, finding 1; D-5's C1 as amended). After the 60 seconds it reaches nothing.
 //
 // Story 1.6, spec 3 (D-6): `marker_floors` holds, per account, the deciding time of its last password
 // change. A marker counts only if its issue time (its expiry less MARKER_MAX_AGE_MS) is at or after
@@ -139,6 +145,8 @@ export const SIGNIN_TABLES = [
 
 /** How long a replaced or rotated-away session's hash is kept in `session_rotations` (C1 as ruled). */
 export const SESSION_ROTATION_TTL_MS = 60_000;
+/** The most replacements a sign-out follows from the presented hash to end its successors (finding 1). */
+export const SUCCESSOR_CHAIN_LIMIT = 4;
 
 /** The most expired rows deleted from one table by one attempt or completion. */
 export const PRUNE_BATCH = 20;
@@ -166,11 +174,14 @@ const SCHEMA = [
   // not a column, so `sessions` keeps its shape.
   `CREATE INDEX IF NOT EXISTS sessions_user_id ON ${SESSIONS_TABLE} (user_id)`,
   // Story 1.6, collision C1 as ruled: the tombstone of a replaced or rotated-away session. It holds
-  // the old token's hash and the time it stops being answered without the clearing line, never a
-  // token, and grants nothing.
+  // the old token's hash, the time it stops being answered without the clearing line, and the hash
+  // of the session that replaced it (null for a row written before that column was added: none of
+  // story 1.6's installations predates it, as the table itself is new in this story), never a token.
+  // It grants nothing; only a sign-out uses `new_hash`, to end the successor (finding 1).
   `CREATE TABLE IF NOT EXISTS ${SESSION_ROTATIONS_TABLE} (
      old_hash TEXT PRIMARY KEY,
-     until INTEGER NOT NULL
+     until INTEGER NOT NULL,
+     new_hash TEXT
    )`,
   `CREATE INDEX IF NOT EXISTS session_rotations_until ON ${SESSION_ROTATIONS_TABLE} (until)`,
   // Story 1.6, D-6: one row per account that has changed its password, never pruned.
@@ -1087,7 +1098,7 @@ export class SignInStore {
       discard();
       if (input.method === "code") access.setLastStep(row.user_id, matched!);
       this.clearCounts({ emailKey: row.email_key, markerId: row.marker_id, addressFailureId: row.address_failure_id });
-      if (presentedNow !== null && presentedNow !== row.presented_session_hash) this.replaceSession(presentedNow, decideAt);
+      if (presentedNow !== null && presentedNow !== row.presented_session_hash) this.replaceSession(presentedNow, decideAt, session.tokenHash);
       this.writeSession(row.user_id, row.presented_session_hash, session.tokenHash, decideAt, input.client ?? null);
       return { userId: user.id, name: user.name, markerId: row.marker_id ?? freshMarkerId };
     });
@@ -1142,7 +1153,7 @@ export class SignInStore {
    * when the caller has none. Synchronous: call it inside the transaction that decides the account.
    */
   writeSession(userId: string, presentedSessionHash: string | null, tokenHash: string, now: number, details: SessionDetails | null): void {
-    if (presentedSessionHash !== null) this.replaceSession(presentedSessionHash, now);
+    if (presentedSessionHash !== null) this.replaceSession(presentedSessionHash, now, tokenHash);
     this.exec(
       `INSERT INTO ${SESSIONS_TABLE} (token_hash, user_id, signed_in_at, last_used_at, expires_at) VALUES (?, ?, ?, ?, ?)`,
       tokenHash,
@@ -1179,16 +1190,21 @@ export class SignInStore {
    * rotation moves away from (story 1.6, C1 as ruled): deleted through `deleteSessions`, and its hash
    * written to `session_rotations` until `now + SESSION_ROTATION_TTL_MS`, so a session read still in
    * flight on the old cookie does not clear the new one. Written whether or not the hash named a
-   * session still stored: the browser held that cookie either way. The tombstone grants nothing.
+   * session still stored: the browser held that cookie either way. The tombstone grants nothing; it
+   * names `successorHash`, which a sign-out on the old cookie before `until` ends (finding 1). Written
+   * again, it keeps the later `until` and the successor of the replacement that set it.
    * Synchronous: call it inside the caller's step.
    */
-  private replaceSession(oldHash: string, now: number): void {
+  private replaceSession(oldHash: string, now: number, successorHash: string): void {
     this.deleteSessions("token_hash = ?", oldHash);
     this.exec(
-      `INSERT INTO ${SESSION_ROTATIONS_TABLE} (old_hash, until) VALUES (?, ?)
-       ON CONFLICT (old_hash) DO UPDATE SET until = MAX(${SESSION_ROTATIONS_TABLE}.until, excluded.until)`,
+      `INSERT INTO ${SESSION_ROTATIONS_TABLE} (old_hash, until, new_hash) VALUES (?, ?, ?)
+       ON CONFLICT (old_hash) DO UPDATE SET
+         new_hash = CASE WHEN excluded.until >= ${SESSION_ROTATIONS_TABLE}.until THEN excluded.new_hash ELSE ${SESSION_ROTATIONS_TABLE}.new_hash END,
+         until = MAX(${SESSION_ROTATIONS_TABLE}.until, excluded.until)`,
       oldHash,
       now + SESSION_ROTATION_TTL_MS,
+      successorHash,
     );
   }
 
@@ -1211,7 +1227,7 @@ export class SignInStore {
     );
     if (moved.length !== 1) throw new Error("rotateSession: no session is stored under the old hash.");
     this.exec(`UPDATE ${SESSION_DETAILS_TABLE} SET token_hash = ? WHERE token_hash = ?`, newHash, oldHash);
-    this.replaceSession(oldHash, now);
+    this.replaceSession(oldHash, now, newHash);
     return moved[0]!.user_id;
   }
 
@@ -1319,16 +1335,18 @@ export class SignInStore {
   }
 
   /**
-   * Sets the account's marker floor to `at`, never lowering it (story 1.6, D-6). Synchronous: call
-   * it inside the password change's deciding step, with that step's deciding time.
+   * Sets the account's marker floor to `at`, never lowering it (story 1.6, D-6), and answers the
+   * floor as stored: `at`, or the higher floor already there. Synchronous: call it inside the
+   * password change's deciding step, with that step's deciding time.
    */
-  setMarkerFloor(accountId: string, at: number): void {
-    this.exec(
+  setMarkerFloor(accountId: string, at: number): number {
+    return this.exec<{ not_before: number }>(
       `INSERT INTO ${MARKER_FLOORS_TABLE} (account_id, not_before) VALUES (?, ?)
-       ON CONFLICT (account_id) DO UPDATE SET not_before = MAX(${MARKER_FLOORS_TABLE}.not_before, excluded.not_before)`,
+       ON CONFLICT (account_id) DO UPDATE SET not_before = MAX(${MARKER_FLOORS_TABLE}.not_before, excluded.not_before)
+       RETURNING not_before`,
       accountId,
       at,
-    );
+    )[0]!.not_before;
   }
 
   /** The signed marker for the account just signed in (story 1.3's D-3). */
@@ -1378,12 +1396,15 @@ export class SignInStore {
    * (story 1.6, C1 as ruled), so a read in flight on the old cookie does not clear the new one. A
    * cookie named with another identifier is not this installation's and is left alone.
    */
-  async sessionInfo(cookies: Record<string, string>, now: number): Promise<SessionInfo> {
+  async sessionInfo(cookies: Record<string, string>, now: number, decidingClock: () => number = () => now): Promise<SessionInfo> {
     const { identifier, presented, tokenHash } = await this.presentedSession(cookies);
+    // From here to the return there is no await. The deciding clock is read once, after the cookie's
+    // hash is made (story 1.6's D-15; pull request 14, review round 1), never earlier than `now`.
+    const decideAt = Math.max(now, decidingClock());
     const installationName =
       this.sql.exec<{ installation_name: string }>(`SELECT installation_name FROM ${SETTINGS_TABLE} WHERE id = 1`).toArray()[0]?.installation_name ?? null;
     if (!presented) return { identifier, signedIn: false, installationName, clearSession: false };
-    const found = this.liveSessionAccount(tokenHash, now);
+    const found = this.liveSessionAccount(tokenHash, decideAt);
     if (found) {
       return {
         identifier,
@@ -1396,15 +1417,17 @@ export class SignInStore {
     }
     const tombstoned =
       tokenHash !== null &&
-      this.sql.exec(`SELECT 1 FROM ${SESSION_ROTATIONS_TABLE} WHERE old_hash = ? AND until > ?`, tokenHash, now).toArray().length > 0;
+      this.sql.exec(`SELECT 1 FROM ${SESSION_ROTATIONS_TABLE} WHERE old_hash = ? AND until > ?`, tokenHash, decideAt).toArray().length > 0;
     return { identifier, signedIn: false, installationName, clearSession: !tombstoned };
   }
 
   /**
    * Records one counted use of the presented session (story 1.6, D-1 store side): for a live
-   * session only, `last_used_at` becomes the deciding time (never earlier than it was, `MAX`), and
-   * its details row is upserted in the same step with this use's address and place, the device kept
-   * (null for a session made before story 1.6). A session past either limit, an unknown or absent
+   * session only, `last_used_at` becomes the deciding time (never earlier than it was, `MAX`), and,
+   * when this use decides at or after the stored last use, its details row is upserted in the same
+   * step with this use's address and place, the device kept (null for a session made before story
+   * 1.6). An earlier-decided use (two uses out of order) keeps the newer use's time and place
+   * together (pull request 14, review round 1). A session past either limit, an unknown or absent
    * cookie, or an inactive account, writes nothing. Answers whether the session was live, which is
    * what the use route answers from (spec 4a). No throttle: every call writes.
    *
@@ -1418,7 +1441,20 @@ export class SignInStore {
     const decideAt = Math.max(now, decidingClock());
     const live = this.storage.transactionSync(() => {
       if (tokenHash === null || !this.liveSessionAccount(tokenHash, decideAt)) return false;
-      this.sql.exec(`UPDATE ${SESSIONS_TABLE} SET last_used_at = MAX(last_used_at, ?) WHERE token_hash = ?`, decideAt, tokenHash);
+      const stored = this.sql.exec<{ last_used_at: number }>(`SELECT last_used_at FROM ${SESSIONS_TABLE} WHERE token_hash = ?`, tokenHash).one().last_used_at;
+      if (decideAt < stored) {
+        // An earlier-decided use keeps the newer use's time and place; a session with no details
+        // row yet (made before story 1.6) still gets this use's place.
+        this.sql.exec(
+          `INSERT OR IGNORE INTO ${SESSION_DETAILS_TABLE} (token_hash, device, address, city, country) VALUES (?, NULL, ?, ?, ?)`,
+          tokenHash,
+          input.client.address,
+          input.client.city,
+          input.client.country,
+        );
+        return true;
+      }
+      this.sql.exec(`UPDATE ${SESSIONS_TABLE} SET last_used_at = ? WHERE token_hash = ?`, decideAt, tokenHash);
       this.sql.exec(
         `INSERT INTO ${SESSION_DETAILS_TABLE} (token_hash, device, address, city, country) VALUES (?, NULL, ?, ?, ?)
          ON CONFLICT (token_hash) DO UPDATE SET address = excluded.address, city = excluded.city, country = excluded.country`,
@@ -1438,12 +1474,40 @@ export class SignInStore {
     return this.deleteSessions("token_hash = ?", tokenHash).length > 0;
   }
 
-  /** Ends the session named with this installation's identifier, if any. Safe to repeat (E-6). */
-  async endSession(cookies: Record<string, string>): Promise<SessionEnded> {
+  /**
+   * Ends the session named with this installation's identifier, if any. Safe to repeat (E-6). When
+   * the presented hash names no stored session but has a tombstone whose `until` is after the
+   * deciding time, the session that replaced it is ended too, and so on along the chain, at most
+   * SUCCESSOR_CHAIN_LIMIT steps: a rotation or sign-in that committed while this sign-out was on its
+   * way cannot leave its new cookie live (Kevin's decision of 2026-11-28, finding 1). Answers whether
+   * any session was ended.
+   *
+   * `decidingClock` is read once, after the cookie's hash is made (never earlier than `now`; D-15).
+   * Both default to the real clock; the installation object passes it.
+   */
+  async endSession(cookies: Record<string, string>, now: number = Date.now(), decidingClock: () => number = () => now): Promise<SessionEnded> {
     const keys = await this.loadKeys();
     const presented = cookies[sessionCookieName(keys.identifier)];
     if (presented === undefined || !isWellFormedToken(presented)) return { identifier: keys.identifier, ended: false };
-    return { identifier: keys.identifier, ended: this.endSessionByHash(await sessionTokenHash(presented)) };
+    const presentedHash = await sessionTokenHash(presented);
+    // From here to the return there is no await: the deletes are one step.
+    const decideAt = Math.max(now, decidingClock());
+    const ended = this.storage.transactionSync(() => {
+      let any = this.endSessionByHash(presentedHash);
+      let hash = presentedHash;
+      for (let step = 0; !any && step < SUCCESSOR_CHAIN_LIMIT; step += 1) {
+        const next = this.exec<{ new_hash: string | null }>(
+          `SELECT new_hash FROM ${SESSION_ROTATIONS_TABLE} WHERE old_hash = ? AND until > ?`,
+          hash,
+          decideAt,
+        )[0]?.new_hash;
+        if (!next) break;
+        any = this.endSessionByHash(next);
+        hash = next;
+      }
+      return any;
+    });
+    return { identifier: keys.identifier, ended };
   }
 
   /** The stored counts, for tests and diagnostics. Holds no email, only its key. */

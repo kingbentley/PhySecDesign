@@ -660,12 +660,18 @@ test("C1, a read started while the password change is in flight (review): answer
   const old = await sessionCookie(page);
   await fillPasswordForm(panel);
   const read = await holdNextSessionRead(page);
-  // The change is sent first; the read starts while it is in flight, before the server has rotated
-  // the session (the change runs two slow hashes first), so it carries the old cookie.
+  // The change is sent first and held at the network before it reaches the server; the read starts
+  // while it is held, so it carries the old cookie, and only then does the change go on to the
+  // server, which rotates the session (pull request 14, review round 1: not left to the two slow
+  // hashes' timing).
+  const change = holdRoute(page, pathIs("/api/v1/account/password"));
+  await change.ready;
   await panel.getByRole("button", { name: "Change password" }).click();
+  await change.arrived;
   await setVisibility(page, "hidden");
   await setVisibility(page, "visible");
   await read.held;
+  change.release();
   await expect.poll(() => page.evaluate(() => window.__bodyHeaders ?? 0), { timeout: 20_000 }).toBe(1);
   const rotated = await sessionCookie(page);
   expect(rotated && rotated.value !== old.value, "the change set a new session cookie").toBe(true);
@@ -918,4 +924,83 @@ test("Menu load fails (row 32): when My account's code cannot be loaded, the men
   await page.getByRole("button", { name: "My account" }).click();
   await expect(page.locator(".account-panel").getByRole("alert")).toHaveText(LOAD_FAILED);
   await expect(dialog(page)).toHaveCount(0);
+});
+
+// Pull request 14, review round 1.
+
+test("Round 1, two requests at once: with Save name and Change password both in flight, Escape and Close stay blocked until the last one settles", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "twobusy", "Tia Busy");
+  await signIn(page, server.origin, account);
+  await openMyAccount(page);
+  const panel = dialog(page);
+  const name = holdRoute(page, pathIs("/api/v1/account/name"), jsonReply({ name: "Tia Busier" }));
+  const password = holdRoute(page, pathIs("/api/v1/account/password"), jsonReply({ sessionsEnded: 0 }));
+  await name.ready;
+  await password.ready;
+  await panel.getByLabel("Name", { exact: true }).fill("Tia Busier");
+  await panel.getByRole("button", { name: "Save name" }).click();
+  await name.arrived;
+  await fillPasswordForm(panel);
+  await panel.getByRole("button", { name: "Change password" }).click();
+  await password.arrived;
+  // The first to settle does not free the dialog while the other is still out.
+  name.release();
+  await expect(panel.getByTestId("account-name-status")).toHaveText("Name saved.");
+  const close = panel.getByRole("button", { name: "Close" });
+  await expect(close).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Escape");
+  // Forced: Playwright waits for an `aria-disabled` button to be enabled, which would wait out the
+  // held request; the press must reach the button while it is held.
+  await close.click({ force: true });
+  await settlePage(page);
+  await expect(panel).toBeVisible();
+  password.release();
+  await expect(panel.getByTestId("account-password-status")).toHaveText("Password changed.");
+  await expect(close).not.toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await page.unroute(pathIs("/api/v1/account/name"));
+  await page.unroute(pathIs("/api/v1/account/password"));
+});
+
+test("Round 1, an edit while Save name is pending: typed back to the old name before the reply, the field keeps that edit, marked not saved", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "pendingedit", "Una Edit");
+  await signIn(page, server.origin, account);
+  await openMyAccount(page);
+  const panel = dialog(page);
+  const field = panel.getByLabel("Name", { exact: true });
+  // Held at the network, then sent on to the server, which saves it.
+  const save = holdRoute(page, pathIs("/api/v1/account/name"));
+  await save.ready;
+  await field.fill("Una Edited");
+  await panel.getByRole("button", { name: "Save name" }).click();
+  await save.arrived;
+  await field.fill(account.name);
+  save.release();
+  await expect(panel.getByTestId("account-name-status")).toHaveText("Name saved.");
+  await expect(page.getByTestId("account-name")).toHaveText("Una Edited");
+  await settlePage(page);
+  await expect(field).toHaveValue(account.name);
+  await expect(panel.getByTestId("account-name-unsaved")).toBeVisible();
+  await page.unroute(pathIs("/api/v1/account/name"));
+});
+
+test("Round 1, replies of two accounts (mocked): a two-step state naming another account's email is not shown beside this account's Profile; the load fails instead", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "mixedreplies", "Max Mixed");
+  await signIn(page, server.origin, account);
+  await page.route(pathIs(STATE_PATH), (route) => (route.request().method() === "GET"
+    ? route.fulfill(jsonReply({ enabled: false, recoveryCodesRemaining: 0, availability: "available", email: emailFor("mixedreplies-other", testInfo) }))
+    : route.fallback()));
+  await openMyAccount(page);
+  const panel = dialog(page);
+  await expect(panel.getByTestId("two-step-load-failed")).toHaveText(LOAD_FAILED);
+  await expect(panel.getByTestId("account-profile")).toHaveCount(0);
+  await expect(panel.getByTestId("two-step-chip")).toHaveCount(0);
+  // The page read the session (the same account) and stays.
+  await settlePage(page);
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  await page.unroute(pathIs(STATE_PATH));
 });

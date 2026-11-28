@@ -56,6 +56,11 @@ describe("the session list's wording (D-4, wording.md)", () => {
     expect(lastUsedLine(at, { current: false, now: now + 1000, timeZone: "UTC" })).toBe("Last used 27 November 2026, 10:00");
     expect(lastUsedLine(at, { current: true, now: now + 59_999, timeZone: "UTC" })).toBe("Last used now");
     expect(lastUsedLine(at, { current: true, now: now + 60_000, timeZone: "UTC" })).toBe("Last used 27 November 2026, 10:00");
+    // A time after the browser's clock (a clock behind the server's) is not "now" (pull request 14,
+    // review round 1): the formatted time is shown.
+    expect(lastUsedLine(at, { current: true, now, timeZone: "UTC" })).toBe("Last used now");
+    expect(lastUsedLine(at, { current: true, now: now - 1, timeZone: "UTC" })).toBe("Last used 27 November 2026, 10:00");
+    expect(lastUsedLine(at, { current: true, now: now - 60 * 60_000, timeZone: "UTC" })).toBe("Last used 27 November 2026, 10:00");
   });
 
   it("names a country in English, and gives the code without throwing for XX, T1 and an invalid code (finding 29)", () => {
@@ -173,10 +178,12 @@ describe("the replies mapped to what the dialog shows", () => {
 
 describe("the requests", () => {
   it("reads the account from GET /api/v1/account", async () => {
-    const seen: { url?: string } = {};
+    const seen: { url?: string; init?: RequestInit } = {};
     const body = { accountId: ACCOUNT_ID, name: "Sam", email: EMAIL, sessions: [] };
     expect(await readAccount(stubFetcher(200, body, seen) as typeof fetch)).toEqual({ kind: "account", account: body });
     expect(seen.url).toBe("/api/v1/account");
+    // A GET, whether the method is given or left to the default (review round 1).
+    expect(seen.init?.method ?? "GET").toBe("GET");
     expect(await readAccount((async () => { throw new Error("offline"); }) as typeof fetch)).toEqual({ kind: "failed" });
   });
 

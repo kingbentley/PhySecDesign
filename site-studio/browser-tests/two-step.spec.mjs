@@ -1022,10 +1022,10 @@ test("Round 1, mocked replies: Cancel waits for a held turn-off", async ({ page,
 });
 
 /** Mocks the state read (naming `stateEmail`), and start replies for `keys` in turn, for `account`. */
-async function mockSetUpReplies(page, account, keys, stateEmail) {
+async function mockSetUpReplies(page, account, keys, stateEmail, startEmail = account.email) {
   await page.route(isStatePath, (route) => route.fulfill(jsonReply({ enabled: false, recoveryCodesRemaining: 0, availability: "available", email: stateEmail })));
   let starts = 0;
-  await page.route(`**${STATE_PATH}/start`, (route) => route.fulfill(jsonReply(madeUpStart(keys[Math.min(starts++, keys.length - 1)], account.email))));
+  await page.route(`**${STATE_PATH}/start`, (route) => route.fulfill(jsonReply(madeUpStart(keys[Math.min(starts++, keys.length - 1)], startEmail))));
 }
 
 /** Turns on in My account up to step 2 (the key shown). */
@@ -1071,8 +1071,11 @@ test("Round 1, mocked replies: the set-up's codes file names the start reply's a
   const account = await round1Account(page, context, playwright, testInfo, "round1file", "Fay File");
   const panel = dialog(page);
   const keys = [madeUpKey()];
-  // The state read names another account (MyAccount.jsx:316-318).
-  await mockSetUpReplies(page, account, keys, "someone.else@harbourside.example");
+  // The start reply names another account than the state read. Since review round 1 of pull
+  // request 14 (finding 19), a state read naming another account than the account read closes
+  // the dialog at load, so the two accounts now differ between the state read and the start reply.
+  const startEmail = "someone.else@harbourside.example";
+  await mockSetUpReplies(page, account, keys, account.email, startEmail);
   await page.route(`**${STATE_PATH}/confirm`, (route) => route.fulfill(jsonReply({ recoveryCodes: madeUpCodes() })));
   await openMyAccount(page);
   await panel.getByRole("button", { name: "Turn on two-step verification" }).click();
@@ -1080,7 +1083,7 @@ test("Round 1, mocked replies: the set-up's codes file names the start reply's a
   await panel.getByLabel("Code from the app").fill(codeForStep(keys[0], stepAt()));
   await panel.getByRole("button", { name: "Turn on" }).click();
   await expect(panel.getByRole("heading", { name: "Save your recovery codes" })).toBeVisible();
-  await expectDownloadedCodes(page, panel, account.email, await shownCodes(panel));
+  await expectDownloadedCodes(page, panel, startEmail, await shownCodes(panel));
   await page.unroute(isStatePath);
   await page.unroute(`**${STATE_PATH}/start`);
   await page.unroute(`**${STATE_PATH}/confirm`);

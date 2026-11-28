@@ -185,6 +185,15 @@ function endOthersAt(name: string, cookies: Record<string, string>, accountId: s
   return inObject(name, (i) => i.signIn.endOtherSessions(endOtherSessionsInput.parse({ cookies, accountId }), now, decidingClock));
 }
 
+function endSessionAt(name: string, cookies: Record<string, string>, now: number, decidingClock?: () => number) {
+  return runInDurableObject(stubFor(name), (instance: Installation) => instance.signIn.endSession(cookies, now, decidingClock));
+}
+
+/** The session cookie a rotation's or a sign-in's reply sets, as a cookie jar. */
+function cookieOf(identifier: string, token: string) {
+  return { [sessionCookieName(identifier)]: token };
+}
+
 function infoAt(name: string, cookies: Record<string, string>, now: number) {
   return runInDurableObject(stubFor(name), (instance: Installation) => instance.signIn.sessionInfo(cookies, now));
 }
@@ -579,7 +588,9 @@ describe("the session_rotations tombstone (collision C1 as ruled)", () => {
     const current = await signInAt(name, T0);
     const ended = valueOf(await endOthersAt(name, current.cookies, a, T0 + SECOND));
     const rows = await sql<Record<string, SqlStorageValue>>(name, `SELECT * FROM ${SESSION_ROTATIONS_TABLE}`);
-    expect(rows).toEqual([{ old_hash: current.hash, until: T0 + SECOND + SESSION_ROTATION_TTL_MS }]);
+    // The successor's hash too (Kevin's decision of 2026-11-28 on pull request 14's review round 1,
+    // finding 1): a hash, never a token.
+    expect(rows).toEqual([{ old_hash: current.hash, until: T0 + SECOND + SESSION_ROTATION_TTL_MS, new_hash: await sessionTokenHash(ended.sessionToken) }]);
     const text = JSON.stringify(rows);
     expect(text).not.toContain(current.done.sessionToken);
     expect(text).not.toContain(ended.sessionToken);
@@ -678,14 +689,14 @@ describe("the session_rotations tombstone (collision C1 as ruled)", () => {
     // A sign-in in another tab still holding the rotated-away cookie completes 10 seconds later.
     const later = t + 10 * SECOND;
     valueOf(await completed(name, EMAIL, later, { cookies: current.cookies }));
-    expect(await sql(name, `SELECT * FROM ${SESSION_ROTATIONS_TABLE} WHERE old_hash = ?`, current.hash)).toEqual([
-      { old_hash: current.hash, until: later + SESSION_ROTATION_TTL_MS },
-    ]);
-    // A replacement decided at an earlier time never shortens it.
+    const laterRow = await sql<{ new_hash: string }>(name, `SELECT * FROM ${SESSION_ROTATIONS_TABLE} WHERE old_hash = ?`, current.hash);
+    expect(laterRow).toEqual([{ old_hash: current.hash, until: later + SESSION_ROTATION_TTL_MS, new_hash: expect.stringMatching(/^[0-9a-f]{64}$/) }]);
+    // A replacement decided at an earlier time never shortens it, nor changes the successor it names.
     await runInDurableObject(stubFor(name), (instance: Installation, state) =>
       state.storage.transactionSync(() => instance.signIn.writeSession(a, current.hash, "f".repeat(64), t, null)),
     );
     expect(await rotationOf(name, current.hash)).toBe(later + SESSION_ROTATION_TTL_MS);
+    expect((await sql<{ new_hash: string }>(name, `SELECT new_hash FROM ${SESSION_ROTATIONS_TABLE} WHERE old_hash = ?`, current.hash))[0]?.new_hash).toBe(laterRow[0]!.new_hash);
   });
 
   it("is written for a presented cookie that names no stored session, so a read in flight on it does not clear the new cookie either", async () => {
@@ -733,5 +744,112 @@ describe("account_changed (D-8)", () => {
       status: 409,
       message: "This page was showing a different account from the one now signed in. Nothing was changed.",
     });
+  });
+});
+
+describe("a sign-out on a replaced or rotated-away cookie ends its successor (Kevin's decision of 2026-11-28; pull request 14, review round 1, finding 1)", () => {
+  it("in the finding's order: the rotation commits, a sign-out presents the old token, and the late reply's cookie names no live session", async () => {
+    const name = "successor-rotation";
+    const a = await seedUser(name);
+    const current = await signInAt(name, T0);
+    const t = T0 + HOUR;
+    const rotated = valueOf(await endOthersAt(name, current.cookies, a, t));
+    const late = cookieOf(rotated.identifier, rotated.sessionToken);
+    expect((await infoAt(name, late, t + SECOND)).signedIn).toBe(true);
+    // Another tab signs out with the cookie the browser still held.
+    expect(await endSessionAt(name, current.cookies, t + 2 * SECOND)).toEqual({ identifier: rotated.identifier, ended: true });
+    // The rotation's reply, arriving now, sets a cookie for a session that is gone.
+    expect(await infoAt(name, late, t + 3 * SECOND)).toMatchObject({ signedIn: false, clearSession: true });
+    expect(await sessionRow(name, await sessionTokenHash(rotated.sessionToken))).toBeNull();
+    expect(await detailsOf(name, await sessionTokenHash(rotated.sessionToken))).toBeNull();
+  });
+
+  it("at or after the tombstone's until (60 s after the rotation) the sign-out no longer reaches the successor; the deciding clock decides", async () => {
+    const name = "successor-after-until";
+    const a = await seedUser(name);
+    const current = await signInAt(name, T0);
+    const t = T0 + HOUR;
+    const rotated = valueOf(await endOthersAt(name, current.cookies, a, t));
+    const late = cookieOf(rotated.identifier, rotated.sessionToken);
+    expect(await endSessionAt(name, current.cookies, t + SESSION_ROTATION_TTL_MS)).toEqual({ identifier: rotated.identifier, ended: false });
+    expect((await infoAt(name, late, t + SESSION_ROTATION_TTL_MS + SECOND)).signedIn).toBe(true);
+    // A second rotation; its tombstone decided by the deciding clock, read after the hash, never
+    // earlier than the request's time.
+    const u = t + 2 * MINUTE;
+    const again = valueOf(await endOthersAt(name, late, a, u));
+    const lateAgain = cookieOf(again.identifier, again.sessionToken);
+    expect(await endSessionAt(name, late, u + SECOND, () => u + SESSION_ROTATION_TTL_MS)).toMatchObject({ ended: false });
+    expect((await infoAt(name, lateAgain, u + 2 * SECOND)).signedIn).toBe(true);
+    expect(await endSessionAt(name, late, u + SECOND, () => u - HOUR)).toMatchObject({ ended: true });
+    expect((await infoAt(name, lateAgain, u + 2 * SECOND)).signedIn).toBe(false);
+  });
+
+  it("follows a chain of replacements up to 4 steps from the presented cookie, and no further", async () => {
+    const rotations = async (name: string) => {
+      const a = await seedUser(name);
+      const first = await signInAt(name, T0);
+      // Five rotations in a row, a second apart: c0 -> c1 -> c2 -> c3 -> c4 -> c5.
+      const chain: Record<string, string>[] = [first.cookies];
+      for (let n = 1; n <= 5; n += 1) {
+        const rotated = valueOf(await endOthersAt(name, chain[n - 1]!, a, T0 + n * SECOND));
+        chain.push(cookieOf(rotated.identifier, rotated.sessionToken));
+      }
+      return chain;
+    };
+    // From c1, c5 is 4 steps on: ended.
+    const near = await rotations("successor-chain");
+    expect(await endSessionAt("successor-chain", near[1]!, T0 + 6 * SECOND)).toMatchObject({ ended: true });
+    expect((await infoAt("successor-chain", near[5]!, T0 + 7 * SECOND)).signedIn).toBe(false);
+    // From c0, c5 is 5 steps on: past the bound, so it stays live.
+    const far = await rotations("successor-chain-bound");
+    expect(await endSessionAt("successor-chain-bound", far[0]!, T0 + 6 * SECOND)).toMatchObject({ ended: false });
+    expect((await infoAt("successor-chain-bound", far[5]!, T0 + 7 * SECOND)).signedIn).toBe(true);
+  });
+
+  it("covers the replacements too: a sign-in that replaced the presented cookie, and a cookie that named no stored session", async () => {
+    const name = "successor-sign-in";
+    await seedUser(name);
+    const first = await signInAt(name, T0);
+    const replacing = await signInAt(name, T0 + MINUTE, { cookies: first.cookies });
+    expect(await endSessionAt(name, first.cookies, T0 + MINUTE + SECOND)).toMatchObject({ ended: true });
+    expect((await infoAt(name, replacing.cookies, T0 + MINUTE + 2 * SECOND)).signedIn).toBe(false);
+    // A dead cookie the browser held when it signed in names that sign-in's session as its successor.
+    const dead = { [sessionCookieName(await identifierOf(name))]: newSessionToken() };
+    const after = await signInAt(name, T0 + 2 * MINUTE, { cookies: dead });
+    expect(await endSessionAt(name, dead, T0 + 2 * MINUTE + SECOND)).toMatchObject({ ended: true });
+    expect((await infoAt(name, after.cookies, T0 + 2 * MINUTE + 2 * SECOND)).signedIn).toBe(false);
+  });
+
+  it("is safe to repeat (the one retry after a bare reset): the second call ends nothing more and changes nothing", async () => {
+    const name = "successor-repeat";
+    const a = await seedUser(name);
+    const current = await signInAt(name, T0);
+    const t = T0 + HOUR;
+    valueOf(await endOthersAt(name, current.cookies, a, t));
+    expect(await endSessionAt(name, current.cookies, t + SECOND)).toMatchObject({ ended: true });
+    const before = await everything(name);
+    expect(await endSessionAt(name, current.cookies, t + 2 * SECOND)).toMatchObject({ ended: false });
+    expect(await everything(name)).toEqual(before);
+  });
+
+  it("only the sign-out reaches the successor: every other operation still treats the tombstoned token as dead, and the successor as untouched", async () => {
+    const name = "successor-only-sign-out";
+    const a = await seedUser(name);
+    const key = newDeploymentKey();
+    const current = await signInAt(name, T0, { client: CLIENT });
+    const t = T0 + HOUR;
+    const rotated = valueOf(await endOthersAt(name, current.cookies, a, t));
+    const late = cookieOf(rotated.identifier, rotated.sessionToken);
+    const within = t + 30 * SECOND;
+    expect(await infoAt(name, current.cookies, within)).toMatchObject({ signedIn: false, clearSession: false });
+    expect(await recordUseAt(name, current.cookies, within)).toMatchObject({ live: false });
+    expect(await listAt(name, current.cookies, within)).toEqual({ ok: false, code: "not_signed_in" });
+    expect(await endOthersAt(name, current.cookies, a, within)).toEqual({ ok: false, code: "not_signed_in" });
+    expect(await inObject(name, (i) => i.twoStep.twoStepState(twoStepStateInput.parse({ cookies: current.cookies, deploymentKey: key }), within))).toEqual({
+      ok: false,
+      code: "not_signed_in",
+    });
+    expect((await infoAt(name, late, within)).signedIn).toBe(true);
+    expect(valueOf(await listAt(name, late, within)).sessions).toHaveLength(1);
   });
 });
