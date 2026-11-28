@@ -37,10 +37,24 @@ jobs:
         run: npm run smoke:selfhost
 
   browser:
-    # Playwright in desktop Chromium and in WebKit with an iPhone profile, with axe (K24, story 1.2).
-    # Each project's server gets a set-up code generated for the run; none is stored in the repository.
+    # Playwright with axe (K24, story 1.2): one job per project, desktop Chromium or WebKit with an
+    # iPhone profile, each on its own runner. Both projects in one job ran past the time limit, and two
+    # Playwright runs at once on one machine failed under load (story 1.6). Tests stay serial inside a
+    # job. Each server gets a set-up code generated for the run; none is stored in the repository.
+    # The config still starts all six servers (both projects') in each job.
+    # One job locally: `npm run test:browser -- --project <name>`; without it, both projects run.
+    name: browser (${{ matrix.project }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # The project names in browser-tests/playwright.config.mjs, each with the browser it runs in.
+        include:
+          - project: chromium
+            browser: chromium
+          - project: webkit-iphone
+            browser: webkit
     defaults:
       run:
         working-directory: site-studio
@@ -53,15 +67,15 @@ jobs:
           cache-dependency-path: site-studio/package-lock.json
       - name: Install from the lock file
         run: npm ci
-      - name: Install the browsers
-        run: npx playwright install --with-deps chromium webkit
-      - name: Browser tests (build, then Chromium and WebKit iPhone)
-        run: npm run test:browser
+      - name: Install the browser
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Browser tests (build, then ${{ matrix.project }})
+        run: npm run test:browser -- --project ${{ matrix.project }}
       - name: Keep the traces of failed tests
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-traces
+          name: playwright-traces-${{ matrix.project }}
           path: |
             site-studio/test-results/
             site-studio/playwright-report/
