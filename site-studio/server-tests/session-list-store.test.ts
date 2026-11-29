@@ -1027,3 +1027,80 @@ describe("a sign-out cancels the sign-ins in flight on the browser's cookie (pul
     expect(valueOf(await inObject(name, (i) => i.signIn.complete(bare.ticket, "success", T0 + MINUTE + 2 * SECOND))).kind).toBe("signedIn");
   });
 });
+
+describe("a sign-out from a browser with no well-formed session cookie still cancels its pending sign-in (pull request 14, review round 3)", () => {
+  // "Back to sign in" with a second step in flight, or the page going then, sends the sign-out
+  // while the browser holds only its pending cookie (SignInPage.jsx, `endAbandonedSession`).
+  for (const [label, sessionCookie] of [
+    ["only a pending cookie", undefined],
+    ["a malformed session cookie beside the pending one", "not-a-session-token"],
+  ] as const) {
+    it(`with ${label}: the sign-out answers ended: false, its pending sign-in is gone, and the second step then answers second_step_expired and writes no session`, async () => {
+      const name = `pending-only-${sessionCookie === undefined ? "absent" : "malformed"}`;
+      const userId = await seedUser(name);
+      const key = newDeploymentKey();
+      const { secret } = await turnOnTwoStep(name, userId, key, T0);
+      const pending = valueOf(await completed(name, EMAIL, T0 + 30 * SECOND));
+      if (pending.kind !== "pending") throw new Error("expected a pending sign-in");
+      const cookies: Record<string, string> = { [pendingCookieName(pending.identifier)]: pending.pendingToken };
+      if (sessionCookie !== undefined) cookies[sessionCookieName(pending.identifier)] = sessionCookie;
+      expect(await countOf(name, PENDING_TABLE)).toBe(1);
+      expect(await endSessionAt(name, cookies, T0 + 31 * SECOND)).toEqual({ identifier: pending.identifier, ended: false });
+      expect(await countOf(name, PENDING_TABLE)).toBe(0);
+      const code = await totpAt(secret, stepAt(T0 + 30 * SECOND));
+      const sessionsBefore = await countOf(name, SESSIONS_TABLE);
+      expect(
+        await inObject(name, (i) =>
+          i.signIn.secondStep(secondStepOperationInput.parse({ cookies, address: ADDRESS, method: "code", code, deploymentKey: key, client: CLIENT }), T0 + 32 * SECOND),
+        ),
+      ).toEqual({ ok: false, code: "second_step_expired" });
+      expect(await countOf(name, SESSIONS_TABLE)).toBe(sessionsBefore);
+    });
+  }
+
+  it("leaves another browser's pending sign-in alone, and a sign-out with no cookie at all changes nothing", async () => {
+    const name = "pending-only-others";
+    const userId = await seedUser(name);
+    const key = newDeploymentKey();
+    await turnOnTwoStep(name, userId, key, T0);
+    const mine = valueOf(await completed(name, EMAIL, T0 + 30 * SECOND));
+    const theirs = valueOf(await completed(name, EMAIL, T0 + 30 * SECOND));
+    if (mine.kind !== "pending" || theirs.kind !== "pending") throw new Error("expected pending sign-ins");
+    expect(await countOf(name, PENDING_TABLE)).toBe(2);
+    expect(await endSessionAt(name, {}, T0 + 31 * SECOND)).toMatchObject({ ended: false });
+    expect(await countOf(name, PENDING_TABLE)).toBe(2);
+    expect(await endSessionAt(name, { [pendingCookieName(mine.identifier)]: mine.pendingToken }, T0 + 31 * SECOND)).toMatchObject({ ended: false });
+    expect(await countOf(name, PENDING_TABLE)).toBe(1);
+    expect(await countOf(name, PENDING_TABLE, "token_hash = ?", await sessionTokenHash(theirs.pendingToken))).toBe(1);
+    // A malformed pending cookie names nothing, and deletes nothing.
+    expect(await endSessionAt(name, { [pendingCookieName(mine.identifier)]: "not-a-pending-token" }, T0 + 31 * SECOND)).toMatchObject({ ended: false });
+    expect(await countOf(name, PENDING_TABLE)).toBe(1);
+  });
+
+  it("a second step past its cryptography when the sign-out's delete lands decides on the deleted row: second_step_expired, no session (the round's review)", async () => {
+    const name = "pending-only-interleaved";
+    const userId = await seedUser(name);
+    const key = newDeploymentKey();
+    const { secret } = await turnOnTwoStep(name, userId, key, T0);
+    const pending = valueOf(await completed(name, EMAIL, T0 + 30 * SECOND));
+    if (pending.kind !== "pending") throw new Error("expected a pending sign-in");
+    const cookies = { [pendingCookieName(pending.identifier)]: pending.pendingToken };
+    const pendingHash = await sessionTokenHash(pending.pendingToken);
+    const code = await totpAt(secret, stepAt(T0 + 30 * SECOND));
+    const sessionsBefore = await countOf(name, SESSIONS_TABLE);
+    // The deciding clock is read after the second step's awaits and before its deciding step: the
+    // sign-out's one delete (the early path's statement) lands there.
+    const outcome = await inObject(name, (i) =>
+      i.signIn.secondStep(
+        secondStepOperationInput.parse({ cookies, address: ADDRESS, method: "code", code, deploymentKey: key, client: CLIENT }),
+        T0 + 32 * SECOND,
+        () => {
+          i.ctx.storage.sql.exec(`DELETE FROM ${PENDING_TABLE} WHERE token_hash = ?`, pendingHash);
+          return T0 + 32 * SECOND;
+        },
+      ),
+    );
+    expect(outcome).toEqual({ ok: false, code: "second_step_expired" });
+    expect(await countOf(name, SESSIONS_TABLE)).toBe(sessionsBefore);
+  });
+});

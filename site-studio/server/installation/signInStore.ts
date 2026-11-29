@@ -100,6 +100,7 @@ import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 //   reached (forward, and back through the hashes the presented one replaced), and the pending
 //   sign-in of the pending cookie it presents, so a sign-in in flight on that browser's cookie cannot complete after it (review round
 //   2, finding 7; D-5's C1 as amended). An invitation acceptance is not covered (a known limit).
+//   The pending cookie's sign-in goes even when no well-formed session cookie is presented (review round 3).
 //
 // Story 1.6, spec 3 (D-6): `marker_floors` holds, per account, the deciding time of its last password
 // change. A marker counts only if its issue time (its expiry less MARKER_MAX_AGE_MS) is at or after
@@ -1495,8 +1496,9 @@ export class SignInStore {
    * and pending second steps bound to any hash it reached, or to a hash the presented one replaced
    * (followed back the same way), are deleted, with the pending sign-in of the presented pending
    * cookie, so a sign-in started before this sign-out cannot complete after it (review round 2,
-   * finding 7 and its review). Answers whether any session
-   * was ended.
+   * finding 7 and its review). Without a well-formed session cookie nothing is ended, but the
+   * pending sign-in of the presented pending cookie is still deleted (review round 3). Answers
+   * whether any session was ended.
    *
    * `decidingClock` is read once, after the cookie's hash is made (never earlier than `now`; D-15).
    * Both default to the real clock; the installation object passes it.
@@ -1504,9 +1506,14 @@ export class SignInStore {
   async endSession(cookies: Record<string, string>, now: number = Date.now(), decidingClock: () => number = () => now): Promise<SessionEnded> {
     const keys = await this.loadKeys();
     const presented = cookies[sessionCookieName(keys.identifier)];
-    if (presented === undefined || !isWellFormedToken(presented)) return { identifier: keys.identifier, ended: false };
-    const presentedHash = await sessionTokenHash(presented);
     const pendingHash = await this.presentedPendingHash(keys.identifier, cookies);
+    if (presented === undefined || !isWellFormedToken(presented)) {
+      // No session to end, but the browser's pending sign-in still goes: "Back to sign in" with a
+      // second step in flight sends this sign-out holding only the pending cookie (review round 3).
+      if (pendingHash !== null) this.exec(`DELETE FROM ${PENDING_TABLE} WHERE token_hash = ?`, pendingHash);
+      return { identifier: keys.identifier, ended: false };
+    }
+    const presentedHash = await sessionTokenHash(presented);
     // From here to the return there is no await: the deletes are one step.
     const decideAt = Math.max(now, decidingClock());
     const ended = this.storage.transactionSync(() => {
