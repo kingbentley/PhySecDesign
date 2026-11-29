@@ -922,3 +922,108 @@ describe("a sign-out on a replaced or rotated-away cookie ends its successor (Ke
     expect((await infoAt(name, patCookie, T0 + 5 * SECOND)).signedIn).toBe(false);
   });
 });
+
+describe("a sign-out cancels the sign-ins in flight on the browser's cookie (pull request 14, review round 2, finding 7; D-5's C1 as amended)", () => {
+  it("a sign-in started before the sign-out cannot complete after it: its ticket is gone, it answers signin_failed and writes no session", async () => {
+    const name = "late-sign-in";
+    await seedUser(name);
+    const current = await signInAt(name, T0);
+    const attempt = valueOf(await inObject(name, (i) => i.signIn.attempt({ email: EMAIL, address: ADDRESS, cookies: current.cookies }, T0 + MINUTE)));
+    expect(await countOf(name, TICKETS_TABLE)).toBe(1);
+    expect(await endSessionAt(name, current.cookies, T0 + MINUTE + SECOND)).toMatchObject({ ended: true });
+    expect(await countOf(name, TICKETS_TABLE)).toBe(0);
+    const sessionsBefore = await countOf(name, SESSIONS_TABLE);
+    expect(await inObject(name, (i) => i.signIn.complete(attempt.ticket, "success", T0 + MINUTE + 2 * SECOND))).toEqual({ ok: false, code: "signin_failed" });
+    expect(await countOf(name, SESSIONS_TABLE)).toBe(sessionsBefore);
+    // A known limit (D-5's C1 as amended): the late attempt stays counted, as one failure.
+    expect(valueOf(await inObject(name, (i) => i.signIn.counts())).byEmail.map((row) => row.failures)).toEqual([1]);
+  });
+
+  it("a second step whose password step presented the cookie cannot complete after the sign-out: its pending sign-in is gone, it answers second_step_expired", async () => {
+    const name = "late-second-step";
+    const userId = await seedUser(name);
+    const key = newDeploymentKey();
+    const { secret } = await turnOnTwoStep(name, userId, key, T0);
+    const session = await seedSession(name, userId, { signedInAt: T0 }, CLIENT);
+    const pending = valueOf(await completed(name, EMAIL, T0 + 30 * SECOND, { cookies: session.cookies }));
+    if (pending.kind !== "pending") throw new Error("expected a pending sign-in");
+    expect(await countOf(name, PENDING_TABLE)).toBe(1);
+    expect(await endSessionAt(name, session.cookies, T0 + 31 * SECOND)).toMatchObject({ ended: true });
+    expect(await countOf(name, PENDING_TABLE)).toBe(0);
+    const cookies = { ...session.cookies, [pendingCookieName(pending.identifier)]: pending.pendingToken };
+    const code = await totpAt(secret, stepAt(T0 + 30 * SECOND));
+    const sessionsBefore = await countOf(name, SESSIONS_TABLE);
+    expect(
+      await inObject(name, (i) =>
+        i.signIn.secondStep(secondStepOperationInput.parse({ cookies, address: ADDRESS, method: "code", code, deploymentKey: key, client: CLIENT }), T0 + 32 * SECOND),
+      ),
+    ).toEqual({ ok: false, code: "second_step_expired" });
+    expect(await countOf(name, SESSIONS_TABLE)).toBe(sessionsBefore);
+  });
+
+  it("reaches the sign-ins bound to every cookie the sign-out reaches: the presented one when it was replaced, and the successor it ends", async () => {
+    const name = "late-sign-in-chain";
+    const a = await seedUser(name);
+    const current = await signInAt(name, T0);
+    const t = T0 + HOUR;
+    // The rotation, then a sign-in sent on the rotated-away cookie (the presented one) and one on the
+    // rotated cookie (the successor the walk ends).
+    const rotated = valueOf(await endOthersAt(name, current.cookies, a, t + SECOND));
+    const onOldAgain = valueOf(await inObject(name, (i) => i.signIn.attempt({ email: EMAIL, address: ADDRESS, cookies: current.cookies }, t + 2 * SECOND)));
+    const onRotated = valueOf(
+      await inObject(name, (i) => i.signIn.attempt({ email: EMAIL, address: ADDRESS, cookies: cookieOf(rotated.identifier, rotated.sessionToken) }, t + 3 * SECOND)),
+    );
+    expect(await countOf(name, TICKETS_TABLE)).toBe(2);
+    expect(await endSessionAt(name, current.cookies, t + 4 * SECOND)).toMatchObject({ ended: true });
+    expect(await countOf(name, TICKETS_TABLE)).toBe(0);
+    for (const ticket of [onOldAgain.ticket, onRotated.ticket]) {
+      expect(await inObject(name, (i) => i.signIn.complete(ticket, "success", t + 5 * SECOND))).toEqual({ ok: false, code: "signin_failed" });
+    }
+  });
+
+  it("two sign-ins in flight on one cookie: the first completes, and a sign-out on the cookie it set cancels the second, bound to the cookie it replaced (finding 7's review)", async () => {
+    const name = "late-sign-in-predecessor";
+    await seedUser(name);
+    const first = await signInAt(name, T0);
+    const one = valueOf(await inObject(name, (i) => i.signIn.attempt({ email: EMAIL, address: ADDRESS, cookies: first.cookies }, T0 + MINUTE)));
+    const two = valueOf(await inObject(name, (i) => i.signIn.attempt({ email: EMAIL, address: ADDRESS, cookies: first.cookies }, T0 + MINUTE)));
+    const done = valueOf(await inObject(name, (i) => i.signIn.complete(one.ticket, "success", T0 + MINUTE + SECOND)));
+    if (done.kind !== "signedIn") throw new Error("expected a session");
+    const set = cookieOf(done.identifier, done.sessionToken);
+    expect(await endSessionAt(name, set, T0 + MINUTE + 2 * SECOND)).toMatchObject({ ended: true });
+    expect(await inObject(name, (i) => i.signIn.complete(two.ticket, "success", T0 + MINUTE + 3 * SECOND))).toEqual({ ok: false, code: "signin_failed" });
+  });
+
+  it("the pending sign-in of the pending cookie the browser presents goes too, whatever cookie its password step presented (finding 7's review)", async () => {
+    const name = "late-second-step-other-cookie";
+    const userId = await seedUser(name);
+    const key = newDeploymentKey();
+    const { secret } = await turnOnTwoStep(name, userId, key, T0);
+    const atPassword = await seedSession(name, userId, { signedInAt: T0 }, CLIENT);
+    const now = await seedSession(name, userId, { signedInAt: T0 }, CLIENT);
+    const pending = valueOf(await completed(name, EMAIL, T0 + 30 * SECOND, { cookies: atPassword.cookies }));
+    if (pending.kind !== "pending") throw new Error("expected a pending sign-in");
+    const cookies = { ...now.cookies, [pendingCookieName(pending.identifier)]: pending.pendingToken };
+    expect(await endSessionAt(name, cookies, T0 + 31 * SECOND)).toMatchObject({ ended: true });
+    expect(await countOf(name, PENDING_TABLE)).toBe(0);
+    const code = await totpAt(secret, stepAt(T0 + 30 * SECOND));
+    expect(
+      await inObject(name, (i) =>
+        i.signIn.secondStep(secondStepOperationInput.parse({ cookies, address: ADDRESS, method: "code", code, deploymentKey: key, client: CLIENT }), T0 + 32 * SECOND),
+      ),
+    ).toEqual({ ok: false, code: "second_step_expired" });
+  });
+
+  it("leaves the sign-ins bound to other cookies, and a browser with no cookie, alone", async () => {
+    const name = "late-sign-in-others";
+    await seedUser(name);
+    const mine = await signInAt(name, T0);
+    const theirs = await signInAt(name, T0 + SECOND);
+    const onTheirs = valueOf(await inObject(name, (i) => i.signIn.attempt({ email: EMAIL, address: ADDRESS, cookies: theirs.cookies }, T0 + MINUTE)));
+    const bare = valueOf(await inObject(name, (i) => i.signIn.attempt({ email: EMAIL, address: ADDRESS, cookies: {} }, T0 + MINUTE)));
+    expect(await endSessionAt(name, mine.cookies, T0 + MINUTE + SECOND)).toMatchObject({ ended: true });
+    expect(await countOf(name, TICKETS_TABLE)).toBe(2);
+    expect(valueOf(await inObject(name, (i) => i.signIn.complete(onTheirs.ticket, "success", T0 + MINUTE + 2 * SECOND))).kind).toBe("signedIn");
+    expect(valueOf(await inObject(name, (i) => i.signIn.complete(bare.ticket, "success", T0 + MINUTE + 2 * SECOND))).kind).toBe("signedIn");
+  });
+});

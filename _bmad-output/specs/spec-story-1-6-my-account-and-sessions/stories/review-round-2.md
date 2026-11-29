@@ -27,7 +27,7 @@ context:
 - **Workflow.** `bmad-build`, one-shot route, as in round 1. This file is the round's spec, build record and triage log. `sprint-status.yaml` is not touched.
 - **Collection.** The 7 line comments came from `gh api repos/kingbentley/PhySecDesign/pulls/14/comments --paginate`, filtered to those created on 2026-11-29 that start a thread (ids 4729648445 to 4729648458). The other 4 comments of that day are replies on round 1's threads (Kevin's 3 and CodeRabbit's acknowledgement of finding 1). Line numbers below are CodeRabbit's, against `279ffe2`.
 - **Remote check.** `origin/story/1.6` was `279ffe2` before the first edit and again before the commit; nothing arrived from CodeRabbit's Autofix.
-- **Finding 7 stopped.** It holds, and for every session-writing flow, not only the sign-in. Its fix needs choices with more than one reasonable answer (what the late sign-in is told, what happens to its count, and whether the second step and invitation acceptance are treated the same), so no code was changed for it. See "Finding 7" below.
+- **Finding 7 stopped.** It holds, and for every session-writing flow, not only the sign-in. Its fix needs choices with more than one reasonable answer (what the late sign-in is told, what happens to its count, and whether the second step and invitation acceptance are treated the same), so no code was changed for it in commit `234308d`. The orchestrator then ruled option (a) for the sign-in and the second step, and (c) for the invitation, and it was built in the next commit. See "Finding 7" and "Finding 7: ruling and fix" below.
 
 ## Findings
 
@@ -41,9 +41,9 @@ context:
 | 4 | `browser-tests/session-in-place.spec.mjs:1641` | `requestfinished` then 300 ms does not prove `signedInFromPage` decided | Yes. | fix (test) | The same helper as row 2: after `requestfinished`, the test waits until every finished session read is handled and two frames have passed; the wait is gone. | Bites: with `sessionObserved` dropped from `signedInFromPage`'s stale check (`main.jsx`), the test failed: the app opened, no sign-in page. |
 | 5 | `browser-tests/session-use.spec.mjs:258-259` | The 60-second boundary is measured from a `Date.now()` taken after the ping | Yes. The first opening came 60 s plus the steps' time after the ping, so `>` in place of `>=` passed. | fix (test) | The page's clock is fixed (`setFixedTime`) at `pageOpenAt` before the page loads, so the page-open ping reads exactly it; the first opening is at `pageOpenAt + 60_000`, the second 59 s after that, as before. | Bites: with `openingPingDue` made `>` instead of `>=` (`sessionUse.js`), the test failed on the second ping (`expect.poll(requests.uses).toBe(2)`). |
 | 6 | `browser-tests/session-use.spec.mjs:883` | The held account GET's 10 s deadline opens the dialog by another route | Yes. At 10 s the account read resolves `failed`, and the load's session read (answered signed out) then sends it to E1; the expect timeout is also 10 s. | fix (test) | All three of My account's load reads are held (account, two-step, and the first session read after the click); each gives up as failed or cannot be checked, never signed out, so the load cannot open the dialog. E1's session read, which comes after, is sent on. The test asserts one of each was held. | Bites: with the deliberate opening's refusal handling removed (`main.jsx`, `deliberateOpening`), the test failed: no ended dialog. Only that was undone. |
-| 7 | `server/installation/signInStore.ts:1498` | A sign-in started before a sign-out completes after it and writes a new session | Yes, and more widely: the late sign-in completion, the late second step and a late invitation acceptance each leave a live session after the sign-out completed (three failing server tests, below). | stopped: decision needed | No code changed. The options and a recommendation are under "Finding 7". | Failing tests kept outside the repository (below). |
+| 7 | `server/installation/signInStore.ts:1498` | A sign-in started before a sign-out completes after it and writes a new session | Yes, and more widely: the late sign-in completion, the late second step and a late invitation acceptance each leave a live session after the sign-out completed (three failing server tests, below). | fix (orchestrator's ruling, option (a); invitation: known limit) | `endSession` also deletes the sign-in tickets and pending second steps bound to every hash it reaches, in the same step. See "Finding 7: ruling and fix". | `session-list-store.test.ts`, "a sign-out cancels the sign-ins in flight on the browser's cookie …" (4 tests; 3 seen failing, the fourth a guard). |
 
-Tally: 7 findings. Fix: 6, all test-only (1 to 6). Stopped for a decision: 1 (7). Declined: none.
+Tally: 7 findings. Fix: 7: 6 test-only (1 to 6) and 1 server fix (7, after the ruling). Declined: none. Finding 7's invitation acceptance stays a known limit.
 
 ## Finding 7: confirmed, stopped for a decision
 
@@ -66,6 +66,24 @@ The sign-out deletes the presented session and writes no tombstone, so `writeSes
 
 **Recommendation: (a)** for the sign-in and the second step, and (c) for invitation acceptance. (a) is the smallest change consistent with D-5's amendment ("a completed sign-out leaves no live session for that browser"). It uses the existing refusals, so no ruled wording changes, and the wrong "do not match" line appears only in this race. Accepting an invitation creates the account and signs in as it in one request; treating it like (b) would need a new table and a choice about the invitation. If Kevin chooses (a), it is a dated amendment to D-5's C1 (as amended for round 1's finding 1) in `decisions.md`, and the three tests above (with the invitation one asserting the recorded limit) become its tests.
 
+## Finding 7: ruling and fix (2026-11-28, after commit `234308d`)
+
+**Ruling.** Option (a) for the sign-in and the second step, and (c) for invitation acceptance: "Claude, accepted on Kevin's instruction, 2026-11-28" (the orchestrator's ruling; Kevin can overrule it before the push). The orchestrator asked that the late attempt not be counted if that is simple and safe. It is not: the attempt raised the email's failure count, and taking one back means lowering a shared counter that another attempt may have raised since. So it stays counted, as a known limit. Recorded as a dated amendment to D-5's C1 in `decisions.md`, with the known limits.
+
+**Change.** `endSession` (`server/installation/signInStore.ts`) collects every hash it reaches: the presented hash, and every successor hash the walk meets, whether it ended a session or was followed. In the same synchronous step it deletes the rows of `signin_tickets` and `signin_pending` whose `presented_session_hash` is one of them. A presented hash that names a stored session still ends only that session, as before, and its bound rows go too. The step stays safe to repeat: the second call finds nothing more to delete. Comments in the module header and on `endSession` updated. After this change's review (below), the step also walks back from the presented hash through the tombstones naming it as successor (cancelling only, the same bounds), and deletes the pending sign-in of the presented pending cookie. Indexes were added on `presented_session_hash` (tickets and pending) and on `session_rotations.new_hash`.
+
+**Tests** (`session-list-store.test.ts`, new describe block):
+- the sign-in started before the sign-out: its ticket is gone, `complete` answers `signin_failed` and writes no session (seen failing);
+- the second step whose password step presented the cookie: its pending row is gone, `secondStep` answers `second_step_expired` and writes no session (seen failing);
+- a sign-out on a replaced cookie: the tickets bound to it and to the successor it ends both go (seen failing);
+- a guard: tickets bound to another cookie, or to no cookie, stay and complete (passed before and after);
+- after the review: two sign-ins sent at once on one cookie, the first completes, and a sign-out on the cookie it set cancels the second (seen failing);
+- after the review: the pending sign-in of the presented pending cookie goes, though its password step presented another cookie (seen failing).
+
+Test 1 also pins the recorded limit that the late attempt stays counted (one email failure).
+
+The invitation test is not committed. The suite's known limits (round 1's F3) are recorded in `decisions.md`, not asserted by tests; a test asserting a live session after a sign-out would read as a requirement.
+
 ## Review Triage Log
 
 One review layer ran, as the one-shot step defines it: the **Blind Hunter** (diff only), started on `opus` at medium effort, on Kevin's instruction. It reported "Claude Opus 5.5 (claude-opus-5-5), low reasoning effort as far as I can tell". It reviewed the tree after the bite run and the browser run, while this file's triage log and build record were still placeholders.
@@ -85,6 +103,37 @@ One review layer ran, as the one-shot step defines it: the **Blind Hunter** (dif
 
 Tally: 10 findings. Patched 7 (R2, R3, R4, R5, R6, R9, R10). Rejected 3 (R1, R7, R8). Deferred none. No HALT.
 
+## Review Triage Log: finding 7's fix (2026-11-28)
+
+Two layers ran on the uncommitted change before the review patches, each started on `opus` at medium effort on Kevin's instruction:
+- **Blind Hunter** (diff only): reported "Claude Opus 5.5 (claude-opus-5-5), at low reasoning effort as far as I can tell".
+- **Edge Case Hunter** (diff and project): reported "Opus 5.5 (`claude-opus-5-5`); my reasoning effort is not shown to me, and it appears to be low".
+
+The orchestrator's four questions were put to both.
+
+| # | Finding (layer) | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| E1 | Two sign-ins in flight on cookie P1: the first completes and sets P2, and a sign-out on P2 does not reach the second, which is bound to P1 (ECH F1) | high | True. With P2 live, the step reached only P2. The new test failed. | patch: walk back through the tombstones naming the presented hash (cancelling only; 60 s, 4 steps); index on `new_hash` |
+| E2 | A second step whose password step used another cookie is not cancelled; the presented pending cookie gives a cheap fix (both; ECH F3) | medium | True. The browser presents its one pending cookie with the sign-out. The new test failed. | patch: the presented pending cookie's row is deleted too; that limit is withdrawn from `decisions.md` |
+| E3 | A sign-in whose ticket is written after the sign-out's step is not cancelled: its attempt was sent before the sign-out, or was still in its cryptography (both; ECH F2) | medium | True. Closing it needs a record of signed-out hashes, which is option (b), ruled out. It is the same in-flight class as the invitation. | record: a known limit in `decisions.md`; option (b) is the orchestrator's to reopen |
+| E4 | No index on `presented_session_hash`, so the deletes scan whole tables (both; ECH F9) | low | True. The tickets table also fills from unauthenticated attempts. | patch: two `CREATE INDEX IF NOT EXISTS` |
+| E5 | The claim that "Sign out everywhere else" and the password change "need nothing more" is untested, and partly wrong: another account's sign-ins bound to the kept cookie survive them (both; ECH F6) | low | They keep the browser signed in, so no late completion follows a sign-out. Another account's sign-in bound to the kept cookie survives, and a later sign-out reaches it through the tombstone (E1's walk). | patch: the amendment reworded |
+| E6 | A late completion bound to a hash rotated by D-7 leaves the rotated session live beside the new one (ECH F6, consequence 2) | low | True, and older than this change: `replaceSession` finds the old hash gone. | defer (`deferred-work.md`) |
+| E7 | Round 1's copy-of-the-cookie limit is wider now (both) | true, by design | It cancels sign-ins only; it grants no access. | record: in `decisions.md`'s limits |
+| E8 | The review-round-2 heading was lost, and the documents disagree on what is open (BH) | low | True. An edit swallowed `## Review Triage Log`, and `deferred-work.md` said the limits "stay open". | patch: heading restored; the deferred entry now says the limits are accepted, as `decisions.md` does |
+| E9 | The recorded count is not pinned; test 3 includes a ticket D-7 had already deleted; guard and edge tests are missing (both) | low | True. | patch: test 1 pins the count; test 3 drops that ticket; the predecessor and pending-cookie tests added. Rejected: a test of the walk's bound for tickets (the walk's bound is already tested) and a pending guard (the pending table is keyed per browser). |
+| E10 | The late sign-in is told "do not match", and the invitation's reason is thin (BH) | false (as a defect) | Both are choices the ruling recorded. | reject |
+| E11 | Tickets on a tombstoned cookie, racing completions, repeat safety, `ended` (ECH F4, F5, F7, F8) | confirmed correct | Each deciding step is one synchronous block. A repeat deletes again what is bound to P and answers `ended: false`, which the route ignores. | none |
+| E12 | `endSession` never resets `this.work` (ECH F9) | low | True, and older than this round; it affects diagnostics only. | reject (not this change) |
+
+Answers to the orchestrator's questions:
+- **Tickets bound to a tombstoned cookie:** reached whenever the sign-out presents that cookie, or presents a successor within 60 s (E1).
+- **A sign-out racing two sign-ins:** both are cancelled when both tickets exist at the moment it decides (E1's case included). A ticket written after it decides is E3's limit.
+- **A second step whose password step used another cookie:** cancelled through the presented pending cookie (E2).
+- **"Sign out everywhere else" and the password change:** confirmed; they need no copy of this step (E5).
+
+Tally: 12 findings. Patched 6 (E1, E2, E4, E5, E8, and E9 in part). Recorded 2 (E3, E7). Deferred 1 (E6). Rejected 2 (E10, E12). Confirmed correct 1 (E11). No HALT.
+
 ## Build record (2026-11-28)
 
 Run in `site-studio/`, with Playwright output in a temporary folder outside the repository.
@@ -101,7 +150,7 @@ Run in `site-studio/`, with Playwright output in a temporary folder outside the 
 
 Seen failing first:
 
-- Finding 7's three server tests failed against `279ffe2` (not committed; see "Finding 7").
+- Finding 7's three server tests failed against `279ffe2` (not committed; see "Finding 7"). After the ruling, its committed tests are under "Finding 7: ruling and fix".
 - Every test-only fix bit (the Findings table). The application files were restored with `git checkout` afterwards, row 1's temporary request removed, and the tree rebuilt before the runs above.
 
 Earlier tests changed (old → new), each because its finding asks for it:
@@ -114,7 +163,27 @@ Not run: the whole browser suite (the orchestrator runs it), and the bite run in
 
 Leftover notes:
 
-- Finding 7 waits on Kevin's decision; `deferred-work.md` has its entry.
-- `decisions.md` is unchanged: no decision changed this round.
+- Finding 7 waited on a decision when commit `234308d` was made; it is now ruled and built (above).
+- `decisions.md` was unchanged in `234308d`; the ruling adds a dated amendment to D-5's C1.
 - The handled-read counter assumes each session reply is read with `json()` in one document; both limits are in its comment.
 - `sprint-status.yaml` was not changed.
+
+### After finding 7's ruling (2026-11-28)
+
+Run on the final tree, after the review patches:
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | clean |
+| `npm test` | 422 passed |
+| `npm run test:server` | 752 passed, 46 files (6 tests added) |
+| `npm run build` | passes |
+| `signin.spec.mjs`, `two-step.spec.mjs`, `session-in-place.spec.mjs`, both projects | 172 passed (21.3 min) |
+
+Before their fixes, the 3 first tests of the new block failed against the tree with commit `234308d`, and the 2 tests added after the review failed against the first fix. The guard passed throughout.
+
+Run details:
+- An earlier browser run of the same three files, built before the review patches, was stopped part-way, and its servers were ended.
+- A server run made while that build was writing collected only 41 files. Run again alone, it collected all 46 and passed.
+
+Not run: the whole browser suite (the orchestrator runs it). That includes `session-use.spec.mjs` and `pending-input.spec.mjs`, which also sign out but were not among the files asked for after this change. Nothing was run on Cloudflare.

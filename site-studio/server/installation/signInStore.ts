@@ -96,6 +96,10 @@ import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 //   to SUCCESSOR_CHAIN_LIMIT replacements: a deliberate sign-out leaves no live session for that
 //   browser, whichever reply arrives last (Kevin's decision of 2026-11-28 on pull request 14's
 //   review round 1, finding 1; D-5's C1 as amended). After the 60 seconds it reaches nothing.
+// - The same sign-out deletes the sign-in tickets and pending second steps bound to every hash it
+//   reached (forward, and back through the hashes the presented one replaced), and the pending
+//   sign-in of the pending cookie it presents, so a sign-in in flight on that browser's cookie cannot complete after it (review round
+//   2, finding 7; D-5's C1 as amended). An invitation acceptance is not covered (a known limit).
 //
 // Story 1.6, spec 3 (D-6): `marker_floors` holds, per account, the deciding time of its last password
 // change. A marker counts only if its issue time (its expiry less MARKER_MAX_AGE_MS) is at or after
@@ -187,6 +191,8 @@ const SCHEMA = [
      PRIMARY KEY (old_hash, new_hash)
    )`,
   `CREATE INDEX IF NOT EXISTS session_rotations_until ON ${SESSION_ROTATIONS_TABLE} (until)`,
+  // For the sign-out's walk back from a successor (review round 2, finding 7's review).
+  `CREATE INDEX IF NOT EXISTS session_rotations_new_hash ON ${SESSION_ROTATIONS_TABLE} (new_hash)`,
   // Story 1.6, D-6: one row per account that has changed its password, never pruned.
   `CREATE TABLE IF NOT EXISTS ${MARKER_FLOORS_TABLE} (
      account_id TEXT PRIMARY KEY,
@@ -235,6 +241,8 @@ const SCHEMA = [
      expires_at INTEGER NOT NULL
    )`,
   `CREATE INDEX IF NOT EXISTS signin_tickets_expires_at ON ${TICKETS_TABLE} (expires_at)`,
+  // For the sign-out's cancelling of the sign-ins in flight on its cookies (review round 2, finding 7).
+  `CREATE INDEX IF NOT EXISTS signin_tickets_presented_session_hash ON ${TICKETS_TABLE} (presented_session_hash)`,
   `CREATE TABLE IF NOT EXISTS ${PENDING_TABLE} (
      token_hash TEXT PRIMARY KEY,
      user_id TEXT NOT NULL,
@@ -246,6 +254,7 @@ const SCHEMA = [
      expires_at INTEGER NOT NULL
    )`,
   `CREATE INDEX IF NOT EXISTS signin_pending_expires_at ON ${PENDING_TABLE} (expires_at)`,
+  `CREATE INDEX IF NOT EXISTS signin_pending_presented_session_hash ON ${PENDING_TABLE} (presented_session_hash)`,
 ];
 
 const addressField = z.string().min(1).max(100);
@@ -1482,7 +1491,12 @@ export class SignInStore {
    * SUCCESSOR_CHAIN_LIMIT replacements from the presented hash: a rotation or sign-in that committed
    * while this sign-out was on its way cannot leave its new cookie live (Kevin's decision of
    * 2026-11-28, finding 1; one row per successor from its review). A successor still stored has no
-   * tombstone, so the walk goes on only through replaced ones. Answers whether any session was ended.
+   * tombstone, so the walk goes on only through replaced ones. In the same step, the sign-in tickets
+   * and pending second steps bound to any hash it reached, or to a hash the presented one replaced
+   * (followed back the same way), are deleted, with the pending sign-in of the presented pending
+   * cookie, so a sign-in started before this sign-out cannot complete after it (review round 2,
+   * finding 7 and its review). Answers whether any session
+   * was ended.
    *
    * `decidingClock` is read once, after the cookie's hash is made (never earlier than `now`; D-15).
    * Both default to the real clock; the installation object passes it.
@@ -1492,23 +1506,53 @@ export class SignInStore {
     const presented = cookies[sessionCookieName(keys.identifier)];
     if (presented === undefined || !isWellFormedToken(presented)) return { identifier: keys.identifier, ended: false };
     const presentedHash = await sessionTokenHash(presented);
+    const pendingHash = await this.presentedPendingHash(keys.identifier, cookies);
     // From here to the return there is no await: the deletes are one step.
     const decideAt = Math.max(now, decidingClock());
     const ended = this.storage.transactionSync(() => {
-      if (this.endSessionByHash(presentedHash)) return true;
-      let any = false;
-      let frontier = [presentedHash];
+      // Every cookie hash this sign-out reaches: the presented one and each successor the walk meets.
+      const reached = new Set([presentedHash]);
+      let any = this.endSessionByHash(presentedHash);
+      let frontier = any ? [] : [presentedHash];
       for (let step = 0; frontier.length > 0 && step < SUCCESSOR_CHAIN_LIMIT; step += 1) {
         const next: string[] = [];
         for (const hash of frontier) {
           const rows = this.exec<{ new_hash: string }>(`SELECT new_hash FROM ${SESSION_ROTATIONS_TABLE} WHERE old_hash = ? AND until > ?`, hash, decideAt);
           for (const row of rows) {
+            reached.add(row.new_hash);
             if (this.endSessionByHash(row.new_hash)) any = true;
             else next.push(row.new_hash);
           }
         }
         frontier = next;
       }
+      // For cancelling only, the cookies the presented one replaced: a sign-in still in flight on
+      // one of them would otherwise complete after this sign-out (two sign-ins sent at once on one
+      // cookie, the first of which set the cookie presented here). Ended sessions are not followed
+      // back; tombstones before their `until` only, at most SUCCESSOR_CHAIN_LIMIT steps.
+      let back = [presentedHash];
+      for (let step = 0; back.length > 0 && step < SUCCESSOR_CHAIN_LIMIT; step += 1) {
+        const previous: string[] = [];
+        for (const hash of back) {
+          for (const row of this.exec<{ old_hash: string }>(`SELECT old_hash FROM ${SESSION_ROTATIONS_TABLE} WHERE new_hash = ? AND until > ?`, hash, decideAt)) {
+            if (!reached.has(row.old_hash)) {
+              reached.add(row.old_hash);
+              previous.push(row.old_hash);
+            }
+          }
+        }
+        back = previous;
+      }
+      // The sign-ins in flight on those cookies go too, so none completes after this sign-out
+      // (review round 2, finding 7), and so does the pending sign-in of the pending cookie this
+      // browser presents, whatever cookie its password step presented: a ticket's completion then
+      // answers `signin_failed`, a pending second step `second_step_expired`. Their counted attempts
+      // stay counted.
+      for (const hash of reached) {
+        this.exec(`DELETE FROM ${TICKETS_TABLE} WHERE presented_session_hash = ?`, hash);
+        this.exec(`DELETE FROM ${PENDING_TABLE} WHERE presented_session_hash = ?`, hash);
+      }
+      if (pendingHash !== null) this.exec(`DELETE FROM ${PENDING_TABLE} WHERE token_hash = ?`, pendingHash);
       return any;
     });
     return { identifier: keys.identifier, ended };
