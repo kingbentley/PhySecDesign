@@ -609,10 +609,12 @@ function Start() {
         return SESSION_RENEWED;
       }
       if (next.kind === "signedOut") {
-        // Another tab's deliberate sign-out came while this read ran, and its read waits for this
-        // one (`checkSession`): the full sign-in page, as that read would show, with no dialog and
-        // nothing posted (E5; the round's Edge Case Hunter, 2026-11-29).
-        if (afterRefusalRead.current === "signed-out") {
+        // Another tab's deliberate sign-out has a read of its own coming: waiting for this one
+        // (`afterRefusalRead`, the round's Edge Case Hunter, 2026-11-29) or already running, started
+        // before it (`checkRun`'s source or pending source; review round 4). Then the full sign-in
+        // page, as that read will show, with no dialog and nothing posted (E5).
+        const run = checkRun.current;
+        if (afterRefusalRead.current === "signed-out" || run?.source === "signed-out" || run?.pending === "signed-out") {
           applySession(next);
           return null;
         }
@@ -629,6 +631,8 @@ function Start() {
   const lostRead = useRef(null);
   // The strongest message source whose read waits for the refusal's read to settle (`checkSession`).
   const afterRefusalRead = useRef(null);
+  // The visibility or message read running (`checkSession`), with its source and pending source.
+  const checkRun = useRef(null);
   const sessionLost = useCallback(() => {
     if (!lostRead.current) lostRead.current = readAfterRefusal().finally(() => { lostRead.current = null; });
     return lostRead.current;
@@ -989,7 +993,6 @@ function Start() {
   // message while the session was live (decisions.md, dated note of 2026-11-29: "Claude, accepted
   // on Kevin's instruction"). The message's read still runs, so nothing it applies is lost. A
   // visibility read is not held back; one retired is not read again, as before.
-  const checkRun = useRef(null);
   const checkSession = useCallback(async (source) => {
     const kind = sessionNow.current?.kind;
     if (kind !== "signedIn" && kind !== "signedOut" && kind !== "ended" && kind !== "unknown") return;

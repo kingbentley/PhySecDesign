@@ -188,7 +188,7 @@ async function moveClock(page, ms) {
 async function watchSessionReads(page) {
   await page.addInitScript((path) => {
     const realFetch = window.fetch.bind(window);
-    const reads = { overlap: false, calls: 0, handled: 0, held: null };
+    const reads = { overlap: false, holdNext: false, calls: 0, handled: 0, held: null };
     window.__sessionReads = reads;
     reads.release = () => {
       const go = reads.held;
@@ -206,6 +206,10 @@ async function watchSessionReads(page) {
       if (reads.overlap) {
         // The read before this one answers now that this one has started.
         reads.release();
+        turn = new Promise((resolve) => { reads.held = resolve; });
+      } else if (reads.holdNext) {
+        // This one read is held until `release()`; the reads after it pass.
+        reads.holdNext = false;
         turn = new Promise((resolve) => { reads.held = resolve; });
       }
       return realFetch(input, init).then(async (response) => {
@@ -226,6 +230,7 @@ async function watchSessionReads(page) {
     .catch(async (error) => { throw new Error(`waiting for ${count} session reads ${field}: ${await counts()}: ${error.message}`); });
   return {
     overlap: () => page.evaluate(() => { window.__sessionReads.overlap = true; }),
+    holdNext: () => page.evaluate(() => { window.__sessionReads.holdNext = true; }),
     calls: () => page.evaluate(() => window.__sessionReads.calls),
     handledNow: () => page.evaluate(() => window.__sessionReads.handled),
     started: (count) => waitFor("calls", count),
@@ -233,6 +238,22 @@ async function watchSessionReads(page) {
     release: () => page.evaluate(() => window.__sessionReads.release()),
   };
 }
+
+/**
+ * Records, from the first script on, whether the session-ended dialog's heading was ever in the
+ * page (`window.__endedSeen`), however briefly: checked on every change to the document.
+ */
+async function watchEndedDialog(page) {
+  await page.addInitScript((heading) => {
+    window.__endedSeen = false;
+    const check = () => {
+      if (!window.__endedSeen && [...document.querySelectorAll("h1, h2, h3")].some((element) => element.textContent.trim() === heading)) window.__endedSeen = true;
+    };
+    new MutationObserver(check).observe(document, { childList: true, subtree: true, characterData: true });
+  }, ENDED_HEADING);
+}
+
+const endedDialogSeen = (page) => page.evaluate(() => window.__endedSeen === true);
 
 /** Posts a message on the session channel from a page of its own (another tab, as far as `page` knows). */
 async function postFrom(page, kind) {
@@ -1001,6 +1022,98 @@ test("Overlapping reads, signed out: another tab's sign-out while a refusal's re
   await expect(signInHeading(page)).toBeVisible();
   await expect(endedDialog(page)).toHaveCount(0);
   expect(await posts(page), "this tab posted nothing: the sign-out was another tab's").toEqual([]);
+});
+
+/**
+ * Review round 4: a message's read is held in flight (started before the refusal, so it runs and
+ * does not wait), the session has ended on the server, and Save name is refused; the refusal's read
+ * answers signed out first. Answers what the page showed and posted.
+ */
+async function refusalAnsweredBeforeHeldRead(page, playwright, testInfo, label, name, { kind, refusalReads = 1, visibilityFirst = false }) {
+  const [server] = servers(testInfo);
+  const context = page.context();
+  const account = await newAccount(playwright, server, testInfo, label, name);
+  await signInContext(context, server.origin, account);
+  await watchChannel(page);
+  await watchEndedDialog(page);
+  const sessionReads = await watchSessionReads(page);
+  await openApp(page, server.origin, account);
+  await typeNameInMyAccount(page);
+  const other = await context.newPage();
+  await openApp(other, server.origin, account);
+  await settlePage(page);
+  await page.route((url) => new URL(url).pathname === "/api/v1/account/name", (route) => route.fulfill({
+    status: 401, contentType: "application/json", body: JSON.stringify({ error: { code: "not_signed_in", message: "Sign in to do this." } }),
+  }));
+  await endSessionThroughApi(playwright, context, server.origin);
+  const before = await sessionReads.calls();
+  const handled = await sessionReads.handledNow();
+  // The test's own channel, made after the app's: a message it has received has reached the app.
+  await page.evaluate(() => {
+    window.__received = [];
+    const channel = new BroadcastChannel("site-survey-design-session");
+    channel.addEventListener("message", (event) => window.__received.push(event.data?.kind));
+  });
+  await sessionReads.holdNext();
+  if (visibilityFirst) {
+    // A visibility read starts and is held; the message then comes while it runs (its pending source).
+    await setVisibility(page, "hidden");
+    await setVisibility(page, "visible");
+  } else {
+    // The message's read starts and is held: it is running when the refusal comes.
+  }
+  await postFrom(other, kind);
+  await page.waitForFunction((message) => window.__received.includes(message), kind);
+  await sessionReads.started(before + 1);
+  expect(await sessionReads.calls(), "one read held: the message started none of its own, or its own").toBe(before + 1);
+  // The refusal's read starts after it, and answers signed out first (with its confirming read when
+  // a session-changed message came within 2 seconds).
+  await myAccount(page).getByRole("button", { name: "Save name" }).click();
+  await sessionReads.started(before + 2);
+  await sessionReads.handled(handled + refusalReads);
+  await settlePage(page);
+  // The full sign-in page loads its form's code first, so it is waited for (a state, not a time).
+  const signInShown = kind === "signed-out"
+    ? await signInHeading(page).waitFor({ state: "visible", timeout: 10_000 }).then(() => true, () => false)
+    : null;
+  const whileHeld = { endedSeen: await endedDialogSeen(page), posts: await posts(page), signInShown };
+  // Then the held read answers (retired, it is read again as before).
+  await sessionReads.release();
+  await sessionReads.handled(handled + refusalReads + 1);
+  await sessionReads.handled(await sessionReads.calls());
+  await settlePage(page);
+  return { whileHeld, endedSeen: await endedDialogSeen(page), posts: await posts(page) };
+}
+
+test("Overlapping reads, signed out, reverse order (review round 4): another tab's sign-out read is already running when a refusal's read answers signed out; the page shows the full sign-in page with no session-ended dialog at any point and nothing posted", async ({ page, playwright }, testInfo) => {
+  const seen = await refusalAnsweredBeforeHeldRead(page, playwright, testInfo, "reverse-out", "Rhea Reverse", { kind: "signed-out" });
+  // Soft, so a failure reports every one of them.
+  expect.soft(seen.whileHeld.endedSeen, "no session-ended dialog while the sign-out's read is held").toBe(false);
+  expect.soft(seen.whileHeld.posts, "nothing posted while the sign-out's read is held").toEqual([]);
+  expect.soft(seen.whileHeld.signInShown, "the full sign-in page as soon as the refusal's read answers").toBe(true);
+  await expect.soft(signInHeading(page)).toBeVisible();
+  await expect.soft(endedDialog(page)).toHaveCount(0);
+  expect.soft(seen.endedSeen, "no session-ended dialog at any point").toBe(false);
+  expect.soft(seen.posts, "this tab posted nothing: the sign-out was another tab's").toEqual([]);
+});
+
+test("Overlapping reads, control (review round 4): a session-changed message's read running when a refusal's read answers signed out still opens the session-ended dialog, and the tab posts session-changed once", async ({ page, playwright }, testInfo) => {
+  // Signed out within 2 seconds of the session-changed message: the refusal's read is confirmed by a second read.
+  const seen = await refusalAnsweredBeforeHeldRead(page, playwright, testInfo, "reverse-changed", "Cato Control", { kind: "session-changed", refusalReads: 2 });
+  expect(seen.whileHeld.endedSeen, "the dialog opens on the refusal's answer").toBe(true);
+  await expect(endedDialog(page)).toBeVisible();
+  expect(seen.posts).toEqual([JSON.stringify({ kind: "session-changed" })]);
+});
+
+test("Overlapping reads, signed out, pending (review round 4's review): another tab's sign-out comes while a visibility read is running, so its read is that read's pending one; a refusal's read answering signed out first shows the full sign-in page with no dialog at any point and nothing posted", async ({ page, playwright }, testInfo) => {
+  const seen = await refusalAnsweredBeforeHeldRead(page, playwright, testInfo, "reverse-pending", "Pia Pending", { kind: "signed-out", visibilityFirst: true });
+  expect.soft(seen.whileHeld.endedSeen, "no session-ended dialog while the visibility read is held").toBe(false);
+  expect.soft(seen.whileHeld.posts, "nothing posted while the visibility read is held").toEqual([]);
+  expect.soft(seen.whileHeld.signInShown, "the full sign-in page as soon as the refusal's read answers").toBe(true);
+  await expect.soft(signInHeading(page)).toBeVisible();
+  await expect.soft(endedDialog(page)).toHaveCount(0);
+  expect.soft(seen.endedSeen, "no session-ended dialog at any point").toBe(false);
+  expect.soft(seen.posts, "this tab posted nothing: the sign-out was another tab's").toEqual([]);
 });
 
 test("Refused deliberate ping, and E1's post: My account opened after the minute with the session ended elsewhere opens the session-ended dialog, and the tab posts session-changed once", async ({ page, playwright }, testInfo) => {

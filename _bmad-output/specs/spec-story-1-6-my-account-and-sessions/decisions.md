@@ -171,3 +171,10 @@ On 2026-11-29 Kevin accepted both of the following himself, after reading the re
 
 - **The copied-cookie known limit (review round 1, D-5's C1 as amended).** Someone holding a copy of a replaced session cookie can, while its tombstone is valid (60 seconds, at most four replacements), end the successor session and cancel the owner's sign-ins in flight. Accepted as a known limit: a holder of a valid stolen cookie can already use the account, and the limit fails toward a sign-out.
 - **The ruling on review round 2's finding 7.** A sign-out cancels the sign-in tickets and pending second steps bound to the cookies it reaches (option (a)); an invitation acceptance in flight is not covered and stays a known limit (option (c)), as does a sign-in whose ticket is written after the sign-out decides. Closing either needs a new table and belongs in a later story.
+
+## Dated amendments: pull request 14, CodeRabbit review round 4 (2026-11-29)
+
+The round's record is `stories/review-round-4.md`.
+
+- **A refusal's read finding the session signed out goes straight to the sign-in page whenever another tab's sign-out has a read coming.** The overlapping-reads note of 2026-11-29 covered a `signed-out` read waiting for the refusal's read. It now also covers one already running when the refusal came: the running visibility or message read's source, or its pending source, is `signed-out`. In every such case the refusal's read shows the full sign-in page, as that read will, with no session-ended dialog and nothing posted (E5). A running `session-changed` or visibility read with no `signed-out` behind it leaves an ordinary refusal opening the dialog and posting once, as before.
+- **Known limits, recorded and not changed (2026-11-29).** If the running read, read again once the sign-in page shows, cannot be checked, the page stays on the sign-in page. A `signed-out` read alone would have shown "Sign-in cannot be checked"; the refusal's own read had already found the session signed out. A `signed-out` read still running from before a sign-in in this tab also counts, which gives the same page that read would show.
