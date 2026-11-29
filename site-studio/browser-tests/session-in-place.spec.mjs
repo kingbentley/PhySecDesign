@@ -179,6 +179,37 @@ function countGets(page, path) {
   return () => count;
 }
 
+/**
+ * Counts the replies on `path` the page has read and acted on. An init script wraps
+ * `Response.prototype.text` (how `postJson` reads a reply) and counts a reply one task after its
+ * body is read, so every step the page chains on it without a timer has run by then: for a refusal,
+ * up to joining or starting the session read (`onSessionLost`). Call it before the page loads.
+ */
+async function countHandledReplies(page, path) {
+  await page.addInitScript((watched) => {
+    window.__handledReplies = 0;
+    const text = Response.prototype.text;
+    Response.prototype.text = function handledText(...args) {
+      const reading = text.apply(this, args);
+      let mine = false;
+      try { mine = new URL(this.url).pathname === watched; } catch { mine = false; }
+      if (mine) {
+        const handled = () => setTimeout(() => { window.__handledReplies += 1; }, 0);
+        reading.then(handled, handled);
+      }
+      return reading;
+    };
+  }, path);
+  return {
+    async atLeast(count) {
+      await page.waitForFunction((n) => window.__handledReplies >= n, count, { timeout: 10_000 }).catch(async (error) => {
+        const seen = await page.evaluate(() => window.__handledReplies).catch(() => "unreadable");
+        throw new Error(`the page handled ${seen} of the ${count} replies on ${path} awaited: ${error.message}`);
+      });
+    },
+  };
+}
+
 /** Holds every request `matches` until `release()`; `arrived` settles at the first. */
 function holdRoute(page, matches) {
   let release;
@@ -1358,6 +1389,7 @@ test("Two refusals at once: Save name and Make fresh codes refused together shar
   const [server] = servers(testInfo);
   const account = await newAccount(playwright, server, testInfo, "together", "Tore Together", { twoStep: true });
   await signInContextWithRecoveryCode(page.context(), server.origin, account, account.recoveryCodes[0]);
+  const freshCodesReplies = await countHandledReplies(page, FRESH_CODES_PATH);
   await page.goto(`${server.origin}/`);
   await expect(page.getByTestId("account-name")).toHaveText(account.name);
   await typeNameInMyAccount(page);
@@ -1383,6 +1415,10 @@ test("Two refusals at once: Save name and Make fresh codes refused together shar
   await expect(myAccount(page)).toBeVisible();
   await twoStepSection(page).getByRole("button", { name: "Make fresh codes" }).click();
   await expect(twoStepSection(page).getByRole("button", { name: "Making codes…" })).toBeVisible();
+  // "Making codes…" shows the request was sent, not that its refusal reached the page. The read is
+  // released only once the page has read the refusal and gone on to the shared read: released
+  // earlier, the refusal finds no read running and rightly starts its own (CI run of 1110f9c).
+  await freshCodesReplies.atLeast(1);
   read.release();
   await expect(profile.getByRole("alert")).toHaveText(RENEWED);
   await expect(twoStepSection(page).getByRole("alert")).toHaveText(RENEWED);

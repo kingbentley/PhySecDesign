@@ -582,3 +582,9 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Raised by the Edge Case Hunter on 2026-11-28 and confirmed in the code: D-7 deletes only the account's own tickets, and `writeSession` replaces only the hash the ticket names. It is older than finding 7's change. It leaves a live session that no cookie of this browser holds; the idle limit ends it.
   owner: none named.
   Status: open, deferred.
+
+- source_spec: `_bmad-output/specs/spec-story-1-6-my-account-and-sessions/stories/ci-unsteady-tests-2026-11-29.md` (`browser-tests/invitation.spec.mjs:702`, `openAccountMenu`)
+  summary: In the orchestrator's local whole-suite run on `e8b1b22`, Chromium's "an invite refused as not signed in while the session is still live…" timed out after 150 s: the `.account-trigger` click was intercepted by a `leaflet-tile-container` the whole time. The file passed 29/29 alone.
+  evidence: The failure's trace has one console error, `Failed to load resource: net::ERR_NO_BUFFER_SPACE`, for the app's stylesheet (`/assets/index-*.css`). Without it the page renders unstyled: the failure screenshot shows only the map and plan overlay over the whole viewport, with no header, so Leaflet's tiles sit on top of the account trigger. `ERR_NO_BUFFER_SPACE` is the operating system refusing a socket buffer, seen here under the whole suite's load on the Windows workstation; it is not the test or the app, and the Linux CI runs did not show it. Not reproduced. No test change was made: a page without its stylesheet cannot be made to pass, and should not. A possible hardening, not made: a shared fixture that fails a test at once, with the resource named, when the page's stylesheet or script fails to load, turning a 150 s timeout into a clear error.
+  owner: none named.
+  Status: open, deferred.

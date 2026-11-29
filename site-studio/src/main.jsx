@@ -609,6 +609,13 @@ function Start() {
         return SESSION_RENEWED;
       }
       if (next.kind === "signedOut") {
+        // Another tab's deliberate sign-out came while this read ran, and its read waits for this
+        // one (`checkSession`): the full sign-in page, as that read would show, with no dialog and
+        // nothing posted (E5; the round's Edge Case Hunter, 2026-11-29).
+        if (afterRefusalRead.current === "signed-out") {
+          applySession(next);
+          return null;
+        }
         const ended = endedFrom(previous, next);
         if (ended) enterEnded(ended);
         else applySession(next);
@@ -620,6 +627,8 @@ function Start() {
   }, [applySession, endedFrom, enterEnded, readConfirmed]);
 
   const lostRead = useRef(null);
+  // The strongest message source whose read waits for the refusal's read to settle (`checkSession`).
+  const afterRefusalRead = useRef(null);
   const sessionLost = useCallback(() => {
     if (!lostRead.current) lostRead.current = readAfterRefusal().finally(() => { lostRead.current = null; });
     return lostRead.current;
@@ -972,6 +981,14 @@ function Start() {
   // In `ended`, a read waits while the dialog's sign-in, second step or sign-out is in flight and
   // runs once it settles (`deferCheck`); on the full sign-in page it runs at once, under the
   // generation rule (orchestrator ruling of 2026-11-28).
+  //
+  // Signed in, while a refusal's read runs (E1, `sessionLost`), a message's read does not start: it
+  // runs once that read has settled, however it ended, and every message that comes meanwhile
+  // shares it. That includes a message's read the refusal's read retired. Started at once, the two
+  // would retire each other's reads, each reading again, until the refusal gave up with its own
+  // message while the session was live (decisions.md, dated note of 2026-11-29: "Claude, accepted
+  // on Kevin's instruction"). The message's read still runs, so nothing it applies is lost. A
+  // visibility read is not held back; one retired is not read again, as before.
   const checkRun = useRef(null);
   const checkSession = useCallback(async (source) => {
     const kind = sessionNow.current?.kind;
@@ -979,6 +996,20 @@ function Start() {
     if (kind === "unknown" && source === "visibility") return;
     if (kind === "ended" && readsWait()) {
       deferCheck(source);
+      return;
+    }
+    const refusalRead = lostRead.current;
+    if (refusalRead && kind === "signedIn" && source !== "visibility") {
+      const waiting = afterRefusalRead.current;
+      afterRefusalRead.current = strongerSource(waiting, source);
+      if (!waiting) {
+        const runWaiting = () => {
+          const next = afterRefusalRead.current;
+          afterRefusalRead.current = null;
+          if (next && live.current) checkSessionNow.current?.(next);
+        };
+        refusalRead.then(runWaiting, runWaiting);
+      }
       return;
     }
     const running = checkRun.current;

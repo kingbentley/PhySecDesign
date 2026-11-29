@@ -178,6 +178,62 @@ async function moveClock(page, ms) {
   await page.clock.setSystemTime(now + ms);
 }
 
+/**
+ * Wraps the page's `fetch` for its session reads (GET), from the first script on. It counts the
+ * reads the page starts (`calls`) and the replies it has read and acted on (`handled`, one task
+ * after the body is read, so every step the page chains on it without a timer has run, including
+ * starting another read). With `overlap()` on, each read's reply reaches the page only once its next
+ * read has started, or at `release()`: a slow network on which reads overlap (CI run of 1110f9c).
+ */
+async function watchSessionReads(page) {
+  await page.addInitScript((path) => {
+    const realFetch = window.fetch.bind(window);
+    const reads = { overlap: false, calls: 0, handled: 0, held: null };
+    window.__sessionReads = reads;
+    reads.release = () => {
+      const go = reads.held;
+      reads.held = null;
+      go?.();
+    };
+    window.fetch = function watchedFetch(input, init) {
+      let pathname = null;
+      const plain = typeof input === "string" || input instanceof URL;
+      try { pathname = new URL(plain ? String(input) : input.url, location.href).pathname; } catch { pathname = null; }
+      const method = String(init?.method ?? (plain ? "GET" : input.method) ?? "GET").toUpperCase();
+      if (method !== "GET" || pathname !== path) return realFetch(input, init);
+      reads.calls += 1;
+      let turn = null;
+      if (reads.overlap) {
+        // The read before this one answers now that this one has started.
+        reads.release();
+        turn = new Promise((resolve) => { reads.held = resolve; });
+      }
+      return realFetch(input, init).then(async (response) => {
+        if (turn) await turn;
+        const json = response.json.bind(response);
+        response.json = () => {
+          const reading = json();
+          const handled = () => setTimeout(() => { reads.handled += 1; }, 0);
+          reading.then(handled, handled);
+          return reading;
+        };
+        return response;
+      });
+    };
+  }, SESSION_PATH);
+  const counts = () => page.evaluate(() => `${window.__sessionReads.calls} started, ${window.__sessionReads.handled} handled`).catch(() => "unreadable");
+  const waitFor = (field, count) => page.waitForFunction(([name, n]) => window.__sessionReads[name] >= n, [field, count], { timeout: 10_000 })
+    .catch(async (error) => { throw new Error(`waiting for ${count} session reads ${field}: ${await counts()}: ${error.message}`); });
+  return {
+    overlap: () => page.evaluate(() => { window.__sessionReads.overlap = true; }),
+    calls: () => page.evaluate(() => window.__sessionReads.calls),
+    handledNow: () => page.evaluate(() => window.__sessionReads.handled),
+    started: (count) => waitFor("calls", count),
+    handled: (count) => waitFor("handled", count),
+    release: () => page.evaluate(() => window.__sessionReads.release()),
+  };
+}
+
 /** Posts a message on the session channel from a page of its own (another tab, as far as `page` knows). */
 async function postFrom(page, kind) {
   await page.evaluate((message) => {
@@ -802,6 +858,7 @@ test("Confirming read, the 2-second window: a read answering signed out within 2
   const account = await newAccount(playwright, server, testInfo, "window", "Wynn Window");
   await signInContext(context, server.origin, account);
   await page.clock.install();
+  const sessionReads = await watchSessionReads(page);
   await openApp(page, server.origin, account);
   await typeNameInMyAccount(page);
   await markDocument(page);
@@ -839,6 +896,10 @@ test("Confirming read, the 2-second window: a read answering signed out within 2
   // E1 within the window: Save name refused not signed in, its read answering signed out, then confirmed.
   backToMessage = await messageNow();
   await expect.poll(requests.reads).toBe(4);
+  // Every read started so far, the message's own included, has answered and been handled before
+  // the refusal, so this tests the window alone; a refusal while that read is in flight has a test
+  // of its own (below).
+  await sessionReads.handled(await sessionReads.calls());
   await nextReadSignedOut();
   await backToMessage();
   const nameRoute = (url) => new URL(url).pathname === "/api/v1/account/name";
@@ -858,6 +919,88 @@ test("Confirming read, the 2-second window: a read answering signed out within 2
   await expect(endedDialog(page)).toBeVisible();
   expect(requests.reads()).toBe(7);
   expect(await documentMarked(page)).toBe(true);
+});
+
+test("Overlapping reads: a refusal while a session-changed message's read is in flight; the message's read, retired by the refusal's, is read again only after it, so neither retires the other and the form shows the renewed-meanwhile line (CI run of 1110f9c; orchestrator ruling of 2026-11-29)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const context = page.context();
+  const account = await newAccount(playwright, server, testInfo, "overlap", "Olly Overlap");
+  await signInContext(context, server.origin, account);
+  const sessionReads = await watchSessionReads(page);
+  await openApp(page, server.origin, account);
+  await typeNameInMyAccount(page);
+  await markDocument(page);
+  const other = await context.newPage();
+  await openApp(other, server.origin, account);
+  await settlePage(page);
+  await page.route((url) => new URL(url).pathname === "/api/v1/account/name", (route) => route.fulfill({
+    status: 401, contentType: "application/json", body: JSON.stringify({ error: { code: "not_signed_in", message: "Sign in to do this." } }),
+  }));
+  const before = await sessionReads.calls();
+  const handled = await sessionReads.handledNow();
+  await sessionReads.overlap();
+  // The message's read starts, and its reply is held.
+  await postFrom(other, "session-changed");
+  await sessionReads.started(before + 1);
+  const heldAt = await page.evaluate(() => performance.now());
+  // The refusal's read starts (retiring the message's), and the message's reply then arrives.
+  await myAccount(page).getByRole("button", { name: "Save name" }).click();
+  await sessionReads.started(before + 2);
+  // Held past its 5-second deadline the message's read would have given up as the newest read,
+  // and nothing would overlap: the refusal came well within it.
+  expect(await page.evaluate((at) => performance.now() - at, heldAt), "the refusal came while the message's read was held").toBeLessThan(4_000);
+  await sessionReads.handled(handled + 1);
+  // Before the fix the retired message's read was read again here at once, which retired the
+  // refusal's read, which read again, and so on until the refusal gave up with "Sign in to do this.".
+  expect(await sessionReads.calls(), "no read starts while the refusal's read runs").toBe(before + 2);
+  await sessionReads.release();
+  await expect(myAccount(page).getByText("That did not go through because your session was renewed meanwhile. Try again.")).toBeVisible();
+  // Then the message's read runs again, once, after the refusal's.
+  await sessionReads.started(before + 3);
+  await sessionReads.release();
+  await sessionReads.handled(handled + 3);
+  expect(await sessionReads.calls()).toBe(before + 3);
+  await expect(endedDialog(page)).toHaveCount(0);
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+});
+
+test("Overlapping reads, signed out: another tab's sign-out while a refusal's read runs; the refusal's read finds the session gone and shows the full sign-in page, as the waiting signed-out read would, with no session-ended dialog and nothing posted (E5; the round's review)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const context = page.context();
+  const account = await newAccount(playwright, server, testInfo, "overlap-out", "Ola Overlap");
+  await signInContext(context, server.origin, account);
+  await watchChannel(page);
+  const sessionReads = await watchSessionReads(page);
+  await openApp(page, server.origin, account);
+  await typeNameInMyAccount(page);
+  const other = await context.newPage();
+  await openApp(other, server.origin, account);
+  await settlePage(page);
+  await page.route((url) => new URL(url).pathname === "/api/v1/account/name", (route) => route.fulfill({
+    status: 401, contentType: "application/json", body: JSON.stringify({ error: { code: "not_signed_in", message: "Sign in to do this." } }),
+  }));
+  // The session ends on the server (the other tab's sign-out), so every read now answers signed out.
+  await endSessionThroughApi(playwright, context, server.origin);
+  const before = await sessionReads.calls();
+  const handled = await sessionReads.handledNow();
+  await sessionReads.overlap();
+  await postFrom(other, "signed-out");
+  await sessionReads.started(before + 1);
+  await myAccount(page).getByRole("button", { name: "Save name" }).click();
+  await sessionReads.started(before + 2);
+  await sessionReads.handled(handled + 1);
+  expect(await sessionReads.calls(), "no read starts while the refusal's read runs").toBe(before + 2);
+  await sessionReads.release();
+  await expect(signInHeading(page)).toBeVisible();
+  await expect(endedDialog(page)).toHaveCount(0);
+  // Then the waiting signed-out read runs, and changes nothing more.
+  await sessionReads.started(before + 3);
+  await sessionReads.release();
+  await sessionReads.handled(handled + 3);
+  await settlePage(page);
+  await expect(signInHeading(page)).toBeVisible();
+  await expect(endedDialog(page)).toHaveCount(0);
+  expect(await posts(page), "this tab posted nothing: the sign-out was another tab's").toEqual([]);
 });
 
 test("Refused deliberate ping, and E1's post: My account opened after the minute with the session ended elsewhere opens the session-ended dialog, and the tab posts session-changed once", async ({ page, playwright }, testInfo) => {
