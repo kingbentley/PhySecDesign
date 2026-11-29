@@ -1090,14 +1090,17 @@ describe("a sign-out from a browser with no well-formed session cookie still can
     const sessionsBefore = await countOf(name, SESSIONS_TABLE);
     // The deciding clock is read after the second step's awaits and before its deciding step: the
     // sign-out's one delete (the early path's statement) lands there.
-    const outcome = await inObject(name, (i) =>
-      i.signIn.secondStep(
-        secondStepOperationInput.parse({ cookies, address: ADDRESS, method: "code", code, deploymentKey: key, client: CLIENT }),
-        T0 + 32 * SECOND,
-        () => {
-          i.ctx.storage.sql.exec(`DELETE FROM ${PENDING_TABLE} WHERE token_hash = ?`, pendingHash);
-          return T0 + 32 * SECOND;
-        },
+    // The object's storage as the `sql` helper reaches it (`runInDurableObject`'s state).
+    const outcome = await runInDurableObject(stubFor(name), (i: Installation, state) =>
+      refusedOr(() =>
+        i.signIn.secondStep(
+          secondStepOperationInput.parse({ cookies, address: ADDRESS, method: "code", code, deploymentKey: key, client: CLIENT }),
+          T0 + 32 * SECOND,
+          () => {
+            state.storage.sql.exec(`DELETE FROM ${PENDING_TABLE} WHERE token_hash = ?`, pendingHash);
+            return T0 + 32 * SECOND;
+          },
+        ),
       ),
     );
     expect(outcome).toEqual({ ok: false, code: "second_step_expired" });

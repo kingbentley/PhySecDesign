@@ -67,3 +67,5 @@ Files changed: `site-studio/server/installation/signInStore.ts`, `site-studio/se
 | `signin.spec.mjs`, `two-step.spec.mjs`, projects `chromium` and `webkit-iphone`, traces outside the repository | 78 passed (8.9 min) |
 
 Not run: the rest of the browser suite (`session-in-place.spec.mjs`, `session-use.spec.mjs` and `pending-input.spec.mjs` also sign out, but go through the well-formed path, which is unchanged) and anything on Cloudflare. The browser run's web servers logged three "TLS handshake failed: UnknownCA" lines; no test failed.
+
+- **2026-11-29, after commit `e8b1b22`.** The orchestrator's rerun of `npm run typecheck` on `e8b1b22` found TS2445: the interleaved test (R6) reached storage through `i.ctx`, which is protected. The type-check recorded above had run before that test was added and was not repeated. The test now reaches storage as the file's `sql` helper does, through `runInDurableObject`'s `state` argument; no cast, no suppression, no production change. It still fails with the callback's delete removed (the second step then signs in) and passes with it. Type-check exits 0; the counts were rerun.
