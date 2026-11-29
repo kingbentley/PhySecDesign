@@ -197,7 +197,10 @@ async function watchSignOut(page, { fail = false } = {}) {
  * Collects every request the page sends; `texts()` gives, per request, its address (for the
  * message only) and its address, every header (`allHeaders()`, which includes `Cookie`, unlike
  * `headers()`; pull request 14, review round 1) and body as one text. A request whose full headers
- * can no longer be read falls back to `headers()`.
+ * can no longer be read falls back to `headers()`. The text also holds each query name and value as
+ * `URLSearchParams` parses it, and so does a form-encoded body, so a value sent with `+` for its
+ * spaces is matched too (review round 2); only the path is ever given for the message, never the
+ * query.
  */
 function watchRequests(page) {
   const requests = [];
@@ -207,7 +210,13 @@ function watchRequests(page) {
       return Promise.all(requests.map(async (request) => {
         let headers;
         try { headers = await request.allHeaders(); } catch { headers = request.headers(); }
-        return { url: new URL(request.url()).pathname, text: [decodeURIComponent(request.url()), JSON.stringify(headers), request.postData() ?? ""].join(" | ") };
+        const address = new URL(request.url());
+        const query = [...address.searchParams].flat();
+        let decoded;
+        try { decoded = decodeURIComponent(request.url()); } catch { decoded = request.url(); }
+        const body = request.postData() ?? "";
+        const form = /application\/x-www-form-urlencoded/i.test(headers["content-type"] ?? "") ? [...new URLSearchParams(body)].flat() : [];
+        return { url: address.pathname, text: [decoded, ...query, JSON.stringify(headers), body, ...form].join(" | ") };
       }));
     },
   };

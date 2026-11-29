@@ -1517,9 +1517,74 @@ async function holdNextSessionAnswer(page) {
   return { arrived, release: () => release(), request: () => heldRequest, remove: () => page.unroute(pathIs(SESSION_PATH), handler) };
 }
 
+/**
+ * Counts, in the page, the session read replies (GET) the app has handled (pull request 14, review
+ * round 2). From the page's first script on, each session reply's `json()` adds one in a later task.
+ * Everything the app does with the reply until its next await (`readSession`'s return, then the
+ * caller's decision and its state updates) runs in microtasks chained to that promise, so it has all
+ * run by then. `allHandled()` waits until the count reaches the number of session reads the page has
+ * received whole (`requestfinished`), then for two frames, so a render a decision queued has been
+ * drawn. Every reply in these tests is JSON the app reads. It counts one document: the page's count
+ * starts again on each load, so call `allHandled()` only for reads made after the test's last
+ * navigation. Test-side only: the application has no hook for it.
+ */
+async function countHandledSessionReads(page) {
+  let finished = 0;
+  page.on("requestfinished", (request) => {
+    if (request.method() === "GET" && new URL(request.url()).pathname === SESSION_PATH) finished += 1;
+  });
+  await page.addInitScript((path) => {
+    window.__handledSessionReads = 0;
+    const json = Response.prototype.json;
+    Response.prototype.json = function handledJson(...args) {
+      const reading = json.apply(this, args);
+      let sessionRead = false;
+      try { sessionRead = new URL(this.url).pathname === path; } catch { sessionRead = false; }
+      if (sessionRead) {
+        const handled = () => setTimeout(() => { window.__handledSessionReads += 1; }, 0);
+        reading.then(handled, handled);
+      }
+      return reading;
+    };
+  }, SESSION_PATH);
+  return {
+    async allHandled() {
+      const expected = finished;
+      await page.waitForFunction((n) => window.__handledSessionReads >= n, expected, { timeout: 10_000 }).catch(async (error) => {
+        const seen = await page.evaluate(() => window.__handledSessionReads).catch(() => "unreadable");
+        throw new Error(`the app handled ${seen} of the ${expected} session replies received: ${error.message}`);
+      });
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    },
+  };
+}
+
+/**
+ * Opens, in `page`, a channel of its own on the session channel, resolving `window.__signedOutSeen`
+ * at the first `signed-out` message (pull request 14, review round 2). The app's channel is made when
+ * its module loads, so it is older: a message is delivered to a page's channels in the order they
+ * were made (HTML's BroadcastChannel `postMessage`), so once this one has it, the app's listener has
+ * run. Call it before the message is posted; `signedOutSeen(page)` waits for it.
+ */
+async function watchSignedOut(page) {
+  await page.evaluate(() => {
+    window.__signedOutSeen = new Promise((resolve) => {
+      const channel = new BroadcastChannel("site-survey-design-session");
+      channel.addEventListener("message", (event) => {
+        if (event.data?.kind !== "signed-out") return;
+        channel.close();
+        resolve(true);
+      });
+    });
+  });
+}
+
+const signedOutSeen = (page) => page.evaluate(() => window.__signedOutSeen);
+
 test("Round 1, a form opened while the resume's session check runs stays: the turn-on step opened during E1's read is not replaced by the failure text", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const account = await newAccount(playwright, server, testInfo, "resume-wait", "Ros Resumewait");
+  const reads = await countHandledSessionReads(page);
   await useOwnAddress(page, testInfo);
   await signIn(page, server.origin, account);
   await openMyAccount(page);
@@ -1548,6 +1613,7 @@ test("Round 1, a form opened while the resume's session check runs stays: the tu
   let lostArrive;
   const lostArrived = new Promise((resolve) => { lostArrive = resolve; });
   let lostHeld = false;
+  let lostRequest = null;
   const accountHandler = async (route) => {
     if (route.request().method() !== "GET" || refusedServed) return route.fallback();
     await loadSessionSettled;
@@ -1557,6 +1623,7 @@ test("Round 1, a form opened while the resume's session check runs stays: the tu
   const sessionHandler = async (route) => {
     if (route.request().method() !== "GET" || !refusedServed || lostHeld) return route.fallback();
     lostHeld = true;
+    lostRequest = route.request();
     lostArrive();
     await lostGate;
     return route.continue().catch(() => {});
@@ -1569,9 +1636,12 @@ test("Round 1, a form opened while the resume's session check runs stays: the tu
   // While E1's read is out, the overview is on screen: the turn-on step is opened and a password typed.
   await twoStepSection(page).getByRole("button", { name: "Turn on two-step verification" }).click();
   await twoStepPassword(page).fill("typed while the check ran");
+  // Once E1's reply has been received and every session reply handled, the resume has decided
+  // whether to keep the form (review round 2).
+  const lostFinished = page.waitForEvent("requestfinished", { predicate: (request) => request === lostRequest, timeout: 4_000 });
   releaseLost();
-  await settlePage(page);
-  await page.waitForTimeout(300);
+  await lostFinished;
+  await reads.allHandled();
   await expect(twoStepPassword(page)).toHaveValue("typed while the check ran");
   await expect(twoStepSection(page).getByTestId("two-step-load-failed")).toHaveCount(0);
   await page.unroute(pathIs(ACCOUNT_PATH), accountHandler);
@@ -1597,12 +1667,19 @@ test("Round 1, a signed-out message during the dialog's same-account read: the r
     await other.goto(`${server.origin}/`);
     await expect(other.getByTestId("account-name")).toHaveText(account.name);
     await endSessionThroughApi(playwright, context, server.origin);
+    await watchSignedOut(page);
     await other.evaluate(() => {
       const channel = new BroadcastChannel("site-survey-design-session");
       channel.postMessage({ kind: "signed-out" });
       channel.close();
     });
-    await settlePage(page);
+    // The app has had the message while its read is still held, so it waits for that read (review
+    // round 2): released below, the read's same-account close must replay it.
+    expect(await signedOutSeen(page)).toBe(true);
+    expect(read.request(), "the dialog's read is the one held").not.toBeNull();
+    // Nothing has acted on it yet: the dialog is still up, and no sign-in page shows.
+    await expect(endedDialog(page)).toBeVisible();
+    await expect(signInHeading(page)).toHaveCount(0);
     // The dialog first closes as the same account: the sign-in-in-place ping goes out.
     const ping = page.waitForRequest((request) => request.method() === "POST" && new URL(request.url()).pathname === "/api/v1/session/use");
     read.release();
@@ -1619,6 +1696,7 @@ test("Round 1, a signed-out message during the dialog's same-account read: the r
 test("Round 1, the sign-in page's own read made stale by a newer one that found the session signed out: the older answer (signed in) does not open the app", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const account = await newAccount(playwright, server, testInfo, "stale-signin-read", "Sol Stalesignin");
+  const reads = await countHandledSessionReads(page);
   await page.goto(`${server.origin}/`);
   await expect(signInHeading(page)).toBeVisible();
   const read = await holdNextSessionAnswer(page);
@@ -1634,11 +1712,12 @@ test("Round 1, the sign-in page's own read made stale by a newer one that found 
   await setVisibility(page, "visible");
   expect((await (await newer).json()).signedIn, "the newer read found the session signed out").toBe(false);
   await settlePage(page);
+  // Once the held reply has been received and every session reply handled, `signedInFromPage` has
+  // decided on it, and any render it queued is drawn (review round 2).
   const finished = page.waitForEvent("requestfinished", { predicate: (request) => request === read.request(), timeout: 4_000 });
   read.release();
   await finished;
-  await settlePage(page);
-  await page.waitForTimeout(300);
+  await reads.allHandled();
   await expect(signInHeading(page)).toBeVisible();
   await expect(page.getByTestId("account-name")).toHaveCount(0);
   await read.remove();

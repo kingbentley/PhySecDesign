@@ -568,3 +568,11 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Raised by this round's review layer (Blind Hunter) and confirmed against `src/account/MyAccount.jsx`. The code paths are small and reuse paths that are tested (`wrongAccount`, compare and delete). A mocked session read naming another account also drives the page's own reload logic, so a test needs its own fixtures.
   owner: story 1.6's next review round if one is run, else story 10.1 (the browser harness).
   Status: open, deferred.
+
+## Deferred from: story 1.6, pull request 14, CodeRabbit review round 2 (2026-11-28)
+
+- source_spec: `_bmad-output/specs/spec-story-1-6-my-account-and-sessions/stories/review-round-2.md` (finding 7, `server/installation/signInStore.ts` ~1498)
+  summary: A sign-in that started before a deliberate sign-out (its ticket bound to the browser's cookie) can complete after the sign-out and write a new live session; so can a second step whose pending row is bound to that cookie, and an invitation acceptance whose request carried it. The browser is then signed in after a completed sign-out, against D-5's amended C1.
+  evidence: Three server tests (sign-in, second step, invitation, each "start, sign-out completes, complete") failed against `279ffe2`; kept as a patch outside the repository at `C:/Users/Kevin/AppData/Roaming/Claude/side-session-notes/local_f1ffae76-ec6d-4b17-84ee-06a1cf7cd849/story-1-6-round-2-finding-7-failing-tests.patch`. The fix needs a design choice (what the late completion is told, its count, and whether the second step and invitation get the same treatment); the options and a recommendation, (a) for sign-in and second step with the invitation recorded as a limit, are in the round's file.
+  owner: Kevin's decision, through the orchestrator; then a builder in story 1.6's next round.
+  Status: open, waiting on a decision.

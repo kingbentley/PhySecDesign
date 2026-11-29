@@ -249,13 +249,16 @@ test("Deliberate opening, the invite panel: opened 60 seconds after the page-ope
   const [server] = servers(testInfo);
   await signInContext(page.context(), server.origin, SIGN_IN_ADMIN);
   await page.clock.install();
+  // The page's clock is held at fixed times (timers keep running) from before the page loads, so the
+  // page-open ping reads exactly `pageOpenAt`, the first opening is exactly 60 seconds after it, and
+  // the second exactly 59 seconds after the first, however long the steps between take (pull request
+  // 14, review rounds 1 and 2).
+  const pageOpenAt = Date.now();
+  await page.clock.setFixedTime(pageOpenAt);
   const requests = watchRequests(page);
   await openApp(page, server.origin, SIGN_IN_ADMIN);
   await expect.poll(requests.uses).toBe(1);
-  // The page's clock is held at fixed times (timers keep running), so the second opening is exactly
-  // 59 seconds after the first deliberate ping however long the steps between take (pull request 14,
-  // review round 1).
-  const firstOpeningAt = (await page.evaluate(() => Date.now())) + 60_000;
+  const firstOpeningAt = pageOpenAt + 60_000;
   await page.clock.setFixedTime(firstOpeningAt);
   const openInvite = async () => {
     await page.locator(".account-trigger").click();
@@ -873,23 +876,39 @@ test("Refused deliberate ping, and E1's post: My account opened after the minute
     await endSessionThroughApi(playwright, context, server.origin);
     await route.continue();
   });
-  // My account's own account read is held for the whole test, so its refusal cannot be what opens
-  // the dialog: only the ping's can (pull request 14, review round 1). Its load waits for all three
-  // of its reads, so the two-step and session reads report nothing either.
-  let accountReads = 0;
+  // My account's load (its account, two-step and session reads) is held for the whole test, so no
+  // reply of the load can open the dialog: only the ping's refusal can (pull request 14, review
+  // rounds 1 and 2). Held, each read gives up at its own deadline as failed or cannot be checked,
+  // never signed out, so the load then shows its failure, not the dialog. The ping's refusal starts
+  // E1's session read, which comes after the load's and is sent on.
+  const held = { account: 0, twoStep: 0, session: 0 };
+  let loadSessionHeld = false;
   await page.route((url) => new URL(url).pathname === "/api/v1/account", (route) => {
     if (route.request().method() !== "GET") return route.fallback();
-    accountReads += 1;
+    held.account += 1;
+    return new Promise(() => {});
+  });
+  await page.route((url) => new URL(url).pathname === "/api/v1/account/two-step", (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    held.twoStep += 1;
+    return new Promise(() => {});
+  });
+  let opening = false;
+  await page.route((url) => new URL(url).pathname === SESSION_PATH, (route) => {
+    if (route.request().method() !== "GET" || !opening || loadSessionHeld) return route.fallback();
+    loadSessionHeld = true;
+    held.session += 1;
     return new Promise(() => {});
   });
   const pingReply = page.waitForResponse((response) => new URL(response.url()).pathname === USE_PATH);
   await page.locator(".account-trigger").click();
+  opening = true;
   await page.getByRole("button", { name: "My account" }).click();
   const ping = await pingReply;
   expect(ping.status(), "the ping is refused").toBe(401);
   expect((await ping.json()).error?.code).toBe("not_signed_in");
   await expect(endedDialog(page)).toBeVisible();
-  expect(accountReads, "My account's read was sent and is still held").toBe(1);
+  expect(held, "My account's three reads were sent and are still held").toEqual({ account: 1, twoStep: 1, session: 1 });
   expect(requests.uses()).toBe(2);
   expect(await posts(page)).toEqual([JSON.stringify({ kind: "session-changed" })]);
 });
