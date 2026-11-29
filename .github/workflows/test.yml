@@ -1,7 +1,13 @@
 name: test
 
+# A commit on a pull request's branch runs these jobs once, from `pull_request`; `push` is limited
+# to `main` and `develop`, so merges into them still run. A branch with no open pull request gets no
+# CI on push.
 on:
   push:
+    branches:
+      - main
+      - develop
   pull_request:
 
 permissions:
