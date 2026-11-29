@@ -97,3 +97,18 @@ Not run:
 - the rest of the browser suite (the orchestrator runs it next);
 - `npm run test:server` (nothing under `server/` or `shared/` changed);
 - anything on Cloudflare.
+
+## After commit `f8bb35e`: the orchestrator's check (2026-11-29)
+
+The orchestrator held `f8bb35e`: `session-use.spec.mjs`'s "Refused deliberate ping, and E1's post" failed on WebKit at "the ping is refused" (received 200), 2 of 6 runs alone.
+
+- **Not new.** The test is identical on `6503694` and `f8bb35e`, and `f8bb35e` changed none of the helpers or set-up it uses (`watchChannel`, `watchRequests`, `openApp`, `moveClock`, `endSessionThroughApi`); it only added helpers and tests elsewhere in the file. Repeated alone on WebKit, `--repeat-each=20`: on `6503694`'s two changed files (written into the checkout for the run, then restored from git), 2 failed and 18 passed; on `f8bb35e`, 1 failed and 19 passed. Every failure was the same assertion.
+- **Cause: the test.** The failing trace's only `session/use` request is the page-open ping. It started at 33189.9 ms and took 82 ms. The test armed `waitForResponse` for the ping's reply at 33262.9 ms, before that reply arrived. So it caught the page-open ping's 200, not the opening's ping, which never reached the trace. The test had waited for the page-open ping's request (`expect.poll(requests.uses).toBe(1)`), not its reply. The page and server behaved as intended. Shown deterministically: with the page-open ping's reply delayed 400 ms, the original test failed on WebKit with the same "received 200".
+- **Fix (test only).** The test now waits for the page-open ping's reply (asserted 200) before it moves the clock and arms the wait for the opening's ping. The assertions are unchanged. With the 400 ms delay, the fixed test passed 6 of 6 (3 runs on each project).
+- **Bite check.** With the refused opening ping no longer starting E1's read (`deliberateOpening`'s `sessionLost()` call disabled), the fixed test fails on both projects: no session-ended dialog.
+- **Counts, after the last edit.**
+  - The fixed test, WebKit, `--repeat-each=20`: 20 passed.
+  - The fixed test, Chromium, `--repeat-each=10`: 10 passed.
+  - `session-use.spec.mjs`, both projects: 50 passed.
+  - `npm run typecheck`: exit 0.
+- **The drafted thread reply** stands unchanged: this test is not part of the finding.

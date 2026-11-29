@@ -1124,8 +1124,13 @@ test("Refused deliberate ping, and E1's post: My account opened after the minute
   await page.clock.install();
   await watchChannel(page);
   const requests = watchRequests(page);
+  // The page-open ping's reply is waited for, not only its request: still in flight, it would be
+  // the first ping reply after the opening below, and its 200 was taken for the opening's (it failed
+  // that way on WebKit in 1 to 2 runs of 20; review round 4's check).
+  const pageOpenReply = page.waitForResponse((response) => new URL(response.url()).pathname === USE_PATH);
   await openApp(page, server.origin, account);
-  await expect.poll(requests.uses).toBe(1);
+  expect((await pageOpenReply).status(), "the page-open ping is accepted").toBe(200);
+  expect(requests.uses()).toBe(1);
   await moveClock(page, 60_000);
   // The session ends just before the opening's ping reaches the server.
   await page.route((url) => new URL(url).pathname === USE_PATH, async (route) => {
