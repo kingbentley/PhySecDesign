@@ -594,3 +594,17 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: The trace shows the steps and their times. Alone, the test passed 5 of 5 on Chromium. The round's change does not touch this path (the dialog's own read and `deferCheck`). A likely hardening, not made: create the second page before holding the read (only `goto` after), so the held time no longer includes the page's creation.
   owner: none named.
   Status: closed (2026-11-29). The hardening was made: the second page is created before the read is held (`stories/ci-unsteady-tests-2026-11-29.md`, the note after commit `6aace5d`).
+
+## Deferred from: CI speed-up (2026-11-29)
+
+- source_spec: `_bmad-output/implementation-artifacts/ci-speedup-2026-11-29.md` (`browser-tests/second-step.spec.mjs`)
+  summary: second-step.spec.mjs takes about 11 of a project's 23.5 minutes and, as one shard group, bounds the sharded browser run at about 14 minutes; split into two files of about 17 tests, with six shards per project, the slowest shard would be about 10 minutes.
+  evidence: Per-file times from run 46348173069 and Playwright 1.63's count-based `filterForShard`, worked through in the record. Splitting test files was outside the CI task's scope.
+  owner: none named.
+  Status: open, deferred.
+
+- source_spec: `_bmad-output/implementation-artifacts/ci-speedup-2026-11-29.md` (`.github/workflows/test.yml`)
+  summary: No `concurrency` group: a new commit on a pull request does not cancel the run of the commit before it, so up to 11 jobs per superseded run keep holding runners.
+  evidence: The workflow has no `concurrency` key; with 10 browser shards a run uses up to 11 jobs at once against the free plan's 20. A change of behaviour beyond the approved direction, so not made.
+  owner: none named.
+  Status: open, deferred.
