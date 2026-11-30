@@ -146,6 +146,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 1): the draft line above is superseded. Spec 7 was split; this item is taken by specs 7a1 (the session-ended state and dialog), 7a2 (refused requests checked with a session read first) and 8 (pending input), under D-10 and D-14 as ruled (Claude, accepted on Kevin's instruction).
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 21): taken by story 1.7 specs 2 and 4 (CA-49, D-4 awaiting the orchestrator): browser-held project data is claimed for the signed-in account and another account's (or nobody's) is cleared first; a failed session read clears nothing and opens no project.
   update (2026-11-30, story 1.7 spec 3, built): the landing rules only (D-5): a session read that cannot be checked shows "Sign-in cannot be checked" at /projects as at any address and opens no list; its Try again lands (and may open the one project) only at / or /index.html. The clearing itself is specs 2 and 4's.
+  update (2026-11-30, story 1.7 spec 2, built): `claimProjectData` is built and unit-tested; nothing calls it until spec 4, so on the spec 2 commit alone a signed-in app restores no draft and every autosave is refused. Spec 2 must not merge or deploy without spec 4.
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md` (D-2 v, D-3)
   summary: The marker exempts its holder from the email's count entirely, so on a shared browser anyone after the owner can guess the owner's password at the address rate (A-17, E-1). The reviews propose exempting the marker holder from the email's wait only, not its count, and giving marker-held attempts their own count (5, then doubling), after which the marker is treated as absent.
@@ -440,6 +441,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   update (2026-11-26, story 1.6 spec, draft, deferred-intake.md row 20): round 3's cross-tab residue taken by draft spec 7: a BroadcastChannel message makes other tabs check at once, pending D-11; it narrows the window, as this entry says.
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 20): now taken by spec 7b, not spec 7: one BroadcastChannel per tab, posted only for the tab's own changes, and the account-changing routes refuse account_changed when the page shows another account (D-8, D-11 as ruled).
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 52): taken by story 1.7 specs 2 and 4 for project data (D-4): the draft's owner is checked in the same transaction as every write, so a tab still showing account A cannot write A's draft back after B claimed it. The residue for other requests stays as story 1.6's D-11 records.
+  update (2026-11-30, story 1.7 spec 2, built): the module side is built: the draft database opens at version 2, and a write by an adapter whose account is not the recorded owner is refused inside its own transaction (`tests/project-data-owner.test.mjs`, "Stale write" and "Version 1 code"). Spec 4 keeps the page side.
   update (2026-11-26, story 1.6 spec, draft, deferred-intake.md row 21): round 4's unconfirmed failed-read sign-out taken in part by draft specs 2, 6 and 7 (bounded by the idle limit, listed and ended in My account, other tabs told); the browser-side residue stays a known limit, pending D-12.
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 21): the draft line above is corrected. The session is listed on the person's other devices and ended there by Sign out everywhere else, not in this browser's My account, which the sign-in form hides (D-12 reworded, review finding 30); specs 2, 6, 7a1 and 7b.
   update (2026-11-26, story 1.6 spec, split of specs 2 and 4, deferred-intake.md row 21): specs 2 and 4 are now 2a/2b and 4a/4b; the bound by the idle limit is spec 2a, the listing and ending spec 2b.
@@ -577,6 +579,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: none named.
   Status: declined by orchestrator ruling of 2026-11-28 (Kevin approved the orchestrator's recommended verdicts the same day); open as a known limit.
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 62): taken by story 1.7 specs 2 and 4 for project data (D-4): a claim that fails (IndexedDB or a throwing localStorage) rejects and opens no project, tested with a failing stub. The pending-input limit itself is unchanged.
+  update (2026-11-30, story 1.7 spec 2, built): the module side is built: `claimProjectData` rejects with reason `blocked` or `failed` on a failing or blocked open, a failing transaction or a throwing localStorage, and a retry after a throw leaves no review key (`tests/project-data-owner.test.mjs`). Spec 4 keeps the page side.
 
 - source_spec: `_bmad-output/specs/spec-story-1-6-my-account-and-sessions/stories/review-round-1.md` (finding 6; spec 8's triage row 19)
   summary: In two tabs where tab 2 still shows account A and B has signed in elsewhere in the browser, Save name in tab 2 sends A's typed name with A's `accountId` under B's cookie; the server refuses it `account_changed` and stores nothing, but the name is sent.
@@ -662,3 +665,13 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/specs/spec-story-1-7-projects-list-and-creating-a-project/stories/3-projects-list-page.md`
   summary: Nothing checks that the account menu's Projects link is not marked as the current page (`aria-current`) outside the projects list, at a project's address.
   evidence: Story 1.7 spec 3's review (Verification Gap, V3), 2026-11-30: only `projects.spec.mjs` "Menu: …" asserts `aria-current="page"`, on the list; making `projectsCurrent` default to true would pass every test. For story 1.7 spec 4, which owns criterion 8's test from a project page: open the menu there and assert the link's `href` and no `aria-current`.
+  owner: story 1.7 spec 4 (a project's address and clearing browser data), which adds the check at a project's address.
+  Status: open, deferred.
+
+## Deferred from: story 1.7 spec 2 (2026-11-30)
+
+- source_spec: `_bmad-output/specs/spec-story-1-7-projects-list-and-creating-a-project/stories/2-browser-project-data-owner.md`
+  summary: No test proves that `App.jsx` builds its project store with the session's account id (`useProjectStore(undefined, { accountId: account?.accountId ?? null })`); dropping or mistyping the argument would make every signed-in read empty and every save refused once spec 4 claims.
+  evidence: Verification-gap review layer: no unit or browser test imports `useProjectStore`; spec 4 lists "the owner not passed to the store" as a deliberate breakage its browser tests must catch.
+  owner: story 1.7 spec 4.
+  Status: open, deferred.

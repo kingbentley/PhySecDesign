@@ -2,17 +2,130 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { createDemoProject, normalizeProject } from './projectModel.js';
 import { createProjectHistory, projectHistoryReducer } from './projectHistory.js';
 
-/** One local draft. IndexedDB stores embedded raster/PDF sheets without localStorage limits. */
-export function createIndexedDbAdapter({ indexedDB = globalThis.indexedDB, databaseName = 'physec-site-studio' } = {}) {
+const DATABASE_NAME = 'physec-site-studio';
+// Version 2 adds nothing to version 1. Opening it makes a tab still running the pre-1.7 code close
+// its connection, and that code's re-open at version 1 then fails, so it can never write again
+// (story 1.7, D-4).
+export const PROJECT_DATABASE_VERSION = 2;
+const DRAFT_KEY = 'current';
+// The account id whose project data the `drafts` store holds (story 1.7, D-4). Absent on the Sites
+// package's own origin and in data written before story 1.7, which belongs to nobody known.
+const OWNER_KEY = 'owner';
+// The prefix of the review owner keys `src/reviewClient.js` writes in localStorage.
+const REVIEW_OWNER_KEY_PREFIX = 'physec-review-owner:';
+
+function openProjectDatabase(indexedDB, databaseName) {
+  const request = indexedDB.open(databaseName, PROJECT_DATABASE_VERSION);
+  request.onupgradeneeded = () => {
+    if (!request.result.objectStoreNames.contains('drafts')) request.result.createObjectStore('drafts');
+  };
+  return request;
+}
+
+/** A write refused because this browser's project data belongs to another account, or to none. */
+export class ProjectDataOwnerError extends Error {
+  constructor() {
+    // No message of its own: the app shows its existing "Local save failed…" text unchanged.
+    super('');
+    this.name = 'ProjectDataOwnerError';
+    this.code = 'project_data_not_owned';
+  }
+}
+
+/** A claim that did not complete; `reason` is "blocked" (another tab) or "failed". */
+export class ProjectDataClaimError extends Error {
+  constructor(reason, cause) {
+    super(reason === 'blocked' ? 'Local project storage is blocked by another open tab.' : 'Local project data could not be checked.', { cause });
+    this.name = 'ProjectDataClaimError';
+    this.reason = reason;
+  }
+}
+
+function claimDraftStore(indexedDB, databaseName, accountId) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const fail = (reason, cause) => {
+      if (settled) return;
+      settled = true;
+      reject(new ProjectDataClaimError(reason, cause));
+    };
+    let request;
+    try { request = openProjectDatabase(indexedDB, databaseName); } catch (cause) { fail('failed', cause); return; }
+    request.onblocked = () => fail('blocked');
+    request.onerror = () => fail('failed', request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      if (settled) { db.close(); return; } // opened only after being reported blocked: not used
+      db.onversionchange = () => db.close();
+      let tx;
+      try { tx = db.transaction('drafts', 'readwrite'); } catch (cause) { db.close(); fail('failed', cause); return; }
+      let cleared = false;
+      const store = tx.objectStore('drafts');
+      const ownerRequest = store.get(OWNER_KEY);
+      ownerRequest.onsuccess = () => {
+        if (ownerRequest.result === accountId) return;
+        // Another account's data, or data nobody is recorded for: cleared in the same transaction
+        // that records the new owner.
+        cleared = true;
+        store.delete(DRAFT_KEY);
+        store.put(accountId, OWNER_KEY);
+      };
+      tx.oncomplete = () => {
+        db.close();
+        if (settled) return;
+        settled = true;
+        resolve(cleared);
+      };
+      tx.onerror = () => { db.close(); fail('failed', tx.error); };
+      tx.onabort = () => { db.close(); fail('failed', tx.error); };
+    };
+  });
+}
+
+function sweepReviewOwnerKeys(storage) {
+  if (storage == null) return;
+  const keys = [];
+  for (let index = 0; index < storage.length; index++) {
+    const key = storage.key(index);
+    if (typeof key === 'string' && key.startsWith(REVIEW_OWNER_KEY_PREFIX)) keys.push(key);
+  }
+  for (const key of keys) storage.removeItem(key);
+}
+
+/**
+ * Claims this browser's project data for `accountId` (story 1.7, D-4). In one read-write
+ * transaction on `drafts`: the same owner changes nothing; another owner, or none recorded, has
+ * its draft deleted and `accountId` recorded as the owner. Then, on every claim, every review owner
+ * key in localStorage is removed. Resolves `{ cleared }`; rejects with a ProjectDataClaimError when
+ * IndexedDB is blocked or fails, or localStorage throws. With no IndexedDB at all, only the keys
+ * are swept. Pending-input entries are never touched.
+ */
+export async function claimProjectData({ accountId, indexedDB = globalThis.indexedDB, storage, databaseName = DATABASE_NAME } = {}) {
+  if (typeof accountId !== 'string' || accountId === '') throw new TypeError('A claim needs an account id.');
+  const cleared = indexedDB ? await claimDraftStore(indexedDB, databaseName, accountId) : false;
+  try {
+    sweepReviewOwnerKeys(storage === undefined ? globalThis.localStorage : storage);
+  } catch (cause) {
+    throw new ProjectDataClaimError('failed', cause);
+  }
+  return { cleared };
+}
+
+/**
+ * One local draft. IndexedDB stores embedded raster/PDF sheets without localStorage limits.
+ * With `accountId`, only that account's claimed data is read or written; without one (the Sites
+ * package), only data no account owns. A write checks the owner inside its own transaction, so a
+ * tab of an account that is no longer the owner cannot write its draft back (story 1.7, D-4).
+ */
+export function createIndexedDbAdapter({ indexedDB = globalThis.indexedDB, databaseName = DATABASE_NAME, accountId = null } = {}) {
+  const expectedOwner = accountId ?? null;
+  const ownedHere = owner => (owner ?? null) === expectedOwner;
   let connection;
   function open() {
     if (!indexedDB) return Promise.reject(new Error('This browser does not support local project storage.'));
     if (!connection) {
       connection = new Promise((resolve, reject) => {
-        const request = indexedDB.open(databaseName, 1);
-        request.onupgradeneeded = () => {
-          if (!request.result.objectStoreNames.contains('drafts')) request.result.createObjectStore('drafts');
-        };
+        const request = openProjectDatabase(indexedDB, databaseName);
         request.onerror = () => reject(request.error || new Error('Could not open local project storage.'));
         request.onblocked = () => reject(new Error('Local project storage is blocked by another open tab. Close it and reload.'));
         request.onsuccess = () => {
@@ -24,21 +137,37 @@ export function createIndexedDbAdapter({ indexedDB = globalThis.indexedDB, datab
     }
     return connection;
   }
+  // `operation(store, { done, refuse })` issues the requests; `done` sets the result, `refuse`
+  // aborts the transaction so that nothing in it is written.
   async function transaction(mode, operation) {
     const db = await open();
     return new Promise((resolve, reject) => {
       let result;
+      let refusal;
       const tx = db.transaction('drafts', mode);
-      const request = operation(tx.objectStore('drafts'));
-      request.onsuccess = () => { result = request.result; };
       tx.oncomplete = () => resolve(result);
-      tx.onerror = () => reject(tx.error || request.error || new Error('Could not access the local project draft.'));
-      tx.onabort = () => reject(tx.error || request.error || new Error('The local project save was interrupted.'));
+      tx.onerror = () => reject(tx.error || new Error('Could not access the local project draft.'));
+      tx.onabort = () => reject(refusal || tx.error || new Error('The local project save was interrupted.'));
+      operation(tx.objectStore('drafts'), {
+        done: value => { result = value; },
+        refuse: error => { refusal = error; tx.abort(); },
+      });
     });
   }
   return {
-    read: () => transaction('readonly', store => store.get('current')),
-    write: project => transaction('readwrite', store => store.put(project, 'current')),
+    read: () => transaction('readonly', (store, { done }) => {
+      const owner = store.get(OWNER_KEY);
+      const draft = store.get(DRAFT_KEY);
+      draft.onsuccess = () => done(ownedHere(owner.result) ? draft.result : null);
+    }),
+    write: project => transaction('readwrite', (store, { done, refuse }) => {
+      const owner = store.get(OWNER_KEY);
+      owner.onsuccess = () => {
+        if (!ownedHere(owner.result)) { refuse(new ProjectDataOwnerError()); return; }
+        const put = store.put(project, DRAFT_KEY);
+        put.onsuccess = () => done(put.result);
+      };
+    }),
   };
 }
 
@@ -71,8 +200,10 @@ export function createProjectPersistence(adapter = createIndexedDbAdapter()) {
 /**
  * Saves only after restoration has completed. Callers use ordinary immutable
  * setProject updates; ready=false should gate edits until the initial read ends.
+ * `accountId` is the signed-in account whose claimed draft this is, or null where there is no
+ * server (the Sites package); a write refused for another owner shows the save error.
  */
-export function useProjectStore(initial = createDemoProject) {
+export function useProjectStore(initial = createDemoProject, { accountId = null } = {}) {
   const [{ project, revisions, past, future }, dispatch] = useReducer(projectHistoryReducer, initial,
     value => createProjectHistory(typeof value === 'function' ? value() : value));
   const setProject = useCallback((update, group = null) => dispatch({ type: 'edit', update, group, time: Date.now() }), []);
@@ -82,7 +213,7 @@ export function useProjectStore(initial = createDemoProject) {
   const removeRevision = useCallback(id => dispatch({ type: 'remove-revision', id }), []);
   const undo = useCallback(() => dispatch({ type: 'undo' }), []);
   const redo = useCallback(() => dispatch({ type: 'redo' }), []);
-  const [persistence] = useState(() => createProjectPersistence());
+  const [persistence] = useState(() => createProjectPersistence(createIndexedDbAdapter({ accountId })));
   const [ready, setReady] = useState(false);
   const [saveStatus, setSaveStatus] = useState('loading');
   const [error, setError] = useState('');
