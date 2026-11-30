@@ -1,0 +1,324 @@
+// Story 1.7, spec 2: the browser project data's owner (D-4). An in-memory IndexedDB stands in for
+// the browser's, in the way project-storage.test.mjs injects adapters; no dependency is added.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createDemoProject } from '../src/projectModel.js';
+import { claimProjectData, createIndexedDbAdapter, createProjectPersistence } from '../src/projectStorage.js';
+
+const DB = 'physec-site-studio';
+const later = fn => setTimeout(fn, 0);
+
+/** Enough of IndexedDB for the draft store: versions, versionchange and blocked, atomic transactions. */
+function createFakeIndexedDB() {
+  const databases = new Map();
+  const faults = { open: null, write: null };
+  function makeTransaction(base, mode) {
+    const changes = new Map();
+    let pending = 0;
+    let finished = false;
+    const tx = {
+      error: null, oncomplete: null, onerror: null, onabort: null,
+      abort() { if (finished) return; finished = true; later(() => tx.onabort?.({ target: tx })); },
+      objectStore: () => store,
+    };
+    const commitSoon = () => later(() => {
+      if (finished || pending) return;
+      finished = true;
+      for (const [key, change] of changes) change.deleted ? base.delete(key) : base.set(key, change.value);
+      tx.oncomplete?.({ target: tx });
+    });
+    function request(run, isWrite) {
+      if (finished) throw Object.assign(new Error('The transaction has finished.'), { name: 'TransactionInactiveError' });
+      if (isWrite && mode !== 'readwrite') throw Object.assign(new Error('Read-only transaction.'), { name: 'ReadOnlyError' });
+      const req = { result: undefined, error: null, onsuccess: null, onerror: null };
+      pending++;
+      later(() => {
+        if (finished) return;
+        if (isWrite && faults.write) {
+          finished = true;
+          req.error = tx.error = faults.write;
+          req.onerror?.({ target: req });
+          tx.onerror?.({ target: tx });
+          tx.onabort?.({ target: tx });
+          return;
+        }
+        req.result = run();
+        req.onsuccess?.({ target: req });
+        pending--;
+        commitSoon();
+      });
+      return req;
+    }
+    const current = key => changes.has(key) ? (changes.get(key).deleted ? undefined : changes.get(key).value) : base.get(key);
+    const store = {
+      get: key => request(() => structuredClone(current(key))),
+      put: (value, key) => request(() => { changes.set(key, { value: structuredClone(value) }); return key; }, true),
+      delete: key => request(() => { changes.set(key, { deleted: true }); }, true),
+    };
+    return tx;
+  }
+  function makeConnection(db) {
+    const connection = {
+      closed: false, onversionchange: null,
+      objectStoreNames: { contains: name => db.stores.has(name) },
+      createObjectStore(name) { db.stores.set(name, new Map()); },
+      close() {
+        connection.closed = true;
+        db.connections.delete(connection);
+        // As in real IndexedDB, a versioned open reported blocked goes on once the others close.
+        if (!db.connections.size && db.waiting.length) for (const resume of db.waiting.splice(0)) later(resume);
+      },
+      transaction(name, mode = 'readonly') {
+        if (connection.closed) throw Object.assign(new Error('The connection is closed.'), { name: 'InvalidStateError' });
+        return makeTransaction(db.stores.get(name), mode);
+      },
+    };
+    return connection;
+  }
+  function open(name, version) {
+    const request = { result: undefined, error: null, onsuccess: null, onerror: null, onblocked: null, onupgradeneeded: null };
+    later(() => {
+      if (faults.open) { request.error = faults.open; request.onerror?.({ target: request }); return; }
+      let db = databases.get(name);
+      if (!db) { db = { version: 0, stores: new Map(), connections: new Set(), waiting: [] }; databases.set(name, db); }
+      const requested = version ?? Math.max(db.version, 1);
+      if (requested < db.version) {
+        request.error = Object.assign(new Error('The requested version is lower than the existing one.'), { name: 'VersionError' });
+        request.onerror?.({ target: request });
+        return;
+      }
+      if (requested > db.version) {
+        for (const other of [...db.connections]) other.onversionchange?.({ oldVersion: db.version, newVersion: requested });
+        if (db.connections.size) { // reported blocked, then finished once the others close
+          request.onblocked?.({ target: request });
+          db.waiting.push(() => finishOpen(db, request, requested));
+          return;
+        }
+      }
+      finishOpen(db, request, requested);
+    });
+    return request;
+  }
+  function finishOpen(db, request, requested) {
+    const connection = makeConnection(db);
+    request.result = connection;
+    if (requested > db.version) {
+      const oldVersion = db.version;
+      db.version = requested;
+      request.onupgradeneeded?.({ oldVersion, newVersion: requested, target: request });
+    }
+    db.connections.add(connection);
+    request.onsuccess?.({ target: request });
+  }
+  return {
+    open,
+    faults,
+    /** A store as the pre-1.7 code left it, at version 1, with optional keys. */
+    seed(entries = {}, version = 1) {
+      databases.set(DB, { version, stores: new Map([['drafts', new Map(Object.entries(entries))]]), connections: new Set(), waiting: [] });
+    },
+    entries: () => Object.fromEntries(databases.get(DB)?.stores.get('drafts') ?? []),
+    version: () => databases.get(DB)?.version,
+    openConnections: () => databases.get(DB)?.connections.size ?? 0,
+  };
+}
+
+function createFakeStorage(initial = {}) {
+  const items = new Map(Object.entries(initial));
+  const storage = {
+    throwOnRemove: 0,
+    get length() { return items.size; },
+    key: index => [...items.keys()][index] ?? null,
+    getItem: key => items.get(key) ?? null,
+    setItem: (key, value) => { items.set(key, String(value)); },
+    removeItem: key => {
+      if (storage.throwOnRemove > 0) { storage.throwOnRemove--; throw Object.assign(new Error('Storage is disabled.'), { name: 'SecurityError' }); }
+      items.delete(key);
+    },
+    keys: () => [...items.keys()].sort(),
+  };
+  return storage;
+}
+
+const reviewKeys = {
+  'physec-review-owner:project-1:revision-1': 'owner-key-1',
+  'physec-review-owner:project-1:revision-2': 'owner-key-2',
+};
+const otherKeys = { 'site-survey-design:pending:account-a': '{}', 'unrelated': 'kept', 'physec-review-owner': 'kept' };
+const draft = name => { const project = createDemoProject(); project.name = name; return project; };
+
+test('a first claim clears an unowned draft and every review owner key, and records the owner', async () => {
+  const indexedDB = createFakeIndexedDB();
+  indexedDB.seed({ current: draft('Before story 1.7') });
+  const storage = createFakeStorage({ ...reviewKeys, ...otherKeys });
+  assert.deepEqual(await claimProjectData({ accountId: 'account-a', indexedDB, storage }), { cleared: true });
+  assert.deepEqual(indexedDB.entries(), { owner: 'account-a' });
+  assert.deepEqual(storage.keys(), Object.keys(otherKeys).sort());
+  assert.equal(indexedDB.version(), 2);
+  assert.equal(indexedDB.openConnections(), 0, 'the claim closes its connection');
+});
+
+test('the same account claiming again keeps its draft', async () => {
+  const indexedDB = createFakeIndexedDB();
+  indexedDB.seed({ owner: 'account-a', current: draft('A draft') }, 2);
+  const storage = createFakeStorage({ ...otherKeys });
+  assert.deepEqual(await claimProjectData({ accountId: 'account-a', indexedDB, storage }), { cleared: false });
+  assert.equal(indexedDB.entries().owner, 'account-a');
+  assert.equal(indexedDB.entries().current.name, 'A draft');
+  assert.deepEqual(storage.keys(), Object.keys(otherKeys).sort());
+});
+
+test('another account claiming clears the draft and the review keys and becomes the owner', async () => {
+  const indexedDB = createFakeIndexedDB();
+  indexedDB.seed({ owner: 'account-a', current: draft('A draft') }, 2);
+  const storage = createFakeStorage({ ...reviewKeys, ...otherKeys });
+  assert.deepEqual(await claimProjectData({ accountId: 'account-b', indexedDB, storage }), { cleared: true });
+  assert.deepEqual(indexedDB.entries(), { owner: 'account-b' });
+  assert.deepEqual(storage.keys(), Object.keys(otherKeys).sort());
+});
+
+test('an adapter of an account that is no longer the owner writes nothing and reads nothing', async () => {
+  const indexedDB = createFakeIndexedDB();
+  indexedDB.seed({ owner: 'account-a', current: draft('A draft') }, 2);
+  const stale = createIndexedDbAdapter({ indexedDB, accountId: 'account-a' });
+  assert.equal((await stale.read()).name, 'A draft');
+  await claimProjectData({ accountId: 'account-b', indexedDB, storage: createFakeStorage() });
+  await assert.rejects(stale.write(draft('A written back')), error => error.code === 'project_data_not_owned');
+  assert.deepEqual(indexedDB.entries(), { owner: 'account-b' }, 'nothing written');
+  assert.equal(await stale.read(), null);
+  // Through the app's persistence, the refused write rejects the save (the app shows "Local save failed").
+  const persistence = createProjectPersistence(createIndexedDbAdapter({ indexedDB, accountId: 'account-a' }));
+  assert.equal(await persistence.load(), null);
+  await assert.rejects(persistence.save(draft('Again')), error => error.code === 'project_data_not_owned');
+  assert.deepEqual(indexedDB.entries(), { owner: 'account-b' });
+});
+
+test('the owner reads and writes its own draft', async () => {
+  const indexedDB = createFakeIndexedDB();
+  await claimProjectData({ accountId: 'account-b', indexedDB, storage: createFakeStorage() });
+  const adapter = createIndexedDbAdapter({ indexedDB, accountId: 'account-b' });
+  await adapter.write(draft('B draft'));
+  assert.equal((await adapter.read()).name, 'B draft');
+  assert.equal(indexedDB.entries().owner, 'account-b');
+});
+
+test('without an account id, an owned store reads nothing and refuses writes', async () => {
+  const indexedDB = createFakeIndexedDB();
+  indexedDB.seed({ owner: 'account-a', current: draft('A draft') }, 2);
+  const adapter = createIndexedDbAdapter({ indexedDB });
+  assert.equal(await adapter.read(), null);
+  await assert.rejects(adapter.write(draft('Sites write')), error => error.code === 'project_data_not_owned');
+  assert.equal(indexedDB.entries().current.name, 'A draft');
+});
+
+test('the Sites package (no account id, no owner) reads and writes as before, at version 2', async () => {
+  const indexedDB = createFakeIndexedDB();
+  indexedDB.seed({ current: draft('Sites draft') });
+  const adapter = createIndexedDbAdapter({ indexedDB });
+  assert.equal((await adapter.read()).name, 'Sites draft');
+  await adapter.write(draft('Sites edit'));
+  assert.equal((await adapter.read()).name, 'Sites edit');
+  assert.deepEqual(Object.keys(indexedDB.entries()), ['current']);
+  assert.equal(indexedDB.version(), 2);
+  const empty = createFakeIndexedDB();
+  assert.equal(await createIndexedDbAdapter({ indexedDB: empty }).read(), undefined);
+  assert.equal(empty.version(), 2);
+});
+
+test('an IndexedDB open that fails rejects the claim and sweeps nothing', async () => {
+  const indexedDB = createFakeIndexedDB();
+  indexedDB.faults.open = new Error('Disk unavailable');
+  const storage = createFakeStorage({ ...reviewKeys });
+  await assert.rejects(claimProjectData({ accountId: 'account-a', indexedDB, storage }), error => error.reason === 'failed');
+  assert.equal(storage.keys().length, Object.keys(reviewKeys).length);
+});
+
+test('an IndexedDB open blocked by another tab rejects the claim as blocked', async () => {
+  const indexedDB = createFakeIndexedDB();
+  indexedDB.seed({ current: draft('A draft') });
+  await new Promise((resolve, reject) => { // a tab that ignores versionchange
+    const request = indexedDB.open(DB, 1);
+    request.onsuccess = resolve;
+    request.onerror = () => reject(request.error);
+  });
+  await assert.rejects(claimProjectData({ accountId: 'account-a', indexedDB, storage: createFakeStorage() }), error => error.reason === 'blocked');
+  assert.equal(indexedDB.entries().current.name, 'A draft');
+});
+
+test('a claim rejected as blocked whose open later succeeds changes nothing and leaves no connection open', async () => {
+  const indexedDB = createFakeIndexedDB();
+  indexedDB.seed({ current: draft('A draft') });
+  const holder = await new Promise((resolve, reject) => { // a tab that ignores versionchange
+    const request = indexedDB.open(DB, 1);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  await assert.rejects(claimProjectData({ accountId: 'account-a', indexedDB, storage: createFakeStorage() }), error => error.reason === 'blocked');
+  holder.close(); // the blocked open now finishes, after the claim has already rejected
+  for (let i = 0; i < 10; i++) await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(indexedDB.version(), 2, 'the late open did complete');
+  assert.deepEqual(Object.keys(indexedDB.entries()), ['current']);
+  assert.equal(indexedDB.entries().current.name, 'A draft');
+  assert.equal(indexedDB.openConnections(), 0);
+});
+
+test('a failing transaction rejects the claim and changes nothing', async () => {
+  const indexedDB = createFakeIndexedDB();
+  indexedDB.seed({ owner: 'account-a', current: draft('A draft') }, 2);
+  indexedDB.faults.write = new Error('Quota exceeded');
+  await assert.rejects(claimProjectData({ accountId: 'account-b', indexedDB, storage: createFakeStorage() }), error => error.reason === 'failed');
+  assert.equal(indexedDB.entries().owner, 'account-a');
+  assert.equal(indexedDB.entries().current.name, 'A draft');
+});
+
+test('a localStorage that throws rejects the claim, and claiming again leaves no review key', async () => {
+  const indexedDB = createFakeIndexedDB();
+  indexedDB.seed({ owner: 'account-a', current: draft('A draft') }, 2);
+  const storage = createFakeStorage({ ...reviewKeys, ...otherKeys });
+  storage.throwOnRemove = 1;
+  await assert.rejects(claimProjectData({ accountId: 'account-b', indexedDB, storage }), error => error.reason === 'failed');
+  assert.deepEqual(indexedDB.entries(), { owner: 'account-b' }, 'the owner change had committed');
+  assert.ok(storage.keys().some(key => key.startsWith('physec-review-owner:')));
+  assert.deepEqual(await claimProjectData({ accountId: 'account-b', indexedDB, storage }), { cleared: false });
+  assert.deepEqual(storage.keys(), Object.keys(otherKeys).sort());
+});
+
+test('a localStorage whose reads throw rejects the claim', async () => {
+  const storage = { get length() { throw new Error('Storage is disabled.'); }, key() { return null; }, removeItem() {} };
+  await assert.rejects(claimProjectData({ accountId: 'account-a', indexedDB: createFakeIndexedDB(), storage }), error => error.reason === 'failed');
+});
+
+test('a review key written after a claim is removed by the same account claiming again', async () => {
+  const indexedDB = createFakeIndexedDB();
+  const storage = createFakeStorage({ ...otherKeys });
+  await claimProjectData({ accountId: 'account-b', indexedDB, storage });
+  storage.setItem('physec-review-owner:project-1:revision-3', 'stale-tab-key');
+  assert.deepEqual(await claimProjectData({ accountId: 'account-b', indexedDB, storage }), { cleared: false });
+  assert.deepEqual(storage.keys(), Object.keys(otherKeys).sort());
+});
+
+test('with no IndexedDB the claim sweeps the review keys and resolves', async () => {
+  const storage = createFakeStorage({ ...reviewKeys, ...otherKeys });
+  assert.deepEqual(await claimProjectData({ accountId: 'account-a', indexedDB: undefined, storage }), { cleared: false });
+  assert.deepEqual(storage.keys(), Object.keys(otherKeys).sort());
+});
+
+test('a claim closes a version 1 connection, and version 1 code cannot open the store again', async () => {
+  const indexedDB = createFakeIndexedDB();
+  indexedDB.seed({ current: draft('Old tab draft') });
+  const old = await new Promise((resolve, reject) => { // as the pre-1.7 code opened it
+    const request = indexedDB.open(DB, 1);
+    request.onsuccess = () => { const db = request.result; db.onversionchange = () => db.close(); resolve(db); };
+    request.onerror = () => reject(request.error);
+  });
+  await claimProjectData({ accountId: 'account-a', indexedDB, storage: createFakeStorage() });
+  assert.equal(old.closed, true);
+  assert.throws(() => old.transaction('drafts', 'readwrite'), /closed/);
+  const reopen = await new Promise(resolve => {
+    const request = indexedDB.open(DB, 1);
+    request.onsuccess = () => resolve('opened');
+    request.onerror = () => resolve(request.error.name);
+  });
+  assert.equal(reopen, 'VersionError');
+  assert.deepEqual(indexedDB.entries(), { owner: 'account-a' });
+});

@@ -65,7 +65,7 @@ function Modal({title,description,children,onClose,wide=false,className=''}) {
 // shows the notice offering pending input again under the header (spec 8, D-14).
 export function App({ account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut } = {}){
   const { project, revisions, setProject, replaceProject, setActiveFloor, addRevision, removeRevision,
-    undo, redo, undoTarget, redoTarget, ready, saveStatus, error: saveError } = useProjectStore();
+    undo, redo, undoTarget, redoTarget, ready, saveStatus, error: saveError } = useProjectStore(undefined, { accountId: account?.accountId ?? null });
   const floor=project.floors.find(f=>f.id===project.activeFloorId)||project.floors[0];
   const building=project.buildings.find(b=>b.id===floor.buildingId);
   const plan=floor.plan,devices=floor.devices,routes=floor.routes,barriers=floor.barriers||EMPTY_BARRIERS;
