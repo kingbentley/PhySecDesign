@@ -1,0 +1,54 @@
+- id: "1"
+  title: The project catalogue in the store, and its routes
+  description: >-
+    A projects table in the installation object, the list, create and record operations with the
+    stop-gap access checks and the account binding, the shared name rule, project_not_found, and three
+    declared routes. Owns criteria 11 and 13; supports 1, 2, 9 and 10 with server tests.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-1, D-2, D-3, D-13 and D-14 once ruled. Server and shared only. The create is never
+    retried after a bare reset. Update every operation sweep and the declaration sweep.
+- id: "2"
+  title: The browser project data's owner
+  description: >-
+    The owner key in the draft store, claimProjectData clearing another account's (or nobody's) draft
+    and review owner keys in one transaction, the write and read checked against the owner, and the
+    project store given the account id. Unit tests only. Supports criterion 6.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-4 once ruled. src/projectStorage.js, the one useProjectStore argument in src/App.jsx,
+    tests/. No main.jsx change; nothing calls claimProjectData yet. Any time before spec 4.
+- id: "3"
+  title: The projects list page
+  description: >-
+    The list page at /projects with the testing notice, Create project, the empty messages and the load
+    failure; the landing and single-project redirect; every non-project signed-in path showing the
+    list; the account menu's Projects link. Owns criteria 1, 2, 5, 7, 9 and 12.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-5, D-6, D-7, D-9, D-11 and D-12 once ruled. Needs spec 1. Built alone on the machine.
+    Real projects only on signInServers(project)[1]. Run the whole browser suite and list every
+    existing test changed, with its reason.
+- id: "4"
+  title: A project's address and clearing browser data
+  description: >-
+    The project page at /projects/<id> reading the record, waiting for the claim and mounting the
+    prototype; not found, load and claim failures; the claim wired at every signed-in start; the two
+    installations browser test. Owns criteria 3, 4, 6, 8 and 10.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-4, D-6, D-8 and D-10 once ruled. Needs specs 2 and 3. Built alone on the machine. Run
+    the whole browser suite.
+- id: "5"
+  title: Two installations on Cloudflare (optional)
+  description: >-
+    Criterion 10 repeated on two Workers of the PhySec Site Studio test account. Optional; supports
+    criterion 10.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Only with Kevin's explicit go-ahead for that run. Never started by a build session by itself.
