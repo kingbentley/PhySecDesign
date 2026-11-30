@@ -87,7 +87,7 @@ function withContentType(response: Response, path: string): Response {
   const current = response.headers.get("content-type");
   if (current && !current.startsWith("application/octet-stream")) return response;
   const extension = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
-  const type = CONTENT_TYPES[extension];
+  const type = Object.hasOwn(CONTENT_TYPES, extension) ? CONTENT_TYPES[extension] : undefined;
   if (!type) return response;
   const headers = new Headers(response.headers);
   headers.set("content-type", type);

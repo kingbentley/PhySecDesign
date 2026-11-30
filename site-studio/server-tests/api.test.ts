@@ -242,4 +242,23 @@ describe("the app's pages", () => {
     expect(listingAsPage.status).toBe(200);
     expect(await listingAsPage.text()).toContain("root");
   });
+
+  it("fill in a content type only for a listed extension, never for an inherited property name", async () => {
+    const fakeEnv = {
+      ...env,
+      ASSETS: {
+        // A disk service sends every file as application/octet-stream.
+        fetch: async () => new Response("file", { status: 200, headers: { "content-type": "application/octet-stream" } }),
+      },
+    } as unknown as Env;
+    for (const extension of ["constructor", "__proto__", "toString", "hasOwnProperty", "valueOf"]) {
+      const response = await handleRequest(new Request(`${ORIGIN}/assets/file.${extension}`), fakeEnv);
+      expect(response.status, extension).toBe(200);
+      expect(await response.text(), extension).toBe("file");
+      expect(response.headers.get("content-type"), extension).toBe("application/octet-stream");
+    }
+    const styles = await handleRequest(new Request(`${ORIGIN}/assets/app.CSS`), fakeEnv);
+    expect(styles.status).toBe(200);
+    expect(styles.headers.get("content-type")).toBe("text/css; charset=utf-8");
+  });
 });
