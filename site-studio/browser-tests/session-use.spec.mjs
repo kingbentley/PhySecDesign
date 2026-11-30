@@ -1062,6 +1062,10 @@ async function refusalAnsweredBeforeHeldRead(page, playwright, testInfo, label, 
   } else {
     // The message's read starts and is held: it is running when the refusal comes.
   }
+  // The page's clock is held at one time from here, so the message and the refused save are 0 ms
+  // apart however long the steps between them take: a session-changed message within 2 seconds of
+  // the refusal's read always gets its confirming read (timers still run; review round 5).
+  await page.clock.setFixedTime(await page.evaluate(() => Date.now()));
   await postFrom(other, kind);
   await page.waitForFunction((message) => window.__received.includes(message), kind);
   await sessionReads.started(before + 1);
