@@ -3,7 +3,7 @@
   description: >-
     A projects table in the installation object, the list, create and record operations with the
     stop-gap access checks and the account binding, the shared name rule, project_not_found, and three
-    declared routes. Owns criteria 11 and 13; supports 1, 2, 9 and 10 with server tests.
+    declared routes. Owns criterion 11; supports 1, 2, 9, 10 and 13 with server tests.
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
@@ -13,13 +13,13 @@
   title: The browser project data's owner
   description: >-
     The owner key in the draft store, claimProjectData clearing another account's (or nobody's) draft
-    and review owner keys in one transaction, the write and read checked against the owner, and the
+    in one transaction, the review owner keys swept at every claim, version 2, the write and read checked against the owner, and the
     project store given the account id. Unit tests only. Supports criterion 6.
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
     Build to D-4 once ruled. src/projectStorage.js, the one useProjectStore argument in src/App.jsx,
-    tests/. No main.jsx change; nothing calls claimProjectData yet. Any time before spec 4.
+    tests/. No main.jsx change; nothing calls claimProjectData yet. Any time before spec 4 (brownfield.md gives the order).
 - id: "3"
   title: The projects list page
   description: >-
@@ -37,7 +37,7 @@
   description: >-
     The project page at /projects/<id> reading the record, waiting for the claim and mounting the
     prototype; not found, load and claim failures; the claim wired at every signed-in start; the two
-    installations browser test. Owns criteria 3, 4, 6, 8 and 10.
+    installations browser test. Owns criteria 3, 4, 6, 8, 10 and 13.
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-

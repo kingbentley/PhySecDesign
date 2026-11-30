@@ -17,9 +17,9 @@ Reused: `not_signed_in` ("Sign in to do this."), `administrator_only` ("Only an 
 ## Projects list (S-28)
 
 - Document title: "Projects · Site Survey Design". Heading "Projects".
-- Testing notice (D-12), label "Testing only" with an icon; text: "This build keeps project data only in this browser, and every project shows the same data. Do not use it for real project data."
+- Testing notice (D-12), label "Testing only" with an icon; text: "This build keeps project data only in this browser, and every project shows the same data under the name last saved in it. Do not use it for real project data."
 - Button "Create project" (administrators only).
-- Each project: a link whose text is the project's name.
+- Each project: a link whose text is the project's name, and beside it "Created ‹date›" (the date in the local format story 1.4's expiry wording uses, without the time).
 - Empty, standard user (the story's text): "You have not been added to a project yet. Ask an administrator."
 - Empty, administrator (D-7): "There are no projects yet."
 - Loading: "Loading projects…"
@@ -40,4 +40,6 @@ Reused: `not_signed_in` ("Sign in to do this."), `administrator_only` ("Only an 
 - Document title once read: "‹project name› · Site Survey Design".
 - Not found: heading "Project not found", text the `project_not_found` message, link "Go to projects" (to `/projects`).
 - Load failure: "The project could not be loaded. Check the connection and try again." Button "Try again".
-- Claim failure (D-4): "Project data in this browser could not be checked, so the project was not opened. Close other tabs of Site Survey Design and try again." Button "Try again".
+- Claim failure, blocked by another tab (D-4): "Project data in this browser could not be checked, so the project was not opened. Close other tabs of Site Survey Design and try again." Button "Try again".
+- Claim failure, any other cause (D-4): "Project data in this browser could not be checked, so the project was not opened. Try again, or check that this browser allows sites to store data." Button "Try again".
+- Every state above shows the header with the brand and the account menu (D-8).

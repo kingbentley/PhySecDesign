@@ -26,7 +26,7 @@ sources: []
 
 The acceptance contract is story 1.7 of epics draft 0.7 (`epics.md`, "### Story 1.7: Projects list and creating a project"), read with standing rules 1–15 and the definition of done. Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers its 13 criteria and maps each to a capability and the one spec that owns it. CA-21, CA-22 and CA-49 carry rulings ("Claude, accepted on Kevin's instruction, 2026-11-19") and are not reopened. The decisions of stories 1.2 to 1.6 still hold; "story 1.n's D-n" names one of them, a bare "D-n" one of this story's.
 
-**Status: draft.** Every D-n in `decisions.md` is Claude's recommendation, awaiting the orchestrator; six are listed first there because they touch a ruled value, a standing rule or another story. Nothing is built. Jira: SCRUM-57; the pull request will be titled "SCRUM-57 Story 1.7: Projects list and creating a project". `deferred-intake.md` gives every open deferred entry a verdict.
+**Status: draft, reviewed.** Every D-n in `decisions.md` (D-1 to D-14) is Claude's recommendation, awaiting the orchestrator; eight are listed first there because they touch a ruled value, a standing rule or another story. `wording.md` holds every text. The review (`review-spec.md`, 54 findings over three lenses) is applied as its verdicts say. Nothing is built. Jira: SCRUM-57; the pull request will be titled "SCRUM-57 Story 1.7: Projects list and creating a project". `deferred-intake.md` gives every open deferred entry a verdict.
 
 ## Why
 
@@ -67,22 +67,15 @@ FR-68 has administrators create projects and every user land on the projects the
 - Browser tests in Chromium and WebKit iPhone cover the flows and at least one refusal per screen, with axe; rules, limits and concurrency are server tests (standing rule 15). Real projects are created only on `signInServers(project)[1]` (D-11). No spec changes `browser-tests/playwright.config.mjs` or `serve.mjs`. Browser-test runs are one at a time on the machine (fixed ports).
 - Earlier stories' tests change only where `brownfield.md` lists them or the build record names each change with its reason.
 
-### Limits recorded
-
-- **One draft for every project.** Until story 2.1 every project address shows the same browser draft; the notice is CA-49's remedy (D-8).
-- **The 350 ms autosave window.** An edit less than 350 ms old is lost when the page is left, as on a reload today (D-4).
-- **First sign-in after this story clears an unowned draft** once (D-4).
-- **The list is unpaged; creation has no rate limit** beyond the role (D-13).
-
 ### Always
 
 - Build to the decisions in `decisions.md` once ruled; a change to a ruling is recorded in `.memlog.md` first.
-- One `bmad-build` session per spec file, in `stories.yaml` order, one at a time per set of files (`brownfield.md`, "Shared files and their order").
+- One `bmad-build` session per spec file, in the order `brownfield.md` ("Shared files and their order") gives, one at a time per set of files.
 - Run the verification commands each spec file names, in `site-studio/`, and record each proving test's title where the spec file asks.
 
 ### Ask First
 
-- Any use of a Cloudflare account (only spec 5, only with Kevin's explicit go-ahead for that run).
+- Any use of a Cloudflare account: only spec 5, which repeats criterion 10 on two Workers of the "PhySec Site Studio" test account, only with Kevin's explicit go-ahead for that run; build sessions never start it. Without it the local proof stands (D-10).
 - Any dependency, or changing a pinned version.
 - Changing a reply shape that an earlier story's tests pin.
 
@@ -97,6 +90,16 @@ FR-68 has administrators create projects and every user land on the projects the
 - Separating browser data by installation, account or project (rejected by CA-49).
 - Showing the testing notice inside the prototype (D-8 (b), not recommended).
 
+## Limits recorded
+
+Accepted with D-4, D-8 and D-13 when ruled.
+
+- **One draft for every project.** Until story 2.1 every project address shows the same browser draft, under the name last saved inside it, which can differ from the project's name in the list and the title; the notice says so (D-8, review finding A15).
+- **The 350 ms autosave window.** An edit less than 350 ms old is lost when the page is left, as on a reload today (D-4).
+- **First sign-in after this story clears an unowned draft** once (D-4).
+- **A review owner key a stale tab writes after a claim** lives until the next claim, the next page load or sign-in; such keys serve only the local development review middleware (D-4).
+- **The list is unpaged; creation has no rate limit** beyond the role (D-13).
+
 ## Success signal
 
 - In local runs: an administrator signs in and sees the list with the testing notice; creates "Head office" twice and sees both; opens one at its address and sees the prototype; signs out, another account signs in and the earlier drawings are gone; a standard user sees the empty message and no Create project; with one project the administrator lands in it and still reaches the list from the menu.
@@ -105,14 +108,6 @@ FR-68 has administrators create projects and every user land on the projects the
 ## Assumptions
 
 - IndexedDB transactions in Chromium and WebKit are atomic across tabs of one origin, so the owner check in the write transaction closes the write-back window (D-4).
-- The `drafts` store can hold a second key without a database version change (`projectStorage.js` reads only `current`).
+- The `drafts` store can hold a second key (`projectStorage.js` reads only `current`), and a version 2 upgrade that adds nothing locks version 1 code out (D-4).
 - Story 1.6's reload for another account (visibility read, cross-tab message, dialog sign-in) runs before any write of the new account's draft, and the owner check covers the case where it does not.
-- A test that needs the prototype after signing in can open a project address on its own server, created through the API by an administrator of that server.
-
-## Decisions
-
-`decisions.md` (D-1 to D-14), every one Claude's recommendation, awaiting the orchestrator, with "Items the orchestrator should see first" at its top. `wording.md` holds every text.
-
-## A deployed run (for Kevin's go-ahead)
-
-Criterion 10 is proven locally (D-10). An optional spec 5 repeats it on two Workers of the "PhySec Site Studio" test account, run only with Kevin's explicit go-ahead; the build sessions never run it by themselves. Without the go-ahead the local proof stands, recorded as the reading D-10 rules.
+- A test that needs the prototype on the first sign-in server can open a project address whose reads are answered by `page.route`; the prototype loads from the browser draft (D-11).
