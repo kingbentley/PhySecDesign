@@ -102,6 +102,11 @@ function main() {
       "--env-file", vars,
       "--ip", "127.0.0.1",
       "--port", port,
+      // Each server's own devtools (inspector) port, its port plus 1000 (9791 to 9796). Left to
+      // Wrangler, every server checks whether 9229 is free and then binds it, so six starting at once
+      // can pick the same port, and the losers exit "Address already in use (socket
+      // \"direct:1:default\")", the inspector's socket (CI run 46322771626, 2026-11-29).
+      "--inspector-port", String(Number(port) + 1000),
       // Over HTTPS (story 1.3, D-10): WebKit keeps a `Secure` cookie set over http://127.0.0.1 but
       // never sends it back, so the session would not hold. Wrangler's own local certificate is
       // self-signed; Playwright accepts it (`ignoreHTTPSErrors`). `Secure` is never omitted.

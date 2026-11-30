@@ -116,3 +116,23 @@ Not run:
 - anything on Cloudflare.
 
 `invitation.spec.mjs:702` was not reproduced.
+
+## After commit `a7c8b0f`: a test server that could not start (2026-11-29)
+
+CI run 46322771626 (`a7c8b0f`, pull request): the job `browser (chromium)` failed after 1 minute 6 seconds, before any test ran. `browser (webkit-iphone)` and `site-studio` passed. The log ends with one `wrangler dev` reporting `Address already in use (socket "direct:1:default")`, and Playwright then reporting that a server from `config.webServer` could not start. This is the first time it has been seen in CI. A read-only search of the last 40 failed runs' logs found "Address already in use" only in this run. Run `1110f9c`'s failures were real test failures, fixed in `d13dc94`.
+
+- **Cause, from the installed packages (Wrangler 4.164.0, Miniflare 5.20261116.0-beta).**
+  - **The socket is the inspector's.** `direct:1:default` is Wrangler's inspector socket:
+    - Miniflare names a direct socket `${SOCKET_DIRECT_PREFIX}:${workerIndex}:${entrypoint}`, with `SOCKET_DIRECT_PREFIX = "direct"` (`node_modules/miniflare/dist/src/index.js`, lines 44881-44883 and 44969).
+    - In Wrangler's proxy Miniflare, worker 0 is `ProxyWorker` and worker 1 is `InspectorProxyWorker`, pushed only when the inspector is on (`node_modules/wrangler/wrangler-dist/cli.js`, lines 215984-215986 and 216037-216038).
+    - Worker 1 alone has `unsafeDirectSockets: [{ host: …dev?.inspector?.hostname, port: …dev?.inspector?.port ?? 0 }]` (cli.js 216062-216066).
+  - **How its port is picked.** `resolveInspectorConfig` takes `input.dev?.inspector?.port ?? config.dev.inspector_port ?? await getInspectorPort(hostname)` (cli.js 214913-214923). `getInspectorPort = memoizeGetPort(DEFAULT_INSPECTOR_PORT, "127.0.0.1")` with `DEFAULT_INSPECTOR_PORT = 9229` (cli.js 215348 and 214582).
+  - **The race.** Each of the six servers a browser job starts checks whether 9229 is free and then binds it. Started together, more than one can pick the same port, and the losers exit with that error.
+- **Fix.** `browser-tests/serve.mjs` passes `--inspector-port <port + 1000>`, so the servers on 8791 to 8796 take inspector ports 9791 to 9796. No race is left.
+  - **The flag.** It is `wrangler dev`'s own: `--inspector-port   Port for devtools to connect to  [number]` (`wrangler dev --help`, 4.164.0). The dev command maps it to `inspector: { hostname: args.inspectorIp, port: args.inspectorPort }` (cli.js 372822-372825), which `resolveInspectorConfig` uses before any default.
+  - **No collisions.** Those ports clash with nothing: the six servers use 8791 to 8796; the self-hosted smoke test and `second-step.spec.mjs` take ephemeral ports (`listen(0, …)`); `deploy/selfhost/config.capnp`'s 8787 is the self-hosted server's own and runs in another job.
+  - **Turning the inspector off instead** was considered and not chosen. `wrangler dev` has no command-line switch for it. `dev.inspector === false` exists only as an internal option, set by Wrangler's own programmatic paths (for example cli.js 373551), and is not documented for `wrangler dev`.
+- **Verified locally.** `signin.spec.mjs` on both projects: 42 passed, with no "Address already in use".
+  - **Ports.** During a run, all six servers were up, and each `wrangler dev` process owned its own server port and its inspector port at plus 1000 (8791 and 9791, through 8796 and 9796); nothing listened on 9229. Read from `Get-NetTCPConnection`.
+  - **Type-check.** `npm run typecheck` exits 0 after the last edit.
+- **Not verified.** The race itself can only be shown absent in CI over time. A local run proves the servers start with distinct inspector ports, not that the CI runner never loses the race.
