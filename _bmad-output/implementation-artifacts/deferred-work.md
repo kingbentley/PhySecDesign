@@ -594,3 +594,23 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: The trace shows the steps and their times. Alone, the test passed 5 of 5 on Chromium. The round's change does not touch this path (the dialog's own read and `deferCheck`). A likely hardening, not made: create the second page before holding the read (only `goto` after), so the held time no longer includes the page's creation.
   owner: none named.
   Status: closed (2026-11-29). The hardening was made: the second page is created before the read is held (`stories/ci-unsteady-tests-2026-11-29.md`, the note after commit `6aace5d`).
+
+## Deferred from: Codacy findings fix, SCRUM-245 (2026-11-29)
+
+- source_spec: `_bmad-output/implementation-artifacts/codacy-fix-2026-11-29.md` (`site-studio/server/installation/twoStepStore.ts` ~400-411, `consumeTicket`)
+  summary: A password-change ticket is stored and matched as the raw ticket value (`WHERE ticket = ?`), not as a hash, so anyone who could read the Durable Object's storage could use a live ticket before it expires.
+  evidence: Noted by the Codacy triage on SCRUM-245 and confirmed by reading the code: the table keeps the ticket itself. Judged low risk: tickets are short-lived and single-use, and reading the storage already gives far more. Out of scope for the Codacy fix, which was limited to the dependency, dev-server and asset-lookup changes.
+  owner: none named.
+  Status: open, deferred.
+
+- source_spec: `_bmad-output/implementation-artifacts/codacy-fix-2026-11-29.md`
+  summary: 14 Codacy findings in product code stay open for Kevin to mark in Codacy (false alarm or accepted). Each is listed with its file and line in the source spec's table. `server/assets.ts:84` may still be reported after its hardening, because the ESLint rule flags any `object[variable]`.
+  evidence: Rulings of 2026-11-29: false alarms are not "fixed" in code, and ignoring findings in Codacy is Kevin's to do.
+  owner: Kevin.
+  Status: open.
+
+- source_spec: `_bmad-output/implementation-artifacts/codacy-fix-2026-11-29.md` (review, `THIRD_PARTY_NOTICES.md`)
+  summary: The notices table lists `vite` and `@vitejs/plugin-react` among the packages whose notices ship with a compiled build. They are build-time only now. The table also leaves out the runtime dependencies `qrcode-generator` and `zod`.
+  evidence: Raised by the Blind Hunter review and confirmed by reading `THIRD_PARTY_NOTICES.md` lines 13-14. The omission is older than this change. That file is outside the Codacy fix's scope.
+  owner: none named.
+  Status: open, deferred.

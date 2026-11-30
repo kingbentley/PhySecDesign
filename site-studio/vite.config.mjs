@@ -28,9 +28,22 @@ export default defineConfig({
     include: ["react", "react-dom/client"],
   },
   server: {
-    host: "0.0.0.0",
+    // This machine only by default (also `vite preview`, which inherits it). To reach the dev server
+    // from another device on the network, for example a phone, opt in for that run with
+    // `npm run dev -- --host` (all addresses) or `--host <address>`: vite's command-line options
+    // override this file. Until it stops, anyone on the same network can then reach the app, the
+    // local Worker and the local review API (/api/reviews/, whose links are bearer links).
+    host: "127.0.0.1",
+    // Only used with that opt-in: the name a phone on the network may use for this machine.
     allowedHosts: ["terminal.local"],
-    fs: { deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/.review-data/**"] },
+    fs: {
+      deny: [
+        ".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/.review-data/**",
+        // Local secrets and state: Wrangler's variables, local data and the runtime's storage, and the
+        // smoke test's throwaway configuration with its set-up code.
+        "**/.dev.vars*", "**/.local/**", "**/.wrangler/**", "**/.smoke-*.capnp",
+      ],
+    },
     watch: { ignored: ["**/.review-data/**", "**/.wrangler/**"] },
     warmup: {
       clientFiles: ["./src/main.jsx"],
