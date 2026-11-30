@@ -42,20 +42,85 @@ jobs:
       - name: Self-hosted smoke test
         run: npm run smoke:selfhost
 
-  browser:
-    # Playwright with axe (K24, story 1.2): one job per project, desktop Chromium or WebKit with an
-    # iPhone profile, each on its own runner. Both projects in one job ran past the time limit, and two
-    # Playwright runs at once on one machine failed under load (story 1.6). Tests stay serial inside a
-    # job. Each server gets a set-up code generated for the run; none is stored in the repository.
-    # The config still starts all six servers (both projects') in each job.
-    # One job locally: `npm run test:browser -- --project <name>`; without it, both projects run.
-    name: browser (${{ matrix.project }})
+  changes:
+    # Decides whether the browser tests are needed: `code` is `false` only when every changed file is
+    # a record (see the list below), and `true` in every other case, including any case where the
+    # changed files cannot be worked out. The `site-studio` job always runs.
+    #   pull_request: the pull request's whole change, base...head, so a records-only commit on a pull
+    #     request that changes code still runs everything.
+    #   push to main or develop: before..after, what the push brought in (a merge brings the branch's
+    #     whole change). A new branch (before is all zeros) or a force-push whose old commit is gone
+    #     cannot be diffed, so everything runs.
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # All history without file contents: enough for a merge base and a list of changed paths.
+          fetch-depth: 0
+          filter: blob:none
+      - name: Did anything other than records change?
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          code=true
+          range=
+          if [ "$EVENT" = pull_request ] && [ -n "$PR_BASE" ] && [ -n "$PR_HEAD" ]; then
+            range="$PR_BASE...$PR_HEAD"
+          elif [ "$EVENT" = push ] && [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
+            range="$BEFORE..$AFTER"
+          fi
+          # --no-renames: a file moved out of code into records still lists its old (code) path.
+          # core.quotePath=false: a non-ASCII name is listed as itself, not quoted (a quoted name only
+          # ever counts as code).
+          if [ -n "$range" ] && files=$(git -c core.quotePath=false diff --name-only --no-renames "$range"); then
+            echo "Changed files ($range):"
+            echo "$files"
+            if [ -n "$files" ]; then
+              code=false
+              while IFS= read -r file; do
+                case "$file" in
+                  # Records: planning and implementation records, design references and mockups,
+                  # Markdown at any depth (nothing in the build or the tests reads a .md file), the
+                  # licence text at the root.
+                  _bmad-output/* | design-references/* | design-mockups/* | *.md | LICENSE) ;;
+                  *) code=true; echo "Not a record: $file"; break ;;
+                esac
+              done <<< "$files"
+            fi
+          else
+            echo "Cannot list the changed files ($EVENT ${range:-with no range}): running everything."
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
+  browser-shard:
+    # Playwright with axe (K24, story 1.2): each project (desktop Chromium, WebKit with an iPhone
+    # profile) split by `--shard` across five runners. Each runner starts its own six test servers
+    # with its own run id and set-up codes, so no installation is shared between runners; tests stay
+    # serial inside a runner (`workers: 1`). Playwright shards by test count, one whole file per
+    # group, so second-step.spec.mjs (about 11 of a project's 23 minutes) bounds the time; five is
+    # the smallest count that leaves it with only one small file
+    # (_bmad-output/implementation-artifacts/ci-speedup-2026-11-29.md). The shard count is written
+    # twice, in the list below and in the run step.
+    # One shard locally: `npm run test:browser -- --project <name> --shard=<i>/5`.
+    name: browser (${{ matrix.project }}, shard ${{ matrix.shard }} of 5)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         # The project names in browser-tests/playwright.config.mjs, each with the browser it runs in.
+        project: [chromium, webkit-iphone]
+        shard: [1, 2, 3, 4, 5]
         include:
           - project: chromium
             browser: chromium
@@ -75,14 +140,35 @@ jobs:
         run: npm ci
       - name: Install the browser
         run: npx playwright install --with-deps ${{ matrix.browser }}
-      - name: Browser tests (build, then ${{ matrix.project }})
-        run: npm run test:browser -- --project ${{ matrix.project }}
+      - name: Browser tests (build, then ${{ matrix.project }} shard ${{ matrix.shard }} of 5)
+        run: npm run test:browser -- --project ${{ matrix.project }} --shard=${{ matrix.shard }}/5
       - name: Keep the traces of failed tests
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-traces-${{ matrix.project }}
+          name: playwright-traces-${{ matrix.project }}-shard-${{ matrix.shard }}
           path: |
             site-studio/test-results/
             site-studio/playwright-report/
           retention-days: 14
+
+  browser:
+    # One stable check for all the browser shards, fit to be a required check: it passes when every
+    # shard passed, or when `changes` found only records and the shards were skipped; it fails when
+    # `changes` failed or any shard failed or was cancelled.
+    needs: [changes, browser-shard]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All browser shards passed, or none were needed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          SHARDS: ${{ needs.browser-shard.result }}
+        run: |
+          echo "changes: $CHANGES, code changed: $CODE, browser shards: $SHARDS"
+          if [ "$CHANGES" != success ]; then exit 1; fi
+          if [ "$CODE" = false ] && [ "$SHARDS" = skipped ]; then echo "Records only: no browser tests needed."; exit 0; fi
+          if [ "$CODE" = true ] && [ "$SHARDS" = success ]; then exit 0; fi
+          exit 1

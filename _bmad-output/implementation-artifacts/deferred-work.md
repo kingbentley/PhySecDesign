@@ -614,3 +614,17 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Raised by the Blind Hunter review and confirmed by reading `THIRD_PARTY_NOTICES.md` lines 13-14. The omission is older than this change. That file is outside the Codacy fix's scope.
   owner: none named.
   Status: open, deferred.
+
+## Deferred from: CI speed-up (2026-11-29)
+
+- source_spec: `_bmad-output/implementation-artifacts/ci-speedup-2026-11-29.md` (`browser-tests/second-step.spec.mjs`)
+  summary: second-step.spec.mjs takes about 11 of a project's 23.5 minutes and, as one shard group, bounds the sharded browser run at about 14 minutes; split into two files of about 17 tests, with six shards per project, the slowest shard would be about 10 minutes.
+  evidence: Per-file times from run 46348173069 and Playwright 1.63's count-based `filterForShard`, worked through in the record. Splitting test files was outside the CI task's scope.
+  owner: none named.
+  Status: open, deferred.
+
+- source_spec: `_bmad-output/implementation-artifacts/ci-speedup-2026-11-29.md` (`.github/workflows/test.yml`)
+  summary: No `concurrency` group: a new commit on a pull request does not cancel the run of the commit before it, so up to 11 jobs per superseded run keep holding runners.
+  evidence: The workflow has no `concurrency` key; with 10 browser shards a run uses up to 11 jobs at once against the free plan's 20. A change of behaviour beyond the approved direction, so not made.
+  owner: none named.
+  Status: open, deferred.
