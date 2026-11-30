@@ -43,6 +43,8 @@ import {
   type InvitationInfo,
 } from "../installation/invitationStore";
 import type { FirstAdministratorCreated, SetupAttemptCounted } from "../installation/setupStore";
+import type { ProjectCreated } from "../installation/projectStore";
+import type { ProjectReply, ProjectsReply } from "../../shared/projects";
 import type {
   AccountSessionsListed,
   OtherSessionsEnded,
@@ -743,6 +745,41 @@ export const HANDLERS: RouteHandlers = {
     });
     if (!made.ok) return made;
     return { ok: true, value: { recoveryCodes: made.value.recoveryCodes, email: made.value.email } };
+  },
+
+  // Projects (story 1.7, D-2, D-3). The installation object decides from the presented session in
+  // the same step as its read or write (a stop-gap until story 1.8's gate).
+
+  // The list: read-only, so retried once after a bare reset; a GET, so no use is recorded.
+  async projects(_input, env, context) {
+    const { namespace, id } = installation(env);
+    const listed = await callObject<ProjectsReply>(namespace, id, "listProjects", { cookies: context.cookies }, { idempotent: true });
+    if (!listed.ok) return listed;
+    const { canCreate, projects } = listed.value;
+    return { ok: true, value: { canCreate, projects: projects.map(({ id: projectId, name, createdAt }) => ({ id: projectId, name, createdAt })) } };
+  },
+
+  // Creating a project (D-14). The router has already checked the origin and the app's header, then
+  // the input (the name trimmed, 1 to 120 characters), and recorded the use, so a create the object
+  // refuses still counts (story 1.6's D-1). A write: never retried after a bare reset, since a retry
+  // could make a second project with the same name.
+  async projectCreate(input, env, context) {
+    const { namespace, id } = installation(env);
+    const created = await callObject<ProjectCreated>(namespace, id, "createProject", {
+      cookies: context.cookies,
+      accountId: input.accountId,
+      name: input.name,
+    });
+    if (!created.ok) return created;
+    return { ok: true, value: { project: { id: created.value.id, name: created.value.name } } };
+  },
+
+  // A project's record: read-only, so retried once after a bare reset; a GET, so no use is recorded.
+  async project(input, env, context) {
+    const { namespace, id } = installation(env);
+    const record = await callObject<ProjectReply>(namespace, id, "projectRecord", { cookies: context.cookies, id: input.id }, { idempotent: true });
+    if (!record.ok) return record;
+    return { ok: true, value: { id: record.value.id, name: record.value.name } };
   },
 
   // The public key-state read (D-18 as ruled): read-only, so retried once after a bare reset.

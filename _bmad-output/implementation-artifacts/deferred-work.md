@@ -9,6 +9,7 @@
   update (2026-11-20, Kevin's decision D-11, story 1.2): accepted by Kevin as unproven but fail-safe for story 1.2's definition of done; no further deployed check is planned. Kept as future work: showing on a deployed installation that a write's caller receives the version-stop reason.
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 36): not applicable, owner unchanged. Story 1.6's one write retried after a bare reset is recordUse, which only moves a time forward (MAX), so running it twice changes nothing; every account change stays never retried.
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 1): taken as a constraint by story 1.7 spec 1: the create-project write is never retried after a bare reset (duplicate names are allowed, so a retry would make two projects); the two project reads are retried once. Owner of the deployed proof unchanged.
+  update (2026-11-30, story 1.7 spec 1, built): `createProject` is called without `idempotent`; `project-routes.test.ts` "on createProject is not retried: one call, the error reaches the client, and one project exists" and the two read-retry tests. Deployed proof still outstanding, owner unchanged.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-1-run-the-app-on-cloudflare-with-a-portable-server-core.md`
   summary: The data-format check in `ObjectBase.fetch` refuses every operation, including version-independent ones, so an update may have no way to reach an object whose data is not yet converted.
@@ -32,6 +33,7 @@
   summary: `SetupStore`'s CREATE TABLE statements, like the META table's, run in the `Installation` constructor, before `ObjectBase.fetch` checks the release and the data format, so an older build reaching newer data would still create tables in it.
   evidence: Real but harmless before the first release (standing rule 8: a changed shape re-creates test installations). Must be fixed before Epic 9's updates: create the set-up tables only after the format check passes, or under the conversion runner.
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 6): taken as a constraint by story 1.7 spec 1: the projects table is created beside the existing tables, in the same way, so Epic 9's fix moves them together. Owner unchanged.
+  update (2026-11-30, story 1.7 spec 1, built): `server/installation/projectStore.ts` creates `projects` with `CREATE TABLE IF NOT EXISTS` in its constructor, composed in the `Installation` constructor beside the other stores; one more table for Epic 9's fix.
 
 - source_spec: `_bmad-output/specs/spec-story-1-2-set-up-a-new-installation/stories/1-data-rules-and-storage.md`
   summary: The per-address wrong-code count keys on the address string the Worker passes, so an IPv6 client that rotates within its /64 gets a fresh count for every address.
@@ -169,6 +171,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 4): the draft line above is superseded. Every counted use writes last_used_at, with no server throttle; countsAsUse is required on every non-GET session-reading declaration; the page part is spec 7b (the use ping); D-1 and D-2 as ruled.
   update (2026-11-26, story 1.6 spec, split of specs 2 and 4, deferred-intake.md row 4): spec 2 is now spec 2a (the idle limit and use recording) and spec 4 is now spec 4a (use recording in the router, countsAsUse required).
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 25): taken by story 1.7 spec 1: the create route declares countsAsUse: true; the two GETs record no use, with a route test.
+  update (2026-11-30, story 1.7 spec 1, built): `project-routes.test.ts` "records a use for a create, and none for the list or the record read" and "records a use for a create the object refuses account_changed or administrator_only".
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md` (D-2 i and ii)
   summary: When counts clear (E-8, and the note on D-2 ii in the spec). "15 minutes after its wait ends" has no meaning for an email with 1 to 4 failures: read as never, rows grow without bound and old failures plus a typo cause a wait; read as 15 minutes after the last failure, 4 guesses per email per 15 minutes from rotating addresses never wait. The rolling 15-minute address window also lets an address that waited out 15 minutes start again with about 20 attempts. Proposal: an explicit clearing rule below the threshold (for example 24 hours after the last failure).
@@ -203,6 +206,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-11-26, story 1.6 spec, draft, deferred-intake.md row 9): (1) taken by draft spec 3 as tests, since completion, the second step and the account checks already re-check the stored hash; (2) taken by draft spec 2: the list reads only sessions live under both limits.
   update (2026-11-26, story 1.6 spec, split of specs 2 and 4, deferred-intake.md row 9): (2), the list reading only live sessions, is now spec 2b (the session list, ending others, rotation and the tombstone).
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 33): taken by story 1.7 spec 1: the create route is appOriginOnly with countsAsUse and is added to the declaration sweep's pinned list.
+  update (2026-11-30, story 1.7 spec 1, built): `projectCreate` is declared `appOriginOnly`, `readsSessionCookie`, `countsAsUse: true` and pinned in `signin-declarations.test.ts`; the sweep was not loosened.
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/stories/1-sign-in-data-rules-and-storage.md`
   summary: Set-up's handler does not map the hash queue's `HashQueueBusy` to `signin_busy`; since spec 1, `hashPassword` runs through the queue, so a set-up request meeting a full queue would end as an unhandled error (500) after its attempt was counted.
@@ -576,6 +580,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: none named.
   Status: declined (no code change) by orchestrator ruling of 2026-11-28 (Kevin approved the orchestrator's recommended verdicts the same day).
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 63): taken by story 1.7 spec 1 (D-14, awaiting the orchestrator): the create-project request carries the page's accountId and is refused account_changed when the session's account differs, so the creator recorded is the account the page showed.
+  update (2026-11-30, story 1.7 spec 1, built): the store compares `accountId` before the role check; `project-routes.test.ts` "refuses a create from a page showing another account account_changed, writing nothing (D-14)". Story 1.8's intake should keep this page binding when it removes the stop-gap role checks.
 
 - source_spec: `_bmad-output/specs/spec-story-1-6-my-account-and-sessions/stories/review-round-1.md` (Review Triage Log, rows R7 and R8)
   summary: Four branches added this round have no browser test: My account's load when the session read names another account than the account read (only the two-step email arm is tested), the page's session read that `wrongAccount` starts on that mismatch, `refreshAccount` meeting a read of another account, and two of Save name's settle paths (an edit typed back to the saved name during a save that fails; a stored name that differs from the one sent).

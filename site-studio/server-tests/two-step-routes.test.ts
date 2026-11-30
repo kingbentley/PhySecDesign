@@ -679,6 +679,11 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       accountPassword: () =>
         post(installed.env, ROUTES.accountPassword.path, { accountId: "another-account", currentPassword: PASSWORD, newPassword: "a brand new long password" }, { cookies }),
       signOutOthers: () => post(installed.env, ROUTES.signOutOthers.path, { accountId: "another-account" }, { cookies }),
+      // Story 1.7, spec 1: the list, a create refused account_changed (nothing written) and a
+      // record read of an unknown project; none holds a secret or a code.
+      projects: () => get(installed.env, ROUTES.projects.path, { cookies }),
+      projectCreate: () => post(installed.env, ROUTES.projectCreate.path, { accountId: "another-account", name: "Head office" }, { cookies }),
+      project: () => get(installed.env, `${ROUTES.project.path}?id=${crypto.randomUUID()}`, { cookies }),
     };
     for (const route of ROUTE_LIST) {
       const id = route.id as RouteId;

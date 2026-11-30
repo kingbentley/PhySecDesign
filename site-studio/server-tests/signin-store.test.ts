@@ -22,6 +22,7 @@ import {
 } from "../server/installation/signInStore";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import { invitationSecretHash, type InvitationCreated } from "../server/installation/invitationStore";
+import { PROJECTS_TABLE } from "../server/installation/projectStore";
 import { callObject } from "../server/objects/call";
 import type { ObjectBase } from "../server/objects/ObjectBase";
 import { BELOW_THRESHOLD_CLEAR_MS, IDLE_LIMIT_MS, MARKER_MAX_AGE_MS, SESSION_MAX_AGE_MS, SIGNIN_TICKET_TTL_MS } from "../shared/signin";
@@ -839,11 +840,14 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "confirmTwoStep",
       "createFirstAdministrator",
       "createInvitation",
+      "createProject",
       "deploymentKeyState",
       "discardPending",
       "endOtherSessions",
       "endSession",
       "invitationInfo",
+      "listProjects",
+      "projectRecord",
       "recordUse",
       "renewRecoveryCodes",
       "secondStep",
@@ -928,9 +932,21 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       // Two-step verification (story 1.5, specs 2 and 3): of these only secondStep changes the
       // sessions table (D-10, CA-47).
       ...twoStepFixtures(call, () => live.cookies, newDeploymentKey()),
+      // The project catalogue (story 1.7, spec 1), for the live administrator: none changes the
+      // sessions table; only createProject changes the projects table. The record read gets a
+      // project of its own, made before the snapshot.
+      listProjects: async () => ({ cookies: live.cookies }),
+      createProject: async () => ({ cookies: live.cookies, accountId: live.done.account.id, name: "Head office" }),
+      projectRecord: async () => {
+        const made = await call("createProject", { cookies: live.cookies, accountId: live.done.account.id, name: "Record fixture" });
+        if (!made.ok) throw new Error(made.body.error.code);
+        return { cookies: live.cookies, id: (made.value as { id: string }).id };
+      },
     };
     const changed: string[] = [];
     const changedRotations: string[] = [];
+    const changedProjects: string[] = [];
+    const projects = () => runInDurableObject(stubFor(name), (_instance, state) => JSON.stringify(state.storage.sql.exec(`SELECT * FROM ${PROJECTS_TABLE} ORDER BY id`).toArray()));
     // The two-step operations in the order their fixtures need; endOtherSessions (which rotates the
     // live session) and endSession last, so the live session is there for the others.
     const twoStepOperations: readonly string[] = TWO_STEP_OPERATIONS;
@@ -945,7 +961,11 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       const rotations = () => runInDurableObject(stubFor(name), (_instance, state) => JSON.stringify(state.storage.sql.exec(`SELECT * FROM ${SESSION_ROTATIONS_TABLE} ORDER BY old_hash`).toArray()));
       const before = await snapshot();
       const rotationsBefore = await rotations();
+      const projectsBefore = await projects();
       const result = await call(operation, input);
+      // Each project operation must succeed, so its success is what the tables are compared against.
+      if (["createProject", "listProjects", "projectRecord"].includes(operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
+      if ((await projects()) !== projectsBefore) changedProjects.push(operation);
       // Each two-step operation must succeed, so its success is what the sessions table is compared against.
       if (twoStepOperations.includes(operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       if (operation === "recordUse") expect(result).toMatchObject({ ok: true, value: { live: true } });
@@ -963,6 +983,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
     expect(changed.sort()).toEqual(["acceptInvitation", "changePassword", "completeSignIn", "endOtherSessions", "endSession", "recordUse", "secondStep"]);
     // No fixture here presents a session to a replacing sign-in, so only the rotations write a tombstone.
     expect(changedRotations).toEqual(["endOtherSessions", "changePassword"]);
+    // The project catalogue (story 1.7, spec 1): only createProject writes it.
+    expect(changedProjects).toEqual(["createProject"]);
 
     // The pruning: an attempt or a completion removes an expired session row; the read does not.
     const expiredHash = "e".repeat(64);

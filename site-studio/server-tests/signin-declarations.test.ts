@@ -38,7 +38,7 @@ describe("the route declarations", () => {
     expect(unguarded([...ROUTE_LIST, broken])).toEqual(["brokenSignOut"]);
   });
 
-  it("declare the sign-in routes, the invite and accept routes, the second step, the account two-step routes, the use route, the account read and the name, password and sign-out-others routes under /api/v1/ with the flag; the session read, the two-step state read and the account read are the only GETs among them", () => {
+  it("declare the sign-in routes, the invite and accept routes, the second step, the account two-step routes, the use route, the account read, the name, password and sign-out-others routes and the project routes under /api/v1/ with the flag; the session read, the two-step state read, the account read, the project list and the project read are the only GETs among them", () => {
     const flagged = ROUTE_LIST.filter((route) => route.readsSessionCookie);
     expect(flagged.map((route) => [route.id, route.method]).sort()).toEqual([
       ["acceptInvite", "POST"],
@@ -46,6 +46,9 @@ describe("the route declarations", () => {
       ["accountName", "POST"],
       ["accountPassword", "POST"],
       ["invite", "POST"],
+      ["project", "GET"],
+      ["projectCreate", "POST"],
+      ["projects", "GET"],
       ["secondStep", "POST"],
       ["session", "GET"],
       ["sessionUse", "POST"],
@@ -82,6 +85,13 @@ describe("the route declarations", () => {
       "/api/v1/account/password",
       "/api/v1/account/sessions/sign-out-others",
     ]);
+    // Story 1.7, spec 1 (D-2, standing rule 13): the create is appOriginOnly; the list and the record
+    // read are GETs and are not.
+    expect(ROUTES.projectCreate.appOriginOnly).toBe(true);
+    expect(ROUTES.projects.appOriginOnly).toBeUndefined();
+    expect(ROUTES.project.appOriginOnly).toBeUndefined();
+    expect([ROUTES.projects.method, ROUTES.projectCreate.method, ROUTES.project.method]).toEqual(["GET", "POST", "GET"]);
+    expect([ROUTES.projects.path, ROUTES.projectCreate.path, ROUTES.project.path]).toEqual(["/api/v1/projects", "/api/v1/projects", "/api/v1/project"]);
   });
 
   // Story 1.6, D-1 (finding 7): every non-GET route that reads the session cookie states countsAsUse.
@@ -89,7 +99,7 @@ describe("the route declarations", () => {
     expect(useUndeclared(ROUTE_LIST)).toEqual([]);
     const counted = ROUTE_LIST.filter((route) => route.countsAsUse === true).map((route) => route.id).sort();
     const notCounted = ROUTE_LIST.filter((route) => route.countsAsUse === false).map((route) => route.id).sort();
-    expect(counted).toEqual(["accountName", "accountPassword", "invite", "signOutOthers", "twoStepConfirm", "twoStepRecoveryCodes", "twoStepStart", "twoStepTurnOff"]);
+    expect(counted).toEqual(["accountName", "accountPassword", "invite", "projectCreate", "signOutOthers", "twoStepConfirm", "twoStepRecoveryCodes", "twoStepStart", "twoStepTurnOff"]);
     expect(notCounted).toEqual(["acceptInvite", "secondStep", "sessionUse", "signIn", "signOut"]);
   });
 
