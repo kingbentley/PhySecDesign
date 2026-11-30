@@ -168,6 +168,24 @@ Built 2026-11-30 on the worktree branch `claude/story-1-7-spec-3-690382` (cut fr
   - Spec 4 inherits `answerPrototypeProject` (record reads at `PROTOTYPE_PATH` and at the mocked one-project id) and the deferred V3 check (the menu link at a project's address).
   - The landing mark lives on the session object in `Start`. It is dropped once the list has read; spec 4's claim (D-4) runs before the project page.
 
+- **Chunk retry (second commit, 2026-11-30):** the orchestrator ruled option (a) for the unsteady result above: "Retry the list page's lazy import once, the same way `loadSignIn` does for the sign-in page (Claude, accepted on Kevin's instruction, 2026-11-30)".
+  - `main.jsx` imports the list page through `importProjectsPage` and, if that fails, makes one retry (`retryProjectsPage`). The retry first asks again for each of the page's stylesheets, with a query added; Vite's preload asks for a stylesheet only once per document, so a failed one would otherwise stay missing. Then it asks again for the code. If that fails too, because the browser keeps a failed module as failed, it asks for the code with a query added, as `loadSignIn` does.
+  - A second failure shows the existing load failure ("The projects page could not be loaded", with Reload).
+  - The address lookup is now shared: `chunkAddress(importer, name)`, which `loadSignIn` uses unchanged through `signInChunkAddress`. `SignInPage.jsx` is not changed.
+  - The first version only removed the stylesheet links before asking again. Because of Vite's once-per-document preload, it showed the page unstyled when the code had failed. The new test caught this ("js: styled"), and the retry was rewritten to reload the stylesheets itself.
+  - New test, `projects.spec.mjs` "Chunk retry: the list page's code or stylesheet failing once to load is asked for again, and the list shows, styled (orchestrator ruling of 2026-11-30)": first the code request and then the stylesheet request fail once each. The list must still show, with the notice's border colour from `projects.css`, and with no load failure. It passed in `chromium` and `webkit-iphone`.
+  - Deliberate breakage, the retry removed: the test failed in Chromium, with "The projects page could not be loaded" on the page.
+  - The breakage also showed that `projectsHeading` matched that failure heading, because a role name matches any part of the text. It now matches "Projects" exactly.
+  - Counts after the change:
+    - `session-in-place.spec.mjs` "Another account, refused: …" and "Wrong account: Save name …": 5 runs each in Chromium, 10 of 10 passed. Traces are kept only on failure, so these runs do not show whether any chunk request failed and was retried.
+    - `projects.spec.mjs`: 23 passed in each project.
+    - `npm run typecheck`: clean.
+    - `npm test`: 435 passed.
+    - `npm run build`: passed.
+    - Not rerun for this commit: `npm run test:server` (no server file changed) and the other five browser files.
+  - The four failures were counted over different numbers of runs, so the rates are not directly comparable: 3 in 10 before the change, none in 10 after.
+  - Nothing stays open, so `deferred-work.md` gets no line for this.
+
 ## Review Triage Log
 
 Three layers, each a fresh subagent on `opus` (each reported Claude Opus 5.5, `claude-opus-5-5`) at medium effort (the session default; no effort override), launched together on one diff snapshot (112 kB): Blind Hunter (16 findings), Edge Case Hunter (6), Verification Gap (3 gaps, 1 other finding). One round. There was no implementation subagent to re-engage (the build was done in this session), so the accepted patches were applied here.

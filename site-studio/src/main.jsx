@@ -46,7 +46,11 @@ const importSignInPage = () => import("./admin/SignInPage.jsx");
  * browser fetches afresh. Null if the address cannot be found: the retry then asks as before.
  */
 function signInChunkAddress() {
-  const found = /["'`]([^"'`]*SignInPage[^"'`]*\.jsx?)["'`]/.exec(String(importSignInPage));
+  return chunkAddress(importSignInPage, "SignInPage");
+}
+/** The address of the chunk named `name` that `importer` loads, as the build wrote it; null if it cannot be found. */
+function chunkAddress(importer, name) {
+  const found = new RegExp(`["'\`]([^"'\`]*${name}[^"'\`]*\\.jsx?)["'\`]`).exec(String(importer));
   if (!found) return null;
   try {
     const address = new URL(found[1], import.meta.url);
@@ -79,7 +83,43 @@ const SignInPage = lazy(() => loadSignIn({ retry: true }));
 const SignInUnknown = lazy(() => loadSignIn({ retry: true }).then((module) => ({ default: module.SignInUnknown })));
 const InvitationPage = lazy(() => import("./admin/InvitationPage.jsx"));
 // The projects list (story 1.7, spec 3) loads when a signed-in address other than a project's shows it.
-const ProjectsPage = lazy(() => import("./projects/ProjectsPage.jsx"));
+// A load that fails is tried once more (orchestrator ruling of 2026-11-30, Claude, accepted on Kevin's
+// instruction), as the sign-in page's is (`loadSignIn`); a second failure shows the page's load failure.
+const importProjectsPage = () => import("./projects/ProjectsPage.jsx");
+const ProjectsPage = lazy(() => importProjectsPage().catch(retryProjectsPage));
+
+/**
+ * The one retry of the list page's code. The build's preload asks for each stylesheet once per
+ * document, so its stylesheets are asked for again here, each with a query added (a failed one is
+ * then loaded, a loaded one fetched again harmlessly), and the code is asked for again: when only a
+ * stylesheet failed, the code is already loaded. A failed import of the code itself is kept as failed
+ * for the life of the document, so if asking again fails, the code is asked for with a query added,
+ * which the browser fetches afresh, as `loadSignIn` does.
+ */
+async function retryProjectsPage() {
+  await Promise.all([...document.querySelectorAll('link[rel="stylesheet"][href*="ProjectsPage"]')].map(reloadStylesheet));
+  try {
+    return await importProjectsPage();
+  } catch (error) {
+    const address = chunkAddress(importProjectsPage, "ProjectsPage");
+    if (!address) throw error;
+    return import(/* @vite-ignore */ `${address}?retry=1`);
+  }
+}
+
+/** Replaces a stylesheet link with one asking for it afresh; resolves once it has loaded, rejects if it fails again. */
+function reloadStylesheet(link) {
+  return new Promise((resolve, reject) => {
+    const address = new URL(link.href);
+    address.searchParams.set("retry", "1");
+    const fresh = document.createElement("link");
+    fresh.rel = "stylesheet";
+    fresh.href = address.href;
+    fresh.addEventListener("load", () => { link.remove(); resolve(); }, { once: true });
+    fresh.addEventListener("error", () => { fresh.remove(); reject(new Error("The projects page's stylesheet could not be loaded.")); }, { once: true });
+    link.after(fresh);
+  });
+}
 
 const SESSION_ENDED_HEADING = "Your session has ended";
 const SESSION_ENDED_TEXT = "Sign in again to carry on. What you were doing is kept on this page.";

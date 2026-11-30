@@ -38,7 +38,7 @@ const isPath = (path) => {
   return matchers.get(path);
 };
 const projectLink = (page, id) => page.locator(`a[href="/projects/${id}"]`);
-const projectsHeading = (page) => page.getByRole("heading", { name: "Projects", level: 1 });
+const projectsHeading = (page) => page.getByRole("heading", { name: "Projects", exact: true, level: 1 });
 const createButton = (page) => page.getByRole("button", { name: "Create project" });
 const nameField = (page) => page.getByLabel("Project name");
 const signInHeading = (page, installationName) => page.getByRole("heading", { name: `Sign in to ${installationName}` });
@@ -351,6 +351,28 @@ test("Review link: at /projects a well-formed #review= link opens the review pag
   await page.goto(`${first.origin}/projects#review=x`);
   await expect(page.getByRole("heading", { name: "Invalid review link" })).toBeVisible();
   await expect(projectsHeading(page)).toHaveCount(0);
+});
+
+test("Chunk retry: the list page's code or stylesheet failing once to load is asked for again, and the list shows, styled (orchestrator ruling of 2026-11-30)", async ({ page }, testInfo) => {
+  const [first] = servers(testInfo);
+  await signInContext(page.context(), first.origin, SIGN_IN_ADMIN);
+  await answerList(page, []);
+  for (const kind of ["js", "css"]) {
+    // Routing turns the browser's cache off, so each load asks the server for the chunk.
+    let failed = 0;
+    const chunk = (url) => new RegExp(`/assets/ProjectsPage-[^/]*\\.${kind}$`).test(new URL(url).pathname);
+    await page.route(chunk, (route) => {
+      if (failed > 0) return route.fallback();
+      failed += 1;
+      return route.abort("failed");
+    });
+    await page.goto(`${first.origin}/projects`);
+    await expect(projectsHeading(page), kind).toBeVisible();
+    expect(failed, `the first ${kind} request failed`).toBe(1);
+    await expect(page.getByText("The projects page could not be loaded")).toHaveCount(0);
+    await expect(page.getByRole("note", { name: "Testing only" }), `${kind}: styled`).toHaveCSS("border-top-color", "rgb(138, 90, 0)");
+    await page.unroute(chunk);
+  }
 });
 
 test("Create, bad: an empty name and one of 121 characters are refused by the field and not sent (supporting 11; axe)", async ({ page }, testInfo) => {
