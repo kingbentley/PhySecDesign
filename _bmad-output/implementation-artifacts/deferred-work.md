@@ -504,6 +504,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Unverified (maybe-false; medium if true). Raised by the Verification Gap layer. Locally on this slow machine the suite took 27.3 to 44.6 minutes before spec 5 (spec 4b and story 1.5 round 5 records), and spec 5's new tests took 12.2 minutes for 24 of them; on CI, story 1.5 round 5 recorded a pull request run of 19.5 minutes on round 4's commit (210 tests). Settled by the next CI run of the pushed branch: its browser job's duration against the limit.
   owner: story 10.1 (the browser harness, as the orchestrator named it for the harness's known flake); its spec writer, or the orchestrator when the branch is pushed, decides whether to raise the limit or split the job.
   Status: open, deferred.
+  update (2026-11-30, story 1.7 spec rulings, on the orchestrator's instruction): closed on 2026-11-30 by pull request 15, which runs the browser tests in five shards per project; the slowest shard took about 13.5 minutes. Status: closed.
 
 ## Deferred from: story 1.6 spec 3's date-dependence fix (2026-11-27)
 
@@ -640,4 +641,11 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: No `concurrency` group: a new commit on a pull request does not cancel the run of the commit before it, so up to 11 jobs per superseded run keep holding runners.
   evidence: The workflow has no `concurrency` key; with 10 browser shards a run uses up to 11 jobs at once against the free plan's 20. A change of behaviour beyond the approved direction, so not made.
   owner: none named.
+  Status: open, deferred.
+
+## Deferred from: story 1.7 spec rulings (2026-11-30)
+
+- source_spec: `_bmad-output/specs/spec-story-1-7-projects-list-and-creating-a-project/decisions.md` (D-3, D-14; review finding A13)
+  summary: Story 1.7's create-project route (`POST /api/v1/projects`) takes the page's `accountId` and is refused `account_changed` when the session's account differs (D-14). That check is a page binding, not an actor field and not a stop-gap: story 1.8 keeps it (or moves it into the gate) when it removes the stop-gap role and session checks of D-3. The three D-3 stop-gap checks (in `listProjects`, `createProject` and `projectRecord`) are marked in the code with the comment "stop-gap until story 1.8's gate" for it; the binding check carries its own comment saying story 1.8 keeps it.
+  owner: story 1.8 (project membership and the access gate).
   Status: open, deferred.

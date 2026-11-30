@@ -85,8 +85,8 @@ context:
 
 ## Verification
 
-In `site-studio/`: `npm test`, `npm run typecheck`, `npm run test:server`, `npm run build`, `npx playwright test --config browser-tests/playwright.config.mjs project-page.spec.mjs project-data.spec.mjs`, then `npm run test:browser`, then `npm run smoke:selfhost`.
+In `site-studio/`: `npm test`, `npm run typecheck`, `npm run test:server`, `npm run build`, `npm run smoke:selfhost`, then `npx playwright test --config browser-tests/playwright.config.mjs` with `project-page.spec.mjs`, `project-data.spec.mjs`, every other file this spec changes and every file `brownfield.md` names as affected by the landing change, in both projects. Not `npm run test:browser`: the whole suite runs in CI on the pull request, and the build record says it was not run locally.
 
 ## Done looks like
 
-Criteria 3, 4, 6, 8, 10 and 13 proven in both projects with axe; the whole browser suite passes.
+Criteria 3, 4, 6, 8, 10 and 13 proven in both projects with axe; the targeted browser files pass in both projects; the record states that the whole suite was not run locally.

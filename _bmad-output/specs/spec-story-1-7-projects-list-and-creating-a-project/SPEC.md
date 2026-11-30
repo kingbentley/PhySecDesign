@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-7-projects-list-and-creating-a-project
-status: draft (decisions D-1 to D-14 are Claude's recommendations, awaiting the orchestrator)
+status: frozen (2026-11-30, on the orchestrator's rulings of D-1 to D-14, Claude, accepted on Kevin's instruction, 2026-11-30)
 companions:
   - acceptance-trace.md
   - brownfield.md
@@ -26,7 +26,7 @@ sources: []
 
 The acceptance contract is story 1.7 of epics draft 0.7 (`epics.md`, "### Story 1.7: Projects list and creating a project"), read with standing rules 1–15 and the definition of done. Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers its 13 criteria and maps each to a capability and the one spec that owns it. CA-21, CA-22 and CA-49 carry rulings ("Claude, accepted on Kevin's instruction, 2026-11-19") and are not reopened. The decisions of stories 1.2 to 1.6 still hold; "story 1.n's D-n" names one of them, a bare "D-n" one of this story's.
 
-**Status: draft, reviewed.** Every D-n in `decisions.md` (D-1 to D-14) is Claude's recommendation, awaiting the orchestrator; eight are listed first there because they touch a ruled value, a standing rule or another story. `wording.md` holds every text. The review (`review-spec.md`, 54 findings over three lenses) is applied as its verdicts say. Nothing is built. Jira: SCRUM-57; the pull request will be titled "SCRUM-57 Story 1.7: Projects list and creating a project". `deferred-intake.md` gives every open deferred entry a verdict.
+**Status: frozen 2026-11-30.** Every D-n in `decisions.md` (D-1 to D-14) was ruled by the orchestrator session as its option (a) with the review's amendments (Claude, accepted on Kevin's instruction, 2026-11-30); Kevin may overrule any. Eight are listed first there because they touch a ruled value, a standing rule or another story. Build sessions run targeted local checks; the whole browser suite runs in CI on the pull request (amendment with the rulings). `wording.md` holds every text. The review (`review-spec.md`, 54 findings over three lenses) is applied as its verdicts say. Nothing is built. Jira: SCRUM-57; the pull request will be titled "SCRUM-57 Story 1.7: Projects list and creating a project". `deferred-intake.md` gives every open deferred entry a verdict.
 
 ## Why
 
@@ -71,7 +71,7 @@ FR-68 has administrators create projects and every user land on the projects the
 
 - Build to the decisions in `decisions.md` once ruled; a change to a ruling is recorded in `.memlog.md` first.
 - One `bmad-build` session per spec file, in the order `brownfield.md` ("Shared files and their order") gives, one at a time per set of files.
-- Run the verification commands each spec file names, in `site-studio/`, and record each proving test's title where the spec file asks.
+- Run the verification commands each spec file names, in `site-studio/`, and record each proving test's title where the spec file asks. Local checks are targeted (standing rule agreed by Kevin on 2026-11-29): run `npm test`, `npm run typecheck`, `npm run test:server` and `npm run build`, plus, in both projects (`chromium` and `webkit-iphone`), every browser file this spec adds or changes and every existing file `brownfield.md` names as affected by the landing change. The whole browser suite is not run locally: it runs in CI on the story's pull request (five shards per project); the build record says plainly that it was not run locally.
 
 ### Ask First
 

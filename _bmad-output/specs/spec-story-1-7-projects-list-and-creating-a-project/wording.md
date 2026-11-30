@@ -1,4 +1,4 @@
-# Story 1.7: wording (draft; Claude's text, awaiting the orchestrator, except where marked as the story's)
+# Story 1.7: wording (frozen 2026-11-30; Claude's text, ruled with D-7, D-9 and D-12, Claude, accepted on Kevin's instruction, 2026-11-30, except where marked as the story's)
 
 Exact text for every screen part, message and refusal this story adds. ‹…› marks a value filled in. Text reused unchanged is marked (reused) with its source. A builder adds no other text; anything missing is raised, not invented. No message repeats what was typed (AD-22); only the project's stored name is shown back, as a name.
 

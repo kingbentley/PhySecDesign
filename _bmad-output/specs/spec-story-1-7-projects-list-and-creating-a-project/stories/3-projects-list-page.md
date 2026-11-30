@@ -35,7 +35,7 @@ context:
 - Project links are `<a href="/projects/<id>">`; the menu's Projects is `<a href="/projects">` (`aria-current="page"` on the list).
 - The create form as D-9 (Cancel disabled while sending; a 5xx or `internal_error` treated as no answer; a late success re-reads the list); `accountId` from the session the page shows; the field imports `projectNameField` and `PROJECT_NAME_MAX` from `shared/projects.ts`, as `src/account/accountClient.js` imports `personNameField`. Each row shows "Created ‹date›". Tests find a project link by its `href`.
 - Browser tests in a new `browser-tests/projects.spec.mjs`; real projects only on `signInServers(project)[1]` (D-11), created through the page or the API; that server set up only through a new shared helper module holding `signin.spec.mjs`'s second account, which `signin.spec.mjs` then imports (shown passing after the new file and alone); the file ends by asserting the first server's list is empty; counts (zero, one, two) through `page.route` on `GET /api/v1/projects`. The standard user is invited through the API as `invitation.spec.mjs` does.
-- Run the whole browser suite once the page shows at `/`; change an existing test only where the landing page breaks it (`brownfield.md` names those known), list each change with its reason; a title whose claim stops being true may change, old and new recorded. A test that needs the prototype on the first server opens `/projects/<fixed uuid>` with the reads answered by `page.route`.
+- Local checks: run `npm test`, `npm run typecheck`, `npm run test:server` and `npm run build`, plus, in both projects (`chromium` and `webkit-iphone`), every browser file this spec adds or changes and every existing file `brownfield.md` names as affected by the landing change. The whole browser suite is not run locally: it runs in CI on the story's pull request (five shards per project); the build record says plainly that it was not run locally. Change an existing test only where the landing page breaks it (`brownfield.md` names those known), list each change with its reason; a title whose claim stops being true may change, old and new recorded. A test that needs the prototype on the first server opens `/projects/<fixed uuid>` with the reads answered by `page.route`.
 
 **Ask First:** any change to `SignInPage.jsx`, `App.jsx`, `playwright.config.mjs` or `serve.mjs`; a test title change beyond those whose claim stopped being true.
 
@@ -96,8 +96,8 @@ context:
 
 ## Verification
 
-In `site-studio/`: `npm test`, `npm run typecheck`, `npm run test:server`, `npm run build`, `npx playwright test --config browser-tests/playwright.config.mjs projects.spec.mjs`, then `npm run test:browser`.
+In `site-studio/`: `npm test`, `npm run typecheck`, `npm run test:server`, `npm run build`, then, after `npm run build`, `npx playwright test --config browser-tests/playwright.config.mjs` with `projects.spec.mjs`, `signin.spec.mjs` (alone too), every other file this spec changes and every file `brownfield.md` names as affected by the landing change, in both projects. Not `npm run test:browser`: the whole suite runs in CI on the pull request, and the build record says it was not run locally.
 
 ## Done looks like
 
-Criteria 1, 2, 5, 7, 9 and 12 proven in both projects with axe; the whole browser suite passes; every changed existing test listed.
+Criteria 1, 2, 5, 7, 9 and 12 proven in both projects with axe; the targeted browser files pass in both projects; every changed existing test listed; the record states that the whole suite was not run locally.
