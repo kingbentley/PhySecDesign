@@ -41,10 +41,23 @@ function uniqueId(value, label, seen) {
   seen.add(checked);
   return checked;
 }
+// A version 4 UUID. crypto.randomUUID exists only in secure contexts (HTTPS or localhost), so a
+// page opened over plain HTTP on a local network builds the same shape from crypto.getRandomValues,
+// which every supported browser, Worker and Node version provides in any context. With neither,
+// the runtime is unsupported, and making an ID fails rather than fall back to a weak source.
+function randomUuid() {
+  const cryptoApi = globalThis.crypto;
+  if (typeof cryptoApi?.randomUUID === 'function') return cryptoApi.randomUUID();
+  if (typeof cryptoApi?.getRandomValues !== 'function') throw new Error('This environment cannot generate secure random IDs.');
+  const bytes = cryptoApi.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+  return hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-' + hex.slice(12, 16) + '-' + hex.slice(16, 20) + '-' + hex.slice(20);
+}
 export function makeId(prefix = 'item') {
   const safePrefix = String(prefix).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 20) || 'item';
-  const random = globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
-  return safePrefix + '-' + random;
+  return safePrefix + '-' + randomUuid();
 }
 export function createBlankPlan(center = FALLBACK_CENTER) {
   return {

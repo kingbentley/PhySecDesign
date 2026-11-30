@@ -1,8 +1,16 @@
 ---
 # Codacy reads this file from the default branch; while it exists, ignored files set in Codacy's
 # own settings no longer apply, so every exclusion belongs here.
-# Excluded: folders that are not the product and are not shipped. Tests stay analysed.
+# Excluded: folders that are not the product and are not shipped, and test and test-tooling code,
+# whose throwaway passwords and local-server requests Codacy reads as secrets and request forgery.
+# Everything not listed stays analysed, including all product code (site-studio/src, server,
+# shared, worker), scripts/, the other deploy/ files and build configuration.
 exclude_paths:
-  - "experiments/**"        # one-off platform experiments, kept as records
-  - "site-studio/qa/**"     # design-QA captures and old backup copies of the app
-  - "_bmad-output/**"       # planning and implementation records
+  - "experiments/**"                       # one-off platform experiments, kept as records
+  - "site-studio/qa/**"                    # design-QA captures and old backup copies of the app
+  - "_bmad-output/**"                      # planning and implementation records
+  - "site-studio/browser-tests/**"         # Playwright browser tests
+  - "site-studio/server-tests/**"          # server tests (vitest)
+  - "site-studio/tests/**"                 # unit tests (node --test)
+  - "site-studio/deploy/selfhost/smoke.mjs" # self-hosting smoke test, run in CI
+  - "site-studio/deploy/acceptance/**"     # hand-run acceptance runs against a throwaway test Worker

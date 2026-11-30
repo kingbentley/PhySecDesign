@@ -628,3 +628,11 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: The workflow has no `concurrency` key; with 10 browser shards a run uses up to 11 jobs at once against the free plan's 20. A change of behaviour beyond the approved direction, so not made.
   owner: none named.
   Status: open, deferred.
+
+## Deferred from: Codacy fix, round two (2026-11-30)
+
+- source_spec: `_bmad-output/implementation-artifacts/codacy-fix-2026-11-30.md`
+  summary: `site-studio/deploy/probe/` (a committed password fixture and a workerd probe run by the self-hosting smoke test) is test tooling but is still analysed by Codacy.
+  evidence: Raised by the Blind Hunter review and confirmed by reading the folder. Codacy reports no issue there on `develop` today, and the brief named the paths to exclude.
+  owner: none named.
+  Status: open, deferred.
