@@ -153,3 +153,11 @@ CI run 46333235563 (`6aace5d`): `browser (chromium)` had 238 passed and 1 failed
   - The page's own behaviour is shown: it took the reload branch every time.
   - The cause of the stalled reload, the `{ times: 1 }` route's removal pausing the navigation request, is a hypothesis, not yet proven; a stalled test server has not been ruled out.
   - The verifying batch was still running when this was committed and pushed on Kevin's instruction: the fixed test ×40 on Chromium, the original test against `6503694`'s page code ×20, a bite check for each fixed test, and repeats on WebKit and runs of the whole file. Its counts follow in a later commit.
+- **Final counts (2026-11-29, the batch finished after the push; recorded on `develop` after pull request 14 merged).**
+  - The fixed test, Chromium ×40: 40 passed. WebKit ×10: 10 passed.
+  - The original test against the page code of `6503694`, Chromium ×20: 1 failed, 19 passed, so the failure predates review rounds 3 and 4.
+  - Bite check, the page's reload turned off: the fixed test fails on both projects.
+  - Bite check, the waiting sign-out read not run: the hardened "Round 1" test fails on both projects.
+  - The hardened test, both projects ×10: 20 passed. `session-in-place.spec.mjs`, both projects: 94 passed.
+  - CI run 46348173069 on `63d0371` passed on all three jobs.
+  - The `{ times: 1 }` route is very likely the cause; it is still not proven, since the paused request was never observed directly.
