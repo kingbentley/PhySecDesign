@@ -1,0 +1,151 @@
+// The projects list page's client (story 1.7, spec 3; D-2, D-9, wording.md): the list read's and
+// the create's replies mapped to what the page shows, the creation date's wording, and the create's
+// time limit, which shows the no-answer line without abandoning the request, so a success that
+// arrives later is still seen. The shared reply schemas (spec 1's, tested there) are replaced here by
+// a stand-in, as shared/projects.ts cannot be loaded under `node --test`.
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { REFUSALS } from "../shared/refusal.ts";
+import {
+  PROJECTS_MESSAGES,
+  createOutcome,
+  createProject,
+  createdLine,
+  listOutcome,
+  readProjects,
+} from "../src/projects/projectsClient.js";
+import { LIST_PATH, isLandingPath, isProjectPath, projectPath } from "../src/projects/projectAddress.js";
+
+const ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
+const refusal = (code, extra = {}) => ({ error: { code, message: REFUSALS[code].message, ...extra } });
+
+/** A stand-in for a zod schema: accepts what `accepts` says, answering the value unchanged. */
+const schema = (accepts) => ({ safeParse: (value) => (accepts(value) ? { success: true, data: value } : { success: false }) });
+const LIST = schema((value) => value !== null && typeof value === "object" && Array.isArray(value.projects) && typeof value.canCreate === "boolean");
+const CREATED = schema((value) => value !== null && typeof value === "object" && typeof value.project?.id === "string");
+const RULES = { projectsReply: LIST, projectCreateReply: CREATED };
+const loadRules = async () => RULES;
+
+const reply = (status, body) => ({ status, text: async () => JSON.stringify(body) });
+
+describe("the list read", () => {
+  test("a declared reply answers the projects and whether the person may create", () => {
+    const body = { canCreate: true, projects: [{ id: ID, name: "Harbour Building", createdAt: "2026-11-30T09:00:00.000Z" }] };
+    assert.deepEqual(listOutcome(200, body, LIST), { kind: "list", canCreate: true, projects: body.projects });
+  });
+
+  test("a reply that is not the declared one, a 5xx and an unknown refusal are a failure", () => {
+    assert.deepEqual(listOutcome(200, { projects: "none" }, LIST), { kind: "failed" });
+    assert.deepEqual(listOutcome(200, null, LIST), { kind: "failed" });
+    assert.deepEqual(listOutcome(500, refusal("internal_error"), LIST), { kind: "failed" });
+    assert.deepEqual(listOutcome(503, null, LIST), { kind: "failed" });
+  });
+
+  test("not_signed_in is the session's (story 1.6's E1)", () => {
+    assert.deepEqual(listOutcome(401, refusal("not_signed_in"), LIST), { kind: "signedOut" });
+  });
+
+  test("readProjects asks GET /api/v1/projects and gives up at its time limit as a failure", async () => {
+    const asked = [];
+    const answered = await readProjects({
+      fetcher: async (url, init) => { asked.push({ url, method: init.method ?? "GET" }); return reply(200, { canCreate: false, projects: [] }); },
+      loadRules,
+    });
+    assert.deepEqual(answered, { kind: "list", canCreate: false, projects: [] });
+    assert.deepEqual(asked, [{ url: "/api/v1/projects", method: "GET" }]);
+    const silent = await readProjects({ fetcher: () => new Promise(() => {}), timeoutMs: 20, loadRules });
+    assert.deepEqual(silent, { kind: "failed" });
+    const broken = await readProjects({ fetcher: async () => { throw new TypeError("offline"); }, loadRules });
+    assert.deepEqual(broken, { kind: "failed" });
+  });
+});
+
+describe("creating a project", () => {
+  test("a declared reply is the project made", () => {
+    const project = { id: ID, name: "Harbour Building" };
+    assert.deepEqual(createOutcome(200, { project }, CREATED), { kind: "created", project });
+  });
+
+  test("a 5xx, internal_error, an undeclared success or an unknown code is no answer: the project may have been made (D-9)", () => {
+    const noAnswer = { kind: "noAnswer", message: PROJECTS_MESSAGES.noAnswer };
+    assert.equal(PROJECTS_MESSAGES.noAnswer, "The project may have been created. Check the list before trying again.");
+    assert.deepEqual(createOutcome(500, refusal("internal_error"), CREATED), noAnswer);
+    assert.deepEqual(createOutcome(502, null, CREATED), noAnswer);
+    assert.deepEqual(createOutcome(200, { project: null }, CREATED), noAnswer);
+    assert.deepEqual(createOutcome(409, { error: { code: "no_such_code" } }, CREATED), noAnswer);
+    assert.deepEqual(createOutcome(400, null, CREATED), noAnswer);
+  });
+
+  test("refusals show the reply's message: by the field when it names name, else by the form", () => {
+    assert.deepEqual(createOutcome(403, refusal("administrator_only"), CREATED), { kind: "refused", message: "Only an administrator can do this." });
+    assert.deepEqual(createOutcome(400, refusal("invalid_input", { field: "name" }), CREATED), { kind: "field", message: REFUSALS.invalid_input.message });
+    assert.deepEqual(createOutcome(400, refusal("invalid_input", { field: "accountId" }), CREATED), { kind: "refused", message: REFUSALS.invalid_input.message });
+    assert.deepEqual(createOutcome(503, refusal("updating"), CREATED), { kind: "refused", message: REFUSALS.updating.message });
+    // A known code whose reply carries no message: the code's own message.
+    assert.deepEqual(createOutcome(403, { error: { code: "origin_refused" } }, CREATED), { kind: "refused", message: REFUSALS.origin_refused.message });
+  });
+
+  test("account_changed is shown by the form and then the session is read (E11); not_signed_in is the session's (E1)", () => {
+    assert.deepEqual(createOutcome(409, refusal("account_changed"), CREATED), { kind: "accountChanged", message: REFUSALS.account_changed.message });
+    assert.deepEqual(createOutcome(401, refusal("not_signed_in"), CREATED), { kind: "signedOut" });
+  });
+
+  test("createProject posts the account and the name with the app's header, never resending", async () => {
+    const sent = [];
+    const fetcher = async (url, init) => { sent.push({ url, method: init.method, headers: init.headers, body: JSON.parse(init.body) }); return reply(200, { project: { id: ID, name: "Harbour" } }); };
+    const outcome = await createProject({ accountId: "a1", name: "Harbour" }, { fetcher, loadHeaders: async () => ({ "x-app": "1" }), loadRules });
+    assert.deepEqual(outcome, { kind: "created", project: { id: ID, name: "Harbour" } });
+    assert.deepEqual(sent, [{ url: "/api/v1/projects", method: "POST", headers: { "x-app": "1" }, body: { accountId: "a1", name: "Harbour" } }]);
+    const failing = await createProject({ accountId: "a1", name: "Harbour" }, { fetcher: async () => { throw new TypeError("offline"); }, loadHeaders: async () => ({}), loadRules });
+    assert.deepEqual(failing, { kind: "noAnswer", message: PROJECTS_MESSAGES.noAnswer });
+  });
+
+  test("past the time limit the create answers no answer, is not abandoned, and a success arriving later is told", async () => {
+    let answer;
+    let signal = "none";
+    const fetcher = (url, init) => { signal = init.signal ?? "none"; return new Promise((resolve) => { answer = resolve; }); };
+    let late = 0;
+    const outcome = await createProject({ accountId: "a1", name: "Harbour" }, {
+      fetcher, timeoutMs: 20, loadHeaders: async () => ({}), loadRules, onLateSuccess: () => { late += 1; },
+    });
+    assert.deepEqual(outcome, { kind: "noAnswer", message: PROJECTS_MESSAGES.noAnswer });
+    assert.equal(signal, "none", "the request is sent with nothing that could abandon it");
+    answer(reply(200, { project: { id: ID, name: "Harbour" } }));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(late, 1);
+  });
+
+  test("a late refusal, or a late reply to a create that answered in time, tells nothing", async () => {
+    let answer;
+    let late = 0;
+    await createProject({ accountId: "a1", name: "Harbour" }, {
+      fetcher: () => new Promise((resolve) => { answer = resolve; }), timeoutMs: 20, loadHeaders: async () => ({}), loadRules, onLateSuccess: () => { late += 1; },
+    });
+    answer(reply(403, refusal("administrator_only")));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await createProject({ accountId: "a1", name: "Harbour" }, {
+      fetcher: async () => reply(200, { project: { id: ID, name: "Harbour" } }), timeoutMs: 1000, loadHeaders: async () => ({}), loadRules, onLateSuccess: () => { late += 1; },
+    });
+    assert.equal(late, 0);
+  });
+});
+
+describe("the page's wording and addresses", () => {
+  test("a row's creation date is the local date without the time", () => {
+    assert.equal(createdLine("2026-11-30T09:00:00.000Z", "UTC"), "Created 30 November 2026");
+    assert.equal(createdLine("2026-11-30T23:30:00.000Z", "Pacific/Auckland"), "Created 1 December 2026");
+  });
+
+  test("the list's and a project's addresses (D-1, D-5, D-6)", () => {
+    assert.equal(LIST_PATH, "/projects");
+    assert.equal(projectPath(ID), `/projects/${ID}`);
+    assert.equal(isProjectPath(`/projects/${ID}`), true);
+    assert.equal(isProjectPath("/projects/anything/else"), true);
+    assert.equal(isProjectPath("/projects/"), false);
+    assert.equal(isProjectPath("/projects"), false);
+    assert.equal(isProjectPath("/projectsx/1"), false);
+    assert.equal(isLandingPath("/"), true);
+    assert.equal(isLandingPath("/index.html"), true);
+    assert.equal(isLandingPath("/projects"), false);
+  });
+});

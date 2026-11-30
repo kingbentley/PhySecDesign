@@ -1,13 +1,14 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { CaretDown, SignOut, UserCircle, UserGear, UserPlus } from '@phosphor-icons/react';
+import { CaretDown, Folders, SignOut, UserCircle, UserGear, UserPlus } from '@phosphor-icons/react';
 import './account-menu.css';
 
 // The account menu in the app header (story 1.3, CAP-4): the signed-in person's name and Sign out.
 // A long name is cut short in the header and shown in full in the menu (E-19). Sign-out shows the
 // sign-in page only once the server has confirmed it (E-6). For every signed-in person it holds
 // "My account" (story 1.5, D-1), which loads and opens the My account dialog; for an administrator
-// also "Invite a person" (story 1.4, CAP-1, CAP-9), which loads and opens the invite panel. Later
-// stories add Administration.
+// also "Invite a person" (story 1.4, CAP-1, CAP-9), which loads and opens the invite panel. Above
+// "My account", for every signed-in person, "Projects" (story 1.7, criterion 8), an ordinary link to
+// the projects list, marked as the current page there. Later stories add Administration.
 
 /** What the menu says when the server did not confirm a sign-out (E-6). */
 export const SIGN_OUT_NOT_CONFIRMED = 'You are still signed in. Try again.';
@@ -82,9 +83,9 @@ export function PendingNotice({ onReview, onDiscard, inert }) {
  * whether the account has pending input in storage (`has()`, the warning is shown first) and removes
  * it with the in-memory value (`remove()`, on confirming, before the sign-out request is sent).
  * `accountId` is the account the page shows; My account shows that account only (pull request 14,
- * review round 1).
+ * review round 1). `projectsCurrent` is true on the projects list, whose link is then the current page.
  */
-export function AccountMenu({ name, role, accountId = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, pendingInput, myAccountRequest = 0, pendingSignOut }) {
+export function AccountMenu({ name, role, accountId = null, projectsCurrent = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, pendingInput, myAccountRequest = 0, pendingSignOut }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -249,6 +250,9 @@ export function AccountMenu({ name, role, accountId = null, onSignedOut, onAccou
           <p className="account-caption">Signed in as</p>
           <p className="account-full-name" data-testid="account-full-name">{name}</p>
           {error && <p role="alert" className="account-error">{error}</p>}
+          <a href="/projects" className="account-item" aria-current={projectsCurrent ? 'page' : undefined}>
+            <Folders size={18} aria-hidden="true"/>Projects
+          </a>
           <button type="button" className="account-item" onClick={openMyAccount}>
             <UserGear size={18} aria-hidden="true"/>My account
           </button>

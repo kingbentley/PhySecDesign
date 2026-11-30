@@ -3,11 +3,15 @@ import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import { accountThroughApi, emailFor, focusedOnAppear, watchFocusOnAppear, watchFocusOnAppearFromLoad } from "./two-step-helpers.mjs";
 import { useOwnAddress } from "./test-addresses.mjs";
+import { PROTOTYPE_PATH, SECOND, answerPrototypeProject, setUpSecondServer } from "./project-test-helpers.mjs";
 
 // The sign-in page (S-26), the account menu and sign-out (story 1.3, CAP-1, CAP-4, CAP-5, CAP-14)
 // against the real built Worker. Each project has its own pair of servers: the first holds the
 // installation most tests use, completed through the API; the second is set up by the test of two
-// installations on one host and holds the administrator with an 80-character name (A-20, V-14).
+// installations on one host and holds the administrator with an 80-character name (A-20, V-14),
+// whose set-up is shared with projects.spec.mjs (project-test-helpers.mjs; story 1.7, D-11). Since
+// story 1.7 a signed-in landing shows the projects list; the tests that need the prototype sign in at
+// a fixed project's address, whose record read the test answers (D-11).
 // Requests with no `CF-Connecting-IP` do not come from the unknown address: the local runtime sets
 // the header to 127.0.0.1 on a request that has none, so they all share one known address, with
 // the limit of 20 failures over 15 minutes (V-15), across every spec file on the server. A test
@@ -24,13 +28,7 @@ const ADMIN = {
   email: "robin.admin@harbourside.example",
   password: "a long and correct sign-in passphrase",
 };
-const LONG_NAME = "Alexandra Bartholomew-Fitzgerald Montgomery-Wellington of the Harbourside Estate";
-const SECOND = {
-  installationName: "Second Installation",
-  name: LONG_NAME,
-  email: "second.admin@harbourside.example",
-  password: "another long and correct passphrase",
-};
+const LONG_NAME = SECOND.name;
 const REVIEW_LINK = `#review=${"a".repeat(32)}.${"b".repeat(64)}`;
 const SESSION_COOKIE = /^__Host-ssd-[0-9a-f]{32}$/;
 const MARKER_COOKIE = /^__Host-ssd-m-[0-9a-f]{32}$/;
@@ -74,8 +72,8 @@ async function fillSignIn(page, email, password) {
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
-async function signIn(page, origin, admin = ADMIN) {
-  await page.goto(`${origin}/`);
+async function signIn(page, origin, admin = ADMIN, path = "/") {
+  await page.goto(`${origin}${path}`);
   await expect(signInHeading(page, admin.installationName)).toBeVisible();
   await fillSignIn(page, admin.email, admin.password);
   await expect(page.getByTestId("account-name")).toHaveText(admin.name);
@@ -232,7 +230,8 @@ test("after too many attempts for an email with no account the page states the w
 
 test("signing in opens the app with an account menu holding the name and Sign out", async ({ page }, testInfo) => {
   const [server] = servers(testInfo);
-  await page.goto(`${server.origin}/`);
+  await answerPrototypeProject(page);
+  await page.goto(`${server.origin}${PROTOTYPE_PATH}`);
   // The email in another letter case with spaces around it still signs in (CAP-2).
   await fillSignIn(page, `  ${ADMIN.email.toUpperCase()} `, ADMIN.password);
   const trigger = page.locator(".account-trigger");
@@ -331,7 +330,8 @@ test("when the tab becomes visible again after a sign-out elsewhere, the session
 
 test("restoring a named revision leaves the account menu showing the name (V-13)", async ({ page }, testInfo) => {
   const [server] = servers(testInfo);
-  await signIn(page, server.origin);
+  await answerPrototypeProject(page);
+  await signIn(page, server.origin, ADMIN, PROTOTYPE_PATH);
   await page.getByRole("button", { name: "Revisions" }).click();
   await page.getByLabel("Revision name").fill("Before the rename");
   await page.getByRole("button", { name: "Save revision" }).click();
@@ -356,7 +356,7 @@ test("restoring a named revision leaves the account menu showing the name (V-13)
 
 test("keeps separate sessions and markers on one host; not isolated", async ({ page, context, request }, testInfo) => {
   const [first, second] = servers(testInfo);
-  await completeSetup(request, second, SECOND);
+  await setUpSecondServer(request, second);
   await signIn(page, first.origin);
   await signIn(page, second.origin, SECOND);
   await page.goto(`${first.origin}/`);
@@ -373,7 +373,7 @@ test("keeps separate sessions and markers on one host; not isolated", async ({ p
 
 test("an 80-character name is cut short in the header and shown in full in the menu, with no sideways scroll", async ({ page, request }, testInfo) => {
   const [, second] = servers(testInfo);
-  await completeSetup(request, second, SECOND);
+  await setUpSecondServer(request, second);
   expect([...LONG_NAME].length).toBe(80);
   // On desktop, 200% zoom is a 640 px wide window; the iPhone profile keeps its own viewport.
   if (testInfo.project.name !== "webkit-iphone") await page.setViewportSize({ width: 640, height: 900 });

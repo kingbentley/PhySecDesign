@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
+import { PROTOTYPE_PATH, answerPrototypeProject } from "./project-test-helpers.mjs";
 import { useOwnAddress } from "./test-addresses.mjs";
 import {
   SIGN_IN_ADMIN,
@@ -92,8 +93,8 @@ async function newAccount(playwright, server, testInfo, label, name, { twoStep =
 }
 
 /** Signs `page` in on the full sign-in page with the password and waits for the app. */
-async function signIn(page, origin, account) {
-  await page.goto(`${origin}/`);
+async function signIn(page, origin, account, path = "/") {
+  await page.goto(`${origin}${path}`);
   await expect(signInHeading(page)).toBeVisible();
   await page.getByLabel("Email").fill(account.email);
   await page.getByLabel("Password").fill(account.password);
@@ -754,7 +755,9 @@ test("Spec 5's row 10: the sign-in page's own session read is not held back by a
 test("Over the app's own pop-up: with Review the design open (a native modal), the session-ended dialog is on top and usable, the pop-up out of reach, and after a same-account sign-in the pop-up is still open and usable (axe; follow-up)", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const account = await newAccount(playwright, server, testInfo, "popup", "Pia Popup");
-  await signIn(page, server.origin, account);
+  // The prototype's pop-up, at a fixed project's address (story 1.7, D-11).
+  await answerPrototypeProject(page);
+  await signIn(page, server.origin, account, PROTOTYPE_PATH);
   await page.getByRole("button", { name: "Review design" }).click();
   const popup = page.getByRole("dialog", { name: "Review the design" });
   await expect(popup).toBeVisible();

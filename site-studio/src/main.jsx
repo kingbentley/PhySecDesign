@@ -25,6 +25,7 @@ import {
   writePendingName,
 } from "./account/pendingInput.js";
 import { REFUSALS } from "../shared/refusal.ts";
+import { currentPath, isLandingPath, isProjectPath, observeAddress } from "./projects/projectAddress.js";
 import "./styles.css";
 // The session-ended dialog's own styles, here so its opaque backdrop is drawn even when the sign-in
 // form's code could not be loaded (story 1.6, spec 7a1).
@@ -77,6 +78,8 @@ const SetupPage = lazy(() => import("./admin/SetupPage.jsx"));
 const SignInPage = lazy(() => loadSignIn({ retry: true }));
 const SignInUnknown = lazy(() => loadSignIn({ retry: true }).then((module) => ({ default: module.SignInUnknown })));
 const InvitationPage = lazy(() => import("./admin/InvitationPage.jsx"));
+// The projects list (story 1.7, spec 3) loads when a signed-in address other than a project's shows it.
+const ProjectsPage = lazy(() => import("./projects/ProjectsPage.jsx"));
 
 const SESSION_ENDED_HEADING = "Your session has ended";
 const SESSION_ENDED_TEXT = "Sign in again to carry on. What you were doing is kept on this page.";
@@ -279,6 +282,14 @@ function observeHash(callback) {
   return () => window.removeEventListener("hashchange", callback);
 }
 
+/**
+ * A signed-in session marked as a landing (story 1.7, D-5): the projects list's first read then
+ * decides where the page goes. Any other session as it is.
+ */
+function withLanding(session, landing) {
+  return landing && session.kind === "signedIn" ? { ...session, landing: true } : session;
+}
+
 /** The reviewer link in the hash, only when it is well formed (D-14, A-23); otherwise null. */
 function wellFormedReviewLink(hash) {
   const access = readReviewLink(hash);
@@ -301,8 +312,15 @@ function wellFormedReviewLink(hash) {
 // Story 1.6, spec 8 (D-14): `pending` holds the pending input's parts for the app: `input` (My
 // account's unsaved name, held here), `offer` (the notice, or null), `myAccountRequest` (Review
 // opens My account) and `signOut` (the warning's check and the removal before a sign-out).
-function Signed({ session, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onRetry, onDeliberateOpening, onSessionRotated, ended, pending }) {
+//
+// Story 1.7, spec 3 (D-5, D-6): signed in (or in `ended`), the page is chosen by the address, after a
+// reviewer link: a project's address (anything under /projects/) shows the prototype, and every
+// other address the projects list, with the same props, which replaces the address with /projects
+// (or, on a landing with exactly one project, with that project's, and the prototype shows). Where
+// there is no server (`none`) the prototype shows at every address, as before.
+function Signed({ session, onLandingUsed, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onRetry, onDeliberateOpening, onSessionRotated, ended, pending }) {
   const hash = useSyncExternalStore(observeHash, currentHash);
+  const path = useSyncExternalStore(observeAddress, currentPath);
   if (session.kind === "signedIn" || session.kind === "ended" || session.kind === "none") {
     const access = readReviewLink(hash);
     const withAccount = session.kind !== "none";
@@ -310,9 +328,24 @@ function Signed({ session, onSignedIn, onSignedOut, onSessionEnded, onSessionCha
     // name saved on My account is applied with the same key and <App> is not remounted (story 1.6).
     // The identifier goes to My account too, which shows only this account (pull request 14, review round 1).
     const account = withAccount ? { name: session.name, role: session.role, accountId: session.accountId } : null;
-    const page = access
-      ? <RevisionReviewPage key={hash} access={access}/>
-      : (
+    const menu = {
+      onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated,
+      pendingInput: pending?.input, myAccountRequest: pending?.myAccountRequest ?? 0, pendingSignOut: pending?.signOut,
+    };
+    let page;
+    if (access) page = <RevisionReviewPage key={hash} access={access}/>;
+    else if (withAccount && !isProjectPath(path)) {
+      page = (
+        <Lazy page="projects">
+          <ProjectsPage
+            key={`account:${session.accountId}`} account={account} landing={session.landing === true} onLandingUsed={onLandingUsed}
+            ended={session.kind === "ended"}
+            pendingOffer={pending?.offer ?? null} {...menu}
+          />
+        </Lazy>
+      );
+    } else {
+      page = (
         <App
           key={withAccount ? `account:${session.accountId}` : "none"} account={account}
           onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}
@@ -322,6 +355,7 @@ function Signed({ session, onSignedIn, onSignedOut, onSessionEnded, onSessionCha
           myAccountRequest={pending?.myAccountRequest ?? 0} pendingSignOut={withAccount ? pending?.signOut : undefined}
         />
       );
+    }
     return (
       <>
         {page}
@@ -918,14 +952,29 @@ function Start() {
   // deferred row 10). A newer read that concluded (signed in or signed out) while it ran makes it
   // stale even when that answer changed nothing on screen: another tab's sign-out meanwhile must not
   // be undone by this older answer (`sessionObserved`; pull request 14, review round 1).
-  const signedInFromPage = useCallback(async () => {
+  //
+  // Story 1.7 (D-5): `landing` marks the session as a landing, so the projects list's first read may
+  // send the page straight to the one project: after the full page's sign-in at any address that is
+  // not a project's, and after its Try again only at / (a re-read, not a sign-in).
+  const readFromPage = useCallback(async (landing) => {
     sessionChanging();
     const appliedBefore = sessionApplied.current;
     const observedBefore = sessionObserved.current;
     const next = await readSession();
     if (!live.current || sessionApplied.current !== appliedBefore || sessionObserved.current !== observedBefore) return;
-    applySession(next);
+    applySession(withLanding(next, landing));
   }, [applySession, sessionChanging]);
+  const signedInFromPage = useCallback(() => readFromPage(!isProjectPath(location.pathname)), [readFromPage]);
+  // The projects list's first read has used the landing mark: it is dropped from the session, so the
+  // list mounted again later in this page (after a reviewer link and Back) is not a landing.
+  const landingUsed = useCallback(() => {
+    const now = sessionNow.current;
+    if (!live.current || now?.landing !== true) return;
+    const { landing, ...rest } = now;
+    sessionNow.current = rest;
+    setSession(rest);
+  }, []);
+  const retriedFromPage = useCallback(() => readFromPage(isLandingPath(location.pathname)), [readFromPage]);
 
   // A deliberate sign-out the server confirmed (the account menu's, or the dialog's): the full
   // sign-in page, and the other tabs are told (spec 7b).
@@ -949,7 +998,8 @@ function Start() {
     setSetup((current) => ({ state, attempt: (current?.attempt ?? 0) + 1 }));
     if (state === "closed" && !isSetupPath(location.pathname)) {
       const next = await readSession();
-      applySession(next);
+      // Story 1.7 (D-5): a signed-in load of / (or /index.html) is a landing.
+      applySession(withLanding(next, isLandingPath(location.pathname)));
       // Spec 7b: the load's read decides the page-open ping.
       if (live.current) decidePageOpen(next);
     }
@@ -1153,6 +1203,7 @@ function Start() {
   return (
     <Signed
       session={session}
+      onLandingUsed={landingUsed}
       // The sign-in reply carries only the name, so the session is read once to learn the account's
       // identifier and role (story 1.4, CAP-9; review finding 29). Signed out shows the sign-in
       // page again; a read that cannot be checked shows "Sign-in cannot be checked". Each of these
@@ -1165,7 +1216,7 @@ function Start() {
       onSessionChanging={sessionChanging}
       onAccountChanged={accountChanged}
       onSessionLost={sessionLost}
-      onRetry={signedInFromPage}
+      onRetry={retriedFromPage}
       // Spec 7b: the app's deliberate openings send the use ping; its own token rotations are told
       // to the other tabs.
       onDeliberateOpening={deliberateOpening}

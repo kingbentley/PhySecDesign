@@ -18,6 +18,9 @@
 .account-item svg{color:var(--teal)}
 .account-item:hover{background:var(--mint)}
 .account-item:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+/* Story 1.7: "Projects", a link drawn as the other items; the current page's is marked. */
+a.account-item{text-decoration:none}
+a.account-item[aria-current=page]{border-color:var(--teal);background:var(--mint)}
 @media(max-width:850px){
  .account-trigger,.account-signout,.account-item{min-height:44px}
  .account-trigger{max-width:140px;padding:0 8px}
