@@ -345,7 +345,7 @@ test("Turn on, Wrong password, Wrong code, Copy, Download, Codes once, Visibilit
   // Step 1: the password.
   await expect(panel.getByRole("heading", { name: "Confirm it is you" })).toBeVisible();
   await expect(panel.getByText("Enter your password to set up two-step verification.")).toBeVisible();
-  const password = panel.getByLabel("Password");
+  const password = panel.getByTestId("two-step-section").getByLabel("Password", { exact: true });
   await expect(password).toBeFocused();
   await expect(password).toHaveAttribute("autocomplete", "current-password");
   await expect(password).toHaveCSS("font-size", "16px");
@@ -537,18 +537,18 @@ test("No key / mismatch, a failed read, Set-up replaced or expired (replies mock
   await page.unroute(isSession);
   await panel.getByRole("button", { name: "Try again" }).click();
   await expect(panel.getByTestId("two-step-chip")).toHaveText("Off");
-  await expect(panel.getByRole("heading", { name: "Two-step verification" })).toBeFocused();
+  await expect(panel.getByRole("heading", { name: "Profile" })).toBeFocused();
   await panel.getByRole("button", { name: "Close" }).click();
 
   // A failed read: the message and Try again, which reads again.
   await page.route(isState, (route) => route.abort("connectionrefused"));
   await openMyAccount(page);
-  await expect(panel.getByTestId("two-step-load-failed")).toHaveText("Two-step verification could not be loaded. Check the connection and try again.");
+  await expect(panel.getByTestId("two-step-load-failed")).toHaveText("My account could not be loaded. Check the connection and try again.");
   await expectAccessible(page, ".my-account-panel");
   await page.unroute(isState);
   await panel.getByRole("button", { name: "Try again" }).click();
   await expect(panel.getByTestId("two-step-chip")).toHaveText("Off");
-  await expect(panel.getByRole("heading", { name: "Two-step verification" })).toBeFocused();
+  await expect(panel.getByRole("heading", { name: "Profile" })).toBeFocused();
 
   // Cancel with the read after it failing: could not be loaded, focus on the section heading (not
   // fallen out of the dialog with the Cancel button), and Try again reads again.
@@ -569,7 +569,7 @@ test("No key / mismatch, a failed read, Set-up replaced or expired (replies mock
     body: JSON.stringify({ error: { code: "signin_wait", message: "Too many attempts. Wait before trying again.", retryAfterSeconds: 60 } }),
   }));
   await panel.getByRole("button", { name: "Turn on two-step verification" }).click();
-  await panel.getByLabel("Password").fill(PASSWORD);
+  await panel.getByTestId("two-step-section").getByLabel("Password", { exact: true }).fill(PASSWORD);
   await panel.getByRole("button", { name: "Continue" }).click();
   await expect(panel.getByRole("alert")).toHaveText("Too many attempts. Wait 1 minute before trying again.");
   await page.unroute(`**${STATE_PATH}/start`);
@@ -606,7 +606,9 @@ test("No key / mismatch, a failed read, Set-up replaced or expired (replies mock
   await page.unroute(`**${STATE_PATH}/start`);
   await page.unroute(`**${STATE_PATH}/confirm`);
 
-  // The state read answering not signed in: the sign-in page, and the dialog gone.
+  // The state read answering not signed in while the session is still live (story 1.6, E1): a
+  // session read finds this account, so no sign-in page; My account stays and says the session was
+  // renewed meanwhile, with Try again.
   await panel.getByRole("button", { name: "Close" }).click();
   await page.route(isState, (route) => route.fulfill({
     status: 401,
@@ -615,8 +617,9 @@ test("No key / mismatch, a failed read, Set-up replaced or expired (replies mock
   }));
   await page.locator(".account-trigger").click();
   await page.getByRole("button", { name: "My account" }).click();
-  await expect(page.getByRole("heading", { name: `Sign in to ${ADMIN.installationName}` })).toBeVisible();
-  await expect(panel).toHaveCount(0);
+  await expect(panel.getByTestId("two-step-load-failed")).toHaveText("That did not go through because your session was renewed meanwhile. Try again.");
+  await expect(panel.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: `Sign in to ${ADMIN.installationName}` })).toHaveCount(0);
 });
 
 test("Count after use: a recovery code used at sign-in leaves 9 of 10", async ({ page, context, playwright }, testInfo) => {
@@ -692,7 +695,7 @@ test("Fresh codes and Leak: set-up and a fresh set with a code of a later step s
 
   // Set-up.
   await panel.getByRole("button", { name: "Turn on two-step verification" }).click();
-  await panel.getByLabel("Password").fill(PASSWORD);
+  await panel.getByTestId("two-step-section").getByLabel("Password", { exact: true }).fill(PASSWORD);
   await panel.getByRole("button", { name: "Continue" }).click();
   await expect(panel.getByTestId("two-step-key")).toBeVisible();
   const key = await shownKey(panel);
@@ -713,7 +716,7 @@ test("Fresh codes and Leak: set-up and a fresh set with a code of a later step s
   await panel.getByRole("button", { name: "Make fresh recovery codes" }).click();
   await expect(panel.getByRole("heading", { name: "Make fresh recovery codes" })).toBeVisible();
   await expect(panel.getByText("Your current recovery codes stop working.")).toBeVisible();
-  const freshPassword = panel.getByLabel("Password");
+  const freshPassword = panel.getByTestId("two-step-section").getByLabel("Password", { exact: true });
   const freshCode = panel.getByLabel("Code from the app");
   const makeFresh = panel.getByRole("button", { name: "Make fresh codes" });
   // The page's own checks: an empty password and a 5-digit code are named by their fields, unsent.
@@ -775,7 +778,7 @@ test("Turn off: a wrong password is refused and leaves it on; the password turns
   await panel.getByRole("button", { name: "Turn off two-step verification" }).click();
   await expect(panel.getByRole("heading", { name: "Turn off two-step verification" })).toBeVisible();
   await expect(panel.getByText("Signing in will need only your password, and your recovery codes stop working.")).toBeVisible();
-  const password = panel.getByLabel("Password");
+  const password = panel.getByTestId("two-step-section").getByLabel("Password", { exact: true });
   await expect(password).toHaveAttribute("autocomplete", "current-password");
   await expectAccessible(page, ".my-account-panel");
   await password.fill(WRONG_PASSWORD);
@@ -999,7 +1002,7 @@ test("Round 1, mocked replies: Cancel waits for a held turn-off", async ({ page,
   await turnOff.ready;
   await openMyAccount(page);
   await panel.getByRole("button", { name: "Turn off two-step verification" }).click();
-  await panel.getByLabel("Password").fill(PASSWORD);
+  await panel.getByTestId("two-step-section").getByLabel("Password", { exact: true }).fill(PASSWORD);
   await panel.getByRole("button", { name: "Turn off", exact: true }).click();
   await turnOff.arrived;
   const cancel = panel.getByRole("button", { name: "Cancel" });
@@ -1019,16 +1022,16 @@ test("Round 1, mocked replies: Cancel waits for a held turn-off", async ({ page,
 });
 
 /** Mocks the state read (naming `stateEmail`), and start replies for `keys` in turn, for `account`. */
-async function mockSetUpReplies(page, account, keys, stateEmail) {
+async function mockSetUpReplies(page, account, keys, stateEmail, startEmail = account.email) {
   await page.route(isStatePath, (route) => route.fulfill(jsonReply({ enabled: false, recoveryCodesRemaining: 0, availability: "available", email: stateEmail })));
   let starts = 0;
-  await page.route(`**${STATE_PATH}/start`, (route) => route.fulfill(jsonReply(madeUpStart(keys[Math.min(starts++, keys.length - 1)], account.email))));
+  await page.route(`**${STATE_PATH}/start`, (route) => route.fulfill(jsonReply(madeUpStart(keys[Math.min(starts++, keys.length - 1)], startEmail))));
 }
 
 /** Turns on in My account up to step 2 (the key shown). */
 async function toScanStep(page) {
   const panel = dialog(page);
-  await panel.getByLabel("Password").fill(PASSWORD);
+  await panel.getByTestId("two-step-section").getByLabel("Password", { exact: true }).fill(PASSWORD);
   await panel.getByRole("button", { name: "Continue" }).click();
   await expect(panel.getByRole("heading", { name: "Scan this code with your authenticator app" })).toBeFocused();
 }
@@ -1068,8 +1071,11 @@ test("Round 1, mocked replies: the set-up's codes file names the start reply's a
   const account = await round1Account(page, context, playwright, testInfo, "round1file", "Fay File");
   const panel = dialog(page);
   const keys = [madeUpKey()];
-  // The state read names another account (MyAccount.jsx:316-318).
-  await mockSetUpReplies(page, account, keys, "someone.else@harbourside.example");
+  // The start reply names another account than the state read. Since review round 1 of pull
+  // request 14 (finding 19), a state read naming another account than the account read closes
+  // the dialog at load, so the two accounts now differ between the state read and the start reply.
+  const startEmail = "someone.else@harbourside.example";
+  await mockSetUpReplies(page, account, keys, account.email, startEmail);
   await page.route(`**${STATE_PATH}/confirm`, (route) => route.fulfill(jsonReply({ recoveryCodes: madeUpCodes() })));
   await openMyAccount(page);
   await panel.getByRole("button", { name: "Turn on two-step verification" }).click();
@@ -1077,7 +1083,7 @@ test("Round 1, mocked replies: the set-up's codes file names the start reply's a
   await panel.getByLabel("Code from the app").fill(codeForStep(keys[0], stepAt()));
   await panel.getByRole("button", { name: "Turn on" }).click();
   await expect(panel.getByRole("heading", { name: "Save your recovery codes" })).toBeVisible();
-  await expectDownloadedCodes(page, panel, account.email, await shownCodes(panel));
+  await expectDownloadedCodes(page, panel, startEmail, await shownCodes(panel));
   await page.unroute(isStatePath);
   await page.unroute(`**${STATE_PATH}/start`);
   await page.unroute(`**${STATE_PATH}/confirm`);
@@ -1097,7 +1103,7 @@ test("Round 1, dialog held open: while fresh codes or a set-up start is in fligh
   await fresh.ready;
   await openMyAccount(page);
   await panel.getByRole("button", { name: "Make fresh recovery codes" }).click();
-  await panel.getByLabel("Password").fill(PASSWORD);
+  await panel.getByTestId("two-step-section").getByLabel("Password", { exact: true }).fill(PASSWORD);
   await panel.getByLabel("Code from the app").fill(codeForStep(madeUpKey(), stepAt()));
   await panel.getByRole("button", { name: "Make fresh codes" }).click();
   await fresh.arrived;
@@ -1133,7 +1139,7 @@ test("Round 1, dialog held open: while fresh codes or a set-up start is in fligh
   await page.route(isState, (route) => route.fulfill(jsonReply({ enabled: false, recoveryCodesRemaining: 0, availability: "available", email: account.email })));
   await openMyAccount(page);
   await panel.getByRole("button", { name: "Turn on two-step verification" }).click();
-  await panel.getByLabel("Password").fill(PASSWORD);
+  await panel.getByTestId("two-step-section").getByLabel("Password", { exact: true }).fill(PASSWORD);
   await panel.getByRole("button", { name: "Continue" }).click();
   await startRouted;
   await page.keyboard.press("Escape");

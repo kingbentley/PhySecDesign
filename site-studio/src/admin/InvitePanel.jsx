@@ -1,6 +1,7 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from '@phosphor-icons/react';
+import { openLayer } from '../modalLayer.js';
 import { INVITE_FIELDS, submitInvite } from './invitationClient.js';
 import { INVITE_FIELD_MESSAGES, checkInviteFields, expirySentence } from './invitationRules.js';
 import './invitation.css';
@@ -15,7 +16,7 @@ const COPY_FAILED = 'Select the link and copy it.';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), [tabindex]:not([tabindex="-1"])';
 
-function InviteForm({ onInvited, onSignedOut }) {
+function InviteForm({ onInvited, onSessionLost }) {
   const [values, setValues] = useState(EMPTY);
   const [errors, setErrors] = useState({});
   const [general, setGeneral] = useState({ message: '' });
@@ -23,6 +24,11 @@ function InviteForm({ onInvited, onSignedOut }) {
   const inFlight = useRef(false);
   const refs = useRef({});
   const generalRef = useRef(null);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
   // Layout effects, so focus has moved before the person can start typing (story 1.5 spec 7): the
   // panel appears once its code has loaded, and the alert once a reply has come.
   useLayoutEffect(() => { refs.current.email?.focus(); }, []);
@@ -50,14 +56,20 @@ function InviteForm({ onInvited, onSignedOut }) {
     inFlight.current = true;
     setSending(true);
     let result;
+    let lost = null;
     try {
       result = await submitInvite(input);
+      // Not signed in: nothing is shown until the session read answers (E1); the form stays busy.
+      if (result.kind === 'signedOut') lost = (await onSessionLost?.()) ?? null;
     } finally {
       inFlight.current = false;
-      setSending(false);
+      if (live.current) setSending(false);
     }
     if (result.kind === 'invited') return onInvited({ name: input.name.trim(), link: result.link, expiresAt: result.expiresAt });
-    if (result.kind === 'signedOut') return onSignedOut();
+    if (result.kind === 'signedOut') {
+      if (lost && live.current) setGeneral({ message: lost });
+      return;
+    }
     if (result.kind === 'field') {
       setErrors({ [result.field]: result.message ?? INVITE_FIELD_MESSAGES[result.field] });
       refs.current[result.field]?.focus();
@@ -158,8 +170,12 @@ function InviteResult({ result, onAnother }) {
   );
 }
 
-/** The panel. `onClose` closes it and returns focus to the menu trigger; `onSignedOut` shows the sign-in page. */
-export default function InvitePanel({ onClose, onSignedOut }) {
+/**
+ * The panel. `onClose` closes it and returns focus to the menu trigger; `onSessionLost` takes an
+ * invite refused as not signed in: it reads the session first and resolves to the line the form
+ * shows, or null (story 1.6, spec 7a2, E1).
+ */
+export default function InvitePanel({ onClose, onSessionLost }) {
   const headingId = useId();
   const dialog = useRef(null);
   // The link lives only in this state: closing the panel unmounts it and discards the link (D-9).
@@ -168,8 +184,20 @@ export default function InvitePanel({ onClose, onSignedOut }) {
 
   // A layout effect, so Escape and the Tab trap work from the moment the panel can be seen (it
   // appears once its code has loaded; a passive effect could run after a first key press).
+  // The dialog stack (story 1.6, spec 7a1, D-10): the key handler below acts only while the panel
+  // is the top dialog, so the session-ended dialog opened over it takes Tab and Escape.
+  const layer = useRef(null);
+  useLayoutEffect(() => {
+    layer.current = openLayer({ element: dialog.current });
+    return () => {
+      layer.current?.close();
+      layer.current = null;
+    };
+  }, []);
+
   useLayoutEffect(() => {
     function keydown(event) {
+      if (layer.current && !layer.current.isTop()) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
@@ -200,7 +228,7 @@ export default function InvitePanel({ onClose, onSignedOut }) {
         </div>
         {result
           ? <InviteResult result={result} onAnother={() => { setResult(null); setForm((count) => count + 1); }}/>
-          : <InviteForm key={form} onInvited={setResult} onSignedOut={onSignedOut}/>}
+          : <InviteForm key={form} onInvited={setResult} onSessionLost={onSessionLost}/>}
       </div>
     </div>,
     document.body,

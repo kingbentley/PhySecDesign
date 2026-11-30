@@ -2,11 +2,12 @@ import { APP_HEADER, APP_HEADER_VALUE, checkInput, routesForPath, type RouteDecl
 import { prefixedCookies } from "../auth/session";
 import type { Env } from "../env";
 import { jsonResponse, refusalBodyResponse, refusalResponse } from "../http";
-import { HANDLERS, type HandlerResult, type RequestContext } from "./handlers";
+import { HANDLERS, recordRouteUse, type HandlerResult, type RequestContext } from "./handlers";
 
 // Answers every request under /api/v1/, /mcp and /.well-known/ through the route declarations:
 // find the declaration, check the origin rule where it applies, check the input against its
-// schema, run the handler, check the reply, append the cookies the handler set.
+// schema, record a counted use of the session (story 1.6, D-1), run the handler, check the reply,
+// append the cookies the handler set.
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -31,7 +32,14 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
     | ((input: unknown, env: Env, context: RequestContext) => Promise<HandlerResult<unknown>>)
     | undefined;
   if (!handler) return refusalResponse("not_found");
-  const result = await handler(input.value, env, requestContext(request, url, route));
+  const context = requestContext(request, url, route);
+  // A counted use (story 1.6, D-1): only a non-GET route that reads the session cookie and is
+  // declared `countsAsUse: true`, after both checks passed and before the handler, so a request the
+  // handler then refuses still counts. A failure is logged and the handler still runs.
+  if (route.method !== "GET" && route.readsSessionCookie === true && route.countsAsUse === true) {
+    await recordRouteUse(env, context, route.id);
+  }
+  const result = await handler(input.value, env, context);
   // Each cookie the handler set or cleared is its own Set-Cookie header (A-9, E-14).
   const cookies = result.cookies ?? [];
   if (!result.ok) return refusalBodyResponse(result.body, {}, cookies);

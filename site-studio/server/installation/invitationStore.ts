@@ -5,7 +5,7 @@ import { newMarkerId } from "../auth/marker";
 import { sha256Hex, TOKEN_HASH_PATTERN, toBase64Url } from "../auth/session";
 import { OperationRefusal } from "../objects/ObjectBase";
 import { insertUser, passwordHashInput, SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
-import { cookiesField, type AccountRole, type SignInStore } from "./signInStore";
+import { cookiesField, sessionClientField, type AccountRole, type SignInStore } from "./signInStore";
 
 // Invitation storage in the installation object (story 1.4, spec 1). The table is created if
 // absent under data format 1 (standing rule 8).
@@ -62,6 +62,8 @@ export const acceptInvitationInput = z
     name: personNameField,
     passwordHash: passwordHashInput,
     cookies: cookiesField,
+    /** The new session's details (story 1.6, D-3): passed by the route from spec 4a; without them, none ("Unknown device"). */
+    client: sessionClientField.optional(),
   })
   .strict();
 
@@ -167,8 +169,12 @@ export class InvitationStore {
    * Creates an invitation for a signed-in administrator, replacing any earlier one for the email,
    * and answers its secret once with the expiry and the public address. Refuses `not_signed_in`,
    * `administrator_only` or `invitation_email_taken` (field `email`), writing nothing.
+   *
+   * `decidingClock` is read once, after the cryptography, and the inviter's check and the write use
+   * that reading (never earlier than `now`; story 1.6's D-15, pull request 14 review round 1). It
+   * defaults to `now`; the installation object passes the real clock.
    */
-  async createInvitation(input: z.output<typeof createInvitationInput>, now: number): Promise<InvitationCreated> {
+  async createInvitation(input: z.output<typeof createInvitationInput>, now: number, decidingClock: () => number = () => now): Promise<InvitationCreated> {
     // Cryptography that needs no storage first.
     const { tokenHash } = await this.signIn.presentedSession(input.cookies);
     const secret = newInvitationSecret();
@@ -176,14 +182,15 @@ export class InvitationStore {
     const email = normaliseEmail(input.email);
 
     // From here to the return there is no await: the inviter's check and the write are one step.
+    const decideAt = Math.max(now, decidingClock());
     return this.storage.transactionSync(() => {
-      const inviter = this.signIn.liveSessionAccount(tokenHash, now);
+      const inviter = this.signIn.liveSessionAccount(tokenHash, decideAt);
       if (!inviter) throw new OperationRefusal("not_signed_in");
       if (inviter.role !== "administrator") throw new OperationRefusal("administrator_only");
       if (this.emailHasAccount(email)) throw new OperationRefusal("invitation_email_taken", "email");
       const settings = this.settings();
       if (!settings) throw new Error("The installation has an account but no settings row.");
-      const expiresAt = now + INVITATION_TTL_MS;
+      const expiresAt = decideAt + INVITATION_TTL_MS;
       this.sql.exec(`DELETE FROM ${INVITATIONS_TABLE} WHERE email = ?`, email);
       this.sql.exec(
         `INSERT INTO ${INVITATIONS_TABLE} (secret_hash, email, name, role, inviter_id, issued_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -192,10 +199,10 @@ export class InvitationStore {
         input.name,
         input.role,
         inviter.id,
-        now,
+        decideAt,
         expiresAt,
       );
-      this.prune(now);
+      this.prune(decideAt);
       return { secret, expiresAt: new Date(expiresAt).toISOString(), publicAddress: settings.publicAddress };
     });
   }
@@ -237,7 +244,7 @@ export class InvitationStore {
       const role = invitation.role as AccountRole;
       const userId = insertUser(this.sql, { email: invitation.email, name: input.name, role, passwordHash: input.passwordHash }, now);
       this.sql.exec(`DELETE FROM ${INVITATIONS_TABLE} WHERE secret_hash = ?`, input.secretHash);
-      this.signIn.writeSession(userId, presentedHash, session.tokenHash, now);
+      this.signIn.writeSession(userId, presentedHash, session.tokenHash, now, input.client ?? null);
       this.prune(now);
       return { id: userId, name: input.name, role };
     });

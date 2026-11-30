@@ -28,6 +28,12 @@
 // a recovery code still signing in, and workerd's output holding the mismatch log line once. Codes
 // are computed by this file's own RFC 6238 helper, written independently of server/auth/totp.ts.
 //
+// Story 1.6 (spec 4b): at the end of the first start it renames the administrator through
+// `POST /api/v1/account/name`; after the restart, once the status and set-up state are read and
+// before the session checks, `GET /api/v1/account` must
+// answer the changed name and list no place for any session (self-hosted, workerd supplies no
+// `request.cf`), and the name is then changed back for the checks that follow.
+//
 // Waits: a code is accepted only for a step later than the last accepted one, so a code expected to
 // sign in may wait for the next 30-second step (nextCode prints how long). That can happen only for
 // the confirm and the code sign-ins of the first start and the restart, never in the changed-key
@@ -65,6 +71,9 @@ const FETCH_TIMEOUT_MS = 2000;
 const SETUP_TIMEOUT_MS = 30_000;
 // Test data for this run only.
 const ADMIN_EMAIL = "smoke-admin@example.test";
+const ADMIN_NAME = "Smoke Test Administrator";
+/** The name the first start gives the administrator, read back after the restart (story 1.6). */
+const RENAMED = "Smoke Test Renamed";
 const ADMIN_PASSWORD = randomBytes(12).toString("hex");
 const UNKNOWN_EMAIL = "smoke-nobody@example.test";
 const WRONG_PASSWORD = randomBytes(12).toString("hex");
@@ -144,16 +153,22 @@ async function main() {
       await expectSession(base, withRecovery, true);
       await refusedSecondStep(base, await pendingSignIn(base), "recovery", twoStep.recoveryCodes[0], 401, "second_step_recovery_code_wrong");
       await expectTwoStepState(base, cookies, { enabled: true, availability: "available", recoveryCodesRemaining: 9 });
+      // My account (story 1.6, spec 4b): a name change, read back after the restart.
+      await changeName(base, cookies, ADMIN_NAME, RENAMED);
       return { status, cookies, twoStep };
     });
     expectNoKeyEvents(first.output, "the first start");
     console.log(`first start: release ${first.value.status.release}, createdAt ${first.value.status.installation.createdAt}, set-up completed, signed in`);
     console.log("first start: two-step verification turned on, signed in with a code, a recovery code accepted once and refused the second time");
+    console.log("first start: the administrator renamed through My account's name route");
 
     const second = await withServer({ base, port, storage, key: KEY_A }, async () => {
       const status = await readStatus(base);
       const state = await readSetupState(base);
       if (state !== "closed") fail(`After the restart set-up is ${state}, not closed: the administrator did not persist.`);
+      // The changed name survived the restart, and no session has a place self-hosted (story 1.6);
+      // then the name is changed back, which the checks below expect.
+      await changeName(base, first.value.cookies, RENAMED, ADMIN_NAME);
       // The same cookie is still signed in: the identifier and the session survived (V-11).
       await expectSession(base, first.value.cookies, true);
       // Two-step verification survived the restart: a code of a later step signs in (CAP-3, CAP-5).
@@ -189,6 +204,7 @@ async function main() {
     });
     expectNoKeyEvents(second.output, "the restart");
     console.log(`after restart: createdAt ${second.value.installation.createdAt}, set-up closed, still signed in, counts kept, signed out`);
+    console.log("after restart: the account read answered the changed name and no place for any session");
     console.log("after restart: signed in with the password and a code of a later step, the same code refused the second time");
 
     const probe = await verifyFixtureUnderWorkerd();
@@ -436,7 +452,7 @@ async function completeSecondStep(base, pending, method, code) {
   const response = await postSecondStep(base, pending, method, code);
   if (response.status !== 200) fail(`The second step with a ${method === "code" ? "code" : "recovery code"} answered ${await refusalOf(response)}.`);
   const body = await response.json().catch(() => null);
-  if (body?.name !== "Smoke Test Administrator") fail("The second step's reply did not name the administrator.");
+  if (body?.name !== ADMIN_NAME) fail("The second step's reply did not name the administrator.");
   const cookies = keptCookies(response, pending);
   const names = Object.keys(cookies);
   if (names.length !== 2 || !names.some((name) => name.startsWith(MARKER_PREFIX)) || names.some((name) => name.startsWith(PENDING_PREFIX))) {
@@ -507,7 +523,7 @@ async function completeSetup(base) {
     body: JSON.stringify({
       code: setupCode,
       installationName: "Smoke Test Installation",
-      name: "Smoke Test Administrator",
+      name: ADMIN_NAME,
       email: ADMIN_EMAIL,
       password: ADMIN_PASSWORD,
     }),
@@ -556,7 +572,7 @@ async function signIn(base) {
     signal: AbortSignal.timeout(SETUP_TIMEOUT_MS),
   });
   const body = await response.json().catch(() => null);
-  if (response.status !== 200 || body?.name !== "Smoke Test Administrator") fail(`POST /api/v1/session/sign-in answered ${response.status}: ${JSON.stringify(body)}`);
+  if (response.status !== 200 || body?.name !== ADMIN_NAME) fail(`POST /api/v1/session/sign-in answered ${response.status}: ${JSON.stringify(body)}`);
   const cookies = keptCookies(response);
   const names = Object.keys(cookies);
   if (names.length !== 2 || !names.some((name) => name.startsWith(MARKER_PREFIX))) fail(`The sign-in reply set ${names.length} cookies, not a session and a marker.`);
@@ -569,7 +585,50 @@ async function expectSession(base, cookies, signedIn) {
   if (response.status !== 200 || body?.signedIn !== signedIn) {
     fail(`GET /api/v1/session answered ${response.status} with signedIn ${body?.signedIn}, expected ${signedIn}.`);
   }
-  if (signedIn && body.name !== "Smoke Test Administrator") fail("The session read did not name the administrator.");
+  if (signedIn && body.name !== ADMIN_NAME) fail("The session read did not name the administrator.");
+}
+
+/**
+ * What is wrong with an account read (story 1.6, spec 4b), or null when it is right: a 200 that
+ * names the account `name` and lists at least one session, none with a place (self-hosted, workerd
+ * supplies no `request.cf`). The text names the check that failed and the status only, never a
+ * value from the reply.
+ */
+export function accountReadProblem(status, body, name) {
+  if (status !== 200) return `answered ${status}`;
+  if (body === null || typeof body !== "object" || typeof body.accountId !== "string" || body.accountId.length === 0) return "answered an invalid reply";
+  if (!Array.isArray(body.sessions) || body.sessions.length === 0) return "answered an invalid reply";
+  if (body.sessions.some((session) => session === null || typeof session !== "object" || !("city" in session) || !("country" in session))) {
+    return "answered an invalid reply";
+  }
+  if (body.name !== name) return "did not answer the expected name";
+  if (body.sessions.some((session) => session.city !== null || session.country !== null)) return "listed a place for a session, which self-hosted has none";
+  return null;
+}
+
+/** Reads My account's account read and checks it as `accountReadProblem` does; answers the reply. */
+async function expectAccount(base, cookies, name) {
+  const response = await get(base + "/api/v1/account", { headers: { cookie: cookieHeader(cookies) } });
+  const body = await response.json().catch(() => null);
+  const problem = accountReadProblem(response.status, body, name);
+  if (problem) fail(`GET /api/v1/account ${problem}.`);
+  return body;
+}
+
+/**
+ * Changes the administrator's name from `from` to `name` through My account's name route, for the
+ * account the account read answers (D-8).
+ */
+async function changeName(base, cookies, from, name) {
+  const { accountId } = await expectAccount(base, cookies, from);
+  const response = await fetch(base + "/api/v1/account/name", {
+    method: "POST",
+    headers: fromApp(base, cookies),
+    body: JSON.stringify({ accountId, name }),
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  });
+  const body = await response.json().catch(() => null);
+  if (response.status !== 200 || body?.name !== name) fail(`POST /api/v1/account/name answered ${response.status} ${body?.error?.code ?? "without the new name"}.`);
 }
 
 /** Fails `count` sign-ins for an email with no account; each must get the one refusal. */

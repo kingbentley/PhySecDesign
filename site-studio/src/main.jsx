@@ -2,20 +2,248 @@
 // taken from the address into memory and the address loses its fragment (story 1.4, D-1, D-8;
 // review finding 3). ES modules run in import order, so this import must stay the first.
 import { invitationSecret, isInvitePath } from "./admin/invitationAddress.js";
-import React, { Suspense, lazy, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.jsx";
 import { RevisionReviewPage } from "./RevisionReview.jsx";
 import { readReviewLink } from "./reviewClient.js";
 import { SETUP_PATH, isSetupPath, readSession, readSetupState } from "./admin/setupState.js";
+import { openLayer } from "./modalLayer.js";
+import { createUsePing, firstShowPingDue } from "./sessionUse.js";
+import { needsConfirmingRead, postSessionChange, subscribeSessionChanges } from "./sessionChannel.js";
+import {
+  pageStorage,
+  parseEntry,
+  pendingExpired,
+  pendingKey,
+  purgePending,
+  readPendingName,
+  removePending,
+  removePendingIfEquals,
+  removedEntryHolds,
+  writePendingName,
+} from "./account/pendingInput.js";
+import { REFUSALS } from "../shared/refusal.ts";
 import "./styles.css";
+// The session-ended dialog's own styles, here so its opaque backdrop is drawn even when the sign-in
+// form's code could not be loaded (story 1.6, spec 7a1).
+import "./admin/signin.css";
+
+// The sign-in page's code, loaded once and kept (story 1.6, spec 7a1): preloaded as the app opens,
+// so the session-ended dialog can show its forms without a request. A failed load is kept as failed
+// until something asks again with `retry` (the dialog's Try again, or the full page, which shows
+// its own load failure as before); a page reload is never needed.
+let signInModule = null;
+let signInLoad = null;
+let signInRetries = 0;
+const importSignInPage = () => import("./admin/SignInPage.jsx");
+/**
+ * The address of the sign-in page's chunk, read from the import above as the build wrote it.
+ * Chromium and WebKit both keep a failed import as failed for the life of the document, so asking
+ * for the same address again fails again; a retry asks for the chunk with a query added, which the
+ * browser fetches afresh. Null if the address cannot be found: the retry then asks as before.
+ */
+function signInChunkAddress() {
+  const found = /["'`]([^"'`]*SignInPage[^"'`]*\.jsx?)["'`]/.exec(String(importSignInPage));
+  if (!found) return null;
+  try {
+    const address = new URL(found[1], import.meta.url);
+    return address.origin === location.origin ? address.href : null;
+  } catch {
+    return null;
+  }
+}
+function loadSignIn({ retry = false } = {}) {
+  if (signInModule) return Promise.resolve(signInModule);
+  if (signInLoad && !(retry && signInLoad.failed)) return signInLoad.promise;
+  const address = signInLoad?.failed ? signInChunkAddress() : null;
+  const load = { failed: false, promise: null };
+  const importing = address ? import(/* @vite-ignore */ `${address}?retry=${++signInRetries}`) : importSignInPage();
+  load.promise = importing.then((module) => {
+    signInModule = module;
+    return module;
+  }, (error) => {
+    load.failed = true;
+    throw error;
+  });
+  signInLoad = load;
+  return load.promise;
+}
 
 // The set-up page (S-25), the sign-in page (S-26) and the invitation page (S-27) load only when
 // they are needed.
 const SetupPage = lazy(() => import("./admin/SetupPage.jsx"));
-const SignInPage = lazy(() => import("./admin/SignInPage.jsx"));
-const SignInUnknown = lazy(() => import("./admin/SignInPage.jsx").then((module) => ({ default: module.SignInUnknown })));
+const SignInPage = lazy(() => loadSignIn({ retry: true }));
+const SignInUnknown = lazy(() => loadSignIn({ retry: true }).then((module) => ({ default: module.SignInUnknown })));
 const InvitationPage = lazy(() => import("./admin/InvitationPage.jsx"));
+
+const SESSION_ENDED_HEADING = "Your session has ended";
+const SESSION_ENDED_TEXT = "Sign in again to carry on. What you were doing is kept on this page.";
+const SIGN_IN_FORM_NOT_LOADED = "The sign-in form could not be loaded. Check the connection and try again.";
+// Shown by a form whose request was refused as not signed in while this browser is still signed in
+// as the same account (story 1.6, E1, finding 16).
+const SESSION_RENEWED = "That did not go through because your session was renewed meanwhile. Try again.";
+// A refused request's session read retired by a newer change of session is read again, this often
+// at most, before it is taken as one that cannot be checked.
+const SESSION_LOST_READS = 3;
+// What started a session read (story 1.6, spec 7b): a visibility change, or another tab's message.
+// Reads coalesced into one take the strongest: a `signed-out` message's read shows the full sign-in
+// page when the session is gone (E5); a `session-changed` message's read acts as a visibility read
+// but posts nothing when it moves the page into `ended` (E4); a visibility read posts that move (E3).
+const SOURCE_STRENGTH = { visibility: 0, "session-changed": 1, "signed-out": 2 };
+function strongerSource(a, b) {
+  if (!a) return b ?? null;
+  if (!b) return a;
+  return SOURCE_STRENGTH[b] > SOURCE_STRENGTH[a] ? b : a;
+}
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/**
+ * The session-ended dialog (story 1.6, spec 7a1; D-10, finding 18): drawn on the document's body
+ * over the mounted app, behind an opaque backdrop. It is the top of the dialog stack
+ * (`modalLayer.js`): everything else under the body is inert and hidden from assistive technology
+ * while it is open, only its key handler acts (Tab and Shift+Tab stay inside; Escape does
+ * nothing), and no key pressed in it reaches the app's own handlers. Focus moves to its heading as
+ * it opens and goes back where it was when it closes. It shows `SignInPage` with
+ * `variant="dialog"`, or, when the read after its sign-in could not be checked, `SignInUnknown`'s
+ * text and Try again; when the sign-in form's code could not be loaded, a line and Try again,
+ * which loads it again.
+ */
+function SessionEndedDialog({ installationName, checkFailed, onRecheck, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, closingSignedIn, pendingSignOut }) {
+  const backdrop = useRef(null);
+  const heading = useRef(null);
+  const [module, setModule] = useState(signInModule);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const live = useRef(true);
+  const layer = useRef(null);
+
+  useLayoutEffect(() => {
+    live.current = true;
+    const previous = document.activeElement;
+    layer.current = openLayer({ element: backdrop.current, isolate: true });
+    const element = backdrop.current;
+    // Opened as a modal; should that fail, it is shown as an ordinary fixed overlay over the inert
+    // page (its style's z-index), so the sign-in form is never hidden.
+    const open = () => {
+      try { element?.showModal(); } catch { element?.setAttribute("open", ""); }
+    };
+    open();
+    // Only signing in or the dialog's Sign out closes it: should the browser close it anyway (a
+    // close request it lets through), it is opened again at once, with focus on its heading.
+    const reopen = () => {
+      if (!live.current || !element?.isConnected || element.open) return;
+      open();
+      heading.current?.focus();
+    };
+    element?.addEventListener("close", reopen);
+    heading.current?.focus();
+    return () => {
+      live.current = false;
+      element?.removeEventListener("close", reopen);
+      if (element?.open) element.close();
+      // My account, if open beneath, reads its data again, only after a same-account sign-in (D-10).
+      layer.current?.close({ resume: closingSignedIn?.() === true });
+      layer.current = null;
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (module) return;
+    loadSignIn().then((loaded) => { if (live.current) setModule(loaded); }, () => { if (live.current) setLoadFailed(true); });
+  }, [module]);
+
+  useEffect(() => {
+    function keydown(event) {
+      if (!layer.current?.isTop()) return;
+      // A key whose target is outside the dialog (focus fell to the page's body as the dialog's
+      // content changed) goes no further either: nothing behind the dialog acts on it.
+      if (backdrop.current && !backdrop.current.contains(event.target)) event.stopPropagation();
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      if (event.key !== "Tab" || !backdrop.current) return;
+      const items = [...backdrop.current.querySelectorAll(FOCUSABLE)].filter((element) => element.offsetParent !== null || element === document.activeElement);
+      if (items.length === 0) { event.preventDefault(); heading.current?.focus(); return; }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      const inside = backdrop.current.contains(active);
+      const outOfOrder = inside && !items.includes(active);
+      const beforeFirst = outOfOrder && Boolean(first.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_PRECEDING);
+      const afterLast = outOfOrder && Boolean(last.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING);
+      if (event.shiftKey && (active === first || !inside || beforeFirst)) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && (active === last || !inside || afterLast)) { event.preventDefault(); first.focus(); }
+    }
+    // Keys pressed in the dialog stop here, so the app's own shortcuts (Escape, undo) never act on
+    // the page behind it.
+    const element = backdrop.current;
+    const contain = (event) => event.stopPropagation();
+    document.addEventListener("keydown", keydown, true);
+    element?.addEventListener("keydown", contain);
+    return () => {
+      document.removeEventListener("keydown", keydown, true);
+      element?.removeEventListener("keydown", contain);
+    };
+  }, []);
+
+  async function retryLoad() {
+    if (loading) return;
+    setLoading(true);
+    try {
+      const loaded = await loadSignIn({ retry: true });
+      if (live.current) { setLoadFailed(false); setModule(loaded); }
+    } catch {
+      // Still not loaded: the line and Try again stay.
+    } finally {
+      if (live.current) setLoading(false);
+    }
+  }
+
+  let body = null;
+  if (module && checkFailed) {
+    body = <module.SignInUnknown variant="dialog" onRetry={onRecheck}/>;
+  } else if (module) {
+    body = (
+      <module.default
+        variant="dialog" installationName={installationName} onSignedIn={onSignedIn} onSessionEnded={onSessionEnded}
+        onSessionChanging={onSessionChanging} onSignedOut={onSignedOut} onInFlight={onInFlight} pendingSignOut={pendingSignOut}
+      />
+    );
+  } else if (loadFailed) {
+    body = (
+      <div className="signin-dialog-body">
+        <p className="signin-lead" role="alert">{SIGN_IN_FORM_NOT_LOADED}</p>
+        <button type="button" className="signin-button" onClick={retryLoad} aria-disabled={loading ? true : undefined}>Try again</button>
+      </div>
+    );
+  }
+
+  // A native dialog opened with `showModal()` (follow-up to spec 7a1): the browser puts it last in
+  // the top layer, so it is drawn above any of the app's own pop-ups (also native modals, opened
+  // earlier) and makes everything else inert; when it closes, a pop-up opened earlier is the top
+  // modal again, as it was. Escape does nothing (its `cancel` is refused). `closedby="none"` asks a
+  // browser that supports it to send the dialog no close request at all (Android's back gesture, an
+  // assistive technology's escape), as a precaution: unverified on phones (spec 7a2; the check is
+  // story 10.6's). A browser without it ignores the attribute.
+  return createPortal(
+    <dialog
+      ref={backdrop} className="signin-dialog-backdrop" data-testid="session-ended" aria-modal="true" aria-labelledby="session-ended-heading"
+      closedby="none" onCancel={(event) => event.preventDefault()}
+    >
+      <div className="signin-dialog">
+        <h2 id="session-ended-heading" ref={heading} tabIndex={-1}>{SESSION_ENDED_HEADING}</h2>
+        <p className="signin-lead">{SESSION_ENDED_TEXT}</p>
+        {body}
+      </div>
+    </dialog>,
+    document.body,
+  );
+}
 
 // If a page's code cannot be loaded (a dropped connection, or a deploy replaced the files the page
 // was built with), say so instead of leaving the page blank.
@@ -62,19 +290,49 @@ function wellFormedReviewLink(hash) {
 // Signed out, only a well-formed reviewer link skips sign-in, also when it arrives by a hash change
 // on the sign-in page (D-14); anything else shows the sign-in page. When the session read could not
 // be checked, the "Sign-in cannot be checked" page offers Try again (D-7 amended).
-function Signed({ session, onSignedIn, onSignedOut, onSessionEnded, onRetry }) {
+//
+// Story 1.6, spec 7a1 (D-10): in `ended`, the session this page showed was found signed out after
+// the person had done something in it. The app stays mounted, exactly as it was (the same element
+// in the same place, so nothing is remounted), and the session-ended dialog is drawn over it.
+//
+// Story 1.6, spec 7b: `onDeliberateOpening` (the use ping on My account and the invite panel) and
+// `onSessionRotated` (this tab's own token rotation, told to the other tabs) go to the app.
+//
+// Story 1.6, spec 8 (D-14): `pending` holds the pending input's parts for the app: `input` (My
+// account's unsaved name, held here), `offer` (the notice, or null), `myAccountRequest` (Review
+// opens My account) and `signOut` (the warning's check and the removal before a sign-out).
+function Signed({ session, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onRetry, onDeliberateOpening, onSessionRotated, ended, pending }) {
   const hash = useSyncExternalStore(observeHash, currentHash);
-  if (session.kind === "signedIn" || session.kind === "none") {
+  if (session.kind === "signedIn" || session.kind === "ended" || session.kind === "none") {
     const access = readReviewLink(hash);
-    if (access) return <RevisionReviewPage key={hash} access={access}/>;
-    // Keyed on the account's identifier, not its name: two accounts may share a name (CAP-9).
-    const account = session.kind === "signedIn" ? { name: session.name, role: session.role } : null;
-    return <App key={session.kind === "signedIn" ? `account:${session.accountId}` : "none"} account={account} onSignedOut={onSignedOut}/>;
+    const withAccount = session.kind !== "none";
+    // Keyed on the account's identifier, not its name: two accounts may share a name (CAP-9). So a
+    // name saved on My account is applied with the same key and <App> is not remounted (story 1.6).
+    // The identifier goes to My account too, which shows only this account (pull request 14, review round 1).
+    const account = withAccount ? { name: session.name, role: session.role, accountId: session.accountId } : null;
+    const page = access
+      ? <RevisionReviewPage key={hash} access={access}/>
+      : (
+        <App
+          key={withAccount ? `account:${session.accountId}` : "none"} account={account}
+          onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}
+          onSessionLost={onSessionLost} onDeliberateOpening={withAccount ? onDeliberateOpening : undefined}
+          onSessionRotated={withAccount ? onSessionRotated : undefined}
+          pendingInput={withAccount ? pending?.input : undefined} pendingOffer={withAccount ? pending?.offer ?? null : null}
+          myAccountRequest={pending?.myAccountRequest ?? 0} pendingSignOut={withAccount ? pending?.signOut : undefined}
+        />
+      );
+    return (
+      <>
+        {page}
+        {session.kind === "ended" && <SessionEndedDialog installationName={session.installationName} {...ended} pendingSignOut={pending?.signOut}/>}
+      </>
+    );
   }
   const access = wellFormedReviewLink(hash);
   if (access) return <RevisionReviewPage key={hash} access={access}/>;
   if (session.kind === "unknown") return <Lazy page="sign-in"><SignInUnknown onRetry={onRetry}/></Lazy>;
-  return <Lazy page="sign-in"><SignInPage installationName={session.installationName} onSignedIn={onSignedIn} onSessionEnded={onSessionEnded}/></Lazy>;
+  return <Lazy page="sign-in"><SignInPage installationName={session.installationName} onSignedIn={onSignedIn} onSessionEnded={onSessionEnded} onSessionChanging={onSessionChanging}/></Lazy>;
 }
 
 // While the installation has no users, every address shows set-up at /setup (story 1.2). Once an
@@ -104,28 +362,598 @@ function Start() {
     return () => { live.current = false; };
   }, []);
 
+  // Story 1.6, spec 8 (D-14; CA-20, CA-48): My account's unsaved name, held here, above My account,
+  // so closing it (or storage that throws) loses nothing on the page: `{ accountId, value,
+  // changedAt }` or null, mirrored to storage under its account's key on each change. Only for the
+  // account the page shows (`signedIn` or `ended`); every other kind holds none. A tab never takes
+  // another tab's typing into it: storage is read only to offer an entry when the app opens (the
+  // notice, `offer`) and, through the `storage` event, to drop this value when its entry was removed.
+  const [pending, setPending] = useState(null);
+  const pendingNow = useRef(null);
+  const holdPending = useCallback((next) => {
+    pendingNow.current = next;
+    if (live.current) setPending(next);
+  }, []);
+  // The notice offering an entry again: `{ accountId, value, changedAt }` or null.
+  const [offer, setOffer] = useState(null);
+  const offerNow = useRef(null);
+  const holdOffer = useCallback((next) => {
+    offerNow.current = next;
+    if (live.current) setOffer(next);
+  }, []);
+  // Each Review asks the account menu to open My account.
+  const [myAccountRequest, setMyAccountRequest] = useState(0);
+  // Whether My account's Profile is mounted (it then shows this tab's value).
+  const profileShown = useRef(false);
+  const dropPending = useCallback(() => {
+    holdPending(null);
+    holdOffer(null);
+  }, [holdPending, holdOffer]);
+
+  /**
+   * The app opened, or a sign-in completed, as `accountId` (whose saved name is `savedName`): an
+   * entry of that account, its age checked again, is offered by the notice. When this tab holds a
+   * value of its own for the account (a sign-in in place), the notice offers that value, never
+   * another tab's, and none while My account shows it. An entry that only repeats the saved name is
+   * nothing unsaved: it goes, and nothing is offered.
+   */
+  const offerPending = useCallback((accountId, savedName) => {
+    const storage = pageStorage();
+    const entry = readPendingName({ storage, accountId, now: Date.now() });
+    const mine = pendingNow.current?.accountId === accountId ? pendingNow.current : null;
+    if (!entry || (mine && profileShown.current)) {
+      holdOffer(null);
+      return;
+    }
+    if (!mine && entry.value === savedName) {
+      removePendingIfEquals({ storage, accountId, value: entry.value });
+      holdOffer(null);
+      return;
+    }
+    const offered = mine ?? entry;
+    holdOffer({ accountId, value: offered.value, changedAt: offered.changedAt, own: Boolean(mine) });
+  }, [holdOffer]);
+
+  // The purge (D-14, ruling for finding 19) whenever the page becomes visible, before the session
+  // read the visibility change starts (this listener is added first); at the load it runs before
+  // the page is drawn (below, beside `createRoot`). This tab's own value goes too once 7 days old.
+  useEffect(() => {
+    function shown() {
+      if (document.visibilityState !== "visible") return;
+      const now = Date.now();
+      // The purge reads the clock after each entry it reads (pull request 14, review round 1).
+      purgePending({ storage: pageStorage(), now: () => Date.now() });
+      if (pendingNow.current && pendingExpired(pendingNow.current.changedAt, now)) holdPending(null);
+      if (offerNow.current && pendingExpired(offerNow.current.changedAt, now)) holdOffer(null);
+    }
+    document.addEventListener("visibilitychange", shown);
+    return () => document.removeEventListener("visibilitychange", shown);
+  }, [holdPending, holdOffer]);
+
+  // Another tab removed this account's entry (a deliberate sign-out or the purge): this tab's value
+  // is dropped when the entry held it; a value of its own that another tab's later typing had
+  // overwritten in storage is kept (it is dropped on the `signed-out` message, E5). This tab's value
+  // never takes anything from the event. A notice offering the stored entry follows it: another
+  // tab's newer typing replaces what it offers, and a removed entry takes it away.
+  useEffect(() => {
+    function changed(event) {
+      if (typeof event.key !== "string") return;
+      const offered = offerNow.current;
+      if (offered && event.key === pendingKey(offered.accountId)) {
+        const name = event.newValue === null ? null : parseEntry(event.newValue)?.name ?? null;
+        if (!name) holdOffer(null);
+        else if (!offered.own) holdOffer({ ...offered, value: name.value, changedAt: name.changedAt });
+      }
+      if (event.newValue !== null) return;
+      const mine = pendingNow.current;
+      // The removed entry must be this tab's draft itself, its `changedAt` too: the same text written
+      // again after the removal is a newer draft (pull request 14, review round 1).
+      if (mine && event.key === pendingKey(mine.accountId) && removedEntryHolds(event.oldValue, mine)) holdPending(null);
+    }
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [holdPending, holdOffer]);
+
+  // Counts the session states applied, so a read can tell whether a newer one was applied while it
+  // ran (`signedInFromPage`).
+  const sessionApplied = useRef(0);
+  // Counts the conclusive answers (signed in or signed out) of the visibility and message reads,
+  // applied or not: a newer read that found the session signed out on the sign-in page changes
+  // nothing on screen, yet makes an older sign-in-page read stale (`signedInFromPage`; pull request
+  // 14, review round 1). A read that cannot be checked, or is still running, does not count.
+  const sessionObserved = useRef(0);
+  // Story 1.6, spec 7a1 (ruling 3): whether the person has done something deliberate in the app
+  // since it last opened (typed in a field, submitted a form, or pressed something, such as opening
+  // a dialog). Until then a session found signed out shows the full sign-in page: there is nothing
+  // to keep. Only what happens while the app is shown counts, not the sign-in page's own fields or
+  // the session-ended dialog; it starts again each time the app opens from the sign-in page.
+  const deliberate = useRef(false);
   const applySession = useCallback((next) => {
     if (!live.current) return;
     if (next.installationName !== undefined) installationName.current = next.installationName;
+    const before = sessionNow.current?.kind;
+    if (next.kind === "signedIn" && before !== "signedIn" && before !== "ended") deliberate.current = false;
+    // Spec 7b: a page loaded hidden that leaves the app before its first show has no page-open ping
+    // left to send; a later visibility change must not send one.
+    if (next.kind !== "signedIn" && next.kind !== "ended" && pageOpen.current) pageOpen.current.loadedHidden = false;
+    sessionApplied.current += 1;
     sessionNow.current = next;
     setSession(next);
+    // Spec 8: pending input belongs to the account the page shows; every other kind holds none. The
+    // app opening as an account (a load, a sign-in, or the dialog closing) offers its entry.
+    const shows = next.kind === "signedIn" || next.kind === "ended";
+    if (!shows || pendingNow.current?.accountId !== next.accountId) holdPending(null);
+    if (!shows || offerNow.current?.accountId !== next.accountId) holdOffer(null);
+    if (next.kind === "signedIn" && before !== "signedIn") offerPending(next.accountId, next.name);
+  }, [holdPending, holdOffer, offerPending]);
+
+  // The `ended` kind for the account the page showed (spec 7a1), when a read finds the session
+  // signed out after something was done in the app; null when the full sign-in page is due (nothing
+  // done yet, or at /invite, story 1.4's D-4).
+  const endedFrom = useCallback((previous, next) => {
+    if (previous?.kind !== "signedIn" || next.kind !== "signedOut" || !deliberate.current || isInvitePath(location.pathname)) return null;
+    return {
+      kind: "ended", accountId: previous.accountId, name: previous.name, role: previous.role,
+      installationName: next.installationName ?? previous.installationName ?? installationName.current,
+    };
   }, []);
 
-  // The sign-in page confirmed a sign-out of a session the browser may hold (`endAbandonedSession`):
-  // a visibility read started before it may have found that session and must not open the app with
-  // it; reads started afterwards apply as usual. If one already applied it and the app is opening,
-  // the page reloads so it shows the truth (pull request 13, review round 5).
-  const sessionEnded = useCallback(() => {
-    sessionCheck.current += 1;
-    if (sessionNow.current?.kind === "signedIn") location.reload();
+  // Story 1.6, spec 7b (ruling 1): the `session-changed` messages from other tabs, counted, and the
+  // page's time when the last one came, for the confirming read.
+  const changedMessages = useRef(0);
+  const lastChangedAt = useRef(null);
+  // The `signed-out` messages from other tabs, counted (`signedInAgain`; review round 1).
+  const signedOutMessages = useRef(0);
+
+  /**
+   * A session read under the generation rule (it takes the next `sessionCheck`; null when a newer
+   * one retired it). Ruling 1's confirming read: signed in, a read answered signed out while a
+   * `session-changed` message came within the last 2 seconds or while it ran is read once more, so
+   * a token rotation in another tab (whose old cookie answers signed out) does not end the page.
+   */
+  const readConfirmed = useCallback(async () => {
+    let confirmed = false;
+    for (;;) {
+      const seen = changedMessages.current;
+      const startedAt = Date.now();
+      const mine = ++sessionCheck.current;
+      const next = await readSession();
+      if (!live.current || mine !== sessionCheck.current) return null;
+      if (!confirmed && sessionNow.current?.kind === "signedIn" && needsConfirmingRead({
+        answer: next.kind, messagesBefore: seen, messagesNow: changedMessages.current, lastMessageAt: lastChangedAt.current, now: startedAt,
+      })) {
+        confirmed = true;
+        continue;
+      }
+      return next;
+    }
   }, []);
+
+  // This tab's own first move into `ended` (a read it started itself, not one a message started):
+  // the other tabs are told, so each runs one read (D-11).
+  const enterEnded = useCallback((ended) => {
+    applySession(ended);
+    postSessionChange("session-changed");
+  }, [applySession]);
+
+  // A change of session is under way or has just been applied (a sign-in, a second step or a
+  // sign-out sent from the sign-in page, their replies, and the callbacks below): a visibility read
+  // started before it is not applied (story 1.6, spec 5, ruling 1; review round 5's T14).
+  const sessionChanging = useCallback(() => {
+    sessionCheck.current += 1;
+  }, []);
+
+  // The sign-in page confirmed a sign-out of a session the browser may hold (`endAbandonedSession`,
+  // `endLeftSession`): a visibility read started before it may have found that session and must not
+  // open the app with it; reads started afterwards apply as usual. If one already applied it and the
+  // app is opening or open, the page reloads so it shows the truth (pull request 13, review round 5).
+  // This is the only reload after such a sign-out: after any other change of page (a reviewer link
+  // arriving by a hash change, for example) nothing reloads (story 1.6, D-13).
+  const sessionEnded = useCallback(() => {
+    sessionChanging();
+    if (sessionNow.current?.kind === "signedIn") location.reload();
+  }, [sessionChanging]);
+
+  // My account saved a change to the account (story 1.6, spec 6: the name): the session is read
+  // again and applied, so the account menu shows the new name without a reload or a remount (the
+  // same account keeps `<App>`'s key). The read takes the next generation, as every session read
+  // does, so it retires a visibility read in flight; it therefore applies what it finds as that read
+  // would: signed out shows the sign-in page, another account reloads (not at /invite), and a read
+  // that cannot be checked changes nothing.
+  const accountChanged = useCallback(async () => {
+    const next = await readConfirmed();
+    if (!next || (next.kind !== "signedIn" && next.kind !== "signedOut")) return;
+    const previous = sessionNow.current;
+    if ((previous?.kind === "signedIn" || previous?.kind === "ended") && next.kind === "signedIn" && previous.accountId !== next.accountId && !isInvitePath(location.pathname)) {
+      location.reload();
+      return;
+    }
+    // In `ended` the session-ended dialog stays until a sign-in; signed in, a session found signed
+    // out after something was done moves to `ended`, as the visibility read does (spec 7a1).
+    if (previous?.kind === "ended" && next.kind === "signedOut") return;
+    const ended = endedFrom(previous, next);
+    if (ended) enterEnded(ended);
+    else applySession(next);
+  }, [applySession, endedFrom, enterEnded, readConfirmed]);
+
+  // E1 (story 1.6, spec 7a2; D-10, finding 16): a request of the open app (a form, or My account's
+  // read) was refused as not signed in. The refusal may come from a cookie this browser has since
+  // replaced (a sign-in or a token rotation in this or another tab), so nothing is shown before a
+  // session read answers. The same account: the page stays, and the form shows the renewed-meanwhile
+  // line. Another account: the page reloads as that account (not at /invite, story 1.4's D-4).
+  // Signed out: the session-ended dialog over the app (`ended`), or the full sign-in page when
+  // nothing was done yet (ruling 3). A read that cannot be checked leaves the page as it is, and the
+  // form shows the refusal's own message. In `ended` (or any other kind) a late refusal is ignored:
+  // the app is inert under the dialog. Resolves to the line the form shows, or null for none.
+  //
+  // The read takes the next generation, as every session read does; if a newer change of session
+  // retires it (this tab's own token rotation applied meanwhile, say), its answer may come from the
+  // rotated-away cookie, so it is read again, a few times at most. Refusals that arrive while one
+  // such read runs share it (`sessionLost`, below), so they never retire each other's reads.
+  const readAfterRefusal = useCallback(async () => {
+    const notSignedIn = REFUSALS.not_signed_in.message;
+    for (let attempt = 0; attempt < SESSION_LOST_READS; attempt += 1) {
+      if (sessionNow.current?.kind !== "signedIn") return null;
+      const next = await readConfirmed();
+      if (!live.current) return null;
+      if (next === null) continue;
+      const previous = sessionNow.current;
+      if (previous?.kind !== "signedIn") return null;
+      if (next.kind === "signedIn") {
+        // The app is never shown at /invite (story 1.4's D-4), so another account always reloads.
+        if (next.accountId !== previous.accountId) {
+          location.reload();
+          return null;
+        }
+        if (next.name !== previous.name || next.role !== previous.role) applySession(next);
+        return SESSION_RENEWED;
+      }
+      if (next.kind === "signedOut") {
+        // Another tab's deliberate sign-out has a read of its own coming: waiting for this one
+        // (`afterRefusalRead`, the round's Edge Case Hunter, 2026-11-29) or already running, started
+        // before it (`checkRun`'s source or pending source; review round 4). Then the full sign-in
+        // page, as that read will show, with no dialog and nothing posted (E5).
+        const run = checkRun.current;
+        if (afterRefusalRead.current === "signed-out" || run?.source === "signed-out" || run?.pending === "signed-out") {
+          applySession(next);
+          return null;
+        }
+        const ended = endedFrom(previous, next);
+        if (ended) enterEnded(ended);
+        else applySession(next);
+        return null;
+      }
+      return notSignedIn;
+    }
+    return notSignedIn;
+  }, [applySession, endedFrom, enterEnded, readConfirmed]);
+
+  const lostRead = useRef(null);
+  // The strongest message source whose read waits for the refusal's read to settle (`checkSession`).
+  const afterRefusalRead = useRef(null);
+  // The visibility or message read running (`checkSession`), with its source and pending source.
+  const checkRun = useRef(null);
+  const sessionLost = useCallback(() => {
+    if (!lostRead.current) lostRead.current = readAfterRefusal().finally(() => { lostRead.current = null; });
+    return lostRead.current;
+  }, [readAfterRefusal]);
+
+  // The use ping (story 1.6, spec 7b; D-1, criterion 11): one per page, reading the page's clock.
+  // Only the three callers below send it: the page opening, a sign-in in place, and a deliberate
+  // opening; never a timer, a visibility change (but a hidden load's first show), a message or a
+  // read.
+  const usePing = useRef(null);
+  if (usePing.current === null) usePing.current = createUsePing();
+  // Whether the load's session read has decided the page-open ping, whether the page was loaded
+  // hidden (the ping then waits for the first show), and whether the page-open ping went out.
+  const pageOpen = useRef({ decided: false, loadedHidden: false, sent: false });
+
+  // E2: the page-open ping was refused on a load, before any deliberate action. A read: signed out
+  // shows the full sign-in page, never the dialog; the same account stays; another account reloads;
+  // a read that cannot be checked changes nothing. Should the person have done something while the
+  // ping was out, ruling 3 decides as everywhere else: the dialog, which keeps it.
+  const refusedOnLoad = useCallback(async () => {
+    const next = await readConfirmed();
+    const previous = sessionNow.current;
+    if (!next || previous?.kind !== "signedIn") return;
+    if (next.kind === "signedIn") {
+      if (next.accountId !== previous.accountId) { location.reload(); return; }
+      if (next.name !== previous.name || next.role !== previous.role) applySession(next);
+      return;
+    }
+    if (next.kind !== "signedOut") return;
+    const ended = endedFrom(previous, next);
+    if (ended) enterEnded(ended);
+    else applySession(next);
+  }, [applySession, endedFrom, enterEnded, readConfirmed]);
+
+  /** The page-open ping, once per page load; always sent. */
+  const pageOpened = useCallback(async () => {
+    if (pageOpen.current.sent) return;
+    pageOpen.current.sent = true;
+    const outcome = await usePing.current.pageOpened();
+    if (outcome === "signedOut" && live.current) refusedOnLoad();
+  }, [refusedOnLoad]);
+
+  /**
+   * The load's session read answered: signed in and visible sends the page-open ping now; signed in
+   * and hidden waits for the first show. Not at /invite, where the app is never shown.
+   */
+  const decidePageOpen = useCallback((next) => {
+    if (pageOpen.current.decided) return;
+    pageOpen.current.decided = true;
+    if (next.kind !== "signedIn" || isInvitePath(location.pathname)) return;
+    if (document.visibilityState === "visible") pageOpened();
+    else pageOpen.current.loadedHidden = true;
+  }, [pageOpened]);
+
+  // A deliberate in-app opening (My account, the invite panel): a ping unless one went out less than
+  // 60 seconds before, only while the page is visible and signed in. A refusal is E1.
+  const deliberateOpening = useCallback(async () => {
+    if (sessionNow.current?.kind !== "signedIn" || document.visibilityState !== "visible") return;
+    const outcome = await usePing.current.deliberateOpening();
+    if (outcome === "signedOut" && live.current) sessionLost();
+  }, [sessionLost]);
+
+  // The sign-in in place (E6, the same account): always sent. A refusal is E1.
+  const signedInInPlace = useCallback(async () => {
+    const outcome = await usePing.current.signedInInPlace();
+    if (outcome === "signedOut" && live.current) sessionLost();
+  }, [sessionLost]);
+
+  // This tab's own token rotation (a password change, "Sign out everywhere else") succeeded: the
+  // other tabs are told, so a read of theirs on the old cookie is confirmed (ruling 1).
+  const sessionRotated = useCallback(() => {
+    postSessionChange("session-changed");
+  }, []);
+
+  // Spec 8: the account whose pending input the page may hold, or null.
+  const shownAccountId = () => {
+    const kind = sessionNow.current?.kind;
+    return kind === "signedIn" || kind === "ended" ? sessionNow.current.accountId : null;
+  };
+
+  // My account's Name field changed: this tab's value, mirrored at once. Typed back to the saved
+  // name, nothing is pending, and the entry goes if it still holds this tab's value.
+  const pendingChanged = useCallback((value, saved) => {
+    const accountId = shownAccountId();
+    if (accountId === null) return;
+    const storage = pageStorage();
+    holdOffer(null);
+    const before = pendingNow.current;
+    if (value === saved) {
+      holdPending(null);
+      if (before?.accountId === accountId) removePendingIfEquals({ storage, accountId, value: before.value });
+      return;
+    }
+    const changedAt = Date.now();
+    holdPending({ accountId, value, changedAt });
+    writePendingName({ storage, accountId, value, changedAt });
+  }, [holdPending, holdOffer]);
+
+  // A name was saved: the value goes if it is still what was sent, and the entry only while it still
+  // holds it (compare and delete, ruling 4), so another tab's later typing stays.
+  const pendingSaved = useCallback((sent) => {
+    const mine = pendingNow.current;
+    if (!mine || mine.accountId !== shownAccountId() || mine.value !== sent) return;
+    holdPending(null);
+    removePendingIfEquals({ storage: pageStorage(), accountId: mine.accountId, value: sent });
+  }, [holdPending]);
+
+  // "Discard change": the value goes, and the entry while it still holds it.
+  const pendingDiscarded = useCallback(() => {
+    const mine = pendingNow.current;
+    holdPending(null);
+    holdOffer(null);
+    if (mine) removePendingIfEquals({ storage: pageStorage(), accountId: mine.accountId, value: mine.value });
+  }, [holdPending, holdOffer]);
+
+  const pendingShown = useCallback((shown) => {
+    profileShown.current = shown;
+  }, []);
+
+  // The notice's Review: My account opens with the value offered (this tab's own, when it holds
+  // one, which is then what the notice offered). The entry's time is kept, so its 7 days are not
+  // restarted.
+  const reviewOffer = useCallback(() => {
+    const offered = offerNow.current;
+    if (!offered || offered.accountId !== shownAccountId()) return;
+    holdOffer(null);
+    if (pendingNow.current?.accountId !== offered.accountId) {
+      holdPending({ accountId: offered.accountId, value: offered.value, changedAt: offered.changedAt });
+    }
+    setMyAccountRequest((count) => count + 1);
+  }, [holdPending, holdOffer]);
+
+  // The notice's Discard: the offered entry goes (while it still holds what was offered), and so
+  // does this tab's value, so My account shows the saved name.
+  const discardOffer = useCallback(() => {
+    const offered = offerNow.current;
+    if (!offered) return;
+    const mine = pendingNow.current;
+    holdOffer(null);
+    holdPending(null);
+    const storage = pageStorage();
+    removePendingIfEquals({ storage, accountId: offered.accountId, value: offered.value });
+    if (mine && mine.accountId === offered.accountId && mine.value !== offered.value) {
+      removePendingIfEquals({ storage, accountId: mine.accountId, value: mine.value });
+    }
+  }, [holdPending, holdOffer]);
+
+  // A deliberate sign-out (E7, E8): the warning is due when the account has an entry in storage;
+  // confirmed, the entry and this tab's value go (the field shows the saved name) before the request
+  // is sent, and nothing writes them back, whatever the sign-out's answer (ruling 5).
+  const signOutPending = useRef(null);
+  if (signOutPending.current === null) {
+    signOutPending.current = {
+      has: () => {
+        const accountId = shownAccountId();
+        return accountId !== null && readPendingName({ storage: pageStorage(), accountId, now: Date.now() }) !== null;
+      },
+      remove: () => {
+        const accountId = shownAccountId();
+        if (accountId !== null) removePending({ storage: pageStorage(), accountId });
+        holdPending(null);
+        holdOffer(null);
+      },
+    };
+  }
+
+  // What counts as deliberate (`deliberate`, above).
+  useEffect(() => {
+    function acted(event) {
+      if (sessionNow.current?.kind !== "signedIn") return;
+      if (event.target instanceof Element && event.target.closest('[data-testid="session-ended"]')) return;
+      deliberate.current = true;
+    }
+    const kinds = ["input", "submit", "click"];
+    for (const kind of kinds) document.addEventListener(kind, acted, true);
+    return () => { for (const kind of kinds) document.removeEventListener(kind, acted, true); };
+  }, []);
+
+  // The sign-in page's code is loaded as soon as the app opens, so the session-ended dialog can show
+  // its forms at once; a failure here is shown only if the dialog opens (spec 7a1).
+  const preloadSignIn = session?.kind === "signedIn";
+  useEffect(() => {
+    if (preloadSignIn) loadSignIn().catch(() => {});
+  }, [preloadSignIn]);
+
+  // The session-ended dialog's state (spec 7a1): its sign-in or second step in flight, a visibility
+  // read waiting for it to settle, and the read after its sign-in that could not be checked.
+  //
+  // Story 1.6, spec 7b: message-started reads wait as visibility reads do. While held they are
+  // coalesced into one: `deferredCheck` is the strongest source that waited (a `signed-out` message,
+  // then a `session-changed` message, then a visibility change), and it runs only if the dialog is
+  // still open. Only the dialog holds reads: on the full sign-in
+  // page nothing is kept, and the generation rule stops a stale read being applied, so reads there
+  // run at once, as spec 5's round-5 path and spec 7a1's row-10 settlement rely on (orchestrator
+  // ruling of 2026-11-28, closing spec 7a1's deferred row 11 as not built).
+  const dialogInFlight = useRef(false);
+  const deferredCheck = useRef(null);
+  const checkSessionNow = useRef(null);
+  const [endedCheckFailed, setEndedCheckFailed] = useState(false);
+
+  // E6: the dialog's sign-in (password, or second step) completed. A read, which takes the next
+  // generation: the same account closes the dialog (`signedIn`, every field as it was; My account
+  // reads its data again as the dialog leaves the stack); another account reloads, so its page
+  // shows nothing of this one; signed out keeps the dialog; a read that cannot be checked keeps it,
+  // showing "Sign-in cannot be checked" with Try again, which runs this again. A visibility read
+  // waiting for the sign-in to settle is covered by this read.
+  //
+  // While this read runs, visibility reads wait too (`endedReading`), so a newer read that fails
+  // cannot retire it and leave the dialog on its form; one that waited runs afterwards only if the
+  // dialog is still open (otherwise this read was the one read after settling).
+  const endedReading = useRef(false);
+  //
+  // Spec 7b: the same account sends the sign-in-in-place ping, always. A `signed-out` message that
+  // waited is not covered by this read (it shows the full sign-in page when the dialog stays). When
+  // the dialog closes as the same account, a `signed-out` message that came while this read ran (so
+  // after it was sent: a message before it is covered by it, spec 7b) is not dropped: its own read
+  // starts right after the session is applied and the ping sent, so another tab's deliberate
+  // sign-out still applies (pull request 14, review round 1).
+  const signedInAgain = useCallback(async () => {
+    if (deferredCheck.current !== "signed-out") deferredCheck.current = null;
+    endedReading.current = true;
+    const signedOutBefore = signedOutMessages.current;
+    try {
+      const mine = ++sessionCheck.current;
+      const next = await readSession();
+      if (!live.current || mine !== sessionCheck.current) return;
+      const previous = sessionNow.current;
+      if (previous?.kind !== "ended") return;
+      if (next.kind === "signedIn") {
+        if (next.accountId !== previous.accountId) { location.reload(); return; }
+        setEndedCheckFailed(false);
+        const signedOutWaited = signedOutMessages.current !== signedOutBefore;
+        deferredCheck.current = null;
+        applySession(next);
+        signedInInPlace();
+        if (signedOutWaited) checkSessionNow.current?.("signed-out");
+        return;
+      }
+      setEndedCheckFailed(next.kind !== "signedOut");
+    } finally {
+      endedReading.current = false;
+      runDeferredCheck();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refs and a function that reads refs only
+  }, [applySession, signedInInPlace]);
+
+  /** True while visibility and message-started reads in `ended` wait: the dialog's sign-in, second step or sign-out, or its own read. */
+  function readsWait() {
+    return dialogInFlight.current || endedReading.current;
+  }
+
+  /** Holds a read of `source` until `readsWait()` is over; the strongest source that waited is kept. */
+  function deferCheck(source) {
+    deferredCheck.current = strongerSource(deferredCheck.current, source);
+  }
+
+  /** Runs the one read that waited, once nothing holds it, in a later task, if the dialog is still open. */
+  function runDeferredCheck() {
+    if (!deferredCheck.current || readsWait()) return;
+    setTimeout(() => {
+      if (!deferredCheck.current || readsWait()) return;
+      const source = deferredCheck.current;
+      deferredCheck.current = null;
+      if (sessionNow.current?.kind === "ended") checkSessionNow.current?.(source);
+    }, 0);
+  }
+
+  // The dialog's sign-in, second step or sign-out (or a sign-out the sign-in page runs as the person
+  // leaves a second step) started or stopped being in flight. A visibility read that came meanwhile
+  // runs once it has settled, unless the sign-in succeeded and `signedInAgain`'s read covers it (it
+  // starts in the same task as the settling, before this timer).
+  const dialogBusy = useCallback((busy) => {
+    dialogInFlight.current = busy;
+    if (!busy) runDeferredCheck();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refs and a function that reads refs only
+  }, []);
+
+  // The full sign-in page's sign-in, and its "Sign-in cannot be checked" page's Try again: the
+  // session is read and applied, unless something newer was applied while it ran (a visibility read
+  // started after it that answered first). A newer read that failed, or is still running, does not
+  // hold it back: one that failed applies nothing, which would leave a person who has just signed in
+  // on the sign-in page, and one still running applies after it (spec 7a1, settling spec 5's
+  // deferred row 10). A newer read that concluded (signed in or signed out) while it ran makes it
+  // stale even when that answer changed nothing on screen: another tab's sign-out meanwhile must not
+  // be undone by this older answer (`sessionObserved`; pull request 14, review round 1).
+  const signedInFromPage = useCallback(async () => {
+    sessionChanging();
+    const appliedBefore = sessionApplied.current;
+    const observedBefore = sessionObserved.current;
+    const next = await readSession();
+    if (!live.current || sessionApplied.current !== appliedBefore || sessionObserved.current !== observedBefore) return;
+    applySession(next);
+  }, [applySession, sessionChanging]);
+
+  // A deliberate sign-out the server confirmed (the account menu's, or the dialog's): the full
+  // sign-in page, and the other tabs are told (spec 7b).
+  const signedOut = useCallback(() => {
+    sessionChanging();
+    applySession({ kind: "signedOut", installationName: installationName.current });
+    postSessionChange("signed-out");
+  }, [applySession, sessionChanging]);
+
+  // Leaving `ended` (or entering it) starts the dialog afresh.
+  const endedNow = session?.kind === "ended";
+  useEffect(() => {
+    dialogInFlight.current = false;
+    deferredCheck.current = null;
+    setEndedCheckFailed(false);
+  }, [endedNow]);
 
   const applySetupState = useCallback(async (state) => {
     if (!live.current) return;
     if (state === "open" && !isSetupPath(location.pathname)) history.replaceState(null, "", SETUP_PATH);
     setSetup((current) => ({ state, attempt: (current?.attempt ?? 0) + 1 }));
-    if (state === "closed" && !isSetupPath(location.pathname)) applySession(await readSession());
-  }, [applySession]);
+    if (state === "closed" && !isSetupPath(location.pathname)) {
+      const next = await readSession();
+      applySession(next);
+      // Spec 7b: the load's read decides the page-open ping.
+      if (live.current) decidePageOpen(next);
+    }
+  }, [applySession, decidePageOpen]);
 
   useEffect(() => {
     readSetupState().then(applySetupState);
@@ -136,34 +964,176 @@ function Start() {
   // app. A read that fails leaves the page as it is. At /invite and /invite/ another account is
   // applied without a reload, which would lose the secret (already gone from the address) and what
   // was typed; the page's "You are signed in as" notice follows it (pull request 12, round 1).
-  const signedState = session?.kind;
-  useEffect(() => {
-    if (signedState !== "signedIn" && signedState !== "signedOut") return undefined;
-    let current = true;
-    // Each check gets a generation; a read that an older check started and that finishes after a
-    // newer one began, or after the sign-in page confirmed a sign-out (`sessionEnded`), is ignored,
-    // so an out-of-date answer never replaces a newer one.
-    async function visible() {
-      if (document.visibilityState !== "visible") return;
-      const mine = ++sessionCheck.current;
-      const next = await readSession();
-      if (!current || mine !== sessionCheck.current || (next.kind !== "signedIn" && next.kind !== "signedOut")) return;
-      const previous = sessionNow.current;
-      // Accounts are told apart by their identifier, never their name (story 1.4, CAP-9).
-      if (previous?.kind === "signedIn" && next.kind === "signedIn" && previous.accountId !== next.accountId
-        && !isInvitePath(location.pathname)) {
-        location.reload();
+  //
+  // Story 1.6, spec 7a1 (E3; D-10): signed in, a read that finds the session signed out after the
+  // person did something in the app moves the page to `ended`: the app stays mounted under the
+  // session-ended dialog (never at /invite, story 1.4's D-4). In `ended`, the read waits while the
+  // dialog's sign-in or second step is in flight and runs once it settles; the same account signed
+  // in again (in another tab) closes the dialog, another account reloads, and signed out or a read
+  // that cannot be checked changes nothing.
+  //
+  // Story 1.6, spec 7b (E4, E5; D-11): a message from another tab runs the same read, in any kind but
+  // set-up (a visibility read does not run in `unknown`, as before). A `session-changed` message's
+  // read acts as the visibility read, except that a move into `ended` posts nothing; a `signed-out`
+  // message's read shows the full sign-in page when the session is gone, closes the dialog for the
+  // same account, reloads for another, and shows "Sign-in cannot be checked" when it cannot be
+  // checked. A visibility read's own move into `ended` tells the other tabs. A page loaded hidden
+  // sends its page-open ping after its first show's read answers signed in. Messages that come
+  // while such a read runs do not start another: once it answers, it is read once more (the
+  // confirming read when it answered signed out, ruling 1): however many came, they share that one
+  // read, which starts after every one of them.
+  // In `ended`, a read waits while the dialog's sign-in, second step or sign-out is in flight and
+  // runs once it settles (`deferCheck`); on the full sign-in page it runs at once, under the
+  // generation rule (orchestrator ruling of 2026-11-28).
+  //
+  // Signed in, while a refusal's read runs (E1, `sessionLost`), a message's read does not start: it
+  // runs once that read has settled, however it ended, and every message that comes meanwhile
+  // shares it. That includes a message's read the refusal's read retired. Started at once, the two
+  // would retire each other's reads, each reading again, until the refusal gave up with its own
+  // message while the session was live (decisions.md, dated note of 2026-11-29: "Claude, accepted
+  // on Kevin's instruction"). The message's read still runs, so nothing it applies is lost. A
+  // visibility read is not held back; one retired is not read again, as before.
+  const checkSession = useCallback(async (source) => {
+    const kind = sessionNow.current?.kind;
+    if (kind !== "signedIn" && kind !== "signedOut" && kind !== "ended" && kind !== "unknown") return;
+    if (kind === "unknown" && source === "visibility") return;
+    if (kind === "ended" && readsWait()) {
+      deferCheck(source);
+      return;
+    }
+    const refusalRead = lostRead.current;
+    if (refusalRead && kind === "signedIn" && source !== "visibility") {
+      const waiting = afterRefusalRead.current;
+      afterRefusalRead.current = strongerSource(waiting, source);
+      if (!waiting) {
+        const runWaiting = () => {
+          const next = afterRefusalRead.current;
+          afterRefusalRead.current = null;
+          if (next && live.current) checkSessionNow.current?.(next);
+        };
+        refusalRead.then(runWaiting, runWaiting);
+      }
+      return;
+    }
+    const running = checkRun.current;
+    if (running && source !== "visibility") {
+      running.pending = strongerSource(running.pending, source);
+      return;
+    }
+    // A newer visibility read takes over the one running, and what came while it ran.
+    const run = { source: strongerSource(running?.source, source), pending: running?.pending ?? null };
+    checkRun.current = run;
+    const firstShow = source === "visibility" && kind === "signedIn" && firstShowPingDue({
+      loadedHidden: pageOpen.current.loadedHidden, pageOpenSent: pageOpen.current.sent, visibilityState: document.visibilityState,
+    });
+    // `loadedHidden` is not cleared here: the page-open ping, once sent, rules out any other (a show
+    // whose read is retired, taken over or cannot be checked leaves it for the next show).
+    let leftOver = null;
+    try {
+      let confirmed = false;
+      for (;;) {
+        const seen = changedMessages.current;
+        const startedAt = Date.now();
+        // Each read gets a generation; a read that finishes after a newer one began, after the
+        // sign-in page confirmed a sign-out (`sessionEnded`), or after a change of session began or
+        // was applied (`sessionChanging`), is ignored, so an out-of-date answer never replaces a
+        // newer one. So is one that finishes after the page changed kind.
+        const mine = ++sessionCheck.current;
+        const next = await readSession();
+        if (!live.current || checkRun.current !== run) return;
+        if (mine !== sessionCheck.current || sessionNow.current?.kind !== kind) {
+          // A message's read retired by a newer change is read again (it is never dropped); a
+          // visibility read retired so is not, as before.
+          leftOver = strongerSource(run.source === "visibility" ? null : run.source, run.pending);
+          return;
+        }
+        if (!confirmed && kind === "signedIn" && needsConfirmingRead({
+          answer: next.kind, messagesBefore: seen, messagesNow: changedMessages.current, lastMessageAt: lastChangedAt.current, now: startedAt,
+        })) {
+          confirmed = true;
+          run.source = strongerSource(run.source, run.pending);
+          run.pending = null;
+          continue;
+        }
+        if (run.pending) {
+          run.source = strongerSource(run.source, run.pending);
+          run.pending = null;
+          continue;
+        }
+        if (next.kind === "signedIn" || next.kind === "signedOut") sessionObserved.current += 1;
+        applyChecked(run.source, kind, next, firstShow);
         return;
       }
-      if (previous?.kind === next.kind && previous?.accountId === next.accountId && previous?.name === next.name && previous?.role === next.role) return;
+    } finally {
+      if (checkRun.current === run) checkRun.current = null;
+      if (leftOver) checkSessionNow.current?.(leftOver);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refs and functions that read refs only
+  }, [applySession, endedFrom, enterEnded, pageOpened]);
+  checkSessionNow.current = checkSession;
+
+  /** Applies a read `checkSession` made in `kind`, started by `source`. */
+  function applyChecked(source, kind, next, firstShow) {
+    const previous = sessionNow.current;
+    const sameAccount = next.kind === "signedIn" && previous?.accountId === next.accountId;
+    const unchanged = previous?.kind === next.kind && previous?.accountId === next.accountId && previous?.name === next.name && previous?.role === next.role;
+    if (source === "signed-out" && (kind === "signedIn" || kind === "ended")) {
+      if (next.kind === "signedIn" && !sameAccount && !isInvitePath(location.pathname)) { location.reload(); return; }
+      if (!unchanged) applySession(next);
+      if (firstShow && next.kind === "signedIn") pageOpened();
+      return;
+    }
+    if (next.kind !== "signedIn" && next.kind !== "signedOut") return;
+    if (kind === "ended") {
+      if (next.kind !== "signedIn") return;
+      if (!sameAccount) { location.reload(); return; }
       applySession(next);
+      return;
+    }
+    if (kind === "signedOut" || kind === "unknown") {
+      if (!unchanged) applySession(next);
+      return;
+    }
+    // Accounts are told apart by their identifier, never their name (story 1.4, CAP-9).
+    if (next.kind === "signedIn" && !sameAccount && !isInvitePath(location.pathname)) {
+      location.reload();
+      return;
+    }
+    const ended = endedFrom(previous, next);
+    if (ended) {
+      if (source === "visibility") enterEnded(ended);
+      else applySession(ended);
+      return;
+    }
+    if (!unchanged) applySession(next);
+    if (firstShow && next.kind === "signedIn") pageOpened();
+  }
+
+  const signedState = session?.kind;
+  useEffect(() => {
+    if (signedState !== "signedIn" && signedState !== "signedOut" && signedState !== "ended") return undefined;
+    function visible() {
+      if (document.visibilityState === "visible") checkSessionNow.current?.("visibility");
     }
     document.addEventListener("visibilitychange", visible);
-    return () => {
-      current = false;
-      document.removeEventListener("visibilitychange", visible);
-    };
-  }, [signedState, applySession]);
+    return () => document.removeEventListener("visibilitychange", visible);
+  }, [signedState]);
+
+  // One subscription to the module's one channel (spec 7b); a message this tab posted never comes
+  // back to it.
+  useEffect(() => subscribeSessionChanges((kind) => {
+    // E5 (spec 8): another tab's confirmed deliberate sign-out drops this tab's pending input at
+    // once, before the read and whatever it finds; it is never written back.
+    if (kind === "signed-out") {
+      signedOutMessages.current += 1;
+      dropPending();
+    }
+    if (kind === "session-changed") {
+      changedMessages.current += 1;
+      lastChangedAt.current = Date.now();
+    }
+    checkSessionNow.current?.(kind);
+  }), [dropPending]);
 
   if (setup === null) return null;
   if (setup.state === "open" || setup.state === "unknown" || (setup.state === "closed" && isSetupPath(location.pathname))) {
@@ -185,14 +1155,50 @@ function Start() {
       session={session}
       // The sign-in reply carries only the name, so the session is read once to learn the account's
       // identifier and role (story 1.4, CAP-9; review finding 29). Signed out shows the sign-in
-      // page again; a read that cannot be checked shows "Sign-in cannot be checked".
-      onSignedIn={async () => applySession(await readSession())}
-      onSignedOut={() => applySession({ kind: "signedOut", installationName: installationName.current })}
+      // page again; a read that cannot be checked shows "Sign-in cannot be checked". Each of these
+      // retires the visibility reads already started (story 1.6, spec 5), and takes its own
+      // generation, so a newer read started meanwhile is not overwritten by it (spec 7a1, settling
+      // spec 5's deferred row 10).
+      onSignedIn={signedInFromPage}
+      onSignedOut={signedOut}
       onSessionEnded={sessionEnded}
-      onRetry={async () => applySession(await readSession())}
+      onSessionChanging={sessionChanging}
+      onAccountChanged={accountChanged}
+      onSessionLost={sessionLost}
+      onRetry={signedInFromPage}
+      // Spec 7b: the app's deliberate openings send the use ping; its own token rotations are told
+      // to the other tabs.
+      onDeliberateOpening={deliberateOpening}
+      onSessionRotated={sessionRotated}
+      ended={{
+        checkFailed: endedCheckFailed,
+        onRecheck: signedInAgain,
+        onSignedIn: signedInAgain,
+        // No path in the dialog reloads: a sign-out it confirms only retires the reads in flight
+        // (D-10, D-13; E10 in `ended`).
+        onSessionEnded: sessionChanging,
+        onSessionChanging: sessionChanging,
+        onSignedOut: signedOut,
+        onInFlight: dialogBusy,
+        // The dialog closes because the session is signed in again (as the same account).
+        closingSignedIn: () => sessionNow.current?.kind === "signedIn",
+      }}
+      pending={{
+        input: {
+          value: pending && pending.accountId === session.accountId ? pending.value : null,
+          changed: pendingChanged, saved: pendingSaved, discarded: pendingDiscarded, shown: pendingShown,
+        },
+        offer: offer && offer.accountId === session.accountId ? { onReview: reviewOffer, onDiscard: discardOffer } : null,
+        myAccountRequest,
+        signOut: signOutPending.current,
+      }}
     />
   );
 }
+
+// Story 1.6, spec 8 (D-14): pending-input entries 7 days old or more, malformed or dated in the
+// future are removed at every page load, whatever the session, before anything is read or drawn.
+purgePending({ storage: pageStorage(), now: () => Date.now() });
 
 createRoot(document.getElementById("root")).render(
   <React.StrictMode>

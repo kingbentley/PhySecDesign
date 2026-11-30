@@ -5,6 +5,7 @@ import {
   APP_HEADER,
   APP_HEADER_VALUE,
   deploymentKeyStateReply,
+  freshRecoveryCodesReply,
   recoveryCodesReply,
   ROUTE_LIST,
   ROUTES,
@@ -20,7 +21,13 @@ import type { Env } from "../server/env";
 import { handleRequest } from "../server/index";
 import type { Installation } from "../server/installation/Installation";
 import { DEPLOYMENT_KEY_TABLE } from "../server/installation/keyGuard";
-import { RECOVERY_CODES_TABLE, TWO_STEP_SETUPS_TABLE, TWO_STEP_TABLE } from "../server/installation/twoStepStore";
+import {
+  ACCOUNT_CHECK_TICKETS_TABLE,
+  ACCOUNT_PASSWORD_TICKETS_TABLE,
+  RECOVERY_CODES_TABLE,
+  TWO_STEP_SETUPS_TABLE,
+  TWO_STEP_TABLE,
+} from "../server/installation/twoStepStore";
 import {
   abortedWhileQueued,
   awayFromStepEnd,
@@ -239,7 +246,18 @@ describe("POST /api/v1/account/two-step/start and confirm", { timeout: 120_000 }
       const fresh = await post(target, TWO_STEP_RECOVERY_CODES_PATH, { password: PASSWORD, code: "123456" }, { cookies });
       expect((await refusalOf(fresh, [PASSWORD])).code).toBe("two_step_off");
 
-      expect(recorded.map((call) => call.operation).sort()).toEqual(["accountCheck", "accountCheck", "confirmTwoStep", "deploymentKeyState", "twoStepState"]);
+      // Story 1.6, spec 4a (D-1): start, confirm and fresh codes are counted uses, recorded by the
+      // router before the handler, refused requests included; recordUse is given no key.
+      expect(recorded.map((call) => call.operation).sort()).toEqual([
+        "accountCheck",
+        "accountCheck",
+        "confirmTwoStep",
+        "deploymentKeyState",
+        "recordUse",
+        "recordUse",
+        "recordUse",
+        "twoStepState",
+      ]);
       for (const call of recorded) expect(call.input === null ? {} : call.input, call.operation).not.toHaveProperty("deploymentKey");
     });
   }
@@ -302,14 +320,16 @@ describe("POST /api/v1/account/two-step/start and confirm", { timeout: 120_000 }
       if (needs) expect(input.deploymentKey, call.operation).toBe(key);
       else expect(input, `${call.operation} ${String(purpose)}`).not.toHaveProperty("deploymentKey");
     }
+    // Story 1.6, spec 4a (D-1): the counted uses the router records, which the loop above checks get no key.
     expect(new Set(recorded.map((call) => call.operation))).toEqual(
-      new Set([...withKeyOps, "accountCheck", "turnOffTwoStep", "signInAttempt", "completeSignIn"]),
+      new Set([...withKeyOps, "accountCheck", "turnOffTwoStep", "signInAttempt", "completeSignIn", "recordUse"]),
     );
   });
 
   it("with a full hash queue, start, turn off and fresh codes are refused 503 signin_busy with Retry-After 5 before anything is counted (Full queue)", async () => {
     const { installed, cookies } = await signedInAccount("busy");
     const before = await countsOf(installed);
+    const ticketsBefore = [await rows(installed, ACCOUNT_CHECK_TICKETS_TABLE), await rows(installed, ACCOUNT_PASSWORD_TICKETS_TABLE)];
     installed.calls.clear();
     const release = fillHashQueue();
     const replies: Response[] = [];
@@ -326,8 +346,11 @@ describe("POST /api/v1/account/two-step/start and confirm", { timeout: 120_000 }
       expect(response.headers.get("retry-after")).toBe("5");
       expect(await refusalOf(response, [PASSWORD])).toEqual({ code: "signin_busy", message: REFUSALS.signin_busy.message });
     }
-    expect(installed.calls.size).toBe(0);
+    // Story 1.6, spec 4a (D-1): each is a counted use, recorded by the router before the handler's
+    // busy refusal; nothing else is called, and no failure count or ticket changes.
+    expect([...installed.calls.entries()]).toEqual([["recordUse", 3]]);
     expect(await countsOf(installed)).toEqual(before);
+    expect([await rows(installed, ACCOUNT_CHECK_TICKETS_TABLE), await rows(installed, ACCOUNT_PASSWORD_TICKETS_TABLE)]).toEqual(ticketsBefore);
   });
 
   it("start, turn off and fresh codes aborted while waiting in the hash queue answer 503 signin_busy after counting, and never reach their completion (D-5, E-17)", async () => {
@@ -421,13 +444,16 @@ describe("POST /api/v1/account/two-step/turn-off", { timeout: 120_000 }, () => {
 });
 
 describe("POST /api/v1/account/two-step/recovery-codes", { timeout: 120_000 }, () => {
-  it("with the password and a current code answers 10 new codes; an old code is then refused at the second step and a new one accepted (Fresh codes; criterion 8)", async () => {
+  it("with the password and a current code answers 10 new codes and the account's email; an old code is then refused at the second step and a new one accepted (Fresh codes; criterion 8; story 1.6, D-9)", async () => {
     const { installed, cookies } = await signedInAccount("fresh");
     const on = await turnedOnByRoutes(installed.env, cookies, PASSWORD);
     const response = await post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { password: PASSWORD, code: await on.codes.next() }, { cookies });
     expect(response.status, await response.clone().text()).toBe(200);
-    const body = (await response.json()) as { recoveryCodes: string[] };
-    expect(recoveryCodesReply.parse(body)).toEqual(body);
+    const body = (await response.json()) as { recoveryCodes: string[]; email: string };
+    // Story 1.6, D-9: the fresh-codes reply has its own schema, with the checked account's email.
+    expect(Object.keys(body).sort()).toEqual(["email", "recoveryCodes"]);
+    expect(body.email).toBe(EMAIL);
+    expect(freshRecoveryCodesReply.parse(body)).toEqual(body);
     for (const code of body.recoveryCodes) expect(on.recoveryCodes).not.toContain(code);
 
     const old = await signInWithRecoveryCode(installed.env, on.recoveryCodes[0]!);
@@ -644,6 +670,15 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       twoStepRecoveryCodes: () => post(installed.env, TWO_STEP_RECOVERY_CODES_PATH, { password: WRONG, code: "123456" }, { cookies }),
       twoStepTurnOff: () => post(installed.env, TWO_STEP_TURN_OFF_PATH, { password: WRONG }, { cookies }),
       deploymentKeyState: () => get(installed.env, KEY_STATE_PATH),
+      // Story 1.6, spec 4a.
+      sessionUse: () => post(installed.env, ROUTES.sessionUse.path, {}, { cookies }),
+      account: () => get(installed.env, ROUTES.account.path, { cookies }),
+      // Story 1.6, spec 4b: refused account_changed before anything changes or is counted, so the
+      // later calls keep this session.
+      accountName: () => post(installed.env, ROUTES.accountName.path, { accountId: "another-account", name: "X" }, { cookies }),
+      accountPassword: () =>
+        post(installed.env, ROUTES.accountPassword.path, { accountId: "another-account", currentPassword: PASSWORD, newPassword: "a brand new long password" }, { cookies }),
+      signOutOthers: () => post(installed.env, ROUTES.signOutOthers.path, { accountId: "another-account" }, { cookies }),
     };
     for (const route of ROUTE_LIST) {
       const id = route.id as RouteId;

@@ -4,7 +4,37 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { describe, it } from "node:test";
 import { parseKeyState } from "../scripts/deploy-cloudflare.mjs";
-import { codeStillAccepted, keyStateReply } from "../deploy/selfhost/smoke.mjs";
+import { accountReadProblem, codeStillAccepted, keyStateReply } from "../deploy/selfhost/smoke.mjs";
+
+describe("deploy/selfhost/smoke.mjs account read check (story 1.6, spec 4b)", () => {
+  const session = { current: true, device: null, lastUsedAt: "2026-11-26T12:00:00.000Z", address: null, city: null, country: null };
+  const reply = { accountId: "a1", name: "Smoke Test Renamed", email: "smoke-admin@example.test", sessions: [session, { ...session, current: false }] };
+
+  it("accepts the expected name with no place for any session", () => {
+    assert.equal(accountReadProblem(200, reply, "Smoke Test Renamed"), null);
+  });
+
+  it("refuses a wrong name, a place, a refusal or an invalid reply, naming no value from the reply", () => {
+    const leaked = randomBytes(16).toString("hex");
+    const cases = [
+      [200, { ...reply, name: leaked }, "did not answer the expected name"],
+      [200, { ...reply, sessions: [{ ...session, city: leaked, country: "US" }] }, "listed a place for a session, which self-hosted has none"],
+      [200, { ...reply, sessions: [{ ...session, country: leaked }] }, "listed a place for a session, which self-hosted has none"],
+      [200, { ...reply, sessions: [] }, "answered an invalid reply"],
+      [200, { ...reply, sessions: [null] }, "answered an invalid reply"],
+      [200, { ...reply, sessions: [{ current: true, lastUsedAt: session.lastUsedAt }] }, "answered an invalid reply"],
+      [200, { ...reply, accountId: 7 }, "answered an invalid reply"],
+      [200, { ...reply, accountId: "" }, "answered an invalid reply"],
+      [200, null, "answered an invalid reply"],
+      [401, { error: { code: leaked } }, "answered 401"],
+    ];
+    for (const [status, body, expected] of cases) {
+      const text = accountReadProblem(status, body, "Smoke Test Renamed");
+      assert.equal(text, expected);
+      assert.ok(!text.includes(leaked), "a value from the reply was printed");
+    }
+  });
+});
 
 describe("the replay check's code window (pull request 13, review round 2)", () => {
   it("counts a replay as evidence only while the code's step is still accepted, with two seconds to spare", () => {

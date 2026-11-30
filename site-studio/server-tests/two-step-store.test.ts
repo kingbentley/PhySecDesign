@@ -27,6 +27,7 @@ import {
   twoStepStateInput,
   type AccountCheckCounted,
   type AccountCheckPurpose,
+  type FreshRecoveryCodesMade,
   type RecoveryCodesMade,
   type TwoStepStarted,
   type TwoStepState,
@@ -644,6 +645,23 @@ describe("fresh recovery codes (D-5, D-6)", () => {
     expect(await countsOf(name)).toEqual({ byEmail: [], byMarker: [], byAddress: [], tickets: 0 });
   });
 
+  // Story 1.6, spec 4b (D-9, orchestrator ruling of 2026-11-26): the fresh set answers the email of
+  // the account its deciding step checked, beside another account's live session.
+  it("answers with the fresh codes the email of the account whose password and code were checked, and no other account's", async () => {
+    const name = "fresh-email";
+    const first = await withAccount(name);
+    const second = await withAccount(name, "robin@acme.test");
+    const key = newDeploymentKey();
+    const { secret } = await turnedOnAt(name, second.cookies, key, T0);
+    await turnedOnAt(name, first.cookies, key, T0);
+    const now = T0 + STEP;
+    const ticket = await ticketFor(name, second.cookies, "fresh_codes", key, now);
+    // The shared `renew` helper is typed for the codes alone; the fresh set's own type has the email.
+    const made = valueOf(await renew(name, second.cookies, ticket, "success", await totpAt(secret, stepAt(now)), key, now)) as FreshRecoveryCodesMade;
+    expect(Object.keys(made).sort()).toEqual(["email", "recoveryCodes"]);
+    expect(made.email).toBe("robin@acme.test");
+  });
+
   it("refuses a wrong code after the right password two_step_code_wrong, keeping the old set, with the email count one higher (finding 19)", async () => {
     const name = "fresh-wrong-code";
     const { cookies } = await withAccount(name);
@@ -921,7 +939,7 @@ describe("secrets in logs (standing rule 14)", () => {
 });
 
 describe("the installation object's operations (criterion 28, standing rule 9)", () => {
-  it("change the two-step tables only in accountCheck, startTwoStep, confirmTwoStep, turnOffTwoStep, renewRecoveryCodes, secondStep and the bounded pruning", async () => {
+  it("change the two-step tables only in accountCheck, startTwoStep, confirmTwoStep, turnOffTwoStep, renewRecoveryCodes, secondStep, endOtherSessions, changePassword and the bounded pruning", async () => {
     const name = "operations";
     const fingerprint = await setupCodeFingerprint("a-two-step-sweep-code");
     const call = (operation: string, input: unknown) => callObject(env.INSTALLATION, idFor(name), operation, input);
@@ -938,7 +956,8 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       if (!result.ok) throw new Error(result.body.error.code);
       return invitationSecretHash((result.value as InvitationCreated).secret);
     };
-    const twoStep = twoStepFixtures(call, sessionCookies, newDeploymentKey());
+    const sweepKey = newDeploymentKey();
+    const twoStep = twoStepFixtures(call, sessionCookies, sweepKey);
 
     // In an order that lets each fixture use what the earlier operations made; endSession last.
     const fixtures: [string, () => Promise<unknown>][] = [
@@ -968,13 +987,53 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       ["deploymentKeyState", async () => ({})],
       ["acceptInvitation", async () => ({ secretHash: await liveHash("accept@acme.test"), name: "Accepting Person", passwordHash: passwordHash(), cookies: {} })],
       ...TWO_STEP_OPERATIONS.map((operation) => [operation, twoStep[operation]] as [string, () => Promise<unknown>]),
+      // Records a use of the live session (story 1.6 spec 2a), after ageing its last use, so it succeeds and writes.
+      [
+        "recordUse",
+        async () => {
+          await runInDurableObject(stubFor(name), (_instance, state) => void state.storage.sql.exec(`UPDATE ${SESSIONS_TABLE} SET last_used_at = last_used_at - 60000`));
+          return { cookies: sessionCookies(), client: { address: "198.51.100.5", city: null, country: null } };
+        },
+      ],
       // Discards only a presented pending sign-in (D-3; pull request 13, review round 1).
       ["discardPending", async () => ({ cookies: sessionCookies() })],
+      // The account's session list and ending its other sessions (story 1.6 spec 2b). The end gets a
+      // second session and an unused account-check ticket first, so it succeeds with one to end and
+      // is seen to delete the account's ticket; it rotates the sweep's session.
+      ["accountSessions", async () => ({ cookies: sessionCookies() })],
+      [
+        "endOtherSessions",
+        async () => {
+          const attempt = await call("signInAttempt", { email: EMAIL, address: "198.51.100.6", cookies: {} });
+          const second = attempt.ok ? await call("completeSignIn", { ticket: (attempt.value as SignInAttemptCounted).ticket, outcome: "success" }) : null;
+          if (!second?.ok) throw new Error("endOtherSessions fixture: the second session was refused");
+          await ticketOf("accountCheck", { cookies: sessionCookies(), address: "unknown", purpose: "turn_on", deploymentKey: sweepKey });
+          return { cookies: sessionCookies(), accountId: done!.account.id };
+        },
+      ],
+      // The account's profile, its name and a password change (story 1.6 spec 3). The change gets a
+      // second session and its counted check (into account_password_tickets) first, so it succeeds
+      // with one to end and is seen to consume its ticket; it rotates the sweep's session.
+      ["accountProfile", async () => ({ cookies: sessionCookies() })],
+      ["changeName", async () => ({ cookies: sessionCookies(), accountId: done!.account.id, name: "Dana Renamed" })],
+      [
+        "changePassword",
+        async () => {
+          const attempt = await call("signInAttempt", { email: EMAIL, address: "198.51.100.7", cookies: {} });
+          const second = attempt.ok ? await call("completeSignIn", { ticket: (attempt.value as SignInAttemptCounted).ticket, outcome: "success" }) : null;
+          if (!second?.ok) throw new Error("changePassword fixture: the second session was refused");
+          const ticket = await ticketOf("accountCheck", { cookies: sessionCookies(), address: "unknown", purpose: "change_password", accountId: done!.account.id });
+          return { cookies: sessionCookies(), accountId: done!.account.id, ticket, outcome: "success", email: EMAIL, newPasswordHash: passwordHash() };
+        },
+      ],
       ["endSession", async () => ({ cookies: sessionCookies() })],
     ];
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
     expect(fixtures.map(([operation]) => operation).sort()).toEqual(operations);
 
+    // Each fixture's own preparation (a counted check, a second session) runs before the snapshot, so
+    // an operation is listed for its own writes only: changePassword for consuming its ticket from
+    // account_password_tickets, endOtherSessions for deleting the account-check ticket made for it.
     const snapshot = async () => JSON.stringify(await Promise.all(TWO_STEP_TABLES.map((table) => rowsOf(name, table))));
     const changed: string[] = [];
     for (const [operation, fixture] of fixtures) {
@@ -982,10 +1041,14 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       const before = await snapshot();
       const result = await call(operation, input);
       expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
+      if (operation === "recordUse") expect(result).toMatchObject({ ok: true, value: { live: true } });
       if (operation === "completeSignIn" && result.ok) done = result.value as SignInCompleted;
+      // The fixture made a second session, so at least one is ended (the exact count is the sign-in sweep's).
+      if (operation === "endOtherSessions" || operation === "changePassword") expect((result.ok && (result.value as { sessionsEnded: number }).sessionsEnded) || 0).toBeGreaterThanOrEqual(1);
+      if ((operation === "endOtherSessions" || operation === "changePassword") && result.ok) done = { ...done!, sessionToken: (result.value as { sessionToken: string }).sessionToken };
       if ((await snapshot()) !== before) changed.push(operation);
     }
-    expect(changed.sort()).toEqual(["accountCheck", "confirmTwoStep", "renewRecoveryCodes", "secondStep", "startTwoStep", "turnOffTwoStep"]);
+    expect(changed.sort()).toEqual(["accountCheck", "changePassword", "confirmTwoStep", "endOtherSessions", "renewRecoveryCodes", "secondStep", "startTwoStep", "turnOffTwoStep"]);
     expect(operations.some((operation) => /restore|revision/i.test(operation))).toBe(false);
 
     // Two-step rows live only in the installation object: project rooms have none of the tables.

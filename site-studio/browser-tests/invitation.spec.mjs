@@ -699,15 +699,16 @@ test("at /invite, another account signed in from another tab updates the notice 
 
 const refusalReply = (status, error) => ({ status, contentType: "application/json", body: JSON.stringify({ error }) });
 
-test("an invite refused as not signed in shows the sign-in page", async ({ page }, testInfo) => {
+test("an invite refused as not signed in while the session is still live says the session was renewed meanwhile, and the panel stays (story 1.6, E1)", async ({ page }, testInfo) => {
   const [server] = servers(testInfo);
   await signInOnPage(page, server.origin);
   await page.route("**/api/v1/invitations", (route) =>
     route.fulfill(refusalReply(401, { code: "not_signed_in", message: "Sign in to do this." })));
   await openInvitePanel(page);
   await fillInvite(page, { email: emailFor("signedout"), name: "Sol Signedout" });
-  await expect(page.getByRole("heading", { name: `Sign in to ${ADMIN.installationName}` })).toBeVisible();
-  await expect(panel(page)).toHaveCount(0);
+  await expect(panel(page).getByRole("alert")).toHaveText("That did not go through because your session was renewed meanwhile. Try again.");
+  await expect(page.getByRole("heading", { name: `Sign in to ${ADMIN.installationName}` })).toHaveCount(0);
+  await expect(panel(page)).toBeVisible();
 });
 
 test("an invite refused for its name shows the message by the Name field", async ({ page }, testInfo) => {

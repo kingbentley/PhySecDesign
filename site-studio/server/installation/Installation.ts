@@ -10,11 +10,16 @@ import {
   type SetupAttemptCounted,
 } from "./setupStore";
 import {
+  accountSessionsInput,
   completeSignInInput,
   cookiesInput,
+  endOtherSessionsInput,
+  recordUseInput,
   secondStepOperationInput,
   signInAttemptInput,
   SignInStore,
+  type AccountSessionsListed,
+  type OtherSessionsEnded,
   type SessionEnded,
   type SessionInfo,
   type SignInAttemptCounted,
@@ -30,6 +35,15 @@ import {
   type InvitationCreated,
   type InvitationInfo,
 } from "./invitationStore";
+import {
+  accountProfileInput,
+  AccountStore,
+  changeNameInput,
+  changePasswordInput,
+  type AccountProfile,
+  type NameChanged,
+  type PasswordChanged,
+} from "./accountStore";
 import { deploymentKeyStateInput, KeyGuard, type DeploymentKeyState } from "./keyGuard";
 import {
   accountCheckInput,
@@ -52,7 +66,8 @@ import {
 // public address, and the set-up code's fingerprint and wrong-code counts; from story 1.3 its
 // identifier, sessions, sign-in failure counts and tickets (signInStore.ts); from story 1.4 its
 // invitations (invitationStore.ts); from story 1.5 the deployment key's fingerprint (keyGuard.ts)
-// and two-step verification: secrets, set-ups, recovery codes and account checks (twoStepStore.ts).
+// and two-step verification: secrets, set-ups, recovery codes and account checks (twoStepStore.ts);
+// from story 1.6 the person's own name and password change (accountStore.ts), with marker floors.
 
 export interface InstallationStatus {
   dataFormat: number;
@@ -68,6 +83,8 @@ export class Installation extends ObjectBase<Env> {
   readonly keyGuard: KeyGuard;
   /** Two-step verification's storage and account actions (story 1.5). */
   readonly twoStep: TwoStepStore;
+  /** The person's own profile, name and password change (story 1.6, spec 3). */
+  readonly account: AccountStore;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -81,6 +98,8 @@ export class Installation extends ObjectBase<Env> {
     this.twoStep = new TwoStepStore(ctx.storage, this.signIn, this.keyGuard);
     // The second sign-in step reads and changes the two-step rows through this (story 1.5, spec 3).
     this.signIn.attachTwoStep(this.twoStep);
+    // After both: the password change completes the two-step store's counted check (story 1.6).
+    this.account = new AccountStore(ctx.storage, this.signIn, this.twoStep);
 
     this.ops.set("status", {
       run: (): InstallationStatus => {
@@ -120,7 +139,9 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("signInAttempt", {
       run: (raw): Promise<SignInAttemptCounted> => {
         const input = parseOperationInput(signInAttemptInput, raw);
-        return this.signIn.attempt(input, Date.now());
+        // The request's time, and a fresh reading for the deciding step after the cryptography, so
+        // counts are raised and the ticket dated at the time they are decided (story 1.6's D-15).
+        return this.signIn.attempt(input, Date.now(), () => Date.now());
       },
     });
 
@@ -129,7 +150,9 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("completeSignIn", {
       run: (raw): Promise<SignInCompletion> => {
         const input = parseOperationInput(completeSignInInput, raw);
-        return this.signIn.complete(input.ticket, input.outcome, Date.now());
+        // A fresh reading for the deciding step, so a ticket that expires while the session is
+        // prepared is expired there (D-15).
+        return this.signIn.complete(input.ticket, input.outcome, Date.now(), () => Date.now(), input.client ?? null);
       },
     });
 
@@ -155,29 +178,92 @@ export class Installation extends ObjectBase<Env> {
       },
     });
 
-    // The public session read: writes nothing (D-4 amended), so it may be retried.
+    // The public session read: writes nothing (D-4 amended), so it may be retried. The deciding clock
+    // is read after the cookie's hash (D-15; pull request 14, review round 1).
     this.ops.set("sessionInfo", {
       run: (raw): Promise<SessionInfo> => {
         const input = parseOperationInput(cookiesInput, raw);
-        return this.signIn.sessionInfo(input.cookies, Date.now());
+        return this.signIn.sessionInfo(input.cookies, Date.now(), () => Date.now());
+      },
+    });
+
+    // Records one counted use of the presented session (story 1.6, D-1): for a live session only,
+    // the last use and the details row's address and place; answers whether it was live. It only
+    // moves a time forward (MAX), so it may be retried once after a bare reset (SPEC.md,
+    // Constraints). The deciding clock is read after the cookie's hash is made (D-15).
+    this.ops.set("recordUse", {
+      run: (raw): Promise<{ identifier: string; live: boolean }> => {
+        const input = parseOperationInput(recordUseInput, raw);
+        return this.signIn.recordUse(input, Date.now(), () => Date.now());
+      },
+    });
+
+    // The presented session's account and its live sessions, current first (story 1.6, D-4). Writes
+    // nothing, so it may be retried. The deciding clock is read after the cookie's hash (D-15).
+    this.ops.set("accountSessions", {
+      run: (raw): Promise<AccountSessionsListed> => {
+        const input = parseOperationInput(accountSessionsInput, raw);
+        return this.signIn.accountSessions(input, Date.now(), () => Date.now());
+      },
+    });
+
+    // "Sign out everywhere else" (story 1.6, D-7): ends the account's other sessions, pending
+    // sign-ins and tickets, and rotates the current session's token, or refuses `account_changed`.
+    // A write: never retried after a bare reset (a retry would find the old token rotated away).
+    this.ops.set("endOtherSessions", {
+      run: (raw): Promise<OtherSessionsEnded> => {
+        const input = parseOperationInput(endOtherSessionsInput, raw);
+        return this.signIn.endOtherSessions(input, Date.now(), () => Date.now());
+      },
+    });
+
+    // My account (story 1.6, spec 3). The presented session's account, name and email: writes
+    // nothing, so it may be retried. The deciding clock is read after the cookie's hash (D-15).
+    this.ops.set("accountProfile", {
+      run: (raw): Promise<AccountProfile> => {
+        const input = parseOperationInput(accountProfileInput, raw);
+        return this.account.accountProfile(input, Date.now(), () => Date.now());
+      },
+    });
+
+    // Changes the presented account's name, or refuses `account_changed` (D-8). A write: never
+    // retried after a bare reset.
+    this.ops.set("changeName", {
+      run: (raw): Promise<NameChanged> => {
+        const input = parseOperationInput(changeNameInput, raw);
+        return this.account.changeName(input, Date.now(), () => Date.now());
+      },
+    });
+
+    // Completes a password change's counted check (D-5) with the Worker's outcome and new hash, never
+    // a password: ends the account's other sessions, pending sign-ins and tickets, rotates the
+    // current session and sets the marker floor (D-6). A write: never retried after a bare reset (a
+    // retry would find its ticket consumed and its session rotated away).
+    this.ops.set("changePassword", {
+      run: (raw): Promise<PasswordChanged> => {
+        const input = parseOperationInput(changePasswordInput, raw);
+        return this.account.changePassword(input, Date.now(), () => Date.now());
       },
     });
 
     // Ends the presented session; ending one already gone succeeds, so it may be retried (D-13, E-6).
+    // A tombstoned hash ends its successor too (Kevin's decision of 2026-11-28, finding 1); the
+    // deciding clock is read after the cookie's hash (D-15).
     this.ops.set("endSession", {
       run: (raw): Promise<SessionEnded> => {
         const input = parseOperationInput(cookiesInput, raw);
-        return this.signIn.endSession(input.cookies);
+        return this.signIn.endSession(input.cookies, Date.now(), () => Date.now());
       },
     });
 
     // Invitations (story 1.4). Creates one for the presented session's administrator, checking the
     // inviter in the same step as the write (D-6); answers the secret once. A write: never retried
-    // after a bare reset.
+    // after a bare reset. The deciding clock is read after the hashing (story 1.6's D-15; pull
+    // request 14, review round 1).
     this.ops.set("createInvitation", {
       run: (raw): Promise<InvitationCreated> => {
         const input = parseOperationInput(createInvitationInput, raw);
-        return this.invitations.createInvitation(input, Date.now());
+        return this.invitations.createInvitation(input, Date.now(), () => Date.now());
       },
     });
 
@@ -209,7 +295,9 @@ export class Installation extends ObjectBase<Env> {
 
     // Two-step verification (story 1.5, spec 2). Each identifies the account from the presented
     // session cookie; the key arrives only in the input (D-22). Every one but the state read
-    // writes, and none is retried after a bare reset.
+    // writes, and none is retried after a bare reset. Each one that writes is passed the real clock
+    // as its deciding clock, read once after its cryptography, so a ticket or set-up that expires
+    // while the cryptography runs is expired at the deciding step (story 1.6's D-15).
 
     // The signed-in account's state (D-12): writes nothing, so it may be retried.
     this.ops.set("twoStepState", {
@@ -224,7 +312,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("accountCheck", {
       run: (raw): Promise<AccountCheckCounted> => {
         const input = parseOperationInput(accountCheckInput, raw);
-        return this.twoStep.accountCheck(input, Date.now());
+        return this.twoStep.accountCheck(input, Date.now(), () => Date.now());
       },
     });
 
@@ -232,7 +320,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("startTwoStep", {
       run: (raw): Promise<TwoStepStarted> => {
         const input = parseOperationInput(startTwoStepInput, raw);
-        return this.twoStep.startTwoStep(input, Date.now());
+        return this.twoStep.startTwoStep(input, Date.now(), () => Date.now());
       },
     });
 
@@ -240,7 +328,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("confirmTwoStep", {
       run: (raw): Promise<RecoveryCodesMade> => {
         const input = parseOperationInput(confirmTwoStepInput, raw);
-        return this.twoStep.confirmTwoStep(input, Date.now());
+        return this.twoStep.confirmTwoStep(input, Date.now(), () => Date.now());
       },
     });
 
@@ -248,7 +336,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("turnOffTwoStep", {
       run: (raw): Promise<TwoStepTurnedOff> => {
         const input = parseOperationInput(turnOffTwoStepInput, raw);
-        return this.twoStep.turnOffTwoStep(input, Date.now());
+        return this.twoStep.turnOffTwoStep(input, Date.now(), () => Date.now());
       },
     });
 
@@ -256,7 +344,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("renewRecoveryCodes", {
       run: (raw): Promise<RecoveryCodesMade> => {
         const input = parseOperationInput(renewRecoveryCodesInput, raw);
-        return this.twoStep.renewRecoveryCodes(input, Date.now());
+        return this.twoStep.renewRecoveryCodes(input, Date.now(), () => Date.now());
       },
     });
   }
