@@ -1265,12 +1265,18 @@ test("After a saved name: the session read answering signed out opens the dialog
   await expect(endedDialog(page)).toHaveCount(0);
   // Only the session read after the second name's save answers another account: the resume's own
   // reads may still be running here (review).
+  // Answered once by the handler itself, not with `{ times: 1 }`: that removes the route as it is
+  // used, and the page's reload starts at once; a navigation request that arrived while the route was
+  // being removed stayed paused, so the reload never completed (CI run 46333235563, and 3 runs in 40
+  // locally). The route stays until the test ends.
   let saved = false;
+  let answered = false;
   page.on("request", (request) => { if (request.method() === "POST" && new URL(request.url()).pathname === NAME_PATH) saved = true; });
   await page.route(pathIs(SESSION_PATH), (route) => {
-    if (route.request().method() !== "GET" || !saved) return route.fallback();
+    if (route.request().method() !== "GET" || !saved || answered) return route.fallback();
+    answered = true;
     return route.fulfill(jsonReply(200, { signedIn: true, accountId: "another-account-from-the-test", name: "Another Answer", role: "standard", installationName: SIGN_IN_ADMIN.installationName }));
-  }, { times: 1 });
+  });
   await myAccount(page).getByLabel("Name", { exact: true }).fill("A second name to save");
   await myAccount(page).getByRole("button", { name: "Save name" }).click();
   await page.waitForFunction(() => window.__notReloaded !== true);
@@ -1693,12 +1699,14 @@ test("Round 1, a signed-out message during the dialog's same-account read: the r
   await openMyAccount(page);
   await endSessionUnderPage(page, playwright, server.origin);
   await expect(endedDialog(page)).toBeVisible();
+  // The other tab is made before the read is held: made while it was held, its creation once took
+  // 9.1 s under load, past the held read's 5-second deadline (review round 4's five-file run).
+  const other = await context.newPage();
   // The dialog's read after its sign-in is answered as the server answered it when it arrived
   // (signed in), but only after another tab has signed out deliberately and said so.
   const read = await holdNextSessionAnswer(page);
   await passwordInDialog(page, account);
   expect((await read.arrived).signedIn, "the held read found the new session signed in").toBe(true);
-  const other = await context.newPage();
   try {
     await other.goto(`${server.origin}/`);
     await expect(other.getByTestId("account-name")).toHaveText(account.name);

@@ -136,3 +136,20 @@ CI run 46322771626 (`a7c8b0f`, pull request): the job `browser (chromium)` faile
   - **Ports.** During a run, all six servers were up, and each `wrangler dev` process owned its own server port and its inspector port at plus 1000 (8791 and 9791, through 8796 and 9796); nothing listened on 9229. Read from `Get-NetTCPConnection`.
   - **Type-check.** `npm run typecheck` exits 0 after the last edit.
 - **Not verified.** The race itself can only be shown absent in CI over time. A local run proves the servers start with distinct inspector ports, not that the CI runner never loses the race.
+
+## After commit `6aace5d`: a reload that never completed (2026-11-29)
+
+CI run 46333235563 (`6aace5d`): `browser (chromium)` had 238 passed and 1 failed. The failure was `session-in-place.spec.mjs` "After a saved name: … answering another account reloads the page", which timed out at 150 s waiting for the reload after the second name's save.
+
+- **What the page did (the CI trace, and page logging added temporarily for local runs, then removed).**
+  - After the dialog's sign-in in place, the second save's reply came (`POST account/name` 200). `nameSaved` (`MyAccount.jsx` lines 807-812) called `accountChanged` (`main.jsx` lines 563-577), which sent one session read, fulfilled by the test's route with the other account (1081562 ms).
+  - Logged locally in each failing run: `accountChanged got signedIn another-account-from-the-test prev=signedIn <the real account>`. Nothing retired the read, and the page took the `location.reload()` branch as designed.
+  - The CI trace shows the reload's document request, `GET /` at 1081567.6 ms, sent but never completed (no status, no time). So the old document stayed and the wait for the reload ran out.
+- **Cause: the test's route.** It was registered with `{ times: 1 }`, so Playwright removes it as soon as it answers that read. The page's reload starts within the same few milliseconds. A navigation request that arrived while the route was being removed stayed paused under interception. The page and server behaved as specified. Rounds 3 and 4 did not change this path (`accountChanged`, `readConfirmed`, `nameSaved`).
+- **Fix (test only).** The route answers the one read itself (an `answered` flag) and stays registered until the test ends, so no route is torn down while the reload is in flight. Assertions unchanged.
+- **Also in this commit, the deferred hardening.** "Round 1, a signed-out message during the dialog's same-account read" now makes its second page before the dialog's read is held. Its creation once took 9.1 s under load, past the held read's 5-second deadline. The `deferred-work.md` entry is closed.
+- **Counts so far.**
+  - The original test, Chromium, alone: 1 failed of 20 at `6aace5d`, and 3 failed of 40 (also at `6aace5d`'s page code) in the run that logged the page.
+  - The page's own behaviour is shown: it took the reload branch every time.
+  - The cause of the stalled reload, the `{ times: 1 }` route's removal pausing the navigation request, is a hypothesis, not yet proven; a stalled test server has not been ruled out.
+  - The verifying batch was still running when this was committed and pushed on Kevin's instruction: the fixed test ×40 on Chromium, the original test against `6503694`'s page code ×20, a bite check for each fixed test, and repeats on WebKit and runs of the whole file. Its counts follow in a later commit.

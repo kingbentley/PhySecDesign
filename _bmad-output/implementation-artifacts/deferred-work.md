@@ -593,4 +593,4 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The test holds the dialog's session read while it opens a second page. In review round 4's five-file run (Chromium, 37 minutes in), `context.newPage()` took 9.1 s, so the read was held for about 9.7 s, past its 5-second deadline (`STATE_TIMEOUT_MS`). It gave up as "cannot be checked", the sign-in-in-place ping the test waits for never came, and the test timed out at 150 s.
   evidence: The trace shows the steps and their times. Alone, the test passed 5 of 5 on Chromium. The round's change does not touch this path (the dialog's own read and `deferCheck`). A likely hardening, not made: create the second page before holding the read (only `goto` after), so the held time no longer includes the page's creation.
   owner: none named.
-  Status: open, deferred.
+  Status: closed (2026-11-29). The hardening was made: the second page is created before the read is held (`stories/ci-unsteady-tests-2026-11-29.md`, the note after commit `6aace5d`).
