@@ -5,6 +5,7 @@ import { newMarkerId } from "../auth/marker";
 import { sha256Hex, TOKEN_HASH_PATTERN, toBase64Url } from "../auth/session";
 import { OperationRefusal } from "../objects/ObjectBase";
 import { insertUser, passwordHashInput, SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
+import { gateField, type Gate } from "./gate";
 import { cookiesField, sessionClientField, type AccountRole, type SignInStore } from "./signInStore";
 
 // Invitation storage in the installation object (story 1.4, spec 1). The table is created if
@@ -12,16 +13,22 @@ import { cookiesField, sessionClientField, type AccountRole, type SignInStore } 
 //
 // - A row holds the secret's SHA-256 (64 hex digits), never the secret (CA-55, standing rule 14),
 //   the invited email (unique: at most one invitation per email), the suggested name, the role,
-//   the inviter's account id, the issue time and an indexed expiry, 7 days after the issue (CA-09).
-// - Creating an invitation identifies the inviter from this installation's session cookie as the
-//   session read does, in the same synchronous step as the write: no live session (an inactive
-//   account's session is none) is `not_signed_in`, a live session of a standard account is
-//   `administrator_only` (D-6). An email any account has is `invitation_email_taken`. Any earlier
+//   the inviter's account id, the inviter's name at the time (`inviter_name`, never updated: a later
+//   rename leaves it) and how they acted (`inviter_via`, null for a signed-in person; story 1.19
+//   writes a token's JSON text there), the issue time and an indexed expiry, 7 days after the issue
+//   (CA-09). The two inviter columns came with story 1.8 (D-8): before the first release a changed
+//   table shape re-creates development and test installations (standing rule 8), so no conversion
+//   is written.
+// - Creating an invitation is decided by the access gate (story 1.8, D-2) for the routes it accepts,
+//   in the same synchronous step as the write: the gate refuses `not_signed_in` and
+//   `administrator_only` (D-6's rule, now the gate's), and the inviter is the gate's actor (D-8),
+//   never a body field. An email any account has is `invitation_email_taken`. Any earlier
 //   row for the email, live or expired, is deleted before the new one is inserted, in the same
 //   transaction (CA-10), so the earlier link stops working at once. The secret, 32 random bytes as
 //   base64url, is made here and answered once.
-// - The read takes the secret's hash and writes nothing; it answers the inviter's current name
-//   (D-10), the installation's name, the email, the suggested name and the role.
+// - The read takes the secret's hash and writes nothing; it answers the inviter's name as it was when
+//   the invitation was sent (story 1.8's D-8, Kevin, 2026-12-01, superseding story 1.4's D-10, which
+//   answered the current name), the installation's name, the email, the suggested name and the role.
 // - Accepting takes the secret's hash, the person's name, the Worker's password hash and the
 //   presented cookies. One synchronous transaction checks the invitation is live and its email
 //   still free, inserts the account with the invitation's email and role, deletes the invitation
@@ -45,6 +52,8 @@ const SCHEMA = [
      name TEXT NOT NULL,
      role TEXT NOT NULL CHECK (role IN ('administrator', 'standard')),
      inviter_id TEXT NOT NULL,
+     inviter_name TEXT NOT NULL,
+     inviter_via TEXT,
      issued_at INTEGER NOT NULL,
      expires_at INTEGER NOT NULL
    )`,
@@ -54,7 +63,8 @@ const SCHEMA = [
 /** The secret's hash as the Worker passes it: SHA-256, 64 lower-case hex digits. */
 export const secretHashField = z.string().regex(TOKEN_HASH_PATTERN);
 
-export const createInvitationInput = inviteInput.extend({ cookies: cookiesField }).strict();
+/** Creating an invitation: the route's input and the gate input the router built (story 1.8, D-2). */
+export const createInvitationInput = inviteInput.extend({ gate: gateField }).strict();
 export const invitationInfoInput = z.object({ secretHash: secretHashField }).strict();
 export const acceptInvitationInput = z
   .object({
@@ -80,9 +90,9 @@ export interface InvitationCreated {
   publicAddress: string;
 }
 
-/** What the invitation read answers (D-10). */
+/** What the invitation read answers (story 1.8's D-8, superseding story 1.4's D-10). */
 export interface InvitationInfo {
-  /** The inviter's current name. */
+  /** The inviter's name when the invitation was sent. */
   inviterName: string;
   installationName: string;
   email: string;
@@ -113,17 +123,18 @@ function newInvitationSecret(): string {
   return toBase64Url(crypto.getRandomValues(new Uint8Array(SECRET_BYTES)));
 }
 
-interface InvitationRow {
+type InvitationRow = {
   email: string;
   name: string;
   role: string;
-  inviter_id: string;
-}
+  inviter_name: string;
+};
 
 export class InvitationStore {
   constructor(
     private readonly storage: DurableObjectStorage,
     private readonly signIn: SignInStore,
+    private readonly gate: Gate,
   ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }
@@ -149,8 +160,8 @@ export class InvitationStore {
   private liveInvitation(secretHash: string, now: number): InvitationRow | null {
     return (
       this.sql
-        .exec<{ email: string; name: string; role: string; inviter_id: string }>(
-          `SELECT email, name, role, inviter_id FROM ${INVITATIONS_TABLE} WHERE secret_hash = ? AND expires_at > ?`,
+        .exec<InvitationRow>(
+          `SELECT email, name, role, inviter_name FROM ${INVITATIONS_TABLE} WHERE secret_hash = ? AND expires_at > ?`,
           secretHash,
           now,
         )
@@ -166,39 +177,46 @@ export class InvitationStore {
   }
 
   /**
-   * Creates an invitation for a signed-in administrator, replacing any earlier one for the email,
-   * and answers its secret once with the expiry and the public address. Refuses `not_signed_in`,
-   * `administrator_only` or `invitation_email_taken` (field `email`), writing nothing.
+   * Creates an invitation for the request the gate admits for `accepts` (an administrator), replacing
+   * any earlier one for the email, and answers its secret once with the expiry and the public
+   * address. The inviter recorded is the gate's actor, with its name at the time (D-8). Refuses,
+   * writing nothing: the gate's refusals, then `invitation_email_taken` (field `email`).
    *
-   * `decidingClock` is read once, after the cryptography, and the inviter's check and the write use
+   * `decidingClock` is read once, after the cryptography, and the gate's decision and the write use
    * that reading (never earlier than `now`; story 1.6's D-15, pull request 14 review round 1). It
    * defaults to `now`; the installation object passes the real clock.
    */
-  async createInvitation(input: z.output<typeof createInvitationInput>, now: number, decidingClock: () => number = () => now): Promise<InvitationCreated> {
-    // Cryptography that needs no storage first.
-    const { tokenHash } = await this.signIn.presentedSession(input.cookies);
+  async createInvitation(
+    input: z.output<typeof createInvitationInput>,
+    accepts: readonly string[],
+    now: number,
+    decidingClock: () => number = () => now,
+  ): Promise<InvitationCreated> {
+    // Cryptography that needs no storage first; the gate's only await is the cookie's hash.
+    const caller = await this.gate.identify(input.gate);
     const secret = newInvitationSecret();
     const secretHash = await invitationSecretHash(secret);
     const email = normaliseEmail(input.email);
 
-    // From here to the return there is no await: the inviter's check and the write are one step.
+    // From here to the return there is no await: the gate's decision and the write are one step.
     const decideAt = Math.max(now, decidingClock());
     return this.storage.transactionSync(() => {
-      const inviter = this.signIn.liveSessionAccount(tokenHash, decideAt);
-      if (!inviter) throw new OperationRefusal("not_signed_in");
-      if (inviter.role !== "administrator") throw new OperationRefusal("administrator_only");
+      const { actor } = this.gate.decide(caller, decideAt, accepts);
       if (this.emailHasAccount(email)) throw new OperationRefusal("invitation_email_taken", "email");
       const settings = this.settings();
       if (!settings) throw new Error("The installation has an account but no settings row.");
       const expiresAt = decideAt + INVITATION_TTL_MS;
       this.sql.exec(`DELETE FROM ${INVITATIONS_TABLE} WHERE email = ?`, email);
       this.sql.exec(
-        `INSERT INTO ${INVITATIONS_TABLE} (secret_hash, email, name, role, inviter_id, issued_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO ${INVITATIONS_TABLE} (secret_hash, email, name, role, inviter_id, inviter_name, inviter_via, issued_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         secretHash,
         email,
         input.name,
         input.role,
-        inviter.id,
+        actor.accountId,
+        actor.name,
+        actor.via === null ? null : JSON.stringify(actor.via),
         decideAt,
         expiresAt,
       );
@@ -211,12 +229,12 @@ export class InvitationStore {
   invitationInfo(secretHash: string, now: number): InvitationInfo {
     const row = this.liveInvitation(secretHash, now);
     if (!row) throw new OperationRefusal("invitation_unusable");
-    const inviter = this.sql.exec<{ name: string }>(`SELECT name FROM ${USERS_TABLE} WHERE id = ?`, row.inviter_id).toArray()[0];
     const settings = this.settings();
-    // Accounts are never deleted, so an invitation's inviter and the settings row always exist.
-    if (!inviter || !settings) throw new Error("A live invitation has no inviter or no settings row.");
+    // An invitation is made only after set-up, so the settings row always exists.
+    if (!settings) throw new Error("A live invitation has no settings row.");
     return {
-      inviterName: inviter.name,
+      // The name stored when the invitation was sent (D-8), not the inviter's current one.
+      inviterName: row.inviter_name,
       installationName: settings.installationName,
       email: row.email,
       name: row.name,

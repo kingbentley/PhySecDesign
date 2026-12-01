@@ -331,7 +331,7 @@ export const inviteReply = z.object({ link: z.string(), expiresAt: z.iso.datetim
 /** The invitation read's input: the secret, only ever in a JSON body (D-1). */
 export const invitationReadInput = z.object({ secret: invitationSecretField }).strict();
 
-/** What the invitation page shows (D-10): who invited, to which installation, the email, name and role. */
+/** What the invitation page shows (story 1.4's D-10; story 1.8's D-8): who invited, by their name when they sent it, to which installation, the email, name and role. */
 export const invitationReadReply = z
   .object({
     inviterName: z.string(),
@@ -643,8 +643,8 @@ export const ROUTES = {
     class: "personOnly",
     countsAsUse: true,
   }),
-  // Projects (story 1.7, D-2). The access checks are the installation object's, a stop-gap until
-  // story 1.8's gate (D-3). The list: a GET, so it records no use.
+  // Projects (story 1.7, D-2). Decided by the access gate (story 1.8, D-3); the list is scoped by
+  // membership (D-11). The list: a GET, so it records no use.
   projects: declareRoute({
     id: "projects",
     method: "GET",

@@ -1,7 +1,8 @@
-import { z } from "zod";
-import { projectIdField, projectNameField, type ProjectReply, type ProjectsReply } from "../../shared/projects";
+import type { MembershipRole, ProjectReply, ProjectsReply } from "../../shared/projects";
 import { OperationRefusal } from "../objects/ObjectBase";
-import { accountIdField, cookiesField, type SignInStore } from "./signInStore";
+import type { Gate, GateInput } from "./gate";
+// membershipStore.ts imports this file's collator; each reads the other's export only when called.
+import { PROJECT_MEMBERS_TABLE } from "./membershipStore";
 
 // The project catalogue in the installation object (story 1.7, spec 1; AD-17, D-1). The table is
 // created if absent under data format 1, beside the other stores' tables (standing rule 8), so
@@ -12,9 +13,13 @@ import { accountIdField, cookiesField, type SignInStore } from "./signInStore";
 //   creator's name at the time (`created_by_name`, never updated: a later rename leaves it), how it
 //   was made (`created_via`, null for a signed-in person; AD-22's agent marking) and the creation time
 //   (UTC milliseconds).
-// - Each operation decides in one synchronous step with one reading of the deciding clock, taken
-//   after the cookie's hash is made (story 1.6's D-15), from the presented session found by the
-//   sign-in store's `liveSessionAccount` (both limits).
+// - Every operation is decided by the access gate (story 1.8, D-2): `identify` is its only await, the
+//   deciding clock is read once after it (story 1.6's D-15), and `decide`, for the routes the
+//   operation accepts (fixed where it is registered), runs in the same synchronous step as the read
+//   or write, inside its `transactionSync` when it writes. The gate refuses `not_signed_in`,
+//   `account_changed` (the create's page binding, D-9), `administrator_only` and `project_not_found`;
+//   no access check is left here. The store works for the gate's actor (D-8) and scopes the list by
+//   `seesAllProjects` and membership (D-11).
 // - No project room is made (story 2.1). Project records live only here; no operation of this
 //   object is on the revision restore path, so a restore leaves them unchanged (standing rule 9).
 //
@@ -33,14 +38,22 @@ const SCHEMA = [
    )`,
 ];
 
-/** The list (D-2): the request's cookies only. */
-export const listProjectsInput = z.object({ cookies: cookiesField }).strict();
-/** Creating a project (D-2, D-14): the request's cookies, the account the page shows and the name. */
-export const createProjectInput = z.object({ cookies: cookiesField, accountId: accountIdField, name: projectNameField }).strict();
-/** A project's record (D-2): the request's cookies and the project's identifier. */
-export const projectRecordInput = z.object({ cookies: cookiesField, id: projectIdField }).strict();
+/** Creating a project: the name, as the route checked it (the actor and the page binding are the gate's). */
+export interface CreateProjectInput {
+  name: string;
+}
 
-export type CreateProjectInput = z.output<typeof createProjectInput>;
+/** One project the caller may open, with the caller's role in it (D-11). */
+export type ListedProject = ProjectsReply["projects"][number] & { role: MembershipRole };
+
+/**
+ * What the list operation answers (D-11): each project with the caller's role in it. The route keeps
+ * story 1.7's reply shape until spec 7 adds the role to it.
+ */
+export interface ProjectsListed {
+  canCreate: boolean;
+  projects: ListedProject[];
+}
 
 /** What creating a project answers: the new project's identifier and name as stored. */
 export type ProjectCreated = ProjectReply;
@@ -68,7 +81,7 @@ export function sortProjects<T extends ProjectRow>(rows: readonly T[]): T[] {
 export class ProjectStore {
   constructor(
     private readonly storage: DurableObjectStorage,
-    private readonly signIn: SignInStore,
+    private readonly gate: Gate,
   ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }
@@ -78,54 +91,66 @@ export class ProjectStore {
   }
 
   /**
-   * The projects the presented session's account may open (D-3). An administrator: every project,
-   * sorted (D-2), and `canCreate: true`. A standard account: none and `canCreate: false` (no
-   * membership exists before story 1.8). Writes nothing. `not_signed_in` without a live session.
+   * The projects the caller may open (D-11), sorted (D-2), each with the caller's role in it. With
+   * `seesAllProjects` (an administrator): every project, each `editor`, and `canCreate: true`.
+   * Otherwise: the projects whose membership row has a role, each with that role, and
+   * `canCreate: false` (story 1.15 changes it). Writes nothing. The gate decides for `accepts`.
    * `decidingClock` is read once, after the cookie's hash is made (D-15); it defaults to `now`.
    */
-  async listProjects(input: z.output<typeof listProjectsInput>, now: number, decidingClock: () => number = () => now): Promise<ProjectsReply> {
-    const { tokenHash } = await this.signIn.presentedSession(input.cookies);
-    // From here to the return there is no await: the check and the read are one step.
+  async listProjects(gate: GateInput | null | undefined, accepts: readonly string[], now: number, decidingClock: () => number = () => now): Promise<ProjectsListed> {
+    const caller = await this.gate.identify(gate);
+    // From here to the return there is no await: the decision and the read are one step.
     const decideAt = Math.max(now, decidingClock());
-    const live = this.signIn.liveSessionAccount(tokenHash, decideAt);
-    // Stop-gap until story 1.8's gate: the session and role checks below.
-    if (!live) throw new OperationRefusal("not_signed_in");
-    // Stop-gap until story 1.8's gate: a standard account sees no project until membership exists.
-    if (live.role !== "administrator") return { canCreate: false, projects: [] };
-    const rows = this.sql.exec<ProjectRow>(`SELECT id, name, created_at FROM ${PROJECTS_TABLE}`).toArray();
+    const admitted = this.gate.decide(caller, decideAt, accepts);
+    const rows = admitted.seesAllProjects
+      ? this.sql
+          .exec<ProjectRow & { role: MembershipRole }>(`SELECT id, name, created_at, 'editor' AS role FROM ${PROJECTS_TABLE}`)
+          .toArray()
+      : this.sql
+          .exec<ProjectRow & { role: MembershipRole }>(
+            `SELECT p.id AS id, p.name AS name, p.created_at AS created_at, m.role AS role
+               FROM ${PROJECTS_TABLE} p JOIN ${PROJECT_MEMBERS_TABLE} m ON m.project_id = p.id
+               WHERE m.account_id = ? AND m.role IS NOT NULL`,
+            admitted.actor.accountId,
+          )
+          .toArray();
     return {
-      canCreate: true,
-      projects: sortProjects(rows).map((row) => ({ id: row.id, name: row.name, createdAt: new Date(row.created_at).toISOString() })),
+      canCreate: admitted.seesAllProjects,
+      projects: sortProjects(rows).map((row) => ({
+        id: row.id,
+        name: row.name,
+        createdAt: new Date(row.created_at).toISOString(),
+        role: row.role,
+      })),
     };
   }
 
   /**
-   * Creates a project for the presented session's account, in one synchronous step, refusing in
-   * this order and writing nothing: `not_signed_in` without a live session; `account_changed` when
-   * the page shows another account (D-14); `administrator_only` for a standard account (D-3).
-   * Records the creator's id and current name and the deciding time. Answers the id and the name
-   * as stored. `decidingClock` as for `listProjects`.
+   * Creates a project for the gate's actor, in one synchronous step with the gate's decision for
+   * `accepts`: the creator's id and name at the time (D-8), no via for a person, and the deciding
+   * time. The gate refuses first, writing nothing. Answers the id and the name as stored.
+   * `decidingClock` as for `listProjects`.
    */
-  async createProject(input: CreateProjectInput, now: number, decidingClock: () => number = () => now): Promise<ProjectCreated> {
-    const { tokenHash } = await this.signIn.presentedSession(input.cookies);
+  async createProject(
+    gate: GateInput | null | undefined,
+    accepts: readonly string[],
+    input: CreateProjectInput,
+    now: number,
+    decidingClock: () => number = () => now,
+  ): Promise<ProjectCreated> {
+    const caller = await this.gate.identify(gate);
     const id = crypto.randomUUID();
-    // From here to the return there is no await: the checks and the write are one step.
+    // From here to the return there is no await: the decision and the write are one step.
     const decideAt = Math.max(now, decidingClock());
     return this.storage.transactionSync(() => {
-      const creator = this.signIn.liveSessionAccount(tokenHash, decideAt);
-      // Stop-gap until story 1.8's gate: no live session.
-      if (!creator) throw new OperationRefusal("not_signed_in");
-      // A page binding, not a stop-gap: story 1.8 keeps it (or moves it into the gate) when it
-      // removes the role check; the actor stays the session's account, never a body field (D-14).
-      if (creator.id !== input.accountId) throw new OperationRefusal("account_changed");
-      // Stop-gap until story 1.8's gate: only an administrator creates a project (story 1.15 adds standard users).
-      if (creator.role !== "administrator") throw new OperationRefusal("administrator_only");
+      const { actor } = this.gate.decide(caller, decideAt, accepts);
       this.sql.exec(
-        `INSERT INTO ${PROJECTS_TABLE} (id, name, created_by, created_by_name, created_via, created_at) VALUES (?, ?, ?, ?, NULL, ?)`,
+        `INSERT INTO ${PROJECTS_TABLE} (id, name, created_by, created_by_name, created_via, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
         id,
         input.name,
-        creator.id,
-        creator.name,
+        actor.accountId,
+        actor.name,
+        actor.via === null ? null : JSON.stringify(actor.via),
         decideAt,
       );
       return { id, name: input.name };
@@ -133,21 +158,19 @@ export class ProjectStore {
   }
 
   /**
-   * A project's identifier and name (D-2, D-3). Writes nothing. `not_signed_in` without a live
-   * session; `project_not_found` for an unknown identifier and, until story 1.8's membership, for
-   * a standard account whatever the identifier. `decidingClock` as for `listProjects`.
+   * The gate input's project: its identifier and name (D-2, D-11). The gate decides for `accepts`
+   * (an unknown project, and a project the caller is no member of, are `project_not_found`); this
+   * reads the row in the same step. Writes nothing. `decidingClock` as for `listProjects`.
    */
-  async projectRecord(input: z.output<typeof projectRecordInput>, now: number, decidingClock: () => number = () => now): Promise<ProjectReply> {
-    const { tokenHash } = await this.signIn.presentedSession(input.cookies);
-    // From here to the return there is no await: the check and the read are one step.
+  async projectRecord(gate: GateInput | null | undefined, accepts: readonly string[], now: number, decidingClock: () => number = () => now): Promise<ProjectReply> {
+    const caller = await this.gate.identify(gate);
+    // From here to the return there is no await: the decision and the read are one step.
     const decideAt = Math.max(now, decidingClock());
-    const live = this.signIn.liveSessionAccount(tokenHash, decideAt);
-    // Stop-gap until story 1.8's gate: no live session.
-    if (!live) throw new OperationRefusal("not_signed_in");
-    // Stop-gap until story 1.8's gate: a standard account is refused as if the project did not exist.
-    if (live.role !== "administrator") throw new OperationRefusal("project_not_found");
-    const row = this.sql.exec<{ id: string; name: string }>(`SELECT id, name FROM ${PROJECTS_TABLE} WHERE id = ?`, input.id).toArray()[0];
-    if (!row) throw new OperationRefusal("project_not_found");
+    this.gate.decide(caller, decideAt, accepts);
+    // The gate admitted a route that names a project, so the gate input carries one that exists.
+    const projectId = caller.gate?.project;
+    const row = projectId ? this.sql.exec<{ id: string; name: string }>(`SELECT id, name FROM ${PROJECTS_TABLE} WHERE id = ?`, projectId).toArray()[0] : undefined;
+    if (!row) throw new OperationRefusal("internal_error");
     return { id: row.id, name: row.name };
   }
 }

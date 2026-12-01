@@ -681,6 +681,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: story 1.8 (project membership and the access gate).
   Status: open, deferred.
   update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 71, 72): taken by story 1.8 (awaiting the orchestrator): spec 2 builds the gate's page binding and spec 4 moves the create route onto it (D-9); spec 4 removes the three stop-gap checks, and spec 6's source sweep (D-13) shows no store keeps an access check.
+  update (2026-12-01, story 1.8 spec 4, built): the three stop-gaps and the store's `accountId` comparison are removed from `projectStore.ts`; the create's binding is the gate's declared page binding, `project-routes.test.ts` "refuses a create from a page showing another account account_changed, writing nothing (D-14)" unchanged and passing. Spec 6's source sweep remains to prove the absence.
+  Status: closed (2026-12-01, story 1.8 spec 4), but for spec 6's sweep, which spec 6 owns.
 
 - source_spec: `_bmad-output/specs/spec-story-1-7-projects-list-and-creating-a-project/stories/3-projects-list-page.md`
   summary: Nothing checks that the account menu's Projects link is not marked as the current page (`aria-current`) outside the projects list, at a project's address.
@@ -779,4 +781,12 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/stories/2-the-gate-and-test-routes.md` (review finding E1)
   summary: A wrong method on an update-secret route's path answers 405 with an `Allow` header, which shows the path exists, because D-7 orders `method_not_allowed` before the class check. No production route has the class; Epic 9 decides whether an update-secret path answers `not_found` for every method.
   owner: Epic 9 (the update secret, AD-20).
+  Status: open, deferred.
+
+## Deferred from: story 1.8 spec 4 (2026-12-01)
+
+- source_spec: `_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/stories/4-projects-and-invitations-on-the-gate.md` (review finding B5)
+  summary: Three stores write how an actor acted with the same expression (`actor.via === null ? null : JSON.stringify(actor.via)`) into `projects.created_via`, `project_members.added_via` and `invitations.inviter_via`. When story 1.19 widens `via` to a token's id and name, one helper should write that JSON so its shape is decided in one place, with a test of a non-null `via`.
+  evidence: `projectStore.ts` `createProject`, `membershipStore.ts` `addMember`, `invitationStore.ts` `createInvitation`; `shared/actor.ts` types `via` as `z.null()` today, so no test can make it non-null.
+  owner: story 1.19.
   Status: open, deferred.

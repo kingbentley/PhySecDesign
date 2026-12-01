@@ -955,7 +955,7 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       return (result.value as { ticket: string }).ticket;
     };
     const liveHash = async (email: string) => {
-      const result = await call("createInvitation", { email, name: "Fixture Person", role: "standard", cookies: sessionCookies() });
+      const result = await call("createInvitation", { email, name: "Fixture Person", role: "standard", gate: gateInputFor("invite", sessionCookies()) });
       if (!result.ok) throw new Error(result.body.error.code);
       return invitationSecretHash((result.value as InvitationCreated).secret);
     };
@@ -965,7 +965,7 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
     // In an order that lets each fixture use what the earlier operations made; endSession last.
     /** A project for a membership fixture, with the sweep's administrator added as Viewer when `member`; answers its id. */
     const membershipFixture = async (member: boolean): Promise<string> => {
-      const made = await call("createProject", { cookies: sessionCookies(), accountId: done!.account.id, name: "Membership fixture" });
+      const made = await call("createProject", { gate: gateInputFor("projectCreate", sessionCookies(), { account: done!.account.id }), name: "Membership fixture" });
       if (!made.ok) throw new Error(`membership fixture: ${made.body.error.code}`);
       const projectId = (made.value as { id: string }).id;
       if (member) {
@@ -1001,7 +1001,7 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
         async () => ({ ticket: (await call("signInAttempt", { email: EMAIL, address: "198.51.100.4", cookies: {} }).then((r) => (r.ok ? (r.value as SignInAttemptCounted).ticket : ""))), outcome: "success" }),
       ],
       ["sessionInfo", async () => ({ cookies: sessionCookies() })],
-      ["createInvitation", async () => ({ email: "invited@acme.test", name: "Invited Person", role: "standard", cookies: sessionCookies() })],
+      ["createInvitation", async () => ({ email: "invited@acme.test", name: "Invited Person", role: "standard", gate: gateInputFor("invite", sessionCookies()) })],
       ["invitationInfo", async () => ({ secretHash: await liveHash("read@acme.test") })],
       ["deploymentKeyState", async () => ({})],
       ["acceptInvitation", async () => ({ secretHash: await liveHash("accept@acme.test"), name: "Accepting Person", passwordHash: passwordHash(), cookies: {} })],
@@ -1047,21 +1047,21 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       ],
       // The project catalogue (story 1.7, spec 1), for the sweep's administrator. The record read gets
       // a project of its own, made before the snapshot.
-      ["listProjects", async () => ({ cookies: sessionCookies() })],
-      ["createProject", async () => ({ cookies: sessionCookies(), accountId: done!.account.id, name: "Head office" })],
+      ["listProjects", async () => ({ gate: gateInputFor("projects", sessionCookies()) })],
+      ["createProject", async () => ({ gate: gateInputFor("projectCreate", sessionCookies(), { account: done!.account.id }), name: "Head office" })],
       [
         "projectRecord",
         async () => {
-          const made = await call("createProject", { cookies: sessionCookies(), accountId: done!.account.id, name: "Record fixture" });
+          const made = await call("createProject", { gate: gateInputFor("projectCreate", sessionCookies(), { account: done!.account.id }), name: "Record fixture" });
           if (!made.ok) throw new Error(`projectRecord fixture: ${made.body.error.code}`);
-          return { cookies: sessionCookies(), id: (made.value as { id: string }).id };
+          return { gate: gateInputFor("project", sessionCookies(), { project: (made.value as { id: string }).id }) };
         },
       ],
       // The access gate on its own (story 1.8, spec 2): a read decision on a project of its own.
       [
         "admit",
         async () => {
-          const made = await call("createProject", { cookies: sessionCookies(), accountId: done!.account.id, name: "Gate fixture" });
+          const made = await call("createProject", { gate: gateInputFor("projectCreate", sessionCookies(), { account: done!.account.id }), name: "Gate fixture" });
           if (!made.ok) throw new Error(`admit fixture: ${made.body.error.code}`);
           return { gate: gateInputFor("testProjectRead", sessionCookies(), { project: (made.value as { id: string }).id }) };
         },

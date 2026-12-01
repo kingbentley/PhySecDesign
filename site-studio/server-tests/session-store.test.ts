@@ -6,7 +6,7 @@ import { deviceLabel } from "../server/auth/device";
 import { toBase64 } from "../server/auth/password";
 import { newSessionToken, pendingCookieName, sessionCookieName, sessionTokenHash } from "../server/auth/session";
 import { stepAt, totpAt } from "../server/auth/totp";
-import type { Installation } from "../server/installation/Installation";
+import { INVITATION_ROUTES, type Installation } from "../server/installation/Installation";
 import { acceptInvitationInput, invitationSecretHash } from "../server/installation/invitationStore";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import {
@@ -24,6 +24,7 @@ import { accountCheckInput, confirmTwoStepInput, startTwoStepInput, twoStepState
 import { callObject } from "../server/objects/call";
 import { IDLE_LIMIT_MS, SESSION_MAX_AGE_MS } from "../shared/signin";
 import { base32Decode } from "../shared/twoStep";
+import { gateInputFor } from "./signin-helpers";
 import { newDeploymentKey } from "./two-step-fixtures";
 
 // Sessions in the installation object for story 1.6, spec 2a (D-1 store side, D-2, D-3, D-4 store
@@ -224,7 +225,7 @@ describe("the idle limit (D-2; criteria 8, 18)", () => {
     const key = newDeploymentKey();
     const state = (now: number) => inObject(name, (i) => i.twoStep.twoStepState(twoStepStateInput.parse({ cookies, deploymentKey: key }), now));
     const invite = (now: number) =>
-      inObject(name, (i) => i.invitations.createInvitation({ email: `p${now}@acme.test`, name: "Pat Person", role: "standard", cookies }, now));
+      inObject(name, (i) => i.invitations.createInvitation({ email: `p${now}@acme.test`, name: "Pat Person", role: "standard", gate: gateInputFor("invite", cookies) }, INVITATION_ROUTES.createInvitation, now));
     expect((await state(T0 + IDLE_LIMIT_MS - 1)).ok).toBe(true);
     expect((await invite(T0 + IDLE_LIMIT_MS - 1)).ok).toBe(true);
     expect(await state(T0 + IDLE_LIMIT_MS)).toEqual({ ok: false, code: "not_signed_in" });
@@ -242,7 +243,7 @@ describe("the idle limit (D-2; criteria 8, 18)", () => {
     expect(info).toMatchObject({ signedIn: false, clearSession: true });
     expect(readings).toBe(1);
     const invited = await inObject(name, (i) =>
-      i.invitations.createInvitation({ email: "pat.clock@acme.test", name: "Pat Person", role: "standard", cookies }, T0 + IDLE_LIMIT_MS - 1, atLimit),
+      i.invitations.createInvitation({ email: "pat.clock@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", cookies) }, INVITATION_ROUTES.createInvitation, T0 + IDLE_LIMIT_MS - 1, atLimit),
     );
     expect(invited).toEqual({ ok: false, code: "not_signed_in" });
     expect(readings).toBe(2);
@@ -252,7 +253,7 @@ describe("the idle limit (D-2; criteria 8, 18)", () => {
       signedIn: false,
     });
     expect(
-      await inObject(name, (i) => i.invitations.createInvitation({ email: "pat.early@acme.test", name: "Pat Person", role: "standard", cookies }, T0 + IDLE_LIMIT_MS, () => T0)),
+      await inObject(name, (i) => i.invitations.createInvitation({ email: "pat.early@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", cookies) }, INVITATION_ROUTES.createInvitation, T0 + IDLE_LIMIT_MS, () => T0)),
     ).toEqual({ ok: false, code: "not_signed_in" });
     // A session still live at the deciding time succeeds.
     const fresh = await signInAt(name, T0 + 2 * DAY);
@@ -260,7 +261,7 @@ describe("the idle limit (D-2; criteria 8, 18)", () => {
       signedIn: true,
     });
     expect(
-      (await inObject(name, (i) => i.invitations.createInvitation({ email: "pat.live@acme.test", name: "Pat Person", role: "standard", cookies: fresh.cookies }, T0 + 2 * DAY, () => T0 + 2 * DAY + MINUTE))).ok,
+      (await inObject(name, (i) => i.invitations.createInvitation({ email: "pat.live@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", fresh.cookies) }, INVITATION_ROUTES.createInvitation, T0 + 2 * DAY, () => T0 + 2 * DAY + MINUTE))).ok,
     ).toBe(true);
   });
 });
@@ -434,7 +435,7 @@ describe("session details (D-3, D-4)", () => {
     expect(await detailsOf(name, await sessionTokenHash(signedIn.sessionToken))).toEqual(CLIENT);
 
     const cookies = { [sessionCookieName(signedIn.identifier)]: signedIn.sessionToken };
-    const created = await call("createInvitation", { email: "pat@acme.test", name: "Pat Person", role: "standard", cookies });
+    const created = await call("createInvitation", { email: "pat@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", cookies) });
     if (!created.ok) throw new Error(created.body.error.code);
     const passwordHash = { algorithm: "scrypt", n: 131_072, r: 8, p: 1, keyLength: 32, salt: randomBase64(16), hash: randomBase64(32) };
     const accepted = await call("acceptInvitation", {
@@ -557,7 +558,7 @@ describe("no details row without its session (D-3)", () => {
     const name = "orphan-accept";
     await seedUser(name);
     const first = await signInAt(name, T0, { client: CLIENT });
-    const created = valueOf(await inObject(name, (i) => i.invitations.createInvitation({ email: "pat@acme.test", name: "Pat Person", role: "standard", cookies: first.cookies }, T0 + SECOND)));
+    const created = valueOf(await inObject(name, (i) => i.invitations.createInvitation({ email: "pat@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", first.cookies) }, INVITATION_ROUTES.createInvitation, T0 + SECOND)));
     const passwordHash = { algorithm: "scrypt", n: 131_072, r: 8, p: 1, keyLength: 32, salt: randomBase64(16), hash: randomBase64(32) };
     const input = acceptInvitationInput.parse({ secretHash: await invitationSecretHash(created.secret), name: "Pat Person", passwordHash, cookies: first.cookies, client: CLIENT });
     valueOf(await inObject(name, (i) => i.invitations.acceptInvitation(input, T0 + 2 * SECOND)));
@@ -763,7 +764,7 @@ describe("the deciding clock through the installation object's operations (pull 
     await seedUser(name);
     const { cookies } = await signInAt(name, Date.now());
     expect(await runWithJump(name, "sessionInfo", { cookies }, IDLE_LIMIT_MS + MINUTE)).toMatchObject({ ok: true, value: { signedIn: false } });
-    expect(await runWithJump(name, "createInvitation", { email: "pat.op@acme.test", name: "Pat Person", role: "standard", cookies }, IDLE_LIMIT_MS + MINUTE)).toEqual({
+    expect(await runWithJump(name, "createInvitation", { email: "pat.op@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", cookies) }, IDLE_LIMIT_MS + MINUTE)).toEqual({
       ok: false,
       code: "not_signed_in",
     });

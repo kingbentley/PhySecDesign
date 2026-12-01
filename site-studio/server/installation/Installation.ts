@@ -51,14 +51,14 @@ import {
 import { deploymentKeyStateInput, KeyGuard, type DeploymentKeyState } from "./keyGuard";
 import { Gate, gateField, type Admitted, type GateInput } from "./gate";
 import { MembershipStore } from "./membershipStore";
-import { createProjectInput, listProjectsInput, projectRecordInput, ProjectStore, type ProjectCreated } from "./projectStore";
+import { ProjectStore, type ProjectCreated, type ProjectsListed } from "./projectStore";
 import {
   memberRole,
   membershipVersionField,
+  projectNameField,
   type ProjectMember,
   type ProjectMembersReply,
   type ProjectReply,
-  type ProjectsReply,
 } from "../../shared/projects";
 import { OperationRefusal } from "../objects/ObjectBase";
 import {
@@ -115,6 +115,26 @@ export const changeProjectMemberRoleInput = z
   .strict();
 export const removeProjectMemberInput = z.object({ gate: gateField, memberId: accountIdField, version: membershipVersionField }).strict();
 
+/**
+ * The project operations and the route each accepts (story 1.8, D-2, spec 4). The record's project
+ * is the gate input's (the route's `id`) and the create's page binding the gate input's `accountId`;
+ * the create's operation input adds only the name.
+ */
+export const PROJECT_ROUTES = {
+  listProjects: ["projects"],
+  createProject: ["projectCreate"],
+  projectRecord: ["project"],
+} as const satisfies Record<string, readonly string[]>;
+
+export const listProjectsInput = z.object({ gate: gateField }).strict();
+export const createProjectInput = z.object({ gate: gateField, name: projectNameField }).strict();
+export const projectRecordInput = z.object({ gate: gateField }).strict();
+
+/** The invitation operation the gate decides and the route it accepts (story 1.8, D-2, spec 4). */
+export const INVITATION_ROUTES = {
+  createInvitation: ["invite"],
+} as const satisfies Record<string, readonly string[]>;
+
 export interface InstallationStatus {
   dataFormat: number;
   createdAt: string;
@@ -155,16 +175,17 @@ export class Installation extends ObjectBase<Env> {
     // `projects` and `project_members` only when an operation decides, after every table exists.
     this.memberships = new MembershipStore(ctx.storage);
     this.gate = new Gate(ctx.storage, this.signIn, this.memberships);
-    // After both: invitations read users, settings and sessions, and start sessions (story 1.4).
-    this.invitations = new InvitationStore(ctx.storage, this.signIn);
+    // After both: invitations read users, settings and sessions, and start sessions (story 1.4); the
+    // gate decides who may invite (story 1.8).
+    this.invitations = new InvitationStore(ctx.storage, this.signIn, this.gate);
     // After the sign-in store, whose sessions and counting it uses, and the key guard.
     this.twoStep = new TwoStepStore(ctx.storage, this.signIn, this.keyGuard);
     // The second sign-in step reads and changes the two-step rows through this (story 1.5, spec 3).
     this.signIn.attachTwoStep(this.twoStep);
     // After both: the password change completes the two-step store's counted check (story 1.6).
     this.account = new AccountStore(ctx.storage, this.signIn, this.twoStep);
-    // After the sign-in store, whose live-session lookup decides who may list, create and read (story 1.7).
-    this.projects = new ProjectStore(ctx.storage, this.signIn);
+    // After the gate, which decides who may list, create and read (story 1.8, D-2).
+    this.projects = new ProjectStore(ctx.storage, this.gate);
 
     this.ops.set("status", {
       run: (): InstallationStatus => {
@@ -321,14 +342,15 @@ export class Installation extends ObjectBase<Env> {
       },
     });
 
-    // Projects (story 1.7, spec 1). Each decides from the presented session in one synchronous step
-    // with one reading of the deciding clock, after the cookie's hash (D-3, story 1.6's D-15).
+    // Projects (story 1.7, spec 1; story 1.8, spec 4). Each is decided by the gate for its own route
+    // (`PROJECT_ROUTES`) in one synchronous step with its read or write, with one reading of the
+    // deciding clock after the cookie's hash (D-2, story 1.6's D-15), and works for the gate's actor.
 
-    // The list: writes nothing, so it may be retried.
+    // The list, scoped by membership (D-11): writes nothing, so it may be retried.
     this.ops.set("listProjects", {
-      run: (raw): Promise<ProjectsReply> => {
+      run: (raw): Promise<ProjectsListed> => {
         const input = parseOperationInput(listProjectsInput, raw);
-        return this.projects.listProjects(input, Date.now(), () => Date.now());
+        return this.projects.listProjects(input.gate, PROJECT_ROUTES.listProjects, Date.now(), () => Date.now());
       },
     });
 
@@ -337,7 +359,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("createProject", {
       run: (raw): Promise<ProjectCreated> => {
         const input = parseOperationInput(createProjectInput, raw);
-        return this.projects.createProject(input, Date.now(), () => Date.now());
+        return this.projects.createProject(input.gate, PROJECT_ROUTES.createProject, { name: input.name }, Date.now(), () => Date.now());
       },
     });
 
@@ -345,7 +367,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("projectRecord", {
       run: (raw): Promise<ProjectReply> => {
         const input = parseOperationInput(projectRecordInput, raw);
-        return this.projects.projectRecord(input, Date.now(), () => Date.now());
+        return this.projects.projectRecord(input.gate, PROJECT_ROUTES.projectRecord, Date.now(), () => Date.now());
       },
     });
 
@@ -408,14 +430,15 @@ export class Installation extends ObjectBase<Env> {
       },
     });
 
-    // Invitations (story 1.4). Creates one for the presented session's administrator, checking the
-    // inviter in the same step as the write (D-6); answers the secret once. A write: never retried
-    // after a bare reset. The deciding clock is read after the hashing (story 1.6's D-15; pull
-    // request 14, review round 1).
+    // Invitations (story 1.4). Creates one for the administrator the gate admits for the invite route
+    // (story 1.8, D-2), deciding in the same step as the write (story 1.4's D-6), and records the
+    // inviter's name at the time (D-8); answers the secret once. A write: never retried after a bare
+    // reset. The deciding clock is read after the hashing (story 1.6's D-15; pull request 14, review
+    // round 1).
     this.ops.set("createInvitation", {
       run: (raw): Promise<InvitationCreated> => {
         const input = parseOperationInput(createInvitationInput, raw);
-        return this.invitations.createInvitation(input, Date.now(), () => Date.now());
+        return this.invitations.createInvitation(input, INVITATION_ROUTES.createInvitation, Date.now(), () => Date.now());
       },
     });
 

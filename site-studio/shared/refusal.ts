@@ -81,8 +81,8 @@ export const REFUSALS = {
     status: 409,
     message: "This page was showing a different account from the one now signed in. Nothing was changed.",
   },
-  // Projects (story 1.7, D-3): an unknown identifier, another installation's project, or, until
-  // story 1.8's membership, a standard account's read of any project, all one refusal.
+  // Projects (story 1.7, D-3): an unknown identifier, another installation's project, or a read of a
+  // project by a standard account that is not its member (story 1.8's gate, D-3), all one refusal.
   project_not_found: { status: 404, message: "This project is not on this installation, or you do not have access to it." },
   // Project membership (story 1.8, D-10; wording.md): an add of a person who is already a member, an
   // add of an account the installation does not have, and a role change or removal whose base version

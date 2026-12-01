@@ -307,6 +307,23 @@ describe("POST /api/v1/invitations/read", { timeout: 60_000 }, () => {
     expect(invitationReadReply.parse(body)).toEqual(body);
   });
 
+  it("answers the sender's name at sending time after the sender renames through the account route, an invitation sent after the rename the new name, and records the sender from the session (story 1.8: criteria 7, 9; D-8)", async () => {
+    const admin = await signedInAdmin("read-renamed");
+    const secret = await invited(admin);
+    const renamed = await post(admin.installed.env, ROUTES.accountName.path, { accountId: admin.adminId, name: "Dana Renamed" }, { cookies: admin.cookies });
+    expect(renamed.status, await renamed.clone().text()).toBe(200);
+    const response = await readInvitation(admin.installed.env, secret);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ inviterName: "Dana Admin" });
+    const rows = await runInDurableObject(admin.installed.stub, (_instance, state) =>
+      state.storage.sql.exec(`SELECT inviter_id, inviter_name, inviter_via FROM ${INVITATIONS_TABLE}`).toArray(),
+    );
+    expect(rows).toEqual([{ inviter_id: admin.adminId, inviter_name: "Dana Admin", inviter_via: null }]);
+    // An invitation sent after the rename carries the new name.
+    const later = await invited(admin, "kim.later@acme.test");
+    expect(await (await readInvitation(admin.installed.env, later)).json()).toMatchObject({ inviterName: "Dana Renamed" });
+  });
+
   it("for a malformed secret answers 410 invitation_unusable without an object call", async () => {
     const admin = await signedInAdmin("read-malformed");
     admin.installed.calls.clear();

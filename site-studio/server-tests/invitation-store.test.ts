@@ -5,7 +5,7 @@ import { markerCookieName } from "../server/auth/marker";
 import { toBase64 } from "../server/auth/password";
 import { newSessionToken, sessionCookieName, sessionTokenHash, sha256Hex } from "../server/auth/session";
 import { setupCodeFingerprint } from "../server/auth/setupCode";
-import type { Installation } from "../server/installation/Installation";
+import { INVITATION_ROUTES, type Installation } from "../server/installation/Installation";
 import {
   acceptInvitationInput,
   createInvitationInput,
@@ -125,9 +125,11 @@ async function refusedOr<T>(run: () => Promise<T> | T): Promise<Outcome<T>> {
   }
 }
 
+/** Creates through the store with a gate input built as the router builds it for the invite route (story 1.8, spec 4). */
 function createAt(name: string, raw: { email: string; name?: string; role?: string; cookies: Record<string, string> }, now: number) {
-  const input = createInvitationInput.parse({ name: "Sam Person", role: "standard", ...raw });
-  return runInDurableObject(stubFor(name), (instance: Installation) => refusedOr(() => instance.invitations.createInvitation(input, now)));
+  const { cookies, ...fields } = raw;
+  const input = createInvitationInput.parse({ name: "Sam Person", role: "standard", ...fields, gate: gateInputFor("invite", cookies) });
+  return runInDurableObject(stubFor(name), (instance: Installation) => refusedOr(() => instance.invitations.createInvitation(input, INVITATION_ROUTES.createInvitation, now)));
 }
 
 async function created(name: string, raw: Parameters<typeof createAt>[1], now: number): Promise<InvitationCreated & { secretHash: string }> {
@@ -182,7 +184,7 @@ describe("the invitations table", () => {
 });
 
 describe("creating an invitation", () => {
-  it("for a signed-in administrator stores the secret's hash, email, name, role, inviter, issue and expiry, and answers the secret once", async () => {
+  it("for a signed-in administrator stores the secret's hash, email, name, role, inviter (the gate's actor, with the name at the time and no via), issue and expiry, and answers the secret once", async () => {
     const name = "create";
     const { adminId, cookies } = await withAdministrator(name);
     const outcome = await createAt(name, { email: "  Sam@Acme.TEST ", name: " Sam Person ", role: "standard", cookies }, T0);
@@ -205,6 +207,8 @@ describe("creating an invitation", () => {
         name: "Sam Person",
         role: "standard",
         inviter_id: adminId,
+        inviter_name: "Dana Admin",
+        inviter_via: null,
         issued_at: T0,
         expires_at: T0 + INVITATION_TTL_MS,
       },
@@ -281,7 +285,12 @@ describe("creating an invitation", () => {
     // Through the object's call, which runs on the live clock, with a session signed in now: the
     // refusal names the field and never the email.
     const liveCookies = await sessionFor(name, adminId, Date.now());
-    const refused = await callObject(env.INSTALLATION, idFor(name), "createInvitation", { email: ADMIN_EMAIL, name: "Dana Again", role: "standard", cookies: liveCookies });
+    const refused = await callObject(env.INSTALLATION, idFor(name), "createInvitation", {
+      email: ADMIN_EMAIL,
+      name: "Dana Again",
+      role: "standard",
+      gate: gateInputFor("invite", liveCookies),
+    });
     expect(refused.ok ? null : { status: refused.status, body: refused.body }).toEqual({
       status: 409,
       body: { error: { code: "invitation_email_taken", message: "That email already has an account.", field: "email" } },
@@ -328,7 +337,7 @@ describe("creating an invitation", () => {
 });
 
 describe("reading an invitation", () => {
-  it("answers the inviter's current name, the installation's name, the email, the suggested name and the role (D-10)", async () => {
+  it("answers the inviter's name at the time, the installation's name, the email, the suggested name and the role (story 1.8's D-8)", async () => {
     const name = "read";
     const { cookies } = await withAdministrator(name);
     const invitation = await created(name, { email: "sam@acme.test", name: "Sam Person", role: "administrator", cookies }, T0);
@@ -338,12 +347,18 @@ describe("reading an invitation", () => {
     });
   });
 
-  it("answers the inviter's changed name after a rename (D-10, review finding 16)", async () => {
+  it("answers the inviter's earlier name after a rename, and a later invitation the new name (story 1.8: criterion 9, D-8, superseding story 1.4's D-10)", async () => {
     const name = "read-rename";
     const { adminId, cookies } = await withAdministrator(name);
     const invitation = await created(name, { email: "sam@acme.test", cookies }, T0);
-    await runInDurableObject(stubFor(name), (_instance, state) => void state.storage.sql.exec(`UPDATE ${USERS_TABLE} SET name = 'Dana Renamed' WHERE id = ?`, adminId));
-    expect(await infoAt(name, invitation.secretHash, T0 + SECOND)).toMatchObject({ ok: true, value: { inviterName: "Dana Renamed" } });
+    await runInDurableObject(stubFor(name), (instance: Installation) => instance.account.changeName({ cookies, accountId: adminId, name: "Dana Renamed" }, T0 + SECOND));
+    expect(await infoAt(name, invitation.secretHash, T0 + 2 * SECOND)).toMatchObject({ ok: true, value: { inviterName: "Dana Admin" } });
+    const later = await created(name, { email: "kim@acme.test", cookies }, T0 + 2 * SECOND);
+    expect(await infoAt(name, later.secretHash, T0 + 3 * SECOND)).toMatchObject({ ok: true, value: { inviterName: "Dana Renamed" } });
+    expect((await invitationRows(name)).map((row) => [row.email, row.inviter_id, row.inviter_name])).toEqual([
+      ["kim@acme.test", adminId, "Dana Renamed"],
+      ["sam@acme.test", adminId, "Dana Admin"],
+    ]);
   });
 
   it("is live just before 7 days and unusable at and after 7 days (criterion 15, CA-09)", async () => {
@@ -583,7 +598,8 @@ describe("pruning expired invitations (A-14)", () => {
     await runInDurableObject(stubFor(name), (_instance, state) => {
       for (let index = 0; index < count; index += 1) {
         state.storage.sql.exec(
-          `INSERT INTO ${INVITATIONS_TABLE} (secret_hash, email, name, role, inviter_id, issued_at, expires_at) VALUES (?, ?, 'Old', 'standard', ?, ?, ?)`,
+          `INSERT INTO ${INVITATIONS_TABLE} (secret_hash, email, name, role, inviter_id, inviter_name, issued_at, expires_at)
+             VALUES (?, ?, 'Old', 'standard', ?, 'Dana Admin', ?, ?)`,
           index.toString(16).padStart(64, "0"),
           `old${index}@acme.test`,
           inviterId,
@@ -673,7 +689,7 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       return (result.value as { ticket: string }).ticket;
     };
     const liveHash = async (email: string) => {
-      const result = await call("createInvitation", { email, name: "Fixture Person", role: "standard", cookies: sessionCookies() });
+      const result = await call("createInvitation", { email, name: "Fixture Person", role: "standard", gate: gateInputFor("invite", sessionCookies()) });
       if (!result.ok) throw new Error(result.body.error.code);
       return invitationSecretHash((result.value as InvitationCreated).secret);
     };
@@ -684,7 +700,7 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
     /** A project for a membership fixture, with the sweep's administrator added as Viewer when `member`; answers its id. */
     const membershipFixture = async (member: boolean): Promise<string> => {
       const accountId = value<SignInCompleted>("completeSignIn").account.id;
-      const made = await call("createProject", { cookies: sessionCookies(), accountId, name: "Membership fixture" });
+      const made = await call("createProject", { gate: gateInputFor("projectCreate", sessionCookies(), { account: accountId }), name: "Membership fixture" });
       if (!made.ok) throw new Error(`membership fixture: ${made.body.error.code}`);
       const projectId = (made.value as { id: string }).id;
       if (member) {
@@ -720,7 +736,7 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
         async () => ({ ticket: (await call("signInAttempt", { email: ADMIN_EMAIL, address: "198.51.100.4", cookies: {} }).then((r) => (r.ok ? (r.value as SignInAttemptCounted).ticket : ""))), outcome: "success" }),
       ],
       ["sessionInfo", async () => ({ cookies: sessionCookies() })],
-      ["createInvitation", async () => ({ email: "invited@acme.test", name: "Invited Person", role: "standard", cookies: sessionCookies() })],
+      ["createInvitation", async () => ({ email: "invited@acme.test", name: "Invited Person", role: "standard", gate: gateInputFor("invite", sessionCookies()) })],
       ["invitationInfo", async () => ({ secretHash: await liveHash("read@acme.test") })],
       ["deploymentKeyState", async () => ({})],
       ["acceptInvitation", async () => ({ secretHash: await liveHash("accept@acme.test"), name: "Accepting Person", passwordHash: madeUpHash(), cookies: {} })],
@@ -766,21 +782,21 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       ],
       // The project catalogue (story 1.7, spec 1), for the sweep's administrator. The record read gets
       // a project of its own, made before the snapshot.
-      ["listProjects", async () => ({ cookies: sessionCookies() })],
-      ["createProject", async () => ({ cookies: sessionCookies(), accountId: value<SignInCompleted>("completeSignIn").account.id, name: "Head office" })],
+      ["listProjects", async () => ({ gate: gateInputFor("projects", sessionCookies()) })],
+      ["createProject", async () => ({ gate: gateInputFor("projectCreate", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }), name: "Head office" })],
       [
         "projectRecord",
         async () => {
-          const made = await call("createProject", { cookies: sessionCookies(), accountId: value<SignInCompleted>("completeSignIn").account.id, name: "Record fixture" });
+          const made = await call("createProject", { gate: gateInputFor("projectCreate", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }), name: "Record fixture" });
           if (!made.ok) throw new Error(`projectRecord fixture: ${made.body.error.code}`);
-          return { cookies: sessionCookies(), id: (made.value as { id: string }).id };
+          return { gate: gateInputFor("project", sessionCookies(), { project: (made.value as { id: string }).id }) };
         },
       ],
       // The access gate on its own (story 1.8, spec 2): a read decision on a project of its own.
       [
         "admit",
         async () => {
-          const made = await call("createProject", { cookies: sessionCookies(), accountId: value<SignInCompleted>("completeSignIn").account.id, name: "Gate fixture" });
+          const made = await call("createProject", { gate: gateInputFor("projectCreate", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }), name: "Gate fixture" });
           if (!made.ok) throw new Error(`admit fixture: ${made.body.error.code}`);
           return { gate: gateInputFor("testProjectRead", sessionCookies(), { project: (made.value as { id: string }).id }) };
         },

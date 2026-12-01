@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { toBase64 } from "../server/auth/password";
 import { newSessionToken, pendingCookieName, sessionCookieName, sessionTokenHash } from "../server/auth/session";
 import { stepAt, totpAt } from "../server/auth/totp";
-import type { Installation } from "../server/installation/Installation";
+import { INVITATION_ROUTES, type Installation } from "../server/installation/Installation";
 import { acceptInvitationInput, invitationSecretHash } from "../server/installation/invitationStore";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import {
@@ -34,6 +34,7 @@ import { callObject } from "../server/objects/call";
 import { REFUSALS } from "../shared/refusal";
 import { IDLE_LIMIT_MS, SESSION_MAX_AGE_MS } from "../shared/signin";
 import { base32Decode } from "../shared/twoStep";
+import { gateInputFor } from "./signin-helpers";
 import { newDeploymentKey } from "./two-step-fixtures";
 
 // Story 1.6, spec 2b (D-4 order, D-7 and D-8 store side, collision C1 as ruled): the account's
@@ -649,7 +650,7 @@ describe("the session_rotations tombstone (collision C1 as ruled)", () => {
     await seedUser(name);
     const first = await signInAt(name, T0, { client: CLIENT });
     const created = valueOf(
-      await inObject(name, (i) => i.invitations.createInvitation({ email: "pat@acme.test", name: "Pat Person", role: "standard", cookies: first.cookies }, T0 + SECOND)),
+      await inObject(name, (i) => i.invitations.createInvitation({ email: "pat@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", first.cookies) }, INVITATION_ROUTES.createInvitation, T0 + SECOND)),
     );
     const passwordHash = { algorithm: "scrypt", n: 131_072, r: 8, p: 1, keyLength: 32, salt: randomBase64(16), hash: randomBase64(32) };
     const input = acceptInvitationInput.parse({ secretHash: await invitationSecretHash(created.secret), name: "Pat Person", passwordHash, cookies: first.cookies });
@@ -911,7 +912,7 @@ describe("a sign-out on a replaced or rotated-away cookie ends its successor (Ke
     await seedUser(name);
     const first = await signInAt(name, T0, { client: CLIENT });
     const created = valueOf(
-      await inObject(name, (i) => i.invitations.createInvitation({ email: "pat@acme.test", name: "Pat Person", role: "standard", cookies: first.cookies }, T0 + SECOND)),
+      await inObject(name, (i) => i.invitations.createInvitation({ email: "pat@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", first.cookies) }, INVITATION_ROUTES.createInvitation, T0 + SECOND)),
     );
     const passwordHash = { algorithm: "scrypt", n: 131_072, r: 8, p: 1, keyLength: 32, salt: randomBase64(16), hash: randomBase64(32) };
     const input = acceptInvitationInput.parse({ secretHash: await invitationSecretHash(created.secret), name: "Pat Person", passwordHash, cookies: first.cookies });

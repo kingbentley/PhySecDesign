@@ -10,11 +10,12 @@ import type { Installation } from "../server/installation/Installation";
 import { PROJECTS_TABLE } from "../server/installation/projectStore";
 import { USERS_TABLE } from "../server/installation/setupStore";
 import { SESSIONS_TABLE } from "../server/installation/signInStore";
-import { get, installationFor, post, refusalOf, seedAccount, signedIn, signOut, type Installed, type Wrap } from "./signin-helpers";
+import { get, insertMembership, installationFor, post, refusalOf, seedAccount, signedIn, signOut, type Installed, type Wrap } from "./signin-helpers";
 
 // The project routes (story 1.7, spec 1; D-2, D-3, D-14): the list, the create and the record read
 // through the router, with the origin rule, the input checks, use recording, the refusals in order,
-// two installations and the retry rule after a bare reset. Each test has its own installation
+// two installations and the retry rule after a bare reset. From story 1.8's spec 4 each is decided by
+// the access gate, and a standard member lists and reads their projects (D-11). Each test has its own installation
 // object. Every value is made up for the test; "records no use" rows age `last_used_at` first, so no
 // test waits for the real clock.
 
@@ -234,6 +235,38 @@ describe("the list and the record read (supporting 1, criteria 9, 10)", { timeou
     await refusal(await record(b, project.id), 404, "project_not_found");
     expect(await projectCount(b.installed)).toBe(0);
     expect((await record(a, project.id)).status).toBe(200);
+  });
+});
+
+describe("a standard member through the routes (story 1.8: criterion 15, supporting 4; D-11)", { timeout: 120_000 }, () => {
+  it("lists a member's projects only, sorted, in story 1.7's reply shape with no create, and reads each; a project the member is not in, or was removed from, is project_not_found", async () => {
+    const admin = await administrator("member");
+    const s = await created(admin, "Site S");
+    const r = await created(admin, "Room R");
+    const q = await created(admin, "Quay Q");
+    const p = await created(admin, "Plant P");
+    const member = await standardOn(admin.installed);
+    await insertMembership(admin.installed, { projectId: p.id, accountId: member.accountId, role: "viewer" });
+    await insertMembership(admin.installed, { projectId: q.id, accountId: member.accountId, role: "editor" });
+    await insertMembership(admin.installed, { projectId: r.id, accountId: member.accountId, role: null, version: 2 });
+
+    const response = await list(member);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { canCreate: boolean; projects: { id: string; name: string; createdAt: string }[] };
+    expect(body.canCreate).toBe(false);
+    expect(body.projects.map((project) => project.id)).toEqual([p.id, q.id]);
+    // The reply keeps story 1.7's shape until spec 7 adds the role.
+    for (const project of body.projects) expect(Object.keys(project).sort()).toEqual(["createdAt", "id", "name"]);
+
+    for (const project of [p, q]) {
+      const read = await record(member, project.id);
+      expect(read.status).toBe(200);
+      expect(await read.json()).toEqual({ id: project.id, name: project.name });
+    }
+    for (const project of [r, s]) await refusal(await record(member, project.id), 404, "project_not_found");
+    // The administrator still lists every project.
+    const all = (await (await list(admin)).json()) as { projects: { id: string }[] };
+    expect(all.projects.map((project) => project.id)).toEqual([p.id, q.id, r.id, s.id]);
   });
 });
 

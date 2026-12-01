@@ -884,7 +884,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
     };
     /** A project for a membership fixture, with the live administrator added as Viewer when `member`; answers its id. */
     const membershipFixture = async (member: boolean): Promise<string> => {
-      const made = await call("createProject", { cookies: live.cookies, accountId: live.done.account.id, name: "Membership fixture" });
+      const made = await call("createProject", { gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Membership fixture" });
       if (!made.ok) throw new Error(made.body.error.code);
       const projectId = (made.value as { id: string }).id;
       if (member) {
@@ -903,7 +903,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       sessionInfo: async () => ({ cookies: live.cookies }),
       completeSignIn: async () => ({ ticket: await ticket(), outcome: "success" }),
       endSession: async () => ({ cookies: live.cookies }),
-      createInvitation: async () => ({ email: "invited@acme.test", name: "Invited Person", role: "standard", cookies: live.cookies }),
+      createInvitation: async () => ({ email: "invited@acme.test", name: "Invited Person", role: "standard", gate: gateInputFor("invite", live.cookies) }),
       invitationInfo: async () => ({ secretHash: "c".repeat(64) }),
       deploymentKeyState: async () => ({}),
       // Discards only a presented pending sign-in (D-3; pull request 13, review round 1).
@@ -942,7 +942,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         return { cookies: live.cookies, accountId: live.done.account.id, ticket: (check.value as { ticket: string }).ticket, outcome: "success", email: "dana@acme.test", newPasswordHash };
       },
       acceptInvitation: async () => {
-        const created = await call("createInvitation", { email: "accepting@acme.test", name: "Accepting Person", role: "standard", cookies: live.cookies });
+        const created = await call("createInvitation", { email: "accepting@acme.test", name: "Accepting Person", role: "standard", gate: gateInputFor("invite", live.cookies) });
         if (!created.ok) throw new Error(created.body.error.code);
         const { secret } = created.value as InvitationCreated;
         const passwordHash = { algorithm: "scrypt", n: 131_072, r: 8, p: 1, keyLength: 32, salt: randomBase64(16), hash: randomBase64(32) };
@@ -954,16 +954,16 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       // The project catalogue (story 1.7, spec 1), for the live administrator: none changes the
       // sessions table; only createProject changes the projects table. The record read gets a
       // project of its own, made before the snapshot.
-      listProjects: async () => ({ cookies: live.cookies }),
-      createProject: async () => ({ cookies: live.cookies, accountId: live.done.account.id, name: "Head office" }),
+      listProjects: async () => ({ gate: gateInputFor("projects", live.cookies) }),
+      createProject: async () => ({ gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Head office" }),
       projectRecord: async () => {
-        const made = await call("createProject", { cookies: live.cookies, accountId: live.done.account.id, name: "Record fixture" });
+        const made = await call("createProject", { gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Record fixture" });
         if (!made.ok) throw new Error(made.body.error.code);
-        return { cookies: live.cookies, id: (made.value as { id: string }).id };
+        return { gate: gateInputFor("project", live.cookies, { project: (made.value as { id: string }).id }) };
       },
       // The access gate on its own (story 1.8, spec 2): a read decision on a project of its own.
       admit: async () => {
-        const made = await call("createProject", { cookies: live.cookies, accountId: live.done.account.id, name: "Gate fixture" });
+        const made = await call("createProject", { gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Gate fixture" });
         if (!made.ok) throw new Error(made.body.error.code);
         return { gate: gateInputFor("testProjectRead", live.cookies, { project: (made.value as { id: string }).id }) };
       },

@@ -44,8 +44,8 @@ import {
   type InvitationInfo,
 } from "../installation/invitationStore";
 import type { FirstAdministratorCreated, SetupAttemptCounted } from "../installation/setupStore";
-import type { ProjectCreated } from "../installation/projectStore";
-import type { ProjectMember, ProjectMembersReply, ProjectReply, ProjectsReply } from "../../shared/projects";
+import type { ProjectCreated, ProjectsListed } from "../installation/projectStore";
+import type { ProjectMember, ProjectMembersReply, ProjectReply } from "../../shared/projects";
 import type {
   AccountSessionsListed,
   OtherSessionsEnded,
@@ -479,17 +479,18 @@ export const HANDLERS: RouteHandlers = {
   },
 
   // The invite request (story 1.4, CAP-1, CAP-6, CAP-7). The router has already checked the origin
-  // and the app's header, then the input. The installation object decides from the presented session
-  // whether the caller may invite, in the same step as the write (D-6), and answers the secret once
-  // with the recorded public address, on which the link is built, never on a request header (CA-57,
-  // AD-12, D-1). A write: never retried after a bare reset.
+  // and the app's header, then the input. The installation object's gate decides whether the caller
+  // may invite, from the gate input passed unchanged, in the same step as the write (story 1.4's D-6;
+  // story 1.8, D-2), and the object answers the secret once with the recorded public address, on
+  // which the link is built, never on a request header (CA-57, AD-12, D-1). A write: never retried
+  // after a bare reset.
   async invite(input, env, context) {
     const { namespace, id } = installation(env);
     const created = await callObject<InvitationCreated>(namespace, id, "createInvitation", {
       email: input.email,
       name: input.name,
       role: input.role,
-      cookies: context.cookies,
+      gate: context.gate,
     });
     if (!created.ok) return created;
     const address = created.value.publicAddress.replace(/\/+$/, "");
@@ -758,13 +759,15 @@ export const HANDLERS: RouteHandlers = {
     return { ok: true, value: { recoveryCodes: made.value.recoveryCodes, email: made.value.email } };
   },
 
-  // Projects (story 1.7, D-2, D-3). The installation object decides from the presented session in
-  // the same step as its read or write (a stop-gap until story 1.8's gate).
+  // Projects (story 1.7, D-2, D-3). Each passes the router's gate input unchanged; the installation
+  // object's gate decides in the same step as its read or write (story 1.8, D-2).
 
-  // The list: read-only, so retried once after a bare reset; a GET, so no use is recorded.
+  // The list: read-only, so retried once after a bare reset; a GET, so no use is recorded. The
+  // object answers each project with the caller's role; the reply keeps story 1.7's shape until
+  // story 1.8's spec 7 adds the role to it.
   async projects(_input, env, context) {
     const { namespace, id } = installation(env);
-    const listed = await callObject<ProjectsReply>(namespace, id, "listProjects", { cookies: context.cookies }, { idempotent: true });
+    const listed = await callObject<ProjectsListed>(namespace, id, "listProjects", { gate: context.gate }, { idempotent: true });
     if (!listed.ok) return listed;
     const { canCreate, projects } = listed.value;
     return { ok: true, value: { canCreate, projects: projects.map(({ id: projectId, name, createdAt }) => ({ id: projectId, name, createdAt })) } };
@@ -776,19 +779,17 @@ export const HANDLERS: RouteHandlers = {
   // could make a second project with the same name.
   async projectCreate(input, env, context) {
     const { namespace, id } = installation(env);
-    const created = await callObject<ProjectCreated>(namespace, id, "createProject", {
-      cookies: context.cookies,
-      accountId: input.accountId,
-      name: input.name,
-    });
+    // The page's account is in the gate input (the page binding, D-9); only the name is passed.
+    const created = await callObject<ProjectCreated>(namespace, id, "createProject", { gate: context.gate, name: input.name });
     if (!created.ok) return created;
     return { ok: true, value: { project: { id: created.value.id, name: created.value.name } } };
   },
 
   // A project's record: read-only, so retried once after a bare reset; a GET, so no use is recorded.
-  async project(input, env, context) {
+  async project(_input, env, context) {
     const { namespace, id } = installation(env);
-    const record = await callObject<ProjectReply>(namespace, id, "projectRecord", { cookies: context.cookies, id: input.id }, { idempotent: true });
+    // The project is the gate input's (the route's `id`).
+    const record = await callObject<ProjectReply>(namespace, id, "projectRecord", { gate: context.gate }, { idempotent: true });
     if (!record.ok) return record;
     return { ok: true, value: { id: record.value.id, name: record.value.name } };
   },
