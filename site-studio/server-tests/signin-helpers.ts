@@ -4,7 +4,12 @@ import { expect } from "vitest";
 import { APP_HEADER, APP_HEADER_VALUE, ROUTES } from "../shared/routes";
 import { base32Decode, TOTP_STEP_SECONDS, TOTP_WINDOW } from "../shared/twoStep";
 import { stepAt, totpAt } from "../server/auth/totp";
-import { HASH_QUEUE_MAX_WAITING, hashQueue } from "../server/auth/password";
+import { HASH_QUEUE_MAX_WAITING, hashPassword, hashQueue } from "../server/auth/password";
+import { normalisePassword } from "../shared/setup";
+import type { MembershipRole } from "../shared/projects";
+import { servedRoute } from "../shared/testRoutes";
+import type { GateInput } from "../server/installation/gate";
+import { PROJECT_MEMBERS_TABLE } from "../server/installation/membershipStore";
 import type { Env } from "../server/env";
 import { handleRequest } from "../server/index";
 import type { Installation } from "../server/installation/Installation";
@@ -397,4 +402,88 @@ export async function abortedWhileQueued(target: Env, path: string, body: unknow
   } finally {
     await release();
   }
+}
+
+// The access gate (story 1.8, spec 2), for specs 2 to 6: the gate input a route's router would build,
+// signed-in administrators and standard accounts on an installation of the test's own, a project
+// made through the create route, and a membership row inserted directly (spec 3 adds the routes).
+// One made-up password, hashed once per test file.
+
+export const GATE_PASSWORD = "correct horse battery staple";
+let gateHash: Promise<PasswordHash> | null = null;
+
+function gatePasswordHash(): Promise<PasswordHash> {
+  gateHash ??= hashPassword(normalisePassword(GATE_PASSWORD));
+  return gateHash;
+}
+
+/**
+ * The gate input the router builds for a route (D-2): its id, the session-prefixed cookies, and the
+ * project and page-binding values, null unless given. Throws for an id no route has.
+ */
+export function gateInputFor(
+  routeId: string,
+  cookies: Record<string, string>,
+  values: { project?: string | null; account?: string | null } = {},
+): GateInput {
+  if (!servedRoute(routeId)) throw new Error(`No route ${routeId}.`);
+  return { route: routeId, cookies, project: values.project ?? null, account: values.account ?? null };
+}
+
+/** A signed-in account on a test installation, with its browser's cookies. */
+export interface GateBrowser {
+  installed: Installed;
+  accountId: string;
+  name: string;
+  email: string;
+  cookies: Record<string, string>;
+}
+
+/** An installation of the test's own with an administrator signed in through the sign-in route. */
+export async function gateAdministrator(name: string, wrap?: Wrap, account: { email?: string; name?: string } = {}): Promise<GateBrowser> {
+  const installed = installationFor(`gate:${name}`, wrap);
+  return gateAccountOn(installed, { email: account.email ?? "dana@acme.test", name: account.name ?? "Dana Admin", role: "administrator" });
+}
+
+/** Another account on the same installation, signed in through the sign-in route: standard unless said. */
+export async function gateAccountOn(
+  installed: Installed,
+  account: { email: string; name: string; role?: "administrator" | "standard" },
+): Promise<GateBrowser> {
+  const accountId = await seedAccount(installed.stub, { email: account.email, hash: await gatePasswordHash(), name: account.name });
+  if ((account.role ?? "standard") === "standard") {
+    await runInDurableObject(installed.stub, (_instance, state) => void state.storage.sql.exec(`UPDATE ${USERS_TABLE} SET role = 'standard' WHERE id = ?`, accountId));
+  }
+  const cookies = await signedIn(installed.env, account.email, GATE_PASSWORD);
+  return { installed, accountId, name: account.name, email: account.email, cookies };
+}
+
+/** Creates a project through the create route as an administrator; answers its id. */
+export async function projectCreatedBy(administrator: GateBrowser, name = "Head office"): Promise<string> {
+  const response = await post(administrator.installed.env, ROUTES.projectCreate.path, { accountId: administrator.accountId, name }, { cookies: administrator.cookies });
+  expect(response.status, await response.clone().text()).toBe(200);
+  return ((await response.json()) as { project: { id: string } }).project.id;
+}
+
+/**
+ * Inserts or replaces one membership row directly (spec 3 adds the routes that write them): the role,
+ * or null for a removed member, with the given version (1 by default) and the adder.
+ */
+export async function insertMembership(
+  installed: Installed,
+  row: { projectId: string; accountId: string; role: MembershipRole | null; version?: number; addedBy?: string; addedByName?: string },
+): Promise<void> {
+  await runInDurableObject(installed.stub, (_instance, state) => {
+    state.storage.sql.exec(
+      `INSERT OR REPLACE INTO ${PROJECT_MEMBERS_TABLE} (project_id, account_id, role, version, added_by, added_by_name, added_via, added_at)
+       VALUES (?, ?, ?, ?, ?, ?, NULL, ?)`,
+      row.projectId,
+      row.accountId,
+      row.role,
+      row.version ?? 1,
+      row.addedBy ?? "test-administrator",
+      row.addedByName ?? "Test Administrator",
+      Date.now(),
+    );
+  });
 }

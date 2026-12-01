@@ -36,6 +36,13 @@ export const projectNameField = trimmedText(PROJECT_NAME_MAX).refine(isShowableN
 export const PROJECT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const projectIdField = z.string().regex(PROJECT_ID_PATTERN);
 
+/**
+ * A member's role in a project (story 1.8, D-1; FR-68): Editor or Viewer. An administrator opens every
+ * project as an Editor.
+ */
+export const MEMBERSHIP_ROLES = ["editor", "viewer"] as const;
+export type MembershipRole = (typeof MEMBERSHIP_ROLES)[number];
+
 /** One project as the list shows it (D-2): its identifier, name and creation time (UTC, ISO 8601). */
 export const projectListItem = z.object({ id: projectIdField, name: z.string(), createdAt: z.iso.datetime() }).strict();
 

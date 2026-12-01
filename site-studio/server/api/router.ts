@@ -4,29 +4,39 @@ import {
   checkInput,
   getsSessionCookie,
   isOriginChecked,
-  routesForPath,
   type RouteDeclaration,
 } from "../../shared/routes";
+import { servedRoutesForPath, type ServedRoute } from "../../shared/testRoutes";
 import { prefixedCookies } from "../auth/session";
 import type { Env } from "../env";
 import { jsonResponse, refusalBodyResponse, refusalResponse } from "../http";
+import { classRefusal, gateFor } from "./gate";
 import { HANDLERS, recordRouteUse, type HandlerResult, type RequestContext } from "./handlers";
+import { TEST_HANDLERS } from "./testHandlers";
 
 // Answers every request under /api/v1/, /mcp and /.well-known/ through the route declarations:
-// find the declaration, check the origin rule where it applies (by the route's class, or a public
-// route's own flag: story 1.8, D-4), check the input against its schema, record a counted use of
-// the session (story 1.6, D-1), run the handler, check the reply, append the cookies the handler set.
+// find the declaration, then its method; the access gate's Worker half checks the class (story 1.8,
+// D-2, D-7: a route without one, a reviewer-link and an update-secret route are refused here); check
+// the origin rule where it applies (by the route's class, or a public route's own flag: D-4), check
+// the input against its schema, record a counted use of the session (story 1.6, D-1), build the gate
+// input for a gated route, run the handler, check the reply, append the cookies the handler set. In
+// the test build the gate's test routes are found and handled as the others (D-6); in a production
+// build they do not exist, so their paths answer not found.
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
 export async function handleApi(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
-  const candidates = routesForPath(url.pathname);
+  const candidates = servedRoutesForPath(url.pathname);
   if (candidates.length === 0) return refusalResponse("not_found");
-  const route = candidates.find((candidate) => candidate.method === request.method);
-  if (!route) {
+  const found = candidates.find((candidate) => candidate.method === request.method);
+  if (!found) {
     return refusalResponse("method_not_allowed", { headers: { allow: candidates.map((c) => c.method).join(", ") } });
   }
+  const unclassified = classRefusal(found);
+  if (unclassified) return unclassified;
+  // The class check passed, so the route declares one of the seven classes.
+  const route = found as RouteDeclaration;
 
   // Before the body is read: another site's page cannot drive this request (standing rule 13).
   if (isOriginChecked(route) && !isFromAppOrigin(request, url)) return refusalResponse("origin_refused");
@@ -36,11 +46,9 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
   const input = checkInput(route.input, raw.value);
   if (!input.ok) return refusalResponse("invalid_input", { field: input.field });
 
-  const handler = HANDLERS[route.id as keyof typeof HANDLERS] as
-    | ((input: unknown, env: Env, context: RequestContext) => Promise<HandlerResult<unknown>>)
-    | undefined;
+  const handler = handlerFor(route.id);
   if (!handler) return refusalResponse("not_found");
-  const context = requestContext(request, url, route);
+  const context = requestContext(request, url, route, input.value);
   // A counted use (story 1.6, D-1): only a non-GET route that gets the session cookie and is
   // declared `countsAsUse: true`, after both checks passed and before the handler, so a request the
   // handler then refuses still counts. A failure is logged and the handler still runs.
@@ -60,14 +68,31 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
   return jsonResponse(reply.data, 200, {}, cookies);
 }
 
+type AnyHandler = (input: unknown, env: Env, context: RequestContext) => Promise<HandlerResult<unknown>>;
+
+/** The handler for a route id: a production one, or, in the test build only, a test route's. */
+function handlerFor(id: string): AnyHandler | undefined {
+  if (Object.hasOwn(HANDLERS, id)) return HANDLERS[id as keyof typeof HANDLERS] as AnyHandler;
+  if (TEST_HANDLERS && Object.hasOwn(TEST_HANDLERS, id)) return TEST_HANDLERS[id as keyof typeof TEST_HANDLERS] as AnyHandler;
+  return undefined;
+}
+
 /**
  * What a handler knows beyond its input. The `Cookie` header is parsed once, and only a route that
  * gets the session cookie (a gated class, or a public route flagged `readsSessionCookie`; story 1.8,
  * D-4) gets the session and marker cookies (V-12): every one whose name has the session prefix, for
- * the installation object to pick its own (A-18).
+ * the installation object to pick its own (A-18). A gated route also gets the gate input (story
+ * 1.8, D-2), built here from those cookies and the checked input's declared fields, never by a
+ * handler; every other route gets null.
  */
-export function requestContext(request: Request, url: URL, route: Pick<RouteDeclaration, "class" | "readsSessionCookie">): RequestContext {
-  return { request, url, cookies: getsSessionCookie(route) ? prefixedCookies(request.headers.get("cookie")) : {} };
+export function requestContext(
+  request: Request,
+  url: URL,
+  route: Pick<ServedRoute, "id" | "class" | "readsSessionCookie" | "projectField" | "bindsAccount">,
+  input: unknown = {},
+): RequestContext {
+  const cookies = getsSessionCookie(route as Pick<RouteDeclaration, "class" | "readsSessionCookie">) ? prefixedCookies(request.headers.get("cookie")) : {};
+  return { request, url, cookies, gate: gateFor(route, cookies, input) };
 }
 
 /**

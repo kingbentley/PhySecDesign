@@ -25,6 +25,7 @@ import { deviceLabel } from "../auth/device";
 import { setupCodeFingerprint, setupCodesMatch } from "../auth/setupCode";
 import { INSTALLATION_NAME, type Env } from "../env";
 import type { InstallationStatus } from "../installation/Installation";
+import type { GateInput } from "../installation/gate";
 import type { AccountProfile, NameChanged, PasswordChanged } from "../installation/accountStore";
 import type { DeploymentKeyState } from "../installation/keyGuard";
 import type {
@@ -77,6 +78,11 @@ export interface RequestContext {
    * the session cookie (`getsSessionCookie` in shared/routes.ts). The installation object uses the ones named with its identifier.
    */
   cookies: Record<string, string>;
+  /**
+   * The access gate's input (story 1.8, D-2) for a gated route, built by the router; null for any
+   * other route. A handler passes it unchanged to its object call and never builds one.
+   */
+  gate: GateInput | null;
 }
 
 type Routes = typeof ROUTES;
@@ -102,7 +108,7 @@ function busyOrGone(): { ok: false; status: number; body: RefusalBody } {
   return refused("signin_busy");
 }
 
-function installation(env: Env) {
+export function installation(env: Env) {
   return { namespace: env.INSTALLATION, id: env.INSTALLATION.idFromName(INSTALLATION_NAME) };
 }
 

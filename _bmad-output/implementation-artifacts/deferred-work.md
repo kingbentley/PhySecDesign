@@ -747,3 +747,25 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.8 declares `projectCreate` administrator only, since only administrators create projects until story 1.15. Story 1.15 changes it to person only (FR-75) together with its setting that lets standard users create projects.
   owner: story 1.15.
   Status: open, deferred.
+
+## Deferred from: story 1.8 spec 2 (2026-12-01)
+
+- source_spec: `_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/stories/2-the-gate-and-test-routes.md` (deferred-intake row 6)
+  summary: The `project_members` table is created in the installation object's constructor, before the data-format check, beside the projects table (`membershipStore.ts`). It is one more table for Epic 9's fix of tables created before the format check.
+  owner: Epic 9 (unchanged).
+  Status: open, deferred.
+
+- source_spec: `_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/stories/2-the-gate-and-test-routes.md` (Build Record, leftover note 1)
+  summary: The production build's `dist/worker/index.js` holds no `/api/v1/test/` string, but `dist/worker/index.js.map` does, because the source map carries the sources' text (`shared/testRoutes.ts` included) and `upload_source_maps` is on. Spec 7's bundle check over `dist/worker/` must either search the bundle only or the map must be built without the sources' text.
+  owner: story 1.8, spec 7.
+  Status: open, deferred.
+
+- source_spec: `_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/stories/2-the-gate-and-test-routes.md` (Build Record, leftover note 2; review finding B11)
+  summary: The gate decides an administrator-only route's role before the project's existence, so a standard user learns nothing about an id; no route of that shape exists in spec 2, so no test shows it. Spec 3's membership routes (administrator only, project field `projectId`) should show a standard user on an unknown project refused `administrator_only`.
+  owner: story 1.8, spec 3.
+  Status: open, deferred.
+
+- source_spec: `_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/stories/2-the-gate-and-test-routes.md` (review finding E1)
+  summary: A wrong method on an update-secret route's path answers 405 with an `Allow` header, which shows the path exists, because D-7 orders `method_not_allowed` before the class check. No production route has the class; Epic 9 decides whether an update-secret path answers `not_found` for every method.
+  owner: Epic 9 (the update secret, AD-20).
+  Status: open, deferred.

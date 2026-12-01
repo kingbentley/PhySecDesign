@@ -610,6 +610,7 @@ describe("accounts and the installation's name are outside project revisions (CA
       "accountCheck",
       "accountProfile",
       "accountSessions",
+      "admit",
       "changeName",
       "changePassword",
       "completeSignIn",

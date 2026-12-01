@@ -994,6 +994,7 @@ describe("restore (standing rule 9)", () => {
       "accountCheck",
       "accountProfile",
       "accountSessions",
+      "admit",
       "changeName",
       "changePassword",
       "completeSignIn",

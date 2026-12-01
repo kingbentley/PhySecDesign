@@ -549,13 +549,14 @@ interface Keys {
 /**
  * The one live-session condition on a `sessions` row (story 1.6, D-2): before 30 days after its
  * sign-in and before 24 hours after its last use, at `now`. `liveSessionAccount`, the session list
- * and the count of sessions ended all use it (review round 1), with `liveSessionBindings(now)`.
+ * and the count of sessions ended all use it (review round 1), with `liveSessionBindings(now)`; so
+ * does the access gate's own session read (story 1.8, D-2; server/installation/gate.ts).
  */
-function liveSessionCondition(alias: string): string {
+export function liveSessionCondition(alias: string): string {
   return `${alias}.expires_at > ? AND ${alias}.last_used_at > ?`;
 }
 
-function liveSessionBindings(now: number): [number, number] {
+export function liveSessionBindings(now: number): [number, number] {
   return [now, now - IDLE_LIMIT_MS];
 }
 

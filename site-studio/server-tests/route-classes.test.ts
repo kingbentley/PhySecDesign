@@ -18,7 +18,7 @@ import {
   type RouteClass,
   type RouteDeclaration,
 } from "../shared/routes";
-import { TEST_ROUTES_ON } from "../shared/testRoutes";
+import { SERVED_ROUTE_LIST, TEST_ROUTES, TEST_ROUTES_ON, type ServedRoute } from "../shared/testRoutes";
 
 // Route classes on every declaration (story 1.8, spec 1; D-3, D-4, D-5, D-6, D-8's key sweep). Over
 // the production list `ROUTE_LIST` only: the test routes have their own sweep (spec 2).
@@ -167,6 +167,64 @@ describe("the route classes (story 1.8, D-3)", () => {
       "bindingWithoutField",
       "missingBinding",
     ]);
+  });
+});
+
+/** The class of every test route (D-6); `testUnclassified` declares none, excepted by name. */
+const EXPECTED_TEST_CLASSES: Record<string, RouteClass | undefined> = {
+  testProjectRead: "read",
+  testProjectChange: "draftChange",
+  testPersonOnly: "personOnly",
+  testUnclassified: undefined,
+  testReviewerLink: "reviewerLink",
+  testUpdateSecret: "updateSecret",
+};
+
+describe("the test routes' own sweep (story 1.8, spec 2; D-6)", () => {
+  const testList: ServedRoute[] = Object.values(TEST_ROUTES!);
+  const classified = testList.filter((route) => route.id !== "testUnclassified") as RouteDeclaration[];
+
+  it("are the six of D-6, under /api/v1/test/, each with its class; testUnclassified, excepted by name, with none", () => {
+    expect(Object.fromEntries(testList.map((route) => [route.id, route.class]))).toEqual(EXPECTED_TEST_CLASSES);
+    expect(Object.hasOwn(TEST_ROUTES!.testUnclassified, "class")).toBe(false);
+    for (const route of testList) expect(route.path.startsWith("/api/v1/test/"), route.id).toBe(true);
+    for (const route of classified) expect(ROUTE_CLASSES, route.id).toContain(route.class);
+    expect(testList.map((route) => `${route.method} ${route.path}`)).toEqual([
+      "GET /api/v1/test/project-read",
+      "POST /api/v1/test/project-change",
+      "POST /api/v1/test/person-only",
+      "GET /api/v1/test/reviewer-link",
+      "POST /api/v1/test/update-secret",
+      "POST /api/v1/test/unclassified",
+    ]);
+  });
+
+  it("name the project field and the page binding where D-6 does, and nowhere D-4 does not allow", () => {
+    expect(misplacedFields(classified)).toEqual([]);
+    expect(classified.filter((route) => Object.hasOwn(route, "projectField")).map((route) => [route.id, route.projectField])).toEqual([
+      ["testProjectRead", "projectId"],
+      ["testProjectChange", "projectId"],
+      ["testPersonOnly", "projectId"],
+    ]);
+    expect(classified.filter((route) => route.bindsAccount === true).map((route) => route.id)).toEqual(["testPersonOnly"]);
+  });
+
+  it("count no use, and keep the derived origin rule and cookies for the gated ones", () => {
+    for (const route of testList) expect(route.countsAsUse === true, route.id).toBe(false);
+    for (const route of classified.filter((candidate) => isGatedClass(candidate.class))) {
+      expect(getsSessionCookie(route), route.id).toBe(true);
+      expect(isOriginChecked(route), route.id).toBe(route.method !== "GET");
+    }
+  });
+
+  it("have no actor-named key but testProjectChange's actor, excepted by name (criterion 17)", () => {
+    expect(actorKeyed(testList as RouteDeclaration[])).toEqual(["testProjectChange"]);
+    expect(schemaKeys(TEST_ROUTES!.testProjectChange.input).filter((key) => ACTOR_KEYS.includes(key))).toEqual(["actor"]);
+  });
+
+  it("are not in the production list, which the router serves together with them only under the constant", () => {
+    expect(ROUTE_LIST.filter((route) => route.path.startsWith("/api/v1/test/"))).toEqual([]);
+    expect(SERVED_ROUTE_LIST.length).toBe(ROUTE_LIST.length + testList.length);
   });
 });
 

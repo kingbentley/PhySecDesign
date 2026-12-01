@@ -44,16 +44,20 @@ export const REFUSALS = {
   signin_wait: { status: 429, message: "Too many attempts. Wait before trying again." },
   signin_busy: { status: 503, message: "Site Survey Design is busy. Try again shortly." },
   // Invitations (story 1.4, D-3, D-6, D-11). One refusal for a link that is used, replaced,
-  // expired, unknown or malformed. `not_signed_in` and `administrator_only` are a stop-gap that
-  // story 1.8's route classes replace.
+  // expired, unknown or malformed.
   invitation_email_taken: { status: 409, message: "That email already has an account." },
   invitation_unusable: {
     status: 410,
     message:
       "This invitation link no longer works. It may have been used, replaced by a newer invitation, or expired. Ask an administrator for a new one.",
   },
+  // `not_signed_in` and `administrator_only` are decided by the access gate (story 1.8).
   not_signed_in: { status: 401, message: "Sign in to do this." },
   administrator_only: { status: 403, message: "Only an administrator can do this." },
+  // The access gate (story 1.8, D-7): a live signed-in account refused a change on an existing
+  // project because of its membership or role. Distinct from `not_signed_in` in code and status,
+  // and project-neutral so stories 1.9 and 1.10 reuse it (wording.md).
+  access_changed: { status: 403, message: "Your access does not allow this, or it has changed. Nothing was changed." },
   // Two-step verification (story 1.5, D-13, D-21). A wrong or reused code is one message, a wrong
   // or used recovery code another, and a missing, expired or foreign pending sign-in a third.
   second_step_code_wrong: {

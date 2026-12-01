@@ -23,6 +23,8 @@ import {
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import { invitationSecretHash, type InvitationCreated } from "../server/installation/invitationStore";
 import { PROJECTS_TABLE } from "../server/installation/projectStore";
+import { PROJECT_MEMBERS_TABLE } from "../server/installation/membershipStore";
+import { gateInputFor } from "./signin-helpers";
 import { callObject } from "../server/objects/call";
 import type { ObjectBase } from "../server/objects/ObjectBase";
 import { BELOW_THRESHOLD_CLEAR_MS, IDLE_LIMIT_MS, MARKER_MAX_AGE_MS, SESSION_MAX_AGE_MS, SIGNIN_TICKET_TTL_MS } from "../shared/signin";
@@ -834,6 +836,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "accountCheck",
       "accountProfile",
       "accountSessions",
+      "admit",
       "changeName",
       "changePassword",
       "completeSignIn",
@@ -942,10 +945,18 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         if (!made.ok) throw new Error(made.body.error.code);
         return { cookies: live.cookies, id: (made.value as { id: string }).id };
       },
+      // The access gate on its own (story 1.8, spec 2): a read decision on a project of its own.
+      admit: async () => {
+        const made = await call("createProject", { cookies: live.cookies, accountId: live.done.account.id, name: "Gate fixture" });
+        if (!made.ok) throw new Error(made.body.error.code);
+        return { gate: gateInputFor("testProjectRead", live.cookies, { project: (made.value as { id: string }).id }) };
+      },
     };
     const changed: string[] = [];
     const changedRotations: string[] = [];
     const changedProjects: string[] = [];
+    const changedMembers: string[] = [];
+    const members = () => runInDurableObject(stubFor(name), (_instance, state) => JSON.stringify(state.storage.sql.exec(`SELECT * FROM ${PROJECT_MEMBERS_TABLE} ORDER BY 1, 2`).toArray()));
     const projects = () => runInDurableObject(stubFor(name), (_instance, state) => JSON.stringify(state.storage.sql.exec(`SELECT * FROM ${PROJECTS_TABLE} ORDER BY id`).toArray()));
     // The two-step operations in the order their fixtures need; endOtherSessions (which rotates the
     // live session) and endSession last, so the live session is there for the others.
@@ -962,7 +973,10 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       const before = await snapshot();
       const rotationsBefore = await rotations();
       const projectsBefore = await projects();
+      const membersBefore = await members();
       const result = await call(operation, input);
+      if ((await members()) !== membersBefore) changedMembers.push(operation);
+      if (operation === "admit") expect(result.ok, `admit: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       // Each project operation must succeed, so its success is what the tables are compared against.
       if (["createProject", "listProjects", "projectRecord"].includes(operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       if ((await projects()) !== projectsBefore) changedProjects.push(operation);
@@ -985,6 +999,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
     expect(changedRotations).toEqual(["endOtherSessions", "changePassword"]);
     // The project catalogue (story 1.7, spec 1): only createProject writes it.
     expect(changedProjects).toEqual(["createProject"]);
+    // Project membership (story 1.8, spec 2): no operation writes it yet (spec 3 adds the writes).
+    expect(changedMembers).toEqual([]);
 
     // The pruning: an attempt or a completion removes an expired session row; the read does not.
     const expiredHash = "e".repeat(64);

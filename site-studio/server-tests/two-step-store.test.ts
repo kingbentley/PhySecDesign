@@ -9,6 +9,8 @@ import { setupCodeFingerprint } from "../server/auth/setupCode";
 import { candidateSteps, matchingStep, stepAt, totpAt } from "../server/auth/totp";
 import type { Installation } from "../server/installation/Installation";
 import { PROJECTS_TABLE } from "../server/installation/projectStore";
+import { PROJECT_MEMBERS_TABLE } from "../server/installation/membershipStore";
+import { gateInputFor } from "./signin-helpers";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import { SESSIONS_TABLE, type SignInAttemptCounted, type SignInCompleted } from "../server/installation/signInStore";
 import { invitationSecretHash, type InvitationCreated } from "../server/installation/invitationStore";
@@ -1039,12 +1041,23 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
           return { cookies: sessionCookies(), id: (made.value as { id: string }).id };
         },
       ],
+      // The access gate on its own (story 1.8, spec 2): a read decision on a project of its own.
+      [
+        "admit",
+        async () => {
+          const made = await call("createProject", { cookies: sessionCookies(), accountId: done!.account.id, name: "Gate fixture" });
+          if (!made.ok) throw new Error(`admit fixture: ${made.body.error.code}`);
+          return { gate: gateInputFor("testProjectRead", sessionCookies(), { project: (made.value as { id: string }).id }) };
+        },
+      ],
       ["endSession", async () => ({ cookies: sessionCookies() })],
     ];
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
     expect(fixtures.map(([operation]) => operation).sort()).toEqual(operations);
     const projectRows = () => runInDurableObject(stubFor(name), (_instance, state) => JSON.stringify(state.storage.sql.exec(`SELECT * FROM ${PROJECTS_TABLE} ORDER BY id`).toArray()));
     const changedProjects: string[] = [];
+    const memberRows = () => runInDurableObject(stubFor(name), (_instance, state) => JSON.stringify(state.storage.sql.exec(`SELECT * FROM ${PROJECT_MEMBERS_TABLE} ORDER BY 1, 2`).toArray()));
+    const changedMembers: string[] = [];
 
     // Each fixture's own preparation (a counted check, a second session) runs before the snapshot, so
     // an operation is listed for its own writes only: changePassword for consuming its ticket from
@@ -1055,9 +1068,11 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       const input = await fixture();
       const before = await snapshot();
       const projectsBefore = await projectRows();
+      const membersBefore = await memberRows();
       const result = await call(operation, input);
       expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       if ((await projectRows()) !== projectsBefore) changedProjects.push(operation);
+      if ((await memberRows()) !== membersBefore) changedMembers.push(operation);
       if (operation === "recordUse") expect(result).toMatchObject({ ok: true, value: { live: true } });
       if (operation === "completeSignIn" && result.ok) done = result.value as SignInCompleted;
       // The fixture made a second session, so at least one is ended (the exact count is the sign-in sweep's).
@@ -1068,6 +1083,8 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
     expect(changed.sort()).toEqual(["accountCheck", "changePassword", "confirmTwoStep", "endOtherSessions", "renewRecoveryCodes", "secondStep", "startTwoStep", "turnOffTwoStep"]);
     // The project catalogue (story 1.7, spec 1): only createProject writes it.
     expect(changedProjects).toEqual(["createProject"]);
+    // Project membership (story 1.8, spec 2): no operation writes it yet (spec 3 adds the writes).
+    expect(changedMembers).toEqual([]);
     expect(operations.some((operation) => /restore|revision/i.test(operation))).toBe(false);
 
     // Two-step rows live only in the installation object: project rooms have none of the tables.

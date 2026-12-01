@@ -2,6 +2,7 @@
 // routes' constant is off in the production build and without a define (D-6).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { register } from "node:module";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
@@ -68,7 +69,25 @@ describe("the test-only routes' constant", () => {
   });
 
   it("leaves TEST_ROUTES_ON false, without an error, when shared/testRoutes.ts loads without a define", async () => {
-    const { TEST_ROUTES_ON } = await import("../shared/testRoutes.ts");
+    // shared/testRoutes.ts imports the other shared modules without extensions, as the bundler and
+    // workerd resolve them (story 1.8, spec 2), so this process resolves a relative import that is not
+    // found to the same path with `.ts`. `register` (not `registerHooks`, which needs Node 22.15) works
+    // on every Node the engines field allows. Only this test file's process has the hook, and it acts
+    // only on a relative import that would otherwise fail.
+    const hook = `export async function resolve(specifier, context, nextResolve) {
+      try {
+        return await nextResolve(specifier, context);
+      } catch (error) {
+        if (error?.code !== "ERR_MODULE_NOT_FOUND" || !specifier.startsWith(".") || specifier.endsWith(".ts")) throw error;
+        return nextResolve(specifier + ".ts", context);
+      }
+    }`;
+    register(`data:text/javascript,${encodeURIComponent(hook)}`);
+    const { SERVED_ROUTE_LIST, TEST_ROUTES, TEST_ROUTES_ON } = await import("../shared/testRoutes.ts");
     assert.equal(TEST_ROUTES_ON, false);
+    // Off: no test route is declared or served (D-6).
+    assert.equal(TEST_ROUTES, null);
+    assert.ok(SERVED_ROUTE_LIST.length > 0);
+    assert.ok(SERVED_ROUTE_LIST.every((route) => !route.path.startsWith("/api/v1/test/")));
   });
 });

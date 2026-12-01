@@ -1,3 +1,6 @@
+import { z } from "zod";
+import type { Actor } from "../../shared/actor";
+import { TEST_ROUTES_ON } from "../../shared/testRoutes";
 import type { Env } from "../env";
 import { ObjectBase } from "../objects/ObjectBase";
 import type { SetupState } from "../../shared/setup";
@@ -45,6 +48,8 @@ import {
   type PasswordChanged,
 } from "./accountStore";
 import { deploymentKeyStateInput, KeyGuard, type DeploymentKeyState } from "./keyGuard";
+import { Gate, gateField, type Admitted } from "./gate";
+import { MembershipStore } from "./membershipStore";
 import { createProjectInput, listProjectsInput, projectRecordInput, ProjectStore, type ProjectCreated } from "./projectStore";
 import type { ProjectReply, ProjectsReply } from "../../shared/projects";
 import {
@@ -70,7 +75,17 @@ import {
 // invitations (invitationStore.ts); from story 1.5 the deployment key's fingerprint (keyGuard.ts)
 // and two-step verification: secrets, set-ups, recovery codes and account checks (twoStepStore.ts);
 // from story 1.6 the person's own name and password change (accountStore.ts), with marker floors;
-// from story 1.7 the project catalogue (projectStore.ts).
+// from story 1.7 the project catalogue (projectStore.ts); from story 1.8 project membership
+// (membershipStore.ts) and the access gate's object half (gate.ts).
+
+/**
+ * The routes `admit` serves (story 1.8, D-2): the gate's test routes (D-6). Story 2.1's project-room
+ * routes will add theirs, deciding here and passing `Admitted` to the room in the same request.
+ */
+export const ADMIT_ROUTES = ["testProjectRead", "testProjectChange", "testPersonOnly"] as const;
+
+/** `admit`'s input: the gate input the router built, passed unchanged by the handler. */
+export const admitInput = z.object({ gate: gateField }).strict();
 
 export interface InstallationStatus {
   dataFormat: number;
@@ -90,6 +105,16 @@ export class Installation extends ObjectBase<Env> {
   readonly account: AccountStore;
   /** The project catalogue (story 1.7, spec 1). */
   readonly projects: ProjectStore;
+  /** Project membership (story 1.8, D-1): the table and the read the gate uses. */
+  readonly memberships: MembershipStore;
+  /** The access gate's object half (story 1.8, D-2). */
+  readonly gate: Gate;
+  /**
+   * Test build only (story 1.8, D-6): the actors `admit` recorded for the `testProjectChange` route,
+   * in order, in memory, so a test reads back what was stored (criterion 17). Always empty in a
+   * production build.
+   */
+  readonly testActors: Actor[] = [];
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -97,6 +122,11 @@ export class Installation extends ObjectBase<Env> {
     this.setup = new SetupStore(ctx.storage);
     // After the set-up store, whose `users` and `settings` tables the sign-in store reads.
     this.signIn = new SignInStore(ctx.storage);
+    // Project membership, beside the projects table (story 1.8, D-1), and the access gate after the
+    // sign-in store, whose session cookie hash it uses (D-2). The gate reads `users`, `sessions`,
+    // `projects` and `project_members` only when an operation decides, after every table exists.
+    this.memberships = new MembershipStore(ctx.storage);
+    this.gate = new Gate(ctx.storage, this.signIn, this.memberships);
     // After both: invitations read users, settings and sessions, and start sessions (story 1.4).
     this.invitations = new InvitationStore(ctx.storage, this.signIn);
     // After the sign-in store, whose sessions and counting it uses, and the key guard.
@@ -288,6 +318,25 @@ export class Installation extends ObjectBase<Env> {
       run: (raw): Promise<ProjectReply> => {
         const input = parseOperationInput(projectRecordInput, raw);
         return this.projects.projectRecord(input, Date.now(), () => Date.now());
+      },
+    });
+
+    // The access gate on its own (story 1.8, D-2): decides a request for one of `ADMIT_ROUTES` and
+    // answers `Admitted`. Writes nothing, so it may be retried once after a bare reset (deferred
+    // intake rows 1 and 11). The deciding clock is read once, after the cookie's hash (story 1.6's
+    // D-15), and the decision follows in the same synchronous step. In the test build, a decision on
+    // `testProjectChange` records its actor in memory (`testActors`), as a real change records it; a
+    // real bare reset loses that list, so the retry records once (a test's simulated reset, which
+    // keeps the object, would record twice).
+    this.ops.set("admit", {
+      run: async (raw): Promise<Admitted> => {
+        const input = parseOperationInput(admitInput, raw);
+        const caller = await this.gate.identify(input.gate);
+        // From here to the return there is no await: the decision is one step.
+        const decideAt = Date.now();
+        const admitted = this.gate.decide(caller, decideAt, ADMIT_ROUTES);
+        if (TEST_ROUTES_ON && caller.gate?.route === "testProjectChange") this.testActors.push(admitted.actor);
+        return admitted;
       },
     });
 
