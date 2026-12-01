@@ -10,6 +10,7 @@
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 36): not applicable, owner unchanged. Story 1.6's one write retried after a bare reset is recordUse, which only moves a time forward (MAX), so running it twice changes nothing; every account change stays never retried.
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 1): taken as a constraint by story 1.7 spec 1: the create-project write is never retried after a bare reset (duplicate names are allowed, so a retry would make two projects); the two project reads are retried once. Owner of the deployed proof unchanged.
   update (2026-11-30, story 1.7 spec 1, built): `createProject` is called without `idempotent`; `project-routes.test.ts` "on createProject is not retried: one call, the error reaches the client, and one project exists" and the two read-retry tests. Deployed proof still outstanding, owner unchanged.
+  update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 1): taken by story 1.8 specs 2 and 3 (awaiting the orchestrator): the membership add, role change and remove are writes never retried after a bare reset; the gate's `admit` read and the members read are retried once. Owner of the deployed proof unchanged.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-1-run-the-app-on-cloudflare-with-a-portable-server-core.md`
   summary: The data-format check in `ObjectBase.fetch` refuses every operation, including version-independent ones, so an update may have no way to reach an object whose data is not yet converted.
@@ -34,6 +35,7 @@
   evidence: Real but harmless before the first release (standing rule 8: a changed shape re-creates test installations). Must be fixed before Epic 9's updates: create the set-up tables only after the format check passes, or under the conversion runner.
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 6): taken as a constraint by story 1.7 spec 1: the projects table is created beside the existing tables, in the same way, so Epic 9's fix moves them together. Owner unchanged.
   update (2026-11-30, story 1.7 spec 1, built): `server/installation/projectStore.ts` creates `projects` with `CREATE TABLE IF NOT EXISTS` in its constructor, composed in the `Installation` constructor beside the other stores; one more table for Epic 9's fix.
+  update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 6): taken by story 1.8 spec 2: the `project_members` table is created beside `projects`, the same way and place, so Epic 9's fix moves it too; spec 4 adds two columns to `invitations` under standing rule 8 (re-create, no conversion).
 
 - source_spec: `_bmad-output/specs/spec-story-1-2-set-up-a-new-installation/stories/1-data-rules-and-storage.md`
   summary: The per-address wrong-code count keys on the address string the Worker passes, so an IPv6 client that rotates within its /64 gets a fresh count for every address.
@@ -79,6 +81,7 @@
   update (2026-11-20, third workstation run, story 1.2 spec 4 third follow-up): still open: see item 1's update (inconclusive for writes; fail-safe outcome shown, no 500).
   update (2026-11-20, Kevin's decision D-11, story 1.2): accepted by Kevin as fail-safe; see item 1's update. Kept as future work.
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 11): taken with row 1 by story 1.7 spec 1 (the same constraint).
+  update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 11): taken with row 1 by story 1.8 specs 2 and 3.
 
 
 - source_spec: `_bmad-output/specs/spec-story-1-2-set-up-a-new-installation/stories/3-playwright-and-the-set-up-page.md`
@@ -123,6 +126,7 @@
   evidence: Real (2026-11-20, second workstation run). From a long worktree path the Playwright `webServer` timed out after 120 s: local `wrangler dev` answered an internal error on `/api/v1/setup/state`, as `browser-tests/.local/<project>/state/…` plus a Durable Object file name passed 260 characters; the same build with a short state folder answered `{"state":"open"}`, and the suite passed from `C:\Users\Kevin\AppData\Local\Temp\ss12`. Options for later: put the state folder somewhere shorter (for example under the OS temp directory), or add a README note on short checkout paths for Windows.
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 18): taken as an operational note by story 1.7 specs 3 and 4: if the browser servers fail to start from the worktree path, run from a short path; serve.mjs is not changed.
   update (2026-11-30, story 1.7 spec 3, built): the browser servers started and served from this build's worktree path (`E:\dev\PhySecDesign\.claude\worktrees\story-1-7-spec-3-690382\site-studio`, about 73 characters); no short path was needed, and serve.mjs was not changed. The limit itself stays open.
+  update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 18): taken by story 1.8 spec 6 (operational): if the browser servers fail to start from the worktree path, run from a short path; `serve.mjs` is not changed.
 
 - source_spec: `_bmad-output/specs/spec-story-1-2-set-up-a-new-installation/stories/4-acceptance-on-cloudflare.md`
   summary: On Windows, builds (`npm run build` and the deploy command's build) intermittently fail with "[vite:esbuild-transpile] remove …\esbuild-<hash>: The process cannot access the file because it is being used by another process".
@@ -147,6 +151,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 21): taken by story 1.7 specs 2 and 4 (CA-49, D-4 awaiting the orchestrator): browser-held project data is claimed for the signed-in account and another account's (or nobody's) is cleared first; a failed session read clears nothing and opens no project.
   update (2026-11-30, story 1.7 spec 3, built): the landing rules only (D-5): a session read that cannot be checked shows "Sign-in cannot be checked" at /projects as at any address and opens no list; its Try again lands (and may open the one project) only at / or /index.html. The clearing itself is specs 2 and 4's.
   update (2026-11-30, story 1.7 spec 2, built): `claimProjectData` is built and unit-tested; nothing calls it until spec 4, so on the spec 2 commit alone a signed-in app restores no draft and every autosave is refused. Spec 2 must not merge or deploy without spec 4.
+  update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 21): taken by story 1.8 specs 2, 4 and 5: no gated route answers without a live session, so a page whose session read failed can open nothing server-side; shown by route tests per gated route.
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md` (D-2 v, D-3)
   summary: The marker exempts its holder from the email's count entirely, so on a shared browser anyone after the owner can guess the owner's password at the address rate (A-17, E-1). The reviews propose exempting the marker holder from the email's wait only, not its count, and giving marker-held attempts their own count (5, then doubling), after which the marker is treated as absent.
@@ -175,6 +180,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-11-26, story 1.6 spec, split of specs 2 and 4, deferred-intake.md row 4): spec 2 is now spec 2a (the idle limit and use recording) and spec 4 is now spec 4a (use recording in the router, countsAsUse required).
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 25): taken by story 1.7 spec 1: the create route declares countsAsUse: true; the two GETs record no use, with a route test.
   update (2026-11-30, story 1.7 spec 1, built): `project-routes.test.ts` "records a use for a create, and none for the list or the record read" and "records a use for a create the object refuses account_changed or administrator_only".
+  update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 25): taken by story 1.8 specs 1, 4 and 5: `countsAsUse` stays required on every non-GET route that gets the session cookie, each existing route keeps its value, the membership changes count, the test routes do not.
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md` (D-2 i and ii)
   summary: When counts clear (E-8, and the note on D-2 ii in the spec). "15 minutes after its wait ends" has no meaning for an email with 1 to 4 failures: read as never, rows grow without bound and old failures plus a typo cause a wait; read as 15 minutes after the last failure, 4 guesses per email per 15 minutes from rotating addresses never wait. The rolling 15-minute address window also lets an address that waited out 15 minutes start again with about 20 attempts. Proposal: an explicit clearing rule below the threshold (for example 24 hours after the last failure).
@@ -195,6 +201,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-11-26, story 1.6 spec, draft, deferred-intake.md row 7): taken. Sign out everywhere else by draft specs 2, 4 and 6 (pending D-7); CA-48's warning by draft spec 8 (pending D-14). Stories 1.14 and 9.3 keep their parts.
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 7): D-7 and D-14 were ruled on 2026-11-26 (Claude, accepted on Kevin's instruction), as recommended with the review's amendments; the verdict above stands; see story 1.6's decisions.md for the ruled text.
   update (2026-11-26, story 1.6 spec, split of specs 2 and 4, deferred-intake.md row 7): Sign out everywhere else is now taken by spec 2b (store) and spec 4b (route, criterion 7), not specs 2 and 4.
+  update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 28): taken by story 1.8 spec 1: sign-out stays a public route (no live session needed), as do the session read, sign-in, the second step and the invitation read and accept.
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md` (D-7, CAP-2)
   summary: Smaller points. (a) Only a well-formed reviewer link should skip sign-in: `readReviewLink` returns `{}`, which is truthy, for a malformed `#review=` hash (`src/reviewClient.js:28`), and a review link opened by a hash change on the sign-in page is not noticed (A-23, E-21 hash-change part). (b) Emails are compared after trim and lower case only, without Unicode normalisation (E-18). (c) An open tab keeps showing the earlier account after a sign-in in another tab; proposal: re-read the session when the page becomes visible (E-16).
@@ -203,6 +210,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 8): (c) is now taken by spec 7b (the use ping and the cross-tab message), not spec 7: the visibility re-read sends no use; the only ping tied to a visibility change is a hidden load's first show (D-1 as ruled).
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 29 and 31): taken by story 1.7 specs 3 and 4: (a) a well-formed #review= link still skips sign-in at any address, including the project addresses; (c) a visibility re-read or cross-tab message finding another account reloads as today, and the claim runs before any project shows.
   update (2026-11-30, story 1.7 spec 3, built): (a) `Signed` still checks a `#review=` hash before choosing a page by its address, so a well-formed link skips sign-in, and signed in a malformed one shows the review page's error at /projects as at any other address (`projects.spec.mjs` "Review link: …"); the reviewer-link tests in signin.spec.mjs are unchanged. (c) is spec 4's (the claim); the list page sends no use of its own.
+  update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 29): (a) taken by story 1.8 specs 1 and 2: the reviewer-link class is declared and the gate refuses every request on it (`not_available`) until stories 4.10 and 4.11; the browser's well-formed-link rule is unchanged.
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md` (applied corrections)
   summary: Corrections applied to the story 1.3 spec that later stories must respect. (1) The sign-in ticket is bound inside the installation object to the account (or a stand-in flag), the email key, the address key, the marker flag, the identity of the stored hash that was checked and the presented session's hash; completion takes only the ticket and the outcome, refuses success on a stand-in ticket and re-checks that the account is still active with the same hash (A-1, E-4, E-22). (2) Sessions, failure counts and tickets carry an indexed expiry or clearing time and are pruned in bounded steps (A-14, E-17). (3) A declaration sweep test requires every non-GET route that reads the session cookie to be `appOriginOnly` (V-12). (4) The cross-host probe lives in `deploy/probe/`, built by Wrangler with the app's compatibility date and flags (V-3, A-22).
@@ -211,6 +219,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-11-26, story 1.6 spec, split of specs 2 and 4, deferred-intake.md row 9): (2), the list reading only live sessions, is now spec 2b (the session list, ending others, rotation and the tombstone).
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 33): taken by story 1.7 spec 1: the create route is appOriginOnly with countsAsUse and is added to the declaration sweep's pinned list.
   update (2026-11-30, story 1.7 spec 1, built): `projectCreate` is declared `appOriginOnly`, `readsSessionCookie`, `countsAsUse: true` and pinned in `signin-declarations.test.ts`; the sweep was not loosened.
+  update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 33): taken by story 1.8 spec 1: route classes replace `appOriginOnly` on gated routes (D-4); every non-GET request authenticated by a session cookie is origin-checked whatever its class, and the declaration sweep keeps and widens the guarantee.
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/stories/1-sign-in-data-rules-and-storage.md`
   summary: Set-up's handler does not map the hash queue's `HashQueueBusy` to `signin_busy`; since spec 1, `hashPassword` runs through the queue, so a set-up request meeting a full queue would end as an unhandled error (500) after its attempt was counted.
@@ -332,6 +341,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   update (2026-11-26, story 1.6 spec 4b's build session, at the orchestrator's request): two more occurrences on 2026-11-26, each in a full two-project browser run on spec 4a's work: Chromium's request for a static stylesheet (`/assets/account-*.css`) failed with `net::ERR_TOO_MANY_RETRIES`, so the page showed "The invitation page could not be loaded" and one test failed (in spec 4a's own first run, and in the orchestrator's run on spec 4a's commit, in another test). Each failing file passed when rerun alone (94 of 94, twice each, Chromium). Status unchanged: open, addressed to story 10.1.
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 44): taken as a constraint by story 1.7: no spec changes playwright.config.mjs or serve.mjs; specs 3 and 4 run browser tests alone on the machine. Owner unchanged, story 10.1.
   update (2026-11-30, story 1.7 spec 3, built): playwright.config.mjs and serve.mjs unchanged; the browser files were run alone on the machine, one run at a time. Owner unchanged, story 10.1.
+  update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 44): taken by story 1.8 (constraint): no spec changes `playwright.config.mjs` or `serve.mjs`; spec 6 runs its browser files alone on the machine.
 
 - source_spec: `_bmad-output/specs/spec-story-1-5-two-step-verification/stories/2-two-step-storage-and-account-actions.md` (Review Triage Log row 17)
   summary: Two Workers with different keys racing on an installation's first encryption.
@@ -442,6 +452,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 20): now taken by spec 7b, not spec 7: one BroadcastChannel per tab, posted only for the tab's own changes, and the account-changing routes refuse account_changed when the page shows another account (D-8, D-11 as ruled).
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 52): taken by story 1.7 specs 2 and 4 for project data (D-4): the draft's owner is checked in the same transaction as every write, so a tab still showing account A cannot write A's draft back after B claimed it. The residue for other requests stays as story 1.6's D-11 records.
   update (2026-11-30, story 1.7 spec 2, built): the module side is built: the draft database opens at version 2, and a write by an adapter whose account is not the recorded owner is refused inside its own transaction (`tests/project-data-owner.test.mjs`, "Stale write" and "Version 1 code"). Spec 4 keeps the page side.
+  update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 52): taken by story 1.8 specs 2, 4 and 5: the page binding (`account_changed`) is decided by the gate from the route's declared `accountId`, in the same step as the work; the residue for other requests stays as story 1.6's D-11 records.
   update (2026-11-26, story 1.6 spec, draft, deferred-intake.md row 21): round 4's unconfirmed failed-read sign-out taken in part by draft specs 2, 6 and 7 (bounded by the idle limit, listed and ended in My account, other tabs told); the browser-side residue stays a known limit, pending D-12.
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 21): the draft line above is corrected. The session is listed on the person's other devices and ended there by Sign out everywhere else, not in this browser's My account, which the sign-in form hides (D-12 reworded, review finding 30); specs 2, 6, 7a1 and 7b.
   update (2026-11-26, story 1.6 spec, split of specs 2 and 4, deferred-intake.md row 21): specs 2 and 4 are now 2a/2b and 4a/4b; the bound by the idle limit is spec 2a, the listing and ending spec 2b.
@@ -473,6 +484,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Ruled in story 1.6's SPEC.md "Constraints" as a reading for Kevin to confirm (Claude, accepted on Kevin's instruction, 2026-11-26). UX S-30 later lets an administrator rename a person, which makes the name a field two people can edit.
   owner: story 1.9 (installation roles, S-30); its spec writer revisits the reading for the administrator's rename (a base version, or a stated last-write-wins rule).
   Status: open, deferred.
+  update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 55): taken by story 1.8 spec 3 for memberships: each role change and removal carries a base version (`membership_changed`, D-10). The administrator's rename reading stays with story 1.9.
 
 ## Deferred from: story 1.6 spec 1 review (2026-11-26)
 
@@ -588,6 +600,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   Status: declined (no code change) by orchestrator ruling of 2026-11-28 (Kevin approved the orchestrator's recommended verdicts the same day).
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 63): taken by story 1.7 spec 1 (D-14, awaiting the orchestrator): the create-project request carries the page's accountId and is refused account_changed when the session's account differs, so the creator recorded is the account the page showed.
   update (2026-11-30, story 1.7 spec 1, built): the store compares `accountId` before the role check; `project-routes.test.ts` "refuses a create from a page showing another account account_changed, writing nothing (D-14)". Story 1.8's intake should keep this page binding when it removes the stop-gap role checks.
+  update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 62): taken by story 1.8 specs 2, 4 and 5: the binding is moved into the gate (D-9) and kept for every route that declares it.
 
 - source_spec: `_bmad-output/specs/spec-story-1-6-my-account-and-sessions/stories/review-round-1.md` (Review Triage Log, rows R7 and R8)
   summary: Four branches added this round have no browser test: My account's load when the session read names another account than the account read (only the two-step email arm is tested), the page's session read that `wrongAccount` starts on that mismatch, `refreshAccount` meeting a read of another account, and two of Save name's settle paths (an edit typed back to the saved name during a save that fails; a stored name that differs from the one sent).
@@ -661,6 +674,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.7's create-project route (`POST /api/v1/projects`) takes the page's `accountId` and is refused `account_changed` when the session's account differs (D-14). That check is a page binding, not an actor field and not a stop-gap: story 1.8 keeps it (or moves it into the gate) when it removes the stop-gap role and session checks of D-3. The three D-3 stop-gap checks (in `listProjects`, `createProject` and `projectRecord`) are marked in the code with the comment "stop-gap until story 1.8's gate" for it; the binding check carries its own comment saying story 1.8 keeps it.
   owner: story 1.8 (project membership and the access gate).
   Status: open, deferred.
+  update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 71, 72): taken by story 1.8 (awaiting the orchestrator): spec 2 builds the gate's page binding and spec 4 moves the create route onto it (D-9); spec 4 removes the three stop-gap checks, and spec 5's source sweep (D-13) shows no store keeps an access check.
 
 - source_spec: `_bmad-output/specs/spec-story-1-7-projects-list-and-creating-a-project/stories/3-projects-list-page.md`
   summary: Nothing checks that the account menu's Projects link is not marked as the current page (`aria-current`) outside the projects list, at a project's address.
