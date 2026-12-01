@@ -118,6 +118,8 @@ function createFakeIndexedDB() {
       databases.set(DB, { version, stores: new Map([['drafts', new Map(Object.entries(entries))]]), connections: new Set(), waiting: [] });
     },
     entries: () => Object.fromEntries(databases.get(DB)?.stores.get('drafts') ?? []),
+    /** Writes a key at once, outside any transaction, as another tab's committed write would land. */
+    poke: (key, value) => { databases.get(DB).stores.get('drafts').set(key, value); },
     version: () => databases.get(DB)?.version,
     openConnections: () => databases.get(DB)?.connections.size ?? 0,
   };
@@ -461,8 +463,84 @@ test("a mounted store is told of a claim for its account with whether it cleared
   await claimProjectData({ accountId: 'account-b', indexedDB, storage: createFakeStorage() });
   await claimProjectData({ accountId: 'account-a', indexedDB, storage: createFakeStorage() });
   assert.equal(heard.length, 2, 'nothing heard once stopped');
-  // Without an account (the Sites package) nothing is heard.
+  // Without an account (the Sites package) nothing is heard. The claim's dispatcher swallows a
+  // listener's errors, so the calls are counted, not asserted inside the listener (review round 3).
   const sites = createProjectPersistence(createIndexedDbAdapter({ indexedDB }));
-  assert.equal(typeof sites.onClaimed(() => assert.fail('heard')), 'function');
+  let sitesHeard = 0;
+  assert.equal(typeof sites.onClaimed(() => { sitesHeard += 1; }), 'function');
   await claimProjectData({ accountId: 'account-b', indexedDB, storage: createFakeStorage() });
+  await claimProjectData({ accountId: 'account-a', indexedDB, storage: createFakeStorage() });
+  assert.equal(sitesHeard, 0, 'an accountless store hears no claim');
+});
+
+// Pull request 18, review round 3.
+
+test('the owed mark is cleared only while the claiming account is still the owner: one a newer owner left stays for its claim (review round 3)', async () => {
+  const fake = createFakeIndexedDB();
+  fake.seed({ owner: 'account-a', current: draft('A draft') }, 2);
+  const storage = createFakeStorage({ ...reviewKeys, ...otherKeys });
+  const removeItem = storage.removeItem;
+  let raced = false;
+  storage.removeItem = key => {
+    if (!raced) {
+      raced = true;
+      // Between this claim's two transactions, another tab's claim makes account-c the owner and
+      // marks a removal owed of its own, and its own removal then fails (so the mark stays).
+      // Accepted by D-4 as amended: a claim that finds a removal owed finishes it, whoever the owner
+      // is, so account-c's next claim also removes a key written in the meantime.
+      fake.poke('owner', 'account-c');
+      fake.poke('review-keys-sweep-owed', true);
+    }
+    removeItem(key);
+  };
+  assert.deepEqual(await claimProjectData({ accountId: 'account-b', indexedDB: fake, storage }), { cleared: true });
+  assert.deepEqual(fake.entries(), { owner: 'account-c', 'review-keys-sweep-owed': true }, 'the newer owner\'s mark stays');
+  // That owner's next claim finishes it.
+  storage.setItem('physec-review-owner:project-2:revision-1', 'a key written meanwhile');
+  assert.deepEqual(await claimProjectData({ accountId: 'account-c', indexedDB: fake, storage }), { cleared: false });
+  assert.deepEqual(fake.entries(), { owner: 'account-c' });
+  assert.deepEqual(storage.keys(), Object.keys(otherKeys).sort());
+});
+
+test('a claim that cleared the draft is told to the store as its owner transaction commits, even when the removal of the review keys then fails (review round 3)', async () => {
+  const indexedDB = createFakeIndexedDB();
+  indexedDB.seed({ owner: 'account-b', current: draft('B draft') }, 2);
+  const persistence = createProjectPersistence(createIndexedDbAdapter({ indexedDB, accountId: 'account-a' }));
+  const heard = [];
+  persistence.onClaimed(claim => heard.push(claim));
+  const storage = createFakeStorage({ ...reviewKeys });
+  storage.throwOnRemove = 1;
+  await assert.rejects(claimProjectData({ accountId: 'account-a', indexedDB, storage }), error => error.reason === 'failed');
+  assert.deepEqual(heard, [{ accountId: 'account-a', cleared: true }], 'told of the clear although the claim failed');
+  // With the claim finished (failed after its clear), the owner is account-a, so a save lands.
+  await persistence.save(draft('A written after the clear'));
+  assert.equal(indexedDB.entries().current.name, 'A written after the clear');
+  // The claim that finishes the removal is told too, clearing nothing.
+  assert.deepEqual(await claimProjectData({ accountId: 'account-a', indexedDB, storage }), { cleared: false });
+  assert.deepEqual(heard, [{ accountId: 'account-a', cleared: true }, { accountId: 'account-a', cleared: false }]);
+  assert.deepEqual(storage.keys(), []);
+});
+
+test('a save asked for while hearing the clear waits for the claim, and lands even though the claim fails (review round 3)', async () => {
+  const indexedDB = createFakeIndexedDB();
+  indexedDB.seed({ owner: 'account-b', current: draft('B draft') }, 2);
+  const persistence = createProjectPersistence(createIndexedDbAdapter({ indexedDB, accountId: 'account-a' }));
+  await persistence.load();
+  let saving = null;
+  const order = [];
+  persistence.onClaimed(({ cleared }) => {
+    if (!cleared) return;
+    saving = persistence.save(draft('A shown when the clear was told'));
+    saving.then(() => order.push('saved'), () => order.push('save failed'));
+  });
+  const storage = createFakeStorage({ ...reviewKeys });
+  storage.throwOnRemove = 1;
+  const claiming = claimProjectData({ accountId: 'account-a', indexedDB, storage });
+  claiming.catch(() => order.push('claim settled'));
+  await assert.rejects(claiming, error => error.reason === 'failed');
+  assert.ok(saving, 'the store asked for a save on hearing the clear');
+  await saving;
+  assert.deepEqual(order, ['claim settled', 'saved'], 'the save waited for the claim to finish');
+  assert.equal(indexedDB.entries().owner, 'account-a');
+  assert.equal(indexedDB.entries().current.name, 'A shown when the clear was told');
 });

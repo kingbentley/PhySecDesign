@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { createDemoProject, normalizeProject } from './projectModel.js';
 import { createProjectHistory, projectHistoryReducer } from './projectHistory.js';
 
@@ -60,7 +60,8 @@ function waitingFor(indexedDB) {
 
 // What this page's claims and stores share, by IndexedDB factory and database name (review round
 // 2): `chain`, settled once every claim asked for so far has finished, which a write waits for
-// before its owner check; and `listeners`, the mounted stores told of each claim that completes.
+// before its owner check; and `listeners`, the mounted stores told of each claim as its owner
+// transaction commits (review round 3).
 const coordination = new WeakMap();
 function coordinationFor(indexedDB, databaseName) {
   if (!indexedDB) return null;
@@ -76,9 +77,11 @@ function coordinationFor(indexedDB, databaseName) {
  * the review owner keys is owed; another owner, or none recorded, has its draft deleted, `accountId`
  * recorded and the removal marked owed, all in that transaction. Then, if a removal is owed (just
  * marked, or left by an earlier claim whose removal failed), `sweep` runs and a second transaction
- * clears the mark. Resolves whether the draft was cleared.
+ * clears the mark, only if the owner is still `accountId`. `committed(cleared)` is called as the first
+ * transaction commits, before the sweep, so a clear is told even if the sweep then fails (review
+ * round 3). Resolves whether the draft was cleared.
  */
-function claimDraftStore(indexedDB, databaseName, accountId, sweep) {
+function claimDraftStore(indexedDB, databaseName, accountId, sweep, committed) {
   return new Promise((resolve, reject) => {
     let settled = false;
     const fail = (reason, cause) => {
@@ -128,11 +131,16 @@ function claimDraftStore(indexedDB, databaseName, accountId, sweep) {
         store.put(true, SWEEP_OWED_KEY);
       };
       tx.oncomplete = () => {
+        committed(cleared);
         if (!owed) { finish(cleared); return; }
         try { sweep(); } catch (cause) { failClosed(cause); return; } // still owed: the next claim removes them
         let done;
         try { done = db.transaction('drafts', 'readwrite'); } catch (cause) { failClosed(cause); return; }
-        done.objectStore('drafts').delete(SWEEP_OWED_KEY);
+        // The mark is cleared only while this account is still the owner: if another tab changed the
+        // owner meanwhile, the mark is that claim's, and stays for it to clear (review round 3).
+        const doneStore = done.objectStore('drafts');
+        const ownerNow = doneStore.get(OWNER_KEY);
+        ownerNow.onsuccess = () => { if (ownerNow.result === accountId) doneStore.delete(SWEEP_OWED_KEY); };
         done.oncomplete = () => finish(cleared);
         done.onerror = () => failClosed(done.error);
         done.onabort = () => failClosed(done.error);
@@ -164,8 +172,9 @@ function sweepReviewOwnerKeys(storage) {
  * Pending-input entries are never touched.
  *
  * Claims of one database run one after another, in the order asked for, and a draft write waits for
- * every claim asked for before it. A claim that completes is told to the mounted stores (the
- * adapter's `onClaimed`), so a store whose draft it cleared writes its project again (review round 2).
+ * every claim asked for before it. A claim is told to the mounted stores (the adapter's `onClaimed`)
+ * as its owner transaction commits, even if removing the review owner keys then fails, so a store
+ * whose draft it cleared writes its project again (review rounds 2 and 3).
  */
 export function claimProjectData({ accountId, indexedDB = globalThis.indexedDB, storage, databaseName = DATABASE_NAME } = {}) {
   if (typeof accountId !== 'string' || accountId === '') return Promise.reject(new TypeError('A claim needs an account id.'));
@@ -175,12 +184,14 @@ export function claimProjectData({ accountId, indexedDB = globalThis.indexedDB, 
     try { sweep(); } catch (cause) { return Promise.reject(new ProjectDataClaimError('failed', cause)); }
     return Promise.resolve({ cleared: false });
   }
-  const run = shared.chain.then(() => claimDraftStore(indexedDB, databaseName, accountId, sweep)).then(cleared => {
+  // The stores hear the claim as its owner transaction commits, whether or not the removal of the
+  // review owner keys then succeeds (review round 3).
+  const tell = cleared => {
     for (const listener of [...shared.listeners]) {
       try { listener({ accountId, cleared }); } catch { /* a store's own trouble never fails the claim */ }
     }
-    return { cleared };
-  });
+  };
+  const run = shared.chain.then(() => claimDraftStore(indexedDB, databaseName, accountId, sweep, tell)).then(cleared => ({ cleared }));
   shared.chain = run.then(() => {}, () => {});
   return run;
 }
@@ -263,8 +274,8 @@ export function createIndexedDbAdapter({ indexedDB = globalThis.indexedDB, datab
       };
     }),
     /**
-     * Calls `listener` after each claim of this database completes for this adapter's account, with
-     * `{ accountId, cleared }`; answers a function that stops it (review round 2).
+     * Calls `listener` as each claim of this database for this adapter's account commits its owner
+     * transaction, with `{ accountId, cleared }`; answers a function that stops it (review rounds 2, 3).
      */
     onClaimed: listener => {
       const shared = coordinationFor(indexedDB, databaseName);
@@ -342,9 +353,34 @@ export function useProjectStore(initial = createDemoProject, { accountId = null 
   const [readFailed, setReadFailed] = useState(false);
   const lastSaved = useRef(null);
   const saveSequence = useRef(0);
-  // Raised when a claim for this account cleared the stored draft: the project shown is written
-  // again without another edit, and shows saved only once that write succeeds (review round 2).
-  const [rewrite, setRewrite] = useState(0);
+  // What a claim's notice needs from the last committed render (review round 3).
+  const latest = useRef({ project, revisions, ready, readFailed });
+  useLayoutEffect(() => { latest.current = { project, revisions, ready, readFailed }; });
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  // The autosave's 350 ms timer, if one is waiting: a claim's own write replaces it (review round 3).
+  const pendingTimer = useRef(null);
+
+  /**
+   * Writes `shown` (`{ project, revisions }`) and shows saved only once it lands, or the save error.
+   * `current()` says whether the outcome still belongs to this store's latest save.
+   */
+  const write = useCallback((shown, current) => {
+    // A queued write can supersede the previous disk state, even if the next edit undoes it.
+    lastSaved.current = null;
+    persistence.save({ ...shown.project, revisions: shown.revisions }).then(() => {
+      if (!current()) return;
+      lastSaved.current = shown;
+      setSaveStatus('saved');
+    }).catch(cause => {
+      if (!current()) return;
+      setError('Local save failed. Export your project to keep changes. ' + (cause?.message || ''));
+      setSaveStatus('error');
+    });
+  }, [persistence]);
 
   useEffect(() => {
     let active = true;
@@ -371,13 +407,24 @@ export function useProjectStore(initial = createDemoProject, { accountId = null 
   // queued saves have finished, so repeated sign-ins do not keep one connection each (review round 1).
   useEffect(() => () => { persistence.close(); }, [persistence]);
 
+  // A claim for this account that cleared the stored draft (review rounds 2 and 3): the project shown
+  // is written again at once, without another edit, and shows saved only once that write succeeds.
+  // Also when the claim cleared nothing but the last save did not land (it was refused, say, while
+  // another account owned the data): `lastSaved` is null from a save's start until it succeeds. The
+  // write is queued as the claim's owner transaction commits, so it is made even if the claim then
+  // fails and the page takes the workspace away; it waits for that claim to finish. It takes the
+  // place of an autosave still waiting on its timer, whose edit the project shown already holds.
   useEffect(() => persistence.onClaimed(({ cleared }) => {
-    // Also when the claim cleared nothing but the last save did not land (it was refused, say, while
-    // another account owned the data): `lastSaved` is null from a save's start until it succeeds.
     if (!cleared && lastSaved.current !== null) return;
-    lastSaved.current = null;
-    setRewrite(count => count + 1);
-  }), [persistence]);
+    const { project: shown, revisions: shownRevisions, ready: loaded, readFailed: unread } = latest.current;
+    if (!loaded || unread) return;
+    clearTimeout(pendingTimer.current);
+    pendingTimer.current = null;
+    const sequence = ++saveSequence.current;
+    setSaveStatus('saving');
+    setError('');
+    write({ project: shown, revisions: shownRevisions }, () => mounted.current && sequence === saveSequence.current);
+  }), [persistence, write]);
 
   useEffect(() => {
     if (!ready || readFailed) return;
@@ -391,20 +438,16 @@ export function useProjectStore(initial = createDemoProject, { accountId = null 
     setError('');
     let active = true;
     const timer = setTimeout(() => {
-      // A queued write can supersede the previous disk state, even if the next edit undoes it.
-      lastSaved.current = null;
-      persistence.save({ ...project, revisions }).then(() => {
-        if (!active || sequence !== saveSequence.current) return;
-        lastSaved.current = { project, revisions };
-        setSaveStatus('saved');
-      }).catch(cause => {
-        if (!active || sequence !== saveSequence.current) return;
-        setError('Local save failed. Export your project to keep changes. ' + (cause?.message || ''));
-        setSaveStatus('error');
-      });
+      pendingTimer.current = null;
+      write({ project, revisions }, () => active && sequence === saveSequence.current);
     }, 350);
-    return () => { active = false; clearTimeout(timer); };
-  }, [project, revisions, ready, readFailed, persistence, rewrite]);
+    pendingTimer.current = timer;
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      if (pendingTimer.current === timer) pendingTimer.current = null;
+    };
+  }, [project, revisions, ready, readFailed, persistence, write]);
 
   return {
     project, revisions, setProject, replaceProject, setActiveFloor, addRevision, removeRevision,

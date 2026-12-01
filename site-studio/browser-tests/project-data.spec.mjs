@@ -413,24 +413,41 @@ test("Edit during the claim: in tab 1's session-ended dialog SECOND signs in aga
   await expect(page.getByRole("alert").filter({ hasText: "Local save failed" })).toHaveCount(0);
 });
 
-test("Review key: SECOND signing in again in tab 1's session-ended dialog keeps a review owner key, the data's owner unchanged; then the other account signing in removes it (D-4 as amended on 2026-11-30; pull request 18, review round 2)", async ({ page, context, playwright }, testInfo) => {
+/**
+ * Counts, in the page, the closes of IndexedDB connections opened after `window.__watchOpens` is set
+ * (`window.__closes`). A claim opens its own connection and closes it as it finishes, after any
+ * removal of the review owner keys; connections opened before (the prototype's) are not counted, so a
+ * count that rises after a sign-in marks that claim finished (review round 3).
+ */
+async function countIndexedDbCloses(page) {
   await page.addInitScript(() => {
     const open = IDBFactory.prototype.open;
-    window.__opens = 0;
+    const close = IDBDatabase.prototype.close;
+    const watched = new WeakSet();
+    window.__watchOpens = false;
+    window.__closes = 0;
     IDBFactory.prototype.open = function (...args) {
-      window.__opens += 1;
-      return open.apply(this, args);
+      const request = open.apply(this, args);
+      if (window.__watchOpens) request.addEventListener("success", () => watched.add(request.result));
+      return request;
+    };
+    IDBDatabase.prototype.close = function (...args) {
+      if (watched.has(this)) window.__closes += 1;
+      return close.apply(this, args);
     };
   });
+}
+
+test("Review key: SECOND signing in again in tab 1's session-ended dialog keeps a review owner key, the data's owner unchanged; then the other account signing in removes it (D-4 as amended on 2026-11-30; pull request 18, review rounds 2 and 3)", async ({ page, context, playwright }, testInfo) => {
+  await countIndexedDbCloses(page);
   const { second, secondId, other, dialog } = await endedInTabOne({ page, context, playwright }, testInfo, "reviewkey", "Second's drawings with a review link", {
     beforeDialog: () => page.evaluate((key) => localStorage.setItem(key, "an owner key a review link left"), REVIEW_KEY),
   });
-  const opensBefore = await page.evaluate(() => window.__opens);
+  const closesBefore = await page.evaluate(() => { window.__watchOpens = true; return window.__closes; });
   await signInInDialog(dialog, SECOND);
   await expect(prototype(page)).toHaveText("Site Survey Design");
-  // The claim back opened the database; give its removal, were it to run, time to happen.
-  await expect.poll(() => page.evaluate(() => window.__opens), { message: "the claim back ran" }).toBeGreaterThan(opensBefore);
-  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 1000)));
+  // Read only once the claim back has finished (its connection closed), so a late removal would show.
+  await expect.poll(() => page.evaluate(() => window.__closes), { message: "the claim back finished" }).toBeGreaterThan(closesBefore);
   expect(await readProjectData(page)).toEqual({ owner: secondId, draftName: "Second's drawings with a review link", reviewKeys: [REVIEW_KEY] });
   // Another account's claim changes the owner, and removes it.
   await signOutFromMenu(page);
@@ -439,4 +456,37 @@ test("Review key: SECOND signing in again in tab 1's session-ended dialog keeps 
   await expect(prototype(page)).toHaveText("Site Survey Design");
   await expect.poll(async () => (await readProjectData(page)).reviewKeys).toEqual([]);
   expect((await readProjectData(page)).owner).toBe(await accountIdOf(page, second.origin));
+});
+
+test("Sweep fails after the clear: in tab 1's session-ended dialog SECOND signs in again; the claim back clears the other account's draft and then fails to remove a review owner key; the drawings tab 1 held are written anyway, and Try again opens them with the key removed (D-4; pull request 18, review round 3)", async ({ page, context, playwright }, testInfo) => {
+  // The first removal of a review owner key after `window.__failReviewRemoval` is set throws.
+  await page.addInitScript((prefix) => {
+    const removeItem = Storage.prototype.removeItem;
+    window.__failReviewRemoval = false;
+    Storage.prototype.removeItem = function (key) {
+      if (window.__failReviewRemoval && typeof key === "string" && key.startsWith(prefix)) {
+        window.__failReviewRemoval = false;
+        throw new DOMException("Refused by the test.", "SecurityError");
+      }
+      return removeItem.call(this, key);
+    };
+  }, REVIEW_OWNER_PREFIX);
+  const named = "Second's drawings kept through a failed removal";
+  const { secondId, dialog } = await endedInTabOne({ page, context, playwright }, testInfo, "sweepfails", named, {
+    otherClaims: true,
+    beforeDialog: () => page.evaluate((key) => localStorage.setItem(key, "an owner key a review link left"), REVIEW_KEY),
+  });
+  await page.evaluate(() => { window.__failReviewRemoval = true; });
+  await signInInDialog(dialog, SECOND);
+  // The claim failed after its clear: the page shows the claim failure line, not the prototype.
+  await expect(page.getByText(CLAIM_FAILED)).toBeVisible();
+  await expect(prototype(page)).toHaveCount(0);
+  // Yet the drawings tab 1 held were written to the data, now SECOND's; the key is still there.
+  await expect.poll(async () => (await readProjectData(page)).draftName, { message: "the drawings written after the clear" }).toBe(named);
+  expect(await readProjectData(page)).toEqual({ owner: secondId, draftName: named, reviewKeys: [REVIEW_KEY] });
+  // Try again finishes the owed removal and opens the drawings.
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(prototype(page)).toHaveText("Site Survey Design");
+  await expect(draftName(page)).toHaveText(named);
+  expect(await readProjectData(page)).toEqual({ owner: secondId, draftName: named, reviewKeys: [] });
 });
