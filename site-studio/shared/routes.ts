@@ -1,6 +1,19 @@
 import { z } from "zod";
 import { acceptInput, INVITATION_ROLES, invitationSecretField, inviteInput } from "./invitation";
-import { projectCreateReply, projectIdField, projectNameField, projectReply, projectsReply } from "./projects";
+import {
+  projectCreateReply,
+  projectIdField,
+  projectMemberAddInput,
+  projectMemberRemoveInput,
+  projectMemberRemoveReply,
+  projectMemberReply,
+  projectMemberRoleInput,
+  projectMembersInput,
+  projectMembersReply,
+  projectNameField,
+  projectReply,
+  projectsReply,
+} from "./projects";
 import { passwordField, personNameField, SETUP_STATES, setupInput } from "./setup";
 import { signInInput, signInPasswordField } from "./signin";
 import { RECOVERY_CODE_COUNT, secondStepInput, twoStepConfirmInput, twoStepPasswordInput, twoStepRecoveryCodesInput } from "./twoStep";
@@ -669,6 +682,65 @@ export const ROUTES = {
     summary: "A project's identifier and name, for a signed-in account that may open it.",
     class: "read",
     projectField: "id",
+  }),
+  // Project membership (story 1.8, D-10): administrator only, the project in `projectId`, checked by
+  // the gate after the role, so a standard user learns nothing about the id (D-3). The read is a GET,
+  // so it records no use and takes no page binding; each change binds the page's account (D-9),
+  // counts as use, carries the version the page read where one exists (standing rule 1) and is never
+  // retried after a bare reset.
+  projectMembers: declareRoute({
+    id: "projectMembers",
+    method: "GET",
+    path: "/api/v1/project/members",
+    input: projectMembersInput,
+    reply: projectMembersReply,
+    summary:
+      "A project's members, for a signed-in administrator: each member's account, current name and email, role, version " +
+      "and when it was added, sorted by name, then email.",
+    class: "administratorOnly",
+    projectField: "projectId",
+  }),
+  projectMemberAdd: declareRoute({
+    id: "projectMemberAdd",
+    method: "POST",
+    path: "/api/v1/project/members",
+    input: projectMemberAddInput,
+    reply: projectMemberReply,
+    summary:
+      "Adds an existing account to a project as Editor or Viewer, for a signed-in administrator and the account the page " +
+      "shows; answers the member with its version.",
+    class: "administratorOnly",
+    projectField: "projectId",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  projectMemberRole: declareRoute({
+    id: "projectMemberRole",
+    method: "POST",
+    path: "/api/v1/project/members/role",
+    input: projectMemberRoleInput,
+    reply: projectMemberReply,
+    summary:
+      "Changes a member's role in a project, given the version the page read, for a signed-in administrator and the account " +
+      "the page shows; answers the member with its version.",
+    class: "administratorOnly",
+    projectField: "projectId",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  projectMemberRemove: declareRoute({
+    id: "projectMemberRemove",
+    method: "POST",
+    path: "/api/v1/project/members/remove",
+    input: projectMemberRemoveInput,
+    reply: projectMemberRemoveReply,
+    summary:
+      "Removes a member from a project, given the version the page read, for a signed-in administrator and the account the " +
+      "page shows.",
+    class: "administratorOnly",
+    projectField: "projectId",
+    bindsAccount: true,
+    countsAsUse: true,
   }),
   // The deployment key's state (story 1.5, D-18 as ruled).
   deploymentKeyState: declareRoute({

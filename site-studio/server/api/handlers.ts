@@ -45,7 +45,7 @@ import {
 } from "../installation/invitationStore";
 import type { FirstAdministratorCreated, SetupAttemptCounted } from "../installation/setupStore";
 import type { ProjectCreated } from "../installation/projectStore";
-import type { ProjectReply, ProjectsReply } from "../../shared/projects";
+import type { ProjectMember, ProjectMembersReply, ProjectReply, ProjectsReply } from "../../shared/projects";
 import type {
   AccountSessionsListed,
   OtherSessionsEnded,
@@ -141,6 +141,11 @@ export function requestPlace(request: Request): { address: string | null; city: 
  */
 export function sessionClient(request: Request): { device: string | null; address: string | null; city: string | null; country: string | null } {
   return { device: deviceLabel(request.headers.get("user-agent")), ...requestPlace(request) };
+}
+
+/** A member as a membership change answers it (story 1.8, D-10), copied field by field. */
+function memberReply(member: ProjectMember): ProjectMember {
+  return { accountId: member.accountId, name: member.name, email: member.email, role: member.role, version: member.version };
 }
 
 /** What `recordUse` answers: the installation's identifier and whether the session was live. */
@@ -786,6 +791,49 @@ export const HANDLERS: RouteHandlers = {
     const record = await callObject<ProjectReply>(namespace, id, "projectRecord", { cookies: context.cookies, id: input.id }, { idempotent: true });
     if (!record.ok) return record;
     return { ok: true, value: { id: record.value.id, name: record.value.name } };
+  },
+
+  // Project membership (story 1.8, D-10). Each passes the router's gate input unchanged (the project
+  // and, for a change, the page's account are in it) and the member, role and base version. The
+  // router has already checked the input and, for a change, the origin rule and recorded the use, so
+  // a change the object refuses still counts (story 1.6's D-1).
+
+  // The members read: read-only, so retried once after a bare reset; a GET, so no use is recorded.
+  async projectMembers(_input, env, context) {
+    const { namespace, id } = installation(env);
+    const listed = await callObject<ProjectMembersReply>(namespace, id, "projectMembers", { gate: context.gate }, { idempotent: true });
+    if (!listed.ok) return listed;
+    return { ok: true, value: { members: listed.value.members.map((member) => ({ ...memberReply(member), addedAt: member.addedAt })) } };
+  },
+
+  // Adding a member: a write, never retried after a bare reset (a retry could answer member_exists
+  // for an add that was made; the administrator reads the members again, D-10).
+  async projectMemberAdd(input, env, context) {
+    const { namespace, id } = installation(env);
+    const added = await callObject<ProjectMember>(namespace, id, "addProjectMember", { gate: context.gate, memberId: input.memberId, role: input.role });
+    if (!added.ok) return added;
+    return { ok: true, value: { member: memberReply(added.value) } };
+  },
+
+  // Changing a member's role: a write, never retried after a bare reset.
+  async projectMemberRole(input, env, context) {
+    const { namespace, id } = installation(env);
+    const changed = await callObject<ProjectMember>(namespace, id, "changeProjectMemberRole", {
+      gate: context.gate,
+      memberId: input.memberId,
+      role: input.role,
+      version: input.version,
+    });
+    if (!changed.ok) return changed;
+    return { ok: true, value: { member: memberReply(changed.value) } };
+  },
+
+  // Removing a member: a write, never retried after a bare reset.
+  async projectMemberRemove(input, env, context) {
+    const { namespace, id } = installation(env);
+    const removed = await callObject<{ removed: true }>(namespace, id, "removeProjectMember", { gate: context.gate, memberId: input.memberId, version: input.version });
+    if (!removed.ok) return removed;
+    return { ok: true, value: { removed: true } };
   },
 
   // The public key-state read (D-18 as ruled): read-only, so retried once after a bare reset.

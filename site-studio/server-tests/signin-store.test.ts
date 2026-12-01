@@ -5,7 +5,7 @@ import { markerCookieName } from "../server/auth/marker";
 import { toBase64 } from "../server/auth/password";
 import { newSessionToken, sessionCookieName, sessionTokenHash } from "../server/auth/session";
 import { setupCodeFingerprint } from "../server/auth/setupCode";
-import type { Installation } from "../server/installation/Installation";
+import { MEMBERSHIP_ROUTES, type Installation } from "../server/installation/Installation";
 import {
   ADDRESS_FAILURES_TABLE,
   EMAIL_FAILURES_TABLE,
@@ -836,9 +836,11 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "accountCheck",
       "accountProfile",
       "accountSessions",
+      "addProjectMember",
       "admit",
       "changeName",
       "changePassword",
+      "changeProjectMemberRole",
       "completeSignIn",
       "confirmTwoStep",
       "createFirstAdministrator",
@@ -850,8 +852,10 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "endSession",
       "invitationInfo",
       "listProjects",
+      "projectMembers",
       "projectRecord",
       "recordUse",
+      "removeProjectMember",
       "renewRecoveryCodes",
       "secondStep",
       "sessionInfo",
@@ -877,6 +881,18 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       return (await sessionsOf(name)).filter(
         (row) => row.user_id === live.done.account.id && Number(row.expires_at) > at && Number(row.last_used_at) > at - IDLE_LIMIT_MS,
       ).length - 1;
+    };
+    /** A project for a membership fixture, with the live administrator added as Viewer when `member`; answers its id. */
+    const membershipFixture = async (member: boolean): Promise<string> => {
+      const made = await call("createProject", { cookies: live.cookies, accountId: live.done.account.id, name: "Membership fixture" });
+      if (!made.ok) throw new Error(made.body.error.code);
+      const projectId = (made.value as { id: string }).id;
+      if (member) {
+        const gate = gateInputFor("projectMemberAdd", live.cookies, { project: projectId, account: live.done.account.id });
+        const added = await call("addProjectMember", { gate, memberId: live.done.account.id, role: "viewer" });
+        if (!added.ok) throw new Error(added.body.error.code);
+      }
+      return projectId;
     };
     const fixtures: Record<string, () => Promise<unknown>> = {
       status: async () => null,
@@ -951,6 +967,26 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         if (!made.ok) throw new Error(made.body.error.code);
         return { gate: gateInputFor("testProjectRead", live.cookies, { project: (made.value as { id: string }).id }) };
       },
+      // Project membership (story 1.8, spec 3): each on a project of its own, made before the
+      // snapshot, the live administrator adding themself; the role change and the removal start from
+      // that membership at version 1. None changes the sessions table.
+      projectMembers: async () => ({ gate: gateInputFor("projectMembers", live.cookies, { project: await membershipFixture(false) }) }),
+      addProjectMember: async () => ({
+        gate: gateInputFor("projectMemberAdd", live.cookies, { project: await membershipFixture(false), account: live.done.account.id }),
+        memberId: live.done.account.id,
+        role: "viewer",
+      }),
+      changeProjectMemberRole: async () => ({
+        gate: gateInputFor("projectMemberRole", live.cookies, { project: await membershipFixture(true), account: live.done.account.id }),
+        memberId: live.done.account.id,
+        role: "editor",
+        version: 1,
+      }),
+      removeProjectMember: async () => ({
+        gate: gateInputFor("projectMemberRemove", live.cookies, { project: await membershipFixture(true), account: live.done.account.id }),
+        memberId: live.done.account.id,
+        version: 1,
+      }),
     };
     const changed: string[] = [];
     const changedRotations: string[] = [];
@@ -976,7 +1012,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       const membersBefore = await members();
       const result = await call(operation, input);
       if ((await members()) !== membersBefore) changedMembers.push(operation);
-      if (operation === "admit") expect(result.ok, `admit: ${result.ok ? "" : result.body.error.code}`).toBe(true);
+      if (operation === "admit" || Object.hasOwn(MEMBERSHIP_ROUTES, operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       // Each project operation must succeed, so its success is what the tables are compared against.
       if (["createProject", "listProjects", "projectRecord"].includes(operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       if ((await projects()) !== projectsBefore) changedProjects.push(operation);
@@ -999,8 +1035,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
     expect(changedRotations).toEqual(["endOtherSessions", "changePassword"]);
     // The project catalogue (story 1.7, spec 1): only createProject writes it.
     expect(changedProjects).toEqual(["createProject"]);
-    // Project membership (story 1.8, spec 2): no operation writes it yet (spec 3 adds the writes).
-    expect(changedMembers).toEqual([]);
+    // Project membership (story 1.8, spec 3): only the three membership changes write it.
+    expect(changedMembers).toEqual(["addProjectMember", "changeProjectMemberRole", "removeProjectMember"]);
 
     // The pruning: an attempt or a completion removes an expired session row; the read does not.
     const expiredHash = "e".repeat(64);

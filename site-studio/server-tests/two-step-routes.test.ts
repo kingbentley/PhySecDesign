@@ -689,6 +689,15 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       projects: () => get(installed.env, ROUTES.projects.path, { cookies }),
       projectCreate: () => post(installed.env, ROUTES.projectCreate.path, { accountId: "another-account", name: "Head office" }, { cookies }),
       project: () => get(installed.env, `${ROUTES.project.path}?id=${crypto.randomUUID()}`, { cookies }),
+      // Story 1.8, spec 3: the members read of an unknown project, and each change refused
+      // account_changed (nothing written); none holds a secret or a code.
+      projectMembers: () => get(installed.env, `${ROUTES.projectMembers.path}?projectId=${crypto.randomUUID()}`, { cookies }),
+      projectMemberAdd: () =>
+        post(installed.env, ROUTES.projectMemberAdd.path, { accountId: "another-account", projectId: crypto.randomUUID(), memberId: "another-account", role: "viewer" }, { cookies }),
+      projectMemberRole: () =>
+        post(installed.env, ROUTES.projectMemberRole.path, { accountId: "another-account", projectId: crypto.randomUUID(), memberId: "another-account", role: "viewer", version: 1 }, { cookies }),
+      projectMemberRemove: () =>
+        post(installed.env, ROUTES.projectMemberRemove.path, { accountId: "another-account", projectId: crypto.randomUUID(), memberId: "another-account", version: 1 }, { cookies }),
     };
     for (const route of ROUTE_LIST) {
       const id = route.id as RouteId;

@@ -963,6 +963,22 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
     const twoStep = twoStepFixtures(call, sessionCookies, sweepKey);
 
     // In an order that lets each fixture use what the earlier operations made; endSession last.
+    /** A project for a membership fixture, with the sweep's administrator added as Viewer when `member`; answers its id. */
+    const membershipFixture = async (member: boolean): Promise<string> => {
+      const made = await call("createProject", { cookies: sessionCookies(), accountId: done!.account.id, name: "Membership fixture" });
+      if (!made.ok) throw new Error(`membership fixture: ${made.body.error.code}`);
+      const projectId = (made.value as { id: string }).id;
+      if (member) {
+        const added = await call("addProjectMember", { gate: gateInputFor("projectMemberAdd", sessionCookies(), { project: projectId, account: done!.account.id }), memberId: done!.account.id, role: "viewer" });
+        if (!added.ok) throw new Error(`membership fixture: ${added.body.error.code}`);
+      }
+      return projectId;
+    };
+    /** A membership change's gate input and member: the sweep's administrator, on a fixture project. */
+    const membershipGate = async (route: string, member: boolean) => ({
+      gate: gateInputFor(route, sessionCookies(), { project: await membershipFixture(member), account: done!.account.id }),
+      memberId: done!.account.id,
+    });
     const fixtures: [string, () => Promise<unknown>][] = [
       ["status", async () => null],
       ["setupState", async () => null],
@@ -1050,6 +1066,13 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
           return { gate: gateInputFor("testProjectRead", sessionCookies(), { project: (made.value as { id: string }).id }) };
         },
       ],
+      // Project membership (story 1.8, spec 3): each on a project of its own, made before the
+      // snapshot, the sweep's administrator adding themself; the role change and the removal start
+      // from that membership at version 1. None changes a two-step table.
+      ["projectMembers", async () => ({ gate: gateInputFor("projectMembers", sessionCookies(), { project: await membershipFixture(false) }) })],
+      ["addProjectMember", async () => ({ ...(await membershipGate("projectMemberAdd", false)), role: "viewer" })],
+      ["changeProjectMemberRole", async () => ({ ...(await membershipGate("projectMemberRole", true)), role: "editor", version: 1 })],
+      ["removeProjectMember", async () => ({ ...(await membershipGate("projectMemberRemove", true)), version: 1 })],
       ["endSession", async () => ({ cookies: sessionCookies() })],
     ];
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
@@ -1083,8 +1106,8 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
     expect(changed.sort()).toEqual(["accountCheck", "changePassword", "confirmTwoStep", "endOtherSessions", "renewRecoveryCodes", "secondStep", "startTwoStep", "turnOffTwoStep"]);
     // The project catalogue (story 1.7, spec 1): only createProject writes it.
     expect(changedProjects).toEqual(["createProject"]);
-    // Project membership (story 1.8, spec 2): no operation writes it yet (spec 3 adds the writes).
-    expect(changedMembers).toEqual([]);
+    // Project membership (story 1.8, spec 3): only the three membership changes write it.
+    expect(changedMembers).toEqual(["addProjectMember", "changeProjectMemberRole", "removeProjectMember"]);
     expect(operations.some((operation) => /restore|revision/i.test(operation))).toBe(false);
 
     // Two-step rows live only in the installation object: project rooms have none of the tables.

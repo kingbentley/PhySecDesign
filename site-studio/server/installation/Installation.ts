@@ -13,6 +13,7 @@ import {
   type SetupAttemptCounted,
 } from "./setupStore";
 import {
+  accountIdField,
   accountSessionsInput,
   completeSignInInput,
   cookiesInput,
@@ -48,10 +49,18 @@ import {
   type PasswordChanged,
 } from "./accountStore";
 import { deploymentKeyStateInput, KeyGuard, type DeploymentKeyState } from "./keyGuard";
-import { Gate, gateField, type Admitted } from "./gate";
+import { Gate, gateField, type Admitted, type GateInput } from "./gate";
 import { MembershipStore } from "./membershipStore";
 import { createProjectInput, listProjectsInput, projectRecordInput, ProjectStore, type ProjectCreated } from "./projectStore";
-import type { ProjectReply, ProjectsReply } from "../../shared/projects";
+import {
+  memberRole,
+  membershipVersionField,
+  type ProjectMember,
+  type ProjectMembersReply,
+  type ProjectReply,
+  type ProjectsReply,
+} from "../../shared/projects";
+import { OperationRefusal } from "../objects/ObjectBase";
 import {
   accountCheckInput,
   confirmTwoStepInput,
@@ -86,6 +95,25 @@ export const ADMIT_ROUTES = ["testProjectRead", "testProjectChange", "testPerson
 
 /** `admit`'s input: the gate input the router built, passed unchanged by the handler. */
 export const admitInput = z.object({ gate: gateField }).strict();
+
+/**
+ * The membership functions' operations and the one route each accepts (story 1.8, D-2, D-10). The
+ * project is the gate input's (the route's `projectId`), the page binding the gate input's
+ * `accountId`; the operation input adds only the member, the role and the base version.
+ */
+export const MEMBERSHIP_ROUTES = {
+  projectMembers: ["projectMembers"],
+  addProjectMember: ["projectMemberAdd"],
+  changeProjectMemberRole: ["projectMemberRole"],
+  removeProjectMember: ["projectMemberRemove"],
+} as const satisfies Record<string, readonly string[]>;
+
+export const projectMembersOperationInput = z.object({ gate: gateField }).strict();
+export const addProjectMemberInput = z.object({ gate: gateField, memberId: accountIdField, role: memberRole }).strict();
+export const changeProjectMemberRoleInput = z
+  .object({ gate: gateField, memberId: accountIdField, role: memberRole, version: membershipVersionField })
+  .strict();
+export const removeProjectMemberInput = z.object({ gate: gateField, memberId: accountIdField, version: membershipVersionField }).strict();
 
 export interface InstallationStatus {
   dataFormat: number;
@@ -321,6 +349,46 @@ export class Installation extends ObjectBase<Env> {
       },
     });
 
+    // Project membership (story 1.8, D-10). Each decides through the gate for its own route
+    // (administrator only, the project after the role) and works for the gate's actor, in one
+    // synchronous step and one `transactionSync` with one reading of the deciding clock, after the
+    // cookie's hash (`gated`). The read writes nothing, so it may be retried once after a bare
+    // reset; the three changes are writes, never retried (deferred intake rows 1 and 11).
+    this.ops.set("projectMembers", {
+      run: (raw): Promise<ProjectMembersReply> => {
+        const input = parseOperationInput(projectMembersOperationInput, raw);
+        return this.gated(input.gate, MEMBERSHIP_ROUTES.projectMembers, (_admitted, projectId) => this.memberships.members(projectId));
+      },
+    });
+
+    this.ops.set("addProjectMember", {
+      run: (raw): Promise<ProjectMember> => {
+        const input = parseOperationInput(addProjectMemberInput, raw);
+        return this.gated(input.gate, MEMBERSHIP_ROUTES.addProjectMember, (admitted, projectId, decideAt) =>
+          this.memberships.addMember(admitted.actor, projectId, input.memberId, input.role, decideAt),
+        );
+      },
+    });
+
+    this.ops.set("changeProjectMemberRole", {
+      run: (raw): Promise<ProjectMember> => {
+        const input = parseOperationInput(changeProjectMemberRoleInput, raw);
+        return this.gated(input.gate, MEMBERSHIP_ROUTES.changeProjectMemberRole, (_admitted, projectId) =>
+          this.memberships.changeRole(projectId, input.memberId, input.role, input.version),
+        );
+      },
+    });
+
+    this.ops.set("removeProjectMember", {
+      run: (raw): Promise<{ removed: true }> => {
+        const input = parseOperationInput(removeProjectMemberInput, raw);
+        return this.gated(input.gate, MEMBERSHIP_ROUTES.removeProjectMember, (_admitted, projectId) => {
+          this.memberships.removeMember(projectId, input.memberId, input.version);
+          return { removed: true as const };
+        });
+      },
+    });
+
     // The access gate on its own (story 1.8, D-2): decides a request for one of `ADMIT_ROUTES` and
     // answers `Admitted`. Writes nothing, so it may be retried once after a bare reset (deferred
     // intake rows 1 and 11). The deciding clock is read once, after the cookie's hash (story 1.6's
@@ -430,6 +498,31 @@ export class Installation extends ObjectBase<Env> {
         const input = parseOperationInput(renewRecoveryCodesInput, raw);
         return this.twoStep.renewRecoveryCodes(input, Date.now(), () => Date.now());
       },
+    });
+  }
+
+  /**
+   * A gated operation on a project (story 1.8, D-2): identifies the caller (the only await), reads
+   * the deciding clock once, then in one `transactionSync` decides for the routes in `accepts` and
+   * does `work` for the admitted request on the gate input's project, so nothing another request does
+   * comes between the decision and the read or write it guards. A refusal from the gate or from
+   * `work` rolls back whatever `work` wrote.
+   */
+  private async gated<T>(
+    gate: GateInput | null | undefined,
+    accepts: readonly string[],
+    work: (admitted: Admitted, projectId: string, decideAt: number) => T,
+  ): Promise<T> {
+    const caller = await this.gate.identify(gate);
+    // From here to the return there is no await: the decision and the work are one step.
+    const decideAt = Date.now();
+    return this.ctx.storage.transactionSync(() => {
+      const admitted = this.gate.decide(caller, decideAt, accepts);
+      // The gate refuses a gate input whose project disagrees with the route's declaration, and
+      // every route these operations accept declares one; this guard only narrows the type.
+      const projectId = caller.gate?.project;
+      if (!projectId) throw new OperationRefusal("internal_error");
+      return work(admitted, projectId, decideAt);
     });
   }
 }

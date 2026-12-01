@@ -47,9 +47,10 @@ export type ProjectCreated = ProjectReply;
 
 /**
  * Sorts by name with `Intl.Collator("en", { sensitivity: "accent" })` (letter case ignored, accents
- * not; SQLite's NOCASE folds ASCII only), then by creation time, then by identifier (D-2).
+ * not; SQLite's NOCASE folds ASCII only), then by creation time, then by identifier (D-2). Story 1.8's
+ * members read sorts people's names with it too (D-10).
  */
-const NAME_ORDER = new Intl.Collator("en", { sensitivity: "accent" });
+export const NAME_ORDER = new Intl.Collator("en", { sensitivity: "accent" });
 
 type ProjectRow = {
   id: string;

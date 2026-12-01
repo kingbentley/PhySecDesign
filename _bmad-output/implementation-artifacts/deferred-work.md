@@ -11,6 +11,7 @@
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 1): taken as a constraint by story 1.7 spec 1: the create-project write is never retried after a bare reset (duplicate names are allowed, so a retry would make two projects); the two project reads are retried once. Owner of the deployed proof unchanged.
   update (2026-11-30, story 1.7 spec 1, built): `createProject` is called without `idempotent`; `project-routes.test.ts` "on createProject is not retried: one call, the error reaches the client, and one project exists" and the two read-retry tests. Deployed proof still outstanding, owner unchanged.
   update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 1): taken by story 1.8 specs 2 and 3 (awaiting the orchestrator): the membership add, role change and remove are writes never retried after a bare reset; the gate's `admit` read and the members read are retried once. Owner of the deployed proof unchanged.
+  update (2026-12-01, story 1.8 spec 3, built): `addProjectMember`, `changeProjectMemberRole` and `removeProjectMember` are called without `idempotent`, `projectMembers` with it; `membership-routes.test.ts` "a bare reset" tests (one call and one row state for each change, two calls for the read). Deployed proof still outstanding, owner unchanged.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-1-run-the-app-on-cloudflare-with-a-portable-server-core.md`
   summary: The data-format check in `ObjectBase.fetch` refuses every operation, including version-independent ones, so an update may have no way to reach an object whose data is not yet converted.
@@ -82,6 +83,7 @@
   update (2026-11-20, Kevin's decision D-11, story 1.2): accepted by Kevin as fail-safe; see item 1's update. Kept as future work.
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 11): taken with row 1 by story 1.7 spec 1 (the same constraint).
   update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 11): taken with row 1 by story 1.8 specs 2 and 3.
+  update (2026-12-01, story 1.8 spec 3, built): as row 1's update of the same day.
 
 
 - source_spec: `_bmad-output/specs/spec-story-1-2-set-up-a-new-installation/stories/3-playwright-and-the-set-up-page.md`
@@ -488,6 +490,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: story 1.9 (installation roles, S-30); its spec writer revisits the reading for the administrator's rename (a base version, or a stated last-write-wins rule).
   Status: open, deferred.
   update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 55): taken by story 1.8 spec 3 for memberships: each role change and removal carries a base version (`membership_changed`, D-10). The administrator's rename reading stays with story 1.9.
+  update (2026-12-01, story 1.8 spec 3, built): the role change and removal take `version` and refuse `membership_changed` for another version, a removed row or none, writing nothing; the add takes none (D-10), its conflict is `member_exists`, and an add after a removal takes the next version so an older page is refused. `membership-routes.test.ts` "refuses membership_changed … (row 55)". Owner of the rename reading unchanged.
 
 ## Deferred from: story 1.6 spec 1 review (2026-11-26)
 
@@ -763,6 +766,14 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/stories/2-the-gate-and-test-routes.md` (Build Record, leftover note 2; review finding B11)
   summary: The gate decides an administrator-only route's role before the project's existence, so a standard user learns nothing about an id; no route of that shape exists in spec 2, so no test shows it. Spec 3's membership routes (administrator only, project field `projectId`) should show a standard user on an unknown project refused `administrator_only`.
   owner: story 1.8, spec 3.
+  Status: closed (2026-12-01, story 1.8 spec 3): `membership-routes.test.ts` "refuses a standard user, a Viewer and an Editor of the project included, administrator_only on each, for the project and for an unknown id alike, writing nothing (the role before the project)", and "refuses an administrator project_not_found for an unknown project on each".
+
+## Deferred from: story 1.8 spec 3 (2026-12-01)
+
+- source_spec: `_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/stories/3-membership-functions.md` (review findings B4, E1, E2)
+  summary: The membership add accepts any existing account, a deactivated one included, and the members read lists one, since `MembershipStore` reads `users` without the active filter. Whether a deactivated account may be added, and whether the read hides or marks it, are deactivation rules, which the spec leaves to story 1.9.
+  evidence: `membershipStore.ts` `account()` and `members()` select from `users` by id with no `active` condition; nothing deactivates an account before story 1.9.
+  owner: story 1.9.
   Status: open, deferred.
 
 - source_spec: `_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/stories/2-the-gate-and-test-routes.md` (review finding E1)

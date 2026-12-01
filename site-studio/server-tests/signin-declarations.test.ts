@@ -62,7 +62,7 @@ describe("the route declarations", () => {
     expect(flaggedNotPublic([...ROUTE_LIST, flagged, reading, undefinedFlag])).toEqual(["flaggedInvite", "readingProjects", "undefinedFlag"]);
   });
 
-  it("give the session cookie to the sign-in routes, the invite and accept routes, the second step, the account two-step routes, the use route, the account read, the name, password and sign-out-others routes and the project routes under /api/v1/; the session read, the two-step state read, the account read, the project list and the project read are the only GETs among them", () => {
+  it("give the session cookie to the sign-in routes, the invite and accept routes, the second step, the account two-step routes, the use route, the account read, the name, password and sign-out-others routes, the project routes and the membership routes under /api/v1/; the session read, the two-step state read, the account read, the project list, the project read and the members read are the only GETs among them", () => {
     const getting = ROUTE_LIST.filter((route) => getsSessionCookie(route));
     expect(getting.map((route) => [route.id, route.method]).sort()).toEqual([
       ["acceptInvite", "POST"],
@@ -72,6 +72,10 @@ describe("the route declarations", () => {
       ["invite", "POST"],
       ["project", "GET"],
       ["projectCreate", "POST"],
+      ["projectMemberAdd", "POST"],
+      ["projectMemberRemove", "POST"],
+      ["projectMemberRole", "POST"],
+      ["projectMembers", "GET"],
       ["projects", "GET"],
       ["secondStep", "POST"],
       ["session", "GET"],
@@ -133,6 +137,9 @@ describe("the route declarations", () => {
       "invitationRead",
       "invite",
       "projectCreate",
+      "projectMemberAdd",
+      "projectMemberRemove",
+      "projectMemberRole",
       "secondStep",
       "sessionUse",
       "setup",
@@ -151,7 +158,20 @@ describe("the route declarations", () => {
     expect(useUndeclared(ROUTE_LIST)).toEqual([]);
     const counted = ROUTE_LIST.filter((route) => route.countsAsUse === true).map((route) => route.id).sort();
     const notCounted = ROUTE_LIST.filter((route) => route.countsAsUse === false).map((route) => route.id).sort();
-    expect(counted).toEqual(["accountName", "accountPassword", "invite", "projectCreate", "signOutOthers", "twoStepConfirm", "twoStepRecoveryCodes", "twoStepStart", "twoStepTurnOff"]);
+    expect(counted).toEqual([
+      "accountName",
+      "accountPassword",
+      "invite",
+      "projectCreate",
+      "projectMemberAdd",
+      "projectMemberRemove",
+      "projectMemberRole",
+      "signOutOthers",
+      "twoStepConfirm",
+      "twoStepRecoveryCodes",
+      "twoStepStart",
+      "twoStepTurnOff",
+    ]);
     expect(notCounted).toEqual(["acceptInvite", "secondStep", "sessionUse", "signIn", "signOut"]);
   });
 

@@ -59,6 +59,11 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   projects: "read",
   project: "read",
   projectCreate: "administratorOnly",
+  // Story 1.8, spec 3 (D-10): the membership functions.
+  projectMembers: "administratorOnly",
+  projectMemberAdd: "administratorOnly",
+  projectMemberRole: "administratorOnly",
+  projectMemberRemove: "administratorOnly",
 };
 
 /** The input keys that would name an actor (criterion 17): the actor comes only from the gate (D-8). */
@@ -142,12 +147,18 @@ describe("the route classes (story 1.8, D-3)", () => {
   });
 
   it("name the project field and the page binding exactly where D-3 does", () => {
-    expect(ROUTE_LIST.filter((route) => Object.hasOwn(route, "projectField")).map((route) => [route.id, route.projectField])).toEqual([["project", "id"]]);
+    expect(ROUTE_LIST.filter((route) => Object.hasOwn(route, "projectField")).map((route) => [route.id, route.projectField])).toEqual([
+      ["project", "id"],
+      ["projectMembers", "projectId"],
+      ["projectMemberAdd", "projectId"],
+      ["projectMemberRole", "projectId"],
+      ["projectMemberRemove", "projectId"],
+    ]);
     expect(
       ROUTE_LIST.filter((route) => route.bindsAccount === true)
         .map((route) => route.id)
         .sort(),
-    ).toEqual(["accountName", "accountPassword", "projectCreate", "signOutOthers"]);
+    ).toEqual(["accountName", "accountPassword", "projectCreate", "projectMemberAdd", "projectMemberRemove", "projectMemberRole", "signOutOthers"]);
     expect(misplacedFields(ROUTE_LIST)).toEqual([]);
   });
 

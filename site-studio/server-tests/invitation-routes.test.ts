@@ -554,7 +554,26 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
         expect(made.status, await made.clone().text()).toBe(200);
         return { setupId: "", code: "", projectId: ((await made.json()) as { project: { id: string } }).project.id };
       },
+      // Story 1.8, spec 3: a project of its own; the administrator adds themself (any account may be
+      // a member, D-10), and the role change and removal start from that membership at version 1.
+      projectMembers: async (admin) => ({ setupId: "", code: "", projectId: await sweepProject(admin) }),
+      projectMemberAdd: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, projectId: await sweepProject(admin) }),
+      projectMemberRole: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, projectId: await sweepMembership(admin) }),
+      projectMemberRemove: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, projectId: await sweepMembership(admin) }),
     };
+    /** A project made through the create route; answers its id. */
+    async function sweepProject(admin: Admin): Promise<string> {
+      const made = await post(admin.installed.env, ROUTES.projectCreate.path, { accountId: admin.adminId, name: "Members" }, { cookies: admin.cookies });
+      expect(made.status, await made.clone().text()).toBe(200);
+      return ((await made.json()) as { project: { id: string } }).project.id;
+    }
+    /** A project with the administrator added as Viewer through the add route (version 1); answers its id. */
+    async function sweepMembership(admin: Admin): Promise<string> {
+      const projectId = await sweepProject(admin);
+      const added = await post(admin.installed.env, ROUTES.projectMemberAdd.path, { accountId: admin.adminId, projectId, memberId: admin.adminId, role: "viewer" }, { cookies: admin.cookies });
+      expect(added.status, await added.clone().text()).toBe(200);
+      return projectId;
+    }
     const none: TwoStepPrepared = { setupId: "", code: "" };
 
     // Valid input for every declared route; a route added without one is a type error.
@@ -592,6 +611,12 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       projects: () => ({}),
       projectCreate: (_secret, _installed, two) => ({ accountId: two.accountId, name: "Head office" }),
       project: (_secret, _installed, two) => ({ id: two.projectId }),
+      // Story 1.8, spec 3: the members read (its project in the query string), the add, the role
+      // change and the removal, each by and of the administrator.
+      projectMembers: (_secret, _installed, two) => ({ projectId: two.projectId }),
+      projectMemberAdd: (_secret, _installed, two) => ({ accountId: two.accountId, projectId: two.projectId, memberId: two.accountId, role: "editor" }),
+      projectMemberRole: (_secret, _installed, two) => ({ accountId: two.accountId, projectId: two.projectId, memberId: two.accountId, role: "editor", version: 1 }),
+      projectMemberRemove: (_secret, _installed, two) => ({ accountId: two.accountId, projectId: two.projectId, memberId: two.accountId, version: 1 }),
     };
 
     const reached: Record<string, string[]> = {};
@@ -637,6 +662,12 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
     expect(reaching("createProject")).toEqual(["projectCreate"]);
     expect(reaching("listProjects")).toEqual(["projects"]);
     expect(reaching("projectRecord")).toEqual(["project"]);
+    // Story 1.8, spec 3: each membership route reaches its own operation only (the role change's and
+    // the removal's preparing add runs before the calls are counted).
+    expect(reaching("projectMembers")).toEqual(["projectMembers"]);
+    expect(reaching("addProjectMember")).toEqual(["projectMemberAdd"]);
+    expect(reaching("changeProjectMemberRole")).toEqual(["projectMemberRole"]);
+    expect(reaching("removeProjectMember")).toEqual(["projectMemberRemove"]);
     expect(Object.keys(usersAdded).filter((id) => usersAdded[id] !== 0).sort()).toEqual(["acceptInvite", "setup"]);
     expect(Object.keys(reached).sort()).toEqual(Object.keys(ROUTES).sort());
   });
