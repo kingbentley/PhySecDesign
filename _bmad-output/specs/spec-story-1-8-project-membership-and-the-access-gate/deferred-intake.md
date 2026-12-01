@@ -6,17 +6,23 @@ Every open entry of `_bmad-output/implementation-artifacts/deferred-work.md` (re
 |---|---|
 | 1, 11 | 2 (`2-the-gate-and-test-routes`, the gate's reads) and 3 (`3-membership-functions`, the membership writes) |
 | 6 | 2 (the membership table is created there) |
-| 25, 28 | 1 (`1-route-classes-and-the-build-check`) and 4 (`4-projects-and-invitations-on-the-gate`) and 5 (`5-account-and-two-step-on-the-gate`) |
+| 25 | 1 (`1-route-classes-and-the-build-check`), 4 (`4-projects-and-invitations-on-the-gate`) and 5 (`5-account-and-sessions-on-the-gate`) |
+| 28 | 1 |
 | 33 | 1 |
 | 29 | 1 (declares the class) and 2 (the gate refuses it) |
-| 21, 52, 62, 71 | 2 (the gate's checks and tests) and 4 and 5 (the routes moved onto them) |
-| 72 | 4 (the stop-gaps) and 5 (the source sweep, D-13) |
+| 21 | 2 (the gate's checks and tests), 4, 5 and 6 (`6-two-step-on-the-gate-and-the-sweep`) (the routes moved onto them) |
+| 52, 62 | 2 (the gate's page binding), 4 and 5 (the routes moved onto it) |
+| 71 | 2 (the gate's page binding) and 4 (the create route moved onto it) |
+| 72 | 4 (the stop-gaps) and 6 (the source sweep, D-13) |
 | 55 | 3 |
-| 18, 44 | 6 (`6-projects-list-roles-and-browser-checks`); row 44 also binds 1 (the test-build flag changes no harness file) |
+| 18 | 7 (`7-projects-list-roles-and-browser-checks`) |
+| 44 | 1 (the test-build constant changes no harness file) and 7 (run alone) |
+
+Each build spec's header and its "Deferred rows" acceptance line list exactly the rows this table gives it (review finding S3).
 
 Rows 12, 49 and 50 propose closing lines for work done earlier; this spec writes no closing line (the orchestrator owns closing).
 
-Counts: 75 rows. **Taken: 15**, **deferred again: 18**, **not applicable: 42**. 38 closed entries checked (final section).
+Counts: 75 rows (verdicts unchanged by the review; spec numbers remapped to the seven build specs). **Taken: 15**, **deferred again: 18**, **not applicable: 42**. 38 closed entries checked (final section).
 
 Searched for: story 1.8, the gate, route classes, `appOriginOnly`, `readsSessionCookie`, `countsAsUse`, the declaration sweep, the reviewer link, `account_changed`, `not_signed_in`, `administrator_only`, stop-gap, membership, roles, actor, base version, `callObject` retries, table creation, the browser-test harness, project addresses. The file names story 1.8 at lines 144 (D-7), 201 (smaller point (a)), 209 (applied correction (3)), 590 (the create route's page binding) and 661–662 (story 1.7's rulings entry, owner story 1.8). It holds no entry on actors, `via`, rename history, revision restore or test-only routes; those come from the epics, not from this file.
 
@@ -39,24 +45,24 @@ Searched for: story 1.8, the gate, route classes, `appOriginOnly`, `readsSession
 | 15 | Code review 1.2: WebKit and CI `browser` job (108–110) | Criterion 28 accepted locally | **Not applicable**, as row 12 |
 | 16 | Code review 1.2: set-up wording assumes Cloudflare (111) | Reword with the self-hosted set-up code | **Not applicable**, owner stories 2.21/2.22 |
 | 17 | Code review 1.2: four re-found items (112) | Pointer to entries above | **Not applicable** (covered by rows 6, 9, 10) |
-| 18 | Windows path longer than about 60 characters breaks `npm run test:browser` (121–125) | Local Durable Object state path passes 260 characters; story 1.7 spec 3 ran from a path of about 73 characters without trouble | **Taken** (operational): this worktree's `site-studio` path is about 66 characters. If the browser suite's servers fail to start here, spec 6 runs from a short path rather than change `serve.mjs`; the build record notes which path was used. The limit itself stays open |
+| 18 | Windows path longer than about 60 characters breaks `npm run test:browser` (121–125) | Local Durable Object state path passes 260 characters; story 1.7 spec 3 ran from a path of about 73 characters without trouble | **Taken** (operational): this worktree's `site-studio` path is about 66 characters. If the browser suite's servers fail to start here, spec 7 runs from a short path rather than change `serve.mjs`; the build record notes which path was used. The limit itself stays open |
 | 19 | Windows esbuild file lock (127–129) | Builds fail intermittently; retry works | **Deferred again**, no owner: retry if seen. Spec 1 makes `npm run build` run the typecheck first; a lock failure is still retried, not read as a class error |
 | 20 | Unbounded email failure rows with no address (133–136) | Owner story 2.22 | **Not applicable** |
-| 21 | Fail-open on a failed session read, story 1.3 D-7 amended (142–149) | Names story 1.8: after the gate, a failed read can no longer open anything server-side; the page shows "Sign-in cannot be checked" | **Taken**: spec 2's gate refuses every request on a gated class (read, draft change, person only, administrator only) without a live session `not_signed_in`, before any store runs; spec 2's gate tests show it for each gated class, and specs 4 and 5's route tests show it for every existing gated route (the projects list, a project record, create, My account's routes). So a page whose session read failed can read and change nothing server-side. The page's "Sign-in cannot be checked" rule is unchanged |
+| 21 | Fail-open on a failed session read, story 1.3 D-7 amended (142–149) | Names story 1.8: after the gate, a failed read can no longer open anything server-side; the page shows "Sign-in cannot be checked" | **Taken**: spec 2's gate refuses every request on a gated class (read, draft change, person only, administrator only) without a live session `not_signed_in`, before any store runs; spec 2's gate tests show it for each gated class, and specs 4, 5 and 6's route tests show it for every existing gated route (the projects list, a project record, create, My account's routes). So a page whose session read failed can read and change nothing server-side. The page's "Sign-in cannot be checked" rule is unchanged |
 | 22 | Marker count, D-2 (v) (151–155) | Owners 1.5, 1.11, 1.13, 1.17, 1.6 | **Not applicable** |
 | 23 | Unknown address, D-11 (157–162) | Stories that count or show addresses | **Not applicable**: story 1.8 does neither |
 | 24 | Cookie isolation by host name, D-12 (164–168) | Installations on one host name share cookies | **Not applicable**, owners 2.21 and 9.1: the gate reads the existing session cookie and adds no cookie or cookie name; memberships live in each installation's own object |
 | 25 | Last use, D-4 amended; CA-19 (170–177) | Only deliberate actions count as use; `countsAsUse` is required on every non-GET session-reading declaration | **Taken** (constraint): spec 1 keeps `countsAsUse` required on every non-GET declaration whose class reads the session cookie (now derived from the class), and the build fails without it as without a class; specs 4 and 5 keeps each existing route's value unchanged (route tests for use stay green). The gate's own session lookup records no use; the test routes declare `countsAsUse` like any other |
 | 26 | Clearing rules, D-2 (i)(ii) (179–182) | Sign-in count clearing | **Not applicable** |
 | 27 | Hash queue, D-5 (184–190) | Every hash through one queue | **Not applicable**: no hashing |
-| 28 | Sign-out idempotence, D-13 (192–197) | Sign-out with an ended or absent session always succeeds and clears the cookie | **Taken** (constraint): spec 1 does not put `signOut` in a class that needs a live session; it stays public with explicit flags (origin-checked, reads the cookie), as do the session read, sign-in, the second step (pending cookie, no session yet), the invitation read and accept, set-up and status. Spec 4 shows sign-out with an ended and with no session still answers success and clears the cookie. Note: `shared/routes.ts` line 312 comments the second step "Route class (story 1.8): person only"; spec 1 must settle whether "person only" requires a live session, since the second step has none |
+| 28 | Sign-out idempotence, D-13 (192–197) | Sign-out with an ended or absent session always succeeds and clears the cookie | **Taken** (constraint): spec 1 does not put `signOut` in a class that needs a live session; it stays public with explicit flags (origin-checked, reads the cookie), as do the session read, sign-in, the second step (pending cookie, no session yet), the invitation read and accept, set-up and status. The existing sign-out tests (ended and absent session answer success and clear the cookie) stay green unchanged. Settled by D-3: `secondStep` is public (its comment at `shared/routes.ts` 312 is removed by spec 1) |
 | 29 | Smaller points (a): only a well-formed reviewer link skips sign-in, also by hash change (199–205) | Story 1.8's reviewer-link class keeps it | **Taken**: spec 1 declares the reviewer-link class; spec 2's gate refuses every request on it (fail closed) until stories 4.10 and 4.11 build links, with a route test on the test route `testReviewerLink` (D-6). No Worker route serves reviewer links today (`server/index.ts` answers `/api/reviews` `not_available`). The browser's well-formed-link rule and its tests are unchanged |
 | 30 | Smaller points (b): email comparison (199–205) | Stories 1.4, 1.10, 1.17 | **Not applicable** |
 | 31 | Smaller points (c): visibility re-read (199–205) | Built in stories 1.6 and 1.7 | **Not applicable**: story 1.8 changes no session reading on the page |
 | 32 | Applied corrections (1), (2), (4) (207–213) | Ticket binding, unexpired session rows, the cross-host probe | **Not applicable** |
 | 33 | Applied corrections (3): declaration sweep (207–213) | Every non-GET route that reads the session cookie is `appOriginOnly`; story 1.8 replaces this with route classes and must keep the guarantee | **Taken** (constraint): spec 1 replaces `appOriginOnly` on gated routes by the class; `server-tests/signin-declarations.test.ts` still proves that every non-GET request authenticated by a session cookie is origin-checked, for every class that changes anything with a cookie and for public routes with explicit flags; its pinned list (story 1.7's `projectCreate` included) is kept, and the sweep is not loosened |
 | 34 | Refusal timing test may flake (219–221) | Settle by repeated CI runs | **Deferred again**, no owner |
-| 35 | Role change by the re-read untested; invite panel not closed (237–241) | Owner story 1.9 | **Deferred again** to story 1.9: story 1.8 changes project roles, not installation roles. A changed project role shows in the projects list at its next read (spec 6); no re-read of the session is involved |
+| 35 | Role change by the re-read untested; invite panel not closed (237–241) | Owner story 1.9 | **Deferred again** to story 1.9: story 1.8 changes project roles, not installation roles. A changed project role shows in the projects list at its next read (spec 7); no re-read of the session is involved |
 | 36 | Public address recorded as `http://` (248–250) | Invitation links | **Not applicable**: spec 4 stores the invitation's sender name, not its address |
 | 37 | Two deploys at once (252–254) | Epic 9 | **Not applicable** |
 | 38 | Criterion 27 on a real phone (256–259) | Story 10.6 | **Not applicable** |
@@ -65,8 +71,8 @@ Searched for: story 1.8, the gate, route classes, `appOriginOnly`, `readsSession
 | 41 | Installation without `DEPLOYMENT_KEY` updated (269–271) | Stories 9.3/9.12 | **Not applicable** |
 | 42 | README: self-hosted key supply (288–291) | Stories 2.21/2.23 | **Not applicable** |
 | 43 | Operator docs for the deployment key (292–295) | Story 9.1 | **Not applicable** |
-| 44 | Browser-test harness under load, `net::ERR_NO_BUFFER_SPACE` (325–334) | Owner story 10.1, or sooner any story that changes how the browser tests start their servers | **Taken** (constraint): no spec changes `playwright.config.mjs` or `serve.mjs`; spec 1's test-build flag is set for vitest only, and spec 6's check that the built Worker answers the test routes not found uses the servers the harness already starts. Spec 5 runs browser tests alone on the machine. Owner of the harness item unchanged, story 10.1 |
-| 45 | Empty `role="status"`/`role="alert"` hidden with `display:none` (352–358) | Owner story 3.4 (VoiceOver half 10.6) | **Deferred again** to story 3.4: any message spec 6 adds (an `access_changed` refusal) uses the existing pattern, so one fix covers every page |
+| 44 | Browser-test harness under load, `net::ERR_NO_BUFFER_SPACE` (325–334) | Owner story 10.1, or sooner any story that changes how the browser tests start their servers | **Taken** (constraint): no spec changes `playwright.config.mjs` or `serve.mjs`; spec 1's test-build flag is set for vitest only, and spec 7's check that the built Worker answers the test routes not found uses the servers the harness already starts. Spec 7 runs browser tests alone on the machine. Owner of the harness item unchanged, story 10.1 |
+| 45 | Empty `role="status"`/`role="alert"` hidden with `display:none` (352–358) | Owner story 3.4 (VoiceOver half 10.6) | **Deferred again** to story 3.4: spec 7 adds no refusal message (no page receives `access_changed` before Epic 2, D-7); the role text is static |
 | 46 | TLS handshake lines in browser runs (378–380) | Proposed for story 10.1 | **Deferred again** to story 10.1 |
 | 47 | `two-step.mjs` tail off Windows (387–401) | Next story whose deployed run reuses its tail code | **Deferred again**, owner unchanged: story 1.8 has no deployed run planned |
 | 48 | Deploy `--url` addresses (403–409) | Story 9.12 | **Not applicable** |
@@ -86,14 +92,14 @@ Searched for: story 1.8, the gate, route classes, `appOriginOnly`, `readsSession
 | 62 | Save name sent under another account's cookie (584–590) | Declined for story 1.6; story 1.7's create carries the page's `accountId`; line 590 asks story 1.8 to keep the page binding | **Taken**: as row 52; the name route's and the create route's `account_changed` refusals are decided by the gate's declared page binding (spec 2), moved there by spec 4, with `project-routes.test.ts` "refuses a create from a page showing another account account_changed, writing nothing (D-14)" and story 1.6's name test kept green |
 | 63 | Four untested branches in My account (592–596) | Story 1.6's next round, else 10.1 | **Deferred again** to story 10.1 |
 | 64 | Rotated session stays live beside a new sign-in (606–610) | No owner | **Not applicable** |
-| 65 | Account trigger covered by Leaflet when the stylesheet fails (612–616) | `ERR_NO_BUFFER_SPACE` under load; no owner | **Deferred again**, no owner. Noted for spec 6's tests that open a project address: the same signature under load is a machine limit, not a reason to change assertions |
+| 65 | Account trigger covered by Leaflet when the stylesheet fails (612–616) | `ERR_NO_BUFFER_SPACE` under load; no owner | **Deferred again**, no owner. Noted for spec 7's tests that open a project address: the same signature under load is a machine limit, not a reason to change assertions |
 | 66 | Password-change ticket stored raw (626–630) | No owner | **Not applicable** |
 | 67 | 14 Codacy findings for Kevin to mark (632–636) | Owner Kevin | **Not applicable**, owner unchanged |
 | 68 | `THIRD_PARTY_NOTICES.md` out of date (638–642) | No owner | **Not applicable**, owner unchanged: story 1.8 adds no dependency |
-| 69 | `second-step.spec.mjs` bounds the sharded run (646–650) | Split proposed; no owner | **Deferred again**, no owner; spec 6 puts its browser tests in their own file(s) |
+| 69 | `second-step.spec.mjs` bounds the sharded run (646–650) | Split proposed; no owner | **Deferred again**, no owner; spec 7 puts its browser tests in their own file(s) |
 | 70 | No CI `concurrency` group (652–656) | No owner | **Not applicable** |
-| 71 | Story 1.7 spec rulings: the create route's page binding, D-14 (660–663) | A page binding, not an actor field and not a stop-gap; story 1.8 keeps it or moves it into the gate | **Taken**: spec 2 builds the gate's page-binding check; specs 4 and 5 moves the create route's binding into the gate as a declared page binding and removes the store's own comparison, the D-14 route test staying green (same refusal, nothing written) |
-| 72 | Story 1.7 spec rulings: the three D-3 stop-gap checks (660–663) | `listProjects`, `createProject` and `projectRecord` carry "stop-gap until story 1.8's gate" | **Taken**: spec 4 removes the three stop-gaps; the gate refuses `not_signed_in` and `administrator_only` instead (create stays administrator only), the list is filtered by membership, a non-member's record read is answered not found, and spec 5's source sweep test (D-13) shows no store keeps an access check |
+| 71 | Story 1.7 spec rulings: the create route's page binding, D-14 (660–663) | A page binding, not an actor field and not a stop-gap; story 1.8 keeps it or moves it into the gate | **Taken**: spec 2 builds the gate's page-binding check; spec 4 moves the create route's binding into the gate as a declared page binding and removes the store's own comparison, the D-14 route test staying green (same refusal, nothing written) |
+| 72 | Story 1.7 spec rulings: the three D-3 stop-gap checks (660–663) | `listProjects`, `createProject` and `projectRecord` carry "stop-gap until story 1.8's gate" | **Taken**: spec 4 removes the three stop-gaps; the gate refuses `not_signed_in` and `administrator_only` instead (create stays administrator only), the list is filtered by membership, a non-member's record read is answered not found, and spec 6's source sweep test (D-13) shows no store keeps an access check |
 | 73 | Prototype header fails axe contrast (683–687) | Pre-existing in `App.jsx`; no owner | **Deferred again**, no owner: story 1.8 does not change the prototype's header |
 | 74 | `deploy/probe/` analysed by Codacy (691–695) | No owner | **Not applicable** |
 | 75 | Account dialog closes when the prototype mounts (699–703) | Declined in pull request 18 round 1; no owner | **Deferred again**, no owner: story 1.8 does not change `ProjectPage.jsx`'s `open` branch; a non-member's project address takes the not-found branch |
@@ -104,8 +110,8 @@ Closed or resolved, so not rows: 46–51, 62–65, 67–72, 98–101, 114–119,
 
 Closed entries whose rule still binds story 1.8:
 - 223–227: accounts are told apart by `accountId`, never the display name; the gate's page binding compares `accountId`.
-- 360–365: focus moved after an `await` is a layout effect with a focus-on-appear check; applies to any refusal alert spec 6 adds.
+- 360–365: focus moved after an `await` is a layout effect with a focus-on-appear check; applies to any refusal alert spec 7 adds.
 - 372–376: a browser test that leaves a counted failure uses `browser-tests/test-addresses.mjs` (story 1.8's tests likely leave none).
 - 454–461: one deciding clock reading per store operation; applies to the membership operations.
 - 505–510 and 529–533: `signedInFromPage` / `sessionApplied`, and `not_signed_in` sent to `onSessionLost`; an `access_changed` refusal is distinct from not signed in and must not open the session-ended dialog.
-- 512–517: browser tests run in five shards per project; spec 6's new files are sharded with the rest.
+- 512–517: browser tests run in five shards per project; spec 7's new files are sharded with the rest.

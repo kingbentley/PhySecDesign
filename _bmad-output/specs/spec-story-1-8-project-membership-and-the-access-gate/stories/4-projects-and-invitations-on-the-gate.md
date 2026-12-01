@@ -11,10 +11,11 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/decisions.md'
   - '{project-root}/_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/acceptance-trace.md'
   - '{project-root}/_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/deferred-intake.md'
+  - '{project-root}/_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/wording.md'
   - '{project-root}/_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/brownfield.md'
 ---
 
-> Builds to D-8, D-9 and D-11 (server side) once ruled. Needs spec 3. Takes the rows `deferred-intake.md` routes to spec 4.
+> Builds to D-2, D-3, D-8, D-9 and D-11 (server side) once ruled. Needs spec 3. Takes deferred-intake rows 21, 25, 52, 62, 71 and 72 for the project and invitation routes (`deferred-intake.md` routing table).
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 
@@ -22,47 +23,48 @@ context:
 
 **Problem:** The project routes and the invite still decide access in their stores with story 1.4's and 1.7's stop-gaps; a standard member sees nothing; an invitation shows its sender's current name.
 
-**Approach:** `listProjects`, `createProject`, `projectRecord` and `createInvitation` take the gate input, call `gate.decide` in their deciding step and work for the actor; the stop-gaps and the store's binding check go; the list filters by membership; invitations store the sender's name at the time. Covers CAP-2 (part), CAP-4 (server), CAP-5.
+**Approach:** `listProjects`, `createProject`, `projectRecord` and `createInvitation` take the gate input, register the routes they accept, call `gate.decide` in their deciding step and work for the actor; the stop-gaps and the store's binding check go; the list is scoped by `seesAllProjects` and membership; invitations store the sender's name at the time. Covers CAP-2 (part), CAP-4 (server), CAP-5.
 
 ## Boundaries & Constraints
 
 **Always:**
 - Handlers `projects`, `projectCreate`, `project`, `invite` pass `context.gate` (never `cookies`); operation inputs replace `cookies` with `gate`.
-- `projectStore.ts`: every "stop-gap until story 1.8's gate" check and the `accountId` comparison removed (the gate refuses `not_signed_in`, `account_changed`, `administrator_only`, `project_not_found`). `listProjects`: an administrator every project, `canCreate: true`; a standard account the projects with a membership row, `canCreate: false`; each item computed with its role (`editor` for an administrator, the row's role otherwise) but the handler keeps today's reply shape (spec 6 adds `role` to it). `projectRecord`: the gate decides (administrator, member); the store reads the row. `createProject`: creator from `admitted.actor`.
+- `projectStore.ts`: every "stop-gap until story 1.8's gate" check and the `accountId` comparison removed (the gate refuses `not_signed_in`, `account_changed`, `administrator_only`, `project_not_found`). `listProjects`: with `admitted.seesAllProjects` every project and `canCreate: true`; otherwise the projects whose membership row has a role, `canCreate: false`; each item computed with its role (`editor` when `seesAllProjects`, the row's role otherwise), but the handler keeps today's reply shape (spec 7 adds `role`). No test of the role string in the store. `projectRecord`: the gate decides; the store reads the row. `createProject`: creator from `admitted.actor`.
 - `invitationStore.ts`: `createInvitation` decides through the gate; `inviter_name` TEXT NOT NULL and `inviter_via` TEXT added to `invitations` and written from the actor; `invitationInfo` answers `inviter_name` (D-8, overriding story 1.4's D-10; the file's header comment updated).
-- Before the first release a changed table shape re-creates development and test installations (standing rule 8); no conversion. The build record tells the developer to clear the local Worker state (`.wrangler`) once.
-- Existing tests changed only as `brownfield.md` lists, each change named with its reason in the build record.
+- Before the first release a changed table shape re-creates development and test installations (standing rule 8); no conversion and no runtime shape check. The build record tells the developer to clear the local Worker state (`.wrangler`) once.
+- Existing tests changed only as `brownfield.md` lists, rebuilt with `gateInputFor`, each change named with its reason in the build record.
 
 **Ask First:** keeping story 1.4's D-10 if the orchestrator rules D-8 (b).
 
-**Never:** the reply shape of `projects` (spec 6); account or two-step routes (spec 5); `src/`, `browser-tests/`.
+**Never:** the reply shape of `projects` (spec 7); account or two-step routes (specs 5, 6); `src/`, `browser-tests/`.
 
 ## I/O & Edge-Case Matrix
 
 | Scenario | Input / State | Expected | Error |
 |---|---|---|---|
-| Standard member's list | Viewer of P, Editor of Q, not of R | P and Q only, sorted; `canCreate: false` | N/A |
+| Standard member's list | Viewer of P, Editor of Q, removed from R, nothing in S | P and Q only, sorted; `canCreate: false` | N/A |
 | Administrator's list | | every project | N/A |
-| Non-member's record | standard, not of R | | `project_not_found` |
+| Non-member's record | standard, not of S (or removed from R) | | `project_not_found` |
 | Member's record | Viewer of P | `{ id, name }` | N/A |
 | Create | administrator, page's account | created, creator from the actor | N/A |
 | Create, standard | | nothing written | `administrator_only` |
 | Create, other page | another `accountId` | | `account_changed` |
 | Invite, standard | | | `administrator_only` |
-| Sender renamed | invite, then the sender renames via `accountName`, then the invitation read | earlier name | N/A |
+| Sender renamed | invite, then the sender renames via `accountName`, then the invitation read | the earlier name | N/A |
 | Signed out | each route | | `not_signed_in` |
+| Refused create still counts | standard user's create | the use recorded (story 1.6's D-1) | `administrator_only` |
 
 </frozen-after-approval>
 
 ## Code Map
 
-- `site-studio/server/installation/projectStore.ts`, `invitationStore.ts`, `gate.ts`, `Installation.ts`, `server/api/handlers.ts`, `server-tests/project-*.test.ts`, `invitation-*.test.ts`, `deciding-clock.test.ts`, the sweeps, `signin-helpers.ts`.
+- `site-studio/server/installation/projectStore.ts`, `invitationStore.ts`, `gate.ts`, `membershipStore.ts`, `Installation.ts`, `server/api/handlers.ts`, `server-tests/project-*.test.ts`, `invitation-*.test.ts`, `deciding-clock.test.ts`, the sweeps, `signin-helpers.ts`.
 
 ## Tasks & Acceptance
 
 **Execution:**
 - [ ] Tests first for the changed rules (member's list, non-member's record, sender's name at the time).
-- [ ] Stores, `Installation.ts`, handlers; tests' operation inputs rebuilt with a gate-input helper.
+- [ ] Stores, `Installation.ts`, handlers; tests' operation inputs rebuilt with `gateInputFor`.
 
 **Acceptance Criteria** (proving test titles after the arrow):
 - Criterion 7: creator and sender recorded from the gate's actor with the name at the time. → Test:
@@ -70,7 +72,7 @@ context:
 - Criterion 15: a non-member's record read refused; a member's answered. → Test:
 - Supporting 4: the list by membership. → Test:
 - Supporting 2: no stop-gap left in `projectStore.ts` or `invitationStore.ts` (the existing refusal tests pass through the gate). → Test:
-- Deferred rows 21, 52, 62, 71, 72: no gated project route answers without a live session; the create's binding decided by the gate. → Test:
+- Deferred rows: 21 (no project or invitation route answers without a live session), 25 (`countsAsUse` unchanged; a refused create still counts), 52, 62 and 71 (the create's binding decided by the gate), 72 (the three stop-gaps removed). → Test:
 
 **Deliberate breakages:** membership filter removed (a standard user sees all); `inviter_name` read from `users`; the binding dropped from `projectCreate`'s declaration.
 

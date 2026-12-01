@@ -6,8 +6,8 @@ Exact text for every refusal and screen part this story adds. ‹…› marks a 
 
 | Code | Status | Message | When |
 |---|---|---|---|
-| `access_changed` | 403 | Your access to this project does not allow this, or it has changed. Nothing was changed. | A live account refused a change on an existing project for its membership or role (D-3, D-7) |
-| `member_exists` | 409 | This person is already a member of this project. Nothing was changed. | Adding an account that has a membership row (D-10) |
+| `access_changed` | 403 | Your access does not allow this, or it has changed. Nothing was changed. | A live account refused a change on an existing project for its membership or role (D-3, D-7); project-neutral so stories 1.9 and 1.10 reuse it (review finding A9) |
+| `member_exists` | 409 | This person is already a member of this project. Nothing was changed. | Adding an account that has a membership row with a role (D-10) |
 | `account_not_found` | 404 | There is no such account on this installation. | Adding an unknown `memberId` (D-10) |
 | `membership_changed` | 409 | This person's access to the project was changed or removed by someone else. Nothing was changed. Read the members again. | A role change or removal whose base version differs, or whose row is gone (D-10) |
 
@@ -15,7 +15,7 @@ Reused unchanged: `not_signed_in` ("Sign in to do this."), `administrator_only` 
 
 Story 1.9 reuses `access_changed` for a deactivated account (its criterion); story 2.3 and story 1.10 show the label "not saved: access changed" (their wording, not built here).
 
-## Projects list (S-28, spec 6)
+## Projects list (S-28, spec 7)
 
 | Part | Text |
 |---|---|

@@ -26,7 +26,7 @@ sources: []
 
 The acceptance contract is story 1.8 of epics draft 0.7 (`epics.md`, "### Story 1.8: Project membership and the access gate"), read with standing rules 1–15 and the definition of done. Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers its 18 criteria and maps each to a capability and the one build spec that owns it. The decisions of stories 1.2 to 1.7 still hold except where D-8 overrides story 1.4's D-10; "story 1.n's D-n" names one of them, a bare "D-n" one of this story's.
 
-**Status: draft, reviewed, awaiting the orchestrator's rulings.** Every D-n in `decisions.md` (D-1 to D-13) is Claude's recommendation; those touching a ruled value, a standing rule or another story are listed first there. `wording.md` holds every text. `review-spec.md` records the review and what was applied. `deferred-intake.md` gives every open deferred entry a verdict. Nothing is built. Jira: SCRUM-69; the pull request will be titled "SCRUM-69 Story 1.8: Project membership and the access gate".
+**Status: draft, reviewed (three lenses, 55 findings, `review-spec.md`), awaiting the orchestrator's rulings.** Every D-n in `decisions.md` (D-1 to D-13) is Claude's recommendation; those touching a ruled value, a standing rule or another story are listed first there. `wording.md` holds every text. `review-spec.md` records the review and what was applied. `deferred-intake.md` gives every open deferred entry a verdict. Nothing is built. Jira: SCRUM-69; the pull request will be titled "SCRUM-69 Story 1.8: Project membership and the access gate".
 
 ## Why
 
@@ -51,7 +51,7 @@ FR-68 gives a standard user a project only as its Editor or Viewer and lets only
   - **success:** As D-8: the gate supplies `{ accountId, name, via: null }`; the project's creator, a member's adder and an invitation's sender are recorded from it (criteria 7, 8); after a rename, a project's creator and an invitation's sender still show the earlier name (criterion 9; overrides story 1.4's D-10); a request naming another actor in its body is recorded under the signed-in account (criterion 17).
 - **CAP-6**
   - **intent:** The gate's own test routes exist only in the test build.
-  - **success:** As D-6: six routes under `/api/v1/test/` exist when `__SITE_STUDIO_TEST_ROUTES__` is true (server tests) and nowhere in the production bundle; the built Worker answers each `not_found` (404), shown by a browser test against the build (criterion 12).
+  - **success:** As D-6: six routes under `/api/v1/test/` exist when `__SITE_STUDIO_TEST_ROUTES__` is true (server tests) and nowhere in the production bundle; the production build answers each `not_found` (404) and its bundle holds no test path, shown by a browser test against the build (criterion 12; D-6 reads "deployed" this way, awaiting the orchestrator).
 - **CAP-7**
   - **intent:** The deferred items that bind this story are met.
   - **success:** Every row of `deferred-intake.md` marked Taken has its verdict met by the spec it names.
@@ -63,16 +63,17 @@ FR-68 gives a standard user a project only as its Editor or Viewer and lets only
 - The actor is never read from a request body (architecture section 10); no production input has an actor field (D-8).
 - Refusal codes kept: `not_signed_in`, `administrator_only`, `account_changed`, `project_not_found`; new: `access_changed`, `member_exists`, `account_not_found`, `membership_changed` (`wording.md`). A refusal names at most a field (AD-22).
 - `callObject`: membership changes are never retried after a bare reset; reads are retried once (deferred intake rows 1, 11).
+- Every gated operation names the routes it accepts; the router's counted use stays ungated, so a refused gated request still counts (D-2, D-7).
 - Every route, the test routes included, is under `/api/v1/` and declared in `shared/` with input, reply and class (AD-22). The test routes exist only under the compile-time constant (D-6).
 - Membership rows live only in the installation object; a revision restore leaves them unchanged; the operation sweeps pin every new operation (standing rule 9, D-12).
 - `countsAsUse` keeps story 1.6's D-1 rule for every route; a refused gated request still counts.
-- Page: no client branch changes for the move (D-7); spec 6 changes only the list's reply shape, the role text and mocked replies. Browser tests in Chromium and WebKit iPhone with axe on the changed list; real projects and memberships only on `signInServers(project)[1]` (story 1.7's D-11). No spec changes `browser-tests/playwright.config.mjs` or `serve.mjs`. Browser runs one at a time on the machine.
+- Page: no client branch changes for the move (D-7); spec 7 changes only the list's reply shape, the role text and mocked replies. Browser tests in Chromium and WebKit iPhone with axe on the changed list; real projects and memberships only on `signInServers(project)[1]` (story 1.7's D-11). No spec changes `browser-tests/playwright.config.mjs` or `serve.mjs`. Browser runs one at a time on the machine.
 - Earlier stories' tests change only where `brownfield.md` lists them or the build record names each change with its reason.
 
 ### Always
 
 - Build to the decisions in `decisions.md` once ruled; a change to a ruling is recorded in `.memlog.md` first.
-- One `bmad-build` session per spec file, strictly in the order of `stories.yaml` (1 → 6): specs 1–5 share `shared/routes.ts`, `server/api/*` and `server/installation/Installation.ts`.
+- One `bmad-build` session per spec file, strictly in the order of `stories.yaml` (1 → 7): specs 1–6 share `shared/routes.ts`, `server/api/*` and `server/installation/Installation.ts`.
 - Run the verification commands each spec file names, in `site-studio/`. Local checks are targeted (Kevin's standing rule, 2026-11-29): `npm test`, `npm run typecheck`, `npm run test:server`, `npm run build`, plus, only in a spec that adds or changes browser files or changes what a page loads, those files and the files `brownfield.md` names as affected, in both projects (`chromium`, `webkit-iphone`). The whole browser suite is not run locally; it runs in CI on the story's pull request. Each build record says so.
 
 ### Ask First
@@ -101,11 +102,11 @@ Accepted with the rulings (`decisions.md`, "Limits recorded"): one SQL read per 
 ## Success signal
 
 - Server tests: the gate's matrix on the test routes (administrator, Editor, Viewer, non-member, ended session; read, change, person only; unclassified, reviewer link, update secret); a role change and a removal deciding the next request; membership functions with their refusals and versions; every existing route's tests passing through the gate; names at the time after a rename; the actor from the session despite a body naming another.
-- Unit tests: the source sweep finds no access check outside the gate; the build refuses an unclassified declaration.
-- Browser tests in Chromium and WebKit iPhone: a standard user with two memberships sees both with their roles, one with one lands in it, a non-member's project address shows "Project not found"; the built Worker answers every test route `not_found`; axe clean on the list.
+- Unit tests: the source sweep finds no access check outside the gate anywhere under `server/`; the build refuses an unclassified declaration.
+- Browser tests in Chromium and WebKit iPhone: a standard user with two memberships sees both with their roles, one with one lands in it, a non-member's project address shows "Project not found"; the built Worker answers every test route `not_found` and its bundle holds none; axe clean on the list.
 
 ## Assumptions
 
-- The Worker under `@cloudflare/vitest-plugin` is transformed with `server-tests/vitest.config.mjs`'s `define`, as `__SITE_STUDIO_RELEASE__` is today, and Vite's production build drops code behind a `false` constant.
+- The Worker under `@cloudflare/vitest-plugin` is transformed with `server-tests/vitest.config.mjs`'s `define`, as `__SITE_STUDIO_RELEASE__` is today, and Vite's production build drops code behind a `false` constant (spec 7's bundle check would show it if not).
 - Cloudflare's upload validation runs the Worker's module scope, so a throw in `declareRoute` fails a deploy (D-5's second layer; the first and third layers do not depend on it).
 - No page reaches a route that can answer `access_changed` before Epic 2 (D-7).
