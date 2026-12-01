@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-7-projects-list-and-creating-a-project
-status: frozen (2026-11-30, on the orchestrator's rulings of D-1 to D-14, Claude, accepted on Kevin's instruction, 2026-11-30)
+status: done (built in specs 1 to 4, merged into develop by pull request 18 on 2026-12-01; frozen 2026-11-30, on the orchestrator's rulings of D-1 to D-14, Claude, accepted on Kevin's instruction, 2026-11-30)
 companions:
   - acceptance-trace.md
   - brownfield.md
