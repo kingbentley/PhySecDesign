@@ -17,6 +17,8 @@ export default defineConfig({
   define: {
     // The release version every object call carries (shared/release.ts).
     __SITE_STUDIO_RELEASE__: JSON.stringify(version),
+    // The access gate's test-only routes are off in every build made here (shared/testRoutes.ts).
+    __SITE_STUDIO_TEST_ROUTES__: JSON.stringify(false),
   },
   environments: {
     // The app's files, also used by the Sites package (scripts/prepare-sites-build.mjs).

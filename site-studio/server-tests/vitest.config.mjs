@@ -17,6 +17,8 @@ export default defineConfig({
   root: fileURLToPath(new URL("..", import.meta.url)),
   define: {
     __SITE_STUDIO_RELEASE__: JSON.stringify(version),
+    // The access gate's test-only routes are on in the server tests only (shared/testRoutes.ts).
+    __SITE_STUDIO_TEST_ROUTES__: JSON.stringify(true),
   },
   plugins: [
     cloudflareTest({

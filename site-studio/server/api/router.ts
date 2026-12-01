@@ -1,13 +1,21 @@
-import { APP_HEADER, APP_HEADER_VALUE, checkInput, routesForPath, type RouteDeclaration } from "../../shared/routes";
+import {
+  APP_HEADER,
+  APP_HEADER_VALUE,
+  checkInput,
+  getsSessionCookie,
+  isOriginChecked,
+  routesForPath,
+  type RouteDeclaration,
+} from "../../shared/routes";
 import { prefixedCookies } from "../auth/session";
 import type { Env } from "../env";
 import { jsonResponse, refusalBodyResponse, refusalResponse } from "../http";
 import { HANDLERS, recordRouteUse, type HandlerResult, type RequestContext } from "./handlers";
 
 // Answers every request under /api/v1/, /mcp and /.well-known/ through the route declarations:
-// find the declaration, check the origin rule where it applies, check the input against its
-// schema, record a counted use of the session (story 1.6, D-1), run the handler, check the reply,
-// append the cookies the handler set.
+// find the declaration, check the origin rule where it applies (by the route's class, or a public
+// route's own flag: story 1.8, D-4), check the input against its schema, record a counted use of
+// the session (story 1.6, D-1), run the handler, check the reply, append the cookies the handler set.
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -21,7 +29,7 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
   }
 
   // Before the body is read: another site's page cannot drive this request (standing rule 13).
-  if (route.appOriginOnly && !isFromAppOrigin(request, url)) return refusalResponse("origin_refused");
+  if (isOriginChecked(route) && !isFromAppOrigin(request, url)) return refusalResponse("origin_refused");
 
   const raw = await readInput(request, url, route);
   if (!raw.ok) return refusalResponse("invalid_input");
@@ -33,10 +41,10 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
     | undefined;
   if (!handler) return refusalResponse("not_found");
   const context = requestContext(request, url, route);
-  // A counted use (story 1.6, D-1): only a non-GET route that reads the session cookie and is
+  // A counted use (story 1.6, D-1): only a non-GET route that gets the session cookie and is
   // declared `countsAsUse: true`, after both checks passed and before the handler, so a request the
   // handler then refuses still counts. A failure is logged and the handler still runs.
-  if (route.method !== "GET" && route.readsSessionCookie === true && route.countsAsUse === true) {
+  if (route.method !== "GET" && getsSessionCookie(route) && route.countsAsUse === true) {
     await recordRouteUse(env, context, route.id);
   }
   const result = await handler(input.value, env, context);
@@ -53,12 +61,13 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
 }
 
 /**
- * What a handler knows beyond its input. The `Cookie` header is parsed once, and only a route
- * declared as reading the session cookie gets the session and marker cookies (V-12): every one
- * whose name has the session prefix, for the installation object to pick its own (A-18).
+ * What a handler knows beyond its input. The `Cookie` header is parsed once, and only a route that
+ * gets the session cookie (a gated class, or a public route flagged `readsSessionCookie`; story 1.8,
+ * D-4) gets the session and marker cookies (V-12): every one whose name has the session prefix, for
+ * the installation object to pick its own (A-18).
  */
-export function requestContext(request: Request, url: URL, route: Pick<RouteDeclaration, "readsSessionCookie">): RequestContext {
-  return { request, url, cookies: route.readsSessionCookie ? prefixedCookies(request.headers.get("cookie")) : {} };
+export function requestContext(request: Request, url: URL, route: Pick<RouteDeclaration, "class" | "readsSessionCookie">): RequestContext {
+  return { request, url, cookies: getsSessionCookie(route) ? prefixedCookies(request.headers.get("cookie")) : {} };
 }
 
 /**

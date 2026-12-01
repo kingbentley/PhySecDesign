@@ -1,0 +1,330 @@
+import { exports } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import {
+  APP_HEADER,
+  APP_HEADER_VALUE,
+  BINDS_ACCOUNT_CLASSES,
+  declareRoute,
+  GATED_CLASSES,
+  getsSessionCookie,
+  inputKeys,
+  isGatedClass,
+  isOriginChecked,
+  PAGE_BINDING_FIELD,
+  ROUTE_CLASSES,
+  ROUTE_LIST,
+  ROUTES,
+  type RouteClass,
+  type RouteDeclaration,
+} from "../shared/routes";
+import { TEST_ROUTES_ON } from "../shared/testRoutes";
+
+// Route classes on every declaration (story 1.8, spec 1; D-3, D-4, D-5, D-6, D-8's key sweep). Over
+// the production list `ROUTE_LIST` only: the test routes have their own sweep (spec 2).
+
+const ORIGIN = "https://site-studio.test";
+const worker = (exports as unknown as { default: { fetch(request: Request): Promise<Response> } }).default;
+
+/** Every production source the Worker is built from, as text (a source read, D-4). */
+const SOURCES = import.meta.glob<string>(["../shared/**/*.{ts,mts,js,mjs}", "../server/**/*.{ts,mts,js,mjs}"], {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+
+/** The class of every existing route (stories 1.1 to 1.7), as D-3's table rules. */
+const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
+  status: "public",
+  setupState: "public",
+  setup: "public",
+  deploymentKeyState: "public",
+  session: "public",
+  signIn: "public",
+  secondStep: "public",
+  signOut: "public",
+  invitationRead: "public",
+  acceptInvite: "public",
+  sessionUse: "personOnly",
+  account: "personOnly",
+  twoStepState: "personOnly",
+  accountName: "personOnly",
+  accountPassword: "personOnly",
+  signOutOthers: "personOnly",
+  twoStepStart: "personOnly",
+  twoStepConfirm: "personOnly",
+  twoStepTurnOff: "personOnly",
+  twoStepRecoveryCodes: "personOnly",
+  invite: "administratorOnly",
+  projects: "read",
+  project: "read",
+  projectCreate: "administratorOnly",
+};
+
+/** The input keys that would name an actor (criterion 17): the actor comes only from the gate (D-8). */
+const ACTOR_KEYS = ["actor", "createdBy", "addedBy", "inviterId", "via"];
+
+/** The one address under /api/ answered outside the declarations, by server/index.ts (D-3). */
+const ANSWERED_OUTSIDE_DECLARATIONS = ["/api/reviews"];
+
+/** The source files that name `declareRoute` (shared/ and server/). */
+function declareRouteNamers(sources: Record<string, string>): string[] {
+  return Object.entries(sources)
+    .filter(([, text]) => /\bdeclareRoute\b/.test(text))
+    .map(([path]) => path)
+    .sort();
+}
+
+/** The declarations whose project field or page binding is where D-4 does not allow it, or missing. */
+function misplacedFields(routes: readonly RouteDeclaration[]): string[] {
+  return routes
+    .filter((route) => {
+      const keys = inputKeys(route.input);
+      const hasProject = Object.hasOwn(route, "projectField");
+      const hasBinding = Object.hasOwn(route, "bindsAccount");
+      if (hasProject && (!isGatedClass(route.class) || typeof route.projectField !== "string" || !keys.includes(route.projectField))) return true;
+      if (!hasProject && route.class === "draftChange") return true;
+      if (hasBinding && (!BINDS_ACCOUNT_CLASSES.includes(route.class) || route.bindsAccount !== true || !keys.includes(PAGE_BINDING_FIELD))) return true;
+      return !hasBinding && keys.includes(PAGE_BINDING_FIELD);
+    })
+    .map((route) => route.id);
+}
+
+/** Every key a schema declares at any depth (objects, optional and nullable fields, arrays, unions, pipes). */
+function schemaKeys(schema: unknown, seen = new Set<unknown>()): string[] {
+  if (!schema || typeof schema !== "object" || seen.has(schema)) return [];
+  seen.add(schema);
+  const def = (schema as { _zod?: { def?: Record<string, unknown> } })._zod?.def;
+  if (!def) return [];
+  const inner = (value: unknown) => schemaKeys(value, seen);
+  switch (def.type) {
+    case "object": {
+      const shape = def.shape as Record<string, unknown>;
+      return Object.entries(shape).flatMap(([key, value]) => [key, ...inner(value)]);
+    }
+    case "array":
+      return inner(def.element);
+    case "union":
+      return (def.options as unknown[]).flatMap(inner);
+    case "intersection":
+      return [...inner(def.left), ...inner(def.right)];
+    case "pipe":
+      return [...inner(def.in), ...inner(def.out)];
+    default:
+      return "innerType" in def ? inner(def.innerType) : [];
+  }
+}
+
+/** The declarations whose input has an actor-named key at any depth. */
+function actorKeyed(routes: readonly RouteDeclaration[]): string[] {
+  const named = new Set(ACTOR_KEYS.map((key) => key.toLowerCase()));
+  return routes.filter((route) => schemaKeys(route.input).some((key) => named.has(key.toLowerCase()))).map((route) => route.id);
+}
+
+const empty = z.object({}).strict();
+const base = { id: "testDeclaration", method: "POST" as const, path: "/api/v1/test-declaration", input: empty, reply: empty, summary: "A declaration for this test." };
+
+describe("the route classes (story 1.8, D-3)", () => {
+  it("are exactly the seven of AD-22, four of them gated", () => {
+    expect([...ROUTE_CLASSES]).toEqual(["public", "reviewerLink", "read", "draftChange", "personOnly", "administratorOnly", "updateSecret"]);
+    expect([...GATED_CLASSES]).toEqual(["read", "draftChange", "personOnly", "administratorOnly"]);
+  });
+
+  it("give every production declaration exactly one of the seven, pinned per route as D-3 rules", () => {
+    for (const route of ROUTE_LIST) expect(ROUTE_CLASSES, route.id).toContain(route.class);
+    expect(Object.fromEntries(ROUTE_LIST.map((route) => [route.id, route.class]))).toEqual(EXPECTED_CLASSES);
+  });
+
+  it("keep sign-out, the session read, the pre-session routes and the second step public (deferred-intake row 28)", () => {
+    for (const id of ["signOut", "session", "signIn", "secondStep", "acceptInvite", "invitationRead", "setup", "status", "setupState", "deploymentKeyState"] as const) {
+      expect(ROUTES[id].class, id).toBe("public");
+    }
+  });
+
+  it("name the project field and the page binding exactly where D-3 does", () => {
+    expect(ROUTE_LIST.filter((route) => Object.hasOwn(route, "projectField")).map((route) => [route.id, route.projectField])).toEqual([["project", "id"]]);
+    expect(
+      ROUTE_LIST.filter((route) => route.bindsAccount === true)
+        .map((route) => route.id)
+        .sort(),
+    ).toEqual(["accountName", "accountPassword", "projectCreate", "signOutOthers"]);
+    expect(misplacedFields(ROUTE_LIST)).toEqual([]);
+  });
+
+  it("would catch a project field or a page binding where D-4 does not allow it, or one missing", () => {
+    const onPublic = { ...ROUTES.status, id: "projectOnPublic", projectField: "id" } as RouteDeclaration;
+    const notInInput = { ...ROUTES.projects, id: "projectNotInInput", projectField: "id" } as RouteDeclaration;
+    const changeWithout = { ...ROUTES.invite, id: "changeWithoutProject", class: "draftChange" } as RouteDeclaration;
+    const bindingOnRead = { ...ROUTES.project, id: "bindingOnRead", bindsAccount: true } as RouteDeclaration;
+    const bindingWithoutField = { ...ROUTES.account, id: "bindingWithoutField", bindsAccount: true } as RouteDeclaration;
+    const { bindsAccount: _left, ...unbound } = ROUTES.accountName;
+    const missingBinding = { ...unbound, id: "missingBinding" } as RouteDeclaration;
+    expect(misplacedFields([...ROUTE_LIST, onPublic, notInInput, changeWithout, bindingOnRead, bindingWithoutField, missingBinding])).toEqual([
+      "projectOnPublic",
+      "projectNotInInput",
+      "changeWithoutProject",
+      "bindingOnRead",
+      "bindingWithoutField",
+      "missingBinding",
+    ]);
+  });
+});
+
+describe("the declarations' gated flags (story 1.8, D-4)", { timeout: 60_000 }, () => {
+  it("derive the cookies and the origin rule from a gated class: every gated route gets the cookie, every gated non-GET is origin-checked, a gated GET is not", () => {
+    const gated = ROUTE_LIST.filter((route) => isGatedClass(route.class));
+    expect(gated.length).toBeGreaterThan(0);
+    for (const route of gated) {
+      expect(getsSessionCookie(route), route.id).toBe(true);
+      expect(isOriginChecked(route), route.id).toBe(route.method !== "GET");
+      expect(Object.hasOwn(route, "appOriginOnly") || Object.hasOwn(route, "readsSessionCookie"), route.id).toBe(false);
+    }
+  });
+
+  it("refuse a gated POST from another site, or from the same origin without the app's header, before its input is read (origin_refused; standing rule 13)", async () => {
+    const cases: [string, Record<string, string>][] = [
+      ["another site", { origin: "https://elsewhere.acme.test", [APP_HEADER]: APP_HEADER_VALUE }],
+      ["no app header", { origin: ORIGIN }],
+    ];
+    for (const route of ROUTE_LIST.filter((candidate) => isGatedClass(candidate.class) && candidate.method !== "GET")) {
+      for (const [what, headers] of cases) {
+        const response = await worker.fetch(
+          new Request(ORIGIN + route.path, {
+            method: route.method,
+            headers: { ...headers, "content-type": "application/json" },
+            body: "not json",
+          }),
+        );
+        expect(response.status, `${route.id}, ${what}`).toBe(403);
+        expect(((await response.json()) as { error: { code: string } }).error.code, `${route.id}, ${what}`).toBe("origin_refused");
+      }
+    }
+  });
+
+  it("answer a gated GET from another site without the origin rule (account, projects: not signed in)", async () => {
+    for (const path of [ROUTES.account.path, ROUTES.projects.path]) {
+      const response = await worker.fetch(new Request(ORIGIN + path, { headers: { origin: "https://elsewhere.acme.test" } }));
+      expect(((await response.json()) as { error: { code: string } }).error.code, path).toBe("not_signed_in");
+    }
+  });
+});
+
+describe("declareRoute (story 1.8, D-5)", () => {
+  it("throws for a declaration without a class, and the type checker refuses it", () => {
+    // @ts-expect-error: `class` is required (D-5).
+    expect(() => declareRoute({ ...base, method: "GET" })).toThrow(/declares no class/);
+  });
+
+  it("throws for an unknown class, and the type checker refuses it", () => {
+    // @ts-expect-error: "admin" is not one of the seven classes.
+    expect(() => declareRoute({ ...base, method: "GET", class: "admin" })).toThrow(/unknown class/);
+    expect(() => declareRoute({ ...base, method: "GET", class: undefined } as never)).toThrow(/unknown class/);
+  });
+
+  it("throws for a project field on a public, reviewer-link or update-secret route, and for a draft change without one", () => {
+    const withProject = { ...base, input: z.object({ projectId: z.string() }).strict() };
+    // @ts-expect-error: a public route names no project.
+    expect(() => declareRoute({ ...withProject, method: "GET", class: "public", projectField: "projectId" })).toThrow(/project field on a public route/);
+    for (const routeClass of ["reviewerLink", "updateSecret"]) {
+      expect(() => declareRoute({ ...withProject, method: "GET", class: routeClass, projectField: "projectId" } as never)).toThrow(/project field on/);
+    }
+    // @ts-expect-error: a draft change names its project.
+    expect(() => declareRoute({ ...withProject, class: "draftChange", countsAsUse: true })).toThrow(/draft change without a project field/);
+    // @ts-expect-error: the project field must be a key of the input.
+    expect(() => declareRoute({ ...withProject, class: "draftChange", projectField: "id", countsAsUse: true })).toThrow(/does not have/);
+    expect(declareRoute({ ...withProject, class: "draftChange", projectField: "projectId", countsAsUse: true }).class).toBe("draftChange");
+    expect(declareRoute({ ...withProject, method: "GET", class: "read", projectField: "projectId" }).projectField).toBe("projectId");
+  });
+
+  it("throws for a page binding outside person-only and administrator-only, one without accountId, and accountId without one", () => {
+    const withAccount = { ...base, input: z.object({ accountId: z.string() }).strict() };
+    // @ts-expect-error: a read route takes no page binding.
+    expect(() => declareRoute({ ...withAccount, method: "GET", class: "read", bindsAccount: true })).toThrow(/page binding on a read route/);
+    expect(() => declareRoute({ ...withAccount, class: "draftChange", projectField: "accountId", bindsAccount: true, countsAsUse: true } as never)).toThrow(
+      /page binding on a draftChange route/,
+    );
+    expect(() => declareRoute({ ...base, class: "personOnly", bindsAccount: true, countsAsUse: true })).toThrow(/does not carry/);
+    expect(() => declareRoute({ ...withAccount, class: "personOnly", countsAsUse: true })).toThrow(/without declaring the page binding/);
+    expect(() => declareRoute({ ...withAccount, class: "public" })).toThrow(/without declaring the page binding/);
+    for (const routeClass of ["personOnly", "administratorOnly"] as const) {
+      expect(declareRoute({ ...withAccount, class: routeClass, bindsAccount: true, countsAsUse: true }).bindsAccount).toBe(true);
+    }
+  });
+
+  it("throws for the explicit flags on any class but public", () => {
+    for (const routeClass of ROUTE_CLASSES.filter((candidate) => candidate !== "public")) {
+      const fields = routeClass === "draftChange" ? { input: z.object({ projectId: z.string() }).strict(), projectField: "projectId" } : {};
+      for (const flag of ["appOriginOnly", "readsSessionCookie"]) {
+        expect(() => declareRoute({ ...base, ...fields, class: routeClass, [flag]: true, countsAsUse: true } as never), `${routeClass} ${flag}`).toThrow(
+          new RegExp(`states ${flag}`),
+        );
+      }
+    }
+    // @ts-expect-error: a gated route's origin rule comes from its class.
+    expect(() => declareRoute({ ...base, class: "personOnly", appOriginOnly: true, countsAsUse: true })).toThrow(/states appOriginOnly/);
+  });
+
+  it("refuses, in the type checker, a gated POST without countsAsUse and countsAsUse on a gated GET", () => {
+    // @ts-expect-error: countsAsUse is required on a non-GET route that gets the session cookie (story 1.6's D-1).
+    expect(declareRoute({ ...base, class: "personOnly" }).class).toBe("personOnly");
+    // @ts-expect-error: a GET never counts as use.
+    expect(declareRoute({ ...base, method: "GET", class: "read", countsAsUse: false }).class).toBe("read");
+  });
+
+  it("accepts a reviewer-link and an update-secret declaration with no flags (deferred-intake row 29)", () => {
+    expect(declareRoute({ ...base, method: "GET", class: "reviewerLink" }).class).toBe("reviewerLink");
+    expect(declareRoute({ ...base, class: "updateSecret" }).class).toBe("updateSecret");
+  });
+});
+
+describe("the declarations in the source (story 1.8, D-4, D-6)", { timeout: 60_000 }, () => {
+  it("are made only in shared/routes.ts and shared/testRoutes.ts", () => {
+    // The read covers the JavaScript sources too (server/reviewApi.mjs among them).
+    expect(Object.keys(SOURCES)).toContain("../server/reviewApi.mjs");
+    const namers = declareRouteNamers(SOURCES);
+    expect(namers).toContain("../shared/routes.ts");
+    for (const path of namers) expect(["../shared/routes.ts", "../shared/testRoutes.ts"], path).toContain(path);
+  });
+
+  it("would catch a declaration made anywhere else", () => {
+    const planted = { ...SOURCES, "../server/api/handlers.ts": `${SOURCES["../server/api/handlers.ts"]}\nconst sneaky = declareRoute({});` };
+    expect(declareRouteNamers(planted)).toContain("../server/api/handlers.ts");
+  });
+
+  it("read the test-routes constant only through TEST_ROUTES_ON, which the server tests define true", () => {
+    const naming = Object.entries(SOURCES)
+      .filter(([, text]) => text.includes("__SITE_STUDIO_TEST_ROUTES__"))
+      .map(([path]) => path)
+      .sort();
+    expect(naming).toEqual(["../shared/release.ts", "../shared/testRoutes.ts"]);
+    expect(SOURCES["../shared/release.ts"]).not.toMatch(/__SITE_STUDIO_TEST_ROUTES__\s*[^:\s]/);
+    expect(TEST_ROUTES_ON).toBe(true);
+  });
+
+  it("name /api/reviews as the one address under /api/ answered outside the declarations", async () => {
+    for (const address of ANSWERED_OUTSIDE_DECLARATIONS) {
+      expect(ROUTE_LIST.filter((route) => route.path.startsWith(address))).toEqual([]);
+      expect(SOURCES["../server/index.ts"]).toContain(`"${address}"`);
+      const response = await worker.fetch(new Request(ORIGIN + address));
+      expect(((await response.json()) as { error: { code: string } }).error.code).toBe("not_available");
+    }
+    // Every declared address lies under /api/v1/; nothing else under /api/ is answered.
+    for (const route of ROUTE_LIST) expect(route.path.startsWith("/api/v1/"), route.id).toBe(true);
+    const unknown = await worker.fetch(new Request(`${ORIGIN}/api/elsewhere`));
+    expect(((await unknown.json()) as { error: { code: string } }).error.code).toBe("not_found");
+  });
+});
+
+describe("the declared inputs (story 1.8, D-8, criterion 17)", () => {
+  it("have no key that names an actor", () => {
+    expect(actorKeyed(ROUTE_LIST)).toEqual([]);
+    // The sweep sees every top-level key of every input.
+    expect(schemaKeys(ROUTES.accountPassword.input)).toEqual(expect.arrayContaining(["accountId", "currentPassword", "newPassword"]));
+  });
+
+  it("would catch an actor-named key, at the top level or nested", () => {
+    const routes = ACTOR_KEYS.map((key) => ({ ...ROUTES.invite, id: `with-${key}`, input: z.object({ email: z.string(), [key]: z.string() }).strict() }) as RouteDeclaration);
+    const nested = { ...ROUTES.invite, id: "nested", input: z.object({ details: z.object({ actor: z.object({ accountId: z.string() }) }).optional() }).strict() } as RouteDeclaration;
+    expect(actorKeyed([...ROUTE_LIST, ...routes, nested])).toEqual([...ACTOR_KEYS.map((key) => `with-${key}`), "nested"]);
+  });
+});

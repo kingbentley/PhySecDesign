@@ -3,7 +3,18 @@ import { runInDurableObject } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
 import { INVITATION_TTL_MS } from "../shared/invitation";
 import { REFUSALS } from "../shared/refusal";
-import { APP_HEADER, APP_HEADER_VALUE, acceptInviteReply, invitationReadReply, inviteReply, ROUTE_LIST, ROUTES, sessionReply } from "../shared/routes";
+import {
+  APP_HEADER,
+  APP_HEADER_VALUE,
+  acceptInviteReply,
+  getsSessionCookie,
+  invitationReadReply,
+  inviteReply,
+  isOriginChecked,
+  ROUTE_LIST,
+  ROUTES,
+  sessionReply,
+} from "../shared/routes";
 import { normalisePassword } from "../shared/setup";
 import { markerCookieName } from "../server/auth/marker";
 import { HASH_QUEUE_MAX_WAITING, hashPassword, hashQueue, verifyPassword, type PasswordHash } from "../server/auth/password";
@@ -159,10 +170,11 @@ async function until(condition: () => boolean, what: string) {
 }
 
 describe("POST /api/v1/invitations", { timeout: 60_000 }, () => {
-  it("is appOriginOnly and reads the session cookie", () => {
+  it("is administrator only, so origin-checked and getting the session cookie by its class (story 1.8, D-4)", () => {
     expect(ROUTES.invite.method).toBe("POST");
-    expect(ROUTES.invite.appOriginOnly).toBe(true);
-    expect(ROUTES.invite.readsSessionCookie).toBe(true);
+    expect(ROUTES.invite.class).toBe("administratorOnly");
+    expect(isOriginChecked(ROUTES.invite)).toBe(true);
+    expect(getsSessionCookie(ROUTES.invite)).toBe(true);
   });
 
   it("for an administrator answers the link on the recorded public address and the expiry 7 days on", async () => {
@@ -595,7 +607,7 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       } else {
         const admin = await signedInAdmin(`sweep-${id}`);
         installed = admin.installed;
-        cookies = route.readsSessionCookie ? admin.cookies : {};
+        cookies = getsSessionCookie(route) ? admin.cookies : {};
         secret = await invited(admin);
         const preparation = prepare[id];
         if (preparation) {

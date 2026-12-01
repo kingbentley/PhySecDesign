@@ -6,15 +6,40 @@ import { signInInput, signInPasswordField } from "./signin";
 import { RECOVERY_CODE_COUNT, secondStepInput, twoStepConfirmInput, twoStepPasswordInput, twoStepRecoveryCodesInput } from "./twoStep";
 
 // Route declarations (AD-22). Every server address other than the app's own pages and files is
-// declared here with its method, path, input schema and reply schema. Only three address spaces
-// are allowed: /api/v1/, the MCP endpoint at /mcp and discovery addresses under /.well-known/.
-// Route classes (public, read, draft change, ...) are added by story 1.8.
+// declared here with its method, path, input schema, reply schema and class. Only three address
+// spaces are allowed: /api/v1/, the MCP endpoint at /mcp and discovery addresses under /.well-known/.
+// Every declaration names one of the seven route classes (story 1.8, D-3), and `declareRoute`
+// refuses, when the module loads, a declaration without one (D-5). Only this file and
+// `shared/testRoutes.ts` call `declareRoute` (`server-tests/route-classes.test.ts` sweeps for it).
 
 export const API_PREFIX = "/api/v1/";
 export const MCP_PATH = "/mcp";
 export const WELL_KNOWN_PREFIX = "/.well-known/";
 
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+/**
+ * The seven route classes of AD-22 (story 1.8, D-3), declared here. What each requires is enforced
+ * by the access gate (story 1.8, spec 2), not yet: today the class only decides which routes get the
+ * session cookies and the origin rule (D-4). Once the gate is built, `public` is not consulted by it
+ * (the route's own function may read the cookie); `read`, `draftChange`, `personOnly` and
+ * `administratorOnly` are decided from the live session's account, its role and the project
+ * membership; `reviewerLink` and `updateSecret` are refused until their stories add their checks.
+ */
+export const ROUTE_CLASSES = ["public", "reviewerLink", "read", "draftChange", "personOnly", "administratorOnly", "updateSecret"] as const;
+
+export type RouteClass = (typeof ROUTE_CLASSES)[number];
+
+/** The classes the gate (spec 2) will decide from the session (D-3); each gets the session cookies today (D-4). */
+export const GATED_CLASSES = ["read", "draftChange", "personOnly", "administratorOnly"] as const;
+
+export type GatedClass = (typeof GATED_CLASSES)[number];
+
+/** The classes that may declare a page binding (D-4, D-9). */
+export const BINDS_ACCOUNT_CLASSES: readonly RouteClass[] = ["personOnly", "administratorOnly"];
+
+/** The input key a page binding names (D-9): story 1.6's `accountIdField`. */
+export const PAGE_BINDING_FIELD = "accountId";
 
 export interface RouteDeclaration<Input extends z.ZodType = z.ZodType, Reply extends z.ZodType = z.ZodType> {
   /** Stable identifier, also the name a later MCP tool takes. */
@@ -27,22 +52,42 @@ export interface RouteDeclaration<Input extends z.ZodType = z.ZodType, Reply ext
   reply: Reply;
   summary: string;
   /**
-   * Refuses the request unless it comes from the app's own origin and carries the app's header
-   * (standing rule 13): requests made before a session exists that create one or an account.
+   * The route's class (story 1.8, D-3): what the access gate will require of the caller. Declared
+   * here; enforced by the gate (spec 2), not yet. Today it decides only the cookies and the origin rule (D-4).
+   */
+  class: RouteClass;
+  /**
+   * The input key naming the project the request is about (D-4): only on a gated class, required
+   * on `draftChange`, and a key of the input schema. Declared here; the gate (spec 2) will read it,
+   * and nothing reads it yet.
+   */
+  projectField?: string;
+  /**
+   * The input carries the account the page shows (`accountId`, D-9), which the gate (spec 2) will
+   * bind to the session's account; until then the stores keep their own comparison. Only on
+   * `personOnly` and `administratorOnly`, and required on any route whose input has an `accountId`.
+   */
+  bindsAccount?: true;
+  /**
+   * Public routes only (D-4): refuses the request unless it comes from the app's own origin and
+   * carries the app's header (standing rule 13). Every non-GET gated route is origin-checked by its
+   * class instead; see `isOriginChecked`.
    */
   appOriginOnly?: boolean;
   /**
-   * The route reads the session cookie (story 1.3, V-12): the router passes it the request's session
-   * and marker cookies, and no other route gets them. A route so flagged that is not a GET must also
+   * Public routes only (D-4): the route's own function reads the session cookie (story 1.3, V-12),
+   * so the router passes it the request's session and marker cookies. Every gated route gets them by
+   * its class instead; see `getsSessionCookie`. A public route so flagged that is not a GET must also
    * be `appOriginOnly` (standing rule 13); `server-tests/signin-declarations.test.ts` sweeps for it.
    */
   readsSessionCookie?: boolean;
   /**
    * Whether a request to the route is a counted use of the session (story 1.6, D-1): the router
    * records use for `true` after the origin and input checks, before the handler. Required, with
-   * no default, on every non-GET route that reads the session cookie, and absent on a GET (GETs
-   * never record use, so the session read stays read-only) and on a route that does not read the
-   * cookie; `server-tests/signin-declarations.test.ts` sweeps for both.
+   * no default, on every non-GET route that gets the session cookie (every non-GET gated route, and
+   * a public one flagged `readsSessionCookie`), and absent on a GET (GETs never record use, so the
+   * session read stays read-only) and on a route that does not get the cookie;
+   * `server-tests/signin-declarations.test.ts` sweeps for both.
    */
   countsAsUse?: boolean;
 }
@@ -56,22 +101,113 @@ export function isServerPath(path: string): boolean {
   return path.startsWith(API_PREFIX) || path === MCP_PATH || path.startsWith(WELL_KNOWN_PREFIX);
 }
 
+/** True for one of the four gated classes (D-3). */
+export function isGatedClass(routeClass: unknown): routeClass is GatedClass {
+  return (GATED_CLASSES as readonly unknown[]).includes(routeClass);
+}
+
+/**
+ * Whether the router passes the route the request's session cookies (D-4): every gated route, for
+ * the gate, and a public route flagged `readsSessionCookie`. No other route gets them (V-12).
+ */
+export function getsSessionCookie(route: Pick<RouteDeclaration, "class" | "readsSessionCookie">): boolean {
+  return route.readsSessionCookie === true || isGatedClass(route.class);
+}
+
+/**
+ * Whether the router refuses the request unless it comes from the app's own page (D-4, standing
+ * rule 13): a public route flagged `appOriginOnly`, and every gated route that is not a GET.
+ */
+export function isOriginChecked(route: Pick<RouteDeclaration, "class" | "method" | "appOriginOnly">): boolean {
+  return route.appOriginOnly === true || (isGatedClass(route.class) && route.method !== "GET");
+}
+
+/** The keys an input schema declares at its top level; none for a schema that is not an object. */
+export function inputKeys(input: z.ZodType): string[] {
+  return input instanceof z.ZodObject ? Object.keys(input.shape) : [];
+}
+
+/** The top-level keys of an input schema, for typing `projectField`. */
+type InputKey<Input extends z.ZodType> = Extract<keyof z.input<Input>, string>;
+
+/** The explicit flags, which only a public route states (D-4). */
+type NoFlags = { appOriginOnly?: never; readsSessionCookie?: never };
+
+/**
+ * What each class allows beside it (D-4), checked by the type checker as well as by `declareRoute`
+ * when the module loads: the explicit flags only on public routes; a project field only on a gated
+ * class, required on `draftChange`; a page binding only on `personOnly` and `administratorOnly`.
+ */
+type ClassFields<Class extends RouteClass, Input extends z.ZodType> = Class extends "public"
+  ? { projectField?: never; bindsAccount?: never }
+  : Class extends "draftChange"
+    ? NoFlags & { projectField: InputKey<Input>; bindsAccount?: never }
+    : Class extends "read"
+      ? NoFlags & { projectField?: InputKey<Input>; bindsAccount?: never }
+      : Class extends "personOnly" | "administratorOnly"
+        ? NoFlags & { projectField?: InputKey<Input>; bindsAccount?: true }
+        : NoFlags & { projectField?: never; bindsAccount?: never };
+
 /**
  * Where a declaration must and must not state `countsAsUse` (story 1.6, D-1), checked by the type
- * checker as well as by the declarations sweep: required on a non-GET route that reads the session
- * cookie, absent everywhere else.
+ * checker as well as by the declarations sweep: required on a non-GET route that gets the session
+ * cookie (a gated class, or a public route flagged `readsSessionCookie`), absent everywhere else.
  */
-type UseFlag<Method, ReadsCookie> = Method extends "GET"
+type UseFlag<Method, Class, ReadsCookie> = Method extends "GET"
   ? { countsAsUse?: never }
-  : ReadsCookie extends true
+  : Class extends GatedClass
     ? { countsAsUse: boolean }
-    : { countsAsUse?: never };
+    : ReadsCookie extends true
+      ? { countsAsUse: boolean }
+      : { countsAsUse?: never };
 
-function declareRoute<Input extends z.ZodType, Reply extends z.ZodType, Method extends HttpMethod, ReadsCookie extends boolean | undefined = undefined>(
-  route: RouteDeclaration<Input, Reply> & { method: Method; readsSessionCookie?: ReadsCookie } & UseFlag<Method, ReadsCookie>,
+/**
+ * Declares a route (AD-22). `class` is required by the type; the declaration is also checked when
+ * the module loads, so the Worker cannot start with a path outside the allowed address spaces, a
+ * missing or unknown class, an explicit flag on a route that is not public, or a project field or
+ * page binding that is misplaced, missing or not in the input (story 1.8, D-4, D-5).
+ */
+export function declareRoute<
+  Input extends z.ZodType,
+  Reply extends z.ZodType,
+  Method extends HttpMethod,
+  Class extends RouteClass,
+  ReadsCookie extends boolean | undefined = undefined,
+>(
+  route: RouteDeclaration<Input, Reply> & { method: Method; class: Class; readsSessionCookie?: ReadsCookie } & ClassFields<Class, Input> &
+    UseFlag<Method, Class, ReadsCookie>,
 ): RouteDeclaration<Input, Reply> {
-  if (!isServerPath(route.path)) throw new Error(`Route ${route.id} is outside the allowed address spaces.`);
+  checkDeclaration(route);
   return route;
+}
+
+/** `declareRoute`'s module-load checks (D-5), on a declaration whatever its static type. */
+function checkDeclaration(route: RouteDeclaration): void {
+  const where = `Route ${String(route.id)}`;
+  if (!isServerPath(route.path)) throw new Error(`${where} is outside the allowed address spaces.`);
+  if (!Object.hasOwn(route, "class")) throw new Error(`${where} declares no class.`);
+  if (!(ROUTE_CLASSES as readonly unknown[]).includes(route.class)) throw new Error(`${where} declares an unknown class.`);
+  if (route.class !== "public") {
+    for (const flag of ["appOriginOnly", "readsSessionCookie"] as const) {
+      if (Object.hasOwn(route, flag)) throw new Error(`${where} states ${flag}, which only a public route may.`);
+    }
+  }
+  const keys = inputKeys(route.input);
+  if (Object.hasOwn(route, "projectField")) {
+    if (!isGatedClass(route.class)) throw new Error(`${where} names a project field on a ${route.class} route.`);
+    if (typeof route.projectField !== "string" || !keys.includes(route.projectField)) {
+      throw new Error(`${where} names a project field its input does not have.`);
+    }
+  } else if (route.class === "draftChange") {
+    throw new Error(`${where} is a draft change without a project field.`);
+  }
+  if (Object.hasOwn(route, "bindsAccount")) {
+    if (!BINDS_ACCOUNT_CLASSES.includes(route.class)) throw new Error(`${where} declares a page binding on a ${route.class} route.`);
+    if (route.bindsAccount !== true) throw new Error(`${where} states bindsAccount other than true.`);
+    if (!keys.includes(PAGE_BINDING_FIELD)) throw new Error(`${where} declares a page binding its input does not carry.`);
+  } else if (keys.includes(PAGE_BINDING_FIELD)) {
+    throw new Error(`${where} takes ${PAGE_BINDING_FIELD} without declaring the page binding.`);
+  }
 }
 
 export const statusReply = z
@@ -266,6 +402,7 @@ export const ROUTES = {
     input: z.object({}).strict(),
     reply: statusReply,
     summary: "The running release and the installation's data format and creation time.",
+    class: "public",
   }),
   setupState: declareRoute({
     id: "setupState",
@@ -274,6 +411,7 @@ export const ROUTES = {
     input: z.object({}).strict(),
     reply: setupStateReply,
     summary: "Whether set-up is open (no user exists yet) or closed. Public and read-only.",
+    class: "public",
   }),
   setup: declareRoute({
     id: "setup",
@@ -282,6 +420,7 @@ export const ROUTES = {
     input: setupInput,
     reply: setupReply,
     summary: "Creates the first administrator and names the installation, given the set-up code.",
+    class: "public",
     appOriginOnly: true,
   }),
   // Sign-in and sign-out (story 1.3).
@@ -294,6 +433,7 @@ export const ROUTES = {
     summary:
       "Whether the caller is signed in, the account's name if so, and the installation's name. Public and read-only; " +
       "clears this installation's session cookie when it names no live session.",
+    class: "public",
     readsSessionCookie: true,
   }),
   signIn: declareRoute({
@@ -305,11 +445,12 @@ export const ROUTES = {
     summary:
       "Signs in with an email and password, setting the session cookie and the browser marker; for an account with " +
       "two-step verification on, answers that a second step is needed and sets only the pending sign-in cookie.",
+    class: "public",
     appOriginOnly: true,
     readsSessionCookie: true,
     countsAsUse: false,
   }),
-  // The second sign-in step (story 1.5). Route class (story 1.8): person only.
+  // The second sign-in step (story 1.5): public, since no session exists before it (story 1.8, D-3).
   secondStep: declareRoute({
     id: "secondStep",
     method: "POST",
@@ -319,6 +460,7 @@ export const ROUTES = {
     summary:
       "Completes a pending sign-in with a code from the authenticator app or a recovery code, setting a new session cookie " +
       "and the browser marker and clearing the pending sign-in cookie.",
+    class: "public",
     appOriginOnly: true,
     readsSessionCookie: true,
     countsAsUse: false,
@@ -330,13 +472,13 @@ export const ROUTES = {
     input: z.object({}).strict(),
     reply: signOutReply,
     summary: "Ends the presented session, if any, and clears the session cookie. Always succeeds; keeps the marker.",
+    class: "public",
     appOriginOnly: true,
     readsSessionCookie: true,
     countsAsUse: false,
   }),
   // A counted use of the session (story 1.6, D-1, D-8): the page's ping. Declared not counted, so the
   // router does not record it; its handler records once and answers from that record.
-  // Route class (story 1.8): person only.
   sessionUse: declareRoute({
     id: "sessionUse",
     method: "POST",
@@ -344,8 +486,7 @@ export const ROUTES = {
     input: z.object({}).strict(),
     reply: sessionUseReply,
     summary: "Records a use of the presented session, which keeps it from ending as idle; answers signed in only when it was live.",
-    appOriginOnly: true,
-    readsSessionCookie: true,
+    class: "personOnly",
     countsAsUse: false,
   }),
   // Invitations (story 1.4). The secret travels only in a JSON body, never a path or query (D-1).
@@ -358,8 +499,7 @@ export const ROUTES = {
     summary:
       "Invites a person by email, name and role, for a signed-in administrator; answers the link once, with its expiry. " +
       "Replaces any earlier invitation for the email.",
-    appOriginOnly: true,
-    readsSessionCookie: true,
+    class: "administratorOnly",
     countsAsUse: true,
   }),
   invitationRead: declareRoute({
@@ -369,6 +509,7 @@ export const ROUTES = {
     input: invitationReadInput,
     reply: invitationReadReply,
     summary: "Reads a live invitation by its secret: the inviter's name, the installation's name, the email, name and role.",
+    class: "public",
     appOriginOnly: true,
   }),
   acceptInvite: declareRoute({
@@ -380,12 +521,13 @@ export const ROUTES = {
     summary:
       "Accepts an invitation with a name and password: creates the account, ends any presented session and signs the person in, " +
       "setting the session cookie and the browser marker.",
+    class: "public",
     appOriginOnly: true,
     readsSessionCookie: true,
     countsAsUse: false,
   }),
   // My account (story 1.6, D-8): the account's name and email and its live sessions. A GET, so it
-  // records no use. Route class (story 1.8): person only.
+  // records no use.
   account: declareRoute({
     id: "account",
     method: "GET",
@@ -395,10 +537,10 @@ export const ROUTES = {
     summary:
       "The signed-in account's identifier, name and email, and each of its live sessions with its device, last use, " +
       "address and place, the current one first. Never a session's hash or token.",
-    readsSessionCookie: true,
+    class: "personOnly",
   }),
-  // My account's changes (story 1.6, D-5, D-7, D-8): each takes the account the page shows.
-  // Route class (story 1.8): person only.
+  // My account's changes (story 1.6, D-5, D-7, D-8): each takes the account the page shows, bound to
+  // the session's account (story 1.8, D-9).
   accountName: declareRoute({
     id: "accountName",
     method: "POST",
@@ -406,11 +548,10 @@ export const ROUTES = {
     input: accountNameInput,
     reply: accountNameReply,
     summary: "Changes the signed-in account's name, for the account the page shows; answers the name as stored.",
-    appOriginOnly: true,
-    readsSessionCookie: true,
+    class: "personOnly",
+    bindsAccount: true,
     countsAsUse: true,
   }),
-  // Route class (story 1.8): person only.
   accountPassword: declareRoute({
     id: "accountPassword",
     method: "POST",
@@ -420,11 +561,10 @@ export const ROUTES = {
     summary:
       "Changes the signed-in account's password after the current one, counted as a sign-in attempt; ends every other " +
       "session of the account and gives this one a new session cookie and a fresh browser marker.",
-    appOriginOnly: true,
-    readsSessionCookie: true,
+    class: "personOnly",
+    bindsAccount: true,
     countsAsUse: true,
   }),
-  // Route class (story 1.8): person only.
   signOutOthers: declareRoute({
     id: "signOutOthers",
     method: "POST",
@@ -432,12 +572,11 @@ export const ROUTES = {
     input: signOutOthersInput,
     reply: sessionsEndedReply,
     summary: "Ends every other session of the signed-in account and gives this one a new session cookie; answers how many ended.",
-    appOriginOnly: true,
-    readsSessionCookie: true,
+    class: "personOnly",
+    bindsAccount: true,
     countsAsUse: true,
   }),
   // Two-step verification for the signed-in account (story 1.5).
-  // Route class (story 1.8): person only.
   twoStepState: declareRoute({
     id: "twoStepState",
     method: "GET",
@@ -447,9 +586,8 @@ export const ROUTES = {
     summary:
       "The signed-in account's two-step verification: whether it is on, the recovery codes left, whether it is available " +
       "on this installation, and the account's email.",
-    readsSessionCookie: true,
+    class: "personOnly",
   }),
-  // Route class (story 1.8): person only.
   twoStepStart: declareRoute({
     id: "twoStepStart",
     method: "POST",
@@ -459,11 +597,9 @@ export const ROUTES = {
     summary:
       "Starts turning on two-step verification after the password: answers a new authenticator secret once, with its " +
       "set-up identifier and authenticator address. Replaces any earlier set-up.",
-    appOriginOnly: true,
-    readsSessionCookie: true,
+    class: "personOnly",
     countsAsUse: true,
   }),
-  // Route class (story 1.8): person only.
   twoStepConfirm: declareRoute({
     id: "twoStepConfirm",
     method: "POST",
@@ -471,11 +607,9 @@ export const ROUTES = {
     input: twoStepConfirmInput,
     reply: recoveryCodesReply,
     summary: "Turns two-step verification on with the set-up's identifier and a current code; answers 10 recovery codes once.",
-    appOriginOnly: true,
-    readsSessionCookie: true,
+    class: "personOnly",
     countsAsUse: true,
   }),
-  // Route class (story 1.8): person only.
   twoStepTurnOff: declareRoute({
     id: "twoStepTurnOff",
     method: "POST",
@@ -483,11 +617,9 @@ export const ROUTES = {
     input: twoStepPasswordInput,
     reply: twoStepTurnOffReply,
     summary: "Turns two-step verification off after the password, deleting the secret and every recovery code.",
-    appOriginOnly: true,
-    readsSessionCookie: true,
+    class: "personOnly",
     countsAsUse: true,
   }),
-  // Route class (story 1.8): person only.
   twoStepRecoveryCodes: declareRoute({
     id: "twoStepRecoveryCodes",
     method: "POST",
@@ -495,12 +627,11 @@ export const ROUTES = {
     input: twoStepRecoveryCodesInput,
     reply: freshRecoveryCodesReply,
     summary: "Replaces the recovery codes after the password and a current code; answers the 10 new codes once, with the account's email.",
-    appOriginOnly: true,
-    readsSessionCookie: true,
+    class: "personOnly",
     countsAsUse: true,
   }),
   // Projects (story 1.7, D-2). The access checks are the installation object's, a stop-gap until
-  // story 1.8's gate (D-3). The list: a GET, so it records no use. Route class (story 1.8): read.
+  // story 1.8's gate (D-3). The list: a GET, so it records no use.
   projects: declareRoute({
     id: "projects",
     method: "GET",
@@ -510,10 +641,11 @@ export const ROUTES = {
     summary:
       "The projects of this installation the signed-in account may open, sorted by name, each with its identifier, name " +
       "and creation time, and whether the account may create one.",
-    readsSessionCookie: true,
+    class: "read",
   }),
   // Creating a project: a deliberate action, so it counts as use (story 1.6's D-1). A write: never
-  // retried after a bare reset. Route class (story 1.8): person only.
+  // retried after a bare reset. Administrator only until story 1.15 makes it person only with its
+  // setting (story 1.8, D-3).
   projectCreate: declareRoute({
     id: "projectCreate",
     method: "POST",
@@ -523,12 +655,11 @@ export const ROUTES = {
     summary:
       "Creates a project with the given name, for a signed-in administrator and the account the page shows; answers its " +
       "identifier and name as stored. Two projects may share a name.",
-    appOriginOnly: true,
-    readsSessionCookie: true,
+    class: "administratorOnly",
+    bindsAccount: true,
     countsAsUse: true,
   }),
   // A project's record, by its identifier in the query string: a GET, so it records no use.
-  // Route class (story 1.8): read.
   project: declareRoute({
     id: "project",
     method: "GET",
@@ -536,9 +667,10 @@ export const ROUTES = {
     input: projectReadInput,
     reply: projectReply,
     summary: "A project's identifier and name, for a signed-in account that may open it.",
-    readsSessionCookie: true,
+    class: "read",
+    projectField: "id",
   }),
-  // The deployment key's state (story 1.5, D-18 as ruled). Route class (story 1.8): public.
+  // The deployment key's state (story 1.5, D-18 as ruled).
   deploymentKeyState: declareRoute({
     id: "deploymentKeyState",
     method: "GET",
@@ -548,6 +680,7 @@ export const ROUTES = {
     summary:
       "Whether this installation stores a deployment-key fingerprint and whether the Worker's key is absent, present or " +
       "matches it. Public and read-only; never the fingerprint or anything derived from the key.",
+    class: "public",
   }),
 } as const;
 
