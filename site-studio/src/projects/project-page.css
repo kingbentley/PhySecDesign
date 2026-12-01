@@ -8,6 +8,8 @@ body.project-page-shell{min-width:0;background:#fafbf9}
 .project-page-header .brand{font-size:24px}
 .project-page-main{width:100%;max-width:880px;margin:0 auto;padding:28px 22px 48px;display:flex;flex-direction:column;align-items:flex-start;gap:14px}
 .project-page-main h1{font-size:28px;font-weight:700;line-height:1.2}
+.project-page-main h1:focus{outline:none}
+.project-page-main h1:focus-visible{outline:2px solid #007e73;outline-offset:4px}
 .project-page-quiet{color:#36413d}
 .project-page-failure{display:flex;flex-direction:column;align-items:flex-start;gap:10px}
 .project-page-failure p{color:#8a1c12;font-weight:600}

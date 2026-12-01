@@ -43,8 +43,14 @@ export default function ProjectPage({
   const generation = useRef(0);
   const live = useRef(true);
   const retryButton = useRef(null);
-  // Set when a Try again was pressed: focus goes to the next failure's Try again, which replaces it.
+  const notFoundHeading = useRef(null);
+  // Set when a Try again was pressed: focus goes to the next failure's Try again, which replaces it,
+  // or to "Project not found" when the retry finds no project (review round 1).
   const focusRetry = useRef(false);
+  // Whether the prototype is mounted. A claim run again for the same account (main.jsx, as the page
+  // leaves the session-ended state) keeps it mounted while it runs, so the page under the dialog
+  // stays as it was; a claim that then fails or is blocked takes it away (review round 1).
+  const wasOpen = useRef(false);
   const sessionLostNow = useRef(onSessionLost);
   sessionLostNow.current = onSessionLost;
 
@@ -91,7 +97,9 @@ export default function ProjectPage({
     wasEnded.current = ended;
   }, [ended, id, replacing, read]);
 
-  const open = record.state === 'found' && claim === 'done';
+  const open = record.state === 'found' && (claim === 'done' || (claim === 'pending' && wasOpen.current));
+  // Recorded once the render is committed, so a render React discards never counts as mounted.
+  useLayoutEffect(() => { wasOpen.current = open; }, [open]);
   const projectName = record.state === 'found' ? record.project.name : null;
 
   // The title names the project once its record is read (`wording.md`).
@@ -111,9 +119,10 @@ export default function ProjectPage({
 
   useLayoutEffect(() => {
     if (open) { focusRetry.current = false; return; }
-    if (!focusRetry.current || !retryButton.current) return;
+    const target = retryButton.current ?? notFoundHeading.current;
+    if (!focusRetry.current || !target) return;
     focusRetry.current = false;
-    retryButton.current.focus();
+    target.focus();
   });
 
   if (open) {
@@ -142,7 +151,7 @@ export default function ProjectPage({
   if (record.state === 'notFound') {
     body = (
       <>
-        <h1>{TEXT.notFoundHeading}</h1>
+        <h1 ref={notFoundHeading} tabIndex={-1}>{TEXT.notFoundHeading}</h1>
         <p>{record.message}</p>
         <a className="project-page-link" href={LIST_PATH}>{TEXT.toProjects}</a>
       </>

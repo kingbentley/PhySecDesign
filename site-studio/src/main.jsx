@@ -49,9 +49,16 @@ const importSignInPage = () => import("./admin/SignInPage.jsx");
 function signInChunkAddress() {
   return chunkAddress(importSignInPage, "SignInPage");
 }
-/** The address of the chunk named `name` that `importer` loads, as the build wrote it; null if it cannot be found. */
+// How each page's chunk address is found in the text of its import, by the chunk's name: a fixed
+// pattern per page, not one built at run time (pull request 18, review round 1).
+const CHUNK_PATTERNS = {
+  SignInPage: /["'`]([^"'`]*SignInPage[^"'`]*\.jsx?)["'`]/,
+  ProjectsPage: /["'`]([^"'`]*ProjectsPage[^"'`]*\.jsx?)["'`]/,
+  ProjectPage: /["'`]([^"'`]*ProjectPage[^"'`]*\.jsx?)["'`]/,
+};
+/** The address of the chunk named `name` (a key of CHUNK_PATTERNS) that `importer` loads, as the build wrote it; null if it cannot be found. */
 function chunkAddress(importer, name) {
-  const found = new RegExp(`["'\`]([^"'\`]*${name}[^"'\`]*\\.jsx?)["'\`]`).exec(String(importer));
+  const found = CHUNK_PATTERNS[name]?.exec(String(importer));
   if (!found) return null;
   try {
     const address = new URL(found[1], import.meta.url);
@@ -548,8 +555,9 @@ function Start() {
   // as `{ accountId, status }` (status 'pending', 'done', 'blocked' or 'failed'), or null before any
   // claim. A claim runs each time a session read answers signed in as an account other than the last
   // one claimed, or the same account when its last claim failed or the page left the signed-in state
-  // since: at a signed-in load, after a sign-in on the full page (an in-place sign-in included) and on
-  // the project page's Try again. A read that fails or answers signed out claims nothing and clears
+  // since: at a signed-in load, after a sign-in on the full page (an in-place sign-in included), when
+  // the page leaves the session-ended state signed in (the dialog's sign-in, or a read finding the
+  // session signed in again; pull request 18, review round 1) and on the project page's Try again. A read that fails or answers signed out claims nothing and clears
   // nothing; so does a sign-out (it only forgets the last claim, `forgetClaim`). Claims run one after another, so an earlier account's claim can never complete after a
   // later one's. The Sites package (`none`) never claims.
   const [claim, setClaim] = useState(null);
@@ -574,9 +582,10 @@ function Start() {
     claimNow.current = null;
     setClaim(null);
   }, []);
-  const claimFor = useCallback((accountId) => {
+  // `again`: claim even when the last claim for this account is pending or done.
+  const claimFor = useCallback((accountId, { again = false } = {}) => {
     const last = claimNow.current;
-    if (last?.accountId === accountId && (last.status === "pending" || last.status === "done")) return;
+    if (!again && last?.accountId === accountId && (last.status === "pending" || last.status === "done")) return;
     runClaim(accountId);
   }, [runClaim]);
 
@@ -604,8 +613,13 @@ function Start() {
     if (next.kind !== "signedIn" && next.kind !== "ended" && pageOpen.current) pageOpen.current.loadedHidden = false;
     sessionApplied.current += 1;
     // Story 1.7, spec 4 (D-4): signed in, the project data is claimed before anything reads it; the
-    // claim's pending state is set with the session, in the same render.
-    if (next.kind === "signedIn") claimFor(next.accountId);
+    // claim's pending state is set with the session, in the same render. Leaving `ended` signed in
+    // claims again even as the same account: while the session-ended dialog was up, another tab may
+    // have claimed the data for another account, and this page's writes would all be refused
+    // (pull request 18, review round 1). Going into `ended` keeps the last claim and clears nothing,
+    // so the page under the dialog stays as it is; the project page keeps its prototype mounted
+    // while this claim runs.
+    if (next.kind === "signedIn") claimFor(next.accountId, { again: before === "ended" });
     // Leaving the signed-in page (a sign-out, a session found signed out, or one that cannot be
     // checked) forgets the last claim without clearing anything, so the next sign-in claims again,
     // even as the same account: another tab may have claimed for another account meanwhile (review

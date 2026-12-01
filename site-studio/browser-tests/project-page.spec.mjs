@@ -29,6 +29,21 @@ const notFoundHeading = (page) => page.getByRole("heading", { name: "Project not
 const isRecordPath = (url) => new URL(url).pathname === RECORD_PATH;
 const isListPath = (url) => new URL(url).pathname === "/api/v1/projects";
 
+/**
+ * Whether `request` carries `text` in its address (the path, and the query parameters decoded with
+ * `+` read as a space) or its body, as sent and decoded (pull request 18, review round 1). Headers
+ * are not read: the app sets none from project data.
+ */
+function carries(request, text) {
+  const decode = (value) => {
+    try { return decodeURIComponent(value.replace(/\+/g, " ")); } catch { return value; }
+  };
+  const url = new URL(request.url());
+  const body = request.postData() ?? "";
+  const parts = [url.href, decode(url.pathname), ...[...url.searchParams].flat(), body, decode(body)];
+  return parts.some((part) => part.includes(text));
+}
+
 /** Counts the requests the page sends to `path` from now on. */
 function countRequests(page, path) {
   let count = 0;
@@ -85,12 +100,14 @@ test("Data in browser: an edit at a project's address is autosaved to IndexedDB 
   await signInThroughApi(page.context(), second.origin, SECOND);
   await page.goto(`${second.origin}/projects/${project.id}`);
   await expect(prototype(page)).toHaveText("Site Survey Design");
-  const bodies = [];
-  page.on("request", (request) => { bodies.push(`${request.url()} ${request.postData() ?? ""}`); });
+  const requests = [];
+  page.on("request", (request) => { requests.push(request); });
   await renameDraft(page, "Drawings kept in this browser");
   await expect(draftName(page)).toHaveText("Drawings kept in this browser");
   await expect.poll(async () => (await readProjectData(page)).draftName).toBe("Drawings kept in this browser");
-  expect(bodies.filter((line) => line.includes("Drawings kept in this browser")), "no request carries the draft").toEqual([]);
+  // Decoded too, so a name sent as `?name=Drawings+kept+in+this+browser` or percent-encoded is caught.
+  const carrying = requests.filter((request) => carries(request, "Drawings kept in this browser")).map((request) => new URL(request.url()).pathname);
+  expect(carrying, "no request carries the draft").toEqual([]);
 });
 
 test("Reach the list: sent straight to the one project (mocked), the account menu's Projects, not marked current there, opens the list, and so does typing /projects (criterion 8; spec 3's V3)", async ({ page }, testInfo) => {
@@ -199,6 +216,22 @@ test("Load fails: a record read answering 500 shows the load-failure line with T
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(prototype(page)).toHaveText("Site Survey Design");
   await expect(page).toHaveTitle(`${PROTOTYPE_PROJECT.name} · Site Survey Design`);
+});
+
+test("Retry finds none: a record read answering 500, then Try again answered project_not_found, shows Project not found with focus on its heading (pull request 18, review round 1)", async ({ page }, testInfo) => {
+  const [first] = servers(testInfo);
+  await signInThroughApi(page.context(), first.origin, SIGN_IN_ADMIN);
+  await page.route(isRecordPath, (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: { code: "internal_error" } }) }));
+  await page.goto(`${first.origin}${PROTOTYPE_PATH}`);
+  await expect(page.getByText(LOAD_FAILED)).toBeVisible();
+  await page.unroute(isRecordPath);
+  await page.route(isRecordPath, (route) => route.fulfill({
+    status: 404, contentType: "application/json", body: JSON.stringify({ error: { code: "project_not_found", message: NOT_FOUND_TEXT } }),
+  }));
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expectNotFound(page);
+  await expect(notFoundHeading(page)).toBeFocused();
+  await page.unroute(isRecordPath);
 });
 
 test("Opening: while the record read is held, the page shows Opening the project… with the account menu, and not the prototype (D-8)", async ({ page }, testInfo) => {

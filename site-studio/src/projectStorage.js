@@ -41,6 +41,19 @@ export class ProjectDataClaimError extends Error {
   }
 }
 
+// The claims' opens that were reported blocked and are still waiting for the other tab, by IndexedDB
+// factory and database name (review round 1). A browser queues a later open of the same database
+// behind such an open, silently: it would wait without being reported blocked, and the project page
+// would show "Opening the project…" with no way on. So while one waits, a claim is refused as blocked
+// at once without opening; once the other tab lets go, the waiting open finishes (and is closed
+// unused) and the next claim opens as usual.
+const waitingOpens = new WeakMap();
+function waitingFor(indexedDB) {
+  let names = waitingOpens.get(indexedDB);
+  if (!names) { names = new Set(); waitingOpens.set(indexedDB, names); }
+  return names;
+}
+
 function claimDraftStore(indexedDB, databaseName, accountId) {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -49,11 +62,19 @@ function claimDraftStore(indexedDB, databaseName, accountId) {
       settled = true;
       reject(new ProjectDataClaimError(reason, cause));
     };
+    const waiting = waitingFor(indexedDB);
+    if (waiting.has(databaseName)) { fail('blocked'); return; }
     let request;
     try { request = openProjectDatabase(indexedDB, databaseName); } catch (cause) { fail('failed', cause); return; }
-    request.onblocked = () => fail('blocked');
-    request.onerror = () => fail('failed', request.error);
+    let reportedBlocked = false;
+    const stopWaiting = () => { if (reportedBlocked) waiting.delete(databaseName); };
+    request.onblocked = () => {
+      if (!settled) { reportedBlocked = true; waiting.add(databaseName); }
+      fail('blocked');
+    };
+    request.onerror = () => { stopWaiting(); fail('failed', request.error); };
     request.onsuccess = () => {
+      stopWaiting();
       const db = request.result;
       if (settled) { db.close(); return; } // opened only after being reported blocked: not used
       db.onversionchange = () => db.close();
@@ -124,16 +145,21 @@ export function createIndexedDbAdapter({ indexedDB = globalThis.indexedDB, datab
   function open() {
     if (!indexedDB) return Promise.reject(new Error('This browser does not support local project storage.'));
     if (!connection) {
-      connection = new Promise((resolve, reject) => {
+      let rejected = false;
+      const mine = new Promise((resolve, reject) => {
         const request = openProjectDatabase(indexedDB, databaseName);
-        request.onerror = () => reject(request.error || new Error('Could not open local project storage.'));
-        request.onblocked = () => reject(new Error('Local project storage is blocked by another open tab. Close it and reload.'));
+        request.onerror = () => { rejected = true; reject(request.error || new Error('Could not open local project storage.')); };
+        request.onblocked = () => { rejected = true; reject(new Error('Local project storage is blocked by another open tab. Close it and reload.')); };
         request.onsuccess = () => {
           const db = request.result;
-          db.onversionchange = () => { db.close(); connection = undefined; };
+          // Opened only after being reported blocked: nothing can use it, so it is closed, not kept
+          // (review round 1, as `claimDraftStore` does).
+          if (rejected) { db.close(); return; }
+          db.onversionchange = () => { db.close(); if (connection === mine) connection = undefined; };
           resolve(db);
         };
-      }).catch(error => { connection = undefined; throw error; });
+      }).catch(error => { if (connection === mine) connection = undefined; throw error; });
+      connection = mine;
     }
     return connection;
   }
@@ -168,6 +194,16 @@ export function createIndexedDbAdapter({ indexedDB = globalThis.indexedDB, datab
         put.onsuccess = () => done(put.result);
       };
     }),
+    /**
+     * Lets go of the connection (review round 1): transactions already started finish, as closing
+     * an IndexedDB connection waits for them; an open still running is closed as it completes. A
+     * later read or write opens a new connection.
+     */
+    close: () => {
+      const current = connection;
+      connection = undefined;
+      return current ? current.then(db => db.close(), () => {}) : Promise.resolve();
+    },
   };
 }
 
@@ -194,7 +230,12 @@ export function createProjectPersistence(adapter = createIndexedDbAdapter()) {
     writeQueue = next;
     return next;
   }
-  return { load, save, flush: () => writeQueue };
+  // Lets go of the adapter's connection once the saves already queued have finished (review round
+  // 1); used when the workspace unmounts. A later load or save opens it again.
+  function close() {
+    return writeQueue.catch(() => {}).then(() => adapter.close?.());
+  }
+  return { load, save, flush: () => writeQueue, close };
 }
 
 /**
@@ -241,6 +282,10 @@ export function useProjectStore(initial = createDemoProject, { accountId = null 
     });
     return () => { active = false; };
   }, [persistence]);
+
+  // The workspace unmounting (an in-place sign-out, say) lets go of its IndexedDB connection once its
+  // queued saves have finished, so repeated sign-ins do not keep one connection each (review round 1).
+  useEffect(() => () => { persistence.close(); }, [persistence]);
 
   useEffect(() => {
     if (!ready || readFailed) return;

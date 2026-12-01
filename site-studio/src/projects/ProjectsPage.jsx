@@ -71,12 +71,14 @@ function CreateForm({ accountId, onCancel, onCreated, onUnsettled, onLateSuccess
       result = await createProject({ accountId, name }, { onLateSuccess });
       // Nothing is shown until the session read answers (story 1.6's E1).
       if (result.kind === 'signedOut') lost = await onSessionLost();
+      // Still sending until the success is handled (the list read again, then the form closed), so a
+      // second press cannot create the project twice (review round 1).
+      if (result.kind === 'created' && live.current) await onCreated(result.project);
     } finally {
       inFlight.current = false;
       if (live.current) setSending(false);
     }
-    if (!live.current) return;
-    if (result.kind === 'created') { onCreated(result.project); return; }
+    if (!live.current || result.kind === 'created') return;
     if (result.kind === 'field') {
       setError(result.message);
       field.current?.focus();
@@ -135,6 +137,9 @@ export default function ProjectsPage({
   const [status, setStatus] = useState(null);
   const generation = useRef(0);
   const live = useRef(true);
+  // The projects of the last list read that answered, kept for a create whose list read fails while
+  // the list is not shown (review round 1).
+  const lastProjects = useRef([]);
   const heading = useRef(null);
   const createButton = useRef(null);
   const retryButton = useRef(null);
@@ -182,14 +187,22 @@ export default function ProjectsPage({
     }
     if (first && currentPath() !== LIST_PATH) replaceAddress(LIST_PATH);
     if (outcome.kind === 'list') {
+      lastProjects.current = outcome.projects;
       setList({ state: 'loaded', projects: outcome.projects });
       setCanCreate(outcome.canCreate);
       return outcome;
     }
     if (added && outcome.kind !== 'signedOut') {
-      setList((current) => (current.state === 'loaded' && !current.projects.some((project) => project.id === added.id)
-        ? { ...current, projects: [...current.projects, added] }
-        : current));
+      // The created project is shown from the create's reply: added to the list shown, or, when the
+      // list is not shown (its read failed, or one is running), to the last list read that answered,
+      // so its link exists and takes focus (review round 1).
+      setList((current) => {
+        const projects = current.state === 'loaded' ? current.projects : lastProjects.current;
+        if (projects.some((project) => project.id === added.id)) return current.state === 'loaded' ? current : { state: 'loaded', projects };
+        // Kept as the last list too, so a later create whose read fails does not drop this one.
+        lastProjects.current = [...projects, added];
+        return { state: 'loaded', projects: lastProjects.current };
+      });
       return outcome;
     }
     let message = TEXT.loadFailed;

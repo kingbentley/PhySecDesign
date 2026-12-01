@@ -238,6 +238,14 @@ test("Claim blocked: another tab holding the project data open at version 1 bloc
   await expect(prototype(page)).toHaveCount(0);
   await expect(page.locator(".account-trigger")).toBeVisible();
   await expectAccessible(page);
+  // Try again while that tab still holds the data: the blocked line and its Try again stay, with focus
+  // on it, rather than "Opening the project…" with no way on (pull request 18, review round 1).
+  await page.getByRole("button", { name: "Try again" }).click();
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
+  await expect(page.getByText(OPENING)).toHaveCount(0);
+  await expect(page.getByText(CLAIM_BLOCKED)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeFocused();
+  await expect(prototype(page)).toHaveCount(0);
   await holder.evaluate(() => window.__held.close());
   await holder.close();
   await page.getByRole("button", { name: "Try again" }).click();
@@ -268,6 +276,53 @@ test("Back again in place: SECOND signs out in tab 1; tab 2 signs in as another 
   expect(await page.evaluate(() => window.__tabOne), "no reload").toBe(true);
   await renameDraft(page, "Second's drawings after coming back");
   await expect.poll(async () => (await readProjectData(page)).draftName).toBe("Second's drawings after coming back");
+  expect((await readProjectData(page)).owner).toBe(secondId);
+  await expect(page.getByRole("alert").filter({ hasText: "Local save failed" })).toHaveCount(0);
+});
+
+test("Back again from the dialog: SECOND's session ends while tab 1 shows its project; tab 2 signs in as another account, which claims the data, and signs out; SECOND signing in again in tab 1's session-ended dialog claims it back, the page under the dialog stays, and its edits are saved (D-4; pull request 18, review round 1)", async ({ page, context, playwright }, testInfo) => {
+  // Tab 1 hears no other tab, so only its own visibility read finds the session ended.
+  await page.addInitScript(() => {
+    window.BroadcastChannel = class {
+      postMessage() {}
+      addEventListener() {}
+      removeEventListener() {}
+      close() {}
+    };
+  });
+  const { second, project, other, secondId } = await editedAsSecond({ page, playwright }, testInfo, "dialogback", "Second's drawings before the dialog");
+  await page.evaluate(() => { window.__tabOne = true; });
+  const tab2 = await context.newPage();
+  await tab2.goto(`${second.origin}/projects/${project.id}`);
+  await expect(prototype(tab2)).toHaveText("Site Survey Design");
+  await signOutFromMenu(tab2);
+  await fillSignIn(tab2, other);
+  await expect(prototype(tab2)).toHaveText("Site Survey Design");
+  const otherId = await accountIdOf(tab2, second.origin);
+  // The other account's claim cleared SECOND's draft (its prototype then autosaves the demo project).
+  const claimed = await readProjectData(tab2);
+  expect(claimed.owner).toBe(otherId);
+  expect(claimed.draftName).not.toBe("Second's drawings before the dialog");
+  await signOutFromMenu(tab2);
+  await tab2.close();
+  // A visibility read in tab 1 finds the session signed out: the session-ended dialog over the project.
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  const dialog = page.getByRole("dialog", { name: "Your session has ended" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("Email").fill(SECOND.email);
+  await dialog.getByLabel("Password").fill(SECOND.password);
+  await dialog.getByRole("button", { name: "Sign in" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(prototype(page)).toHaveText("Site Survey Design");
+  expect(await page.evaluate(() => window.__tabOne), "no reload").toBe(true);
+  // The page under the dialog stayed: the prototype still shows the draft it held in memory.
+  await expect(draftName(page)).toHaveText("Second's drawings before the dialog");
+  await expect.poll(async () => (await readProjectData(page)).owner, { message: "claimed back for SECOND" }).toBe(secondId);
+  await renameDraft(page, "Second's drawings after the dialog");
+  await expect.poll(async () => (await readProjectData(page)).draftName).toBe("Second's drawings after the dialog");
   expect((await readProjectData(page)).owner).toBe(secondId);
   await expect(page.getByRole("alert").filter({ hasText: "Local save failed" })).toHaveCount(0);
 });

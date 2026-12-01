@@ -322,3 +322,89 @@ test('a claim closes a version 1 connection, and version 1 code cannot open the 
   assert.equal(reopen, 'VersionError');
   assert.deepEqual(indexedDB.entries(), { owner: 'account-a' });
 });
+
+// Pull request 18, review round 1 (findings 5 to 7).
+
+const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setTimeout(resolve, 0)); };
+/** A tab of the pre-1.7 code that ignores versionchange, holding the database open at version 1. */
+const holdAtVersion1 = indexedDB => new Promise((resolve, reject) => {
+  const request = indexedDB.open(DB, 1);
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+});
+
+test('an adapter open rejected as blocked that later succeeds is closed, not kept (review round 1, finding 5)', async () => {
+  const indexedDB = createFakeIndexedDB();
+  indexedDB.seed({ current: draft('A draft') });
+  const holder = await holdAtVersion1(indexedDB);
+  const adapter = createIndexedDbAdapter({ indexedDB });
+  await assert.rejects(adapter.read(), /blocked/);
+  holder.close(); // the blocked open now finishes, after its promise has already rejected
+  await settle();
+  assert.equal(indexedDB.version(), 2, 'the late open did complete');
+  assert.equal(indexedDB.openConnections(), 0, 'and its connection was closed');
+  // The adapter is still usable: the next read opens afresh.
+  assert.equal((await adapter.read()).name, 'A draft');
+});
+
+test('closing the adapter lets go of its connection, lets a transaction already started finish, and a later use opens again (review round 1, finding 6)', async () => {
+  const indexedDB = createFakeIndexedDB();
+  await claimProjectData({ accountId: 'account-a', indexedDB, storage: createFakeStorage() });
+  const adapter = createIndexedDbAdapter({ indexedDB, accountId: 'account-a' });
+  await adapter.write(draft('Before closing'));
+  assert.equal(indexedDB.openConnections(), 1);
+  await adapter.close();
+  assert.equal(indexedDB.openConnections(), 0);
+  // A write already on its way when the adapter is closed still lands; the open it started is closed after.
+  const writing = adapter.write(draft('Written while closing'));
+  const closing = adapter.close();
+  await writing;
+  await closing;
+  await settle();
+  assert.equal(indexedDB.entries().current.name, 'Written while closing');
+  assert.equal(indexedDB.openConnections(), 0);
+  // An open still running when the adapter is closed is closed as it completes.
+  const fresh = createIndexedDbAdapter({ indexedDB, accountId: 'account-a' });
+  const reading = fresh.read();
+  await fresh.close();
+  assert.equal((await reading).name, 'Written while closing');
+  await settle();
+  assert.equal(indexedDB.openConnections(), 0);
+  assert.equal((await fresh.read()).name, 'Written while closing');
+  await fresh.close();
+  assert.equal(indexedDB.openConnections(), 0);
+});
+
+test('closing the persistence waits for the saves already queued, then lets go of the connection (review round 1, finding 6)', async () => {
+  const indexedDB = createFakeIndexedDB();
+  await claimProjectData({ accountId: 'account-a', indexedDB, storage: createFakeStorage() });
+  const persistence = createProjectPersistence(createIndexedDbAdapter({ indexedDB, accountId: 'account-a' }));
+  await persistence.load();
+  const saving = persistence.save(draft('Queued before closing'));
+  await persistence.close();
+  await saving;
+  assert.equal(indexedDB.entries().current.name, 'Queued before closing');
+  await settle();
+  assert.equal(indexedDB.openConnections(), 0);
+});
+
+test('a claim asked again while an earlier open still waits for the other tab is refused as blocked at once, without another open; once the tab lets go, a claim completes (review round 1, finding 7)', async () => {
+  const fake = createFakeIndexedDB();
+  fake.seed({ current: draft('A draft') });
+  let opens = 0;
+  const indexedDB = { open: (...args) => { opens += 1; return fake.open(...args); } };
+  const holder = await holdAtVersion1(fake);
+  const storage = createFakeStorage(reviewKeys);
+  await assert.rejects(claimProjectData({ accountId: 'account-a', indexedDB, storage }), error => error.reason === 'blocked');
+  assert.equal(opens, 1);
+  await assert.rejects(claimProjectData({ accountId: 'account-a', indexedDB, storage }), error => error.reason === 'blocked');
+  assert.equal(opens, 1, 'no second open queued behind the waiting one');
+  assert.equal(storage.keys().length, 2, 'nothing swept by a refused claim');
+  holder.close();
+  await settle();
+  assert.equal(fake.openConnections(), 0, 'the waiting open finished and was closed unused');
+  assert.deepEqual(await claimProjectData({ accountId: 'account-a', indexedDB, storage }), { cleared: true });
+  assert.equal(opens, 2);
+  assert.deepEqual(fake.entries(), { owner: 'account-a' });
+  assert.deepEqual(storage.keys(), []);
+});

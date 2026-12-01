@@ -583,6 +583,77 @@ test("Create, pending: pressing Create twice sends one request, with Create and 
   expect(creates(), "still one request").toBe(1);
 });
 
+test("Create, list read held: while the list read after a create is held, Create stays disabled and a second press (Enter or the button) sends no second create (pull request 18, review round 1)", async ({ page }, testInfo) => {
+  const [, second] = servers(testInfo);
+  await signInContext(page.context(), second.origin, SECOND);
+  await page.goto(`${second.origin}/projects`);
+  await createButton(page).click();
+  await nameField(page).fill("Pressed During The Refresh");
+  let posted = false;
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(isPath(PROJECTS_PATH), async (route) => {
+    if (route.request().method() === "POST") {
+      posted = true;
+      return route.fallback();
+    }
+    if (!posted) return route.fallback();
+    await held;
+    return route.fallback();
+  });
+  const creates = countRequests(page, "POST", PROJECTS_PATH);
+  const refresh = page.waitForRequest((request) => request.method() === "GET" && new URL(request.url()).pathname === PROJECTS_PATH);
+  const reply = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === PROJECTS_PATH);
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  const { project } = await (await reply).json();
+  await refresh;
+  // The create has succeeded and the list read is held: the form is still sending.
+  const submit = page.locator(".projects-form button[type=submit]");
+  await expect(submit).toBeDisabled();
+  await expect(submit).toHaveText("Creating…");
+  await nameField(page).press("Enter");
+  await submit.click({ force: true });
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
+  expect(creates(), "one create while the list read is held").toBe(1);
+  release();
+  await expect(page.getByRole("status")).toHaveText("Project created.");
+  await expect(projectLink(page, project.id)).toBeFocused();
+  await expect(nameField(page)).toHaveCount(0);
+  expect(creates(), "still one create").toBe(1);
+  await page.unroute(isPath(PROJECTS_PATH));
+});
+
+test("Create, list already failed: a create made while the list shows its load failure, whose list read fails too, shows the new project with focus on its link (pull request 18, review round 1)", async ({ page }, testInfo) => {
+  const [, second] = servers(testInfo);
+  await signInContext(page.context(), second.origin, SECOND);
+  await page.goto(`${second.origin}/projects`);
+  await createButton(page).click();
+  await nameField(page).fill("Made While The List Failed");
+  // The first create is answered 500 (no answer, D-9): the list is read again, and that read fails,
+  // so the list shows its load failure with the form still open. Every later list read fails too.
+  let refusedOnce = false;
+  await page.route(isPath(PROJECTS_PATH), (route) => {
+    if (route.request().method() === "POST") {
+      if (refusedOnce) return route.fallback();
+      refusedOnce = true;
+      return route.fulfill(jsonReply({ error: { code: "internal_error", message: "x" } }, 500));
+    }
+    return refusedOnce ? route.fulfill(jsonReply({ error: { code: "internal_error", message: "x" } }, 500)) : route.fallback();
+  });
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page.locator(".projects-form-alert")).toHaveText(NO_ANSWER);
+  await expect(page.locator(".projects-failure")).toContainText(LOAD_FAILED);
+  // The second create succeeds; its list read fails.
+  const reply = page.waitForResponse((response) => response.request().method() === "POST" && response.status() === 200 && new URL(response.url()).pathname === PROJECTS_PATH);
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  const { project } = await (await reply).json();
+  await expect(page.getByRole("status")).toHaveText("Project created.");
+  await expect(projectLink(page, project.id)).toHaveText("Made While The List Failed");
+  await expect(projectLink(page, project.id)).toBeFocused();
+  await expect(nameField(page)).toHaveCount(0);
+  await page.unroute(isPath(PROJECTS_PATH));
+});
+
 test("Create, no answer: a reply held past the time limit shows the no-answer line and reads the list again; the create is not abandoned, and its late success puts the project in the list (D-9)", async ({ page }, testInfo) => {
   const [, second] = servers(testInfo);
   await signInContext(page.context(), second.origin, SECOND);

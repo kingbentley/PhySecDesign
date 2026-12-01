@@ -693,3 +693,17 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Raised by the Blind Hunter review and confirmed by reading the folder. Codacy reports no issue there on `develop` today, and the brief named the paths to exclude.
   owner: none named.
   Status: open, deferred.
+
+## Deferred from: story 1.7, review round 1 of pull request 18 (2026-11-30)
+
+- source_spec: `_bmad-output/specs/spec-story-1-7-projects-list-and-creating-a-project/stories/review-round-1.md`
+  summary: An account dialog (My account, Invite a person) opened from the project page's own header while the project is still loading closes when the prototype mounts, because the header's `AccountMenu` is unmounted and the prototype's own one mounted in its place (`src/projects/ProjectPage.jsx`, the `open` branch).
+  evidence: CodeRabbit, pull request 18, comment 4747915219, checked against the code on 2026-11-30: the page renders a different `AccountMenu` before and after `open`, and the dialog's state lives in the menu. The window is the record read plus the claim (normally under a second); keeping one menu mounted across the change, or holding the change until the dialog closes, is a heavier change than the round allows. Declined in review round 1 on the orchestrator's verdict.
+  owner: none named.
+  Status: open, deferred.
+
+- source_spec: `_bmad-output/specs/spec-story-1-7-projects-list-and-creating-a-project/stories/review-round-1.md`
+  summary: After a sign-in in the session-ended dialog claims the browser's project data back from another account, the project the prototype still holds in memory is not written until the next edit, so closing the tab straight after signing in loses it.
+  evidence: Blind Hunter review of review round 1, checked 2026-11-30: the re-claim clears the other account's draft and records this account as owner, and `useProjectStore` saves only when the project changes. Before this round the same draft could not be saved at all (every write refused). A save on the claim's completion would need `App.jsx` (or the store) to hear of the claim, which is outside the round's scope. Severity medium; rare (it needs another account to claim in another tab while the dialog is up).
+  owner: none named.
+  Status: open, deferred.
