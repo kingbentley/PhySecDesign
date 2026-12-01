@@ -46,3 +46,18 @@ export function observeAddress(callback) {
     window.removeEventListener('popstate', callback);
   };
 }
+
+/**
+ * The canonical address of the project a path under `/projects/` names (story 1.7, spec 4; D-8):
+ * `/projects/<id>` with the identifier in lower case, for a path that is `/projects/<id>` or
+ * `/projects/<id>/` and whose identifier, in lower case, matches `idPattern` (shared/projects.ts's
+ * `PROJECT_ID_PATTERN`, passed in so that this module keeps no imports). Null for anything else:
+ * "Project not found", with no request.
+ */
+export function canonicalProjectPath(pathname, idPattern) {
+  const rest = pathname.startsWith(`${LIST_PATH}/`) ? pathname.slice(LIST_PATH.length + 1) : null;
+  if (rest === null) return null;
+  const id = (rest.endsWith('/') ? rest.slice(0, -1) : rest).toLowerCase();
+  if (id.includes('/') || !idPattern.test(id)) return null;
+  return projectPath(id);
+}

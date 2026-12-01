@@ -667,6 +667,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Story 1.7 spec 3's review (Verification Gap, V3), 2026-11-30: only `projects.spec.mjs` "Menu: …" asserts `aria-current="page"`, on the list; making `projectsCurrent` default to true would pass every test. For story 1.7 spec 4, which owns criterion 8's test from a project page: open the menu there and assert the link's `href` and no `aria-current`.
   owner: story 1.7 spec 4 (a project's address and clearing browser data), which adds the check at a project's address.
   Status: open, deferred.
+  update (2026-11-30, story 1.7 spec 4, built): covered. `project-page.spec.mjs` "Reach the list: …" opens the menu in the prototype at a project's address and "Unknown and malformed: …" on the project page's own header; both assert the link's `href="/projects"` and no `aria-current`. Passing in chromium and webkit-iphone.
 
 ## Deferred from: story 1.7 spec 2 (2026-11-30)
 
@@ -674,4 +675,13 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: No test proves that `App.jsx` builds its project store with the session's account id (`useProjectStore(undefined, { accountId: account?.accountId ?? null })`); dropping or mistyping the argument would make every signed-in read empty and every save refused once spec 4 claims.
   evidence: Verification-gap review layer: no unit or browser test imports `useProjectStore`; spec 4 lists "the owner not passed to the store" as a deliberate breakage its browser tests must catch.
   owner: story 1.7 spec 4.
+  Status: open, deferred.
+  update (2026-11-30, story 1.7 spec 4, built): covered. The deliberate breakage "the owner not passed to the store" (`useProjectStore(undefined)` in `App.jsx`, made, built and reverted) failed `project-page.spec.mjs` "Data in browser: …" in chromium (no draft stored). `App.jsx` is unchanged.
+
+## Deferred from: story 1.7 spec 4 (2026-11-30)
+
+- source_spec: `_bmad-output/specs/spec-story-1-7-projects-list-and-creating-a-project/stories/4-project-address-and-clearing.md`
+  summary: The prototype's own header fails axe's colour-contrast rule at three places: `.breadcrumb > span:nth-child(1)`, `.stage-badge` and `.draft-status` (`App.jsx`, not changed by story 1.7).
+  evidence: Story 1.7 spec 4's first browser run with axe over the whole `.app-header` at a project's address (chromium, 2026-11-30) reported those three serious violations; the spec's tests now run axe on the account menu inside it and on the project page's own states. Pre-existing: the elements and their styles are the prototype's.
+  owner: none named (a prototype accessibility pass, UX section 10).
   Status: open, deferred.
