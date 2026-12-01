@@ -685,3 +685,11 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Story 1.7 spec 4's first browser run with axe over the whole `.app-header` at a project's address (chromium, 2026-11-30) reported those three serious violations; the spec's tests now run axe on the account menu inside it and on the project page's own states. Pre-existing: the elements and their styles are the prototype's.
   owner: none named (a prototype accessibility pass, UX section 10).
   Status: open, deferred.
+
+## Deferred from: Codacy fix, round two (2026-11-30)
+
+- source_spec: `_bmad-output/implementation-artifacts/codacy-fix-2026-11-30.md`
+  summary: `site-studio/deploy/probe/` (a committed password fixture and a workerd probe run by the self-hosting smoke test) is test tooling but is still analysed by Codacy.
+  evidence: Raised by the Blind Hunter review and confirmed by reading the folder. Codacy reports no issue there on `develop` today, and the brief named the paths to exclude.
+  owner: none named.
+  Status: open, deferred.
