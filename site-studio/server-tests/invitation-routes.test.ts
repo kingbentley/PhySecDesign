@@ -506,8 +506,10 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       setupId: string;
       code: string;
       cookies?: Record<string, string>;
-      /** The account the page shows, for story 1.6's account-changing routes (spec 4b). */
+      /** The account the page shows, for story 1.6's account-changing routes (spec 4b) and story 1.7's create. */
       accountId?: string;
+      /** A project made through the create route, for story 1.7's record read. */
+      projectId?: string;
     }
     const prepare: Partial<Record<RouteId, (admin: Admin) => Promise<TwoStepPrepared>>> = {
       twoStepConfirm: async (admin) => {
@@ -533,6 +535,13 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       accountName: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
       accountPassword: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
       signOutOthers: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
+      // Story 1.7, spec 1.
+      projectCreate: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
+      project: async (admin) => {
+        const made = await post(admin.installed.env, ROUTES.projectCreate.path, { accountId: admin.adminId, name: "Head office" }, { cookies: admin.cookies });
+        expect(made.status, await made.clone().text()).toBe(200);
+        return { setupId: "", code: "", projectId: ((await made.json()) as { project: { id: string } }).project.id };
+      },
     };
     const none: TwoStepPrepared = { setupId: "", code: "" };
 
@@ -567,6 +576,10 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       accountName: (_secret, _installed, two) => ({ accountId: two.accountId, name: "Dana Renamed" }),
       accountPassword: (_secret, _installed, two) => ({ accountId: two.accountId, currentPassword: ADMIN_PASSWORD, newPassword: NEW_PASSWORD }),
       signOutOthers: (_secret, _installed, two) => ({ accountId: two.accountId }),
+      // Story 1.7, spec 1: the list, the create and the record read (its id in the query string).
+      projects: () => ({}),
+      projectCreate: (_secret, _installed, two) => ({ accountId: two.accountId, name: "Head office" }),
+      project: (_secret, _installed, two) => ({ id: two.projectId }),
     };
 
     const reached: Record<string, string[]> = {};
@@ -593,9 +606,11 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       const before = await countRows(installed, USERS_TABLE);
       installed.calls.clear();
       const input = inputs[id](secret, installed, two);
+      // A GET's input travels as its query string (story 1.7's record read takes an id).
+      const query = new URLSearchParams(input as Record<string, string>).toString();
       const response =
         route.method === "GET"
-          ? await get(installed.env, route.path, { cookies })
+          ? await get(installed.env, query ? `${route.path}?${query}` : route.path, { cookies })
           : await post(installed.env, route.path, input, { cookies });
       expect(response.status, `${id}: ${await response.clone().text()}`).toBe(200);
       reached[id] = [...installed.calls.keys()].sort();
@@ -606,6 +621,10 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
     expect(reaching("createFirstAdministrator")).toEqual(["setup"]);
     expect(reaching("acceptInvitation")).toEqual(["acceptInvite"]);
     expect(reaching("createInvitation")).toEqual(["invite"]);
+    // Story 1.7, spec 1: each project route reaches its own operation only.
+    expect(reaching("createProject")).toEqual(["projectCreate"]);
+    expect(reaching("listProjects")).toEqual(["projects"]);
+    expect(reaching("projectRecord")).toEqual(["project"]);
     expect(Object.keys(usersAdded).filter((id) => usersAdded[id] !== 0).sort()).toEqual(["acceptInvite", "setup"]);
     expect(Object.keys(reached).sort()).toEqual(Object.keys(ROUTES).sort());
   });

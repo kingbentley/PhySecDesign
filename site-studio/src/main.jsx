@@ -25,6 +25,8 @@ import {
   writePendingName,
 } from "./account/pendingInput.js";
 import { REFUSALS } from "../shared/refusal.ts";
+import { currentPath, isLandingPath, isProjectPath, observeAddress } from "./projects/projectAddress.js";
+import { claimProjectData } from "./projectStorage.js";
 import "./styles.css";
 // The session-ended dialog's own styles, here so its opaque backdrop is drawn even when the sign-in
 // form's code could not be loaded (story 1.6, spec 7a1).
@@ -45,7 +47,18 @@ const importSignInPage = () => import("./admin/SignInPage.jsx");
  * browser fetches afresh. Null if the address cannot be found: the retry then asks as before.
  */
 function signInChunkAddress() {
-  const found = /["'`]([^"'`]*SignInPage[^"'`]*\.jsx?)["'`]/.exec(String(importSignInPage));
+  return chunkAddress(importSignInPage, "SignInPage");
+}
+// How each page's chunk address is found in the text of its import, by the chunk's name: a fixed
+// pattern per page, not one built at run time (pull request 18, review round 1).
+const CHUNK_PATTERNS = {
+  SignInPage: /["'`]([^"'`]*SignInPage[^"'`]*\.jsx?)["'`]/,
+  ProjectsPage: /["'`]([^"'`]*ProjectsPage[^"'`]*\.jsx?)["'`]/,
+  ProjectPage: /["'`]([^"'`]*ProjectPage[^"'`]*\.jsx?)["'`]/,
+};
+/** The address of the chunk named `name` (a key of CHUNK_PATTERNS) that `importer` loads, as the build wrote it; null if it cannot be found. */
+function chunkAddress(importer, name) {
+  const found = CHUNK_PATTERNS[name]?.exec(String(importer));
   if (!found) return null;
   try {
     const address = new URL(found[1], import.meta.url);
@@ -77,6 +90,48 @@ const SetupPage = lazy(() => import("./admin/SetupPage.jsx"));
 const SignInPage = lazy(() => loadSignIn({ retry: true }));
 const SignInUnknown = lazy(() => loadSignIn({ retry: true }).then((module) => ({ default: module.SignInUnknown })));
 const InvitationPage = lazy(() => import("./admin/InvitationPage.jsx"));
+// The projects list (story 1.7, spec 3) loads when a signed-in address other than a project's shows it,
+// and the project page (spec 4) at a project's address. A load that fails is tried once more
+// (orchestrator ruling of 2026-11-30, Claude, accepted on Kevin's instruction, which gives the project
+// page the same retry), as the sign-in page's is (`loadSignIn`); a second failure shows the page's
+// load failure.
+const importProjectsPage = () => import("./projects/ProjectsPage.jsx");
+const ProjectsPage = lazy(() => importProjectsPage().catch(() => retryPage(importProjectsPage, "ProjectsPage")));
+const importProjectPage = () => import("./projects/ProjectPage.jsx");
+const ProjectPage = lazy(() => importProjectPage().catch(() => retryPage(importProjectPage, "ProjectPage")));
+
+/**
+ * The one retry of a page's code (`importer`, whose chunk is named `name`). The build's preload asks
+ * for each stylesheet once per document, so the page's stylesheets are asked for again here, each
+ * with a query added (a failed one is then loaded, a loaded one fetched again harmlessly), and the
+ * code is asked for again: when only a stylesheet failed, the code is already loaded. A failed import
+ * of the code itself is kept as failed for the life of the document, so if asking again fails, the
+ * code is asked for with a query added, which the browser fetches afresh, as `loadSignIn` does.
+ */
+async function retryPage(importer, name) {
+  await Promise.all([...document.querySelectorAll(`link[rel="stylesheet"][href*="${name}"]`)].map(reloadStylesheet));
+  try {
+    return await importer();
+  } catch (error) {
+    const address = chunkAddress(importer, name);
+    if (!address) throw error;
+    return import(/* @vite-ignore */ `${address}?retry=1`);
+  }
+}
+
+/** Replaces a stylesheet link with one asking for it afresh; resolves once it has loaded, rejects if it fails again. */
+function reloadStylesheet(link) {
+  return new Promise((resolve, reject) => {
+    const address = new URL(link.href);
+    address.searchParams.set("retry", "1");
+    const fresh = document.createElement("link");
+    fresh.rel = "stylesheet";
+    fresh.href = address.href;
+    fresh.addEventListener("load", () => { link.remove(); resolve(); }, { once: true });
+    fresh.addEventListener("error", () => { fresh.remove(); reject(new Error("A page's stylesheet could not be loaded.")); }, { once: true });
+    link.after(fresh);
+  });
+}
 
 const SESSION_ENDED_HEADING = "Your session has ended";
 const SESSION_ENDED_TEXT = "Sign in again to carry on. What you were doing is kept on this page.";
@@ -279,6 +334,14 @@ function observeHash(callback) {
   return () => window.removeEventListener("hashchange", callback);
 }
 
+/**
+ * A signed-in session marked as a landing (story 1.7, D-5): the projects list's first read then
+ * decides where the page goes. Any other session as it is.
+ */
+function withLanding(session, landing) {
+  return landing && session.kind === "signedIn" ? { ...session, landing: true } : session;
+}
+
 /** The reviewer link in the hash, only when it is well formed (D-14, A-23); otherwise null. */
 function wellFormedReviewLink(hash) {
   const access = readReviewLink(hash);
@@ -301,8 +364,19 @@ function wellFormedReviewLink(hash) {
 // Story 1.6, spec 8 (D-14): `pending` holds the pending input's parts for the app: `input` (My
 // account's unsaved name, held here), `offer` (the notice, or null), `myAccountRequest` (Review
 // opens My account) and `signOut` (the warning's check and the removal before a sign-out).
-function Signed({ session, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onRetry, onDeliberateOpening, onSessionRotated, ended, pending }) {
+//
+// Story 1.7, spec 3 (D-5, D-6): signed in (or in `ended`), the page is chosen by the address, after a
+// reviewer link: a project's address (anything under /projects/) shows the project page, and every
+// other address the projects list, with the same props, which replaces the address with /projects
+// (or, on a landing with exactly one project, with that project's, and the project page shows). Where
+// there is no server (`none`) the prototype shows at every address, as before.
+//
+// Story 1.7, spec 4 (D-4, D-8): the project page mounts the prototype only once the project's record
+// is read and the browser's project data is claimed for the account the session shows now. `claim` is
+// the last claim `Start` ran, `{ accountId, status }`; a claim for another account counts as pending.
+function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onRetry, onDeliberateOpening, onSessionRotated, ended, pending }) {
   const hash = useSyncExternalStore(observeHash, currentHash);
+  const path = useSyncExternalStore(observeAddress, currentPath);
   if (session.kind === "signedIn" || session.kind === "ended" || session.kind === "none") {
     const access = readReviewLink(hash);
     const withAccount = session.kind !== "none";
@@ -310,18 +384,41 @@ function Signed({ session, onSignedIn, onSignedOut, onSessionEnded, onSessionCha
     // name saved on My account is applied with the same key and <App> is not remounted (story 1.6).
     // The identifier goes to My account too, which shows only this account (pull request 14, review round 1).
     const account = withAccount ? { name: session.name, role: session.role, accountId: session.accountId } : null;
-    const page = access
-      ? <RevisionReviewPage key={hash} access={access}/>
-      : (
-        <App
-          key={withAccount ? `account:${session.accountId}` : "none"} account={account}
-          onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}
-          onSessionLost={onSessionLost} onDeliberateOpening={withAccount ? onDeliberateOpening : undefined}
-          onSessionRotated={withAccount ? onSessionRotated : undefined}
-          pendingInput={withAccount ? pending?.input : undefined} pendingOffer={withAccount ? pending?.offer ?? null : null}
-          myAccountRequest={pending?.myAccountRequest ?? 0} pendingSignOut={withAccount ? pending?.signOut : undefined}
-        />
+    const menu = {
+      onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated,
+      pendingInput: pending?.input, myAccountRequest: pending?.myAccountRequest ?? 0, pendingSignOut: pending?.signOut,
+    };
+    let page;
+    if (access) page = <RevisionReviewPage key={hash} access={access}/>;
+    else if (withAccount && isProjectPath(path)) {
+      // Keyed by the address too: a project page replaced by its canonical address starts afresh.
+      page = (
+        <Lazy page="project">
+          <ProjectPage
+            key={`account:${session.accountId}:${path}`} path={path} account={account}
+            claim={claim?.accountId === session.accountId ? claim.status : "pending"} onRetryClaim={() => onRetryClaim(session.accountId)}
+            ended={session.kind === "ended"}
+            pendingInput={pending?.input} pendingOffer={pending?.offer ?? null} myAccountRequest={pending?.myAccountRequest ?? 0}
+            pendingSignOut={pending?.signOut}
+            onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging} onSessionLost={onSessionLost}
+            onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated}
+          />
+        </Lazy>
       );
+    } else if (withAccount) {
+      page = (
+        <Lazy page="projects">
+          <ProjectsPage
+            key={`account:${session.accountId}`} account={account} landing={session.landing === true} onLandingUsed={onLandingUsed}
+            ended={session.kind === "ended"}
+            pendingOffer={pending?.offer ?? null} {...menu}
+          />
+        </Lazy>
+      );
+    } else {
+      // No server (`none`): no account, no claim, the prototype as before.
+      page = <App key="none" account={null}/>;
+    }
     return (
       <>
         {page}
@@ -454,6 +551,43 @@ function Start() {
     return () => window.removeEventListener("storage", changed);
   }, [holdPending, holdOffer]);
 
+  // Story 1.7, spec 4 (D-4): the browser's project data claimed for the account the page shows, held
+  // as `{ accountId, status }` (status 'pending', 'done', 'blocked' or 'failed'), or null before any
+  // claim. A claim runs each time a session read answers signed in as an account other than the last
+  // one claimed, or the same account when its last claim failed or the page left the signed-in state
+  // since: at a signed-in load, after a sign-in on the full page (an in-place sign-in included), when
+  // the page leaves the session-ended state signed in (the dialog's sign-in, or a read finding the
+  // session signed in again; pull request 18, review round 1) and on the project page's Try again. A read that fails or answers signed out claims nothing and clears
+  // nothing; so does a sign-out (it only forgets the last claim, `forgetClaim`). Claims run one after another, so an earlier account's claim can never complete after a
+  // later one's: `claimProjectData` runs them in the order asked for, and is asked at once, so a
+  // draft write made while one runs waits for it (pull request 18, review round 2). The Sites
+  // package (`none`) never claims.
+  const [claim, setClaim] = useState(null);
+  const claimNow = useRef(null);
+  const runClaim = useCallback((accountId) => {
+    const mine = { accountId, status: "pending" };
+    claimNow.current = mine;
+    setClaim(mine);
+    const settle = (status) => {
+      if (!live.current || claimNow.current !== mine) return;
+      const next = { accountId, status };
+      claimNow.current = next;
+      setClaim(next);
+    };
+    claimProjectData({ accountId }).then(() => settle("done"), (error) => settle(error?.reason === "blocked" ? "blocked" : "failed"));
+  }, []);
+  const forgetClaim = useCallback(() => {
+    if (claimNow.current === null) return;
+    claimNow.current = null;
+    setClaim(null);
+  }, []);
+  // `again`: claim even when the last claim for this account is pending or done.
+  const claimFor = useCallback((accountId, { again = false } = {}) => {
+    const last = claimNow.current;
+    if (!again && last?.accountId === accountId && (last.status === "pending" || last.status === "done")) return;
+    runClaim(accountId);
+  }, [runClaim]);
+
   // Counts the session states applied, so a read can tell whether a newer one was applied while it
   // ran (`signedInFromPage`).
   const sessionApplied = useRef(0);
@@ -477,6 +611,19 @@ function Start() {
     // left to send; a later visibility change must not send one.
     if (next.kind !== "signedIn" && next.kind !== "ended" && pageOpen.current) pageOpen.current.loadedHidden = false;
     sessionApplied.current += 1;
+    // Story 1.7, spec 4 (D-4): signed in, the project data is claimed before anything reads it; the
+    // claim's pending state is set with the session, in the same render. Leaving `ended` signed in
+    // claims again even as the same account: while the session-ended dialog was up, another tab may
+    // have claimed the data for another account, and this page's writes would all be refused
+    // (pull request 18, review round 1). Going into `ended` keeps the last claim and clears nothing,
+    // so the page under the dialog stays as it is; the project page keeps its prototype mounted
+    // while this claim runs.
+    if (next.kind === "signedIn") claimFor(next.accountId, { again: before === "ended" });
+    // Leaving the signed-in page (a sign-out, a session found signed out, or one that cannot be
+    // checked) forgets the last claim without clearing anything, so the next sign-in claims again,
+    // even as the same account: another tab may have claimed for another account meanwhile (review
+    // round 1, B1). A claim still running settles unseen; the next one queues behind it.
+    else if (next.kind === "signedOut" || next.kind === "unknown") forgetClaim();
     sessionNow.current = next;
     setSession(next);
     // Spec 8: pending input belongs to the account the page shows; every other kind holds none. The
@@ -485,7 +632,7 @@ function Start() {
     if (!shows || pendingNow.current?.accountId !== next.accountId) holdPending(null);
     if (!shows || offerNow.current?.accountId !== next.accountId) holdOffer(null);
     if (next.kind === "signedIn" && before !== "signedIn") offerPending(next.accountId, next.name);
-  }, [holdPending, holdOffer, offerPending]);
+  }, [claimFor, forgetClaim, holdPending, holdOffer, offerPending]);
 
   // The `ended` kind for the account the page showed (spec 7a1), when a read finds the session
   // signed out after something was done in the app; null when the full sign-in page is due (nothing
@@ -918,14 +1065,29 @@ function Start() {
   // deferred row 10). A newer read that concluded (signed in or signed out) while it ran makes it
   // stale even when that answer changed nothing on screen: another tab's sign-out meanwhile must not
   // be undone by this older answer (`sessionObserved`; pull request 14, review round 1).
-  const signedInFromPage = useCallback(async () => {
+  //
+  // Story 1.7 (D-5): `landing` marks the session as a landing, so the projects list's first read may
+  // send the page straight to the one project: after the full page's sign-in at any address that is
+  // not a project's, and after its Try again only at / (a re-read, not a sign-in).
+  const readFromPage = useCallback(async (landing) => {
     sessionChanging();
     const appliedBefore = sessionApplied.current;
     const observedBefore = sessionObserved.current;
     const next = await readSession();
     if (!live.current || sessionApplied.current !== appliedBefore || sessionObserved.current !== observedBefore) return;
-    applySession(next);
+    applySession(withLanding(next, landing));
   }, [applySession, sessionChanging]);
+  const signedInFromPage = useCallback(() => readFromPage(!isProjectPath(location.pathname)), [readFromPage]);
+  // The projects list's first read has used the landing mark: it is dropped from the session, so the
+  // list mounted again later in this page (after a reviewer link and Back) is not a landing.
+  const landingUsed = useCallback(() => {
+    const now = sessionNow.current;
+    if (!live.current || now?.landing !== true) return;
+    const { landing, ...rest } = now;
+    sessionNow.current = rest;
+    setSession(rest);
+  }, []);
+  const retriedFromPage = useCallback(() => readFromPage(isLandingPath(location.pathname)), [readFromPage]);
 
   // A deliberate sign-out the server confirmed (the account menu's, or the dialog's): the full
   // sign-in page, and the other tabs are told (spec 7b).
@@ -949,7 +1111,8 @@ function Start() {
     setSetup((current) => ({ state, attempt: (current?.attempt ?? 0) + 1 }));
     if (state === "closed" && !isSetupPath(location.pathname)) {
       const next = await readSession();
-      applySession(next);
+      // Story 1.7 (D-5): a signed-in load of / (or /index.html) is a landing.
+      applySession(withLanding(next, isLandingPath(location.pathname)));
       // Spec 7b: the load's read decides the page-open ping.
       if (live.current) decidePageOpen(next);
     }
@@ -1153,6 +1316,9 @@ function Start() {
   return (
     <Signed
       session={session}
+      claim={claim}
+      onRetryClaim={claimFor}
+      onLandingUsed={landingUsed}
       // The sign-in reply carries only the name, so the session is read once to learn the account's
       // identifier and role (story 1.4, CAP-9; review finding 29). Signed out shows the sign-in
       // page again; a read that cannot be checked shows "Sign-in cannot be checked". Each of these
@@ -1165,7 +1331,7 @@ function Start() {
       onSessionChanging={sessionChanging}
       onAccountChanged={accountChanged}
       onSessionLost={sessionLost}
-      onRetry={signedInFromPage}
+      onRetry={retriedFromPage}
       // Spec 7b: the app's deliberate openings send the use ping; its own token rotations are told
       // to the other tabs.
       onDeliberateOpening={deliberateOpening}

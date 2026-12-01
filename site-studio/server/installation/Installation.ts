@@ -45,6 +45,8 @@ import {
   type PasswordChanged,
 } from "./accountStore";
 import { deploymentKeyStateInput, KeyGuard, type DeploymentKeyState } from "./keyGuard";
+import { createProjectInput, listProjectsInput, projectRecordInput, ProjectStore, type ProjectCreated } from "./projectStore";
+import type { ProjectReply, ProjectsReply } from "../../shared/projects";
 import {
   accountCheckInput,
   confirmTwoStepInput,
@@ -67,7 +69,8 @@ import {
 // identifier, sessions, sign-in failure counts and tickets (signInStore.ts); from story 1.4 its
 // invitations (invitationStore.ts); from story 1.5 the deployment key's fingerprint (keyGuard.ts)
 // and two-step verification: secrets, set-ups, recovery codes and account checks (twoStepStore.ts);
-// from story 1.6 the person's own name and password change (accountStore.ts), with marker floors.
+// from story 1.6 the person's own name and password change (accountStore.ts), with marker floors;
+// from story 1.7 the project catalogue (projectStore.ts).
 
 export interface InstallationStatus {
   dataFormat: number;
@@ -85,6 +88,8 @@ export class Installation extends ObjectBase<Env> {
   readonly twoStep: TwoStepStore;
   /** The person's own profile, name and password change (story 1.6, spec 3). */
   readonly account: AccountStore;
+  /** The project catalogue (story 1.7, spec 1). */
+  readonly projects: ProjectStore;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -100,6 +105,8 @@ export class Installation extends ObjectBase<Env> {
     this.signIn.attachTwoStep(this.twoStep);
     // After both: the password change completes the two-step store's counted check (story 1.6).
     this.account = new AccountStore(ctx.storage, this.signIn, this.twoStep);
+    // After the sign-in store, whose live-session lookup decides who may list, create and read (story 1.7).
+    this.projects = new ProjectStore(ctx.storage, this.signIn);
 
     this.ops.set("status", {
       run: (): InstallationStatus => {
@@ -253,6 +260,34 @@ export class Installation extends ObjectBase<Env> {
       run: (raw): Promise<SessionEnded> => {
         const input = parseOperationInput(cookiesInput, raw);
         return this.signIn.endSession(input.cookies, Date.now(), () => Date.now());
+      },
+    });
+
+    // Projects (story 1.7, spec 1). Each decides from the presented session in one synchronous step
+    // with one reading of the deciding clock, after the cookie's hash (D-3, story 1.6's D-15).
+
+    // The list: writes nothing, so it may be retried.
+    this.ops.set("listProjects", {
+      run: (raw): Promise<ProjectsReply> => {
+        const input = parseOperationInput(listProjectsInput, raw);
+        return this.projects.listProjects(input, Date.now(), () => Date.now());
+      },
+    });
+
+    // Creates a project: a write, never retried after a bare reset (a retry could make a duplicate,
+    // which names allow).
+    this.ops.set("createProject", {
+      run: (raw): Promise<ProjectCreated> => {
+        const input = parseOperationInput(createProjectInput, raw);
+        return this.projects.createProject(input, Date.now(), () => Date.now());
+      },
+    });
+
+    // A project's record: writes nothing, so it may be retried.
+    this.ops.set("projectRecord", {
+      run: (raw): Promise<ProjectReply> => {
+        const input = parseOperationInput(projectRecordInput, raw);
+        return this.projects.projectRecord(input, Date.now(), () => Date.now());
       },
     });
 

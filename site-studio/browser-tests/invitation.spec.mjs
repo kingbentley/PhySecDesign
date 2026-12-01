@@ -458,7 +458,8 @@ test("accepting with an edited name opens the app as that standard user, with no
   await page.getByRole("button", { name: "Set password and sign in" }).click();
   await skipTwoStepOffer(page);
   await expect(page.getByTestId("account-name")).toHaveText("Avery Edited");
-  await expect(page).toHaveURL(`${server.origin}/`);
+  // Since story 1.7 the app opens on the projects list (D-5, D-6).
+  await expect(page).toHaveURL(`${server.origin}/projects`);
   await openAccountMenu(page);
   await expect(page.getByTestId("account-full-name")).toHaveText("Avery Edited");
   await expect(inviteItem(page)).toHaveCount(0);

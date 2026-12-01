@@ -813,7 +813,7 @@ async function acceptOnPage(page, link, { watchOffer = false } = {}) {
 
 const offerHeading = (page) => page.getByRole("heading", { name: "Protect your account" });
 
-test("Offer, Skip: accepting an invitation with two-step available shows Protect your account with both buttons, and Skip for now opens the app at / (axe: the offer)", async ({ page, playwright }, testInfo) => {
+test("Offer, Skip: accepting an invitation with two-step available shows Protect your account with both buttons, and Skip for now opens the app at /projects (axe: the offer)", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const name = "Oscar Offer";
   const link = await createInvitation(playwright, server.origin, { email: emailFor("offer", testInfo), name });
@@ -828,10 +828,10 @@ test("Offer, Skip: accepting an invitation with two-step available shows Protect
   await expectAccessible(page);
   await page.getByRole("button", { name: "Skip for now" }).click();
   await expect(page.getByTestId("account-name")).toHaveText(name);
-  await expect(page).toHaveURL(`${server.origin}/`);
+  await expect(page).toHaveURL(`${server.origin}/projects`);
 });
 
-test("Offer, no key: with the state read answering no_key (mocked), accepting opens the app at / with no offer", async ({ page, playwright }, testInfo) => {
+test("Offer, no key: with the state read answering no_key (mocked), accepting opens the app at /projects with no offer", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const name = "Nina Nokey";
   const email = emailFor("offernokey", testInfo);
@@ -843,18 +843,18 @@ test("Offer, no key: with the state read answering no_key (mocked), accepting op
   }));
   await acceptOnPage(page, link);
   await expect(page.getByTestId("account-name")).toHaveText(name);
-  await expect(page).toHaveURL(`${server.origin}/`);
+  await expect(page).toHaveURL(`${server.origin}/projects`);
   await expect(offerHeading(page)).toHaveCount(0);
 });
 
-test("Offer, no key: with the state read failing, accepting opens the app at / with no offer (finding 14)", async ({ page, playwright }, testInfo) => {
+test("Offer, no key: with the state read failing, accepting opens the app at /projects with no offer (finding 14)", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const name = "Fay Failread";
   const link = await createInvitation(playwright, server.origin, { email: emailFor("offerfail", testInfo), name });
   await page.route((url) => new URL(url).pathname === STATE_PATH, (route) => route.abort("connectionrefused"));
   await acceptOnPage(page, link);
   await expect(page.getByTestId("account-name")).toHaveText(name);
-  await expect(page).toHaveURL(`${server.origin}/`);
+  await expect(page).toHaveURL(`${server.origin}/projects`);
   await expect(offerHeading(page)).toHaveCount(0);
 });
 
@@ -908,7 +908,7 @@ test("Set up from the offer, Visibility (offer): the password and a code turn it
   await expect(page.getByRole("button", { name: "I have saved my codes" })).toHaveCount(0);
   await page.getByRole("button", { name: "Continue to Site Survey Design" }).click();
   await expect(page.getByTestId("account-name")).toHaveText(name);
-  await expect(page).toHaveURL(`${server.origin}/`);
+  await expect(page).toHaveURL(`${server.origin}/projects`);
   await openMyAccount(page);
   await expect(dialog(page).getByTestId("two-step-chip")).toHaveText("On");
   await expect(dialog(page).getByTestId("two-step-count")).toHaveText("Recovery codes left: 10 of 10");

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { acceptInput, INVITATION_ROLES, invitationSecretField, inviteInput } from "./invitation";
+import { projectCreateReply, projectIdField, projectNameField, projectReply, projectsReply } from "./projects";
 import { passwordField, personNameField, SETUP_STATES, setupInput } from "./setup";
 import { signInInput, signInPasswordField } from "./signin";
 import { RECOVERY_CODE_COUNT, secondStepInput, twoStepConfirmInput, twoStepPasswordInput, twoStepRecoveryCodesInput } from "./twoStep";
@@ -248,6 +249,15 @@ export const signOutOthersInput = z.object({ accountId: accountIdField }).strict
  */
 export const sessionsEndedReply = z.object({ sessionsEnded: z.number().int().min(0) }).strict();
 
+/**
+ * Creating a project (story 1.7, D-2, D-14): the account the page shows, which binds the request to
+ * the page (`account_changed` otherwise), and the name, 1 to 120 characters after trimming (CA-21).
+ */
+export const projectCreateInput = z.object({ accountId: accountIdField, name: projectNameField }).strict();
+
+/** A project's record read (D-2): its identifier, in the query string (paths take no parameters). */
+export const projectReadInput = z.object({ id: projectIdField }).strict();
+
 export const ROUTES = {
   status: declareRoute({
     id: "status",
@@ -488,6 +498,45 @@ export const ROUTES = {
     appOriginOnly: true,
     readsSessionCookie: true,
     countsAsUse: true,
+  }),
+  // Projects (story 1.7, D-2). The access checks are the installation object's, a stop-gap until
+  // story 1.8's gate (D-3). The list: a GET, so it records no use. Route class (story 1.8): read.
+  projects: declareRoute({
+    id: "projects",
+    method: "GET",
+    path: "/api/v1/projects",
+    input: z.object({}).strict(),
+    reply: projectsReply,
+    summary:
+      "The projects of this installation the signed-in account may open, sorted by name, each with its identifier, name " +
+      "and creation time, and whether the account may create one.",
+    readsSessionCookie: true,
+  }),
+  // Creating a project: a deliberate action, so it counts as use (story 1.6's D-1). A write: never
+  // retried after a bare reset. Route class (story 1.8): person only.
+  projectCreate: declareRoute({
+    id: "projectCreate",
+    method: "POST",
+    path: "/api/v1/projects",
+    input: projectCreateInput,
+    reply: projectCreateReply,
+    summary:
+      "Creates a project with the given name, for a signed-in administrator and the account the page shows; answers its " +
+      "identifier and name as stored. Two projects may share a name.",
+    appOriginOnly: true,
+    readsSessionCookie: true,
+    countsAsUse: true,
+  }),
+  // A project's record, by its identifier in the query string: a GET, so it records no use.
+  // Route class (story 1.8): read.
+  project: declareRoute({
+    id: "project",
+    method: "GET",
+    path: "/api/v1/project",
+    input: projectReadInput,
+    reply: projectReply,
+    summary: "A project's identifier and name, for a signed-in account that may open it.",
+    readsSessionCookie: true,
   }),
   // The deployment key's state (story 1.5, D-18 as ruled). Route class (story 1.8): public.
   deploymentKeyState: declareRoute({

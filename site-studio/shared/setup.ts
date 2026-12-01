@@ -50,7 +50,11 @@ export function normaliseSetupCode(value: string): string {
   return value.replace(/[\s\-\u2010-\u2015\u2212]/gu, "").toUpperCase();
 }
 
-function trimmedText(max: number) {
+/**
+ * A name field: trimmed and NFC (`normaliseName`), then 1 to `max` characters (`characterCount`).
+ * Exported so another shared rule can reuse it unchanged (story 1.7's project name).
+ */
+export function trimmedText(max: number) {
   return z
     .string()
     .transform(normaliseName)

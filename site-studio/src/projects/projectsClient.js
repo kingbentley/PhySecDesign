@@ -1,0 +1,231 @@
+// The projects list page's talk with the server (story 1.7, spec 3; D-2, D-9): the list read and the
+// create, each reply mapped to what the page shows by a pure function, and the page's wording
+// (`wording.md`, word for word). No message repeats what was typed (AD-22): a refusal shows the
+// reply's message, and only a project's stored name is shown back, as a name.
+//
+// The reply schemas are spec 1's, in shared/projects.ts, loaded only when a request is sent (as
+// `postJson` loads the app's header), so `tests/` loads this module under `node --test`; the page
+// itself imports the name rule from there.
+import { REFUSALS } from '../../shared/refusal.ts';
+import { NO_ANSWER, appHeaders } from '../admin/postJson.js';
+
+export const PROJECTS_URL = '/api/v1/projects';
+
+/** How long each request may take before it counts as no answer: a read as My account's, a write as a name change's. */
+export const LIST_TIMEOUT_MS = 10000;
+export const CREATE_TIMEOUT_MS = 15000;
+
+/** The page's wording (`wording.md`, Projects list and Create project form). */
+export const PROJECTS_MESSAGES = {
+  title: 'Projects · Site Survey Design',
+  heading: 'Projects',
+  noticeLabel: 'Testing only',
+  notice: 'This build keeps project data only in this browser, and every project shows the same data under the name last saved in it. Do not use it for real project data.',
+  create: 'Create project',
+  standardEmpty: 'You have not been added to a project yet. Ask an administrator.',
+  administratorEmpty: 'There are no projects yet.',
+  loading: 'Loading projects…',
+  loadFailed: 'The projects could not be loaded. Check the connection and try again.',
+  tryAgain: 'Try again',
+  nameLabel: 'Project name',
+  nameHint: '1 to 120 characters. Two projects can have the same name.',
+  nameEmpty: 'Enter a project name.',
+  nameTooLong: 'Use at most 120 characters.',
+  send: 'Create',
+  sending: 'Creating…',
+  cancel: 'Cancel',
+  created: 'Project created.',
+  noAnswer: 'The project may have been created. Check the list before trying again.',
+};
+
+/** The rules this client checks replies against, loaded when a request is sent. */
+const loadProjectRules = () => import('../../shared/projects.ts');
+
+const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const errorOf = (body) => (isObject(body?.error) ? body.error : {});
+const isKnownCode = (code) => typeof code === 'string' && Object.prototype.hasOwnProperty.call(REFUSALS, code);
+/** A known refusal's message: the reply's own, else the code's. */
+const refusalMessage = (error) => (typeof error.message === 'string' && error.message.length > 0 ? error.message : REFUSALS[error.code].message);
+
+/** "Created ‹date›": the date in the local format story 1.4's expiry wording uses, without the time. `timeZone` is for tests. */
+export function createdLine(createdAt, timeZone) {
+  const parts = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone }).formatToParts(new Date(createdAt));
+  const part = (type) => parts.find((item) => item.type === type)?.value ?? '';
+  return `Created ${part('day')} ${part('month')} ${part('year')}`;
+}
+
+/**
+ * Maps the list read's reply, checked against `schema` (`projectsReply`): `{ kind: 'list', canCreate,
+ * projects }`, `{ kind: 'signedOut' }` (`not_signed_in`, story 1.6's E1) or `{ kind: 'failed' }`.
+ */
+export function listOutcome(status, body, schema) {
+  if (status >= 200 && status < 300) {
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) return { kind: 'failed' };
+    return { kind: 'list', canCreate: parsed.data.canCreate, projects: parsed.data.projects };
+  }
+  if (errorOf(body).code === 'not_signed_in') return { kind: 'signedOut' };
+  return { kind: 'failed' };
+}
+
+const NO_ANSWER_OUTCOME = Object.freeze({ kind: 'noAnswer', message: PROJECTS_MESSAGES.noAnswer });
+
+/**
+ * Maps the create's reply, checked against `schema` (`projectCreateReply`): `{ kind: 'created',
+ * project }`; `{ kind: 'signedOut' }`; `{ kind: 'accountChanged', message }` (shown by the form, then
+ * the session is read, E11); `{ kind: 'field', message }` (`invalid_input` naming `name`);
+ * `{ kind: 'refused', message }` (any other refusal with a reason code); or `{ kind: 'noAnswer',
+ * message }` for anything after which the project may have been made (D-9): a 5xx,
+ * `internal_error`, a success that is not the declared reply, or a reply with no known code.
+ */
+export function createOutcome(status, body, schema) {
+  if (status >= 200 && status < 300) {
+    const parsed = schema.safeParse(body);
+    return parsed.success ? { kind: 'created', project: parsed.data.project } : NO_ANSWER_OUTCOME;
+  }
+  const error = errorOf(body);
+  if (status >= 500 && error.code !== 'updating') return NO_ANSWER_OUTCOME;
+  if (!isKnownCode(error.code) || error.code === 'internal_error') return NO_ANSWER_OUTCOME;
+  if (error.code === 'not_signed_in') return { kind: 'signedOut' };
+  if (error.code === 'account_changed') return { kind: 'accountChanged', message: refusalMessage(error) };
+  if (error.code === 'invalid_input' && error.field === 'name') return { kind: 'field', message: refusalMessage(error) };
+  return { kind: 'refused', message: refusalMessage(error) };
+}
+
+/** Reads a reply's body as JSON: null when it is not JSON; `NO_ANSWER` when it could not be read to its end. */
+async function readJson(response) {
+  let text;
+  try {
+    text = await response.text();
+  } catch {
+    return NO_ANSWER;
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/** One GET of the list under one deadline; resolves as `listOutcome` does, `failed` on no answer. */
+export async function readProjects({ fetcher = fetch, timeoutMs = LIST_TIMEOUT_MS, loadRules = loadProjectRules } = {}) {
+  const controller = new AbortController();
+  let timer;
+  const deadline = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve(NO_ANSWER);
+    }, timeoutMs);
+  });
+  const attempt = (async () => {
+    const [rules, response] = await Promise.all([
+      loadRules(),
+      fetcher(PROJECTS_URL, { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal }),
+    ]);
+    const body = await readJson(response);
+    if (body === NO_ANSWER) return NO_ANSWER;
+    return listOutcome(response.status, body, rules.projectsReply);
+  })().catch(() => NO_ANSWER);
+  try {
+    const outcome = await Promise.race([attempt, deadline]);
+    return outcome === NO_ANSWER ? { kind: 'failed' } : outcome;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Creates a project with `{ accountId, name }`; resolves as `createOutcome` does. Past `timeoutMs`
+ * it resolves to the no-answer outcome but does not abandon the request (D-9): the project may still
+ * be made, and should the reply then be a success, `onLateSuccess()` is called (the page reads the
+ * list again). It is never resent. A failure to send, or a body that could not be read to its end,
+ * is no answer too.
+ */
+export async function createProject(input, {
+  fetcher = fetch, timeoutMs = CREATE_TIMEOUT_MS, loadHeaders = appHeaders, loadRules = loadProjectRules, onLateSuccess,
+} = {}) {
+  const attempt = (async () => {
+    const [headers, rules] = await Promise.all([loadHeaders(), loadRules()]);
+    const response = await fetcher(PROJECTS_URL, {
+      method: 'POST', headers, body: JSON.stringify(input), credentials: 'same-origin', cache: 'no-store',
+    });
+    const body = await readJson(response);
+    if (body === NO_ANSWER) return NO_ANSWER_OUTCOME;
+    return createOutcome(response.status, body, rules.projectCreateReply);
+  })().catch(() => NO_ANSWER_OUTCOME);
+  let timer;
+  let timedOut = false;
+  const deadline = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      timedOut = true;
+      resolve(NO_ANSWER_OUTCOME);
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([attempt, deadline]);
+  } finally {
+    clearTimeout(timer);
+    if (timedOut) attempt.then((late) => { if (late.kind === 'created') onLateSuccess?.(late.project); });
+  }
+}
+
+// The project page's record read (story 1.7, spec 4; D-2, D-8).
+
+export const PROJECT_URL = '/api/v1/project';
+
+/** The project page's wording (`wording.md`, Project page). */
+export const PROJECT_MESSAGES = {
+  opening: 'Opening the project…',
+  title: (name) => `${name} · Site Survey Design`,
+  notFoundHeading: 'Project not found',
+  notFound: REFUSALS.project_not_found.message,
+  toProjects: 'Go to projects',
+  loadFailed: 'The project could not be loaded. Check the connection and try again.',
+  claimBlocked: 'Project data in this browser could not be checked, so the project was not opened. Close other tabs of Site Survey Design and try again.',
+  claimFailed: 'Project data in this browser could not be checked, so the project was not opened. Try again, or check that this browser allows sites to store data.',
+  tryAgain: 'Try again',
+};
+
+/**
+ * Maps the record read's reply, checked against `schema` (`projectReply`): `{ kind: 'found', project }`
+ * (only when the reply names the project asked for), `{ kind: 'notFound', message }`
+ * (`project_not_found`: the reply's message, else the code's), `{ kind: 'signedOut' }`
+ * (`not_signed_in`, story 1.6's E1) or `{ kind: 'failed' }` for anything else.
+ */
+export function recordOutcome(status, body, schema, id) {
+  if (status >= 200 && status < 300) {
+    const parsed = schema.safeParse(body);
+    return parsed.success && parsed.data.id === id ? { kind: 'found', project: parsed.data } : { kind: 'failed' };
+  }
+  const error = errorOf(body);
+  if (error.code === 'project_not_found') return { kind: 'notFound', message: refusalMessage(error) };
+  if (error.code === 'not_signed_in') return { kind: 'signedOut' };
+  return { kind: 'failed' };
+}
+
+/** One GET of the record of project `id` under one deadline; resolves as `recordOutcome` does, `failed` on no answer. */
+export async function readProject(id, { fetcher = fetch, timeoutMs = LIST_TIMEOUT_MS, loadRules = loadProjectRules } = {}) {
+  const controller = new AbortController();
+  let timer;
+  const deadline = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve(NO_ANSWER);
+    }, timeoutMs);
+  });
+  const attempt = (async () => {
+    const [rules, response] = await Promise.all([
+      loadRules(),
+      fetcher(`${PROJECT_URL}?${new URLSearchParams({ id })}`, { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal }),
+    ]);
+    const body = await readJson(response);
+    if (body === NO_ANSWER) return NO_ANSWER;
+    return recordOutcome(response.status, body, rules.projectReply, id);
+  })().catch(() => NO_ANSWER);
+  try {
+    const outcome = await Promise.race([attempt, deadline]);
+    return outcome === NO_ANSWER ? { kind: 'failed' } : outcome;
+  } finally {
+    clearTimeout(timer);
+  }
+}

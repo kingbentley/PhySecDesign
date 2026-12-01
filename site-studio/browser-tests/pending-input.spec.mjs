@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
+import { PROTOTYPE_PATH, answerPrototypeProject } from "./project-test-helpers.mjs";
 import {
   SIGN_IN_ADMIN,
   accountThroughApi,
@@ -129,9 +130,9 @@ async function sessionOf(context, origin) {
   return { accountId: body.accountId ?? null, name: body.name ?? null };
 }
 
-/** Opens the page signed in and waits for the app. */
-async function openApp(page, origin, account) {
-  await page.goto(`${origin}/`);
+/** Opens the page signed in (at `path`) and waits for the app. */
+async function openApp(page, origin, account, path = "/") {
+  await page.goto(`${origin}${path}`);
   await expect(page.getByTestId("account-name")).toHaveText(account.name);
 }
 
@@ -765,7 +766,9 @@ const headerLayer = (page) => page.evaluate(() => getComputedStyle(document.quer
 test("Header stacking: the header is raised only while the account menu is open; My account, the invite panel and the app's own modal are each drawn over it", async ({ page }, testInfo) => {
   const [server] = servers(testInfo);
   await signInContext(page.context(), server.origin, SIGN_IN_ADMIN);
-  await openApp(page, server.origin, SIGN_IN_ADMIN);
+  // The prototype's header, at a fixed project's address (story 1.7, D-11).
+  await answerPrototypeProject(page);
+  await openApp(page, server.origin, SIGN_IN_ADMIN, PROTOTYPE_PATH);
   expect(await headerLayer(page)).toBe("600");
   await page.locator(".account-trigger").click();
   expect(await headerLayer(page)).toBe("800");
