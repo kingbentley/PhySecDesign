@@ -11,6 +11,10 @@ const DRAFT_KEY = 'current';
 // The account id whose project data the `drafts` store holds (story 1.7, D-4). Absent on the Sites
 // package's own origin and in data written before story 1.7, which belongs to nobody known.
 const OWNER_KEY = 'owner';
+// Present (true) while the review owner keys are owed a removal: written in the transaction that
+// changes the owner, deleted only once the keys are gone, so a removal that fails or is cut off is
+// finished by the next claim, whoever the owner then is (review round 2, D-4 amended 2026-11-30).
+const SWEEP_OWED_KEY = 'review-keys-sweep-owed';
 // The prefix of the review owner keys `src/reviewClient.js` writes in localStorage.
 const REVIEW_OWNER_KEY_PREFIX = 'physec-review-owner:';
 
@@ -54,7 +58,27 @@ function waitingFor(indexedDB) {
   return names;
 }
 
-function claimDraftStore(indexedDB, databaseName, accountId) {
+// What this page's claims and stores share, by IndexedDB factory and database name (review round
+// 2): `chain`, settled once every claim asked for so far has finished, which a write waits for
+// before its owner check; and `listeners`, the mounted stores told of each claim that completes.
+const coordination = new WeakMap();
+function coordinationFor(indexedDB, databaseName) {
+  if (!indexedDB) return null;
+  let names = coordination.get(indexedDB);
+  if (!names) { names = new Map(); coordination.set(indexedDB, names); }
+  let shared = names.get(databaseName);
+  if (!shared) { shared = { chain: Promise.resolve(), listeners: new Set() }; names.set(databaseName, shared); }
+  return shared;
+}
+
+/**
+ * The claim's IndexedDB part. One read-write transaction reads the owner and whether a removal of
+ * the review owner keys is owed; another owner, or none recorded, has its draft deleted, `accountId`
+ * recorded and the removal marked owed, all in that transaction. Then, if a removal is owed (just
+ * marked, or left by an earlier claim whose removal failed), `sweep` runs and a second transaction
+ * clears the mark. Resolves whether the draft was cleared.
+ */
+function claimDraftStore(indexedDB, databaseName, accountId, sweep) {
   return new Promise((resolve, reject) => {
     let settled = false;
     const fail = (reason, cause) => {
@@ -78,27 +102,43 @@ function claimDraftStore(indexedDB, databaseName, accountId) {
       const db = request.result;
       if (settled) { db.close(); return; } // opened only after being reported blocked: not used
       db.onversionchange = () => db.close();
-      let tx;
-      try { tx = db.transaction('drafts', 'readwrite'); } catch (cause) { db.close(); fail('failed', cause); return; }
-      let cleared = false;
-      const store = tx.objectStore('drafts');
-      const ownerRequest = store.get(OWNER_KEY);
-      ownerRequest.onsuccess = () => {
-        if (ownerRequest.result === accountId) return;
-        // Another account's data, or data nobody is recorded for: cleared in the same transaction
-        // that records the new owner.
-        cleared = true;
-        store.delete(DRAFT_KEY);
-        store.put(accountId, OWNER_KEY);
-      };
-      tx.oncomplete = () => {
+      const finish = cleared => {
         db.close();
         if (settled) return;
         settled = true;
         resolve(cleared);
       };
-      tx.onerror = () => { db.close(); fail('failed', tx.error); };
-      tx.onabort = () => { db.close(); fail('failed', tx.error); };
+      const failClosed = cause => { db.close(); fail('failed', cause); };
+      let tx;
+      try { tx = db.transaction('drafts', 'readwrite'); } catch (cause) { failClosed(cause); return; }
+      let cleared = false;
+      let owed = false;
+      const store = tx.objectStore('drafts');
+      const ownerRequest = store.get(OWNER_KEY);
+      const owedRequest = store.get(SWEEP_OWED_KEY);
+      owedRequest.onsuccess = () => {
+        owed = owedRequest.result === true;
+        if (ownerRequest.result === accountId) return;
+        // Another account's data, or data nobody is recorded for: cleared, and the review owner keys
+        // marked owed a removal, in the same transaction that records the new owner.
+        cleared = true;
+        owed = true;
+        store.delete(DRAFT_KEY);
+        store.put(accountId, OWNER_KEY);
+        store.put(true, SWEEP_OWED_KEY);
+      };
+      tx.oncomplete = () => {
+        if (!owed) { finish(cleared); return; }
+        try { sweep(); } catch (cause) { failClosed(cause); return; } // still owed: the next claim removes them
+        let done;
+        try { done = db.transaction('drafts', 'readwrite'); } catch (cause) { failClosed(cause); return; }
+        done.objectStore('drafts').delete(SWEEP_OWED_KEY);
+        done.oncomplete = () => finish(cleared);
+        done.onerror = () => failClosed(done.error);
+        done.onabort = () => failClosed(done.error);
+      };
+      tx.onerror = () => failClosed(tx.error);
+      tx.onabort = () => failClosed(tx.error);
     };
   });
 }
@@ -114,22 +154,35 @@ function sweepReviewOwnerKeys(storage) {
 }
 
 /**
- * Claims this browser's project data for `accountId` (story 1.7, D-4). In one read-write
- * transaction on `drafts`: the same owner changes nothing; another owner, or none recorded, has
- * its draft deleted and `accountId` recorded as the owner. Then, on every claim, every review owner
- * key in localStorage is removed. Resolves `{ cleared }`; rejects with a ProjectDataClaimError when
- * IndexedDB is blocked or fails, or localStorage throws. With no IndexedDB at all, only the keys
- * are swept. Pending-input entries are never touched.
+ * Claims this browser's project data for `accountId` (story 1.7, D-4, amended in review round 2 on
+ * 2026-11-30). In one read-write transaction on `drafts`: the same owner changes nothing; another
+ * owner, or none recorded, has its draft deleted, `accountId` recorded as the owner and a removal of
+ * the review owner keys marked owed. Every review owner key in localStorage is removed only while
+ * that removal is owed, so the keys survive a claim by the current owner. Resolves `{ cleared }`;
+ * rejects with a ProjectDataClaimError when IndexedDB is blocked or fails, or localStorage throws.
+ * With no IndexedDB at all there is no owner to compare, and the keys are removed as before.
+ * Pending-input entries are never touched.
+ *
+ * Claims of one database run one after another, in the order asked for, and a draft write waits for
+ * every claim asked for before it. A claim that completes is told to the mounted stores (the
+ * adapter's `onClaimed`), so a store whose draft it cleared writes its project again (review round 2).
  */
-export async function claimProjectData({ accountId, indexedDB = globalThis.indexedDB, storage, databaseName = DATABASE_NAME } = {}) {
-  if (typeof accountId !== 'string' || accountId === '') throw new TypeError('A claim needs an account id.');
-  const cleared = indexedDB ? await claimDraftStore(indexedDB, databaseName, accountId) : false;
-  try {
-    sweepReviewOwnerKeys(storage === undefined ? globalThis.localStorage : storage);
-  } catch (cause) {
-    throw new ProjectDataClaimError('failed', cause);
+export function claimProjectData({ accountId, indexedDB = globalThis.indexedDB, storage, databaseName = DATABASE_NAME } = {}) {
+  if (typeof accountId !== 'string' || accountId === '') return Promise.reject(new TypeError('A claim needs an account id.'));
+  const sweep = () => sweepReviewOwnerKeys(storage === undefined ? globalThis.localStorage : storage);
+  const shared = coordinationFor(indexedDB, databaseName);
+  if (!shared) {
+    try { sweep(); } catch (cause) { return Promise.reject(new ProjectDataClaimError('failed', cause)); }
+    return Promise.resolve({ cleared: false });
   }
-  return { cleared };
+  const run = shared.chain.then(() => claimDraftStore(indexedDB, databaseName, accountId, sweep)).then(cleared => {
+    for (const listener of [...shared.listeners]) {
+      try { listener({ accountId, cleared }); } catch { /* a store's own trouble never fails the claim */ }
+    }
+    return { cleared };
+  });
+  shared.chain = run.then(() => {}, () => {});
+  return run;
 }
 
 /**
@@ -165,8 +218,23 @@ export function createIndexedDbAdapter({ indexedDB = globalThis.indexedDB, datab
   }
   // `operation(store, { done, refuse })` issues the requests; `done` sets the result, `refuse`
   // aborts the transaction so that nothing in it is written.
-  async function transaction(mode, operation) {
-    const db = await open();
+  // The transactions under way, which `close` lets finish before it closes their connection.
+  const underWay = new Set();
+  function transaction(mode, operation) {
+    const running = runTransaction(mode, operation);
+    underWay.add(running);
+    const forget = () => { underWay.delete(running); };
+    running.then(forget, forget);
+    return running;
+  }
+  async function runTransaction(mode, operation) {
+    // Opened first, so `close` called meanwhile closes this connection once the transaction is done.
+    const opening = open();
+    opening.catch(() => {}); // its failure is answered below, once awaited
+    // A write waits for the claims this page has asked for, so one made while the page claims the
+    // data back is checked against the owner that claim records (review round 2).
+    if (mode === 'readwrite') await coordinationFor(indexedDB, databaseName)?.chain;
+    const db = await opening;
     return new Promise((resolve, reject) => {
       let result;
       let refusal;
@@ -195,6 +263,17 @@ export function createIndexedDbAdapter({ indexedDB = globalThis.indexedDB, datab
       };
     }),
     /**
+     * Calls `listener` after each claim of this database completes for this adapter's account, with
+     * `{ accountId, cleared }`; answers a function that stops it (review round 2).
+     */
+    onClaimed: listener => {
+      const shared = coordinationFor(indexedDB, databaseName);
+      if (!shared || expectedOwner === null) return () => {};
+      const mine = claim => { if (claim.accountId === expectedOwner) listener(claim); };
+      shared.listeners.add(mine);
+      return () => { shared.listeners.delete(mine); };
+    },
+    /**
      * Lets go of the connection (review round 1): transactions already started finish, as closing
      * an IndexedDB connection waits for them; an open still running is closed as it completes. A
      * later read or write opens a new connection.
@@ -202,7 +281,8 @@ export function createIndexedDbAdapter({ indexedDB = globalThis.indexedDB, datab
     close: () => {
       const current = connection;
       connection = undefined;
-      return current ? current.then(db => db.close(), () => {}) : Promise.resolve();
+      if (!current) return Promise.resolve();
+      return Promise.allSettled([...underWay]).then(() => current).then(db => db.close(), () => {});
     },
   };
 }
@@ -235,7 +315,8 @@ export function createProjectPersistence(adapter = createIndexedDbAdapter()) {
   function close() {
     return writeQueue.catch(() => {}).then(() => adapter.close?.());
   }
-  return { load, save, flush: () => writeQueue, close };
+  const onClaimed = listener => adapter.onClaimed?.(listener) ?? (() => {});
+  return { load, save, flush: () => writeQueue, close, onClaimed };
 }
 
 /**
@@ -261,6 +342,9 @@ export function useProjectStore(initial = createDemoProject, { accountId = null 
   const [readFailed, setReadFailed] = useState(false);
   const lastSaved = useRef(null);
   const saveSequence = useRef(0);
+  // Raised when a claim for this account cleared the stored draft: the project shown is written
+  // again without another edit, and shows saved only once that write succeeds (review round 2).
+  const [rewrite, setRewrite] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -287,6 +371,14 @@ export function useProjectStore(initial = createDemoProject, { accountId = null 
   // queued saves have finished, so repeated sign-ins do not keep one connection each (review round 1).
   useEffect(() => () => { persistence.close(); }, [persistence]);
 
+  useEffect(() => persistence.onClaimed(({ cleared }) => {
+    // Also when the claim cleared nothing but the last save did not land (it was refused, say, while
+    // another account owned the data): `lastSaved` is null from a save's start until it succeeds.
+    if (!cleared && lastSaved.current !== null) return;
+    lastSaved.current = null;
+    setRewrite(count => count + 1);
+  }), [persistence]);
+
   useEffect(() => {
     if (!ready || readFailed) return;
     if (project === lastSaved.current?.project && revisions === lastSaved.current?.revisions) {
@@ -312,7 +404,7 @@ export function useProjectStore(initial = createDemoProject, { accountId = null 
       });
     }, 350);
     return () => { active = false; clearTimeout(timer); };
-  }, [project, revisions, ready, readFailed, persistence]);
+  }, [project, revisions, ready, readFailed, persistence, rewrite]);
 
   return {
     project, revisions, setProject, replaceProject, setActiveFloor, addRevision, removeRevision,

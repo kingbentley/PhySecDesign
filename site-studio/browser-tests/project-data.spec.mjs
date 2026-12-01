@@ -180,8 +180,9 @@ test("Session read fails: a load whose session read answers 500 shows Sign-in ca
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(prototype(page)).toHaveText("Site Survey Design");
   await expect(draftName(page)).toHaveText("Not cleared on a failed read");
-  // The claim for the same account kept the draft and swept the review owner keys (D-4).
-  expect(await readProjectData(page)).toEqual({ owner: secondId, draftName: "Not cleared on a failed read", reviewKeys: [] });
+  // The claim for the same account kept the draft and, the owner unchanged, the review owner key
+  // (D-4 as amended on 2026-11-30, pull request 18 review round 2).
+  expect(await readProjectData(page)).toEqual({ owner: secondId, draftName: "Not cleared on a failed read", reviewKeys: [REVIEW_KEY] });
 });
 
 test("Claim fails: with indexedDB.open failing, the project page shows the claim failure line with Try again and the account menu, and the prototype is not mounted; Try again recovers (criterion 6; D-4, D-8; axe)", async ({ page, playwright }, testInfo) => {
@@ -280,8 +281,54 @@ test("Back again in place: SECOND signs out in tab 1; tab 2 signs in as another 
   await expect(page.getByRole("alert").filter({ hasText: "Local save failed" })).toHaveCount(0);
 });
 
-test("Back again from the dialog: SECOND's session ends while tab 1 shows its project; tab 2 signs in as another account, which claims the data, and signs out; SECOND signing in again in tab 1's session-ended dialog claims it back, the page under the dialog stays, and its edits are saved (D-4; pull request 18, review round 1)", async ({ page, context, playwright }, testInfo) => {
-  // Tab 1 hears no other tab, so only its own visibility read finds the session ended.
+// Pull request 18, review rounds 1 and 2: signing in again in the session-ended dialog (D-4).
+
+/** Makes IndexedDB opens wait while `window.__holdOpens` is set, until `window.__releaseOpens()`; the app's own connection, already open, is not affected. */
+async function holdIndexedDbOpens(page) {
+  await page.addInitScript(() => {
+    const open = IDBFactory.prototype.open;
+    const held = [];
+    window.__holdOpens = false;
+    window.__heldOpens = () => held.length;
+    window.__releaseOpens = () => {
+      window.__holdOpens = false;
+      for (const run of held.splice(0)) run();
+    };
+    IDBFactory.prototype.open = function (...args) {
+      if (!window.__holdOpens) return open.apply(this, args);
+      const factory = this;
+      const request = {};
+      let real = null;
+      Object.defineProperty(request, "result", { get: () => real?.result });
+      Object.defineProperty(request, "error", { get: () => real?.error ?? null });
+      held.push(() => {
+        real = open.apply(factory, args);
+        for (const type of ["upgradeneeded", "blocked", "error", "success"]) real[`on${type}`] = (event) => request[`on${type}`]?.(event);
+      });
+      return request;
+    };
+  });
+}
+
+/** Records, in the page, each text the prototype's save status shows from now on (`window.__statuses`). */
+function watchSaveStatus(page) {
+  return page.evaluate(() => {
+    const status = document.querySelector(".draft-status");
+    window.__statuses = [status.textContent];
+    new MutationObserver(() => {
+      const text = status.textContent;
+      if (window.__statuses.at(-1) !== text) window.__statuses.push(text);
+    }).observe(status, { subtree: true, childList: true, characterData: true });
+  });
+}
+
+/**
+ * Tab 1 shows SECOND's project with a draft named `named`, hearing no other tab. With `otherClaims`,
+ * tab 2 then signs in as the other account (whose claim clears SECOND's draft) and signs out; else
+ * it only signs out. A visibility read in tab 1 then finds the session ended: the dialog over the
+ * page. With `beforeDialog`, it runs in tab 1 just before that read.
+ */
+async function endedInTabOne({ page, context, playwright }, testInfo, label, named, { otherClaims, beforeDialog } = {}) {
   await page.addInitScript(() => {
     window.BroadcastChannel = class {
       postMessage() {}
@@ -290,39 +337,106 @@ test("Back again from the dialog: SECOND's session ends while tab 1 shows its pr
       close() {}
     };
   });
-  const { second, project, other, secondId } = await editedAsSecond({ page, playwright }, testInfo, "dialogback", "Second's drawings before the dialog");
+  const edited = await editedAsSecond({ page, playwright }, testInfo, label, named);
   await page.evaluate(() => { window.__tabOne = true; });
   const tab2 = await context.newPage();
-  await tab2.goto(`${second.origin}/projects/${project.id}`);
+  await tab2.goto(`${edited.second.origin}/projects/${edited.project.id}`);
   await expect(prototype(tab2)).toHaveText("Site Survey Design");
   await signOutFromMenu(tab2);
-  await fillSignIn(tab2, other);
-  await expect(prototype(tab2)).toHaveText("Site Survey Design");
-  const otherId = await accountIdOf(tab2, second.origin);
-  // The other account's claim cleared SECOND's draft (its prototype then autosaves the demo project).
-  const claimed = await readProjectData(tab2);
-  expect(claimed.owner).toBe(otherId);
-  expect(claimed.draftName).not.toBe("Second's drawings before the dialog");
-  await signOutFromMenu(tab2);
+  let otherId = null;
+  if (otherClaims) {
+    await fillSignIn(tab2, edited.other);
+    await expect(prototype(tab2)).toHaveText("Site Survey Design");
+    otherId = await accountIdOf(tab2, edited.second.origin);
+    // The other account's claim cleared SECOND's draft (its prototype then autosaves the demo project).
+    const claimed = await readProjectData(tab2);
+    expect(claimed.owner).toBe(otherId);
+    expect(claimed.draftName).not.toBe(named);
+    await signOutFromMenu(tab2);
+  }
   await tab2.close();
-  // A visibility read in tab 1 finds the session signed out: the session-ended dialog over the project.
+  await beforeDialog?.();
   await page.evaluate(() => {
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
     document.dispatchEvent(new Event("visibilitychange"));
   });
   const dialog = page.getByRole("dialog", { name: "Your session has ended" });
   await expect(dialog).toBeVisible();
-  await dialog.getByLabel("Email").fill(SECOND.email);
-  await dialog.getByLabel("Password").fill(SECOND.password);
+  return { ...edited, otherId, dialog };
+}
+
+/** Signs in as `who` in the session-ended dialog, and waits for it to close. */
+async function signInInDialog(dialog, who) {
+  await dialog.getByLabel("Email").fill(who.email);
+  await dialog.getByLabel("Password").fill(who.password);
   await dialog.getByRole("button", { name: "Sign in" }).click();
   await expect(dialog).toHaveCount(0);
+}
+
+test("Back again from the dialog: SECOND's session ends while tab 1 shows its project; tab 2 signs in as another account, which claims the data, and signs out; SECOND signing in again in tab 1's dialog claims it back, the page under the dialog stays, and its drawings are written again with no edit, showing saved only after that write, so a reload still shows them (D-4; pull request 18, review rounds 1 and 2)", async ({ page, context, playwright }, testInfo) => {
+  const named = "Second's drawings before the dialog";
+  const { secondId, dialog } = await endedInTabOne({ page, context, playwright }, testInfo, "dialogback", named, { otherClaims: true });
+  await watchSaveStatus(page);
+  await signInInDialog(dialog, SECOND);
   await expect(prototype(page)).toHaveText("Site Survey Design");
   expect(await page.evaluate(() => window.__tabOne), "no reload").toBe(true);
   // The page under the dialog stayed: the prototype still shows the draft it held in memory.
-  await expect(draftName(page)).toHaveText("Second's drawings before the dialog");
-  await expect.poll(async () => (await readProjectData(page)).owner, { message: "claimed back for SECOND" }).toBe(secondId);
-  await renameDraft(page, "Second's drawings after the dialog");
-  await expect.poll(async () => (await readProjectData(page)).draftName).toBe("Second's drawings after the dialog");
-  expect((await readProjectData(page)).owner).toBe(secondId);
+  await expect(draftName(page)).toHaveText(named);
+  // With no edit, the drawings are written to the claimed data: the status goes to Saving… after the
+  // claim, and says saved again only once that write is done.
+  await expect.poll(() => page.evaluate(() => window.__statuses), { message: "Saving… after the claim" }).toContain("Saving…");
+  await expect(page.locator(".draft-status")).toHaveText("Saved locally");
+  expect(await readProjectData(page)).toMatchObject({ owner: secondId, draftName: named });
+  const statuses = await page.evaluate(() => window.__statuses);
+  expect(statuses.at(-1), statuses.join(" → ")).toBe("Saved locally");
   await expect(page.getByRole("alert").filter({ hasText: "Local save failed" })).toHaveCount(0);
+  await page.reload();
+  await expect(prototype(page)).toHaveText("Site Survey Design");
+  await expect(draftName(page)).toHaveText(named);
+});
+
+test("Edit during the claim: in tab 1's session-ended dialog SECOND signs in again while the claim back from another account is held; an edit made meanwhile waits rather than failing, and is saved once the claim completes (D-4; pull request 18, review round 2)", async ({ page, context, playwright }, testInfo) => {
+  await holdIndexedDbOpens(page);
+  const { secondId, dialog } = await endedInTabOne({ page, context, playwright }, testInfo, "duringclaim", "Second's drawings before the claim", { otherClaims: true });
+  await page.evaluate(() => { window.__holdOpens = true; });
+  await signInInDialog(dialog, SECOND);
+  await expect.poll(() => page.evaluate(() => window.__heldOpens()), { message: "the claim's open is held" }).toBe(1);
+  // The prototype stays mounted while the claim is pending; an edit is made then.
+  await renameDraft(page, "Edited while the claim was held");
+  await expect(draftName(page)).toHaveText("Edited while the claim was held");
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 1500))); // well past the 350 ms autosave
+  await expect(page.getByRole("alert").filter({ hasText: "Local save failed" })).toHaveCount(0);
+  await expect(page.locator(".draft-status")).toHaveText("Saving…");
+  await page.evaluate(() => window.__releaseOpens());
+  await expect(page.locator(".draft-status")).toHaveText("Saved locally");
+  expect(await readProjectData(page)).toMatchObject({ owner: secondId, draftName: "Edited while the claim was held" });
+  await expect(page.getByRole("alert").filter({ hasText: "Local save failed" })).toHaveCount(0);
+});
+
+test("Review key: SECOND signing in again in tab 1's session-ended dialog keeps a review owner key, the data's owner unchanged; then the other account signing in removes it (D-4 as amended on 2026-11-30; pull request 18, review round 2)", async ({ page, context, playwright }, testInfo) => {
+  await page.addInitScript(() => {
+    const open = IDBFactory.prototype.open;
+    window.__opens = 0;
+    IDBFactory.prototype.open = function (...args) {
+      window.__opens += 1;
+      return open.apply(this, args);
+    };
+  });
+  const { second, secondId, other, dialog } = await endedInTabOne({ page, context, playwright }, testInfo, "reviewkey", "Second's drawings with a review link", {
+    beforeDialog: () => page.evaluate((key) => localStorage.setItem(key, "an owner key a review link left"), REVIEW_KEY),
+  });
+  const opensBefore = await page.evaluate(() => window.__opens);
+  await signInInDialog(dialog, SECOND);
+  await expect(prototype(page)).toHaveText("Site Survey Design");
+  // The claim back opened the database; give its removal, were it to run, time to happen.
+  await expect.poll(() => page.evaluate(() => window.__opens), { message: "the claim back ran" }).toBeGreaterThan(opensBefore);
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 1000)));
+  expect(await readProjectData(page)).toEqual({ owner: secondId, draftName: "Second's drawings with a review link", reviewKeys: [REVIEW_KEY] });
+  // Another account's claim changes the owner, and removes it.
+  await signOutFromMenu(page);
+  await fillSignIn(page, other);
+  await expect(page.getByTestId("account-name")).toHaveText(other.name);
+  await expect(prototype(page)).toHaveText("Site Survey Design");
+  await expect.poll(async () => (await readProjectData(page)).reviewKeys).toEqual([]);
+  expect((await readProjectData(page)).owner).toBe(await accountIdOf(page, second.origin));
 });

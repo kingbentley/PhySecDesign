@@ -271,16 +271,17 @@ test('a failing transaction rejects the claim and changes nothing', async () => 
   assert.equal(indexedDB.entries().current.name, 'A draft');
 });
 
-test('a localStorage that throws rejects the claim, and claiming again leaves no review key', async () => {
+test('a localStorage that throws rejects the claim, the removal stays owed, and the next claim by the new owner finishes it (review round 2)', async () => {
   const indexedDB = createFakeIndexedDB();
   indexedDB.seed({ owner: 'account-a', current: draft('A draft') }, 2);
   const storage = createFakeStorage({ ...reviewKeys, ...otherKeys });
   storage.throwOnRemove = 1;
   await assert.rejects(claimProjectData({ accountId: 'account-b', indexedDB, storage }), error => error.reason === 'failed');
-  assert.deepEqual(indexedDB.entries(), { owner: 'account-b' }, 'the owner change had committed');
+  assert.deepEqual(indexedDB.entries(), { owner: 'account-b', 'review-keys-sweep-owed': true }, 'the owner change and the owed removal had committed');
   assert.ok(storage.keys().some(key => key.startsWith('physec-review-owner:')));
   assert.deepEqual(await claimProjectData({ accountId: 'account-b', indexedDB, storage }), { cleared: false });
   assert.deepEqual(storage.keys(), Object.keys(otherKeys).sort());
+  assert.deepEqual(indexedDB.entries(), { owner: 'account-b' }, 'the mark cleared once the keys were gone');
 });
 
 test('a localStorage whose reads throw rejects the claim', async () => {
@@ -288,13 +289,17 @@ test('a localStorage whose reads throw rejects the claim', async () => {
   await assert.rejects(claimProjectData({ accountId: 'account-a', indexedDB: createFakeIndexedDB(), storage }), error => error.reason === 'failed');
 });
 
-test('a review key written after a claim is removed by the same account claiming again', async () => {
+test('a review key written after a claim survives the same account claiming again, and another account claiming removes it (review round 2, D-4 amended)', async () => {
   const indexedDB = createFakeIndexedDB();
   const storage = createFakeStorage({ ...otherKeys });
   await claimProjectData({ accountId: 'account-b', indexedDB, storage });
-  storage.setItem('physec-review-owner:project-1:revision-3', 'stale-tab-key');
+  storage.setItem('physec-review-owner:project-1:revision-3', 'owner-key-3');
   assert.deepEqual(await claimProjectData({ accountId: 'account-b', indexedDB, storage }), { cleared: false });
+  assert.deepEqual(storage.keys(), [...Object.keys(otherKeys), 'physec-review-owner:project-1:revision-3'].sort());
+  assert.deepEqual(indexedDB.entries(), { owner: 'account-b' });
+  assert.deepEqual(await claimProjectData({ accountId: 'account-c', indexedDB, storage }), { cleared: true });
   assert.deepEqual(storage.keys(), Object.keys(otherKeys).sort());
+  assert.deepEqual(indexedDB.entries(), { owner: 'account-c' });
 });
 
 test('with no IndexedDB the claim sweeps the review keys and resolves', async () => {
@@ -407,4 +412,57 @@ test('a claim asked again while an earlier open still waits for the other tab is
   assert.equal(opens, 2);
   assert.deepEqual(fake.entries(), { owner: 'account-a' });
   assert.deepEqual(storage.keys(), []);
+});
+
+// Pull request 18, review round 2.
+
+test('a write asked for while a claim of the page runs waits for it, and is saved once the claim records its owner (review round 2)', async () => {
+  const indexedDB = createFakeIndexedDB();
+  indexedDB.seed({ owner: 'account-b', current: draft('B draft') }, 2);
+  const adapter = createIndexedDbAdapter({ indexedDB, accountId: 'account-a' });
+  const claiming = claimProjectData({ accountId: 'account-a', indexedDB, storage: createFakeStorage() });
+  const writing = adapter.write(draft('A written during the claim'));
+  assert.deepEqual(await claiming, { cleared: true });
+  await writing;
+  assert.equal(indexedDB.entries().owner, 'account-a');
+  assert.equal(indexedDB.entries().current.name, 'A written during the claim');
+});
+
+test('a write asked for while another account claims still waits, and is then refused by the owner check (review round 2)', async () => {
+  const indexedDB = createFakeIndexedDB();
+  await claimProjectData({ accountId: 'account-a', indexedDB, storage: createFakeStorage() });
+  const adapter = createIndexedDbAdapter({ indexedDB, accountId: 'account-a' });
+  const claiming = claimProjectData({ accountId: 'account-b', indexedDB, storage: createFakeStorage() });
+  const writing = adapter.write(draft('A written back'));
+  await claiming;
+  await assert.rejects(writing, error => error.code === 'project_data_not_owned');
+  assert.deepEqual(indexedDB.entries(), { owner: 'account-b' });
+});
+
+test('claims run in the order asked for, so an earlier account cannot end up the owner after a later one (review round 2)', async () => {
+  const indexedDB = createFakeIndexedDB();
+  const first = claimProjectData({ accountId: 'account-a', indexedDB, storage: createFakeStorage() });
+  const second = claimProjectData({ accountId: 'account-b', indexedDB, storage: createFakeStorage() });
+  await Promise.all([first, second]);
+  assert.equal(indexedDB.entries().owner, 'account-b');
+});
+
+test("a mounted store is told of a claim for its account with whether it cleared the draft, and not of another account's (review round 2)", async () => {
+  const indexedDB = createFakeIndexedDB();
+  await claimProjectData({ accountId: 'account-a', indexedDB, storage: createFakeStorage() });
+  const persistence = createProjectPersistence(createIndexedDbAdapter({ indexedDB, accountId: 'account-a' }));
+  const heard = [];
+  const stop = persistence.onClaimed(claim => heard.push(claim));
+  await claimProjectData({ accountId: 'account-a', indexedDB, storage: createFakeStorage() });
+  await claimProjectData({ accountId: 'account-b', indexedDB, storage: createFakeStorage() });
+  await claimProjectData({ accountId: 'account-a', indexedDB, storage: createFakeStorage() });
+  assert.deepEqual(heard, [{ accountId: 'account-a', cleared: false }, { accountId: 'account-a', cleared: true }]);
+  stop();
+  await claimProjectData({ accountId: 'account-b', indexedDB, storage: createFakeStorage() });
+  await claimProjectData({ accountId: 'account-a', indexedDB, storage: createFakeStorage() });
+  assert.equal(heard.length, 2, 'nothing heard once stopped');
+  // Without an account (the Sites package) nothing is heard.
+  const sites = createProjectPersistence(createIndexedDbAdapter({ indexedDB }));
+  assert.equal(typeof sites.onClaimed(() => assert.fail('heard')), 'function');
+  await claimProjectData({ accountId: 'account-b', indexedDB, storage: createFakeStorage() });
 });

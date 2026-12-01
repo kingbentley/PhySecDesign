@@ -98,6 +98,7 @@ Accepted with D-4, D-8 and D-13 when ruled.
 - **The 350 ms autosave window.** An edit less than 350 ms old is lost when the page is left, as on a reload today (D-4).
 - **First sign-in after this story clears an unowned draft** once (D-4).
 - **A review owner key a stale tab writes after a claim** lives until the next claim, the next page load or sign-in; such keys serve only the local development review middleware (D-4).
+  - Corrected 2026-11-30, pull request 18 review round 2 (D-4 amended by orchestrator ruling): such a key now stays until the browser's project data next changes owner, since a claim by the current owner keeps the review owner keys; the local development server only.
 - **The list is unpaged; creation has no rate limit** beyond the role (D-13).
 
 ## Success signal
