@@ -20,7 +20,7 @@ Every open entry of `_bmad-output/implementation-artifacts/deferred-work.md` (re
 
 Each build spec's header and its "Deferred rows" acceptance line list exactly the rows this table gives it (review finding S3).
 
-Rows 12, 49 and 50 propose closing lines for work done earlier; this spec writes no closing line (the orchestrator owns closing).
+Rows 12, 49 and 50 were given closing lines in `deferred-work.md` on 2026-12-01, on the orchestrator's instruction with the rulings.
 
 Counts: 75 rows (verdicts unchanged by the review; spec numbers remapped to the seven build specs). **Taken: 15**, **deferred again: 18**, **not applicable: 42**. 38 closed entries checked (final section).
 

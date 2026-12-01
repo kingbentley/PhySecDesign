@@ -89,6 +89,7 @@
   evidence: Unverified (medium if it fails). This session has no WebKit browser and may not push. Check the first CI run of `story/1.2`: the `browser` job should pass both projects, and a failing run should upload `playwright-traces`.
   update (2026-11-20, second workstation run, story 1.2 spec 4 second follow-up): narrowed to CI. `npm run test:browser` passed on Kevin's workstation at `aaa0ab8`: 34 passed, `chromium` 17/17 and `webkit-iphone` 17/17. The CI `browser` job (browser install, run on push and pull request, `playwright-traces` upload) is still unrun (CI minutes exhausted).
   update (2026-11-20, Kevin's decision D-11, story 1.2): accepted by Kevin on the local pass (chromium 17/17, webkit-iphone 17/17 at `aaa0ab8`); the CI job stays not run. Kept as future work: check the first CI run when Actions minutes are available.
+  Status: closed (2026-12-01, story 1.8 spec rulings, deferred-intake.md row 12): overtaken; the `browser` CI job, `webkit-iphone` included, runs in CI and is sharded five ways per project since pull request 15 (the CI speed-up entry below).
 
 - source_spec: `_bmad-output/specs/spec-story-1-2-set-up-a-new-installation/stories/4-acceptance-on-cloudflare.md`
   summary: Story 1.2's deployed acceptance (spec 4 checks 1–11: CAP-1, CAP-2, CAP-4, CAP-7, CAP-8, CAP-9, CAP-10, the D-2 reason check, two scrypt hashes at once, the plan and item (d)) has not run, so the deployed-check items above (item 1, the scrypt-memory item, item (d) and the deploy-command wiring item) all stay open.
@@ -425,6 +426,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   Status: open, deferred.
   update (2026-11-26, story 1.6 spec, draft, deferred-intake.md row 17): taken by draft spec 6: wording.md has the pending labels and the zero-codes line under key_mismatch, pending D-17.
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 17): D-17 was ruled on 2026-11-26 (Claude, accepted on Kevin's instruction), as recommended with the review's amendments; the verdict above stands; see story 1.6's decisions.md for the ruled text.
+  Status: closed (2026-12-01, story 1.8 spec rulings, deferred-intake.md row 49): done in story 1.6 (spec 6, merged with pull request 14).
 
 - source_spec: `_bmad-output/specs/spec-story-1-5-two-step-verification/review-round-1.md` (pull request 13, CodeRabbit review round 1, finding on `MyAccount.jsx` lines 316–318, fresh-codes half)
   summary: The fresh-codes file's "Account:" line comes from the email My account read when it opened; the fresh-codes reply carries no email, so if another tab switched the browser's session to another account while the dialog stayed open, and the person then typed that other account's password and a code from its app, the file would name the earlier account.
@@ -434,6 +436,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   update (2026-11-26, story 1.6 spec, draft, deferred-intake.md row 18): taken by draft specs 4 (the fresh-codes reply carries the email) and 6 (the file takes it), pending D-9.
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 18): D-9 was ruled on 2026-11-26 (Claude, accepted on Kevin's instruction), as recommended with the review's amendments; the verdict above stands; see story 1.6's decisions.md for the ruled text.
   update (2026-11-26, story 1.6 spec, split of specs 2 and 4, deferred-intake.md row 18): the fresh-codes reply's email is now spec 4b, not spec 4.
+  Status: closed (2026-12-01, story 1.8 spec rulings, deferred-intake.md row 50): done in story 1.6 (specs 4b and 6, merged with pull request 14).
 
 - source_spec: `_bmad-output/specs/spec-story-1-5-two-step-verification/review-round-2.md` (findings 1 and 2; orchestrator ruling of 2026-11-24, option (b))
   summary: When "Back to sign in" aborts a second-step request that the server had already completed, the server keeps a session whose token no browser holds (the browser dropped the reply), until it expires after 30 days.
@@ -722,3 +725,25 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: none named.
   Status: closed.
   update (2026-11-30, story 1.7, pull request 18 review round 2): fixed, superseding this entry. A claim that cleared the draft tells the mounted store for its account (`onClaimed` in `src/projectStorage.js`), which writes its project and revisions again without an edit and shows saved only after that write; `App.jsx` unchanged. `project-data.spec.mjs` "Back again from the dialog: …" reloads and finds the drawings.
+
+## Deferred from: story 1.8 spec rulings (2026-12-01)
+
+- source_spec: `_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/decisions.md` (D-6; review finding A8)
+  summary: Story 1.8's criterion 12 ("a deployed installation answers [the test routes] as not found") is proved on the production build run locally by Cloudflare's runtime, with a bundle check, as D-6 ruled; no deployed installation was used. Repeat it on a real deployed installation: every test route under `/api/v1/test/` answers 404 there.
+  owner: the next deployed run (story 1.18, or the first Epic 10 run).
+  Status: open, deferred.
+
+- source_spec: `_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/decisions.md` (D-12; review finding A12)
+  summary: Story 1.8's criterion 18 (a revision restore leaves a project's members and their roles unchanged) is proved by construction only: no revision restore exists yet. The story that builds revision restore gets the test "a restore leaves a project's members and their roles unchanged".
+  owner: the story that builds revision restore (story 2.x).
+  Status: open, deferred.
+
+- source_spec: `_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/decisions.md` (D-7, D-13; review findings A2, A10)
+  summary: Story 1.9 must mark the sessions it ends at deactivation so that the gate can answer `access_changed` rather than `not_signed_in` on that person's next request (the gate's session read already tells an inactive account apart), and must add its last-administrator rule to the source sweep's allow-list (`tests/access-checks.test.mjs`).
+  owner: story 1.9.
+  Status: open, deferred.
+
+- source_spec: `_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/decisions.md` (D-3)
+  summary: Story 1.8 declares `projectCreate` administrator only, since only administrators create projects until story 1.15. Story 1.15 changes it to person only (FR-75) together with its setting that lets standard users create projects.
+  owner: story 1.15.
+  Status: open, deferred.

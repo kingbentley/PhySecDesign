@@ -96,7 +96,7 @@ Other cases:
 
 ## Verification
 
-In `site-studio/`: `npm test`, `npm run typecheck`, `npm run test:server`, `npm run build`. No browser file; the browser proof of D-6 is spec 7's.
+In `site-studio/`: `npm test`, `npm run typecheck`, `npm run test:server`, `npm run build`. No browser file; the browser proof of D-6 is spec 7's. The whole browser suite is not run locally: it runs in CI on the story's pull request, and the build record says so.
 
 ## Done looks like
 

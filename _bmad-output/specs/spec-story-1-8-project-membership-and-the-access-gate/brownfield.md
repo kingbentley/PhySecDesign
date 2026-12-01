@@ -69,6 +69,7 @@ Outside the declarations: `/api/reviews` answers `not_available` in `server/inde
 ## Shared files and their order
 
 - `shared/routes.ts`, `server/api/router.ts`, `server/api/handlers.ts`, `server/installation/Installation.ts`, `shared/refusal.ts` and the declaration, route and operation sweeps are touched by specs 1–6, so those specs run **strictly one after another**: 1 → 2 → 3 → 4 → 5 → 6. None can run beside another.
+- All seven build specs are built strictly in order, 1 → 7, one `bmad-build` session at a time; a spec starts only after the one before it is done.
 - Spec 7 touches `shared/projects.ts`, `server/api/handlers.ts` (the list handler's mapping), `src/projects/ProjectsPage.jsx` and its stylesheet, and browser tests; it runs after 6.
 - Specs 1–6 change nothing a page loads except reply contents already pinned by server tests, so they run no browser file locally; spec 7 runs `membership.spec.mjs`, `test-routes.spec.mjs` (new) and `projects.spec.mjs`, `project-page.spec.mjs`, `project-data.spec.mjs` (changed mocks) in both projects, built alone on the machine (fixed ports). The whole suite runs in CI on the pull request.
 - Spec 1 changes `package.json` (`build`), adds `tsconfig.build.json` and changes `vite.config.mjs` (`define`); no spec changes `browser-tests/playwright.config.mjs` or `serve.mjs`.

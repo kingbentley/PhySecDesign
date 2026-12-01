@@ -1,6 +1,6 @@
 # Story 1.8: spec review (2026-12-01)
 
-`bmad-review` (BMAD 6.12.4) on the draft spec folder (commit `3cee67f`), staged as one file. Content class: docs (a behaviour-defining spec). Lenses run, each as an independent subagent on `opus` at the session's default (medium) effort, with no effort override: **adversarial** (A1–A20), **edge-case hunter** (E1–E18), **structure** (S1–S17). Not run: verification-gap (applies to code only), prose (copy-editing; not asked). Verdicts are this session's; every resulting change is Claude's recommendation, awaiting the orchestrator, like the decisions it amends. Overlaps are noted, not deduplicated.
+`bmad-review` (BMAD 6.12.4) on the draft spec folder (commit `3cee67f`), staged as one file. Content class: docs (a behaviour-defining spec). Lenses run, each as an independent subagent on `opus` at the session's default (medium) effort, with no effort override: **adversarial** (A1–A20), **edge-case hunter** (E1–E18), **structure** (S1–S17). Not run: verification-gap (applies to code only), prose (copy-editing; not asked). Verdicts are this session's; every resulting change was ruled with the decisions it amends on 2026-12-01 (`decisions.md`). Overlaps are noted, not deduplicated.
 
 Counts: 55 findings. **Accepted: 46** (applied), **accepted in part: 3** (A8, A12, A17), **rejected: 4** (E13, E14, E17, S2), **preserve: 2** (S16, S17).
 
@@ -74,7 +74,7 @@ Counts: 55 findings. **Accepted: 46** (applied), **accepted in part: 3** (A8, A1
 | S16 | Overlapping tables may drift | Preserve | brownfield column headed "as D-3; D-3 governs"; SPEC's limits point to `decisions.md` |
 | S17 | The story 2.1 paragraph in D-2 | Preserve | kept |
 
-## Leftovers for the orchestrator
+## Leftovers (recorded in `deferred-work.md` under "Deferred from: story 1.8 spec rulings (2026-12-01)")
 
 - A deferred-work entry for repeating criterion 12 on a deployed installation at the next deployed run (A8).
 - A deferred-work entry giving the story that builds revision restore the test "a restore leaves members and roles unchanged" (A12).

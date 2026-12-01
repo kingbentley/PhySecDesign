@@ -1,4 +1,4 @@
-# Story 1.8: wording (draft 2026-12-01; Claude's text, awaiting the orchestrator with D-7, D-10 and D-11)
+# Story 1.8: wording (frozen 2026-12-01; Claude's text, ruled with D-7, D-10 and D-11, Claude, accepted on Kevin's instruction, 2026-12-01)
 
 Exact text for every refusal and screen part this story adds. ‹…› marks a value filled in. A builder adds no other text; anything missing is raised, not invented. No message repeats an entered value (AD-22).
 

@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-8-project-membership-and-the-access-gate
-status: draft 2026-12-01 (reviewed; every D-n awaiting the orchestrator)
+status: frozen 2026-12-01 (on the orchestrator's rulings of D-1 to D-13: D-8 Kevin's, the rest Claude, accepted on Kevin's instruction, 2026-12-01)
 companions:
   - acceptance-trace.md
   - brownfield.md
@@ -24,9 +24,9 @@ sources: []
 
 # Story 1.8: Project membership and the access gate
 
-The acceptance contract is story 1.8 of epics draft 0.7 (`epics.md`, "### Story 1.8: Project membership and the access gate"), read with standing rules 1–15 and the definition of done. Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers its 18 criteria and maps each to a capability and the one build spec that owns it. The decisions of stories 1.2 to 1.7 still hold except where D-8 overrides story 1.4's D-10; "story 1.n's D-n" names one of them, a bare "D-n" one of this story's.
+The acceptance contract is story 1.8 of epics draft 0.7 (`epics.md`, "### Story 1.8: Project membership and the access gate"), read with standing rules 1–15 and the definition of done. Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers its 18 criteria and maps each to a capability and the one build spec that owns it. The decisions of stories 1.2 to 1.7 still hold except where D-8 supersedes story 1.4's D-10 (Kevin, 2026-12-01); "story 1.n's D-n" names one of them, a bare "D-n" one of this story's.
 
-**Status: draft, reviewed (three lenses, 55 findings, `review-spec.md`), awaiting the orchestrator's rulings.** Every D-n in `decisions.md` (D-1 to D-13) is Claude's recommendation; those touching a ruled value, a standing rule or another story are listed first there. `wording.md` holds every text. `review-spec.md` records the review and what was applied. `deferred-intake.md` gives every open deferred entry a verdict. Nothing is built. Jira: SCRUM-69; the pull request will be titled "SCRUM-69 Story 1.8: Project membership and the access gate".
+**Status: frozen 2026-12-01.** Every D-n in `decisions.md` (D-1 to D-13) was ruled on 2026-12-01 as its option (a) with the review's amendments: D-8 by Kevin ("Yes, name at the time", reversing story 1.4's D-10), the rest by the orchestrator session (Claude, accepted on Kevin's instruction, 2026-12-01); Kevin may overrule any. Those touching a ruled value, a standing rule or another story are listed first there. The review (`review-spec.md`, three lenses, 55 findings) is applied as its verdicts say. `wording.md` holds every text. `review-spec.md` records the review and what was applied. `deferred-intake.md` gives every open deferred entry a verdict. Nothing is built. Jira: SCRUM-69; the pull request will be titled "SCRUM-69 Story 1.8: Project membership and the access gate".
 
 ## Why
 
@@ -51,7 +51,7 @@ FR-68 gives a standard user a project only as its Editor or Viewer and lets only
   - **success:** As D-8: the gate supplies `{ accountId, name, via: null }`; the project's creator, a member's adder and an invitation's sender are recorded from it (criteria 7, 8); after a rename, a project's creator and an invitation's sender still show the earlier name (criterion 9; overrides story 1.4's D-10); a request naming another actor in its body is recorded under the signed-in account (criterion 17).
 - **CAP-6**
   - **intent:** The gate's own test routes exist only in the test build.
-  - **success:** As D-6: six routes under `/api/v1/test/` exist when `__SITE_STUDIO_TEST_ROUTES__` is true (server tests) and nowhere in the production bundle; the production build answers each `not_found` (404) and its bundle holds no test path, shown by a browser test against the build (criterion 12; D-6 reads "deployed" this way, awaiting the orchestrator).
+  - **success:** As D-6: six routes under `/api/v1/test/` exist when `__SITE_STUDIO_TEST_ROUTES__` is true (server tests) and nowhere in the production bundle; the production build answers each `not_found` (404) and its bundle holds no test path, shown by a browser test against the build (criterion 12; D-6 reads "deployed" this way, as ruled 2026-12-01).
 - **CAP-7**
   - **intent:** The deferred items that bind this story are met.
   - **success:** Every row of `deferred-intake.md` marked Taken has its verdict met by the spec it names.
