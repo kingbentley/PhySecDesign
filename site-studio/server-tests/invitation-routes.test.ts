@@ -3,7 +3,18 @@ import { runInDurableObject } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
 import { INVITATION_TTL_MS } from "../shared/invitation";
 import { REFUSALS } from "../shared/refusal";
-import { APP_HEADER, APP_HEADER_VALUE, acceptInviteReply, invitationReadReply, inviteReply, ROUTE_LIST, ROUTES, sessionReply } from "../shared/routes";
+import {
+  APP_HEADER,
+  APP_HEADER_VALUE,
+  acceptInviteReply,
+  getsSessionCookie,
+  invitationReadReply,
+  inviteReply,
+  isOriginChecked,
+  ROUTE_LIST,
+  ROUTES,
+  sessionReply,
+} from "../shared/routes";
 import { normalisePassword } from "../shared/setup";
 import { markerCookieName } from "../server/auth/marker";
 import { HASH_QUEUE_MAX_WAITING, hashPassword, hashQueue, verifyPassword, type PasswordHash } from "../server/auth/password";
@@ -159,10 +170,11 @@ async function until(condition: () => boolean, what: string) {
 }
 
 describe("POST /api/v1/invitations", { timeout: 60_000 }, () => {
-  it("is appOriginOnly and reads the session cookie", () => {
+  it("is administrator only, so origin-checked and getting the session cookie by its class (story 1.8, D-4)", () => {
     expect(ROUTES.invite.method).toBe("POST");
-    expect(ROUTES.invite.appOriginOnly).toBe(true);
-    expect(ROUTES.invite.readsSessionCookie).toBe(true);
+    expect(ROUTES.invite.class).toBe("administratorOnly");
+    expect(isOriginChecked(ROUTES.invite)).toBe(true);
+    expect(getsSessionCookie(ROUTES.invite)).toBe(true);
   });
 
   it("for an administrator answers the link on the recorded public address and the expiry 7 days on", async () => {
@@ -293,6 +305,23 @@ describe("POST /api/v1/invitations/read", { timeout: 60_000 }, () => {
     const body = JSON.parse(text);
     expect(body).toEqual({ inviterName: "Dana Admin", installationName: "Acme Security", email: INVITEE, name: INVITEE_NAME, role: "standard" });
     expect(invitationReadReply.parse(body)).toEqual(body);
+  });
+
+  it("answers the sender's name at sending time after the sender renames through the account route, an invitation sent after the rename the new name, and records the sender from the session (story 1.8: criteria 7, 9; D-8)", async () => {
+    const admin = await signedInAdmin("read-renamed");
+    const secret = await invited(admin);
+    const renamed = await post(admin.installed.env, ROUTES.accountName.path, { accountId: admin.adminId, name: "Dana Renamed" }, { cookies: admin.cookies });
+    expect(renamed.status, await renamed.clone().text()).toBe(200);
+    const response = await readInvitation(admin.installed.env, secret);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ inviterName: "Dana Admin" });
+    const rows = await runInDurableObject(admin.installed.stub, (_instance, state) =>
+      state.storage.sql.exec(`SELECT inviter_id, inviter_name, inviter_via FROM ${INVITATIONS_TABLE}`).toArray(),
+    );
+    expect(rows).toEqual([{ inviter_id: admin.adminId, inviter_name: "Dana Admin", inviter_via: null }]);
+    // An invitation sent after the rename carries the new name.
+    const later = await invited(admin, "kim.later@acme.test");
+    expect(await (await readInvitation(admin.installed.env, later)).json()).toMatchObject({ inviterName: "Dana Renamed" });
   });
 
   it("for a malformed secret answers 410 invitation_unusable without an object call", async () => {
@@ -542,7 +571,26 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
         expect(made.status, await made.clone().text()).toBe(200);
         return { setupId: "", code: "", projectId: ((await made.json()) as { project: { id: string } }).project.id };
       },
+      // Story 1.8, spec 3: a project of its own; the administrator adds themself (any account may be
+      // a member, D-10), and the role change and removal start from that membership at version 1.
+      projectMembers: async (admin) => ({ setupId: "", code: "", projectId: await sweepProject(admin) }),
+      projectMemberAdd: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, projectId: await sweepProject(admin) }),
+      projectMemberRole: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, projectId: await sweepMembership(admin) }),
+      projectMemberRemove: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, projectId: await sweepMembership(admin) }),
     };
+    /** A project made through the create route; answers its id. */
+    async function sweepProject(admin: Admin): Promise<string> {
+      const made = await post(admin.installed.env, ROUTES.projectCreate.path, { accountId: admin.adminId, name: "Members" }, { cookies: admin.cookies });
+      expect(made.status, await made.clone().text()).toBe(200);
+      return ((await made.json()) as { project: { id: string } }).project.id;
+    }
+    /** A project with the administrator added as Viewer through the add route (version 1); answers its id. */
+    async function sweepMembership(admin: Admin): Promise<string> {
+      const projectId = await sweepProject(admin);
+      const added = await post(admin.installed.env, ROUTES.projectMemberAdd.path, { accountId: admin.adminId, projectId, memberId: admin.adminId, role: "viewer" }, { cookies: admin.cookies });
+      expect(added.status, await added.clone().text()).toBe(200);
+      return projectId;
+    }
     const none: TwoStepPrepared = { setupId: "", code: "" };
 
     // Valid input for every declared route; a route added without one is a type error.
@@ -580,6 +628,12 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       projects: () => ({}),
       projectCreate: (_secret, _installed, two) => ({ accountId: two.accountId, name: "Head office" }),
       project: (_secret, _installed, two) => ({ id: two.projectId }),
+      // Story 1.8, spec 3: the members read (its project in the query string), the add, the role
+      // change and the removal, each by and of the administrator.
+      projectMembers: (_secret, _installed, two) => ({ projectId: two.projectId }),
+      projectMemberAdd: (_secret, _installed, two) => ({ accountId: two.accountId, projectId: two.projectId, memberId: two.accountId, role: "editor" }),
+      projectMemberRole: (_secret, _installed, two) => ({ accountId: two.accountId, projectId: two.projectId, memberId: two.accountId, role: "editor", version: 1 }),
+      projectMemberRemove: (_secret, _installed, two) => ({ accountId: two.accountId, projectId: two.projectId, memberId: two.accountId, version: 1 }),
     };
 
     const reached: Record<string, string[]> = {};
@@ -595,7 +649,7 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       } else {
         const admin = await signedInAdmin(`sweep-${id}`);
         installed = admin.installed;
-        cookies = route.readsSessionCookie ? admin.cookies : {};
+        cookies = getsSessionCookie(route) ? admin.cookies : {};
         secret = await invited(admin);
         const preparation = prepare[id];
         if (preparation) {
@@ -625,6 +679,12 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
     expect(reaching("createProject")).toEqual(["projectCreate"]);
     expect(reaching("listProjects")).toEqual(["projects"]);
     expect(reaching("projectRecord")).toEqual(["project"]);
+    // Story 1.8, spec 3: each membership route reaches its own operation only (the role change's and
+    // the removal's preparing add runs before the calls are counted).
+    expect(reaching("projectMembers")).toEqual(["projectMembers"]);
+    expect(reaching("addProjectMember")).toEqual(["projectMemberAdd"]);
+    expect(reaching("changeProjectMemberRole")).toEqual(["projectMemberRole"]);
+    expect(reaching("removeProjectMember")).toEqual(["projectMemberRemove"]);
     expect(Object.keys(usersAdded).filter((id) => usersAdded[id] !== 0).sort()).toEqual(["acceptInvite", "setup"]);
     expect(Object.keys(reached).sort()).toEqual(Object.keys(ROUTES).sort());
   });

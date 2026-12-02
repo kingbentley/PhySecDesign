@@ -44,16 +44,20 @@ export const REFUSALS = {
   signin_wait: { status: 429, message: "Too many attempts. Wait before trying again." },
   signin_busy: { status: 503, message: "Site Survey Design is busy. Try again shortly." },
   // Invitations (story 1.4, D-3, D-6, D-11). One refusal for a link that is used, replaced,
-  // expired, unknown or malformed. `not_signed_in` and `administrator_only` are a stop-gap that
-  // story 1.8's route classes replace.
+  // expired, unknown or malformed.
   invitation_email_taken: { status: 409, message: "That email already has an account." },
   invitation_unusable: {
     status: 410,
     message:
       "This invitation link no longer works. It may have been used, replaced by a newer invitation, or expired. Ask an administrator for a new one.",
   },
+  // `not_signed_in` and `administrator_only` are decided by the access gate (story 1.8).
   not_signed_in: { status: 401, message: "Sign in to do this." },
   administrator_only: { status: 403, message: "Only an administrator can do this." },
+  // The access gate (story 1.8, D-7): a live signed-in account refused a change on an existing
+  // project because of its membership or role. Distinct from `not_signed_in` in code and status,
+  // and project-neutral so stories 1.9 and 1.10 reuse it (wording.md).
+  access_changed: { status: 403, message: "Your access does not allow this, or it has changed. Nothing was changed." },
   // Two-step verification (story 1.5, D-13, D-21). A wrong or reused code is one message, a wrong
   // or used recovery code another, and a missing, expired or foreign pending sign-in a third.
   second_step_code_wrong: {
@@ -71,15 +75,25 @@ export const REFUSALS = {
   two_step_already_on: { status: 409, message: "Two-step verification is already on for this account." },
   two_step_off: { status: 409, message: "Two-step verification is off for this account." },
   // My account (story 1.6, D-8): an account-changing request whose page shows another account than
-  // the presented session's, refused in the store's deciding step. Worded so it does not tell the
+  // the presented session's, refused by the access gate's page binding in the operation's deciding
+  // step (story 1.8, D-9; the project create uses it too). Worded so it does not tell the
   // person to reload: the page reloads by itself for another account (wording.md).
   account_changed: {
     status: 409,
     message: "This page was showing a different account from the one now signed in. Nothing was changed.",
   },
-  // Projects (story 1.7, D-3): an unknown identifier, another installation's project, or, until
-  // story 1.8's membership, a standard account's read of any project, all one refusal.
+  // Projects (story 1.7, D-3): an unknown identifier, another installation's project, or a read of a
+  // project by a standard account that is not its member (story 1.8's gate, D-3), all one refusal.
   project_not_found: { status: 404, message: "This project is not on this installation, or you do not have access to it." },
+  // Project membership (story 1.8, D-10; wording.md): an add of a person who is already a member, an
+  // add of an account the installation does not have, and a role change or removal whose base version
+  // differs or whose membership is gone. Each writes nothing.
+  member_exists: { status: 409, message: "This person is already a member of this project. Nothing was changed." },
+  account_not_found: { status: 404, message: "There is no such account on this installation." },
+  membership_changed: {
+    status: 409,
+    message: "This person's access to the project was changed or removed by someone else. Nothing was changed. Read the members again.",
+  },
   // A password change whose current password was wrong, or whose ticket is missing, used, expired,
   // of another purpose or of another account (story 1.6, D-5); the counts are left raised.
   account_password_wrong: { status: 403, message: "That password is not correct." },

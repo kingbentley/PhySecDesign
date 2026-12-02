@@ -30,7 +30,7 @@ const reply = (status, body) => ({ status, text: async () => JSON.stringify(body
 
 describe("the list read", () => {
   test("a declared reply answers the projects and whether the person may create", () => {
-    const body = { canCreate: true, projects: [{ id: ID, name: "Harbour Building", createdAt: "2026-11-30T09:00:00.000Z" }] };
+    const body = { canCreate: true, projects: [{ id: ID, name: "Harbour Building", createdAt: "2026-11-30T09:00:00.000Z", role: "editor" }] };
     assert.deepEqual(listOutcome(200, body, LIST), { kind: "list", canCreate: true, projects: body.projects });
   });
 

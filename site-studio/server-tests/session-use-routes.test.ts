@@ -7,6 +7,8 @@ import { sessionCookieName, sessionTokenHash } from "../server/auth/session";
 import type { Installation } from "../server/installation/Installation";
 import { SESSION_DETAILS_TABLE, SESSION_ROTATIONS_TABLE, SESSIONS_TABLE } from "../server/installation/signInStore";
 import {
+  gateAccountOn,
+  gateAdministrator,
   get,
   installationFor,
   jarFrom,
@@ -187,6 +189,73 @@ describe("POST /api/v1/session/use (story 1.6, D-1, D-8)", { timeout: 60_000 }, 
     }
   });
 
+  it("is decided by the gate first: a live session is admitted, then its use recorded once; without a live session nothing is recorded (story 1.8, spec 5; D-7)", async () => {
+    const browser = await signedInBrowser("use-gate");
+    await aged(browser);
+    const response = await use(browser);
+    expect(response.status, await response.clone().text()).toBe(200);
+    expect(await response.json()).toEqual({ signedIn: true });
+    expect(browser.installed.calls.get("admit")).toBe(1);
+    expect(browser.installed.calls.get("recordUse")).toBe(1);
+    // An ended session: the gate refuses not_signed_in, and recordUse is never called.
+    browser.installed.calls.clear();
+    const before = await aged(browser);
+    await runInDurableObject(browser.installed.stub, (_instance: Installation, state) => {
+      state.storage.sql.exec(`UPDATE ${SESSIONS_TABLE} SET expires_at = ? WHERE token_hash = ?`, Date.now() - 1, browser.tokenHash);
+    });
+    const ended = await use(browser);
+    expect(ended.status).toBe(401);
+    expect((await refusalOf(ended, [])).code).toBe("not_signed_in");
+    expect(browser.installed.calls.get("admit")).toBe(1);
+    expect(browser.installed.calls.get("recordUse")).toBeUndefined();
+    expect(await lastUsed(browser)).toBe(before);
+  });
+
+  it("answers not_signed_in when the session ends between the gate's decision and the record, recording nothing (review of spec 5; deferred-intake row 21)", async () => {
+    let browser: Browser | null = null;
+    // Ends the session just before the record reaches the object, as a sign-out elsewhere committed in between would.
+    const endBeforeRecord: Wrap = async (name, _init, send) => {
+      if (name === "recordUse" && browser) {
+        const ended = browser;
+        await runInDurableObject(ended.installed.stub, (_instance: Installation, state) => {
+          state.storage.sql.exec(`UPDATE ${SESSIONS_TABLE} SET expires_at = ? WHERE token_hash = ?`, Date.now() - 1, ended.tokenHash);
+        });
+      }
+      return send();
+    };
+    browser = await signedInBrowser("use-ends-between", endBeforeRecord);
+    const before = await aged(browser);
+    const response = await use(browser);
+    expect(response.status).toBe(401);
+    expect((await refusalOf(response, [])).code).toBe("not_signed_in");
+    expect(browser.installed.calls.get("admit")).toBe(1);
+    expect(browser.installed.calls.get("recordUse")).toBe(1);
+    expect(await lastUsed(browser)).toBe(before);
+  });
+
+  it("after a bare reset of the gate's decision is retried once, then recorded once (review of spec 5; deferred-intake rows 1 and 11)", async () => {
+    const browser = await signedInBrowser("use-admit-retry", resetFirst("admit", 1));
+    const before = await aged(browser);
+    const response = await use(browser);
+    expect(response.status, await response.clone().text()).toBe(200);
+    expect(await response.json()).toEqual({ signedIn: true });
+    expect(browser.installed.calls.get("admit")).toBe(2);
+    expect(browser.installed.calls.get("recordUse")).toBe(1);
+    expect((await lastUsed(browser))!).toBeGreaterThan(before);
+  });
+
+  it("passes on the gate's refusal: reset twice, or updating, it answers 503 updating and records nothing (review of spec 5)", async () => {
+    for (const wrap of [resetFirst("admit", 2), updating("admit")]) {
+      const browser = await signedInBrowser(`use-admit-updating-${crypto.randomUUID()}`, wrap);
+      const before = await aged(browser);
+      const response = await use(browser);
+      expect(response.status).toBe(503);
+      expect((await refusalOf(response, [])).code).toBe("updating");
+      expect(browser.installed.calls.get("recordUse")).toBeUndefined();
+      expect(await lastUsed(browser)).toBe(before);
+    }
+  });
+
   it("after a bare reset is retried once and answers from the retried record", async () => {
     const browser = await signedInBrowser("use-retry", resetFirst("recordUse", 1));
     const before = await aged(browser);
@@ -209,6 +278,23 @@ describe("the router's use recording (story 1.6, D-1)", { timeout: 120_000 }, ()
     expect(after).toBeGreaterThan(before);
     expect(after).toBeGreaterThanOrEqual(sent);
     expect(browser.installed.calls.get("recordUse")).toBe(1);
+  });
+
+  it("a counted request the gate refuses still records its use: a standard user's invite is recorded, then refused administrator_only (story 1.8, D-7; deferred-intake row 25)", async () => {
+    const admin = await gateAdministrator("counted-refused-by-gate");
+    const standard = await gateAccountOn(admin.installed, { email: "sam@acme.test", name: "Sam Standard" });
+    const identifier = await runInDurableObject(admin.installed.stub, (instance: Installation) => instance.signIn.identifier());
+    const tokenHash = await sessionTokenHash(standard.cookies[sessionCookieName(identifier)]!);
+    const browser: Browser = { installed: admin.installed, cookies: standard.cookies, identifier, tokenHash };
+    const before = await aged(browser);
+    admin.installed.calls.clear();
+    const response = await post(admin.installed.env, INVITE_PATH, { email: "robin@acme.test", name: "Robin", role: "standard" }, { cookies: standard.cookies });
+    expect(response.status).toBe(403);
+    expect((await refusalOf(response, [])).code).toBe("administrator_only");
+    expect(admin.installed.calls.get("recordUse")).toBe(1);
+    expect((await lastUsed(browser))!).toBeGreaterThan(before);
+    // Nothing was invited.
+    expect(await runInDurableObject(admin.installed.stub, (_instance: Installation, state) => state.storage.sql.exec("SELECT 1 FROM invitations").toArray())).toHaveLength(0);
   });
 
   it("a counted route records nothing when the origin check or the input check refuses it", async () => {

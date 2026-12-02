@@ -11,6 +11,7 @@ import {
   TOTP_SECRET_BYTES,
   TWO_STEP_SETUP_TTL_MS,
 } from "../../shared/twoStep";
+import type { RouteId } from "../../shared/routes";
 import { SIGNIN_TICKET_TTL_MS } from "../../shared/signin";
 import { PASSWORD_HASH_ALGORITHM, type PasswordHash } from "../auth/password";
 import { randomHex, sha256Hex } from "../auth/session";
@@ -18,7 +19,8 @@ import { matchingStep } from "../auth/totp";
 import { OperationRefusal } from "../objects/ObjectBase";
 import { deploymentKeyField, type KeyGuard, type KeyStatus, type PendingEncryption } from "./keyGuard";
 import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
-import { accountIdField, cookiesField, hashIdentity, type SignInStore, type TwoStepAccess } from "./signInStore";
+import { gateField, type Admitted, type Caller, type Gate } from "./gate";
+import { hashIdentity, type SignInStore, type TwoStepAccess } from "./signInStore";
 
 // Two-step storage in the installation object (story 1.5, spec 2: D-5, D-6, D-9, D-10, D-12, D-15,
 // D-22). Tables are created if absent under data format 1 (standing rule 8).
@@ -38,8 +40,16 @@ import { accountIdField, cookiesField, hashIdentity, type SignInStore, type TwoS
 //   constraint every installation since story 1.5 has (`purpose IN (...)`) never change (finding 1).
 //   The account store (accountStore.ts) completes it through `consumePasswordTicket`.
 //
-// Every operation identifies the account from this installation's session cookie as a live session
-// (`liveSessionAccount`); none is `not_signed_in`. The deployment key arrives only in an operation's
+// From story 1.8 (D-2; spec 5 for the check, spec 6 for the rest) every operation takes the gate
+// input the router built and is decided by the access gate for the routes it accepts, fixed where it
+// is registered (`TWO_STEP_ROUTES` and `ACCOUNT_ROUTES` in Installation.ts), in its deciding step:
+// the gate refuses a request without a live session, and its actor is the account the operation
+// works for. Nothing here finds the session itself. An operation that awaits cryptography may decide
+// before the await to fail early (or, for a completion, to skip work a refusal would waste); the
+// decision that binds is the one in the deciding step, with the clock read after the last await.
+// The integrity checks stay with their codes: the ticket's purpose, session, account and stored hash
+// (`two_step_password_wrong`), and the account or email unchanged across the awaits (`not_signed_in`,
+// allow-listed in tests/access-checks.test.mjs). The deployment key arrives only in an operation's
 // input (D-22) and only the key guard handles it.
 //
 // An account action (turn on, turn off, fresh codes, and from story 1.6 a password change) is two
@@ -136,31 +146,43 @@ function needsKey(purpose: AccountCheckPurpose): boolean {
   return purpose === "turn_on" || purpose === "fresh_codes";
 }
 
-export const twoStepStateInput = z.object({ cookies: cookiesField, deploymentKey: deploymentKeyField }).strict();
+/** The two-step state read (D-12): from story 1.8 (spec 6) the gate input instead of the cookies. */
+export const twoStepStateInput = z.object({ gate: gateField, deploymentKey: deploymentKeyField }).strict();
 /**
- * An account check (story 1.5, D-5). From story 1.6 (D-8) it takes the account the page shows,
- * required for `change_password` and compared, when given, with the session's account in the
- * deciding step before anything is counted.
+ * An account check (story 1.5, D-5): from story 1.8 (spec 5) the gate input instead of the cookies.
+ * The account the page shows (story 1.6, D-8) is no longer an input: it is the gate input's page
+ * binding, which the gate compares for the password change's route (D-9).
  */
 export const accountCheckInput = z
   .object({
-    cookies: cookiesField,
+    gate: gateField,
     address: addressField,
     purpose: accountCheckPurposeField,
     deploymentKey: deploymentKeyField,
-    accountId: accountIdField.optional(),
   })
-  .strict()
-  .refine((input) => input.purpose !== "change_password" || input.accountId !== undefined, { path: ["accountId"] });
+  .strict();
+
+/**
+ * The route each account check's purpose is made for (story 1.8, spec 5). The gate admits a check
+ * only for the routes `accountCheck` accepts; a purpose made for another route than the gate input's
+ * is `internal_error`, so a route without the page binding can never make a password-change ticket.
+ */
+export const ACCOUNT_CHECK_ROUTE_OF_PURPOSE = {
+  change_password: "accountPassword",
+  turn_on: "twoStepStart",
+  turn_off: "twoStepTurnOff",
+  fresh_codes: "twoStepRecoveryCodes",
+} as const satisfies Record<AccountCheckPurpose, RouteId>;
+// The completions take the gate input instead of the cookies (story 1.8, spec 6).
 export const startTwoStepInput = z
-  .object({ cookies: cookiesField, ticket: ticketField, outcome: outcomeField, deploymentKey: deploymentKeyField })
+  .object({ gate: gateField, ticket: ticketField, outcome: outcomeField, deploymentKey: deploymentKeyField })
   .strict();
 export const confirmTwoStepInput = z
-  .object({ cookies: cookiesField, setupId: setupIdField, code: codeField, deploymentKey: deploymentKeyField })
+  .object({ gate: gateField, setupId: setupIdField, code: codeField, deploymentKey: deploymentKeyField })
   .strict();
-export const turnOffTwoStepInput = z.object({ cookies: cookiesField, ticket: ticketField, outcome: outcomeField }).strict();
+export const turnOffTwoStepInput = z.object({ gate: gateField, ticket: ticketField, outcome: outcomeField }).strict();
 export const renewRecoveryCodesInput = z
-  .object({ cookies: cookiesField, ticket: ticketField, outcome: outcomeField, code: codeField, deploymentKey: deploymentKeyField })
+  .object({ gate: gateField, ticket: ticketField, outcome: outcomeField, code: codeField, deploymentKey: deploymentKeyField })
   .strict();
 
 export type TwoStepAvailability = "available" | "no_key" | "key_mismatch";
@@ -284,6 +306,7 @@ export class TwoStepStore implements TwoStepAccess {
     private readonly storage: DurableObjectStorage,
     private readonly signIn: SignInStore,
     private readonly keyGuard: KeyGuard,
+    private readonly gate: Gate,
   ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }
@@ -303,16 +326,31 @@ export class TwoStepStore implements TwoStepAccess {
     }
   }
 
-  /** The live session's account with its email and stored hash, or null. Synchronous and read-only. */
-  private sessionAccount(tokenHash: string | null, now: number): SessionAccountRow | null {
-    const live = this.signIn.liveSessionAccount(tokenHash, now);
-    if (!live) return null;
+  /**
+   * An early decision (story 1.8, D-2) for a completion that consumes its ticket whatever follows:
+   * the admitted account, or null when the gate refuses `not_signed_in` (no live session), so the
+   * completion skips its cryptography but still consumes the ticket and is refused in its deciding
+   * step, as before the gate. Any other refusal (a wiring fault, `internal_error`, the only other one
+   * a two-step route can meet) is raised at once, before the ticket is consumed. Recognising the
+   * gate's refusal here refuses nothing itself (allow-listed in tests/access-checks.test.mjs).
+   */
+  private earlyAdmitted(caller: Caller, now: number, accepts: readonly string[]): Admitted | null {
+    try {
+      return this.gate.decide(caller, now, accepts);
+    } catch (error) {
+      if (error instanceof OperationRefusal && error.code === "not_signed_in") return null;
+      throw error;
+    }
+  }
+
+  /** An account's id, email and stored hash, or null. Synchronous and read-only. */
+  private accountRow(accountId: string): SessionAccountRow | null {
     return (
       this.sql
         .exec<SessionAccountRow & Record<string, SqlStorageValue>>(
           `SELECT id, email, password_algorithm, password_n, password_r, password_p, password_key_length, password_salt, password_hash
              FROM ${USERS_TABLE} WHERE id = ?`,
-          live.id,
+          accountId,
         )
         .toArray()[0] ?? null
     );
@@ -434,19 +472,16 @@ export class TwoStepStore implements TwoStepAccess {
   }
 
   /**
-   * Synchronous, inside the deciding step: the live session's account when the consumed ticket
-   * matches the purpose, the same live session and the same stored hash, and the outcome is
-   * success. No live session is `not_signed_in`; any other fault is `two_step_password_wrong`.
+   * Synchronous, inside the deciding step and after the gate's decision there (which refuses no live
+   * session `not_signed_in`): the admitted account when the consumed ticket matches the purpose, the
+   * admitted session and the same stored hash, and the outcome is success. Any fault of these is
+   * `two_step_password_wrong` (integrity checks of the ticket, not access checks).
    */
-  private checkedAccount(
-    row: TicketRow | null,
-    purpose: AccountCheckPurpose,
-    outcome: "success" | "failure",
-    tokenHash: string | null,
-    now: number,
-  ): SessionAccountRow {
-    const account = this.sessionAccount(tokenHash, now);
-    if (!account) throw new OperationRefusal("not_signed_in");
+  private checkedAccount(row: TicketRow | null, purpose: AccountCheckPurpose, outcome: "success" | "failure", admitted: Admitted): SessionAccountRow {
+    const tokenHash = admitted.session.tokenHash;
+    // The gate read the session's account in this step; a missing row is a fault, never a refusal.
+    const account = this.accountRow(admitted.actor.accountId);
+    if (!account) throw new OperationRefusal("internal_error");
     if (
       !row ||
       outcome !== "success" ||
@@ -464,12 +499,24 @@ export class TwoStepStore implements TwoStepAccess {
     this.signIn.clearCounts({ emailKey: row.email_key, markerId: row.marker_id, addressFailureId: row.address_failure_id });
   }
 
-  /** The signed-in account's two-step state (D-12). Writes nothing. */
-  async twoStepState(input: z.output<typeof twoStepStateInput>, now: number): Promise<TwoStepState> {
-    const { tokenHash } = await this.signIn.presentedSession(input.cookies);
+  /**
+   * The admitted account's two-step state (D-12). Writes nothing. Decided by the gate for `accepts`
+   * (story 1.8, D-2) after the last await, with one reading of `decidingClock` (never earlier than
+   * `now`), in the same synchronous step as the reads.
+   */
+  async twoStepState(
+    input: z.output<typeof twoStepStateInput>,
+    accepts: readonly string[],
+    now: number,
+    decidingClock: () => number = () => now,
+  ): Promise<TwoStepState> {
+    const caller = await this.gate.identify(input.gate);
     const status = await this.keyGuard.keyStatus(input.deploymentKey);
-    const account = this.sessionAccount(tokenHash, now);
-    if (!account) throw new OperationRefusal("not_signed_in");
+    // From here to the return there is no await: the decision and the reads are one step (D-15).
+    const decideAt = Math.max(now, decidingClock());
+    const { actor } = this.gate.decide(caller, decideAt, accepts);
+    const account = this.accountRow(actor.accountId);
+    if (!account) throw new OperationRefusal("internal_error");
     const enabled = this.twoStepRow(account.id) !== null;
     return {
       enabled,
@@ -481,8 +528,11 @@ export class TwoStepStore implements TwoStepAccess {
 
   /**
    * Counts the password check of an account action (D-5) and answers the stored hash and a ticket.
-   * Refuses before counting: `not_signed_in`; `account_changed` when the input's `accountId` is not
-   * the session's account (story 1.6, D-8); `two_step_already_on` (turn on while on);
+   * Refuses before counting: the gate's refusals for `accepts` (story 1.8, D-2: `not_signed_in`,
+   * and `account_changed` when the password change's page binding names another account, D-9);
+   * `internal_error` for a purpose made for another route (`ACCOUNT_CHECK_ROUTE_OF_PURPOSE`);
+   * `not_signed_in` when the account's email changed across the awaits (an integrity check: the
+   * email key was computed for it); `two_step_already_on` (turn on while on);
    * `two_step_off` (turn off or fresh codes while off); for turn on and fresh codes,
    * `deployment_key_missing` or `deployment_key_mismatch` (finding 14); then `signin_wait` while a
    * wait applies to the account's email, the browser's usable marker or the known address. A
@@ -490,20 +540,34 @@ export class TwoStepStore implements TwoStepAccess {
    * conditions; its ticket goes into `account_password_tickets`. The browser's marker counts only
    * when it is at or above its account's floor, read in the deciding step (D-6).
    *
-   * `now` is the request's time, for the reads before the cryptography and the marker;
-   * `decidingClock` is read once after the last await, and the deciding step's session check,
-   * counting and ticket expiry use that reading (never earlier than `now`; story 1.6's D-15). It
+   * `now` is the request's time, for an early decision that fails before the cryptography, the reads
+   * before it and the marker; `decidingClock` is read once after the last await, and the deciding
+   * step's decision (the one that binds), counting and ticket expiry use that reading (never earlier than `now`; story 1.6's D-15). It
    * defaults to `now`; the installation object passes the real clock. The same holds for the three
    * ticket completions (start, turn off, fresh codes) and the confirm below.
    */
-  async accountCheck(input: z.output<typeof accountCheckInput>, now: number, decidingClock: () => number = () => now): Promise<AccountCheckCounted> {
-    // Cryptography and reads that need no deciding first.
-    const { tokenHash } = await this.signIn.presentedSession(input.cookies);
-    const before = this.sessionAccount(tokenHash, now);
-    if (!before || tokenHash === null) throw new OperationRefusal("not_signed_in");
+  async accountCheck(
+    input: z.output<typeof accountCheckInput>,
+    accepts: readonly string[],
+    now: number,
+    decidingClock: () => number = () => now,
+  ): Promise<AccountCheckCounted> {
+    // Cryptography and reads that need no deciding first. An early decision fails before the
+    // cryptography; the one in the deciding step below binds (story 1.8, D-2).
+    const caller = await this.gate.identify(input.gate);
+    // A wiring fault, decided before anything that depends on the session (review of spec 5): a
+    // missing gate input (which `identify` above accepts; this line refuses it), or one for another
+    // purpose's route.
+    const gate = caller.gate;
+    if (gate === null || ACCOUNT_CHECK_ROUTE_OF_PURPOSE[input.purpose] !== gate.route) throw new OperationRefusal("internal_error");
+    const early = this.gate.decide(caller, now, accepts);
+    const tokenHash = early.session.tokenHash;
+    const before = this.accountRow(early.actor.accountId);
+    if (!before) throw new OperationRefusal("internal_error");
     // The key's status only for the actions that use the key (an explicit list, story 1.6, D-5).
     const status = needsKey(input.purpose) ? await this.keyGuard.keyStatus(input.deploymentKey) : null;
-    const { emailKey, marker } = await this.signIn.countingInputs(before.email, input.cookies, now);
+    // The gate input's cookies are the request's (the marker cookie among them).
+    const { emailKey, marker } = await this.signIn.countingInputs(before.email, gate.cookies, now);
     const ticket = randomHex(TICKET_BYTES);
 
     // From here to the return there is no await: the checks, the counting and the ticket are one
@@ -511,11 +575,11 @@ export class TwoStepStore implements TwoStepAccess {
     const decideAt = Math.max(now, decidingClock());
     return this.storage.transactionSync(() => {
       this.prune(decideAt);
-      const account = this.sessionAccount(tokenHash, decideAt);
+      // The gate's decision that binds, before anything is counted (story 1.8, D-2, D-9).
+      const { actor } = this.gate.decide(caller, decideAt, accepts);
+      const account = this.accountRow(actor.accountId);
       // The email key was computed for the email read before; a changed email is a changed account.
       if (!account || account.id !== before.id || account.email !== before.email) throw new OperationRefusal("not_signed_in");
-      // The page's account, compared before anything is counted (story 1.6, D-8).
-      if (input.accountId !== undefined && input.accountId !== account.id) throw new OperationRefusal("account_changed");
       // Explicit lists (story 1.6, D-5, finding 5): a password change meets none of these.
       const on = this.twoStepRow(account.id) !== null;
       if (input.purpose === "turn_on" && on) throw new OperationRefusal("two_step_already_on");
@@ -577,9 +641,16 @@ export class TwoStepStore implements TwoStepAccess {
    * Clears the counts. Answers the only reply that holds the secret. `decidingClock` is read once,
    * after the encryption, for the ticket's consumption, the deciding step and the set-up's expiry (see `accountCheck`).
    */
-  async startTwoStep(input: z.output<typeof startTwoStepInput>, now: number, decidingClock: () => number = () => now): Promise<TwoStepStarted> {
-    const { tokenHash } = await this.signIn.presentedSession(input.cookies);
-    const before = this.sessionAccount(tokenHash, now);
+  async startTwoStep(
+    input: z.output<typeof startTwoStepInput>,
+    accepts: readonly string[],
+    now: number,
+    decidingClock: () => number = () => now,
+  ): Promise<TwoStepStarted> {
+    const caller = await this.gate.identify(input.gate);
+    // An early decision, so a request without a live session skips the encryption (story 1.8, D-2).
+    const early = this.earlyAdmitted(caller, now, accepts);
+    const before = early ? this.accountRow(early.actor.accountId) : null;
     const secret = crypto.getRandomValues(new Uint8Array(TOTP_SECRET_BYTES));
     const setupId = randomHex(SETUP_ID_BYTES);
     // Encrypting is attempted only for a success from a live session; its refusal waits until the
@@ -593,7 +664,8 @@ export class TwoStepStore implements TwoStepAccess {
     const decideAt = Math.max(now, decidingClock());
     const row = this.consumeTicket(ACCOUNT_CHECK_TICKETS_TABLE, input.ticket, decideAt);
     return this.storage.transactionSync(() => {
-      const account = this.checkedAccount(row, "turn_on", input.outcome, tokenHash, decideAt);
+      // The gate's decision that binds, then the ticket's integrity checks.
+      const account = this.checkedAccount(row, "turn_on", input.outcome, this.gate.decide(caller, decideAt, accepts));
       if (!encrypted || !before || before.id !== account.id) throw new OperationRefusal("two_step_password_wrong");
       if (this.twoStepRow(account.id) !== null) throw new OperationRefusal("two_step_already_on");
       if ("refusal" in encrypted) throw encrypted.refusal;
@@ -627,10 +699,17 @@ export class TwoStepStore implements TwoStepAccess {
    * was read), `two_step_code_wrong` (the set-up kept) or a key refusal. `decidingClock` is read
    * once, after the cryptography, for the deciding step; the code is matched at `now` (see `accountCheck`).
    */
-  async confirmTwoStep(input: z.output<typeof confirmTwoStepInput>, now: number, decidingClock: () => number = () => now): Promise<RecoveryCodesMade> {
-    const { tokenHash } = await this.signIn.presentedSession(input.cookies);
-    const before = this.sessionAccount(tokenHash, now);
-    if (!before) throw new OperationRefusal("not_signed_in");
+  async confirmTwoStep(
+    input: z.output<typeof confirmTwoStepInput>,
+    accepts: readonly string[],
+    now: number,
+    decidingClock: () => number = () => now,
+  ): Promise<RecoveryCodesMade> {
+    const caller = await this.gate.identify(input.gate);
+    // An early decision fails before the cryptography; the one in the deciding step binds (story 1.8, D-2).
+    const early = this.gate.decide(caller, now, accepts);
+    const before = this.accountRow(early.actor.accountId);
+    if (!before) throw new OperationRefusal("internal_error");
     if (this.twoStepRow(before.id) !== null) throw new OperationRefusal("two_step_already_on");
     const setup = this.liveSetup(before.id, now);
     if (!setup || setup.setup_id !== input.setupId) throw new OperationRefusal("two_step_setup_expired");
@@ -647,7 +726,10 @@ export class TwoStepStore implements TwoStepAccess {
     const decideAt = Math.max(now, decidingClock());
     return this.storage.transactionSync(() => {
       this.prune(decideAt);
-      const account = this.sessionAccount(tokenHash, decideAt);
+      // The gate's decision that binds: a session ended during the cryptography is refused here.
+      const { actor } = this.gate.decide(caller, decideAt, accepts);
+      const account = this.accountRow(actor.accountId);
+      // An integrity check: the account is the one whose set-up was decrypted.
       if (!account || account.id !== before.id) throw new OperationRefusal("not_signed_in");
       if (this.twoStepRow(account.id) !== null) throw new OperationRefusal("two_step_already_on");
       const current = this.liveSetup(account.id, decideAt);
@@ -674,13 +756,21 @@ export class TwoStepStore implements TwoStepAccess {
    * session (D-10). Needs no key, so it works under a key mismatch (D-15). `decidingClock` is read
    * once, after the last await, for the ticket's consumption and the deciding step (see `accountCheck`).
    */
-  async turnOffTwoStep(input: z.output<typeof turnOffTwoStepInput>, now: number, decidingClock: () => number = () => now): Promise<TwoStepTurnedOff> {
-    const { tokenHash } = await this.signIn.presentedSession(input.cookies);
+  async turnOffTwoStep(
+    input: z.output<typeof turnOffTwoStepInput>,
+    accepts: readonly string[],
+    now: number,
+    decidingClock: () => number = () => now,
+  ): Promise<TwoStepTurnedOff> {
+    const caller = await this.gate.identify(input.gate);
     // One reading of the clock, after the last await, for the ticket's consumption and the deciding step (D-15).
     const decideAt = Math.max(now, decidingClock());
+    // As in start and fresh codes, a wiring fault is raised before the ticket is consumed (review of spec 6).
+    this.earlyAdmitted(caller, decideAt, accepts);
     const row = this.consumeTicket(ACCOUNT_CHECK_TICKETS_TABLE, input.ticket, decideAt);
     return this.storage.transactionSync(() => {
-      const account = this.checkedAccount(row, "turn_off", input.outcome, tokenHash, decideAt);
+      // The gate's decision that binds, then the ticket's integrity checks.
+      const account = this.checkedAccount(row, "turn_off", input.outcome, this.gate.decide(caller, decideAt, accepts));
       if (this.twoStepRow(account.id) === null) throw new OperationRefusal("two_step_off");
       this.sql.exec(`DELETE FROM ${TWO_STEP_TABLE} WHERE account_id = ?`, account.id);
       this.sql.exec(`DELETE FROM ${TWO_STEP_SETUPS_TABLE} WHERE account_id = ?`, account.id);
@@ -698,9 +788,16 @@ export class TwoStepStore implements TwoStepAccess {
    * is read once, after the cryptography, for the ticket's consumption and the deciding step; the
    * code is matched at `now` (see `accountCheck`).
    */
-  async renewRecoveryCodes(input: z.output<typeof renewRecoveryCodesInput>, now: number, decidingClock: () => number = () => now): Promise<FreshRecoveryCodesMade> {
-    const { tokenHash } = await this.signIn.presentedSession(input.cookies);
-    const before = this.sessionAccount(tokenHash, now);
+  async renewRecoveryCodes(
+    input: z.output<typeof renewRecoveryCodesInput>,
+    accepts: readonly string[],
+    now: number,
+    decidingClock: () => number = () => now,
+  ): Promise<FreshRecoveryCodesMade> {
+    const caller = await this.gate.identify(input.gate);
+    // An early decision, so a request without a live session skips the decryption (story 1.8, D-2).
+    const early = this.earlyAdmitted(caller, now, accepts);
+    const before = early ? this.accountRow(early.actor.accountId) : null;
     const stored = before ? this.twoStepRow(before.id) : null;
     let matched: number | null = null;
     let keyRefused: OperationRefusal | null = null;
@@ -716,7 +813,8 @@ export class TwoStepStore implements TwoStepAccess {
     const decideAt = Math.max(now, decidingClock());
     const row = this.consumeTicket(ACCOUNT_CHECK_TICKETS_TABLE, input.ticket, decideAt);
     return this.storage.transactionSync(() => {
-      const account = this.checkedAccount(row, "fresh_codes", input.outcome, tokenHash, decideAt);
+      // The gate's decision that binds, then the ticket's integrity checks.
+      const account = this.checkedAccount(row, "fresh_codes", input.outcome, this.gate.decide(caller, decideAt, accepts));
       if (!before || before.id !== account.id) throw new OperationRefusal("two_step_password_wrong");
       const current = this.twoStepRow(account.id);
       if (!current) throw new OperationRefusal("two_step_off");

@@ -19,7 +19,7 @@ test.describe.configure({ mode: "serial", timeout: 120_000 });
 const NOT_FOUND_TEXT = "This project is not on this installation, or you do not have access to it.";
 const LOAD_FAILED = "The project could not be loaded. Check the connection and try again.";
 const RECORD_PATH = "/api/v1/project";
-const ONE = { id: "11111111-1111-4111-8111-111111111111", name: "The Only Project", createdAt: "2026-11-30T09:00:00.000Z" };
+const ONE = { id: "11111111-1111-4111-8111-111111111111", name: "The Only Project", createdAt: "2026-11-30T09:00:00.000Z", role: "editor" };
 
 const servers = (testInfo) => signInServers(testInfo.project.name);
 const prototype = (page) => page.locator(".studio-label");

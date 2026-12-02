@@ -3,20 +3,27 @@ import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { toBase64 } from "../server/auth/password";
 import { newSessionToken, sessionCookieName, sessionTokenHash } from "../server/auth/session";
-import type { Installation } from "../server/installation/Installation";
-import { createProjectInput, PROJECTS_TABLE } from "../server/installation/projectStore";
+import { INSTALLATION_NAME } from "../server/env";
+import { ACCOUNT_ROUTES, INVITATION_ROUTES, PROJECT_ROUTES, type Installation } from "../server/installation/Installation";
+import { INVITATIONS_TABLE } from "../server/installation/invitationStore";
+import { callObject } from "../server/objects/call";
+import { PROJECT_MEMBERS_TABLE } from "../server/installation/membershipStore";
+import { PROJECTS_TABLE, type ProjectsListed } from "../server/installation/projectStore";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import { SESSIONS_TABLE } from "../server/installation/signInStore";
 import type { ObjectBase } from "../server/objects/ObjectBase";
-import { PROJECT_ID_PATTERN, PROJECT_NAME_MAX, projectNameField } from "../shared/projects";
-import { checkInput, projectCreateInput } from "../shared/routes";
+import { PROJECT_ID_PATTERN, PROJECT_NAME_MAX, projectNameField, projectsReply, type MembershipRole } from "../shared/projects";
+import { checkInput, projectCreateInput, ROUTES } from "../shared/routes";
 import { SESSION_MAX_AGE_MS } from "../shared/signin";
 import { tableExists } from "./helpers";
+import { gateAdministrator, gateInputFor, projectCreatedBy } from "./signin-helpers";
 
 // The installation object's project catalogue (story 1.7, spec 1): the I/O matrix's store rows for
-// creating, listing and reading projects, the shared name rule, the stop-gap access checks, the
-// page binding, the recorded creator, two installations and the restore statement (CAP-2 server,
-// CAP-5). Each operation is given its own time; no test waits for the real clock.
+// creating, listing and reading projects, the shared name rule, the gate's refusals and page binding
+// (story 1.8, spec 4: the stop-gaps are gone and each operation is decided by the gate), a member's
+// list and record (story 1.8's D-11), the creator recorded from the gate's actor, two installations
+// and the restore statement (CAP-2 server, CAP-5). Each operation is given its own time and a gate
+// input built as the router builds it (`gateInputFor`); no test waits for the real clock.
 
 const SECOND = 1000;
 const DAY = 24 * 60 * 60 * SECOND;
@@ -80,9 +87,21 @@ async function withAdministrator(name: string, userName = "Dana Admin") {
   return { adminId, cookies: await sessionFor(name, adminId) };
 }
 
-async function withStandard(name: string) {
-  const userId = await seedUser(name, "sam@acme.test", { userName: "Sam Standard", role: "standard" });
+async function withStandard(name: string, email = "sam@acme.test", userName = "Sam Standard") {
+  const userId = await seedUser(name, email, { userName, role: "standard" });
   return { userId, cookies: await sessionFor(name, userId) };
+}
+
+/** Writes one membership row with the membership store's own functions, as an administrator. */
+function addMember(name: string, adminId: string, projectId: string, memberId: string, role: MembershipRole) {
+  return runInDurableObject(stubFor(name), (instance: Installation) =>
+    instance.memberships.addMember({ accountId: adminId, name: "Dana Admin", via: null }, projectId, memberId, role, T0),
+  );
+}
+
+/** Removes a member with the membership store's own function, leaving the row with no role. */
+function removeMember(name: string, projectId: string, memberId: string, version: number) {
+  return runInDurableObject(stubFor(name), (instance: Installation) => instance.memberships.removeMember(projectId, memberId, version));
 }
 
 type Outcome<T> = { ok: true; value: T } | { ok: false; code: string; field?: string };
@@ -98,8 +117,11 @@ async function refusedOr<T>(run: () => Promise<T> | T): Promise<Outcome<T>> {
 }
 
 function createAt(name: string, raw: { cookies: Record<string, string>; accountId: string; name: string }, now: number, decidingClock?: () => number) {
-  const input = createProjectInput.parse(raw);
-  return runInDurableObject(stubFor(name), (instance: Installation) => refusedOr(() => instance.projects.createProject(input, now, decidingClock)));
+  const gate = gateInputFor("projectCreate", raw.cookies, { account: raw.accountId });
+  const input = { name: projectNameField.parse(raw.name) };
+  return runInDurableObject(stubFor(name), (instance: Installation) =>
+    refusedOr(() => instance.projects.createProject(gate, PROJECT_ROUTES.createProject, input, now, decidingClock)),
+  );
 }
 
 async function created(name: string, raw: Parameters<typeof createAt>[1], now: number) {
@@ -108,12 +130,22 @@ async function created(name: string, raw: Parameters<typeof createAt>[1], now: n
   return outcome.value;
 }
 
-function listAt(name: string, cookies: Record<string, string>, now: number) {
-  return runInDurableObject(stubFor(name), (instance: Installation) => refusedOr(() => instance.projects.listProjects({ cookies }, now)));
+/**
+ * The list as the store answers it, with each project's role left out: the role string is pinned by
+ * the route's reply in story 1.8's spec 7, not here (spec 4).
+ */
+async function listAt(name: string, cookies: Record<string, string>, now: number) {
+  const gate = gateInputFor("projects", cookies);
+  const outcome = await runInDurableObject(stubFor(name), (instance: Installation) =>
+    refusedOr<ProjectsListed>(() => instance.projects.listProjects(gate, PROJECT_ROUTES.listProjects, now)),
+  );
+  if (!outcome.ok) return outcome;
+  return { ok: true as const, value: { canCreate: outcome.value.canCreate, projects: outcome.value.projects.map(({ role: _role, ...project }) => project) } };
 }
 
 function recordAt(name: string, cookies: Record<string, string>, id: string, now: number) {
-  return runInDurableObject(stubFor(name), (instance: Installation) => refusedOr(() => instance.projects.projectRecord({ cookies, id }, now)));
+  const gate = gateInputFor("project", cookies, { project: id });
+  return runInDurableObject(stubFor(name), (instance: Installation) => refusedOr(() => instance.projects.projectRecord(gate, PROJECT_ROUTES.projectRecord, now)));
 }
 
 function rowsOf(name: string): Promise<Record<string, unknown>[]> {
@@ -161,7 +193,9 @@ describe("creating a project (criterion 2, CAP-2)", () => {
     const name = "creator-renamed";
     const { adminId, cookies } = await withAdministrator(name);
     const project = await created(name, { cookies, accountId: adminId, name: "Head office" }, T0);
-    await runInDurableObject(stubFor(name), (instance: Installation) => instance.account.changeName({ cookies, accountId: adminId, name: "Dana Renamed" }, T0 + SECOND));
+    await runInDurableObject(stubFor(name), (instance: Installation) =>
+      instance.account.changeName({ gate: gateInputFor("accountName", cookies, { account: adminId }), name: "Dana Renamed" }, ACCOUNT_ROUTES.changeName, T0 + SECOND),
+    );
     const [row] = await rowsOf(name);
     expect(row).toMatchObject({ id: project.id, name: "Head office", created_by: adminId, created_by_name: "Dana Admin", created_at: T0 });
   });
@@ -207,7 +241,7 @@ describe("the name rule (criterion 11, D-13)", () => {
   });
 });
 
-describe("the stop-gap access checks and the page binding (criterion 9, D-3, D-14)", () => {
+describe("the gate's refusals and the page binding (criterion 9; story 1.8's D-3, D-9; supporting 2)", () => {
   it("refuses a standard account's create administrator_only, writing nothing", async () => {
     const name = "standard-create";
     await withAdministrator(name);
@@ -277,7 +311,7 @@ describe("listing and reading (supporting 1, D-2, D-3)", () => {
     expect(listed.value.projects.map((project) => project.id)).toEqual([plain.id, accented.id]);
   });
 
-  it("gives a standard account no project and no create, and refuses its read of a known project project_not_found", async () => {
+  it("gives a standard account with no membership no project and no create, and refuses its read of a known project project_not_found", async () => {
     const name = "standard-list";
     const { adminId, cookies } = await withAdministrator(name);
     const project = await created(name, { cookies, accountId: adminId, name: "Head office" }, T0);
@@ -306,6 +340,133 @@ describe("listing and reading (supporting 1, D-2, D-3)", () => {
     await listAt(name, cookies, T0 + DAY / 2);
     await recordAt(name, cookies, project.id, T0 + DAY / 2);
     expect(await snapshot()).toBe(before);
+  });
+});
+
+describe("a standard member's list and record (story 1.8: criterion 15, supporting 4; D-11)", () => {
+  it("lists only the projects whose membership has a role, sorted, with no create: Viewer of P and Editor of Q, not R after a removal, not S", async () => {
+    const name = "member-list";
+    const { adminId, cookies } = await withAdministrator(name);
+    const make = (projectName: string, at: number) => created(name, { cookies, accountId: adminId, name: projectName }, at);
+    const s = await make("Site S", T0);
+    const q = await make("quay Q", T0 + SECOND);
+    const r = await make("Room R", T0 + 2 * SECOND);
+    const p = await make("Plant P", T0 + 3 * SECOND);
+    const member = await withStandard(name);
+    await addMember(name, adminId, p.id, member.userId, "viewer");
+    await addMember(name, adminId, q.id, member.userId, "editor");
+    await addMember(name, adminId, r.id, member.userId, "viewer");
+    await removeMember(name, r.id, member.userId, 1);
+    // Another member's row gives this member nothing.
+    const other = await withStandard(name, "kim@acme.test", "Kim Other");
+    await addMember(name, adminId, s.id, other.userId, "editor");
+    expect(await listAt(name, member.cookies, T0 + 4 * SECOND)).toEqual({
+      ok: true,
+      value: {
+        canCreate: false,
+        projects: [
+          { id: p.id, name: "Plant P", createdAt: new Date(T0 + 3 * SECOND).toISOString() },
+          { id: q.id, name: "quay Q", createdAt: new Date(T0 + SECOND).toISOString() },
+        ],
+      },
+    });
+    // An administrator's list holds every project, whatever the memberships.
+    const listed = await listAt(name, cookies, T0 + 4 * SECOND);
+    if (!listed.ok) throw new Error(listed.code);
+    expect(listed.value.canCreate).toBe(true);
+    expect(listed.value.projects.map((project) => project.id)).toEqual([p.id, q.id, r.id, s.id]);
+  });
+
+  it("reads a member's project, Viewer or Editor, and refuses project_not_found a project the account is no member of or was removed from", async () => {
+    const name = "member-record";
+    const { adminId, cookies } = await withAdministrator(name);
+    const p = await created(name, { cookies, accountId: adminId, name: "Plant P" }, T0);
+    const q = await created(name, { cookies, accountId: adminId, name: "Quay Q" }, T0);
+    const r = await created(name, { cookies, accountId: adminId, name: "Room R" }, T0);
+    const s = await created(name, { cookies, accountId: adminId, name: "Site S" }, T0);
+    const member = await withStandard(name);
+    await addMember(name, adminId, p.id, member.userId, "viewer");
+    await addMember(name, adminId, q.id, member.userId, "editor");
+    await addMember(name, adminId, r.id, member.userId, "editor");
+    await removeMember(name, r.id, member.userId, 1);
+    expect(await recordAt(name, member.cookies, p.id, T0)).toEqual({ ok: true, value: { id: p.id, name: "Plant P" } });
+    expect(await recordAt(name, member.cookies, q.id, T0)).toEqual({ ok: true, value: { id: q.id, name: "Quay Q" } });
+    expect(await recordAt(name, member.cookies, r.id, T0)).toEqual({ ok: false, code: "project_not_found" });
+    expect(await recordAt(name, member.cookies, s.id, T0)).toEqual({ ok: false, code: "project_not_found" });
+    expect(await recordAt(name, member.cookies, crypto.randomUUID(), T0)).toEqual({ ok: false, code: "project_not_found" });
+  });
+
+  it("a member's list and record write nothing, the membership table included", async () => {
+    const name = "member-reads-write-nothing";
+    const { adminId, cookies } = await withAdministrator(name);
+    const p = await created(name, { cookies, accountId: adminId, name: "Plant P" }, T0);
+    const member = await withStandard(name);
+    await addMember(name, adminId, p.id, member.userId, "viewer");
+    const snapshot = () =>
+      runInDurableObject(stubFor(name), (_instance, state) =>
+        JSON.stringify([PROJECTS_TABLE, PROJECT_MEMBERS_TABLE, SESSIONS_TABLE].map((table) => state.storage.sql.exec(`SELECT * FROM ${table} ORDER BY 1`).toArray())),
+      );
+    const before = await snapshot();
+    expect((await listAt(name, member.cookies, T0 + SECOND)).ok).toBe(true);
+    expect((await recordAt(name, member.cookies, p.id, T0 + SECOND)).ok).toBe(true);
+    expect(await snapshot()).toBe(before);
+  });
+});
+
+describe("the routes each operation accepts (story 1.8, D-2; spec 4)", { timeout: 120_000 }, () => {
+  it("listProjects, createProject, projectRecord and createInvitation each accept only their own route, and refuse another route's gate input, none, or the old cookies input, writing nothing", async () => {
+    expect(PROJECT_ROUTES).toEqual({ listProjects: ["projects"], createProject: ["projectCreate"], projectRecord: ["project"] });
+    expect(INVITATION_ROUTES).toEqual({ createInvitation: ["invite"] });
+    const admin = await gateAdministrator("project-store-accepts");
+    const p = await projectCreatedBy(admin);
+    const id = admin.installed.env.INSTALLATION.idFromName(INSTALLATION_NAME);
+    const call = (operation: string, input: unknown) => callObject(admin.installed.env.INSTALLATION, id, operation, input);
+    const gateFor = (route: string) => {
+      const declared = ROUTES[route as keyof typeof ROUTES] as { projectField?: string; bindsAccount?: true } | undefined;
+      const project = declared ? (declared.projectField ? p : null) : p;
+      const account = declared?.bindsAccount ? admin.accountId : null;
+      return gateInputFor(route, admin.cookies, { project, account });
+    };
+    const extras: Record<string, Record<string, unknown>> = {
+      listProjects: {},
+      createProject: { name: "Not made" },
+      projectRecord: {},
+      createInvitation: { email: "not.invited@acme.test", name: "Not Invited", role: "standard" },
+    };
+    const accepted: Record<string, readonly string[]> = { ...PROJECT_ROUTES, ...INVITATION_ROUTES };
+    // Every gated production route these four serve or sit beside, a membership route, and the gate's own test routes.
+    const others = ["projects", "project", "projectCreate", "invite", "projectMembers", "projectMemberAdd", "testProjectRead", "testProjectChange"];
+    const rows = () =>
+      runInDurableObject(admin.installed.stub, (_instance, state) =>
+        JSON.stringify([PROJECTS_TABLE, INVITATIONS_TABLE].map((table) => state.storage.sql.exec(`SELECT * FROM ${table} ORDER BY 1`).toArray())),
+      );
+    const before = await rows();
+    for (const [operation, extra] of Object.entries(extras)) {
+      for (const route of others.filter((candidate) => !accepted[operation]!.includes(candidate))) {
+        expect(await call(operation, { gate: gateFor(route), ...extra }), `${operation} with ${route}`).toMatchObject({
+          ok: false,
+          status: 500,
+          body: { error: { code: "internal_error" } },
+        });
+      }
+      expect(await call(operation, { ...extra }), `${operation} without a gate input`).toMatchObject({ ok: false, body: { error: { code: "internal_error" } } });
+      expect((await call(operation, { cookies: admin.cookies, ...extra })).ok, `${operation} with the old cookies input`).toBe(false);
+    }
+    expect(await rows()).toBe(before);
+    // Each one's own route admits it.
+    for (const [operation, extra] of Object.entries(extras)) {
+      expect((await call(operation, { gate: gateFor(accepted[operation]![0]!), ...extra })).ok, operation).toBe(true);
+    }
+  });
+});
+
+describe("the list reply's role (story 1.8, D-11; spec 7)", () => {
+  it("requires each item's role, editor or viewer, and refuses an item with none or another value", () => {
+    const item = { id: "11111111-1111-4111-8111-111111111111", name: "Harbour", createdAt: "2026-11-30T09:00:00.000Z" };
+    for (const role of ["editor", "viewer"]) expect(projectsReply.safeParse({ canCreate: false, projects: [{ ...item, role }] }).success).toBe(true);
+    for (const projects of [[item], [{ ...item, role: "owner" }], [{ ...item, role: "Editor" }], [{ ...item, role: null }]]) {
+      expect(projectsReply.safeParse({ canCreate: false, projects }).success).toBe(false);
+    }
   });
 });
 

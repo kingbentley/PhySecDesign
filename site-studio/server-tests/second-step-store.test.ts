@@ -5,7 +5,7 @@ import { makeMarker, markerCookieName, newMarkerId } from "../server/auth/marker
 import { toBase64 } from "../server/auth/password";
 import { newSessionToken, pendingCookieName, sessionCookieName, sessionTokenHash, sha256Hex } from "../server/auth/session";
 import { stepAt, totpAt } from "../server/auth/totp";
-import type { Installation } from "../server/installation/Installation";
+import { ACCOUNT_ROUTES, TWO_STEP_ROUTES, type Installation } from "../server/installation/Installation";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import {
   PENDING_TABLE,
@@ -16,6 +16,7 @@ import {
   type SignInPending,
 } from "../server/installation/signInStore";
 import {
+  ACCOUNT_CHECK_ROUTE_OF_PURPOSE,
   accountCheckInput,
   confirmTwoStepInput,
   RECOVERY_CODES_TABLE,
@@ -27,6 +28,7 @@ import {
 import { callObject } from "../server/objects/call";
 import { emailWaitMs, markerWaitMs, secondsLeft, SESSION_MAX_AGE_MS } from "../shared/signin";
 import { base32Decode, normaliseRecoveryCode, PENDING_SIGNIN_TTL_MS } from "../shared/twoStep";
+import { gateInputFor } from "./signin-helpers";
 import { wrongCodeAt } from "./totp-codes";
 import { newDeploymentKey } from "./two-step-fixtures";
 
@@ -119,7 +121,13 @@ async function sessionFor(name: string, userId: string, signedInAt = T0): Promis
 }
 
 const accountCheck = (name: string, cookies: Record<string, string>, purpose: AccountCheckPurpose, key: string, now: number) =>
-  inObject(name, (i) => i.twoStep.accountCheck(accountCheckInput.parse({ cookies, address: "unknown", purpose, deploymentKey: key }), now));
+  inObject(name, (i) =>
+    i.twoStep.accountCheck(
+      accountCheckInput.parse({ gate: gateInputFor(ACCOUNT_CHECK_ROUTE_OF_PURPOSE[purpose], cookies), address: "unknown", purpose, deploymentKey: key }),
+      ACCOUNT_ROUTES.accountCheck,
+      now,
+    ),
+  );
 
 /**
  * Turns two-step verification on for the account at `now` (last accepted step = `stepAt(now)`),
@@ -128,10 +136,10 @@ const accountCheck = (name: string, cookies: Record<string, string>, purpose: Ac
 async function turnedOn(name: string, userId: string, key: string, now = T0) {
   const cookies = await sessionFor(name, userId, now);
   const ticket = valueOf(await accountCheck(name, cookies, "turn_on", key, now)).ticket;
-  const started = valueOf(await inObject(name, (i) => i.twoStep.startTwoStep(startTwoStepInput.parse({ cookies, ticket, outcome: "success", deploymentKey: key }), now)));
+  const started = valueOf(await inObject(name, (i) => i.twoStep.startTwoStep(startTwoStepInput.parse({ gate: gateInputFor("twoStepStart", cookies), ticket, outcome: "success", deploymentKey: key }), TWO_STEP_ROUTES.startTwoStep, now)));
   const secret = base32Decode(started.secret)!;
   const code = await totpAt(secret, stepAt(now));
-  const made = valueOf(await inObject(name, (i) => i.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ cookies, setupId: started.setupId, code, deploymentKey: key }), now)));
+  const made = valueOf(await inObject(name, (i) => i.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ gate: gateInputFor("twoStepConfirm", cookies), setupId: started.setupId, code, deploymentKey: key }), TWO_STEP_ROUTES.confirmTwoStep, now)));
   return { secret, codes: made.recoveryCodes, cookies };
 }
 
@@ -751,7 +759,7 @@ describe("rows changed between the steps (finding 18, E-22)", () => {
     const now = T0 + STEP;
     const { cookies } = await pendingAt(name, EMAIL, now);
     const off = valueOf(await accountCheck(name, accountCookies, "turn_off", key, now));
-    valueOf(await inObject(name, (i) => i.twoStep.turnOffTwoStep(turnOffTwoStepInput.parse({ cookies: accountCookies, ticket: off.ticket, outcome: "success" }), now)));
+    valueOf(await inObject(name, (i) => i.twoStep.turnOffTwoStep(turnOffTwoStepInput.parse({ gate: gateInputFor("twoStepTurnOff", accountCookies), ticket: off.ticket, outcome: "success" }), TWO_STEP_ROUTES.turnOffTwoStep, now)));
     const before = await countsOf(name);
     expect(await secondStep(name, { cookies, method: "recovery", code: codes[0]! }, now)).toEqual({ ok: false, code: "second_step_expired" });
     expect(await pendingCount(name)).toBe(0);
@@ -772,12 +780,20 @@ describe("rows changed between the steps (finding 18, E-22)", () => {
         const plaintext = await original(...args);
         // Turned off and on again by the account's own session while this call awaited.
         store.decryptSecret = original;
-        const off = await store.accountCheck(accountCheckInput.parse({ cookies: accountCookies, address: "unknown", purpose: "turn_off", deploymentKey: key }), now);
-        await store.turnOffTwoStep(turnOffTwoStepInput.parse({ cookies: accountCookies, ticket: off.ticket, outcome: "success" }), now);
-        const on = await store.accountCheck(accountCheckInput.parse({ cookies: accountCookies, address: "unknown", purpose: "turn_on", deploymentKey: key }), now);
-        const started = await store.startTwoStep(startTwoStepInput.parse({ cookies: accountCookies, ticket: on.ticket, outcome: "success", deploymentKey: key }), now);
+        const off = await store.accountCheck(
+          accountCheckInput.parse({ gate: gateInputFor("twoStepTurnOff", accountCookies), address: "unknown", purpose: "turn_off", deploymentKey: key }),
+          ACCOUNT_ROUTES.accountCheck,
+          now,
+        );
+        await store.turnOffTwoStep(turnOffTwoStepInput.parse({ gate: gateInputFor("twoStepTurnOff", accountCookies), ticket: off.ticket, outcome: "success" }), TWO_STEP_ROUTES.turnOffTwoStep, now);
+        const on = await store.accountCheck(
+          accountCheckInput.parse({ gate: gateInputFor("twoStepStart", accountCookies), address: "unknown", purpose: "turn_on", deploymentKey: key }),
+          ACCOUNT_ROUTES.accountCheck,
+          now,
+        );
+        const started = await store.startTwoStep(startTwoStepInput.parse({ gate: gateInputFor("twoStepStart", accountCookies), ticket: on.ticket, outcome: "success", deploymentKey: key }), TWO_STEP_ROUTES.startTwoStep, now);
         const fresh = base32Decode(started.secret)!;
-        await store.confirmTwoStep(confirmTwoStepInput.parse({ cookies: accountCookies, setupId: started.setupId, code: await totpAt(fresh, S0), deploymentKey: key }), now);
+        await store.confirmTwoStep(confirmTwoStepInput.parse({ gate: gateInputFor("twoStepConfirm", accountCookies), setupId: started.setupId, code: await totpAt(fresh, S0), deploymentKey: key }), TWO_STEP_ROUTES.confirmTwoStep, now);
         return plaintext;
       };
       try {

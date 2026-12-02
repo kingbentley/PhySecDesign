@@ -25,6 +25,7 @@ import { deviceLabel } from "../auth/device";
 import { setupCodeFingerprint, setupCodesMatch } from "../auth/setupCode";
 import { INSTALLATION_NAME, type Env } from "../env";
 import type { InstallationStatus } from "../installation/Installation";
+import type { Admitted, GateInput } from "../installation/gate";
 import type { AccountProfile, NameChanged, PasswordChanged } from "../installation/accountStore";
 import type { DeploymentKeyState } from "../installation/keyGuard";
 import type {
@@ -43,8 +44,8 @@ import {
   type InvitationInfo,
 } from "../installation/invitationStore";
 import type { FirstAdministratorCreated, SetupAttemptCounted } from "../installation/setupStore";
-import type { ProjectCreated } from "../installation/projectStore";
-import type { ProjectReply, ProjectsReply } from "../../shared/projects";
+import type { ProjectCreated, ProjectsListed } from "../installation/projectStore";
+import type { ProjectMember, ProjectMembersReply, ProjectReply } from "../../shared/projects";
 import type {
   AccountSessionsListed,
   OtherSessionsEnded,
@@ -73,10 +74,15 @@ export interface RequestContext {
   request: Request;
   url: URL;
   /**
-   * The request's cookies whose names have the session prefix, by name; empty unless the route is
-   * declared `readsSessionCookie`. The installation object uses the ones named with its identifier.
+   * The request's cookies whose names have the session prefix, by name; empty unless the route gets
+   * the session cookie (`getsSessionCookie` in shared/routes.ts). The installation object uses the ones named with its identifier.
    */
   cookies: Record<string, string>;
+  /**
+   * The access gate's input (story 1.8, D-2) for a gated route, built by the router; null for any
+   * other route. A handler passes it unchanged to its object call and never builds one.
+   */
+  gate: GateInput | null;
 }
 
 type Routes = typeof ROUTES;
@@ -102,7 +108,7 @@ function busyOrGone(): { ok: false; status: number; body: RefusalBody } {
   return refused("signin_busy");
 }
 
-function installation(env: Env) {
+export function installation(env: Env) {
   return { namespace: env.INSTALLATION, id: env.INSTALLATION.idFromName(INSTALLATION_NAME) };
 }
 
@@ -135,6 +141,11 @@ export function requestPlace(request: Request): { address: string | null; city: 
  */
 export function sessionClient(request: Request): { device: string | null; address: string | null; city: string | null; country: string | null } {
   return { device: deviceLabel(request.headers.get("user-agent")), ...requestPlace(request) };
+}
+
+/** A member as a membership change answers it (story 1.8, D-10), copied field by field. */
+function memberReply(member: ProjectMember): ProjectMember {
+  return { accountId: member.accountId, name: member.name, email: member.email, role: member.role, version: member.version };
 }
 
 /** What `recordUse` answers: the installation's identifier and whether the session was live. */
@@ -220,25 +231,24 @@ async function discardPendingLines(env: Env, context: RequestContext): Promise<s
  * refused as busy before anything is counted; the installation object refuses before counting when
  * the action cannot apply, or counts it and answers the stored hash and a ticket; the password is
  * checked here through the queue. The key is passed only for turning on and fresh codes, an
- * explicit list as the store's (finding 14; story 1.6, D-5: a password change needs none). A
- * password change passes the account the page shows (story 1.6, D-8). Never retried after a bare
- * reset.
+ * explicit list as the store's (finding 14; story 1.6, D-5: a password change needs none). The
+ * router's gate input is passed unchanged for every caller (story 1.8, D-2, spec 5): the object's
+ * gate decides the check for the calling route, and the password change's page binding (D-9) is in
+ * that gate input. Never retried after a bare reset.
  */
 async function checkAccountPassword(
   env: Env,
   context: RequestContext,
   password: string,
   purpose: AccountCheckPurpose,
-  accountId?: string,
 ): Promise<{ ok: true; ticket: string; outcome: "success" | "failure" } | Refusal> {
   if (!hashQueue.hasRoom()) return refused("signin_busy");
   const { namespace, id } = installation(env);
   const check = await callObject<AccountCheckCounted>(namespace, id, "accountCheck", {
-    cookies: context.cookies,
+    gate: context.gate,
     address: clientAddressKey(context.request),
     purpose,
     ...(purpose === "turn_on" || purpose === "fresh_codes" ? deploymentKeyInput(env) : {}),
-    ...(accountId === undefined ? {} : { accountId }),
   });
   if (!check.ok) return check;
   let correct: boolean;
@@ -447,10 +457,18 @@ export const HANDLERS: RouteHandlers = {
   },
 
   // A counted use (story 1.6, D-1, D-8): the page's ping. Declared `countsAsUse: false`, so the router
-  // does not record it; this records once (retried once after a bare reset: it only moves a time
-  // forward) and answers signed in only when it found the session live. The router has already
-  // checked the origin and the app's header.
+  // does not record it. The router has already checked the origin and the app's header. The
+  // installation object's gate decides it first (person only; story 1.8, D-2, spec 5), from the gate
+  // input passed unchanged: without a live session it is `not_signed_in` and nothing is recorded.
+  // Then the use is recorded once through the ungated `recordUse` (D-7), as the router records every
+  // counted route. Both write nothing that a repeat changes, so each is retried once after a bare
+  // reset. Answers signed in only when the record also found the session live: a session that ended
+  // between the two calls is `not_signed_in`, as the record is the session's own reading (review of
+  // spec 5; deferred-intake row 21).
   async sessionUse(_input, env, context) {
+    const { namespace, id } = installation(env);
+    const admitted = await callObject<Admitted>(namespace, id, "admit", { gate: context.gate }, { idempotent: true });
+    if (!admitted.ok) return admitted;
     const recorded = await recordUse(env, context);
     if (!recorded.ok) return recorded;
     return recorded.value.live ? { ok: true, value: { signedIn: true } } : refused("not_signed_in");
@@ -468,17 +486,18 @@ export const HANDLERS: RouteHandlers = {
   },
 
   // The invite request (story 1.4, CAP-1, CAP-6, CAP-7). The router has already checked the origin
-  // and the app's header, then the input. The installation object decides from the presented session
-  // whether the caller may invite, in the same step as the write (D-6), and answers the secret once
-  // with the recorded public address, on which the link is built, never on a request header (CA-57,
-  // AD-12, D-1). A write: never retried after a bare reset.
+  // and the app's header, then the input. The installation object's gate decides whether the caller
+  // may invite, from the gate input passed unchanged, in the same step as the write (story 1.4's D-6;
+  // story 1.8, D-2), and the object answers the secret once with the recorded public address, on
+  // which the link is built, never on a request header (CA-57, AD-12, D-1). A write: never retried
+  // after a bare reset.
   async invite(input, env, context) {
     const { namespace, id } = installation(env);
     const created = await callObject<InvitationCreated>(namespace, id, "createInvitation", {
       email: input.email,
       name: input.name,
       role: input.role,
-      cookies: context.cookies,
+      gate: context.gate,
     });
     if (!created.ok) return created;
     const address = created.value.publicAddress.replace(/\/+$/, "");
@@ -542,15 +561,17 @@ export const HANDLERS: RouteHandlers = {
   },
 
   // My account's read (story 1.6, D-4, D-8): the account's identifier, name and email, then its live
-  // sessions, current first. Both reads write nothing, so each is retried once after a bare reset;
-  // a GET, so no use is recorded. A session ended between the two reads is `not_signed_in` from the
-  // second. One cookie names one account, so the two identifiers cannot differ; they are compared so
-  // a reply never mixes two. Nothing else is answered: no session hash, token or raw `User-Agent`.
+  // sessions, current first. Each read is decided by the object's gate from the gate input passed
+  // unchanged (story 1.8, D-2, spec 5). Both write nothing, so each is retried once after a bare
+  // reset; a GET, so no use is recorded. A session ended between the two reads is `not_signed_in`
+  // from the second. One cookie names one account, so the two identifiers cannot differ; they are
+  // compared (a consistency check of two reads, not an access check) so a reply never mixes two.
+  // Nothing else is answered: no session hash, token or raw `User-Agent`.
   async account(_input, env, context) {
     const { namespace, id } = installation(env);
-    const profile = await callObject<AccountProfile>(namespace, id, "accountProfile", { cookies: context.cookies }, { idempotent: true });
+    const profile = await callObject<AccountProfile>(namespace, id, "accountProfile", { gate: context.gate }, { idempotent: true });
     if (!profile.ok) return profile;
-    const listed = await callObject<AccountSessionsListed>(namespace, id, "accountSessions", { cookies: context.cookies }, { idempotent: true });
+    const listed = await callObject<AccountSessionsListed>(namespace, id, "accountSessions", { gate: context.gate }, { idempotent: true });
     if (!listed.ok) return listed;
     if (listed.value.accountId !== profile.value.accountId) return refused("not_signed_in");
     const { accountId, name, email } = profile.value;
@@ -566,13 +587,13 @@ export const HANDLERS: RouteHandlers = {
   },
 
   // A name change (story 1.6, D-8). The router has already checked the origin and the app's header,
-  // then the input (the name trimmed, 1 to 80 characters), and recorded the use. The object refuses
-  // `account_changed` when the session's account is not the page's. An account change: never retried.
+  // then the input (the name trimmed, 1 to 80 characters), and recorded the use. The object's gate
+  // refuses `account_changed` when the session's account is not the page's (the gate input's page
+  // binding; story 1.8, D-9). An account change: never retried.
   async accountName(input, env, context) {
     const { namespace, id } = installation(env);
     const changed = await callObject<NameChanged>(namespace, id, "changeName", {
-      cookies: context.cookies,
-      accountId: input.accountId,
+      gate: context.gate,
       name: input.name,
     });
     if (!changed.ok) return changed;
@@ -582,11 +603,12 @@ export const HANDLERS: RouteHandlers = {
   // A password change (story 1.6, D-5; C2 as ruled). The router has already checked the origin and
   // the app's header, then the input (the new password's length after NFKC), and recorded the use.
   // Order: a full hash queue is refused as busy before anything else; the account's email is read
-  // (read-only, retried once); a page showing another account than that read's is `account_changed`
-  // (pull request 14, review round 1: so a password equal to another account's email never answers a
-  // field error; the deciding step checks again); a new password equal to the email is
+  // (read-only, retried once), decided by the object's gate with the page binding, so a page showing
+  // another account is `account_changed` before any field is checked (pull request 14, review round
+  // 1: a password equal to another account's email never answers a field error; story 1.8, D-9: the
+  // gate decides it, and again in each later step); a new password equal to the email is
   // `invalid_input` naming `newPassword`, before anything is counted; the counted check
-  // (`accountCheck`, purpose `change_password`, with the page's account); the current password
+  // (`accountCheck`, purpose `change_password`, decided for this route); the current password
   // through the queue; a wrong one completes the ticket as
   // a failure with no second hash; a right one is followed by the new hash through the queue, then
   // the completion with the email read and the hash. A busy second hash completes the ticket as a
@@ -594,21 +616,19 @@ export const HANDLERS: RouteHandlers = {
   async accountPassword(input, env, context) {
     if (!hashQueue.hasRoom()) return refused("signin_busy");
     const { namespace, id } = installation(env);
-    const profile = await callObject<AccountProfile>(namespace, id, "accountProfile", { cookies: context.cookies }, { idempotent: true });
+    const profile = await callObject<AccountProfile>(namespace, id, "accountProfile", { gate: context.gate }, { idempotent: true });
     if (!profile.ok) return profile;
-    if (profile.value.accountId !== input.accountId) return refused("account_changed");
     const email = profile.value.email;
     if (passwordEqualsEmail(input.newPassword, email)) {
       return { ok: false, status: REFUSALS.invalid_input.status, body: refusalBody("invalid_input", { field: "newPassword" }) };
     }
 
-    const checked = await checkAccountPassword(env, context, input.currentPassword, "change_password", input.accountId);
+    const checked = await checkAccountPassword(env, context, input.currentPassword, "change_password");
     if (!checked.ok) return checked;
     // The completion; the email passed is exactly the one read above, which the object re-checks.
     const complete = (outcome: "success" | "failure", newPasswordHash: CurrentPasswordHash) =>
       callObject<PasswordChanged>(namespace, id, "changePassword", {
-        cookies: context.cookies,
-        accountId: input.accountId,
+        gate: context.gate,
         ticket: checked.ticket,
         outcome,
         email,
@@ -651,23 +671,22 @@ export const HANDLERS: RouteHandlers = {
   },
 
   // "Sign out everywhere else" (story 1.6, D-7, D-8). The router has already checked the origin and
-  // the app's header, then the input, and recorded the use. The object ends every other session of
-  // the account and gives this one a new token, its old hash kept 60 seconds as a tombstone (C1).
-  // An account change: never retried.
-  async signOutOthers(input, env, context) {
+  // the app's header, then the input, and recorded the use. The object's gate decides it, the page
+  // binding included (story 1.8, D-9); the object ends every other session of the account and gives
+  // this one a new token, its old hash kept 60 seconds as a tombstone (C1). An account change: never
+  // retried.
+  async signOutOthers(_input, env, context) {
     const { namespace, id } = installation(env);
-    const ended = await callObject<OtherSessionsEnded>(namespace, id, "endOtherSessions", {
-      cookies: context.cookies,
-      accountId: input.accountId,
-    });
+    const ended = await callObject<OtherSessionsEnded>(namespace, id, "endOtherSessions", { gate: context.gate });
     if (!ended.ok) return ended;
     const done = ended.value;
     return { ok: true, value: { sessionsEnded: done.sessionsEnded }, cookies: [sessionCookieLine(done.identifier, done.sessionToken)] };
   },
 
-  // Two-step verification for the signed-in account (story 1.5, CAP-1, CAP-2, CAP-7, D-12). The
-  // installation object identifies the account from this installation's session cookie; with no
-  // live session every one is `not_signed_in`. The Worker's key goes only in the input (D-22).
+  // Two-step verification for the signed-in account (story 1.5, CAP-1, CAP-2, CAP-7, D-12). Each
+  // passes the router's gate input unchanged; the installation object's gate decides in the
+  // operation's deciding step (story 1.8, D-2, spec 6) and refuses a request without a live session.
+  // The Worker's key goes only in the input (D-22).
 
   // The state read: writes nothing, so retried once after a bare reset.
   async twoStepState(_input, env, context) {
@@ -676,7 +695,7 @@ export const HANDLERS: RouteHandlers = {
       namespace,
       id,
       "twoStepState",
-      { cookies: context.cookies, ...deploymentKeyInput(env) },
+      { gate: context.gate, ...deploymentKeyInput(env) },
       { idempotent: true },
     );
     if (!result.ok) return result;
@@ -691,7 +710,7 @@ export const HANDLERS: RouteHandlers = {
     if (!checked.ok) return checked;
     const { namespace, id } = installation(env);
     const started = await callObject<TwoStepStarted>(namespace, id, "startTwoStep", {
-      cookies: context.cookies,
+      gate: context.gate,
       ticket: checked.ticket,
       outcome: checked.outcome,
       ...deploymentKeyInput(env),
@@ -706,7 +725,7 @@ export const HANDLERS: RouteHandlers = {
   async twoStepConfirm(input, env, context) {
     const { namespace, id } = installation(env);
     const made = await callObject<RecoveryCodesMade>(namespace, id, "confirmTwoStep", {
-      cookies: context.cookies,
+      gate: context.gate,
       setupId: input.setupId,
       code: input.code,
       ...deploymentKeyInput(env),
@@ -722,7 +741,7 @@ export const HANDLERS: RouteHandlers = {
     if (!checked.ok) return checked;
     const { namespace, id } = installation(env);
     const done = await callObject<TwoStepTurnedOff>(namespace, id, "turnOffTwoStep", {
-      cookies: context.cookies,
+      gate: context.gate,
       ticket: checked.ticket,
       outcome: checked.outcome,
     });
@@ -737,7 +756,7 @@ export const HANDLERS: RouteHandlers = {
     if (!checked.ok) return checked;
     const { namespace, id } = installation(env);
     const made = await callObject<FreshRecoveryCodesMade>(namespace, id, "renewRecoveryCodes", {
-      cookies: context.cookies,
+      gate: context.gate,
       ticket: checked.ticket,
       outcome: checked.outcome,
       code: input.code,
@@ -747,16 +766,20 @@ export const HANDLERS: RouteHandlers = {
     return { ok: true, value: { recoveryCodes: made.value.recoveryCodes, email: made.value.email } };
   },
 
-  // Projects (story 1.7, D-2, D-3). The installation object decides from the presented session in
-  // the same step as its read or write (a stop-gap until story 1.8's gate).
+  // Projects (story 1.7, D-2, D-3). Each passes the router's gate input unchanged; the installation
+  // object's gate decides in the same step as its read or write (story 1.8, D-2).
 
-  // The list: read-only, so retried once after a bare reset; a GET, so no use is recorded.
+  // The list: read-only, so retried once after a bare reset; a GET, so no use is recorded. The
+  // object answers each project with the caller's role, which the reply carries (story 1.8, D-11).
   async projects(_input, env, context) {
     const { namespace, id } = installation(env);
-    const listed = await callObject<ProjectsReply>(namespace, id, "listProjects", { cookies: context.cookies }, { idempotent: true });
+    const listed = await callObject<ProjectsListed>(namespace, id, "listProjects", { gate: context.gate }, { idempotent: true });
     if (!listed.ok) return listed;
     const { canCreate, projects } = listed.value;
-    return { ok: true, value: { canCreate, projects: projects.map(({ id: projectId, name, createdAt }) => ({ id: projectId, name, createdAt })) } };
+    return {
+      ok: true,
+      value: { canCreate, projects: projects.map(({ id: projectId, name, createdAt, role }) => ({ id: projectId, name, createdAt, role })) },
+    };
   },
 
   // Creating a project (D-14). The router has already checked the origin and the app's header, then
@@ -765,21 +788,62 @@ export const HANDLERS: RouteHandlers = {
   // could make a second project with the same name.
   async projectCreate(input, env, context) {
     const { namespace, id } = installation(env);
-    const created = await callObject<ProjectCreated>(namespace, id, "createProject", {
-      cookies: context.cookies,
-      accountId: input.accountId,
-      name: input.name,
-    });
+    // The page's account is in the gate input (the page binding, D-9); only the name is passed.
+    const created = await callObject<ProjectCreated>(namespace, id, "createProject", { gate: context.gate, name: input.name });
     if (!created.ok) return created;
     return { ok: true, value: { project: { id: created.value.id, name: created.value.name } } };
   },
 
   // A project's record: read-only, so retried once after a bare reset; a GET, so no use is recorded.
-  async project(input, env, context) {
+  async project(_input, env, context) {
     const { namespace, id } = installation(env);
-    const record = await callObject<ProjectReply>(namespace, id, "projectRecord", { cookies: context.cookies, id: input.id }, { idempotent: true });
+    // The project is the gate input's (the route's `id`).
+    const record = await callObject<ProjectReply>(namespace, id, "projectRecord", { gate: context.gate }, { idempotent: true });
     if (!record.ok) return record;
     return { ok: true, value: { id: record.value.id, name: record.value.name } };
+  },
+
+  // Project membership (story 1.8, D-10). Each passes the router's gate input unchanged (the project
+  // and, for a change, the page's account are in it) and the member, role and base version. The
+  // router has already checked the input and, for a change, the origin rule and recorded the use, so
+  // a change the object refuses still counts (story 1.6's D-1).
+
+  // The members read: read-only, so retried once after a bare reset; a GET, so no use is recorded.
+  async projectMembers(_input, env, context) {
+    const { namespace, id } = installation(env);
+    const listed = await callObject<ProjectMembersReply>(namespace, id, "projectMembers", { gate: context.gate }, { idempotent: true });
+    if (!listed.ok) return listed;
+    return { ok: true, value: { members: listed.value.members.map((member) => ({ ...memberReply(member), addedAt: member.addedAt })) } };
+  },
+
+  // Adding a member: a write, never retried after a bare reset (a retry could answer member_exists
+  // for an add that was made; the administrator reads the members again, D-10).
+  async projectMemberAdd(input, env, context) {
+    const { namespace, id } = installation(env);
+    const added = await callObject<ProjectMember>(namespace, id, "addProjectMember", { gate: context.gate, memberId: input.memberId, role: input.role });
+    if (!added.ok) return added;
+    return { ok: true, value: { member: memberReply(added.value) } };
+  },
+
+  // Changing a member's role: a write, never retried after a bare reset.
+  async projectMemberRole(input, env, context) {
+    const { namespace, id } = installation(env);
+    const changed = await callObject<ProjectMember>(namespace, id, "changeProjectMemberRole", {
+      gate: context.gate,
+      memberId: input.memberId,
+      role: input.role,
+      version: input.version,
+    });
+    if (!changed.ok) return changed;
+    return { ok: true, value: { member: memberReply(changed.value) } };
+  },
+
+  // Removing a member: a write, never retried after a bare reset.
+  async projectMemberRemove(input, env, context) {
+    const { namespace, id } = installation(env);
+    const removed = await callObject<{ removed: true }>(namespace, id, "removeProjectMember", { gate: context.gate, memberId: input.memberId, version: input.version });
+    if (!removed.ok) return removed;
+    return { ok: true, value: { removed: true } };
   },
 
   // The public key-state read (D-18 as ruled): read-only, so retried once after a bare reset.

@@ -1,3 +1,7 @@
+import { z } from "zod";
+import type { Actor } from "../../shared/actor";
+import type { RouteId } from "../../shared/routes";
+import { TEST_ROUTES_ON, type TestRouteId } from "../../shared/testRoutes";
 import type { Env } from "../env";
 import { ObjectBase } from "../objects/ObjectBase";
 import type { SetupState } from "../../shared/setup";
@@ -10,10 +14,9 @@ import {
   type SetupAttemptCounted,
 } from "./setupStore";
 import {
-  accountSessionsInput,
+  accountIdField,
   completeSignInInput,
   cookiesInput,
-  endOtherSessionsInput,
   recordUseInput,
   secondStepOperationInput,
   signInAttemptInput,
@@ -45,8 +48,18 @@ import {
   type PasswordChanged,
 } from "./accountStore";
 import { deploymentKeyStateInput, KeyGuard, type DeploymentKeyState } from "./keyGuard";
-import { createProjectInput, listProjectsInput, projectRecordInput, ProjectStore, type ProjectCreated } from "./projectStore";
-import type { ProjectReply, ProjectsReply } from "../../shared/projects";
+import { Gate, gateField, type Admitted, type GateInput } from "./gate";
+import { MembershipStore } from "./membershipStore";
+import { ProjectStore, type ProjectCreated, type ProjectsListed } from "./projectStore";
+import {
+  memberRole,
+  membershipVersionField,
+  projectNameField,
+  type ProjectMember,
+  type ProjectMembersReply,
+  type ProjectReply,
+} from "../../shared/projects";
+import { OperationRefusal } from "../objects/ObjectBase";
 import {
   accountCheckInput,
   confirmTwoStepInput,
@@ -70,7 +83,96 @@ import {
 // invitations (invitationStore.ts); from story 1.5 the deployment key's fingerprint (keyGuard.ts)
 // and two-step verification: secrets, set-ups, recovery codes and account checks (twoStepStore.ts);
 // from story 1.6 the person's own name and password change (accountStore.ts), with marker floors;
-// from story 1.7 the project catalogue (projectStore.ts).
+// from story 1.7 the project catalogue (projectStore.ts); from story 1.8 project membership
+// (membershipStore.ts) and the access gate's object half (gate.ts).
+
+/**
+ * The routes `admit` serves (story 1.8, D-2): the gate's test routes (D-6). Story 2.1's project-room
+ * routes will add theirs, deciding here and passing `Admitted` to the room in the same request.
+ */
+export const ADMIT_ROUTES = ["testProjectRead", "testProjectChange", "testPersonOnly"] as const satisfies readonly TestRouteId[];
+
+/**
+ * The production routes `admit` also serves (story 1.8, spec 5): the use ping, which is decided by
+ * the gate (person only) and then records its use through the ungated `recordUse` (D-7).
+ */
+export const ADMIT_PRODUCTION_ROUTES = ["sessionUse"] as const satisfies readonly RouteId[];
+
+/** `admit`'s input: the gate input the router built, passed unchanged by the handler. */
+export const admitInput = z.object({ gate: gateField }).strict();
+
+/**
+ * The membership functions' operations and the one route each accepts (story 1.8, D-2, D-10). The
+ * project is the gate input's (the route's `projectId`), the page binding the gate input's
+ * `accountId`; the operation input adds only the member, the role and the base version.
+ */
+export const MEMBERSHIP_ROUTES = {
+  projectMembers: ["projectMembers"],
+  addProjectMember: ["projectMemberAdd"],
+  changeProjectMemberRole: ["projectMemberRole"],
+  removeProjectMember: ["projectMemberRemove"],
+} as const satisfies Record<string, readonly RouteId[]>;
+
+export const projectMembersOperationInput = z.object({ gate: gateField }).strict();
+export const addProjectMemberInput = z.object({ gate: gateField, memberId: accountIdField, role: memberRole }).strict();
+export const changeProjectMemberRoleInput = z
+  .object({ gate: gateField, memberId: accountIdField, role: memberRole, version: membershipVersionField })
+  .strict();
+export const removeProjectMemberInput = z.object({ gate: gateField, memberId: accountIdField, version: membershipVersionField }).strict();
+
+/**
+ * The project operations and the route each accepts (story 1.8, D-2, spec 4). The record's project
+ * is the gate input's (the route's `id`) and the create's page binding the gate input's `accountId`;
+ * the create's operation input adds only the name.
+ */
+export const PROJECT_ROUTES = {
+  listProjects: ["projects"],
+  createProject: ["projectCreate"],
+  projectRecord: ["project"],
+} as const satisfies Record<string, readonly RouteId[]>;
+
+export const listProjectsInput = z.object({ gate: gateField }).strict();
+export const createProjectInput = z.object({ gate: gateField, name: projectNameField }).strict();
+export const projectRecordInput = z.object({ gate: gateField }).strict();
+
+/**
+ * The account and session operations the gate decides and the routes each accepts (story 1.8, D-2,
+ * spec 5). The profile serves My account's read and the password change's first read; the account
+ * check serves the password change and the three two-step routes that check a password, each purpose
+ * only on its own route (`ACCOUNT_CHECK_ROUTE_OF_PURPOSE`). The page binding of the name change,
+ * the password change and sign-out-others is the gate input's `accountId` (D-9).
+ */
+export const ACCOUNT_ROUTES = {
+  accountProfile: ["account", "accountPassword"],
+  accountSessions: ["account"],
+  changeName: ["accountName"],
+  changePassword: ["accountPassword"],
+  endOtherSessions: ["signOutOthers"],
+  accountCheck: ["accountPassword", "twoStepStart", "twoStepTurnOff", "twoStepRecoveryCodes"],
+} as const satisfies Record<string, readonly RouteId[]>;
+
+/**
+ * Two-step verification's operations the gate decides and the route each accepts (story 1.8, D-2,
+ * spec 6): the state read and the four completions. Their password checks go through `accountCheck`
+ * (`ACCOUNT_ROUTES`).
+ */
+export const TWO_STEP_ROUTES = {
+  twoStepState: ["twoStepState"],
+  startTwoStep: ["twoStepStart"],
+  confirmTwoStep: ["twoStepConfirm"],
+  turnOffTwoStep: ["twoStepTurnOff"],
+  renewRecoveryCodes: ["twoStepRecoveryCodes"],
+} as const satisfies Record<string, readonly RouteId[]>;
+
+/** The account's session list (story 1.6, D-4): the gate input only (story 1.8, spec 5). */
+export const accountSessionsInput = z.object({ gate: gateField }).strict();
+/** "Sign out everywhere else" (story 1.6, D-7): the gate input, which carries the page's account. */
+export const endOtherSessionsInput = z.object({ gate: gateField }).strict();
+
+/** The invitation operation the gate decides and the route it accepts (story 1.8, D-2, spec 4). */
+export const INVITATION_ROUTES = {
+  createInvitation: ["invite"],
+} as const satisfies Record<string, readonly RouteId[]>;
 
 export interface InstallationStatus {
   dataFormat: number;
@@ -90,6 +192,16 @@ export class Installation extends ObjectBase<Env> {
   readonly account: AccountStore;
   /** The project catalogue (story 1.7, spec 1). */
   readonly projects: ProjectStore;
+  /** Project membership (story 1.8, D-1): the table and the read the gate uses. */
+  readonly memberships: MembershipStore;
+  /** The access gate's object half (story 1.8, D-2). */
+  readonly gate: Gate;
+  /**
+   * Test build only (story 1.8, D-6): the actors `admit` recorded for the `testProjectChange` route,
+   * in order, in memory, so a test reads back what was stored (criterion 17). Always empty in a
+   * production build.
+   */
+  readonly testActors: Actor[] = [];
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -97,16 +209,26 @@ export class Installation extends ObjectBase<Env> {
     this.setup = new SetupStore(ctx.storage);
     // After the set-up store, whose `users` and `settings` tables the sign-in store reads.
     this.signIn = new SignInStore(ctx.storage);
-    // After both: invitations read users, settings and sessions, and start sessions (story 1.4).
-    this.invitations = new InvitationStore(ctx.storage, this.signIn);
+    // Project membership, beside the projects table (story 1.8, D-1), and the access gate after the
+    // sign-in store, whose session cookie hash it uses (D-2). The gate reads `users`, `sessions`,
+    // `projects` and `project_members` only when an operation decides, after every table exists.
+    this.memberships = new MembershipStore(ctx.storage);
+    this.gate = new Gate(ctx.storage, this.signIn, this.memberships);
+    // After both: invitations read users, settings and sessions, and start sessions (story 1.4); the
+    // gate decides who may invite (story 1.8).
+    this.invitations = new InvitationStore(ctx.storage, this.signIn, this.gate);
     // After the sign-in store, whose sessions and counting it uses, and the key guard.
-    this.twoStep = new TwoStepStore(ctx.storage, this.signIn, this.keyGuard);
+    // The gate decides its account checks (story 1.8, spec 5).
+    this.twoStep = new TwoStepStore(ctx.storage, this.signIn, this.keyGuard, this.gate);
     // The second sign-in step reads and changes the two-step rows through this (story 1.5, spec 3).
     this.signIn.attachTwoStep(this.twoStep);
-    // After both: the password change completes the two-step store's counted check (story 1.6).
-    this.account = new AccountStore(ctx.storage, this.signIn, this.twoStep);
-    // After the sign-in store, whose live-session lookup decides who may list, create and read (story 1.7).
-    this.projects = new ProjectStore(ctx.storage, this.signIn);
+    // The session list and sign-out-others decide through the gate, built after this store (story 1.8, spec 5).
+    this.signIn.attachGate(this.gate);
+    // After both: the password change completes the two-step store's counted check (story 1.6); the
+    // gate decides each account operation (story 1.8, spec 5).
+    this.account = new AccountStore(ctx.storage, this.signIn, this.twoStep, this.gate);
+    // After the gate, which decides who may list, create and read (story 1.8, D-2).
+    this.projects = new ProjectStore(ctx.storage, this.gate);
 
     this.ops.set("status", {
       run: (): InstallationStatus => {
@@ -197,7 +319,8 @@ export class Installation extends ObjectBase<Env> {
     // Records one counted use of the presented session (story 1.6, D-1): for a live session only,
     // the last use and the details row's address and place; answers whether it was live. It only
     // moves a time forward (MAX), so it may be retried once after a bare reset (SPEC.md,
-    // Constraints). The deciding clock is read after the cookie's hash is made (D-15).
+    // Constraints). The deciding clock is read after the cookie's hash is made (D-15). Not gated
+    // (story 1.8, D-7): the router's counted use records a request the gate then refuses.
     this.ops.set("recordUse", {
       run: (raw): Promise<{ identifier: string; live: boolean }> => {
         const input = parseOperationInput(recordUseInput, raw);
@@ -205,40 +328,45 @@ export class Installation extends ObjectBase<Env> {
       },
     });
 
-    // The presented session's account and its live sessions, current first (story 1.6, D-4). Writes
-    // nothing, so it may be retried. The deciding clock is read after the cookie's hash (D-15).
+    // My account's operations (story 1.6; story 1.8, spec 5). Each is decided by the gate for its
+    // own routes (`ACCOUNT_ROUTES`) in one synchronous step with its read or write, with one reading
+    // of the deciding clock after its last await (D-2, story 1.6's D-15).
+
+    // The admitted account and its live sessions, current first (story 1.6, D-4). Writes nothing,
+    // so it may be retried.
     this.ops.set("accountSessions", {
       run: (raw): Promise<AccountSessionsListed> => {
         const input = parseOperationInput(accountSessionsInput, raw);
-        return this.signIn.accountSessions(input, Date.now(), () => Date.now());
+        return this.signIn.accountSessions(input, ACCOUNT_ROUTES.accountSessions, Date.now(), () => Date.now());
       },
     });
 
     // "Sign out everywhere else" (story 1.6, D-7): ends the account's other sessions, pending
-    // sign-ins and tickets, and rotates the current session's token, or refuses `account_changed`.
-    // A write: never retried after a bare reset (a retry would find the old token rotated away).
+    // sign-ins and tickets, and rotates the current session's token; the gate refuses
+    // `account_changed` for another page's account. A write: never retried after a bare reset (a
+    // retry would find the old token rotated away).
     this.ops.set("endOtherSessions", {
       run: (raw): Promise<OtherSessionsEnded> => {
         const input = parseOperationInput(endOtherSessionsInput, raw);
-        return this.signIn.endOtherSessions(input, Date.now(), () => Date.now());
+        return this.signIn.endOtherSessions(input, ACCOUNT_ROUTES.endOtherSessions, Date.now(), () => Date.now());
       },
     });
 
-    // My account (story 1.6, spec 3). The presented session's account, name and email: writes
-    // nothing, so it may be retried. The deciding clock is read after the cookie's hash (D-15).
+    // My account (story 1.6, spec 3). The admitted account, name and email: writes nothing, so it
+    // may be retried.
     this.ops.set("accountProfile", {
       run: (raw): Promise<AccountProfile> => {
         const input = parseOperationInput(accountProfileInput, raw);
-        return this.account.accountProfile(input, Date.now(), () => Date.now());
+        return this.account.accountProfile(input, ACCOUNT_ROUTES.accountProfile, Date.now(), () => Date.now());
       },
     });
 
-    // Changes the presented account's name, or refuses `account_changed` (D-8). A write: never
-    // retried after a bare reset.
+    // Changes the admitted account's name; the gate refuses `account_changed` for another page's
+    // account (D-9). A write: never retried after a bare reset.
     this.ops.set("changeName", {
       run: (raw): Promise<NameChanged> => {
         const input = parseOperationInput(changeNameInput, raw);
-        return this.account.changeName(input, Date.now(), () => Date.now());
+        return this.account.changeName(input, ACCOUNT_ROUTES.changeName, Date.now(), () => Date.now());
       },
     });
 
@@ -249,7 +377,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("changePassword", {
       run: (raw): Promise<PasswordChanged> => {
         const input = parseOperationInput(changePasswordInput, raw);
-        return this.account.changePassword(input, Date.now(), () => Date.now());
+        return this.account.changePassword(input, ACCOUNT_ROUTES.changePassword, Date.now(), () => Date.now());
       },
     });
 
@@ -263,14 +391,15 @@ export class Installation extends ObjectBase<Env> {
       },
     });
 
-    // Projects (story 1.7, spec 1). Each decides from the presented session in one synchronous step
-    // with one reading of the deciding clock, after the cookie's hash (D-3, story 1.6's D-15).
+    // Projects (story 1.7, spec 1; story 1.8, spec 4). Each is decided by the gate for its own route
+    // (`PROJECT_ROUTES`) in one synchronous step with its read or write, with one reading of the
+    // deciding clock after the cookie's hash (D-2, story 1.6's D-15), and works for the gate's actor.
 
-    // The list: writes nothing, so it may be retried.
+    // The list, scoped by membership (D-11): writes nothing, so it may be retried.
     this.ops.set("listProjects", {
-      run: (raw): Promise<ProjectsReply> => {
+      run: (raw): Promise<ProjectsListed> => {
         const input = parseOperationInput(listProjectsInput, raw);
-        return this.projects.listProjects(input, Date.now(), () => Date.now());
+        return this.projects.listProjects(input.gate, PROJECT_ROUTES.listProjects, Date.now(), () => Date.now());
       },
     });
 
@@ -279,7 +408,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("createProject", {
       run: (raw): Promise<ProjectCreated> => {
         const input = parseOperationInput(createProjectInput, raw);
-        return this.projects.createProject(input, Date.now(), () => Date.now());
+        return this.projects.createProject(input.gate, PROJECT_ROUTES.createProject, { name: input.name }, Date.now(), () => Date.now());
       },
     });
 
@@ -287,18 +416,78 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("projectRecord", {
       run: (raw): Promise<ProjectReply> => {
         const input = parseOperationInput(projectRecordInput, raw);
-        return this.projects.projectRecord(input, Date.now(), () => Date.now());
+        return this.projects.projectRecord(input.gate, PROJECT_ROUTES.projectRecord, Date.now(), () => Date.now());
       },
     });
 
-    // Invitations (story 1.4). Creates one for the presented session's administrator, checking the
-    // inviter in the same step as the write (D-6); answers the secret once. A write: never retried
-    // after a bare reset. The deciding clock is read after the hashing (story 1.6's D-15; pull
-    // request 14, review round 1).
+    // Project membership (story 1.8, D-10). Each decides through the gate for its own route
+    // (administrator only, the project after the role) and works for the gate's actor, in one
+    // synchronous step and one `transactionSync` with one reading of the deciding clock, after the
+    // cookie's hash (`gated`). The read writes nothing, so it may be retried once after a bare
+    // reset; the three changes are writes, never retried (deferred intake rows 1 and 11).
+    this.ops.set("projectMembers", {
+      run: (raw): Promise<ProjectMembersReply> => {
+        const input = parseOperationInput(projectMembersOperationInput, raw);
+        return this.gated(input.gate, MEMBERSHIP_ROUTES.projectMembers, (_admitted, projectId) => this.memberships.members(projectId));
+      },
+    });
+
+    this.ops.set("addProjectMember", {
+      run: (raw): Promise<ProjectMember> => {
+        const input = parseOperationInput(addProjectMemberInput, raw);
+        return this.gated(input.gate, MEMBERSHIP_ROUTES.addProjectMember, (admitted, projectId, decideAt) =>
+          this.memberships.addMember(admitted.actor, projectId, input.memberId, input.role, decideAt),
+        );
+      },
+    });
+
+    this.ops.set("changeProjectMemberRole", {
+      run: (raw): Promise<ProjectMember> => {
+        const input = parseOperationInput(changeProjectMemberRoleInput, raw);
+        return this.gated(input.gate, MEMBERSHIP_ROUTES.changeProjectMemberRole, (_admitted, projectId) =>
+          this.memberships.changeRole(projectId, input.memberId, input.role, input.version),
+        );
+      },
+    });
+
+    this.ops.set("removeProjectMember", {
+      run: (raw): Promise<{ removed: true }> => {
+        const input = parseOperationInput(removeProjectMemberInput, raw);
+        return this.gated(input.gate, MEMBERSHIP_ROUTES.removeProjectMember, (_admitted, projectId) => {
+          this.memberships.removeMember(projectId, input.memberId, input.version);
+          return { removed: true as const };
+        });
+      },
+    });
+
+    // The access gate on its own (story 1.8, D-2): decides a request for one of `ADMIT_ROUTES` (the
+    // test routes) or `ADMIT_PRODUCTION_ROUTES` (the use ping, spec 5) and answers `Admitted`. Writes nothing, so it may be retried once after a bare reset (deferred
+    // intake rows 1 and 11). The deciding clock is read once, after the cookie's hash (story 1.6's
+    // D-15), and the decision follows in the same synchronous step. In the test build, a decision on
+    // `testProjectChange` records its actor in memory (`testActors`), as a real change records it; a
+    // real bare reset loses that list, so the retry records once (a test's simulated reset, which
+    // keeps the object, would record twice).
+    this.ops.set("admit", {
+      run: async (raw): Promise<Admitted> => {
+        const input = parseOperationInput(admitInput, raw);
+        const caller = await this.gate.identify(input.gate);
+        // From here to the return there is no await: the decision is one step.
+        const decideAt = Date.now();
+        const admitted = this.gate.decide(caller, decideAt, [...ADMIT_ROUTES, ...ADMIT_PRODUCTION_ROUTES]);
+        if (TEST_ROUTES_ON && caller.gate?.route === "testProjectChange") this.testActors.push(admitted.actor);
+        return admitted;
+      },
+    });
+
+    // Invitations (story 1.4). Creates one for the administrator the gate admits for the invite route
+    // (story 1.8, D-2), deciding in the same step as the write (story 1.4's D-6), and records the
+    // inviter's name at the time (D-8); answers the secret once. A write: never retried after a bare
+    // reset. The deciding clock is read after the hashing (story 1.6's D-15; pull request 14, review
+    // round 1).
     this.ops.set("createInvitation", {
       run: (raw): Promise<InvitationCreated> => {
         const input = parseOperationInput(createInvitationInput, raw);
-        return this.invitations.createInvitation(input, Date.now(), () => Date.now());
+        return this.invitations.createInvitation(input, INVITATION_ROUTES.createInvitation, Date.now(), () => Date.now());
       },
     });
 
@@ -328,26 +517,28 @@ export class Installation extends ObjectBase<Env> {
       },
     });
 
-    // Two-step verification (story 1.5, spec 2). Each identifies the account from the presented
-    // session cookie; the key arrives only in the input (D-22). Every one but the state read
-    // writes, and none is retried after a bare reset. Each one that writes is passed the real clock
-    // as its deciding clock, read once after its cryptography, so a ticket or set-up that expires
-    // while the cryptography runs is expired at the deciding step (story 1.6's D-15).
+    // Two-step verification (story 1.5, spec 2). Each is decided by the gate for its own routes
+    // (`TWO_STEP_ROUTES`, `ACCOUNT_ROUTES.accountCheck`; story 1.8, D-2, specs 5 and 6) in its
+    // deciding step; the key arrives only in the input (D-22). Every one but the state read
+    // writes, and none is retried after a bare reset. Each is passed the real clock as its deciding
+    // clock, read once after its cryptography, so a session that ends or a ticket or set-up that
+    // expires while the cryptography runs is refused or expired at the deciding step (story 1.6's D-15).
 
     // The signed-in account's state (D-12): writes nothing, so it may be retried.
     this.ops.set("twoStepState", {
       run: (raw): Promise<TwoStepState> => {
         const input = parseOperationInput(twoStepStateInput, raw);
-        return this.twoStep.twoStepState(input, Date.now());
+        return this.twoStep.twoStepState(input, TWO_STEP_ROUTES.twoStepState, Date.now(), () => Date.now());
       },
     });
 
     // Counts the password check of an account action as a sign-in attempt (D-5); answers the
-    // stored hash and a ticket for the completion below.
+    // stored hash and a ticket for the completion below. Decided by the gate for its routes (story
+    // 1.8, spec 5).
     this.ops.set("accountCheck", {
       run: (raw): Promise<AccountCheckCounted> => {
         const input = parseOperationInput(accountCheckInput, raw);
-        return this.twoStep.accountCheck(input, Date.now(), () => Date.now());
+        return this.twoStep.accountCheck(input, ACCOUNT_ROUTES.accountCheck, Date.now(), () => Date.now());
       },
     });
 
@@ -355,7 +546,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("startTwoStep", {
       run: (raw): Promise<TwoStepStarted> => {
         const input = parseOperationInput(startTwoStepInput, raw);
-        return this.twoStep.startTwoStep(input, Date.now(), () => Date.now());
+        return this.twoStep.startTwoStep(input, TWO_STEP_ROUTES.startTwoStep, Date.now(), () => Date.now());
       },
     });
 
@@ -363,7 +554,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("confirmTwoStep", {
       run: (raw): Promise<RecoveryCodesMade> => {
         const input = parseOperationInput(confirmTwoStepInput, raw);
-        return this.twoStep.confirmTwoStep(input, Date.now(), () => Date.now());
+        return this.twoStep.confirmTwoStep(input, TWO_STEP_ROUTES.confirmTwoStep, Date.now(), () => Date.now());
       },
     });
 
@@ -371,7 +562,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("turnOffTwoStep", {
       run: (raw): Promise<TwoStepTurnedOff> => {
         const input = parseOperationInput(turnOffTwoStepInput, raw);
-        return this.twoStep.turnOffTwoStep(input, Date.now(), () => Date.now());
+        return this.twoStep.turnOffTwoStep(input, TWO_STEP_ROUTES.turnOffTwoStep, Date.now(), () => Date.now());
       },
     });
 
@@ -379,8 +570,33 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("renewRecoveryCodes", {
       run: (raw): Promise<RecoveryCodesMade> => {
         const input = parseOperationInput(renewRecoveryCodesInput, raw);
-        return this.twoStep.renewRecoveryCodes(input, Date.now(), () => Date.now());
+        return this.twoStep.renewRecoveryCodes(input, TWO_STEP_ROUTES.renewRecoveryCodes, Date.now(), () => Date.now());
       },
+    });
+  }
+
+  /**
+   * A gated operation on a project (story 1.8, D-2): identifies the caller (the only await), reads
+   * the deciding clock once, then in one `transactionSync` decides for the routes in `accepts` and
+   * does `work` for the admitted request on the gate input's project, so nothing another request does
+   * comes between the decision and the read or write it guards. A refusal from the gate or from
+   * `work` rolls back whatever `work` wrote.
+   */
+  private async gated<T>(
+    gate: GateInput | null | undefined,
+    accepts: readonly string[],
+    work: (admitted: Admitted, projectId: string, decideAt: number) => T,
+  ): Promise<T> {
+    const caller = await this.gate.identify(gate);
+    // From here to the return there is no await: the decision and the work are one step.
+    const decideAt = Date.now();
+    return this.ctx.storage.transactionSync(() => {
+      const admitted = this.gate.decide(caller, decideAt, accepts);
+      // The gate refuses a gate input whose project disagrees with the route's declaration, and
+      // every route these operations accept declares one; this guard only narrows the type.
+      const projectId = caller.gate?.project;
+      if (!projectId) throw new OperationRefusal("internal_error");
+      return work(admitted, projectId, decideAt);
     });
   }
 }

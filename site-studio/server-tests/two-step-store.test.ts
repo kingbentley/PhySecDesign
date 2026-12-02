@@ -7,12 +7,15 @@ import { toBase64 } from "../server/auth/password";
 import { fromBase64Url, newSessionToken, sessionCookieName, sessionTokenHash, sha256Hex, toHex } from "../server/auth/session";
 import { setupCodeFingerprint } from "../server/auth/setupCode";
 import { candidateSteps, matchingStep, stepAt, totpAt } from "../server/auth/totp";
-import type { Installation } from "../server/installation/Installation";
+import { ACCOUNT_ROUTES, TWO_STEP_ROUTES, type Installation } from "../server/installation/Installation";
 import { PROJECTS_TABLE } from "../server/installation/projectStore";
+import { PROJECT_MEMBERS_TABLE } from "../server/installation/membershipStore";
+import { gateInputFor } from "./signin-helpers";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import { SESSIONS_TABLE, type SignInAttemptCounted, type SignInCompleted } from "../server/installation/signInStore";
 import { invitationSecretHash, type InvitationCreated } from "../server/installation/invitationStore";
 import {
+  ACCOUNT_CHECK_ROUTE_OF_PURPOSE,
   ACCOUNT_CHECK_TICKETS_TABLE,
   ACCOUNT_CHECK_TTL_MS,
   accountCheckInput,
@@ -134,7 +137,7 @@ function inObject<T>(name: string, run: (instance: Installation) => Promise<T> |
 }
 
 const state = (name: string, cookies: Record<string, string>, deploymentKey: string | null | undefined, now: number) =>
-  inObject<TwoStepState>(name, (i) => i.twoStep.twoStepState(twoStepStateInput.parse({ cookies, deploymentKey }), now));
+  inObject<TwoStepState>(name, (i) => i.twoStep.twoStepState(twoStepStateInput.parse({ gate: gateInputFor("twoStepState", cookies), deploymentKey }), TWO_STEP_ROUTES.twoStepState, now));
 
 const check = (
   name: string,
@@ -143,16 +146,23 @@ const check = (
   deploymentKey: string | null | undefined,
   now: number,
   address = ADDRESS,
-) => inObject<AccountCheckCounted>(name, (i) => i.twoStep.accountCheck(accountCheckInput.parse({ cookies, address, purpose, deploymentKey }), now));
+) =>
+  inObject<AccountCheckCounted>(name, (i) =>
+    i.twoStep.accountCheck(
+      accountCheckInput.parse({ gate: gateInputFor(ACCOUNT_CHECK_ROUTE_OF_PURPOSE[purpose], cookies), address, purpose, deploymentKey }),
+      ACCOUNT_ROUTES.accountCheck,
+      now,
+    ),
+  );
 
 const start = (name: string, cookies: Record<string, string>, ticket: string, outcome: "success" | "failure", deploymentKey: string | undefined, now: number) =>
-  inObject<TwoStepStarted>(name, (i) => i.twoStep.startTwoStep(startTwoStepInput.parse({ cookies, ticket, outcome, deploymentKey }), now));
+  inObject<TwoStepStarted>(name, (i) => i.twoStep.startTwoStep(startTwoStepInput.parse({ gate: gateInputFor("twoStepStart", cookies), ticket, outcome, deploymentKey }), TWO_STEP_ROUTES.startTwoStep, now));
 
 const confirm = (name: string, cookies: Record<string, string>, setupId: string, code: string, deploymentKey: string | undefined, now: number) =>
-  inObject<RecoveryCodesMade>(name, (i) => i.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ cookies, setupId, code, deploymentKey }), now));
+  inObject<RecoveryCodesMade>(name, (i) => i.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ gate: gateInputFor("twoStepConfirm", cookies), setupId, code, deploymentKey }), TWO_STEP_ROUTES.confirmTwoStep, now));
 
 const turnOff = (name: string, cookies: Record<string, string>, ticket: string, outcome: "success" | "failure", now: number) =>
-  inObject(name, (i) => i.twoStep.turnOffTwoStep(turnOffTwoStepInput.parse({ cookies, ticket, outcome }), now));
+  inObject(name, (i) => i.twoStep.turnOffTwoStep(turnOffTwoStepInput.parse({ gate: gateInputFor("twoStepTurnOff", cookies), ticket, outcome }), TWO_STEP_ROUTES.turnOffTwoStep, now));
 
 const renew = (
   name: string,
@@ -162,7 +172,7 @@ const renew = (
   code: string,
   deploymentKey: string | undefined,
   now: number,
-) => inObject<RecoveryCodesMade>(name, (i) => i.twoStep.renewRecoveryCodes(renewRecoveryCodesInput.parse({ cookies, ticket, outcome, code, deploymentKey }), now));
+) => inObject<RecoveryCodesMade>(name, (i) => i.twoStep.renewRecoveryCodes(renewRecoveryCodesInput.parse({ gate: gateInputFor("twoStepRecoveryCodes", cookies), ticket, outcome, code, deploymentKey }), TWO_STEP_ROUTES.renewRecoveryCodes, now));
 
 function valueOf<T>(outcome: Outcome<T>): T {
   if (!outcome.ok) throw new Error(`refused: ${outcome.code}`);
@@ -261,9 +271,9 @@ describe("keys of any length or null (D-22)", () => {
     const call = (operation: string, input: unknown) => callObject(env.INSTALLATION, idFor(name), operation, input);
     for (const deploymentKey of [null, "", "x".repeat(5000)]) {
       const inputs: [string, unknown][] = [
-        ["startTwoStep", { cookies, ticket: "a".repeat(64), outcome: "success", deploymentKey }],
-        ["confirmTwoStep", { cookies, setupId: "a".repeat(32), code: "123456", deploymentKey }],
-        ["renewRecoveryCodes", { cookies, ticket: "a".repeat(64), outcome: "success", code: "123456", deploymentKey }],
+        ["startTwoStep", { gate: gateInputFor("twoStepStart", cookies), ticket: "a".repeat(64), outcome: "success", deploymentKey }],
+        ["confirmTwoStep", { gate: gateInputFor("twoStepConfirm", cookies), setupId: "a".repeat(32), code: "123456", deploymentKey }],
+        ["renewRecoveryCodes", { gate: gateInputFor("twoStepRecoveryCodes", cookies), ticket: "a".repeat(64), outcome: "success", code: "123456", deploymentKey }],
       ];
       for (const [operation, input] of inputs) {
         const result = await call(operation, input);
@@ -543,7 +553,7 @@ describe("starting and confirming a set-up (D-10)", () => {
         return pending;
       };
       try {
-        return await refusedOr(() => instance.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ cookies, setupId: started.setupId, code, deploymentKey: key }), T0));
+        return await refusedOr(() => instance.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ gate: gateInputFor("twoStepConfirm", cookies), setupId: started.setupId, code, deploymentKey: key }), TWO_STEP_ROUTES.confirmTwoStep, T0));
       } finally {
         guard.encrypt = original;
       }
@@ -731,7 +741,7 @@ describe("fresh recovery codes (D-5, D-6)", () => {
       };
       try {
         return await refusedOr(() =>
-          instance.twoStep.renewRecoveryCodes(renewRecoveryCodesInput.parse({ cookies, ticket, outcome: "success", code, deploymentKey: key }), now),
+          instance.twoStep.renewRecoveryCodes(renewRecoveryCodesInput.parse({ gate: gateInputFor("twoStepRecoveryCodes", cookies), ticket, outcome: "success", code, deploymentKey: key }), TWO_STEP_ROUTES.renewRecoveryCodes, now),
         );
       } finally {
         guard.decrypt = original;
@@ -741,6 +751,116 @@ describe("fresh recovery codes (D-5, D-6)", () => {
     expect(JSON.stringify(await rowsOf(name, RECOVERY_CODES_TABLE))).toBe(codesBefore);
     expect((await rowsOf(name, TWO_STEP_TABLE))[0]!.last_step).toBe(stepAt(T0));
     expect(await emailFailures(name)).toBe(1);
+  });
+});
+
+describe("the two-step operations on the gate (story 1.8, D-2, spec 6)", () => {
+  it("each operation accepts only its own route, and refuses another route's gate input, none, or the old cookies input, writing nothing", async () => {
+    expect(TWO_STEP_ROUTES).toEqual({
+      twoStepState: ["twoStepState"],
+      startTwoStep: ["twoStepStart"],
+      confirmTwoStep: ["twoStepConfirm"],
+      turnOffTwoStep: ["twoStepTurnOff"],
+      renewRecoveryCodes: ["twoStepRecoveryCodes"],
+    });
+    const name = "gate-accepted-routes";
+    const { id } = await seedUser(name, EMAIL);
+    // Through the object, which reads the real clock.
+    const cookies = await sessionFor(name, id, Date.now());
+    const key = newDeploymentKey();
+    const call = (operation: string, input: unknown) => callObject(env.INSTALLATION, idFor(name), operation, input);
+    const codeOf = async (operation: string, input: unknown) => {
+      const result = await call(operation, input);
+      return result.ok ? "ok" : result.body.error.code;
+    };
+    const everything = async () =>
+      JSON.stringify(await Promise.all([...TWO_STEP_TABLES, SESSIONS_TABLE, "signin_email_failures", "signin_address_failures"].map((table) => rowsOf(name, table))));
+    const before = await everything();
+    const ticket = "a".repeat(64);
+    const bodies: Array<[string, string, (gate: unknown) => Record<string, unknown>]> = [
+      ["twoStepState", "twoStepState", (gate) => ({ gate, deploymentKey: key })],
+      ["startTwoStep", "twoStepStart", (gate) => ({ gate, ticket, outcome: "success", deploymentKey: key })],
+      ["confirmTwoStep", "twoStepConfirm", (gate) => ({ gate, setupId: "0".repeat(32), code: "000000", deploymentKey: key })],
+      ["turnOffTwoStep", "twoStepTurnOff", (gate) => ({ gate, ticket, outcome: "success" })],
+      ["renewRecoveryCodes", "twoStepRecoveryCodes", (gate) => ({ gate, ticket, outcome: "success", code: "000000", deploymentKey: key })],
+    ];
+    for (const [operation, own, body] of bodies) {
+      // My account's read, and every other two-step route: none is this operation's.
+      for (const route of ["account", ...bodies.map(([, other]) => other).filter((other) => other !== own)]) {
+        expect(await codeOf(operation, body(gateInputFor(route, cookies))), `${operation} on ${route}`).toBe("internal_error");
+      }
+      expect(await codeOf(operation, body(null)), operation).toBe("internal_error");
+      expect(await codeOf(operation, { ...body(undefined), gate: undefined, cookies }), operation).toBe("invalid_input");
+    }
+    expect(await everything()).toBe(before);
+    // Its own route admits it: the state read answers, the others reach their own refusals.
+    expect(await codeOf("twoStepState", bodies[0]![2](gateInputFor("twoStepState", cookies)))).toBe("ok");
+    expect(await codeOf("startTwoStep", bodies[1]![2](gateInputFor("twoStepStart", cookies)))).toBe("two_step_password_wrong");
+    expect(await codeOf("confirmTwoStep", bodies[2]![2](gateInputFor("twoStepConfirm", cookies)))).toBe("two_step_setup_expired");
+    expect(await codeOf("turnOffTwoStep", bodies[3]![2](gateInputFor("twoStepTurnOff", cookies)))).toBe("two_step_password_wrong");
+    expect(await codeOf("renewRecoveryCodes", bodies[4]![2](gateInputFor("twoStepRecoveryCodes", cookies)))).toBe("two_step_password_wrong");
+  });
+
+  it("a completion given another route's gate input is refused internal_error before its ticket is consumed (review of spec 6)", async () => {
+    const name = "gate-wiring-ticket-kept";
+    const { id } = await seedUser(name, EMAIL);
+    const cookies = await sessionFor(name, id, Date.now());
+    const key = newDeploymentKey();
+    const call = (operation: string, input: unknown) => callObject(env.INSTALLATION, idFor(name), operation, input);
+    const checked = await call("accountCheck", { gate: gateInputFor("twoStepStart", cookies), address: ADDRESS, purpose: "turn_on", deploymentKey: key });
+    if (!checked.ok) throw new Error(`accountCheck refused ${checked.body.error.code}`);
+    const ticket = (checked.value as { ticket: string }).ticket;
+    const wrong = gateInputFor("twoStepConfirm", cookies);
+    for (const [operation, body] of [
+      ["startTwoStep", { gate: wrong, ticket, outcome: "success", deploymentKey: key }],
+      ["turnOffTwoStep", { gate: wrong, ticket, outcome: "success" }],
+      ["renewRecoveryCodes", { gate: wrong, ticket, outcome: "success", code: "000000", deploymentKey: key }],
+    ] as const) {
+      const result = await call(operation, body);
+      expect(result.ok ? "ok" : result.body.error.code, operation).toBe("internal_error");
+      expect((await rowsOf(name, ACCOUNT_CHECK_TICKETS_TABLE)).map((row) => row.ticket), operation).toEqual([ticket]);
+    }
+  });
+
+  it("confirm is refused not_signed_in when the session ended between start and confirm, turning nothing on and keeping the set-up (I/O matrix)", async () => {
+    const name = "gate-ended-before-confirm";
+    const { cookies } = await withAccount(name);
+    const key = newDeploymentKey();
+    const { setupId, secretBytes } = await startedAt(name, cookies, key, T0);
+    const setups = await rowsOf(name, TWO_STEP_SETUPS_TABLE);
+    expect(setups).toHaveLength(1);
+    await runInDurableObject(stubFor(name), (_instance, s) => s.storage.sql.exec(`DELETE FROM ${SESSIONS_TABLE}`));
+    const now = T0 + STEP;
+    expect(await confirm(name, cookies, setupId, await totpAt(secretBytes, stepAt(now)), key, now)).toEqual({ ok: false, code: "not_signed_in" });
+    expect(await rowsOf(name, TWO_STEP_TABLE)).toEqual([]);
+    expect(await rowsOf(name, RECOVERY_CODES_TABLE)).toEqual([]);
+    expect(await rowsOf(name, TWO_STEP_SETUPS_TABLE)).toEqual(setups);
+  });
+
+  it("each operation is refused not_signed_in by the gate without a cookie or with an ended session, the completions still consuming their tickets and writing nothing else", async () => {
+    const name = "gate-signed-out";
+    const { id, cookies } = await withAccount(name);
+    const key = newDeploymentKey();
+    const { secret } = await turnedOnAt(name, cookies, key, T0);
+    const now = T0 + STEP;
+    // Signed in and last used 30 days before T0: past both limits (the limits themselves are the gate's tests').
+    const ended = await sessionFor(name, id, T0 - SESSION_MAX_AGE_MS);
+    for (const presented of [{}, ended]) {
+      const rows = await twoStepRows(name);
+      const code = await totpAt(secret, stepAt(now));
+      const turnOffTicket = await ticketFor(name, cookies, "turn_off", key, now);
+      const freshTicket = await ticketFor(name, cookies, "fresh_codes", key, now);
+      expect(await state(name, presented, key, now)).toEqual({ ok: false, code: "not_signed_in" });
+      expect(await confirm(name, presented, "0".repeat(32), code, key, now)).toEqual({ ok: false, code: "not_signed_in" });
+      expect(await start(name, presented, "a".repeat(64), "success", key, now)).toEqual({ ok: false, code: "not_signed_in" });
+      expect(await turnOff(name, presented, turnOffTicket, "success", now)).toEqual({ ok: false, code: "not_signed_in" });
+      expect(await renew(name, presented, freshTicket, "success", code, key, now)).toEqual({ ok: false, code: "not_signed_in" });
+      expect(await twoStepRows(name)).toBe(rows);
+      // The completions consumed their tickets whatever followed (story 1.5, D-5).
+      for (const used of [turnOffTicket, freshTicket]) {
+        expect((await rowsOf(name, ACCOUNT_CHECK_TICKETS_TABLE)).filter((row) => row.ticket === used)).toEqual([]);
+      }
+    }
   });
 });
 
@@ -953,7 +1073,7 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       return (result.value as { ticket: string }).ticket;
     };
     const liveHash = async (email: string) => {
-      const result = await call("createInvitation", { email, name: "Fixture Person", role: "standard", cookies: sessionCookies() });
+      const result = await call("createInvitation", { email, name: "Fixture Person", role: "standard", gate: gateInputFor("invite", sessionCookies()) });
       if (!result.ok) throw new Error(result.body.error.code);
       return invitationSecretHash((result.value as InvitationCreated).secret);
     };
@@ -961,6 +1081,22 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
     const twoStep = twoStepFixtures(call, sessionCookies, sweepKey);
 
     // In an order that lets each fixture use what the earlier operations made; endSession last.
+    /** A project for a membership fixture, with the sweep's administrator added as Viewer when `member`; answers its id. */
+    const membershipFixture = async (member: boolean): Promise<string> => {
+      const made = await call("createProject", { gate: gateInputFor("projectCreate", sessionCookies(), { account: done!.account.id }), name: "Membership fixture" });
+      if (!made.ok) throw new Error(`membership fixture: ${made.body.error.code}`);
+      const projectId = (made.value as { id: string }).id;
+      if (member) {
+        const added = await call("addProjectMember", { gate: gateInputFor("projectMemberAdd", sessionCookies(), { project: projectId, account: done!.account.id }), memberId: done!.account.id, role: "viewer" });
+        if (!added.ok) throw new Error(`membership fixture: ${added.body.error.code}`);
+      }
+      return projectId;
+    };
+    /** A membership change's gate input and member: the sweep's administrator, on a fixture project. */
+    const membershipGate = async (route: string, member: boolean) => ({
+      gate: gateInputFor(route, sessionCookies(), { project: await membershipFixture(member), account: done!.account.id }),
+      memberId: done!.account.id,
+    });
     const fixtures: [string, () => Promise<unknown>][] = [
       ["status", async () => null],
       ["setupState", async () => null],
@@ -983,7 +1119,7 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
         async () => ({ ticket: (await call("signInAttempt", { email: EMAIL, address: "198.51.100.4", cookies: {} }).then((r) => (r.ok ? (r.value as SignInAttemptCounted).ticket : ""))), outcome: "success" }),
       ],
       ["sessionInfo", async () => ({ cookies: sessionCookies() })],
-      ["createInvitation", async () => ({ email: "invited@acme.test", name: "Invited Person", role: "standard", cookies: sessionCookies() })],
+      ["createInvitation", async () => ({ email: "invited@acme.test", name: "Invited Person", role: "standard", gate: gateInputFor("invite", sessionCookies()) })],
       ["invitationInfo", async () => ({ secretHash: await liveHash("read@acme.test") })],
       ["deploymentKeyState", async () => ({})],
       ["acceptInvitation", async () => ({ secretHash: await liveHash("accept@acme.test"), name: "Accepting Person", passwordHash: passwordHash(), cookies: {} })],
@@ -1001,50 +1137,69 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       // The account's session list and ending its other sessions (story 1.6 spec 2b). The end gets a
       // second session and an unused account-check ticket first, so it succeeds with one to end and
       // is seen to delete the account's ticket; it rotates the sweep's session.
-      ["accountSessions", async () => ({ cookies: sessionCookies() })],
+      ["accountSessions", async () => ({ gate: gateInputFor("account", sessionCookies()) })],
       [
         "endOtherSessions",
         async () => {
           const attempt = await call("signInAttempt", { email: EMAIL, address: "198.51.100.6", cookies: {} });
           const second = attempt.ok ? await call("completeSignIn", { ticket: (attempt.value as SignInAttemptCounted).ticket, outcome: "success" }) : null;
           if (!second?.ok) throw new Error("endOtherSessions fixture: the second session was refused");
-          await ticketOf("accountCheck", { cookies: sessionCookies(), address: "unknown", purpose: "turn_on", deploymentKey: sweepKey });
-          return { cookies: sessionCookies(), accountId: done!.account.id };
+          await ticketOf("accountCheck", { gate: gateInputFor("twoStepStart", sessionCookies()), address: "unknown", purpose: "turn_on", deploymentKey: sweepKey });
+          return { gate: gateInputFor("signOutOthers", sessionCookies(), { account: done!.account.id }) };
         },
       ],
       // The account's profile, its name and a password change (story 1.6 spec 3). The change gets a
       // second session and its counted check (into account_password_tickets) first, so it succeeds
       // with one to end and is seen to consume its ticket; it rotates the sweep's session.
-      ["accountProfile", async () => ({ cookies: sessionCookies() })],
-      ["changeName", async () => ({ cookies: sessionCookies(), accountId: done!.account.id, name: "Dana Renamed" })],
+      ["accountProfile", async () => ({ gate: gateInputFor("account", sessionCookies()) })],
+      ["changeName", async () => ({ gate: gateInputFor("accountName", sessionCookies(), { account: done!.account.id }), name: "Dana Renamed" })],
       [
         "changePassword",
         async () => {
           const attempt = await call("signInAttempt", { email: EMAIL, address: "198.51.100.7", cookies: {} });
           const second = attempt.ok ? await call("completeSignIn", { ticket: (attempt.value as SignInAttemptCounted).ticket, outcome: "success" }) : null;
           if (!second?.ok) throw new Error("changePassword fixture: the second session was refused");
-          const ticket = await ticketOf("accountCheck", { cookies: sessionCookies(), address: "unknown", purpose: "change_password", accountId: done!.account.id });
-          return { cookies: sessionCookies(), accountId: done!.account.id, ticket, outcome: "success", email: EMAIL, newPasswordHash: passwordHash() };
+          const gate = gateInputFor("accountPassword", sessionCookies(), { account: done!.account.id });
+          const ticket = await ticketOf("accountCheck", { gate, address: "unknown", purpose: "change_password" });
+          return { gate, ticket, outcome: "success", email: EMAIL, newPasswordHash: passwordHash() };
         },
       ],
       // The project catalogue (story 1.7, spec 1), for the sweep's administrator. The record read gets
       // a project of its own, made before the snapshot.
-      ["listProjects", async () => ({ cookies: sessionCookies() })],
-      ["createProject", async () => ({ cookies: sessionCookies(), accountId: done!.account.id, name: "Head office" })],
+      ["listProjects", async () => ({ gate: gateInputFor("projects", sessionCookies()) })],
+      ["createProject", async () => ({ gate: gateInputFor("projectCreate", sessionCookies(), { account: done!.account.id }), name: "Head office" })],
       [
         "projectRecord",
         async () => {
-          const made = await call("createProject", { cookies: sessionCookies(), accountId: done!.account.id, name: "Record fixture" });
+          const made = await call("createProject", { gate: gateInputFor("projectCreate", sessionCookies(), { account: done!.account.id }), name: "Record fixture" });
           if (!made.ok) throw new Error(`projectRecord fixture: ${made.body.error.code}`);
-          return { cookies: sessionCookies(), id: (made.value as { id: string }).id };
+          return { gate: gateInputFor("project", sessionCookies(), { project: (made.value as { id: string }).id }) };
         },
       ],
+      // The access gate on its own (story 1.8, spec 2): a read decision on a project of its own.
+      [
+        "admit",
+        async () => {
+          const made = await call("createProject", { gate: gateInputFor("projectCreate", sessionCookies(), { account: done!.account.id }), name: "Gate fixture" });
+          if (!made.ok) throw new Error(`admit fixture: ${made.body.error.code}`);
+          return { gate: gateInputFor("testProjectRead", sessionCookies(), { project: (made.value as { id: string }).id }) };
+        },
+      ],
+      // Project membership (story 1.8, spec 3): each on a project of its own, made before the
+      // snapshot, the sweep's administrator adding themself; the role change and the removal start
+      // from that membership at version 1. None changes a two-step table.
+      ["projectMembers", async () => ({ gate: gateInputFor("projectMembers", sessionCookies(), { project: await membershipFixture(false) }) })],
+      ["addProjectMember", async () => ({ ...(await membershipGate("projectMemberAdd", false)), role: "viewer" })],
+      ["changeProjectMemberRole", async () => ({ ...(await membershipGate("projectMemberRole", true)), role: "editor", version: 1 })],
+      ["removeProjectMember", async () => ({ ...(await membershipGate("projectMemberRemove", true)), version: 1 })],
       ["endSession", async () => ({ cookies: sessionCookies() })],
     ];
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
     expect(fixtures.map(([operation]) => operation).sort()).toEqual(operations);
     const projectRows = () => runInDurableObject(stubFor(name), (_instance, state) => JSON.stringify(state.storage.sql.exec(`SELECT * FROM ${PROJECTS_TABLE} ORDER BY id`).toArray()));
     const changedProjects: string[] = [];
+    const memberRows = () => runInDurableObject(stubFor(name), (_instance, state) => JSON.stringify(state.storage.sql.exec(`SELECT * FROM ${PROJECT_MEMBERS_TABLE} ORDER BY 1, 2`).toArray()));
+    const changedMembers: string[] = [];
 
     // Each fixture's own preparation (a counted check, a second session) runs before the snapshot, so
     // an operation is listed for its own writes only: changePassword for consuming its ticket from
@@ -1055,9 +1210,11 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       const input = await fixture();
       const before = await snapshot();
       const projectsBefore = await projectRows();
+      const membersBefore = await memberRows();
       const result = await call(operation, input);
       expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       if ((await projectRows()) !== projectsBefore) changedProjects.push(operation);
+      if ((await memberRows()) !== membersBefore) changedMembers.push(operation);
       if (operation === "recordUse") expect(result).toMatchObject({ ok: true, value: { live: true } });
       if (operation === "completeSignIn" && result.ok) done = result.value as SignInCompleted;
       // The fixture made a second session, so at least one is ended (the exact count is the sign-in sweep's).
@@ -1068,6 +1225,8 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
     expect(changed.sort()).toEqual(["accountCheck", "changePassword", "confirmTwoStep", "endOtherSessions", "renewRecoveryCodes", "secondStep", "startTwoStep", "turnOffTwoStep"]);
     // The project catalogue (story 1.7, spec 1): only createProject writes it.
     expect(changedProjects).toEqual(["createProject"]);
+    // Project membership (story 1.8, spec 3): only the three membership changes write it.
+    expect(changedMembers).toEqual(["addProjectMember", "changeProjectMemberRole", "removeProjectMember"]);
     expect(operations.some((operation) => /restore|revision/i.test(operation))).toBe(false);
 
     // Two-step rows live only in the installation object: project rooms have none of the tables.

@@ -6,6 +6,8 @@ import {
   APP_HEADER_VALUE,
   deploymentKeyStateReply,
   freshRecoveryCodesReply,
+  getsSessionCookie,
+  isOriginChecked,
   recoveryCodesReply,
   ROUTE_LIST,
   ROUTES,
@@ -148,10 +150,12 @@ function recorder() {
 }
 
 describe("the two-step route declarations", () => {
-  it("declare the account routes as person-only routes under /api/v1/account/two-step, every non-GET one appOriginOnly, and the key-state read public", () => {
+  it("declare the account routes as person-only routes under /api/v1/account/two-step, every non-GET one origin-checked by its class, and the key-state read public", () => {
     expect([ROUTES.twoStepState.method, ROUTES.twoStepState.path]).toEqual(["GET", "/api/v1/account/two-step"]);
-    expect(ROUTES.twoStepState.readsSessionCookie).toBe(true);
-    expect(ROUTES.twoStepState.appOriginOnly).toBeUndefined();
+    // Story 1.8 (D-4): a person-only route gets the cookie and, unless a GET, the origin rule from its class.
+    expect(ROUTES.twoStepState.class).toBe("personOnly");
+    expect(getsSessionCookie(ROUTES.twoStepState)).toBe(true);
+    expect(isOriginChecked(ROUTES.twoStepState)).toBe(false);
     for (const [id, path] of [
       ["twoStepStart", "/api/v1/account/two-step/start"],
       ["twoStepConfirm", "/api/v1/account/two-step/confirm"],
@@ -159,8 +163,9 @@ describe("the two-step route declarations", () => {
       ["twoStepRecoveryCodes", "/api/v1/account/two-step/recovery-codes"],
     ] as const) {
       expect([ROUTES[id].method, ROUTES[id].path], id).toEqual(["POST", path]);
-      expect(ROUTES[id].appOriginOnly, id).toBe(true);
-      expect(ROUTES[id].readsSessionCookie, id).toBe(true);
+      expect(ROUTES[id].class, id).toBe("personOnly");
+      expect(isOriginChecked(ROUTES[id]), id).toBe(true);
+      expect(getsSessionCookie(ROUTES[id]), id).toBe(true);
     }
     expect([ROUTES.deploymentKeyState.method, ROUTES.deploymentKeyState.path]).toEqual(["GET", "/api/v1/deployment-key/state"]);
     expect(ROUTES.deploymentKeyState.readsSessionCookie).toBeUndefined();
@@ -684,6 +689,15 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       projects: () => get(installed.env, ROUTES.projects.path, { cookies }),
       projectCreate: () => post(installed.env, ROUTES.projectCreate.path, { accountId: "another-account", name: "Head office" }, { cookies }),
       project: () => get(installed.env, `${ROUTES.project.path}?id=${crypto.randomUUID()}`, { cookies }),
+      // Story 1.8, spec 3: the members read of an unknown project, and each change refused
+      // account_changed (nothing written); none holds a secret or a code.
+      projectMembers: () => get(installed.env, `${ROUTES.projectMembers.path}?projectId=${crypto.randomUUID()}`, { cookies }),
+      projectMemberAdd: () =>
+        post(installed.env, ROUTES.projectMemberAdd.path, { accountId: "another-account", projectId: crypto.randomUUID(), memberId: "another-account", role: "viewer" }, { cookies }),
+      projectMemberRole: () =>
+        post(installed.env, ROUTES.projectMemberRole.path, { accountId: "another-account", projectId: crypto.randomUUID(), memberId: "another-account", role: "viewer", version: 1 }, { cookies }),
+      projectMemberRemove: () =>
+        post(installed.env, ROUTES.projectMemberRemove.path, { accountId: "another-account", projectId: crypto.randomUUID(), memberId: "another-account", version: 1 }, { cookies }),
     };
     for (const route of ROUTE_LIST) {
       const id = route.id as RouteId;

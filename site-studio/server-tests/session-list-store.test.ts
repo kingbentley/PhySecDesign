@@ -4,12 +4,10 @@ import { describe, expect, it } from "vitest";
 import { toBase64 } from "../server/auth/password";
 import { newSessionToken, pendingCookieName, sessionCookieName, sessionTokenHash } from "../server/auth/session";
 import { stepAt, totpAt } from "../server/auth/totp";
-import type { Installation } from "../server/installation/Installation";
+import { ACCOUNT_ROUTES, TWO_STEP_ROUTES, accountSessionsInput, endOtherSessionsInput, INVITATION_ROUTES, type Installation } from "../server/installation/Installation";
 import { acceptInvitationInput, invitationSecretHash } from "../server/installation/invitationStore";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import {
-  accountSessionsInput,
-  endOtherSessionsInput,
   PENDING_TABLE,
   recordUseInput,
   secondStepOperationInput,
@@ -34,6 +32,7 @@ import { callObject } from "../server/objects/call";
 import { REFUSALS } from "../shared/refusal";
 import { IDLE_LIMIT_MS, SESSION_MAX_AGE_MS } from "../shared/signin";
 import { base32Decode } from "../shared/twoStep";
+import { gateInputFor } from "./signin-helpers";
 import { newDeploymentKey } from "./two-step-fixtures";
 
 // Story 1.6, spec 2b (D-4 order, D-7 and D-8 store side, collision C1 as ruled): the account's
@@ -178,11 +177,18 @@ async function seedSession(
 }
 
 function listAt(name: string, cookies: Record<string, string>, now: number, decidingClock?: () => number) {
-  return inObject(name, (i) => i.signIn.accountSessions(accountSessionsInput.parse({ cookies }), now, decidingClock));
+  return inObject(name, (i) => i.signIn.accountSessions(accountSessionsInput.parse({ gate: gateInputFor("account", cookies) }), ACCOUNT_ROUTES.accountSessions, now, decidingClock));
 }
 
 function endOthersAt(name: string, cookies: Record<string, string>, accountId: string, now: number, decidingClock?: () => number) {
-  return inObject(name, (i) => i.signIn.endOtherSessions(endOtherSessionsInput.parse({ cookies, accountId }), now, decidingClock));
+  return inObject(name, (i) =>
+    i.signIn.endOtherSessions(
+      endOtherSessionsInput.parse({ gate: gateInputFor("signOutOthers", cookies, { account: accountId }) }),
+      ACCOUNT_ROUTES.endOtherSessions,
+      now,
+      decidingClock,
+    ),
+  );
 }
 
 function endSessionAt(name: string, cookies: Record<string, string>, now: number, decidingClock?: () => number) {
@@ -252,15 +258,21 @@ function pruneAt(name: string, now: number) {
 async function turnOnTwoStep(name: string, userId: string, key: string, at: number) {
   const setup = await seedSession(name, userId, { signedInAt: at });
   const ticket = valueOf(
-    await inObject(name, (i) => i.twoStep.accountCheck(accountCheckInput.parse({ cookies: setup.cookies, address: "unknown", purpose: "turn_on", deploymentKey: key }), at)),
+    await inObject(name, (i) =>
+      i.twoStep.accountCheck(
+        accountCheckInput.parse({ gate: gateInputFor("twoStepStart", setup.cookies), address: "unknown", purpose: "turn_on", deploymentKey: key }),
+        ACCOUNT_ROUTES.accountCheck,
+        at,
+      ),
+    ),
   ).ticket;
   const started = valueOf(
-    await inObject(name, (i) => i.twoStep.startTwoStep(startTwoStepInput.parse({ cookies: setup.cookies, ticket, outcome: "success", deploymentKey: key }), at)),
+    await inObject(name, (i) => i.twoStep.startTwoStep(startTwoStepInput.parse({ gate: gateInputFor("twoStepStart", setup.cookies), ticket, outcome: "success", deploymentKey: key }), TWO_STEP_ROUTES.startTwoStep, at)),
   );
   const secret = base32Decode(started.secret)!;
   const code = await totpAt(secret, stepAt(at));
   valueOf(
-    await inObject(name, (i) => i.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ cookies: setup.cookies, setupId: started.setupId, code, deploymentKey: key }), at)),
+    await inObject(name, (i) => i.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ gate: gateInputFor("twoStepConfirm", setup.cookies), setupId: started.setupId, code, deploymentKey: key }), TWO_STEP_ROUTES.confirmTwoStep, at)),
   );
   return { secret, setup };
 }
@@ -372,13 +384,25 @@ describe("ending the account's other sessions (D-7 store side; criterion 7, row 
     expect(pending.kind).toBe("pending");
     valueOf(await inObject(name, (i) => i.signIn.attempt({ email: EMAIL, address: ADDRESS, cookies: {} }, now - MINUTE)));
     valueOf(
-      await inObject(name, (i) => i.twoStep.accountCheck(accountCheckInput.parse({ cookies: current.cookies, address: "unknown", purpose: "turn_off", deploymentKey: key }), now - MINUTE)),
+      await inObject(name, (i) =>
+        i.twoStep.accountCheck(
+          accountCheckInput.parse({ gate: gateInputFor("twoStepTurnOff", current.cookies), address: "unknown", purpose: "turn_off", deploymentKey: key }),
+          ACCOUNT_ROUTES.accountCheck,
+          now - MINUTE,
+        ),
+      ),
     );
     // B's rows of each kind stay (review round 1): a pending sign-in, a sign-in ticket and an account-check ticket.
     expect(valueOf(await completed(name, OTHER_EMAIL, now - MINUTE)).kind).toBe("pending");
     valueOf(await inObject(name, (i) => i.signIn.attempt({ email: OTHER_EMAIL, address: ADDRESS, cookies: {} }, now - MINUTE)));
     valueOf(
-      await inObject(name, (i) => i.twoStep.accountCheck(accountCheckInput.parse({ cookies: bSession.cookies, address: "unknown", purpose: "turn_off", deploymentKey: key }), now - MINUTE)),
+      await inObject(name, (i) =>
+        i.twoStep.accountCheck(
+          accountCheckInput.parse({ gate: gateInputFor("twoStepTurnOff", bSession.cookies), address: "unknown", purpose: "turn_off", deploymentKey: key }),
+          ACCOUNT_ROUTES.accountCheck,
+          now - MINUTE,
+        ),
+      ),
     );
     expect(await countOf(name, PENDING_TABLE, "user_id = ?", a)).toBe(1);
     expect(await countOf(name, TICKETS_TABLE, "user_id = ?", a)).toBe(1);
@@ -516,11 +540,11 @@ describe("the current session's token rotation (D-7, finding 4)", () => {
     const name = "rotation-operation";
     const a = await seedUser(name);
     const current = await signInAt(name, Date.now());
-    const listed = await callObject(env.INSTALLATION, idFor(name), "accountSessions", { cookies: current.cookies });
+    const listed = await callObject(env.INSTALLATION, idFor(name), "accountSessions", { gate: gateInputFor("account", current.cookies) });
     expect(listed.ok && (listed.value as { sessions: unknown[] }).sessions).toHaveLength(1);
-    const ended = await callObject(env.INSTALLATION, idFor(name), "endOtherSessions", { cookies: current.cookies, accountId: a });
+    const ended = await callObject(env.INSTALLATION, idFor(name), "endOtherSessions", { gate: gateInputFor("signOutOthers", current.cookies, { account: a }) });
     expect(ended.ok && (ended.value as { sessionsEnded: number }).sessionsEnded).toBe(0);
-    const replayed = await callObject(env.INSTALLATION, idFor(name), "endOtherSessions", { cookies: current.cookies, accountId: a });
+    const replayed = await callObject(env.INSTALLATION, idFor(name), "endOtherSessions", { gate: gateInputFor("signOutOthers", current.cookies, { account: a }) });
     expect(replayed.ok ? null : replayed.body.error.code).toBe("not_signed_in");
     const until = (await rotationOf(name, current.hash))!;
     expect(until - Date.now()).toBeGreaterThan(0);
@@ -529,7 +553,9 @@ describe("the current session's token rotation (D-7, finding 4)", () => {
     const b = await seedUser(name, OTHER_EMAIL);
     if (!ended.ok) throw new Error("expected the end to succeed");
     const rotated = ended.value as { identifier: string; sessionToken: string };
-    const changed = await callObject(env.INSTALLATION, idFor(name), "endOtherSessions", { cookies: { [sessionCookieName(rotated.identifier)]: rotated.sessionToken }, accountId: b });
+    const changed = await callObject(env.INSTALLATION, idFor(name), "endOtherSessions", {
+      gate: gateInputFor("signOutOthers", { [sessionCookieName(rotated.identifier)]: rotated.sessionToken }, { account: b }),
+    });
     expect(changed.ok ? null : { status: changed.status, body: changed.body }).toEqual({
       status: 409,
       body: { error: { code: "account_changed", message: REFUSALS.account_changed.message } },
@@ -541,17 +567,20 @@ describe("the current session's token rotation (D-7, finding 4)", () => {
     const a = await seedUser(name);
     const current = await signInAt(name, Date.now());
     const call = (operation: string, input: unknown) => callObject(env.INSTALLATION, idFor(name), operation, input);
+    // Story 1.8 (spec 5): the account is the gate input's page binding; story 1.6's cookies input is
+    // no longer one.
+    const gate = gateInputFor("signOutOthers", current.cookies, { account: a });
     const inputs = [
-      { cookies: current.cookies },
-      { cookies: current.cookies, accountId: "" },
-      { cookies: current.cookies, accountId: "x".repeat(101) },
-      { cookies: current.cookies, accountId: a, extra: 1 },
+      { cookies: current.cookies, accountId: a },
+      { gate: { ...gate, account: "" } },
+      { gate: { ...gate, account: "x".repeat(101) } },
+      { gate, extra: 1 },
     ];
     for (const input of inputs) {
       const result = await call("endOtherSessions", input);
       expect(result.ok ? null : result.body.error.code).toBe("invalid_input");
     }
-    const listed = await call("accountSessions", { cookies: current.cookies, accountId: a });
+    const listed = await call("accountSessions", { gate: gateInputFor("account", current.cookies), accountId: a });
     expect(listed.ok ? null : listed.body.error.code).toBe("invalid_input");
     expect(await sessionRow(name, current.hash)).not.toBeNull();
   });
@@ -623,7 +652,7 @@ describe("the session_rotations tombstone (collision C1 as ruled)", () => {
     expect(await recordUseAt(name, current.cookies, within)).toEqual({ identifier: ended.identifier, live: false });
     expect(await listAt(name, current.cookies, within)).toEqual({ ok: false, code: "not_signed_in" });
     expect(await endOthersAt(name, current.cookies, a, within)).toEqual({ ok: false, code: "not_signed_in" });
-    expect(await inObject(name, (i) => i.twoStep.twoStepState(twoStepStateInput.parse({ cookies: current.cookies, deploymentKey: key }), within))).toEqual({
+    expect(await inObject(name, (i) => i.twoStep.twoStepState(twoStepStateInput.parse({ gate: gateInputFor("twoStepState", current.cookies), deploymentKey: key }), TWO_STEP_ROUTES.twoStepState, within))).toEqual({
       ok: false,
       code: "not_signed_in",
     });
@@ -649,7 +678,7 @@ describe("the session_rotations tombstone (collision C1 as ruled)", () => {
     await seedUser(name);
     const first = await signInAt(name, T0, { client: CLIENT });
     const created = valueOf(
-      await inObject(name, (i) => i.invitations.createInvitation({ email: "pat@acme.test", name: "Pat Person", role: "standard", cookies: first.cookies }, T0 + SECOND)),
+      await inObject(name, (i) => i.invitations.createInvitation({ email: "pat@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", first.cookies) }, INVITATION_ROUTES.createInvitation, T0 + SECOND)),
     );
     const passwordHash = { algorithm: "scrypt", n: 131_072, r: 8, p: 1, keyLength: 32, salt: randomBase64(16), hash: randomBase64(32) };
     const input = acceptInvitationInput.parse({ secretHash: await invitationSecretHash(created.secret), name: "Pat Person", passwordHash, cookies: first.cookies });
@@ -856,7 +885,7 @@ describe("a sign-out on a replaced or rotated-away cookie ends its successor (Ke
     expect(await recordUseAt(name, current.cookies, within)).toMatchObject({ live: false });
     expect(await listAt(name, current.cookies, within)).toEqual({ ok: false, code: "not_signed_in" });
     expect(await endOthersAt(name, current.cookies, a, within)).toEqual({ ok: false, code: "not_signed_in" });
-    expect(await inObject(name, (i) => i.twoStep.twoStepState(twoStepStateInput.parse({ cookies: current.cookies, deploymentKey: key }), within))).toEqual({
+    expect(await inObject(name, (i) => i.twoStep.twoStepState(twoStepStateInput.parse({ gate: gateInputFor("twoStepState", current.cookies), deploymentKey: key }), TWO_STEP_ROUTES.twoStepState, within))).toEqual({
       ok: false,
       code: "not_signed_in",
     });
@@ -911,7 +940,7 @@ describe("a sign-out on a replaced or rotated-away cookie ends its successor (Ke
     await seedUser(name);
     const first = await signInAt(name, T0, { client: CLIENT });
     const created = valueOf(
-      await inObject(name, (i) => i.invitations.createInvitation({ email: "pat@acme.test", name: "Pat Person", role: "standard", cookies: first.cookies }, T0 + SECOND)),
+      await inObject(name, (i) => i.invitations.createInvitation({ email: "pat@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", first.cookies) }, INVITATION_ROUTES.createInvitation, T0 + SECOND)),
     );
     const passwordHash = { algorithm: "scrypt", n: 131_072, r: 8, p: 1, keyLength: 32, salt: randomBase64(16), hash: randomBase64(32) };
     const input = acceptInvitationInput.parse({ secretHash: await invitationSecretHash(created.secret), name: "Pat Person", passwordHash, cookies: first.cookies });

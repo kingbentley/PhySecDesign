@@ -1,0 +1,75 @@
+- id: "1"
+  title: Route classes on every declaration, and the build check
+  description: >-
+    Every declaration carries one of the seven classes, the origin rule and cookie reading derived from
+    the class for gated routes, the declaration sweeps kept and widened, the build failing without a class,
+    and the guarded test-build constant. Owns criterion 11; supports 2, 10 and 17.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-3, D-4, D-5, D-6 (the constant only), D-8 (the actor-key sweep) and D-9 (the declarations)
+    once ruled. shared/routes.ts, shared/testRoutes.ts (constant only), server/api/router.ts, package.json,
+    tsconfig.build.json, vite.config.mjs, server-tests/vitest.config.mjs, the declaration sweeps. No behaviour
+    change for any existing route. Targeted checks; no browser file.
+- id: "2"
+  title: The gate in the installation object, and the test routes
+  description: >-
+    The Worker half and the object half of the gate, the membership table and its read, the actor with via,
+    the page binding, access_changed, the six test routes under the constant, and the gate-input test helper.
+    Owns criteria 1, 5, 8, 10, 13, 16 and 17.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-1, D-2, D-3, D-6, D-7, D-8 (the actor) and D-9 once ruled. Needs spec 1. Existing routes keep
+    their own checks until specs 4 to 6. Memberships in tests are inserted directly into the table.
+- id: "3"
+  title: The membership functions
+  description: >-
+    Members read, add, change role and remove for administrators, with a base version and their refusals,
+    on the gate; the restore statement and the sweeps. Owns criteria 3, 6, 14 and 18.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-1, D-2, D-9, D-10 and D-12 once ruled. Needs spec 2. Changes never retried after a bare reset.
+- id: "4"
+  title: Projects and invitations on the gate
+  description: >-
+    The project list, record and create, and the invite, moved onto the gate; story 1.7's stop-gaps removed;
+    the list scoped by membership; the invitation's sender name stored at the time. Owns criteria 7, 9 and 15.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-2, D-3, D-8, D-9 and D-11 (server side; the list reply keeps its shape) once ruled. Needs
+    spec 3. A local development installation must be re-created afterwards; say so in the build record.
+- id: "5"
+  title: The use ping, My account and sessions on the gate
+  description: >-
+    The use ping, My account, name, password and sign-out-others moved onto the gate, their own session and
+    account checks removed, the router's counted use kept ungated. Supports criterion 2.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-2, D-7 and D-9 once ruled. Needs spec 4. Integrity checks (tickets, the email across an
+    await) stay.
+- id: "6"
+  title: Two-step verification on the gate, and the source sweep
+  description: >-
+    The two-step routes moved onto the gate, and the source sweep showing no access check is left anywhere
+    under server/. Owns criterion 2.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-2 and D-13 once ruled. Needs spec 5. The sweep's allow-list names each remaining check with
+    its reason.
+- id: "7"
+  title: Roles on the projects list, and the browser checks
+  description: >-
+    The list reply gains each project's role and the page shows it; browser tests for a standard user's
+    list, landing and a non-member's address; the built Worker answering the test routes not found and its
+    bundle holding none. Owns criteria 4 and 12; supports 15.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-6 (the browser proof) and D-11 once ruled. Needs spec 6. Built alone on the machine. Real
+    projects and memberships only on signInServers(project)[1]. Targeted local checks: typecheck, unit,
+    server, build, and in both projects the browser files it adds or changes; the whole suite runs in CI.

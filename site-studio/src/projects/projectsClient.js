@@ -15,7 +15,7 @@ export const PROJECTS_URL = '/api/v1/projects';
 export const LIST_TIMEOUT_MS = 10000;
 export const CREATE_TIMEOUT_MS = 15000;
 
-/** The page's wording (`wording.md`, Projects list and Create project form). */
+/** The page's wording (story 1.7's `wording.md`, Projects list and Create project form; story 1.8's, the role). */
 export const PROJECTS_MESSAGES = {
   title: 'Projects · Site Survey Design',
   heading: 'Projects',
@@ -36,6 +36,10 @@ export const PROJECTS_MESSAGES = {
   cancel: 'Cancel',
   created: 'Project created.',
   noAnswer: 'The project may have been created. Check the list before trying again.',
+  // Story 1.8 (D-11): the role after each project's name, preceded by visually hidden text "Your role: ".
+  // The page puts the space outside the hidden span, where layout cannot drop it (review of spec 7).
+  rolePrefix: 'Your role:',
+  roles: { editor: 'Editor', viewer: 'Viewer' },
 };
 
 /** The rules this client checks replies against, loaded when a request is sent. */

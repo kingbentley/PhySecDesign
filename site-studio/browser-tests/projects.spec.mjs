@@ -24,8 +24,8 @@ const ADMIN_EMPTY = "There are no projects yet.";
 const LOAD_FAILED = "The projects could not be loaded. Check the connection and try again.";
 const NO_ANSWER = "The project may have been created. Check the list before trying again.";
 const CREATED_LINE = /^Created \d{1,2} [A-Z][a-z]+ \d{4}$/;
-const ONE = { id: "11111111-1111-4111-8111-111111111111", name: "The Only Project", createdAt: "2026-11-30T09:00:00.000Z" };
-const TWO = [ONE, { id: "22222222-2222-4222-8222-222222222222", name: "The Other Project", createdAt: "2026-11-30T10:00:00.000Z" }];
+const ONE = { id: "11111111-1111-4111-8111-111111111111", name: "The Only Project", createdAt: "2026-11-30T09:00:00.000Z", role: "editor" };
+const TWO = [ONE, { id: "22222222-2222-4222-8222-222222222222", name: "The Other Project", createdAt: "2026-11-30T10:00:00.000Z", role: "editor" }];
 
 const servers = (testInfo) => signInServers(testInfo.project.name);
 const emailFor = (label, testInfo) => emailForSpec(label, testInfo, "projects");

@@ -1,7 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
 import { REFUSALS } from "../shared/refusal";
-import { APP_HEADER, APP_HEADER_VALUE, ROUTES } from "../shared/routes";
+import { APP_HEADER, APP_HEADER_VALUE, getsSessionCookie, isOriginChecked, ROUTES } from "../shared/routes";
 import { normalisePassword } from "../shared/setup";
 import { markerCookieName } from "../server/auth/marker";
 import { HASH_QUEUE_MAX_WAITING, hashPassword, hashQueue, type PasswordHash } from "../server/auth/password";
@@ -229,7 +229,7 @@ describe("the three account-changing routes (story 1.6, D-8, standing rules 2, 7
     ["sign out others", SIGN_OUT_OTHERS_PATH, (a: Account) => ({ accountId: a.accountId })],
   ] as const;
 
-  it("are declared POST, appOriginOnly, reading the session cookie and counted as use", () => {
+  it("are declared POST, person only with the page binding (so origin-checked and getting the session cookie), and counted as use", () => {
     for (const [id, path] of [
       ["accountName", NAME_PATH],
       ["accountPassword", PASSWORD_PATH],
@@ -237,8 +237,9 @@ describe("the three account-changing routes (story 1.6, D-8, standing rules 2, 7
     ] as const) {
       const route = ROUTES[id];
       expect([route.method, route.path], id).toEqual(["POST", path]);
-      expect(route.appOriginOnly, id).toBe(true);
-      expect(route.readsSessionCookie, id).toBe(true);
+      expect([route.class, route.bindsAccount], id).toEqual(["personOnly", true]);
+      expect(isOriginChecked(route), id).toBe(true);
+      expect(getsSessionCookie(route), id).toBe(true);
       expect(route.countsAsUse, id).toBe(true);
     }
   });

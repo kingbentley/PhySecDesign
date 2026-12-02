@@ -7,6 +7,8 @@ import { DATA_FORMAT_VERSION, RELEASE } from "../shared/release";
 import { REFUSALS, refusalBody } from "../shared/refusal";
 import { checkInput, isServerPath, ROUTE_LIST, ROUTES, statusReply } from "../shared/routes";
 import { HANDLERS } from "../server/api/handlers";
+import { TEST_HANDLERS } from "../server/api/testHandlers";
+import { SERVED_ROUTE_LIST, TEST_ROUTES, TEST_ROUTES_ON } from "../shared/testRoutes";
 import { readInput } from "../server/api/router";
 import type { Env } from "../server/env";
 import { handleRequest } from "../server/index";
@@ -194,6 +196,19 @@ describe("route declarations", () => {
   it("has one handler for each declaration and no handler without one", () => {
     expect(Object.keys(HANDLERS).sort()).toEqual(Object.keys(ROUTES).sort());
     for (const [key, route] of Object.entries(ROUTES)) expect(route.id).toBe(key);
+  });
+
+  it("has one handler for each test route, and the router serves them, only under the test-routes constant (story 1.8, D-6)", () => {
+    // The server tests define the constant true (server-tests/vitest.config.mjs).
+    expect(TEST_ROUTES_ON).toBe(true);
+    expect(Object.keys(TEST_HANDLERS!).sort()).toEqual(Object.keys(TEST_ROUTES!).sort());
+    for (const [key, route] of Object.entries(TEST_ROUTES!)) expect(route.id).toBe(key);
+    expect(SERVED_ROUTE_LIST.map((route) => route.id)).toEqual([...ROUTE_LIST.map((route) => route.id), ...Object.keys(TEST_ROUTES!)]);
+    // No test route shares an id, a method and path, or a handler with a production route.
+    const keys = new Set(SERVED_ROUTE_LIST.map((route) => route.method + " " + route.path));
+    expect(keys.size).toBe(SERVED_ROUTE_LIST.length);
+    expect(new Set(SERVED_ROUTE_LIST.map((route) => route.id)).size).toBe(SERVED_ROUTE_LIST.length);
+    for (const id of Object.keys(TEST_ROUTES!)) expect(Object.hasOwn(HANDLERS, id), id).toBe(false);
   });
 
   it("offers the entered-text type with its sources and a reference", () => {

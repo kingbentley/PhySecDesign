@@ -269,7 +269,8 @@ export default function ProjectsPage({
   // fail), and focus is set to go to the new project's link as it is drawn (D-9); then the form
   // closes and "Project created." is announced.
   async function created(project) {
-    const added = { id: project.id, name: project.name, createdAt: new Date().toISOString() };
+    // Only an administrator creates (story 1.8, D-3), and an administrator is an Editor of every project (D-11).
+    const added = { id: project.id, name: project.name, createdAt: new Date().toISOString(), role: 'editor' };
     focusAfter.current = { project: project.id };
     await read({ added });
     if (!live.current) return;
@@ -296,6 +297,7 @@ export default function ProjectsPage({
         {list.projects.map((project) => (
           <li key={project.id}>
             <a href={projectPath(project.id)}>{project.name}</a>
+            <span className="projects-role"><span className="sr-only">{TEXT.rolePrefix}</span>{' '}{TEXT.roles[project.role]}</span>
             <span className="projects-created">{createdLine(project.createdAt)}</span>
           </li>
         ))}

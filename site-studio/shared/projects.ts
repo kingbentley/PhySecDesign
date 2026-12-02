@@ -36,8 +36,79 @@ export const projectNameField = trimmedText(PROJECT_NAME_MAX).refine(isShowableN
 export const PROJECT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const projectIdField = z.string().regex(PROJECT_ID_PATTERN);
 
-/** One project as the list shows it (D-2): its identifier, name and creation time (UTC, ISO 8601). */
-export const projectListItem = z.object({ id: projectIdField, name: z.string(), createdAt: z.iso.datetime() }).strict();
+/**
+ * A member's role in a project (story 1.8, D-1; FR-68): Editor or Viewer. An administrator opens every
+ * project as an Editor.
+ */
+export const MEMBERSHIP_ROLES = ["editor", "viewer"] as const;
+export type MembershipRole = (typeof MEMBERSHIP_ROLES)[number];
+
+/** A member's role as a route takes and answers it (story 1.8, D-10): Editor or Viewer, nothing else. */
+export const memberRole = z.enum(MEMBERSHIP_ROLES);
+
+// The membership functions (story 1.8, D-10). Each names the project by `projectId` and, for a change,
+// the account the page shows by `accountId` (the page binding, D-9); the person whose membership
+// changes is `memberId`, so it cannot be confused with the page binding. A role change or a removal
+// carries the version the page read (standing rule 1, AD-5).
+
+/** An account's identifier, as the session read answers it (story 1.6's `accountIdField`). */
+const memberAccountField = z.string().min(1).max(100);
+
+/** A membership's version: 1 on the first add, raised by one on every later change (D-1). */
+export const membershipVersionField = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+
+/** The members read: the project, in the query string. */
+export const projectMembersInput = z.object({ projectId: projectIdField }).strict();
+
+/** Adding a member: the page's account, the project, the person and the role. */
+export const projectMemberAddInput = z
+  .object({ accountId: memberAccountField, projectId: projectIdField, memberId: memberAccountField, role: memberRole })
+  .strict();
+
+/** Changing a member's role: as the add, with the version the page read. */
+export const projectMemberRoleInput = z
+  .object({
+    accountId: memberAccountField,
+    projectId: projectIdField,
+    memberId: memberAccountField,
+    role: memberRole,
+    version: membershipVersionField,
+  })
+  .strict();
+
+/** Removing a member: the page's account, the project, the person and the version the page read. */
+export const projectMemberRemoveInput = z
+  .object({ accountId: memberAccountField, projectId: projectIdField, memberId: memberAccountField, version: membershipVersionField })
+  .strict();
+
+/** One member as a change answers it: the account, its current name and email, the role and the version. */
+export const projectMember = z
+  .object({ accountId: memberAccountField, name: z.string(), email: z.string(), role: memberRole, version: membershipVersionField })
+  .strict();
+
+/** One member as the members read answers it: as a change answers it, and when the membership was added (UTC, ISO 8601). */
+export const projectMembersItem = projectMember.extend({ addedAt: z.iso.datetime() }).strict();
+
+/** The members read (D-10): only rows with a role, sorted by current name (story 1.7's D-2 collator), then email. */
+export const projectMembersReply = z.object({ members: z.array(projectMembersItem) }).strict();
+
+/** What an add or a role change confirms: the member as stored. */
+export const projectMemberReply = z.object({ member: projectMember }).strict();
+
+/** What a removal confirms. */
+export const projectMemberRemoveReply = z.object({ removed: z.literal(true) }).strict();
+
+export type ProjectMember = z.infer<typeof projectMember>;
+export type ProjectMembersReply = z.infer<typeof projectMembersReply>;
+
+/**
+ * One project as the list shows it (story 1.7's D-2): its identifier, name and creation time (UTC,
+ * ISO 8601), and the caller's role in it (story 1.8, D-11): a member's role, `editor` on every
+ * project for an administrator (FR-68).
+ */
+export const projectListItem = z
+  .object({ id: projectIdField, name: z.string(), createdAt: z.iso.datetime(), role: memberRole })
+  .strict();
 
 /** The list (D-2, D-3): whether the caller may create a project, and the projects, sorted by name, then creation time, then identifier. */
 export const projectsReply = z.object({ canCreate: z.boolean(), projects: z.array(projectListItem) }).strict();

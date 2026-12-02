@@ -5,7 +5,7 @@ import { markerCookieName } from "../server/auth/marker";
 import { toBase64 } from "../server/auth/password";
 import { newSessionToken, sessionCookieName, sessionTokenHash } from "../server/auth/session";
 import { setupCodeFingerprint } from "../server/auth/setupCode";
-import type { Installation } from "../server/installation/Installation";
+import { MEMBERSHIP_ROUTES, type Installation } from "../server/installation/Installation";
 import {
   ADDRESS_FAILURES_TABLE,
   EMAIL_FAILURES_TABLE,
@@ -23,6 +23,8 @@ import {
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import { invitationSecretHash, type InvitationCreated } from "../server/installation/invitationStore";
 import { PROJECTS_TABLE } from "../server/installation/projectStore";
+import { PROJECT_MEMBERS_TABLE } from "../server/installation/membershipStore";
+import { gateInputFor } from "./signin-helpers";
 import { callObject } from "../server/objects/call";
 import type { ObjectBase } from "../server/objects/ObjectBase";
 import { BELOW_THRESHOLD_CLEAR_MS, IDLE_LIMIT_MS, MARKER_MAX_AGE_MS, SESSION_MAX_AGE_MS, SIGNIN_TICKET_TTL_MS } from "../shared/signin";
@@ -834,8 +836,11 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "accountCheck",
       "accountProfile",
       "accountSessions",
+      "addProjectMember",
+      "admit",
       "changeName",
       "changePassword",
+      "changeProjectMemberRole",
       "completeSignIn",
       "confirmTwoStep",
       "createFirstAdministrator",
@@ -847,8 +852,10 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "endSession",
       "invitationInfo",
       "listProjects",
+      "projectMembers",
       "projectRecord",
       "recordUse",
+      "removeProjectMember",
       "renewRecoveryCodes",
       "secondStep",
       "sessionInfo",
@@ -875,6 +882,18 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         (row) => row.user_id === live.done.account.id && Number(row.expires_at) > at && Number(row.last_used_at) > at - IDLE_LIMIT_MS,
       ).length - 1;
     };
+    /** A project for a membership fixture, with the live administrator added as Viewer when `member`; answers its id. */
+    const membershipFixture = async (member: boolean): Promise<string> => {
+      const made = await call("createProject", { gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Membership fixture" });
+      if (!made.ok) throw new Error(made.body.error.code);
+      const projectId = (made.value as { id: string }).id;
+      if (member) {
+        const gate = gateInputFor("projectMemberAdd", live.cookies, { project: projectId, account: live.done.account.id });
+        const added = await call("addProjectMember", { gate, memberId: live.done.account.id, role: "viewer" });
+        if (!added.ok) throw new Error(added.body.error.code);
+      }
+      return projectId;
+    };
     const fixtures: Record<string, () => Promise<unknown>> = {
       status: async () => null,
       setupState: async () => null,
@@ -884,7 +903,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       sessionInfo: async () => ({ cookies: live.cookies }),
       completeSignIn: async () => ({ ticket: await ticket(), outcome: "success" }),
       endSession: async () => ({ cookies: live.cookies }),
-      createInvitation: async () => ({ email: "invited@acme.test", name: "Invited Person", role: "standard", cookies: live.cookies }),
+      createInvitation: async () => ({ email: "invited@acme.test", name: "Invited Person", role: "standard", gate: gateInputFor("invite", live.cookies) }),
       invitationInfo: async () => ({ secretHash: "c".repeat(64) }),
       deploymentKeyState: async () => ({}),
       // Discards only a presented pending sign-in (D-3; pull request 13, review round 1).
@@ -896,7 +915,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         return { cookies: live.cookies, client: { address: "198.51.100.204", city: null, country: null } };
       },
       // The account's session list (story 1.6 spec 2b): a read, so it changes nothing.
-      accountSessions: async () => ({ cookies: live.cookies }),
+      accountSessions: async () => ({ gate: gateInputFor("account", live.cookies) }),
       // Ends the account's other sessions (story 1.6 spec 2b), after making a second session, so the
       // succeeding call is seen to end one and rotate the live session (whose new cookie the sweep
       // then uses).
@@ -905,25 +924,26 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         if (!second.ok) throw new Error(second.body.error.code);
         // The other sessions live now (review round 1): the count answered is of live sessions only.
         othersBefore = await liveOthers();
-        return { cookies: live.cookies, accountId: live.done.account.id };
+        return { gate: gateInputFor("signOutOthers", live.cookies, { account: live.done.account.id }) };
       },
       // The account's profile and its name (story 1.6 spec 3): neither changes the sessions table.
-      accountProfile: async () => ({ cookies: live.cookies }),
-      changeName: async () => ({ cookies: live.cookies, accountId: live.done.account.id, name: "Dana Renamed" }),
+      accountProfile: async () => ({ gate: gateInputFor("account", live.cookies) }),
+      changeName: async () => ({ gate: gateInputFor("accountName", live.cookies, { account: live.done.account.id }), name: "Dana Renamed" }),
       // A password change (story 1.6 spec 3), after making a second session and counting the check,
       // so the succeeding completion is seen to end one and rotate the live session (whose new
       // cookie the sweep then uses).
       changePassword: async () => {
         const second = await call("completeSignIn", { ticket: await ticket(), outcome: "success" });
         if (!second.ok) throw new Error(second.body.error.code);
-        const check = await call("accountCheck", { cookies: live.cookies, address: "unknown", purpose: "change_password", accountId: live.done.account.id });
+        const gate = gateInputFor("accountPassword", live.cookies, { account: live.done.account.id });
+        const check = await call("accountCheck", { gate, address: "unknown", purpose: "change_password" });
         if (!check.ok) throw new Error(check.body.error.code);
         othersBefore = await liveOthers();
         const newPasswordHash = { algorithm: "scrypt", n: 131_072, r: 8, p: 1, keyLength: 32, salt: randomBase64(16), hash: randomBase64(32) };
-        return { cookies: live.cookies, accountId: live.done.account.id, ticket: (check.value as { ticket: string }).ticket, outcome: "success", email: "dana@acme.test", newPasswordHash };
+        return { gate, ticket: (check.value as { ticket: string }).ticket, outcome: "success", email: "dana@acme.test", newPasswordHash };
       },
       acceptInvitation: async () => {
-        const created = await call("createInvitation", { email: "accepting@acme.test", name: "Accepting Person", role: "standard", cookies: live.cookies });
+        const created = await call("createInvitation", { email: "accepting@acme.test", name: "Accepting Person", role: "standard", gate: gateInputFor("invite", live.cookies) });
         if (!created.ok) throw new Error(created.body.error.code);
         const { secret } = created.value as InvitationCreated;
         const passwordHash = { algorithm: "scrypt", n: 131_072, r: 8, p: 1, keyLength: 32, salt: randomBase64(16), hash: randomBase64(32) };
@@ -935,17 +955,45 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       // The project catalogue (story 1.7, spec 1), for the live administrator: none changes the
       // sessions table; only createProject changes the projects table. The record read gets a
       // project of its own, made before the snapshot.
-      listProjects: async () => ({ cookies: live.cookies }),
-      createProject: async () => ({ cookies: live.cookies, accountId: live.done.account.id, name: "Head office" }),
+      listProjects: async () => ({ gate: gateInputFor("projects", live.cookies) }),
+      createProject: async () => ({ gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Head office" }),
       projectRecord: async () => {
-        const made = await call("createProject", { cookies: live.cookies, accountId: live.done.account.id, name: "Record fixture" });
+        const made = await call("createProject", { gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Record fixture" });
         if (!made.ok) throw new Error(made.body.error.code);
-        return { cookies: live.cookies, id: (made.value as { id: string }).id };
+        return { gate: gateInputFor("project", live.cookies, { project: (made.value as { id: string }).id }) };
       },
+      // The access gate on its own (story 1.8, spec 2): a read decision on a project of its own.
+      admit: async () => {
+        const made = await call("createProject", { gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Gate fixture" });
+        if (!made.ok) throw new Error(made.body.error.code);
+        return { gate: gateInputFor("testProjectRead", live.cookies, { project: (made.value as { id: string }).id }) };
+      },
+      // Project membership (story 1.8, spec 3): each on a project of its own, made before the
+      // snapshot, the live administrator adding themself; the role change and the removal start from
+      // that membership at version 1. None changes the sessions table.
+      projectMembers: async () => ({ gate: gateInputFor("projectMembers", live.cookies, { project: await membershipFixture(false) }) }),
+      addProjectMember: async () => ({
+        gate: gateInputFor("projectMemberAdd", live.cookies, { project: await membershipFixture(false), account: live.done.account.id }),
+        memberId: live.done.account.id,
+        role: "viewer",
+      }),
+      changeProjectMemberRole: async () => ({
+        gate: gateInputFor("projectMemberRole", live.cookies, { project: await membershipFixture(true), account: live.done.account.id }),
+        memberId: live.done.account.id,
+        role: "editor",
+        version: 1,
+      }),
+      removeProjectMember: async () => ({
+        gate: gateInputFor("projectMemberRemove", live.cookies, { project: await membershipFixture(true), account: live.done.account.id }),
+        memberId: live.done.account.id,
+        version: 1,
+      }),
     };
     const changed: string[] = [];
     const changedRotations: string[] = [];
     const changedProjects: string[] = [];
+    const changedMembers: string[] = [];
+    const members = () => runInDurableObject(stubFor(name), (_instance, state) => JSON.stringify(state.storage.sql.exec(`SELECT * FROM ${PROJECT_MEMBERS_TABLE} ORDER BY 1, 2`).toArray()));
     const projects = () => runInDurableObject(stubFor(name), (_instance, state) => JSON.stringify(state.storage.sql.exec(`SELECT * FROM ${PROJECTS_TABLE} ORDER BY id`).toArray()));
     // The two-step operations in the order their fixtures need; endOtherSessions (which rotates the
     // live session) and endSession last, so the live session is there for the others.
@@ -962,7 +1010,10 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       const before = await snapshot();
       const rotationsBefore = await rotations();
       const projectsBefore = await projects();
+      const membersBefore = await members();
       const result = await call(operation, input);
+      if ((await members()) !== membersBefore) changedMembers.push(operation);
+      if (operation === "admit" || Object.hasOwn(MEMBERSHIP_ROUTES, operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       // Each project operation must succeed, so its success is what the tables are compared against.
       if (["createProject", "listProjects", "projectRecord"].includes(operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       if ((await projects()) !== projectsBefore) changedProjects.push(operation);
@@ -985,6 +1036,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
     expect(changedRotations).toEqual(["endOtherSessions", "changePassword"]);
     // The project catalogue (story 1.7, spec 1): only createProject writes it.
     expect(changedProjects).toEqual(["createProject"]);
+    // Project membership (story 1.8, spec 3): only the three membership changes write it.
+    expect(changedMembers).toEqual(["addProjectMember", "changeProjectMemberRole", "removeProjectMember"]);
 
     // The pruning: an attempt or a completion removes an expired session row; the read does not.
     const expiredHash = "e".repeat(64);

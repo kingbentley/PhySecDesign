@@ -1,0 +1,178 @@
+import { z } from "zod";
+import type { Actor } from "../../shared/actor";
+import type { MembershipRole } from "../../shared/projects";
+import { projectIdField } from "../../shared/projects";
+import { isGatedClass, type GatedClass } from "../../shared/routes";
+import { servedRoute } from "../../shared/testRoutes";
+import { OperationRefusal } from "../objects/ObjectBase";
+import type { MembershipStore } from "./membershipStore";
+import { PROJECTS_TABLE } from "./projectStore";
+import { USERS_TABLE } from "./setupStore";
+import {
+  accountIdField,
+  cookiesField,
+  liveSessionBindings,
+  liveSessionCondition,
+  SESSIONS_TABLE,
+  type AccountRole,
+  type SignInStore,
+} from "./signInStore";
+
+// The access gate's object half (story 1.8, D-2, D-3, D-7, D-8, D-9). The Worker half
+// (server/api/gate.ts, called by the router) refuses a route without a class and the reviewer-link
+// and update-secret classes, applies the origin rule and puts the gate input in the handler's
+// context; a handler passes it unchanged to its object call. Here, inside the calling operation:
+//
+// - `identify(gate)` is the gate's only await: the session cookie's hash.
+// - `decide(caller, decideAt, accepts)` is synchronous. The calling operation reads the deciding
+//   clock once, after its last await, and calls it in the same synchronous step as its own read or
+//   write (inside the same `transactionSync` when it writes; `admit` writes nothing), so nothing
+//   another request does can come between the decision and the work it guards. It refuses, in this order:
+//   1. `internal_error` when the gate input is missing, names a route the operation does not accept
+//      (`accepts`, fixed where the operation is registered), a route that is not gated, or a
+//      project or account whose presence disagrees with the route's declaration (never fail open);
+//   2. `not_signed_in` without a live session (both limits; an inactive account is told apart
+//      from no session, for story 1.9, but refused the same today);
+//   3. `account_changed` when the route declares the page binding and the page shows another account;
+//   4. for an administrator-only route, `administrator_only` for a standard account, before the
+//      project is looked at (no existence signal), then `project_not_found` for an unknown project;
+//   5. for the other classes, `project_not_found` for an unknown project, then the class rule of
+//      D-3's table: a read of a project by a non-member is `project_not_found`; a change (a draft
+//      change, or a person-only route naming a project) by a Viewer or a non-member is `access_changed`.
+// - It answers who acted and with what access (`Admitted`): the actor is the session's account and
+//   its name read in the same step, never a body field (D-8).
+//
+// No membership, role or session is held between requests (D-1): every decision reads them.
+
+/**
+ * The gate input (D-2), built by the router from the route's declaration and passed unchanged by the
+ * handler: the route's id, the request's session-prefixed cookies, and the values of the declared
+ * project field and page binding, each null when the route declares none.
+ */
+export const gateInput = z
+  .object({
+    route: z.string().min(1).max(100),
+    cookies: cookiesField,
+    project: projectIdField.nullable(),
+    account: accountIdField.nullable(),
+  })
+  .strict();
+
+export type GateInput = z.output<typeof gateInput>;
+
+/** A gate input made optional, for an operation's input: a missing one is refused `internal_error`. */
+export const gateField = gateInput.nullable().optional();
+
+/** Who presented the request, as `identify` found it: the gate input and the session cookie's hash. */
+export interface Caller {
+  gate: GateInput | null;
+  identifier: string;
+  tokenHash: string | null;
+}
+
+/** What the gate answers for an admitted request (D-2). */
+export interface Admitted {
+  /** The session's account, its name read in the deciding step, and `via: null` for a person (D-8). */
+  actor: Actor;
+  /** The account's installation role. */
+  role: AccountRole;
+  /**
+   * The effective role in the named project: "editor" for an administrator, the row's role for a
+   * member, null otherwise (and null when the route names no project).
+   */
+  membership: MembershipRole | null;
+  /** The stored row's role in the named project, null without a row or once removed. */
+  membershipRow: MembershipRole | null;
+  /** True for an administrator: a store scopes by this, never by testing the role itself. */
+  seesAllProjects: boolean;
+  /** The presented session. */
+  session: { tokenHash: string; identifier: string };
+}
+
+/** The session's account as the gate reads it, active or not. */
+interface SessionAccount {
+  id: string;
+  name: string;
+  role: AccountRole;
+  active: boolean;
+}
+
+export class Gate {
+  constructor(
+    private readonly storage: DurableObjectStorage,
+    private readonly signIn: SignInStore,
+    private readonly memberships: MembershipStore,
+  ) {}
+
+  /** The gate's only await: the presented session cookie's hash (as `presentedSession` makes it). */
+  async identify(gate: GateInput | null | undefined): Promise<Caller> {
+    const presented = await this.signIn.presentedSession(gate?.cookies ?? {});
+    return { gate: gate ?? null, identifier: presented.identifier, tokenHash: presented.tokenHash };
+  }
+
+  /**
+   * Decides the request (D-3, in the order at the top of this file) at `decideAt`, for an operation
+   * that serves the routes in `accepts`. Synchronous: call it in the operation's deciding step. Throws
+   * an `OperationRefusal` or answers `Admitted`.
+   */
+  decide(caller: Caller, decideAt: number, accepts: readonly string[]): Admitted {
+    const gate = caller.gate;
+    if (gate === null || !accepts.includes(gate.route)) throw new OperationRefusal("internal_error");
+    const route = servedRoute(gate.route);
+    if (!route || !isGatedClass(route.class)) throw new OperationRefusal("internal_error");
+    const routeClass: GatedClass = route.class;
+    const namesProject = typeof route.projectField === "string";
+    const bindsAccount = route.bindsAccount === true;
+    if (namesProject !== (gate.project !== null) || bindsAccount !== (gate.account !== null)) throw new OperationRefusal("internal_error");
+
+    const account = this.sessionAccount(caller.tokenHash, decideAt);
+    // Story 1.9 answers an inactive account `access_changed`; until then both are not signed in.
+    if (account === null || !account.active || caller.tokenHash === null) throw new OperationRefusal("not_signed_in");
+    if (bindsAccount && gate.account !== account.id) throw new OperationRefusal("account_changed");
+
+    const isAdministrator = account.role === "administrator";
+    if (routeClass === "administratorOnly" && !isAdministrator) throw new OperationRefusal("administrator_only");
+
+    let membership: MembershipRole | null = null;
+    let membershipRow: MembershipRole | null = null;
+    if (gate.project !== null) {
+      if (!this.projectExists(gate.project)) throw new OperationRefusal("project_not_found");
+      membershipRow = this.memberships.membershipRow(gate.project, account.id)?.role ?? null;
+      membership = isAdministrator ? "editor" : membershipRow;
+      if (routeClass === "read" && membership === null) throw new OperationRefusal("project_not_found");
+      if ((routeClass === "draftChange" || routeClass === "personOnly") && membership !== "editor") throw new OperationRefusal("access_changed");
+    }
+
+    return {
+      actor: { accountId: account.id, name: account.name, via: null },
+      role: account.role,
+      membership,
+      membershipRow,
+      seesAllProjects: isAdministrator,
+      session: { tokenHash: caller.tokenHash, identifier: caller.identifier },
+    };
+  }
+
+  /**
+   * The gate's own session read, under the same live-session condition as `liveSessionAccount`
+   * (both limits), but without the active filter, so an inactive account is told apart from no
+   * session (story 1.9 needs it). Its name is read here, in the deciding step (D-8).
+   */
+  private sessionAccount(tokenHash: string | null, decideAt: number): SessionAccount | null {
+    if (tokenHash === null) return null;
+    const found = this.storage.sql
+      .exec<{ id: string; name: string; role: string; active: number }>(
+        `SELECT u.id AS id, u.name AS name, u.role AS role, u.active AS active FROM ${SESSIONS_TABLE} s
+           JOIN ${USERS_TABLE} u ON u.id = s.user_id WHERE s.token_hash = ? AND ${liveSessionCondition("s")}`,
+        tokenHash,
+        ...liveSessionBindings(decideAt),
+      )
+      .toArray()[0];
+    if (!found) return null;
+    return { id: found.id, name: found.name, role: found.role as AccountRole, active: found.active === 1 };
+  }
+
+  private projectExists(projectId: string): boolean {
+    return this.storage.sql.exec(`SELECT 1 FROM ${PROJECTS_TABLE} WHERE id = ?`, projectId).toArray().length > 0;
+  }
+}
