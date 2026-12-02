@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-9-installation-roles-deactivation-and-the-last-administrator
-status: draft, awaiting rulings (D-1 to D-12 are Claude's recommendations; D-3 is Kevin's to rule; written 2026-12-02 at 3e7614b)
+status: draft, awaiting rulings (D-1 to D-13 are Claude's recommendations; D-3 and D-8 are Kevin's; written 2026-12-02 at 3e7614b, review applied)
 companions:
   - acceptance-trace.md
   - brownfield.md
@@ -25,46 +25,46 @@ sources: []
 
 The acceptance contract is story 1.9 of epics draft 0.7 (`epics.md`, "### Story 1.9: Installation roles, deactivation and the last administrator"), read with standing rules 1–15, the definition of done and CA-23. Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers its 13 criteria and maps each to a capability and the one build spec that owns it. The decisions of stories 1.2 to 1.8 hold; "story 1.n's D-n" names one of them, a bare "D-n" one of this story's.
 
-**Status: draft, awaiting rulings.** Every D-n in `decisions.md` (D-1 to D-12) is Claude's recommendation, not ruled. D-3 touches standing rule 1 and story 1.6's reading that Kevin was asked to confirm, so it is Kevin's; the others are for the orchestrator, with D-2, D-5, D-7, D-8, D-9 and D-10 flagged for touching another story's rulings or a CA choice. The review (`review-spec.md`) is applied as its verdicts say. `wording.md` holds every text. `deferred-intake.md` gives every relevant deferred entry a verdict; no dated line has been added to `deferred-work.md` (left for after the rulings). Nothing is built. Jira: look up the key by the label `1-9-installation-roles-deactivation-and-the-last-administrator` (AGENTS.md); not looked up here.
+**Status: draft, awaiting rulings.** Every D-n in `decisions.md` (D-1 to D-13) is Claude's recommendation, not ruled. D-3 (standing rule 1, story 1.6's reading) and D-8 (invitations a deactivated administrator sent; a security exposure) are Kevin's; D-2, D-5, D-7, D-9, D-10 and D-13 are flagged for the orchestrator. The review (`review-spec.md`: three lenses, 52 findings) is applied as its verdicts say. `wording.md` holds every text. `deferred-intake.md` gives every deferred entry found a verdict. Dated lines in `deferred-work.md` and the Jira key: after the rulings (CAP-7). Nothing is built.
 
 ## Why
 
-FR-67 says deactivating an account ends its sessions and prevents sign-in without removing its name from records; FR-68 gives each account one installation role and says the last administrator cannot be demoted or deactivated; NFR-5 and FR-2's check require a deactivated account to be rejected on its next request; AD-12 makes the installation object enforce the last-administrator rule. Story 1.8 built the gate that reads role and account state on every request and left two hooks for this story: telling a deactivated account's session apart (`access_changed`), and the rule's place beside the source sweep. Story 1.10's Users screen, story 1.11's link cancelling and story 1.19's token revocation build on these functions.
+FR-67 says deactivating an account ends its sessions and prevents sign-in without removing its name from records; FR-68 gives each account one installation role and says the last administrator cannot be demoted or deactivated; NFR-5 and FR-2's check require a deactivated account to be rejected on its next request; AD-12 makes the installation object enforce the last-administrator rule. Story 1.8 built the gate that reads role and account state on every request and left this story two hooks: telling a deactivated account's session apart (`access_changed`) and the rule's place beside the source sweep. Story 1.10's Users screen, story 1.11's link cancelling and story 1.19's token revocation build on these functions.
 
 ## Capabilities
 
 - **CAP-1**
   - **intent:** An administrator changes a person's installation role, and the change decides that person's next request.
-  - **success:** As D-3, D-4: `accountRole` with the current version changes the role and raises the version; with another version `user_changed`, nothing written; a standard user calling it (or the read, deactivate, reactivate) is `administrator_only`, nothing written (criterion 8). A test demotes an administrator and shows their very next request to an administrator-only route refused `administrator_only` and their project list scoped by membership; promotes a standard user and shows their next administrator-only request admitted (criterion 6).
+  - **success:** As D-3, D-4: `accountRole` with the current version changes the role and raises the version; with another version `user_changed`, nothing written; a standard user calling any of the four routes is `administrator_only`, nothing written (criterion 8). A demoted administrator's very next administrator-only request is `administrator_only`, their project list is scoped by membership with `canCreate` false; a promoted standard user's next administrator-only request is admitted (criterion 6).
 - **CAP-2**
   - **intent:** An administrator deactivates an account: it cannot sign in, and every session it had ends at that moment and is refused, with the access-changed reason, on its next request.
-  - **success:** As D-1, D-2: after `accountDeactivate`, the account's session rows, pending second steps and tickets are gone in the same step (criterion 3); each old cookie on every gated class answers `access_changed` 403, never `not_signed_in` (criteria 3, 10); the gate's matrix of story 1.8 gains the deactivated caller, refused (criterion 9); a sign-in with the right password is `signin_failed`, and one begun before the deactivation fails at completion or the second step (criterion 2, D-9).
+  - **success:** As D-1, D-2: after `accountDeactivate`, the account's sessions, pending second steps, tickets, account checks and set-ups are gone in the same step (criterion 3); each old cookie (live sessions and live tombstones) answers `access_changed` 403 on every gated class while the account is inactive and its kept hash's `until` has not passed (criteria 3, 10; D-2 names the exceptions that answer `not_signed_in`); the gate's matrix of story 1.8 gains the deactivated caller (criterion 9); a sign-in with the right password is `signin_failed`, one past its password step fails at completion (`signin_failed`) or at the second step (`second_step_expired`) (criterion 2, D-9).
 - **CAP-3**
   - **intent:** An administrator reactivates an account; sessions from before stay ended, and the same password signs in.
-  - **success:** As D-1, D-8: after `accountReactivate`, a cookie from before the deactivation is `not_signed_in` and the session read answers signed out (criterion 4); a sign-in with the unchanged password succeeds, two-step verification on or off as it was (criterion 5).
+  - **success:** As D-1, D-8: after `accountReactivate`, a cookie from before the deactivation is `not_signed_in` and the session read answers signed out; a fresh sign-in succeeds (criterion 4) with the unchanged password, two-step verification as it was (criterion 5).
 - **CAP-4**
   - **intent:** One active administrator always remains.
-  - **success:** As D-5: demoting or deactivating the only active administrator is `last_administrator`, nothing written (criterion 11); a deactivated administrator and an unaccepted invitation with the administrator role do not count, so with one active administrator beside them the rule still refuses (criterion 12, CA-23); two requests at once that would together leave none leave one, the second refused (`last_administrator`, or `administrator_only` when the first demoted its caller), in both orders (criterion 13).
+  - **success:** As D-5: demoting or deactivating the only active administrator is `last_administrator`, nothing written (criterion 11); a deactivated administrator (deactivated through `accountDeactivate`) and an unaccepted invitation with the administrator role do not count (criterion 12, CA-23); two requests that would together leave none leave one, the second refused with the code D-5's table pins for that order (`last_administrator`, `administrator_only` or `access_changed`), each order run (criterion 13).
 - **CAP-5**
-  - **intent:** A deactivated person's records keep their name, and their memberships survive deactivation.
-  - **success:** As D-7, D-8: after deactivation, the invitation read still answers their name as sender, a project they created keeps `created_by_name`, and a membership they added keeps `added_by_name` (criterion 7); their membership rows remain, the members read marks them `active: false`, and adding a deactivated account is `account_deactivated`.
+  - **intent:** A deactivated person's records keep their name, their memberships survive deactivation, and invitations they sent stop working.
+  - **success:** As D-7, D-8: after deactivation an invitation they sent keeps `inviter_name` (cancelled, its link answering `invitation_unusable`), a project they created keeps `created_by_name`, a membership they added keeps `added_by_name`, and the members read still names them (criterion 7); under D-8 option (b) the invitation read itself still answers their name. Their membership rows remain and the members read marks them `active: false`; adding a deactivated account is `account_deactivated`.
 - **CAP-6**
   - **intent:** The open page of a deactivated or demoted person reacts on its next request.
-  - **success:** As D-10: browser tests show a deactivated person's next action on an open page bringing the session-ended dialog, and a demoted administrator's menu losing "Invite a person" without a reload, an open invite panel closing with focus returned.
+  - **success:** As D-10: a deactivated person's next action on an open page, and a self-deactivated administrator's, bring the session-ended dialog; a demoted administrator's menu loses "Invite a person" and the list loses "Create project" without a reload, an open invite panel closes with focus returned (one showing a just-made link stays until closed); an invite refused `administrator_only` brings the session read.
 - **CAP-7**
-  - **intent:** The deferred items that bind this story are met.
-  - **success:** Every row of `deferred-intake.md` marked Taken has its verdict met by the spec it names.
+  - **intent:** The deferred items that bind this story are met and recorded.
+  - **success:** Every row of `deferred-intake.md` marked Taken or Taken in part has its verdict met by the spec it names; after the rulings the orchestrator adds the dated lines to `deferred-work.md` (each row's verdict, A2's remaining owner moved to story 1.10, and D-13's line for story 1.10).
 
 ## Constraints
 
-- One server build, two Durable Object classes; no new dependency. `users.version` and `sessions_deactivated` are created with the other installation tables under data format 1; before the first release the changed shape re-creates development and test installations (standing rule 8), so no conversion is written (D-3).
-- Every access decision stays in the gate (`server/installation/gate.ts`); the source sweep (`tests/access-checks.test.mjs`) keeps passing with no entry unless the build record names one with its reason (D-12).
-- Each change decides, checks its version and the last-administrator rule, and writes in one `transactionSync` after the gate's only await (D-5).
-- Refusal codes kept: `access_changed`, `administrator_only`, `not_signed_in`, `account_changed`, `account_not_found`, `signin_failed`; new: `user_changed`, `last_administrator`, `account_deactivated` (`wording.md`). No refusal repeats an entered value (AD-22).
-- `callObject`: the accounts read retried once; role change, deactivate and reactivate never retried after a bare reset (deferred rows B1, B2).
-- New routes are under `/api/v1/`, declared in `shared/` with input, reply and class, administrator only, the changes with the page binding and counted use (D-4; deferred rows B5, B6).
-- No session is ever revived: reactivation creates none, and a cookie from before deactivation is refused for good (D-1, D-8).
-- Page: only D-10's client mapping and the invite panel change; no new text. Browser tests in Chromium and WebKit iPhone; real accounts only on `signInServers(project)[1]` (story 1.7's D-11). No spec changes `browser-tests/playwright.config.mjs` or `serve.mjs`. Browser runs one at a time on the machine.
+- One server build, two Durable Object classes; no new dependency. `users.version`, `invitations.cancelled_at` (D-8) and `sessions_deactivated` are created with the other installation tables under data format 1; the changed `users` and `invitations` shapes re-create development and test installations (standing rule 8), so no conversion is written.
+- Every access decision stays in the gate (`server/installation/gate.ts`); the source sweep passes with only D-12's count change, or the build record names any other entry with its reason.
+- Each change decides, checks its version and the last-administrator rule, and writes in one `transactionSync` after the gate's only await (D-5); the rule is SQL.
+- Refusal codes reused: `access_changed`, `administrator_only`, `not_signed_in`, `account_changed`, `account_not_found`, `signin_failed`, `second_step_expired`, `invitation_unusable`, `invalid_input`, `origin_refused`; new: `user_changed`, `last_administrator`, `account_deactivated` (`wording.md`). No refusal repeats an entered value (AD-22).
+- `callObject`: the accounts read retried once; the three changes never retried after a bare reset.
+- New routes are under `/api/v1/`, declared in `shared/` with input, reply and class, administrator only, the changes with the page binding, counted use and the origin rule, each tested refused without the app's header and from another origin (standing rule 13).
+- No session or in-flight check is revived: reactivation creates none, and nothing begun before deactivation completes after it (D-1, D-8).
+- Page: only D-10's changes; no new text. Browser tests in Chromium and WebKit iPhone; real accounts only on `signInServers(project)[1]` (story 1.7's D-11). No spec changes `browser-tests/playwright.config.mjs` or `serve.mjs`. Browser runs one at a time on the machine.
 - Earlier stories' tests change only where `brownfield.md` lists them or the build record names each change with its reason.
 
 ### Always
@@ -86,11 +86,11 @@ FR-67 says deactivating an account ends its sessions and prevents sign-in withou
 
 ## Non-goals
 
-- The Users screen, its state chips, disabled last-administrator controls and the administrator's rename and email change (story 1.10); D-3 records only the rename's reading.
-- Cancelling a deactivated account's invitation and reset links (story 1.11, CA-28); revoking its tokens (story 1.19).
+- The Users screen, its state chips, disabled last-administrator controls, the administrator's rename and email change, and "not saved: access changed" on its saves (story 1.10; D-3 and D-13 record the readings).
+- Cancelling a deactivated account's own invitation and reset links (story 1.11, CA-28); revoking its tokens (story 1.19).
 - Activity-log entries for role changes and deactivation (story 1.14).
 - Approval assignments of a deactivated account shown as unavailable (story 4.x, AD-12); installation recovery's notice (Epic 8).
-- A message telling a deactivated person they are deactivated (D-9 keeps story 1.3's one message).
+- A message telling a deactivated person they are deactivated (D-9).
 
 ## Access and restore
 
@@ -102,12 +102,12 @@ As listed at the end of `decisions.md`; accepted only with the rulings.
 
 ## Success signal
 
-- Server tests: role change, deactivate and reactivate with their versions and refusals; a deactivated account's old cookies refused `access_changed` on every gated class and `not_signed_in` after reactivation; sign-in refused while deactivated and in mid-flight, accepted with the same password after; the gate's matrix with a deactivated caller; the last-administrator rule, CA-23's counting and two simultaneous requests in both orders; names kept and memberships marked.
-- Unit tests: the source sweep passes.
-- Browser tests in Chromium and WebKit iPhone: a deactivated person's open page shows the session-ended dialog on its next action; a demoted administrator's menu and invite panel follow the role without a reload.
+- Server tests: role change, deactivate and reactivate with versions, input checks, origin refusals and their refusals; a deactivated account's old cookies refused `access_changed` on every gated class and `not_signed_in` after reactivation; nothing in flight surviving deactivation; sign-in refused while deactivated and in mid-flight, accepted with the same password after; the gate's matrix with a deactivated caller; the last-administrator rule, CA-23's counting and each concurrent pair in both orders; names kept, memberships marked, sent invitations cancelled.
+- Unit tests: the source sweep passes; the client mappings.
+- Browser tests in Chromium and WebKit iPhone: a deactivated person's open page shows the session-ended dialog on its next action; a demoted administrator's menu, invite panel and list follow the role without a reload.
 
 ## Assumptions
 
-- `liveSessionCondition`'s two limits are the session's whole life, so a kept hash is useless after its `until` (D-1).
-- No production route besides those listed in `brownfield.md` reaches a deactivated account's session in a way the page must handle before Epic 2 (D-10).
-- Two requests through `SELF.fetch` with `Promise.all` reach the installation object concurrently enough to interleave at the gate's await (not verified); the expected outcome is the same if they do not, so the test cannot pass falsely, only fail to exercise the interleaving (D-5).
+- `liveSessionCondition`'s two limits are a session's whole life, so a kept hash is useless after its `until` (D-1).
+- No page request besides those of the five clients `brownfield.md` lists (What exists today, Page) can answer a deactivated account's session before Epic 2 (D-10).
+- Sequenced runs prove each order's outcome; whether `Promise.all` through `SELF.fetch` interleaves at the gate's await is not verified, so the smoke run accepts either order's outcome (D-5).
