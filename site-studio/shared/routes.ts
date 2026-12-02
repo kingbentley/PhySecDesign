@@ -370,8 +370,9 @@ export const accountReply = z
   .strict();
 
 /**
- * The account the page shows (story 1.6, D-8): the random identifier the session read answers. The
- * installation object refuses `account_changed` when the session's account is another.
+ * The account the page shows (story 1.6, D-8): the random identifier the session read answers. It is
+ * the route's page binding (story 1.8, D-9): the access gate refuses `account_changed` when the
+ * session's account is another.
  */
 export const accountIdField = z.string().min(1).max(100);
 

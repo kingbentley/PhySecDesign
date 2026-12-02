@@ -35,6 +35,8 @@ import {
 import { matchingStep } from "../auth/totp";
 import { canonicalAddress, sessionPlace, UNKNOWN_ADDRESS } from "../api/clientAddress";
 import { OperationRefusal } from "../objects/ObjectBase";
+// Type only: gate.ts imports values from this module, so a value import back would be a load-order cycle.
+import type { Gate, GateInput } from "./gate";
 import { deploymentKeyField } from "./keyGuard";
 import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 
@@ -86,8 +88,12 @@ import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 // Story 1.6, spec 2b (D-4 order, D-7 and D-8 store side, collision C1 as ruled):
 // - `accountSessions` lists the presented account's live sessions, current first; it writes nothing.
 // - `endOtherSessions` ends every other session of the account with its pending sign-ins and
-//   tickets, and gives the current session a new token with its times kept (`rotateSession`), or
-//   refuses `account_changed` when the page shows another account.
+//   tickets, and gives the current session a new token with its times kept (`rotateSession`).
+// - From story 1.8 (spec 5; D-2, D-9) both are decided by the access gate (attached with
+//   `attachGate`) for the routes they accept, in the same synchronous step as their read or write:
+//   the gate refuses `not_signed_in` and, for sign-out-others' page binding, `account_changed`.
+//   `recordUse`, `sessionInfo` and `endSession` stay the session's own functions, not gated (D-7):
+//   the router's counted use records a request the gate then refuses.
 // - `session_rotations` keeps each replaced or rotated-away hash 60 seconds. The session read on
 //   such a hash answers signed out without the clearing line; every other operation finds no
 //   session under it, so it opens nothing. Rows go with the bounded prune.
@@ -309,11 +315,8 @@ export type RecordUseInput = z.output<typeof recordUseInput>;
 
 /** An account's identifier as a page sends it (story 1.6, D-8); compared, never looked up by itself. */
 export const accountIdField = z.string().min(1).max(100);
-/** The account's session list (story 1.6, D-4): the request's cookies only. */
-export const accountSessionsInput = z.object({ cookies: cookiesField }).strict();
-/** "Sign out everywhere else" (story 1.6, D-7): the request's cookies and the account the page shows. */
-export const endOtherSessionsInput = z.object({ cookies: cookiesField, accountId: accountIdField }).strict();
-export type EndOtherSessionsInput = z.output<typeof endOtherSessionsInput>;
+// The session list's and sign-out-others' operation inputs (`{ gate }`) are in Installation.ts
+// (story 1.8, spec 5): `gateField` is gate.ts's, which this module cannot import as a value.
 
 export const signInAttemptInput = z.object({ email: signInEmailField, address: addressField, cookies: cookiesField }).strict();
 export const completeSignInInput = z
@@ -572,6 +575,8 @@ export class SignInStore {
   private work: StoreWork = { rowsRead: 0, rowsWritten: 0 };
   /** The two-step rows, attached by the installation object after both stores exist (story 1.5). */
   private twoStep: TwoStepAccess | null = null;
+  /** The access gate (story 1.8, D-2), attached by the installation object after it is built. */
+  private gate: Gate | null = null;
 
   constructor(private readonly storage: DurableObjectStorage) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
@@ -592,6 +597,19 @@ export class SignInStore {
   /** Attaches the two-step rows (story 1.5). Until attached, no account has two-step verification on. */
   attachTwoStep(access: TwoStepAccess): void {
     this.twoStep = access;
+  }
+
+  /**
+   * The access gate (story 1.8, D-2), built after this store from its session cookie hash; the
+   * session list and sign-out-others decide through it. Set once, by the installation object.
+   */
+  attachGate(gate: Gate): void {
+    this.gate = gate;
+  }
+
+  private decidingGate(): Gate {
+    if (!this.gate) throw new Error("The sign-in store has no access gate attached.");
+    return this.gate;
   }
 
   /** Runs one statement, adding its rows read and written to the current operation's work. */
@@ -1275,17 +1293,23 @@ export class SignInStore {
    * The presented session's account and its sessions live at the deciding time (story 1.6, D-4):
    * the current one first, then by `last_used_at DESC, signed_in_at DESC, token_hash`, each with its
    * device, canonical address and place (null where none is recorded), never its hash. Writes
-   * nothing. `not_signed_in` without a live presented session; a rotated-away hash is one.
+   * nothing. The gate decides for `accepts` (story 1.8, D-2): `not_signed_in` without a live
+   * presented session; a rotated-away hash is none.
    *
    * `decidingClock` is read once, after the cookie's hash is made (story 1.6's D-15). It defaults to
    * `now`; the installation object passes the real clock.
    */
-  async accountSessions(input: { cookies: Record<string, string> }, now: number, decidingClock: () => number = () => now): Promise<AccountSessionsListed> {
-    const { identifier, tokenHash } = await this.presentedSession(input.cookies);
-    // From here to the return there is no await.
+  async accountSessions(
+    input: { gate?: GateInput | null },
+    accepts: readonly string[],
+    now: number,
+    decidingClock: () => number = () => now,
+  ): Promise<AccountSessionsListed> {
+    const gate = this.decidingGate();
+    const caller = await gate.identify(input.gate);
+    // From here to the return there is no await: the decision and the read are one step.
     const decideAt = Math.max(now, decidingClock());
-    const account = this.liveSessionAccount(tokenHash, decideAt);
-    if (!account || tokenHash === null) throw new OperationRefusal("not_signed_in");
+    const { actor, session } = gate.decide(caller, decideAt, accepts);
     const rows = this.sql
       .exec<{ current: number; last_used_at: number; device: string | null; address: string | null; city: string | null; country: string | null }>(
         `SELECT s.token_hash = ? AS current, s.last_used_at AS last_used_at, d.device AS device, d.address AS address, d.city AS city,
@@ -1293,14 +1317,14 @@ export class SignInStore {
          FROM ${SESSIONS_TABLE} s LEFT JOIN ${SESSION_DETAILS_TABLE} d ON d.token_hash = s.token_hash
          WHERE s.user_id = ? AND ${liveSessionCondition("s")}
          ORDER BY current DESC, s.last_used_at DESC, s.signed_in_at DESC, s.token_hash`,
-        tokenHash,
-        account.id,
+        session.tokenHash,
+        actor.accountId,
         ...liveSessionBindings(decideAt),
       )
       .toArray();
     return {
-      identifier,
-      accountId: account.id,
+      identifier: caller.identifier,
+      accountId: actor.accountId,
       sessions: rows.map((row) => ({
         current: row.current === 1,
         device: row.device,
@@ -1314,26 +1338,31 @@ export class SignInStore {
 
   /**
    * "Sign out everywhere else" (story 1.6, D-7 store side): in one synchronous step after the new
-   * token is made, refuses `not_signed_in` without a live presented session and `account_changed`
-   * when its account is not `accountId` (D-8), both changing nothing; otherwise `endOthersAndRotate`.
+   * token is made, the gate decides for `accepts` (story 1.8, D-2, D-9: `not_signed_in` without a
+   * live presented session, `account_changed` when the page binding names another account, both
+   * changing nothing); then `endOthersAndRotate`.
    * Answers the live sessions ended, the identifier and the current session's new token.
    *
    * `decidingClock` is read once, after the cryptography, and the checks, the deletes and the
    * tombstone use that reading (never earlier than `now`; story 1.6's D-15). It defaults to `now`;
    * the installation object passes the real clock.
    */
-  async endOtherSessions(input: EndOtherSessionsInput, now: number, decidingClock: () => number = () => now): Promise<OtherSessionsEnded> {
-    const { identifier, tokenHash } = await this.presentedSession(input.cookies);
+  async endOtherSessions(
+    input: { gate?: GateInput | null },
+    accepts: readonly string[],
+    now: number,
+    decidingClock: () => number = () => now,
+  ): Promise<OtherSessionsEnded> {
+    const gate = this.decidingGate();
+    const caller = await gate.identify(input.gate);
     const session = await this.prepareSession();
-    // From here to the return there is no await: the checks and every write are one step.
+    // From here to the return there is no await: the decision and every write are one step.
     const decideAt = Math.max(now, decidingClock());
     const sessionsEnded = this.storage.transactionSync(() => {
-      const account = this.liveSessionAccount(tokenHash, decideAt);
-      if (!account || tokenHash === null) throw new OperationRefusal("not_signed_in");
-      if (account.id !== input.accountId) throw new OperationRefusal("account_changed");
-      return this.endOthersAndRotate(account.id, tokenHash, session.tokenHash, decideAt);
+      const admitted = gate.decide(caller, decideAt, accepts);
+      return this.endOthersAndRotate(admitted.actor.accountId, admitted.session.tokenHash, session.tokenHash, decideAt);
     });
-    return { sessionsEnded, identifier, sessionToken: session.sessionToken };
+    return { sessionsEnded, identifier: caller.identifier, sessionToken: session.sessionToken };
   }
 
   /**

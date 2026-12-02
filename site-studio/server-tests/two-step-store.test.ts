@@ -7,7 +7,7 @@ import { toBase64 } from "../server/auth/password";
 import { fromBase64Url, newSessionToken, sessionCookieName, sessionTokenHash, sha256Hex, toHex } from "../server/auth/session";
 import { setupCodeFingerprint } from "../server/auth/setupCode";
 import { candidateSteps, matchingStep, stepAt, totpAt } from "../server/auth/totp";
-import type { Installation } from "../server/installation/Installation";
+import { ACCOUNT_ROUTES, type Installation } from "../server/installation/Installation";
 import { PROJECTS_TABLE } from "../server/installation/projectStore";
 import { PROJECT_MEMBERS_TABLE } from "../server/installation/membershipStore";
 import { gateInputFor } from "./signin-helpers";
@@ -15,6 +15,7 @@ import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import { SESSIONS_TABLE, type SignInAttemptCounted, type SignInCompleted } from "../server/installation/signInStore";
 import { invitationSecretHash, type InvitationCreated } from "../server/installation/invitationStore";
 import {
+  ACCOUNT_CHECK_ROUTE_OF_PURPOSE,
   ACCOUNT_CHECK_TICKETS_TABLE,
   ACCOUNT_CHECK_TTL_MS,
   accountCheckInput,
@@ -145,7 +146,14 @@ const check = (
   deploymentKey: string | null | undefined,
   now: number,
   address = ADDRESS,
-) => inObject<AccountCheckCounted>(name, (i) => i.twoStep.accountCheck(accountCheckInput.parse({ cookies, address, purpose, deploymentKey }), now));
+) =>
+  inObject<AccountCheckCounted>(name, (i) =>
+    i.twoStep.accountCheck(
+      accountCheckInput.parse({ gate: gateInputFor(ACCOUNT_CHECK_ROUTE_OF_PURPOSE[purpose], cookies), address, purpose, deploymentKey }),
+      ACCOUNT_ROUTES.accountCheck,
+      now,
+    ),
+  );
 
 const start = (name: string, cookies: Record<string, string>, ticket: string, outcome: "success" | "failure", deploymentKey: string | undefined, now: number) =>
   inObject<TwoStepStarted>(name, (i) => i.twoStep.startTwoStep(startTwoStepInput.parse({ cookies, ticket, outcome, deploymentKey }), now));
@@ -1019,30 +1027,31 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       // The account's session list and ending its other sessions (story 1.6 spec 2b). The end gets a
       // second session and an unused account-check ticket first, so it succeeds with one to end and
       // is seen to delete the account's ticket; it rotates the sweep's session.
-      ["accountSessions", async () => ({ cookies: sessionCookies() })],
+      ["accountSessions", async () => ({ gate: gateInputFor("account", sessionCookies()) })],
       [
         "endOtherSessions",
         async () => {
           const attempt = await call("signInAttempt", { email: EMAIL, address: "198.51.100.6", cookies: {} });
           const second = attempt.ok ? await call("completeSignIn", { ticket: (attempt.value as SignInAttemptCounted).ticket, outcome: "success" }) : null;
           if (!second?.ok) throw new Error("endOtherSessions fixture: the second session was refused");
-          await ticketOf("accountCheck", { cookies: sessionCookies(), address: "unknown", purpose: "turn_on", deploymentKey: sweepKey });
-          return { cookies: sessionCookies(), accountId: done!.account.id };
+          await ticketOf("accountCheck", { gate: gateInputFor("twoStepStart", sessionCookies()), address: "unknown", purpose: "turn_on", deploymentKey: sweepKey });
+          return { gate: gateInputFor("signOutOthers", sessionCookies(), { account: done!.account.id }) };
         },
       ],
       // The account's profile, its name and a password change (story 1.6 spec 3). The change gets a
       // second session and its counted check (into account_password_tickets) first, so it succeeds
       // with one to end and is seen to consume its ticket; it rotates the sweep's session.
-      ["accountProfile", async () => ({ cookies: sessionCookies() })],
-      ["changeName", async () => ({ cookies: sessionCookies(), accountId: done!.account.id, name: "Dana Renamed" })],
+      ["accountProfile", async () => ({ gate: gateInputFor("account", sessionCookies()) })],
+      ["changeName", async () => ({ gate: gateInputFor("accountName", sessionCookies(), { account: done!.account.id }), name: "Dana Renamed" })],
       [
         "changePassword",
         async () => {
           const attempt = await call("signInAttempt", { email: EMAIL, address: "198.51.100.7", cookies: {} });
           const second = attempt.ok ? await call("completeSignIn", { ticket: (attempt.value as SignInAttemptCounted).ticket, outcome: "success" }) : null;
           if (!second?.ok) throw new Error("changePassword fixture: the second session was refused");
-          const ticket = await ticketOf("accountCheck", { cookies: sessionCookies(), address: "unknown", purpose: "change_password", accountId: done!.account.id });
-          return { cookies: sessionCookies(), accountId: done!.account.id, ticket, outcome: "success", email: EMAIL, newPasswordHash: passwordHash() };
+          const gate = gateInputFor("accountPassword", sessionCookies(), { account: done!.account.id });
+          const ticket = await ticketOf("accountCheck", { gate, address: "unknown", purpose: "change_password" });
+          return { gate, ticket, outcome: "success", email: EMAIL, newPasswordHash: passwordHash() };
         },
       ],
       // The project catalogue (story 1.7, spec 1), for the sweep's administrator. The record read gets

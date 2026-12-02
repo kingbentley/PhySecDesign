@@ -6,7 +6,7 @@ import { deviceLabel } from "../server/auth/device";
 import { toBase64 } from "../server/auth/password";
 import { newSessionToken, pendingCookieName, sessionCookieName, sessionTokenHash } from "../server/auth/session";
 import { stepAt, totpAt } from "../server/auth/totp";
-import { INVITATION_ROUTES, type Installation } from "../server/installation/Installation";
+import { ACCOUNT_ROUTES, INVITATION_ROUTES, type Installation } from "../server/installation/Installation";
 import { acceptInvitationInput, invitationSecretHash } from "../server/installation/invitationStore";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import {
@@ -572,7 +572,15 @@ describe("no details row without its session (D-3)", () => {
     const key = newDeploymentKey();
     // Two-step verification turned on through a session made for the purpose.
     const setup = await olderSession(name, userId);
-    const ticket = valueOf(await inObject(name, (i) => i.twoStep.accountCheck(accountCheckInput.parse({ cookies: setup.cookies, address: "unknown", purpose: "turn_on", deploymentKey: key }), T0))).ticket;
+    const ticket = valueOf(
+      await inObject(name, (i) =>
+        i.twoStep.accountCheck(
+          accountCheckInput.parse({ gate: gateInputFor("twoStepStart", setup.cookies), address: "unknown", purpose: "turn_on", deploymentKey: key }),
+          ACCOUNT_ROUTES.accountCheck,
+          T0,
+        ),
+      ),
+    ).ticket;
     const started = valueOf(await inObject(name, (i) => i.twoStep.startTwoStep(startTwoStepInput.parse({ cookies: setup.cookies, ticket, outcome: "success", deploymentKey: key }), T0)));
     const secret = base32Decode(started.secret)!;
     const confirmCode = await totpAt(secret, stepAt(T0));
@@ -776,7 +784,7 @@ describe("the deciding clock through the installation object's operations (pull 
     const a = await seedUser(name);
     const current = await signInAt(name, Date.now());
     const rotated = await runInDurableObject(stubFor(name), (instance: Installation) =>
-      instance.ops.get("endOtherSessions")!.run({ cookies: current.cookies, accountId: a }) as Promise<{ identifier: string; sessionToken: string }>,
+      instance.ops.get("endOtherSessions")!.run({ gate: gateInputFor("signOutOthers", current.cookies, { account: a }) }) as Promise<{ identifier: string; sessionToken: string }>,
     );
     const late = { [sessionCookieName(rotated.identifier)]: rotated.sessionToken };
     expect(await runWithJump(name, "endSession", { cookies: current.cookies }, 2 * MINUTE)).toMatchObject({ ok: true, value: { ended: false } });

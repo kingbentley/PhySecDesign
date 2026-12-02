@@ -1,7 +1,9 @@
 import { pendingCookieName } from "../server/auth/session";
 import { stepAt, totpAt } from "../server/auth/totp";
 import type { ObjectCallResult } from "../server/objects/call";
+import { ACCOUNT_CHECK_ROUTE_OF_PURPOSE } from "../server/installation/twoStepStore";
 import { base32Decode } from "../shared/twoStep";
+import { gateInputFor } from "./signin-helpers";
 
 // Fixture inputs for the two-step operations (story 1.5, spec 2), shared by the three sweeps that
 // run every registered operation of the installation object (setup, sign-in and invitation stores'
@@ -40,12 +42,13 @@ export function newDeploymentKey(): string {
 export function twoStepFixtures(call: Call, cookies: () => Record<string, string>, deploymentKey: string): Record<TwoStepOperation, () => Promise<unknown>> {
   let secret: Uint8Array | null = null;
   const ticketFor = async (purpose: "turn_on" | "turn_off" | "fresh_codes") => {
-    const result = await call("accountCheck", { cookies: cookies(), address: "unknown", purpose, deploymentKey });
+    // Story 1.8 (spec 5): the gate input of the purpose's route.
+    const result = await call("accountCheck", { gate: gateInputFor(ACCOUNT_CHECK_ROUTE_OF_PURPOSE[purpose], cookies()), address: "unknown", purpose, deploymentKey });
     return result.ok ? (result.value as { ticket: string }).ticket : NO_TICKET;
   };
   return {
     twoStepState: async () => ({ cookies: cookies(), deploymentKey }),
-    accountCheck: async () => ({ cookies: cookies(), address: "unknown", purpose: "turn_on", deploymentKey }),
+    accountCheck: async () => ({ gate: gateInputFor("twoStepStart", cookies()), address: "unknown", purpose: "turn_on", deploymentKey }),
     startTwoStep: async () => ({ cookies: cookies(), ticket: await ticketFor("turn_on"), outcome: "success", deploymentKey }),
     confirmTwoStep: async () => {
       const started = await call("startTwoStep", { cookies: cookies(), ticket: await ticketFor("turn_on"), outcome: "success", deploymentKey });

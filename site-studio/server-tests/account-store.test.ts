@@ -6,11 +6,9 @@ import { toBase64 } from "../server/auth/password";
 import { newSessionToken, pendingCookieName, sessionCookieName, sessionTokenHash } from "../server/auth/session";
 import { stepAt, totpAt } from "../server/auth/totp";
 import { accountProfileInput, changeNameInput, changePasswordInput } from "../server/installation/accountStore";
-import type { Installation } from "../server/installation/Installation";
+import { ACCOUNT_ROUTES, accountSessionsInput, endOtherSessionsInput, type Installation } from "../server/installation/Installation";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import {
-  accountSessionsInput,
-  endOtherSessionsInput,
   MARKER_FLOORS_TABLE,
   PENDING_TABLE,
   recordUseInput,
@@ -24,6 +22,7 @@ import {
   type SignInCompletion,
 } from "../server/installation/signInStore";
 import {
+  ACCOUNT_CHECK_ROUTE_OF_PURPOSE,
   ACCOUNT_CHECK_TICKETS_TABLE,
   ACCOUNT_PASSWORD_TICKETS_TABLE,
   accountCheckInput,
@@ -33,6 +32,7 @@ import {
   TWO_STEP_TABLE,
   TWO_STEP_TABLES,
   turnOffTwoStepInput,
+  type AccountCheckPurpose,
 } from "../server/installation/twoStepStore";
 import type { ObjectBase } from "../server/objects/ObjectBase";
 import { callObject } from "../server/objects/call";
@@ -40,6 +40,7 @@ import { REFUSALS } from "../shared/refusal";
 import { IDLE_LIMIT_MS, MARKER_MAX_AGE_MS, SESSION_MAX_AGE_MS } from "../shared/signin";
 import { base32Decode } from "../shared/twoStep";
 import { tableExists } from "./helpers";
+import { gateInputFor } from "./signin-helpers";
 import { newDeploymentKey } from "./two-step-fixtures";
 
 // Story 1.6, spec 3 (D-5, D-6, D-7 and D-8 store side): the account's profile read, the name
@@ -192,11 +193,15 @@ function checkAt(
   now: number,
   options: { purpose?: string; accountId?: string; address?: string; deploymentKey?: string | null; decidingClock?: (state: DurableObjectState) => number } = {},
 ) {
-  const input: Record<string, unknown> = { cookies, address: options.address ?? "unknown", purpose: options.purpose ?? "change_password" };
-  if (options.accountId !== undefined) input.accountId = options.accountId;
+  // Story 1.8 (spec 5): the gate input of the purpose's route; the page's account is its page
+  // binding, which only the password change's route declares.
+  const purpose = (options.purpose ?? "change_password") as AccountCheckPurpose;
+  const route = ACCOUNT_CHECK_ROUTE_OF_PURPOSE[purpose];
+  const gate = gateInputFor(route, cookies, { account: route === "accountPassword" ? options.accountId : null });
+  const input: Record<string, unknown> = { gate, address: options.address ?? "unknown", purpose };
   if (options.deploymentKey !== undefined) input.deploymentKey = options.deploymentKey;
   return inObject(name, (i, state) =>
-    i.twoStep.accountCheck(accountCheckInput.parse(input), now, options.decidingClock ? () => options.decidingClock!(state) : undefined),
+    i.twoStep.accountCheck(accountCheckInput.parse(input), ACCOUNT_ROUTES.accountCheck, now, options.decidingClock ? () => options.decidingClock!(state) : undefined),
   );
 }
 
@@ -209,13 +214,13 @@ function changeAt(
   return inObject(name, (i) =>
     i.account.changePassword(
       changePasswordInput.parse({
-        cookies: input.cookies,
-        accountId: input.accountId,
+        gate: gateInputFor("accountPassword", input.cookies, { account: input.accountId }),
         ticket: input.ticket,
         outcome: input.outcome ?? "success",
         email: input.email ?? EMAIL,
         newPasswordHash: input.newPasswordHash ?? newHash(),
       }),
+      ACCOUNT_ROUTES.changePassword,
       now,
       decidingClock,
     ),
@@ -239,11 +244,13 @@ async function changePasswordAt(
 }
 
 function nameAt(name: string, cookies: Record<string, string>, accountId: string, newName: string, now: number) {
-  return inObject(name, (i) => i.account.changeName(changeNameInput.parse({ cookies, accountId, name: newName }), now));
+  return inObject(name, (i) =>
+    i.account.changeName(changeNameInput.parse({ gate: gateInputFor("accountName", cookies, { account: accountId }), name: newName }), ACCOUNT_ROUTES.changeName, now),
+  );
 }
 
 function profileAt(name: string, cookies: Record<string, string>, now: number) {
-  return inObject(name, (i) => i.account.accountProfile(accountProfileInput.parse({ cookies }), now));
+  return inObject(name, (i) => i.account.accountProfile(accountProfileInput.parse({ gate: gateInputFor("account", cookies) }), ACCOUNT_ROUTES.accountProfile, now));
 }
 
 function infoAt(name: string, cookies: Record<string, string>, now: number) {
@@ -540,6 +547,9 @@ describe("the password change (criterion 4, CA-16; D-5)", () => {
     expect(await changeAt(name, { cookies: s1.cookies, accountId: b, ticket: other }, T0 + 6 * MINUTE)).toEqual({ ok: false, code: "account_changed" });
     // Reused: consumed by the refusal above.
     expect(await changeAt(name, { cookies: s1.cookies, accountId: a, ticket: other }, T0 + 6 * MINUTE)).toEqual({ ok: false, code: "account_password_wrong" });
+    // Story 1.8 (D-2, D-9): the gate decides the page binding before the ticket's checks, so a page
+    // showing another account with a missing ticket is account_changed (story 1.6 had the binding fourth).
+    expect(await changeAt(name, { cookies: s1.cookies, accountId: b, ticket: NO_TICKET }, T0 + 6 * MINUTE)).toEqual({ ok: false, code: "account_changed" });
     const hashBefore = JSON.parse(before)[0];
     expect(await sql(name, `SELECT * FROM ${USERS_TABLE} ORDER BY 1`)).toEqual(hashBefore);
     expect(await sessionRow(name, s1.hash)).not.toBeNull();
@@ -613,7 +623,7 @@ describe("the password change (criterion 4, CA-16; D-5)", () => {
     // Every call below goes through the object, which reads the real clock.
     const s1 = await seedSession(name, a, { signedInAt: Date.now() });
     const call = (operation: string, input: unknown) => callObject(env.INSTALLATION, idFor(name), operation, input);
-    const good = { cookies: s1.cookies, accountId: a, ticket: NO_TICKET, outcome: "success", email: EMAIL, newPasswordHash: newHash() };
+    const good = { gate: gateInputFor("accountPassword", s1.cookies, { account: a }), ticket: NO_TICKET, outcome: "success", email: EMAIL, newPasswordHash: newHash() };
     const refused = async (operation: string, input: unknown) => {
       const result = await call(operation, input);
       expect(result.ok).toBe(false);
@@ -630,8 +640,11 @@ describe("the password change (criterion 4, CA-16; D-5)", () => {
     expect(JSON.stringify(currentRefusal)).not.toContain(currentPassword);
     expect(await refused("changePassword", { ...good, newPasswordHash: { ...newHash(), n: 16_384 } })).toMatchObject({ code: "invalid_input", field: "newPasswordHash.n" });
     expect(await refused("changePassword", { ...good, newPasswordHash: { ...newHash(), salt: randomBase64(8) } })).toMatchObject({ code: "invalid_input" });
-    expect(await refused("accountCheck", { cookies: s1.cookies, address: "unknown", purpose: "change_password" })).toMatchObject({ code: "invalid_input", field: "accountId" });
-    expect(await refused("changeName", { cookies: s1.cookies, accountId: a, name: "Dana", password: randomBase64(12) })).toMatchObject({ code: "invalid_input" });
+    // Story 1.8 (spec 5): the page's account is the gate input's page binding, no longer an input.
+    expect(await refused("accountCheck", { gate: gateInputFor("accountPassword", s1.cookies, { account: a }), address: "unknown", purpose: "change_password", accountId: a })).toMatchObject({
+      code: "invalid_input",
+    });
+    expect(await refused("changeName", { gate: gateInputFor("accountName", s1.cookies, { account: a }), name: "Dana", password: randomBase64(12) })).toMatchObject({ code: "invalid_input" });
     // The refusals carry no value that was sent.
     const text = JSON.stringify(await refused("changePassword", { ...good, newPasswordHash: { ...good.newPasswordHash, n: 1 } }));
     expect(text).not.toContain(good.newPasswordHash.salt);
@@ -647,9 +660,55 @@ describe("the account check for a password change (D-5, D-8)", () => {
     const before = await everything(name);
     expect(await checkAt(name, s1.cookies, T0 + SECOND, { accountId: b, address: ADDRESS })).toEqual({ ok: false, code: "account_changed" });
     expect(await everything(name)).toBe(before);
-    // Given for another purpose too, it is compared the same way.
-    expect(await checkAt(name, s1.cookies, T0 + SECOND, { purpose: "turn_on", accountId: b, deploymentKey: newDeploymentKey() })).toEqual({ ok: false, code: "account_changed" });
+    // Story 1.8 (spec 5): only the password change's route declares the page binding, so a two-step
+    // route's gate input carrying a page's account is refused internal_error by the gate (D-2).
+    const turnOn = accountCheckInput.parse({ gate: gateInputFor("twoStepStart", s1.cookies, { account: b }), address: ADDRESS, purpose: "turn_on", deploymentKey: newDeploymentKey() });
+    expect(await inObject(name, (i) => i.twoStep.accountCheck(turnOn, ACCOUNT_ROUTES.accountCheck, T0 + SECOND))).toEqual({ ok: false, code: "internal_error" });
     expect(await everything(name)).toBe(before);
+  });
+
+  it("refuses internal_error, counting nothing, a purpose checked on another purpose's route, and a route accountCheck does not accept (story 1.8, spec 5)", async () => {
+    const name = "check-purpose-route";
+    const a = await seedUser(name);
+    const s1 = await seedSession(name, a, { signedInAt: T0 });
+    const before = await everything(name);
+    const check = (route: string, purpose: string, account: string | null) =>
+      inObject(name, (i) =>
+        i.twoStep.accountCheck(
+          accountCheckInput.parse({ gate: gateInputFor(route, s1.cookies, { account }), address: ADDRESS, purpose, deploymentKey: newDeploymentKey() }),
+          ACCOUNT_ROUTES.accountCheck,
+          T0 + SECOND,
+        ),
+      );
+    // A password-change ticket from a route without the page binding, and the reverse.
+    expect(await check("twoStepStart", "change_password", null)).toEqual({ ok: false, code: "internal_error" });
+    expect(await check("twoStepTurnOff", "turn_on", null)).toEqual({ ok: false, code: "internal_error" });
+    expect(await check("accountPassword", "turn_off", a)).toEqual({ ok: false, code: "internal_error" });
+    // The confirm route checks no password; the name route is not an account check's.
+    expect(await check("twoStepConfirm", "turn_on", null)).toEqual({ ok: false, code: "internal_error" });
+    expect(await check("accountName", "change_password", a)).toEqual({ ok: false, code: "internal_error" });
+    // Fresh codes on another route, and another purpose on the fresh-codes route (review of spec 5).
+    expect(await check("twoStepStart", "fresh_codes", null)).toEqual({ ok: false, code: "internal_error" });
+    expect(await check("twoStepRecoveryCodes", "turn_off", null)).toEqual({ ok: false, code: "internal_error" });
+    // The password change's route without its page binding: the gate refuses the gate input.
+    expect(await check("accountPassword", "change_password", null)).toEqual({ ok: false, code: "internal_error" });
+    // A wiring fault is decided before the session: so even with no session it is internal_error.
+    const noSession = await inObject(name, (i) =>
+      i.twoStep.accountCheck(
+        accountCheckInput.parse({ gate: gateInputFor("twoStepStart", {}), address: ADDRESS, purpose: "fresh_codes", deploymentKey: newDeploymentKey() }),
+        ACCOUNT_ROUTES.accountCheck,
+        T0 + SECOND,
+      ),
+    );
+    expect(noSession).toEqual({ ok: false, code: "internal_error" });
+    expect(await everything(name)).toBe(before);
+    // Each purpose on its own route.
+    expect(ACCOUNT_CHECK_ROUTE_OF_PURPOSE).toEqual({
+      change_password: "accountPassword",
+      turn_on: "twoStepStart",
+      turn_off: "twoStepTurnOff",
+      fresh_codes: "twoStepRecoveryCodes",
+    });
   });
 
   it("counts exactly as a sign-in attempt: the email's wait applies (signin_wait, not counted), with no two-step or key condition", async () => {
@@ -840,8 +899,14 @@ describe("the current session's token rotation on a password change (D-5, findin
     expect(await profileAt(name, old, t)).toEqual({ ok: false, code: "not_signed_in" });
     expect(await nameAt(name, old, a, "Dana Renamed", t)).toEqual({ ok: false, code: "not_signed_in" });
     expect(await checkAt(name, old, t, { accountId: a })).toEqual({ ok: false, code: "not_signed_in" });
-    expect(await inObject(name, (i) => i.signIn.accountSessions(accountSessionsInput.parse({ cookies: old }), t))).toEqual({ ok: false, code: "not_signed_in" });
-    expect(await inObject(name, (i) => i.signIn.endOtherSessions(endOtherSessionsInput.parse({ cookies: old, accountId: a }), t))).toEqual({ ok: false, code: "not_signed_in" });
+    expect(
+      await inObject(name, (i) => i.signIn.accountSessions(accountSessionsInput.parse({ gate: gateInputFor("account", old) }), ACCOUNT_ROUTES.accountSessions, t)),
+    ).toEqual({ ok: false, code: "not_signed_in" });
+    expect(
+      await inObject(name, (i) =>
+        i.signIn.endOtherSessions(endOtherSessionsInput.parse({ gate: gateInputFor("signOutOthers", old, { account: a }) }), ACCOUNT_ROUTES.endOtherSessions, t),
+      ),
+    ).toEqual({ ok: false, code: "not_signed_in" });
     expect(
       valueOf(await inObject(name, (i) => i.signIn.recordUse(recordUseInput.parse({ cookies: old, client: { address: null, city: null, country: null } }), t))),
     ).toMatchObject({ live: false });
@@ -880,7 +945,7 @@ describe("the account's profile and its name (D-8; CAP-1 store side)", () => {
     // Through the object, which reads the real clock: a session seeded at it.
     const current = await seedSession(name, a, { signedInAt: Date.now() });
     for (const bad of ["   ", "N".repeat(81)]) {
-      const result = await callObject(env.INSTALLATION, idFor(name), "changeName", { cookies: current.cookies, accountId: a, name: bad });
+      const result = await callObject(env.INSTALLATION, idFor(name), "changeName", { gate: gateInputFor("accountName", current.cookies, { account: a }), name: bad });
       expect(result.ok ? null : result.body.error).toMatchObject({ code: "invalid_input", field: "name" });
     }
     expect((await userRow(name, a)).name).toBe(eighty);
@@ -900,12 +965,89 @@ describe("the account's profile and its name (D-8; CAP-1 store side)", () => {
     // once the real clock is a day past T0.
     const current = await seedSession(name, a, { signedInAt: Date.now() });
     const unchanged = await everything(name);
-    const result = await callObject(env.INSTALLATION, idFor(name), "changeName", { cookies: current.cookies, accountId: b, name: "Someone Else" });
+    const result = await callObject(env.INSTALLATION, idFor(name), "changeName", { gate: gateInputFor("accountName", current.cookies, { account: b }), name: "Someone Else" });
     expect(result.ok ? null : { status: result.status, error: result.body.error }).toEqual({
       status: 409,
       error: { code: "account_changed", message: REFUSALS.account_changed.message },
     });
     expect(await everything(name)).toBe(unchanged);
+  });
+});
+
+describe("the account operations on the gate (story 1.8, spec 5; D-2, D-9)", () => {
+  it("refuses not_signed_in in the deciding step when the session ends while the new session token is made, changing nothing but the ticket (the decision after the await binds)", async () => {
+    const name = "ended-during-hash";
+    const a = await seedUser(name);
+    const s1 = await seedSession(name, a, { signedInAt: T0 });
+    const ticket = valueOf(await checkAt(name, s1.cookies, T0 + SECOND, { accountId: a, address: ADDRESS })).ticket;
+    const before = await everythingButPasswordTickets(name);
+    const hashBefore = (await userRow(name, a)).password_hash;
+    // The deciding clock is read after the last await; the session ends just before it (as another
+    // browser's sign-out everywhere else would, committed between the awaits).
+    const refused = await inObject(name, (i, state) =>
+      i.account.changePassword(
+        changePasswordInput.parse({ gate: gateInputFor("accountPassword", s1.cookies, { account: a }), ticket, outcome: "success", email: EMAIL, newPasswordHash: newHash() }),
+        ACCOUNT_ROUTES.changePassword,
+        T0 + 2 * SECOND,
+        () => {
+          state.storage.sql.exec(`DELETE FROM ${SESSIONS_TABLE} WHERE token_hash = ?`, s1.hash);
+          return T0 + 2 * SECOND;
+        },
+      ),
+    );
+    expect(refused).toEqual({ ok: false, code: "not_signed_in" });
+    expect((await userRow(name, a)).password_hash).toBe(hashBefore);
+    expect(await floorOf(name, a)).toBeNull();
+    expect(await countOf(name, ACCOUNT_PASSWORD_TICKETS_TABLE, "ticket = ?", ticket)).toBe(0);
+    // Nothing else changed but the deleted session (and its count left raised).
+    const after = JSON.parse(await everythingButPasswordTickets(name));
+    const expected = JSON.parse(before);
+    const sessionsIndex = 1 + SIGNIN_TABLES.indexOf(SESSIONS_TABLE);
+    expected[sessionsIndex] = expected[sessionsIndex].filter((row: { token_hash: string }) => row.token_hash !== s1.hash);
+    expect(after).toEqual(expected);
+    expect(await countOf(name, "signin_address_failures", "address = ?", ADDRESS)).toBe(1);
+  });
+
+  it("each operation accepts only its own routes, and refuses another route's gate input, none, or the old cookies input, writing nothing", async () => {
+    expect(ACCOUNT_ROUTES).toEqual({
+      accountProfile: ["account", "accountPassword"],
+      accountSessions: ["account"],
+      changeName: ["accountName"],
+      changePassword: ["accountPassword"],
+      endOtherSessions: ["signOutOthers"],
+      accountCheck: ["accountPassword", "twoStepStart", "twoStepTurnOff", "twoStepRecoveryCodes"],
+    });
+    const name = "accepted-routes";
+    const a = await seedUser(name);
+    // Through the object, which reads the real clock.
+    const s1 = await seedSession(name, a, { signedInAt: Date.now() });
+    const call = (operation: string, input: unknown) => callObject(env.INSTALLATION, idFor(name), operation, input);
+    const codeOf = async (operation: string, input: unknown) => {
+      const result = await call(operation, input);
+      return result.ok ? "ok" : result.body.error.code;
+    };
+    const before = await everything(name);
+    const wrong = gateInputFor("projects", s1.cookies);
+    // A route an operation does not accept, a gate input with no gate, and story 1.6's cookies input.
+    const bodies: Array<[string, (gate: unknown) => Record<string, unknown>]> = [
+      ["accountProfile", (gate) => ({ gate })],
+      ["accountSessions", (gate) => ({ gate })],
+      ["changeName", (gate) => ({ gate, name: "Dana Renamed" })],
+      ["changePassword", (gate) => ({ gate, ticket: NO_TICKET, outcome: "success", email: EMAIL, newPasswordHash: newHash() })],
+      ["endOtherSessions", (gate) => ({ gate })],
+      ["accountCheck", (gate) => ({ gate, address: "unknown", purpose: "change_password" })],
+    ];
+    for (const [operation, body] of bodies) {
+      expect(await codeOf(operation, body(wrong)), operation).toBe("internal_error");
+      expect(await codeOf(operation, body(null)), operation).toBe("internal_error");
+      expect(await codeOf(operation, { ...body(undefined), gate: undefined, cookies: s1.cookies }), operation).toBe("invalid_input");
+    }
+    // The profile's second route is the password change's; the others are each one another's.
+    expect(await codeOf("accountProfile", { gate: gateInputFor("accountPassword", s1.cookies, { account: a }) })).toBe("ok");
+    expect(await codeOf("accountSessions", { gate: gateInputFor("accountPassword", s1.cookies, { account: a }) })).toBe("internal_error");
+    expect(await codeOf("changeName", { gate: gateInputFor("accountPassword", s1.cookies, { account: a }), name: "Dana Renamed" })).toBe("internal_error");
+    expect(await codeOf("endOtherSessions", { gate: gateInputFor("accountName", s1.cookies, { account: a }) })).toBe("internal_error");
+    expect(await everything(name)).toBe(before);
   });
 });
 
@@ -918,7 +1060,11 @@ describe("ending other sessions and the password tickets (D-7)", () => {
     const s4 = await seedSession(name, b, { signedInAt: T0 });
     valueOf(await checkAt(name, s1.cookies, T0 + SECOND, { accountId: a }));
     valueOf(await checkAt(name, s4.cookies, T0 + SECOND, { accountId: b }));
-    valueOf(await inObject(name, (i) => i.signIn.endOtherSessions(endOtherSessionsInput.parse({ cookies: s1.cookies, accountId: a }), T0 + 2 * SECOND)));
+    valueOf(
+      await inObject(name, (i) =>
+        i.signIn.endOtherSessions(endOtherSessionsInput.parse({ gate: gateInputFor("signOutOthers", s1.cookies, { account: a }) }), ACCOUNT_ROUTES.endOtherSessions, T0 + 2 * SECOND),
+      ),
+    );
     expect(await countOf(name, ACCOUNT_PASSWORD_TICKETS_TABLE, "account_id = ?", a)).toBe(0);
     expect(await countOf(name, ACCOUNT_PASSWORD_TICKETS_TABLE, "account_id = ?", b)).toBe(1);
   });
@@ -939,11 +1085,11 @@ describe("review round 1 rows", () => {
     expect(await nameAt(name, s1.cookies, a, "Dana Renamed", T0 + 2 * SECOND)).toEqual({ ok: false, code: "not_signed_in" });
   });
 
-  it("a matching accountId on a two-step purpose still counts and writes an account-check ticket, not a password ticket", async () => {
-    const name = "matching-account-id";
+  it("a two-step purpose's check (whose route has no page binding, story 1.8 spec 5) counts and writes an account-check ticket, not a password ticket", async () => {
+    const name = "two-step-check-ticket";
     const a = await seedUser(name);
     const s1 = await seedSession(name, a, { signedInAt: T0 });
-    const { ticket } = valueOf(await checkAt(name, s1.cookies, T0 + SECOND, { purpose: "turn_on", accountId: a, deploymentKey: newDeploymentKey() }));
+    const { ticket } = valueOf(await checkAt(name, s1.cookies, T0 + SECOND, { purpose: "turn_on", deploymentKey: newDeploymentKey() }));
     expect(await countOf(name, ACCOUNT_CHECK_TICKETS_TABLE, "ticket = ? AND purpose = 'turn_on'", ticket)).toBe(1);
     expect(await countOf(name, ACCOUNT_PASSWORD_TICKETS_TABLE)).toBe(0);
   });

@@ -14,10 +14,8 @@ import {
 } from "./setupStore";
 import {
   accountIdField,
-  accountSessionsInput,
   completeSignInInput,
   cookiesInput,
-  endOtherSessionsInput,
   recordUseInput,
   secondStepOperationInput,
   signInAttemptInput,
@@ -93,6 +91,12 @@ import {
  */
 export const ADMIT_ROUTES = ["testProjectRead", "testProjectChange", "testPersonOnly"] as const;
 
+/**
+ * The production routes `admit` also serves (story 1.8, spec 5): the use ping, which is decided by
+ * the gate (person only) and then records its use through the ungated `recordUse` (D-7).
+ */
+export const ADMIT_PRODUCTION_ROUTES = ["sessionUse"] as const;
+
 /** `admit`'s input: the gate input the router built, passed unchanged by the handler. */
 export const admitInput = z.object({ gate: gateField }).strict();
 
@@ -129,6 +133,27 @@ export const PROJECT_ROUTES = {
 export const listProjectsInput = z.object({ gate: gateField }).strict();
 export const createProjectInput = z.object({ gate: gateField, name: projectNameField }).strict();
 export const projectRecordInput = z.object({ gate: gateField }).strict();
+
+/**
+ * The account and session operations the gate decides and the routes each accepts (story 1.8, D-2,
+ * spec 5). The profile serves My account's read and the password change's first read; the account
+ * check serves the password change and the three two-step routes that check a password, each purpose
+ * only on its own route (`ACCOUNT_CHECK_ROUTE_OF_PURPOSE`). The page binding of the name change,
+ * the password change and sign-out-others is the gate input's `accountId` (D-9).
+ */
+export const ACCOUNT_ROUTES = {
+  accountProfile: ["account", "accountPassword"],
+  accountSessions: ["account"],
+  changeName: ["accountName"],
+  changePassword: ["accountPassword"],
+  endOtherSessions: ["signOutOthers"],
+  accountCheck: ["accountPassword", "twoStepStart", "twoStepTurnOff", "twoStepRecoveryCodes"],
+} as const satisfies Record<string, readonly string[]>;
+
+/** The account's session list (story 1.6, D-4): the gate input only (story 1.8, spec 5). */
+export const accountSessionsInput = z.object({ gate: gateField }).strict();
+/** "Sign out everywhere else" (story 1.6, D-7): the gate input, which carries the page's account. */
+export const endOtherSessionsInput = z.object({ gate: gateField }).strict();
 
 /** The invitation operation the gate decides and the route it accepts (story 1.8, D-2, spec 4). */
 export const INVITATION_ROUTES = {
@@ -179,11 +204,15 @@ export class Installation extends ObjectBase<Env> {
     // gate decides who may invite (story 1.8).
     this.invitations = new InvitationStore(ctx.storage, this.signIn, this.gate);
     // After the sign-in store, whose sessions and counting it uses, and the key guard.
-    this.twoStep = new TwoStepStore(ctx.storage, this.signIn, this.keyGuard);
+    // The gate decides its account checks (story 1.8, spec 5).
+    this.twoStep = new TwoStepStore(ctx.storage, this.signIn, this.keyGuard, this.gate);
     // The second sign-in step reads and changes the two-step rows through this (story 1.5, spec 3).
     this.signIn.attachTwoStep(this.twoStep);
-    // After both: the password change completes the two-step store's counted check (story 1.6).
-    this.account = new AccountStore(ctx.storage, this.signIn, this.twoStep);
+    // The session list and sign-out-others decide through the gate, built after this store (story 1.8, spec 5).
+    this.signIn.attachGate(this.gate);
+    // After both: the password change completes the two-step store's counted check (story 1.6); the
+    // gate decides each account operation (story 1.8, spec 5).
+    this.account = new AccountStore(ctx.storage, this.signIn, this.twoStep, this.gate);
     // After the gate, which decides who may list, create and read (story 1.8, D-2).
     this.projects = new ProjectStore(ctx.storage, this.gate);
 
@@ -276,7 +305,8 @@ export class Installation extends ObjectBase<Env> {
     // Records one counted use of the presented session (story 1.6, D-1): for a live session only,
     // the last use and the details row's address and place; answers whether it was live. It only
     // moves a time forward (MAX), so it may be retried once after a bare reset (SPEC.md,
-    // Constraints). The deciding clock is read after the cookie's hash is made (D-15).
+    // Constraints). The deciding clock is read after the cookie's hash is made (D-15). Not gated
+    // (story 1.8, D-7): the router's counted use records a request the gate then refuses.
     this.ops.set("recordUse", {
       run: (raw): Promise<{ identifier: string; live: boolean }> => {
         const input = parseOperationInput(recordUseInput, raw);
@@ -284,40 +314,45 @@ export class Installation extends ObjectBase<Env> {
       },
     });
 
-    // The presented session's account and its live sessions, current first (story 1.6, D-4). Writes
-    // nothing, so it may be retried. The deciding clock is read after the cookie's hash (D-15).
+    // My account's operations (story 1.6; story 1.8, spec 5). Each is decided by the gate for its
+    // own routes (`ACCOUNT_ROUTES`) in one synchronous step with its read or write, with one reading
+    // of the deciding clock after its last await (D-2, story 1.6's D-15).
+
+    // The admitted account and its live sessions, current first (story 1.6, D-4). Writes nothing,
+    // so it may be retried.
     this.ops.set("accountSessions", {
       run: (raw): Promise<AccountSessionsListed> => {
         const input = parseOperationInput(accountSessionsInput, raw);
-        return this.signIn.accountSessions(input, Date.now(), () => Date.now());
+        return this.signIn.accountSessions(input, ACCOUNT_ROUTES.accountSessions, Date.now(), () => Date.now());
       },
     });
 
     // "Sign out everywhere else" (story 1.6, D-7): ends the account's other sessions, pending
-    // sign-ins and tickets, and rotates the current session's token, or refuses `account_changed`.
-    // A write: never retried after a bare reset (a retry would find the old token rotated away).
+    // sign-ins and tickets, and rotates the current session's token; the gate refuses
+    // `account_changed` for another page's account. A write: never retried after a bare reset (a
+    // retry would find the old token rotated away).
     this.ops.set("endOtherSessions", {
       run: (raw): Promise<OtherSessionsEnded> => {
         const input = parseOperationInput(endOtherSessionsInput, raw);
-        return this.signIn.endOtherSessions(input, Date.now(), () => Date.now());
+        return this.signIn.endOtherSessions(input, ACCOUNT_ROUTES.endOtherSessions, Date.now(), () => Date.now());
       },
     });
 
-    // My account (story 1.6, spec 3). The presented session's account, name and email: writes
-    // nothing, so it may be retried. The deciding clock is read after the cookie's hash (D-15).
+    // My account (story 1.6, spec 3). The admitted account, name and email: writes nothing, so it
+    // may be retried.
     this.ops.set("accountProfile", {
       run: (raw): Promise<AccountProfile> => {
         const input = parseOperationInput(accountProfileInput, raw);
-        return this.account.accountProfile(input, Date.now(), () => Date.now());
+        return this.account.accountProfile(input, ACCOUNT_ROUTES.accountProfile, Date.now(), () => Date.now());
       },
     });
 
-    // Changes the presented account's name, or refuses `account_changed` (D-8). A write: never
-    // retried after a bare reset.
+    // Changes the admitted account's name; the gate refuses `account_changed` for another page's
+    // account (D-9). A write: never retried after a bare reset.
     this.ops.set("changeName", {
       run: (raw): Promise<NameChanged> => {
         const input = parseOperationInput(changeNameInput, raw);
-        return this.account.changeName(input, Date.now(), () => Date.now());
+        return this.account.changeName(input, ACCOUNT_ROUTES.changeName, Date.now(), () => Date.now());
       },
     });
 
@@ -328,7 +363,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("changePassword", {
       run: (raw): Promise<PasswordChanged> => {
         const input = parseOperationInput(changePasswordInput, raw);
-        return this.account.changePassword(input, Date.now(), () => Date.now());
+        return this.account.changePassword(input, ACCOUNT_ROUTES.changePassword, Date.now(), () => Date.now());
       },
     });
 
@@ -411,8 +446,8 @@ export class Installation extends ObjectBase<Env> {
       },
     });
 
-    // The access gate on its own (story 1.8, D-2): decides a request for one of `ADMIT_ROUTES` and
-    // answers `Admitted`. Writes nothing, so it may be retried once after a bare reset (deferred
+    // The access gate on its own (story 1.8, D-2): decides a request for one of `ADMIT_ROUTES` (the
+    // test routes) or `ADMIT_PRODUCTION_ROUTES` (the use ping, spec 5) and answers `Admitted`. Writes nothing, so it may be retried once after a bare reset (deferred
     // intake rows 1 and 11). The deciding clock is read once, after the cookie's hash (story 1.6's
     // D-15), and the decision follows in the same synchronous step. In the test build, a decision on
     // `testProjectChange` records its actor in memory (`testActors`), as a real change records it; a
@@ -424,7 +459,7 @@ export class Installation extends ObjectBase<Env> {
         const caller = await this.gate.identify(input.gate);
         // From here to the return there is no await: the decision is one step.
         const decideAt = Date.now();
-        const admitted = this.gate.decide(caller, decideAt, ADMIT_ROUTES);
+        const admitted = this.gate.decide(caller, decideAt, [...ADMIT_ROUTES, ...ADMIT_PRODUCTION_ROUTES]);
         if (TEST_ROUTES_ON && caller.gate?.route === "testProjectChange") this.testActors.push(admitted.actor);
         return admitted;
       },
@@ -483,11 +518,12 @@ export class Installation extends ObjectBase<Env> {
     });
 
     // Counts the password check of an account action as a sign-in attempt (D-5); answers the
-    // stored hash and a ticket for the completion below.
+    // stored hash and a ticket for the completion below. Decided by the gate for its routes (story
+    // 1.8, spec 5); the completions below still identify the account themselves until spec 6.
     this.ops.set("accountCheck", {
       run: (raw): Promise<AccountCheckCounted> => {
         const input = parseOperationInput(accountCheckInput, raw);
-        return this.twoStep.accountCheck(input, Date.now(), () => Date.now());
+        return this.twoStep.accountCheck(input, ACCOUNT_ROUTES.accountCheck, Date.now(), () => Date.now());
       },
     });
 

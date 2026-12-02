@@ -790,3 +790,11 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: `projectStore.ts` `createProject`, `membershipStore.ts` `addMember`, `invitationStore.ts` `createInvitation`; `shared/actor.ts` types `via` as `z.null()` today, so no test can make it non-null.
   owner: story 1.19.
   Status: open, deferred.
+
+## Deferred from: story 1.8 spec 5 (2026-12-02)
+
+- source_spec: `_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/stories/5-account-and-sessions-on-the-gate.md` (review finding B5)
+  summary: The lists of route ids each gated operation accepts (`ACCOUNT_ROUTES`, `ADMIT_PRODUCTION_ROUTES`, `MEMBERSHIP_ROUTES`, `PROJECT_ROUTES`, `INVITATION_ROUTES` in `Installation.ts`, and `ACCOUNT_CHECK_ROUTE_OF_PURPOSE` in `twoStepStore.ts`) are typed as plain strings, so a misspelt or renamed route id compiles and only fails at run time as `internal_error`. Typing them against the declared route ids (the keys of `ROUTES`) would catch it at compile time.
+  evidence: each list is pinned by a store or gate test, so a slip fails a test today; the type is the cheaper guard once spec 6 moves the remaining two-step operations, which adds more lists.
+  owner: story 1.8, spec 6.
+  Status: open, deferred.

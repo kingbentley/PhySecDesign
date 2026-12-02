@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { toBase64 } from "../server/auth/password";
 import { newSessionToken, pendingCookieName, sessionCookieName, sessionTokenHash } from "../server/auth/session";
 import { stepAt, totpAt } from "../server/auth/totp";
-import type { Installation } from "../server/installation/Installation";
+import { ACCOUNT_ROUTES, type Installation } from "../server/installation/Installation";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import {
   PENDING_TABLE,
@@ -15,6 +15,7 @@ import {
   type SignInCompletion,
 } from "../server/installation/signInStore";
 import {
+  ACCOUNT_CHECK_ROUTE_OF_PURPOSE,
   ACCOUNT_CHECK_TICKETS_TABLE,
   ACCOUNT_CHECK_TTL_MS,
   accountCheckInput,
@@ -38,6 +39,7 @@ import {
   SIGNIN_TICKET_TTL_MS,
 } from "../shared/signin";
 import { base32Decode, PENDING_SIGNIN_TTL_MS, TWO_STEP_SETUP_TTL_MS } from "../shared/twoStep";
+import { gateInputFor } from "./signin-helpers";
 import { newDeploymentKey } from "./two-step-fixtures";
 
 // Story 1.6, spec 1 (D-15, deferred-intake row 30): the deciding clock in the stores. Each of
@@ -130,7 +132,8 @@ async function signedInAccount(name: string, signedInAt: number, lastUsedAt = si
 }
 
 function check(instance: Installation, cookies: Record<string, string>, purpose: "turn_on" | "turn_off" | "fresh_codes", key: string, now: number, clock?: () => number) {
-  return instance.twoStep.accountCheck(accountCheckInput.parse({ cookies, address: UNKNOWN, purpose, deploymentKey: key }), now, clock);
+  const gate = gateInputFor(ACCOUNT_CHECK_ROUTE_OF_PURPOSE[purpose], cookies);
+  return instance.twoStep.accountCheck(accountCheckInput.parse({ gate, address: UNKNOWN, purpose, deploymentKey: key }), ACCOUNT_ROUTES.accountCheck, now, clock);
 }
 
 function start(instance: Installation, cookies: Record<string, string>, ticket: string, key: string, now: number, clock?: () => number) {
@@ -642,7 +645,7 @@ describe("the deciding clock through the installation object's operations (D-15)
     const { outcome, later } = await throughWrapped(
       name,
       "accountCheck",
-      { cookies, address: UNKNOWN, purpose: "turn_on", deploymentKey: newDeploymentKey() },
+      { gate: gateInputFor("twoStepStart", cookies), address: UNKNOWN, purpose: "turn_on", deploymentKey: newDeploymentKey() },
       (i) => i.signIn,
       "countingInputs",
       2 * MINUTE,

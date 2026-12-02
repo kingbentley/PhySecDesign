@@ -4,7 +4,7 @@ import { ROUTES } from "../shared/routes";
 import { TEST_ROUTES } from "../shared/testRoutes";
 import { callObject } from "../server/objects/call";
 import { INSTALLATION_NAME } from "../server/env";
-import { ADMIT_ROUTES, type Installation } from "../server/installation/Installation";
+import { ADMIT_PRODUCTION_ROUTES, ADMIT_ROUTES, type Installation } from "../server/installation/Installation";
 import type { Admitted, GateInput } from "../server/installation/gate";
 import { PROJECT_MEMBERS_TABLE } from "../server/installation/membershipStore";
 import { PROJECTS_TABLE } from "../server/installation/projectStore";
@@ -313,6 +313,22 @@ describe("the admit operation (story 1.8, D-2; deferred-intake rows 1, 6 and 11)
   it("accepts exactly the gate's test routes", () => {
     expect([...ADMIT_ROUTES]).toEqual(["testProjectRead", "testProjectChange", "testPersonOnly"]);
     for (const route of ADMIT_ROUTES) expect(TEST_ROUTES![route].class).not.toBe("public");
+  });
+
+  it("also accepts the use ping, a person-only production route, and no other production route (story 1.8, spec 5)", async () => {
+    expect([...ADMIT_PRODUCTION_ROUTES]).toEqual(["sessionUse"]);
+    expect(ROUTES.sessionUse.class).toBe("personOnly");
+    const { admin, viewer } = cast;
+    const id = admin.installed.env.INSTALLATION.idFromName(INSTALLATION_NAME);
+    const before = await tables(admin.installed);
+    const ping = await callObject<Admitted>(admin.installed.env.INSTALLATION, id, "admit", { gate: gateInputFor("sessionUse", viewer.cookies) });
+    expect(ping).toMatchObject({ ok: true, value: { actor: { accountId: viewer.accountId, via: null }, membership: null, seesAllProjects: false } });
+    const signedOut = await callObject(admin.installed.env.INSTALLATION, id, "admit", { gate: gateInputFor("sessionUse", {}) });
+    expect(signedOut).toMatchObject({ ok: false, status: 401, body: { error: { code: "not_signed_in" } } });
+    // Another person-only production route, the account read, is not the ping's.
+    const other = await callObject(admin.installed.env.INSTALLATION, id, "admit", { gate: gateInputFor("account", viewer.cookies) });
+    expect(other).toMatchObject({ ok: false, status: 500, body: { error: { code: "internal_error" } } });
+    expect(await tables(admin.installed)).toBe(before);
   });
 
   it("answers the decision, and refuses as the gate refuses, writing nothing", async () => {

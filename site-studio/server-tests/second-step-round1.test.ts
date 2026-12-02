@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { HASH_QUEUE_MAX_WAITING, hashPassword, hashQueue, toBase64, type PasswordHash } from "../server/auth/password";
 import { newSessionToken, pendingCookieName, sessionCookieName, sessionTokenHash } from "../server/auth/session";
 import { candidateSteps, stepAt, totpAt } from "../server/auth/totp";
-import type { Installation } from "../server/installation/Installation";
+import { ACCOUNT_ROUTES, type Installation } from "../server/installation/Installation";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import { PENDING_TABLE, SESSIONS_TABLE, secondStepOperationInput, type SignInCompleted, type SignInCompletion } from "../server/installation/signInStore";
 import { accountCheckInput, confirmTwoStepInput, startTwoStepInput } from "../server/installation/twoStepStore";
@@ -13,6 +13,7 @@ import { normalisePassword } from "../shared/setup";
 import { EMAIL_FREE_FAILURES, FIRST_WAIT_MS, SESSION_MAX_AGE_MS } from "../shared/signin";
 import { base32Decode, PENDING_SIGNIN_TTL_MS } from "../shared/twoStep";
 import {
+  gateInputFor,
   installationFor,
   jarFrom,
   post,
@@ -103,7 +104,15 @@ async function twoStepAccount(name: string) {
     );
     return { [sessionCookieName(instance.signIn.identifier())]: token };
   });
-  const ticket = valueOf(await inObject(name, (i) => i.twoStep.accountCheck(accountCheckInput.parse({ cookies, address: "unknown", purpose: "turn_on", deploymentKey: key }), T0))).ticket;
+  const ticket = valueOf(
+    await inObject(name, (i) =>
+      i.twoStep.accountCheck(
+        accountCheckInput.parse({ gate: gateInputFor("twoStepStart", cookies), address: "unknown", purpose: "turn_on", deploymentKey: key }),
+        ACCOUNT_ROUTES.accountCheck,
+        T0,
+      ),
+    ),
+  ).ticket;
   const started = valueOf(await inObject(name, (i) => i.twoStep.startTwoStep(startTwoStepInput.parse({ cookies, ticket, outcome: "success", deploymentKey: key }), T0)));
   const secret = base32Decode(started.secret)!;
   const code = await totpAt(secret, stepAt(T0));

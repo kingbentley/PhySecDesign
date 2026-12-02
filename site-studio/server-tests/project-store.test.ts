@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { toBase64 } from "../server/auth/password";
 import { newSessionToken, sessionCookieName, sessionTokenHash } from "../server/auth/session";
 import { INSTALLATION_NAME } from "../server/env";
-import { INVITATION_ROUTES, PROJECT_ROUTES, type Installation } from "../server/installation/Installation";
+import { ACCOUNT_ROUTES, INVITATION_ROUTES, PROJECT_ROUTES, type Installation } from "../server/installation/Installation";
 import { INVITATIONS_TABLE } from "../server/installation/invitationStore";
 import { callObject } from "../server/objects/call";
 import { PROJECT_MEMBERS_TABLE } from "../server/installation/membershipStore";
@@ -193,7 +193,9 @@ describe("creating a project (criterion 2, CAP-2)", () => {
     const name = "creator-renamed";
     const { adminId, cookies } = await withAdministrator(name);
     const project = await created(name, { cookies, accountId: adminId, name: "Head office" }, T0);
-    await runInDurableObject(stubFor(name), (instance: Installation) => instance.account.changeName({ cookies, accountId: adminId, name: "Dana Renamed" }, T0 + SECOND));
+    await runInDurableObject(stubFor(name), (instance: Installation) =>
+      instance.account.changeName({ gate: gateInputFor("accountName", cookies, { account: adminId }), name: "Dana Renamed" }, ACCOUNT_ROUTES.changeName, T0 + SECOND),
+    );
     const [row] = await rowsOf(name);
     expect(row).toMatchObject({ id: project.id, name: "Head office", created_by: adminId, created_by_name: "Dana Admin", created_at: T0 });
   });

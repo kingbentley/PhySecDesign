@@ -75,7 +75,8 @@ export const REFUSALS = {
   two_step_already_on: { status: 409, message: "Two-step verification is already on for this account." },
   two_step_off: { status: 409, message: "Two-step verification is off for this account." },
   // My account (story 1.6, D-8): an account-changing request whose page shows another account than
-  // the presented session's, refused in the store's deciding step. Worded so it does not tell the
+  // the presented session's, refused by the access gate's page binding in the operation's deciding
+  // step (story 1.8, D-9; the project create uses it too). Worded so it does not tell the
   // person to reload: the page reloads by itself for another account (wording.md).
   account_changed: {
     status: 409,

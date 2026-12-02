@@ -5,7 +5,7 @@ import { markerCookieName } from "../server/auth/marker";
 import { toBase64 } from "../server/auth/password";
 import { newSessionToken, sessionCookieName, sessionTokenHash, sha256Hex } from "../server/auth/session";
 import { setupCodeFingerprint } from "../server/auth/setupCode";
-import { INVITATION_ROUTES, type Installation } from "../server/installation/Installation";
+import { ACCOUNT_ROUTES, INVITATION_ROUTES, type Installation } from "../server/installation/Installation";
 import {
   acceptInvitationInput,
   createInvitationInput,
@@ -351,7 +351,9 @@ describe("reading an invitation", () => {
     const name = "read-rename";
     const { adminId, cookies } = await withAdministrator(name);
     const invitation = await created(name, { email: "sam@acme.test", cookies }, T0);
-    await runInDurableObject(stubFor(name), (instance: Installation) => instance.account.changeName({ cookies, accountId: adminId, name: "Dana Renamed" }, T0 + SECOND));
+    await runInDurableObject(stubFor(name), (instance: Installation) =>
+      instance.account.changeName({ gate: gateInputFor("accountName", cookies, { account: adminId }), name: "Dana Renamed" }, ACCOUNT_ROUTES.changeName, T0 + SECOND),
+    );
     expect(await infoAt(name, invitation.secretHash, T0 + 2 * SECOND)).toMatchObject({ ok: true, value: { inviterName: "Dana Admin" } });
     const later = await created(name, { email: "kim@acme.test", cookies }, T0 + 2 * SECOND);
     expect(await infoAt(name, later.secretHash, T0 + 3 * SECOND)).toMatchObject({ ok: true, value: { inviterName: "Dana Renamed" } });
@@ -754,21 +756,21 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       ["discardPending", async () => ({ cookies: sessionCookies() })],
       // The account's session list and ending its other sessions (story 1.6 spec 2b): a second
       // session first, so the end succeeds with one to end; it rotates the sweep's session.
-      ["accountSessions", async () => ({ cookies: sessionCookies() })],
+      ["accountSessions", async () => ({ gate: gateInputFor("account", sessionCookies()) })],
       [
         "endOtherSessions",
         async () => {
           const attempt = await call("signInAttempt", { email: ADMIN_EMAIL, address: "198.51.100.6", cookies: {} });
           const second = attempt.ok ? await call("completeSignIn", { ticket: (attempt.value as SignInAttemptCounted).ticket, outcome: "success" }) : null;
           if (!second?.ok) throw new Error("endOtherSessions fixture: the second session was refused");
-          return { cookies: sessionCookies(), accountId: value<SignInCompleted>("completeSignIn").account.id };
+          return { gate: gateInputFor("signOutOthers", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }) };
         },
       ],
       // The account's profile, its name and a password change (story 1.6 spec 3). The change gets a
       // second session and its counted check first, so it succeeds with one to end; it rotates the
       // sweep's session.
-      ["accountProfile", async () => ({ cookies: sessionCookies() })],
-      ["changeName", async () => ({ cookies: sessionCookies(), accountId: value<SignInCompleted>("completeSignIn").account.id, name: "Dana Renamed" })],
+      ["accountProfile", async () => ({ gate: gateInputFor("account", sessionCookies()) })],
+      ["changeName", async () => ({ gate: gateInputFor("accountName", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }), name: "Dana Renamed" })],
       [
         "changePassword",
         async () => {
@@ -776,8 +778,9 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
           const second = attempt.ok ? await call("completeSignIn", { ticket: (attempt.value as SignInAttemptCounted).ticket, outcome: "success" }) : null;
           if (!second?.ok) throw new Error("changePassword fixture: the second session was refused");
           const accountId = value<SignInCompleted>("completeSignIn").account.id;
-          const ticket = await ticketFor("accountCheck", { cookies: sessionCookies(), address: "unknown", purpose: "change_password", accountId });
-          return { cookies: sessionCookies(), accountId, ticket, outcome: "success", email: ADMIN_EMAIL, newPasswordHash: madeUpHash() };
+          const gate = gateInputFor("accountPassword", sessionCookies(), { account: accountId });
+          const ticket = await ticketFor("accountCheck", { gate, address: "unknown", purpose: "change_password" });
+          return { gate, ticket, outcome: "success", email: ADMIN_EMAIL, newPasswordHash: madeUpHash() };
         },
       ],
       // The project catalogue (story 1.7, spec 1), for the sweep's administrator. The record read gets

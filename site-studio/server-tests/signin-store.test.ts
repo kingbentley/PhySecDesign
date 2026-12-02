@@ -915,7 +915,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         return { cookies: live.cookies, client: { address: "198.51.100.204", city: null, country: null } };
       },
       // The account's session list (story 1.6 spec 2b): a read, so it changes nothing.
-      accountSessions: async () => ({ cookies: live.cookies }),
+      accountSessions: async () => ({ gate: gateInputFor("account", live.cookies) }),
       // Ends the account's other sessions (story 1.6 spec 2b), after making a second session, so the
       // succeeding call is seen to end one and rotate the live session (whose new cookie the sweep
       // then uses).
@@ -924,22 +924,23 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         if (!second.ok) throw new Error(second.body.error.code);
         // The other sessions live now (review round 1): the count answered is of live sessions only.
         othersBefore = await liveOthers();
-        return { cookies: live.cookies, accountId: live.done.account.id };
+        return { gate: gateInputFor("signOutOthers", live.cookies, { account: live.done.account.id }) };
       },
       // The account's profile and its name (story 1.6 spec 3): neither changes the sessions table.
-      accountProfile: async () => ({ cookies: live.cookies }),
-      changeName: async () => ({ cookies: live.cookies, accountId: live.done.account.id, name: "Dana Renamed" }),
+      accountProfile: async () => ({ gate: gateInputFor("account", live.cookies) }),
+      changeName: async () => ({ gate: gateInputFor("accountName", live.cookies, { account: live.done.account.id }), name: "Dana Renamed" }),
       // A password change (story 1.6 spec 3), after making a second session and counting the check,
       // so the succeeding completion is seen to end one and rotate the live session (whose new
       // cookie the sweep then uses).
       changePassword: async () => {
         const second = await call("completeSignIn", { ticket: await ticket(), outcome: "success" });
         if (!second.ok) throw new Error(second.body.error.code);
-        const check = await call("accountCheck", { cookies: live.cookies, address: "unknown", purpose: "change_password", accountId: live.done.account.id });
+        const gate = gateInputFor("accountPassword", live.cookies, { account: live.done.account.id });
+        const check = await call("accountCheck", { gate, address: "unknown", purpose: "change_password" });
         if (!check.ok) throw new Error(check.body.error.code);
         othersBefore = await liveOthers();
         const newPasswordHash = { algorithm: "scrypt", n: 131_072, r: 8, p: 1, keyLength: 32, salt: randomBase64(16), hash: randomBase64(32) };
-        return { cookies: live.cookies, accountId: live.done.account.id, ticket: (check.value as { ticket: string }).ticket, outcome: "success", email: "dana@acme.test", newPasswordHash };
+        return { gate, ticket: (check.value as { ticket: string }).ticket, outcome: "success", email: "dana@acme.test", newPasswordHash };
       },
       acceptInvitation: async () => {
         const created = await call("createInvitation", { email: "accepting@acme.test", name: "Accepting Person", role: "standard", gate: gateInputFor("invite", live.cookies) });
