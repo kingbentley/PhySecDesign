@@ -15,7 +15,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-9-installation-roles-deactivation-and-the-last-administrator/brownfield.md'
 ---
 
-> Builds to D-3, D-4 (the read and the role change), D-5 (demotion), D-6 and D-12 once ruled. First spec. Owns criteria 6 and 8; supports 1, 11, 12 and 13. Takes deferred rows A2 (in part), B1, B2, B4, B5, B6.
+> Builds to D-3, D-4 (the read and the role change), D-5 (demotion), D-6 and D-12 as ruled on 2026-12-02. First spec. Owns criteria 6 and 8; supports 1, 11, 12 and 13. Takes deferred rows A2 (in part), B1, B2, B4, B5, B6.
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 

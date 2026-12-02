@@ -15,7 +15,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-9-installation-roles-deactivation-and-the-last-administrator/brownfield.md'
 ---
 
-> Builds to D-7, D-8 and D-9 once ruled. Needs spec 2. Owns criteria 2, 5 and 7. Takes deferred rows A4, B3 (the tests) and C1.
+> Builds to D-7, D-8 and D-9 as ruled on 2026-12-02. Needs spec 2. Owns criteria 2, 5 and 7. Takes deferred rows A4, B3 (the tests) and C1.
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 
@@ -49,7 +49,7 @@ context:
 | Add deactivated | administrator adds inactive E | nothing written | `account_deactivated` |
 | Existing member deactivated | E was Viewer of P, deactivated | row kept; members read shows E `active: false`; reactivated, E reads P | N/A |
 | Change inactive member | role change or removal of E with version | succeeds | N/A |
-| Names kept | administrator C invited, created P, added a member; C deactivated | the invitation row keeps `inviter_name` (cancelled under D-8 (a); under (b) the invitation read answers C's name); `created_by_name`, `added_by_name` are C's | N/A |
+| Names kept | administrator C invited, created P, added a member; C deactivated | the invitation row keeps `inviter_name` (cancelled, D-8); `created_by_name`, `added_by_name` are C's | N/A |
 
 </frozen-after-approval>
 

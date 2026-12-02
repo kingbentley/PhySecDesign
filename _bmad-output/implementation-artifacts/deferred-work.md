@@ -12,6 +12,7 @@
   update (2026-11-30, story 1.7 spec 1, built): `createProject` is called without `idempotent`; `project-routes.test.ts` "on createProject is not retried: one call, the error reaches the client, and one project exists" and the two read-retry tests. Deployed proof still outstanding, owner unchanged.
   update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 1): taken by story 1.8 specs 2 and 3 (awaiting the orchestrator): the membership add, role change and remove are writes never retried after a bare reset; the gate's `admit` read and the members read are retried once. Owner of the deployed proof unchanged.
   update (2026-12-01, story 1.8 spec 3, built): `addProjectMember`, `changeProjectMemberRole` and `removeProjectMember` are called without `idempotent`, `projectMembers` with it; `membership-routes.test.ts` "a bare reset" tests (one call and one row state for each change, two calls for the read). Deployed proof still outstanding, owner unchanged.
+  update (2026-12-02, story 1.9 spec, rulings applied, deferred-intake.md row B1): taken by story 1.9 specs 1 and 2 as a constraint: `accountRole`, `accountDeactivate` and `accountReactivate` are writes called without `idempotent`, never retried after a bare reset, each with a "bare reset is not retried" test; the accounts read is retried once. Owner of the deployed proof unchanged.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-1-run-the-app-on-cloudflare-with-a-portable-server-core.md`
   summary: The data-format check in `ObjectBase.fetch` refuses every operation, including version-independent ones, so an update may have no way to reach an object whose data is not yet converted.
@@ -37,6 +38,7 @@
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 6): taken as a constraint by story 1.7 spec 1: the projects table is created beside the existing tables, in the same way, so Epic 9's fix moves them together. Owner unchanged.
   update (2026-11-30, story 1.7 spec 1, built): `server/installation/projectStore.ts` creates `projects` with `CREATE TABLE IF NOT EXISTS` in its constructor, composed in the `Installation` constructor beside the other stores; one more table for Epic 9's fix.
   update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 6): taken by story 1.8 spec 2: the `project_members` table is created beside `projects`, the same way and place, so Epic 9's fix moves it too; spec 4 adds two columns to `invitations` under standing rule 8 (re-create, no conversion).
+  update (2026-12-02, story 1.9 spec, rulings applied, deferred-intake.md row B4): taken by story 1.9 specs 1 and 2 as a constraint: `users.version` (spec 1), `invitations.cancelled_at` and the new `sessions_deactivated` table (spec 2) are created the same way and beside the tables they belong to, so Epic 9's fix moves them together. Owner unchanged, Epic 9.
 
 - source_spec: `_bmad-output/specs/spec-story-1-2-set-up-a-new-installation/stories/1-data-rules-and-storage.md`
   summary: The per-address wrong-code count keys on the address string the Worker passes, so an IPv6 client that rotates within its /64 gets a fresh count for every address.
@@ -84,6 +86,7 @@
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 11): taken with row 1 by story 1.7 spec 1 (the same constraint).
   update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 11): taken with row 1 by story 1.8 specs 2 and 3.
   update (2026-12-01, story 1.8 spec 3, built): as row 1's update of the same day.
+  update (2026-12-02, story 1.9 spec, rulings applied, deferred-intake.md row B2): taken with the entry at the top of this file by story 1.9 specs 1 and 2 (the three account changes never retried after a bare reset). Owner unchanged.
 
 
 - source_spec: `_bmad-output/specs/spec-story-1-2-set-up-a-new-installation/stories/3-playwright-and-the-set-up-page.md`
@@ -184,6 +187,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 25): taken by story 1.7 spec 1: the create route declares countsAsUse: true; the two GETs record no use, with a route test.
   update (2026-11-30, story 1.7 spec 1, built): `project-routes.test.ts` "records a use for a create, and none for the list or the record read" and "records a use for a create the object refuses account_changed or administrator_only".
   update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 25): taken by story 1.8 specs 1, 4 and 5: `countsAsUse` stays required on every non-GET route that gets the session cookie, each existing route keeps its value, the membership changes count, the test routes do not.
+  update (2026-12-02, story 1.9 spec, rulings applied, deferred-intake.md row B5): taken by story 1.9 specs 1 and 2 as a constraint: the three account changes declare `countsAsUse: true` and are pinned in the declaration sweep.
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md` (D-2 i and ii)
   summary: When counts clear (E-8, and the note on D-2 ii in the spec). "15 minutes after its wait ends" has no meaning for an email with 1 to 4 failures: read as never, rows grow without bound and old failures plus a typo cause a wait; read as 15 minutes after the last failure, 4 guesses per email per 15 minutes from rotating addresses never wait. The rolling 15-minute address window also lets an address that waited out 15 minutes start again with about 20 attempts. Proposal: an explicit clearing rule below the threshold (for example 24 hours after the last failure).
@@ -223,6 +227,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 33): taken by story 1.7 spec 1: the create route is appOriginOnly with countsAsUse and is added to the declaration sweep's pinned list.
   update (2026-11-30, story 1.7 spec 1, built): `projectCreate` is declared `appOriginOnly`, `readsSessionCookie`, `countsAsUse: true` and pinned in `signin-declarations.test.ts`; the sweep was not loosened.
   update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 33): taken by story 1.8 spec 1: route classes replace `appOriginOnly` on gated routes (D-4); every non-GET request authenticated by a session cookie is origin-checked whatever its class, and the declaration sweep keeps and widens the guarantee.
+  update (2026-12-02, story 1.9 spec, rulings applied, deferred-intake.md row B3): item (1) taken for deactivation: story 1.9 spec 2 deletes the account's sign-in tickets and pending second-step rows in the deactivating step (D-1), and spec 3 tests that a completion after a deactivation answers `signin_failed` and a second step `second_step_expired` (D-9); no sign-in code change.
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/stories/1-sign-in-data-rules-and-storage.md`
   summary: Set-up's handler does not map the hash queue's `HashQueueBusy` to `signin_busy`; since spec 1, `hashPassword` runs through the queue, so a set-up request meeting a full queue would end as an unhandled error (500) after its attempt was counted.
@@ -251,6 +256,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   evidence: Real but unreachable in story 1.4, which changes no existing account's role (review: verification-gap finding 4, edge-case finding 3). `src/main.jsx`'s re-read calls `applySession` when `role` differs; `src/AccountMenu.jsx` renders the panel only while `isAdministrator`. Story 1.9 (installation roles) should add the re-read test and close the panel properly when the role drops.
   update (2026-11-26, story 1.6 spec, draft, deferred-intake.md row 33): not applicable; owner unchanged, story 1.9. Story 1.6's draft spec 7 reworks the visibility check for an ended session and keeps its handling of a changed role as it is.
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 33): the spec that reworks the visibility check is now spec 7a1, not spec 7; owner unchanged, story 1.9.
+  update (2026-12-02, story 1.9 spec, rulings applied, deferred-intake.md row A1): taken by story 1.9 spec 4 (D-10): a browser test of the account menu gaining and dropping "Invite a person" on a same-account re-read without a reload; when the role drops the invite panel closes, focus returns to the account menu button and its state is dropped (a panel showing a just-made link stays until closed). Story 1.7's addition (deferred-intake row 35 there, never written here) is taken too: "Create project" follows the role the same way. Open until spec 4 is built.
 
 - source_spec: `_bmad-output/specs/spec-story-1-4-invite-a-person/stories/3-invite-panel-invitation-page-and-browser-tests.md`
   summary: On the invitation page an `updating` reply never shows the update wording: an `updating` read shows "The invitation cannot be checked … Check the connection", and an `updating` accept shows the failed-accept message, although spec 3's "Wording outside D-11" lists "Site Survey Design is updating. Try again in a moment." under Page.
@@ -491,6 +497,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   Status: open, deferred.
   update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 55): taken by story 1.8 spec 3 for memberships: each role change and removal carries a base version (`membership_changed`, D-10). The administrator's rename reading stays with story 1.9.
   update (2026-12-01, story 1.8 spec 3, built): the role change and removal take `version` and refuse `membership_changed` for another version, a removed row or none, writing nothing; the add takes none (D-10), its conflict is `member_exists`, and an add after a removal takes the next version so an older page is refused. `membership-routes.test.ts` "refuses membership_changed … (row 55)". Owner of the rename reading unchanged.
+  update (2026-12-02, story 1.9 spec, rulings applied, deferred-intake.md row A2; D-3 ruled by Kevin, "(a) for both"): taken in part by story 1.9 spec 1: `users.version` is raised by every change of an account's name, role or active state, the person's own rename included, and the three account changes carry it (`user_changed`). Kevin's ruling also confirms story 1.6's reading for a person's own rename: it carries no version. Remaining owner: story 1.10, whose administrator rename carries `users.version`.
 
 ## Deferred from: story 1.6 spec 1 review (2026-11-26)
 
@@ -607,6 +614,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   update (2026-11-30, story 1.7 spec, draft, deferred-intake.md row 63): taken by story 1.7 spec 1 (D-14, awaiting the orchestrator): the create-project request carries the page's accountId and is refused account_changed when the session's account differs, so the creator recorded is the account the page showed.
   update (2026-11-30, story 1.7 spec 1, built): the store compares `accountId` before the role check; `project-routes.test.ts` "refuses a create from a page showing another account account_changed, writing nothing (D-14)". Story 1.8's intake should keep this page binding when it removes the stop-gap role checks.
   update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 62): taken by story 1.8 specs 2, 4 and 5: the binding is moved into the gate (D-9) and kept for every route that declares it.
+  update (2026-12-02, story 1.9 spec, rulings applied, deferred-intake.md row B6): taken by story 1.9 specs 1 and 2 as a constraint: the three account changes declare the page binding (`bindsAccount`); the person acted on is `userId`, never the binding field (D-4).
 
 - source_spec: `_bmad-output/specs/spec-story-1-6-my-account-and-sessions/stories/review-round-1.md` (Review Triage Log, rows R7 and R8)
   summary: Four branches added this round have no browser test: My account's load when the session read names another account than the account read (only the two-step email arm is tested), the page's session read that `wrongAccount` starts on that mismatch, `refreshAccount` meeting a read of another account, and two of Save name's settle paths (an edit typed back to the saved name during a save that fails; a stored name that differs from the one sent).
@@ -747,6 +755,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.9 must mark the sessions it ends at deactivation so that the gate can answer `access_changed` rather than `not_signed_in` on that person's next request (the gate's session read already tells an inactive account apart), and must add its last-administrator rule to the source sweep's allow-list (`tests/access-checks.test.mjs`).
   owner: story 1.9.
   Status: open, deferred.
+  update (2026-12-02, story 1.9 spec, rulings applied, deferred-intake.md row A3): taken by story 1.9 spec 2: deactivation keeps each ended cookie's hash in `sessions_deactivated` (D-1) and the gate answers `access_changed` for it while the account stays deactivated (D-2); the last-administrator rule is written in SQL, so it needs no allow-list entry, and `earlyAdmitted`'s entry in `tests/access-checks.test.mjs` goes from count 1 to 2 (D-12). Open until spec 2 is built.
 
 - source_spec: `_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/decisions.md` (D-3)
   summary: Story 1.8 declares `projectCreate` administrator only, since only administrators create projects until story 1.15. Story 1.15 changes it to person only (FR-75) together with its setting that lets standard users create projects.
@@ -777,6 +786,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: `membershipStore.ts` `account()` and `members()` select from `users` by id with no `active` condition; nothing deactivates an account before story 1.9.
   owner: story 1.9.
   Status: open, deferred.
+  update (2026-12-02, story 1.9 spec, rulings applied, deferred-intake.md row A4): taken by story 1.9 spec 3 (D-7): memberships are kept through deactivation, the add refuses a deactivated account `account_deactivated`, and the members read gains `active`. Open until spec 3 is built.
 
 - source_spec: `_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/stories/2-the-gate-and-test-routes.md` (review finding E1)
   summary: A wrong method on an update-secret route's path answers 405 with an `Allow` header, which shows the path exists, because D-7 orders `method_not_allowed` before the class check. No production route has the class; Epic 9 decides whether an update-secret path answers `not_found` for every method.
@@ -807,3 +817,15 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: `server/api/router.ts` `requestContext` gives cookies to every route that gets the session cookie, gated classes included; in `server/api/handlers.ts` `context.cookies` is read by `recordUse` (through `recordRouteUse` and `sessionUse`), the pending-cookie helpers and the public handlers (`session`, `signIn`, `secondStep`, `signOut`, `acceptInvite`). Spec 6's note said no gated handler reads it; `sessionUse` does, through `recordUse`, for the use it records. Spec 7 changes no server rule, so nothing is removed here.
   owner: story 1.19 (tokens add a caller kind to the gate's input and the handler context), or sooner any story that changes `requestContext`.
   Status: open, deferred.
+
+## Deferred from: story 1.9 spec rulings (2026-12-02)
+
+- source_spec: `_bmad-output/specs/spec-story-1-9-installation-roles-deactivation-and-the-last-administrator/decisions.md` (D-13; review finding A10)
+  summary: Story 1.10's criterion says that when an administrator's role is removed while they have an unsaved change open in Administration, the save is refused and shown as "not saved: access changed". The access gate answers a standard account's administrator-only request `administrator_only` (it holds no state to tell "was demoted" from "never was", story 1.8's D-1), so story 1.10's page shows an Administration save refused `administrator_only` as "not saved: access changed", keeping what was entered and not retrying it (standing rule 11).
+  owner: story 1.10.
+  Status: open, deferred.
+
+- source_spec: `_bmad-output/specs/spec-story-1-7-projects-list-and-creating-a-project/deferred-intake.md` (row 35)
+  summary: Story 1.7's intake row 35 said a dated line would add that story 1.9's re-read test also covers the projects list's "Create project" control appearing and going with the role; that line never reached this file. Recorded here: story 1.9 took it (its deferred-intake row A5), with the invite-panel entry from story 1.4.
+  owner: story 1.9, spec 4.
+  Status: open, taken by story 1.9 spec 4 (not yet built).

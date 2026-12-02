@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-9-installation-roles-deactivation-and-the-last-administrator
-status: draft, awaiting rulings (D-1 to D-13 are Claude's recommendations; D-3 and D-8 are Kevin's; written 2026-12-02 at 3e7614b, review applied)
+status: frozen 2026-12-02, on the rulings of D-1 to D-13 (all option (a)): D-3 and D-8 Kevin's, the rest Claude, accepted on Kevin's instruction, 2026-12-02
 companions:
   - acceptance-trace.md
   - brownfield.md
@@ -25,7 +25,7 @@ sources: []
 
 The acceptance contract is story 1.9 of epics draft 0.7 (`epics.md`, "### Story 1.9: Installation roles, deactivation and the last administrator"), read with standing rules 1–15, the definition of done and CA-23. Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers its 13 criteria and maps each to a capability and the one build spec that owns it. The decisions of stories 1.2 to 1.8 hold; "story 1.n's D-n" names one of them, a bare "D-n" one of this story's.
 
-**Status: draft, awaiting rulings.** Every D-n in `decisions.md` (D-1 to D-13) is Claude's recommendation, not ruled. D-3 (standing rule 1, story 1.6's reading) and D-8 (invitations a deactivated administrator sent; a security exposure) are Kevin's; D-2, D-5, D-7, D-9, D-10 and D-13 are flagged for the orchestrator. The review (`review-spec.md`: three lenses, 52 findings) is applied as its verdicts say. `wording.md` holds every text. `deferred-intake.md` gives every deferred entry found a verdict. Dated lines in `deferred-work.md` and the Jira key: after the rulings (CAP-7). Nothing is built.
+**Status: frozen 2026-12-02.** Every D-n in `decisions.md` (D-1 to D-13) was ruled on 2026-12-02 as its option (a), with the review's amendments: D-3 (standing rule 1; it also confirms story 1.6's reading for a person's own rename) and D-8 (invitations a deactivated administrator sent) by Kevin ("(a) for both"), the rest by the orchestrator session (Claude, accepted on Kevin's instruction, 2026-12-02); Kevin may overrule any. The review (`review-spec.md`: three lenses, 52 findings) is applied as its verdicts say. `wording.md` holds every text. `deferred-intake.md` gives every deferred entry found a verdict, and the dated lines it promises are in `deferred-work.md` under "Deferred from: story 1.9 spec rulings (2026-12-02)". The Jira key is looked up by the label `1-9-installation-roles-deactivation-and-the-last-administrator` (AGENTS.md). Nothing is built.
 
 ## Why
 
@@ -47,13 +47,13 @@ FR-67 says deactivating an account ends its sessions and prevents sign-in withou
   - **success:** As D-5: demoting or deactivating the only active administrator is `last_administrator`, nothing written (criterion 11); a deactivated administrator (deactivated through `accountDeactivate`) and an unaccepted invitation with the administrator role do not count (criterion 12, CA-23); two requests that would together leave none leave one, the second refused with the code D-5's table pins for that order (`last_administrator`, `administrator_only` or `access_changed`), each order run (criterion 13).
 - **CAP-5**
   - **intent:** A deactivated person's records keep their name, their memberships survive deactivation, and invitations they sent stop working.
-  - **success:** As D-7, D-8: after deactivation an invitation they sent keeps `inviter_name` (cancelled, its link answering `invitation_unusable`), a project they created keeps `created_by_name`, a membership they added keeps `added_by_name`, and the members read still names them (criterion 7); under D-8 option (b) the invitation read itself still answers their name. Their membership rows remain and the members read marks them `active: false`; adding a deactivated account is `account_deactivated`.
+  - **success:** As D-7, D-8: after deactivation an invitation they sent keeps `inviter_name` (cancelled, its link answering `invitation_unusable`), a project they created keeps `created_by_name`, a membership they added keeps `added_by_name`, and the members read still names them (criterion 7). Their membership rows remain and the members read marks them `active: false`; adding a deactivated account is `account_deactivated`.
 - **CAP-6**
   - **intent:** The open page of a deactivated or demoted person reacts on its next request.
   - **success:** As D-10: a deactivated person's next action on an open page, and a self-deactivated administrator's, bring the session-ended dialog; a demoted administrator's menu loses "Invite a person" and the list loses "Create project" without a reload, an open invite panel closes with focus returned (one showing a just-made link stays until closed); an invite refused `administrator_only` brings the session read.
 - **CAP-7**
   - **intent:** The deferred items that bind this story are met and recorded.
-  - **success:** Every row of `deferred-intake.md` marked Taken or Taken in part has its verdict met by the spec it names; after the rulings the orchestrator adds the dated lines to `deferred-work.md` (each row's verdict, A2's remaining owner moved to story 1.10, and D-13's line for story 1.10).
+  - **success:** Every row of `deferred-intake.md` marked Taken or Taken in part has its verdict met by the spec it names; the dated lines in `deferred-work.md` (each row's verdict, A2's remaining owner moved to story 1.10, D-13's entry for story 1.10, A5) were added with the rulings, and each build spec's record adds its own when built.
 
 ## Constraints
 
@@ -69,7 +69,7 @@ FR-67 says deactivating an account ends its sessions and prevents sign-in withou
 
 ### Always
 
-- Build to the decisions in `decisions.md` once ruled; a change to a ruling is recorded in `.memlog.md` first.
+- Build to the decisions in `decisions.md` as ruled on 2026-12-02; a change to a ruling is recorded in `.memlog.md` first.
 - One `bmad-build` session per spec file, strictly in the order of `stories.yaml` (1 → 4): specs 1–3 share `shared/routes.ts`, `server/api/handlers.ts` and `server/installation/Installation.ts`.
 - Local checks are targeted (Kevin's standing rule, 2026-11-29): `npm test`, `npm run typecheck`, `npm run test:server`, `npm run build`, plus, only in spec 4, its browser files in both projects. The whole browser suite runs in CI on the story's pull request. Each build record says so.
 

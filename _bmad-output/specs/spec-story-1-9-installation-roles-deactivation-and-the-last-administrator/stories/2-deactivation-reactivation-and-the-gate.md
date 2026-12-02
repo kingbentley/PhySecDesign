@@ -15,7 +15,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-9-installation-roles-deactivation-and-the-last-administrator/brownfield.md'
 ---
 
-> Builds to D-1, D-2, D-4 (deactivate, reactivate), D-5, D-6, D-8 and D-12 once ruled. Needs spec 1. Owns criteria 1, 3, 4, 9, 10, 11, 12 and 13. Takes deferred rows A3, B1, B2, B3 (the deletions), B4, B5, B6, C2.
+> Builds to D-1, D-2, D-4 (deactivate, reactivate), D-5, D-6, D-8 and D-12 as ruled on 2026-12-02. Needs spec 1. Owns criteria 1, 3, 4, 9, 10, 11, 12 and 13. Takes deferred rows A3, B1, B2, B3 (the deletions), B4, B5, B6, C2.
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 
@@ -29,7 +29,7 @@ context:
 
 **Always:**
 - Routes `accountDeactivate`, `accountReactivate` as D-4's table; administratorOnly, `bindsAccount`, `countsAsUse: true`; input checks as spec 1; refusals after the gate `account_not_found`, `user_changed` (also for a request to the current state with an old version), `last_administrator` (deactivating the last active administrator, in SQL as D-5); a request to the current state with the current version: success, nothing changed. Reactivating a deactivated administrator counts again.
-- Deactivate, in one `transactionSync` after the gate: `active = 0`, version +1; `SignInStore.endSessionsForDeactivation(accountId, now)` (new, public, synchronous: copies live sessions' and live tombstones' hashes into `sessions_deactivated` with D-1's `until`, then deletes the sessions with their details, pending rows, sign-in tickets and `twoStep.deleteAccountChecks(accountId)`); under D-8 (a), the account's unused invitations marked cancelled (`invitations.cancelled_at`, new), whose read and accept then answer `invitation_unusable`.
+- Deactivate, in one `transactionSync` after the gate: `active = 0`, version +1; `SignInStore.endSessionsForDeactivation(accountId, now)` (new, public, synchronous: copies live sessions' and live tombstones' hashes into `sessions_deactivated` with D-1's `until`, then deletes the sessions with their details, pending rows, sign-in tickets and `twoStep.deleteAccountChecks(accountId)`); the account's unused invitations marked cancelled (D-8) (`invitations.cancelled_at`, new), whose read and accept then answer `invitation_unusable`.
 - `sessions_deactivated` (`token_hash` PK, `user_id`, `until`; indexes on `until` and `user_id`) owned by `SignInStore`, `SESSIONS_DEACTIVATED_TABLE` exported, created if absent beside the session tables, pruned in bounded steps with them.
 - Reactivate, in one step: `active = 1`, version +1, `SignInStore.clearDeactivated(accountId)` (new, public, synchronous); no session created.
 - `Gate.decide` step 2 (D-2): no live session and a kept hash with `until` after the deciding time whose account is inactive → `access_changed`; a live session of an inactive account → `access_changed`; otherwise `not_signed_in`. Before the page binding, role and project; every gated class.
@@ -37,7 +37,7 @@ context:
 - `shared/refusal.ts`: `access_changed`'s comment as `wording.md`; text unchanged.
 - `callObject`: both changes never retried after a bare reset.
 
-**Ask First:** keeping session rows instead of deleting them (D-1 (b)); answering a read `not_signed_in` (D-2 (b)); D-8 if ruled other than (a).
+**Ask First:** keeping session rows instead of deleting them (D-1 (b)); answering a read `not_signed_in` (D-2 (b)); any change to D-8's cancelling.
 
 **Never:** changes to `attempt`, `complete` or `secondStep` (D-9); `src/`, `browser-tests/`; a deactivation check outside `gate.ts`.
 

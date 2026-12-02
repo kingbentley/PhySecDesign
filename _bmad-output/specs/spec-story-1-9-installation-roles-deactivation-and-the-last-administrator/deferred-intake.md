@@ -1,6 +1,6 @@
 # Story 1.9: deferred-work intake
 
-Every piece of deferred work found for story 1.9, with a verdict. Verdicts are proposals, ruled with the decisions they cite; the dated lines in `deferred-work.md` follow the rulings (CAP-7). Line numbers are each entry's `- source_spec:` line in `deferred-work.md` as read on 2026-12-02.
+Every piece of deferred work found for story 1.9, with a verdict. Verdicts were ruled with the decisions they cite on 2026-12-02; the dated lines are in `deferred-work.md` as dated updates on each entry and under "Deferred from: story 1.9 spec rulings (2026-12-02)" (CAP-7). Line numbers are each entry's `- source_spec:` line in `deferred-work.md` as read on 2026-12-02.
 
 ## What was searched
 
@@ -14,7 +14,7 @@ Counts: **14 distinct items** (10 entries in `deferred-work.md`, 4 found only in
 | # | Entry (line) | Summary | Owner today | Verdict | Spec |
 |---|---|---|---|---|---|
 | A1 | Story 1.4 spec 3, invite panel (249) | A same-account role change is applied by the visibility re-read but untested; when the role drops with the invite panel open, it unmounts without returning focus and keeps its loaded state. Also named by story 1.6's intake row 33 and story 1.8's row 35 (which adds nothing for installation roles) | story 1.9 | **Taken** (D-10): a browser test of the menu gaining and dropping "Invite a person" without a reload; the panel closes, focus returns to the account menu button, its state is dropped (a panel showing a just-made link stays until closed) | 4 |
-| A2 | Story 1.6 spec rulings, finding 31 (487) | The account name is saved last write wins on story 1.6's reading of standing rule 1; an administrator's rename makes it a field two people edit. Also in story 1.6's `decisions.md` and `deferred-intake.md`, story 1.7's row 55, story 1.8's row 55 (memberships took a version there) | story 1.9 | **Taken in part** (D-3, Kevin's): `users.version` raised by every change of name, role or state, the person's own rename included; story 1.9's changes carry it. Story 1.10 builds the administrator's rename and carries it; the dated line moves the remaining owner to story 1.10 | 1 |
+| A2 | Story 1.6 spec rulings, finding 31 (487) | The account name is saved last write wins on story 1.6's reading of standing rule 1; an administrator's rename makes it a field two people edit. Also in story 1.6's `decisions.md` and `deferred-intake.md`, story 1.7's row 55, story 1.8's row 55 (memberships took a version there) | story 1.9 | **Taken in part** (D-3, Kevin's, ruled 2026-12-02): `users.version` raised by every change of name, role or state, the person's own rename included; story 1.9's changes carry it. Story 1.10 builds the administrator's rename and carries it; the dated line moves the remaining owner to story 1.10 | 1 |
 | A3 | Story 1.8 spec rulings, D-7 and D-13 (746) | Mark sessions ended by deactivation so the gate answers `access_changed`; add the last-administrator rule to the source sweep's allow-list. Also story 1.8's `review-spec.md` leftovers (A2, A10) and D-7's note | story 1.9 | **Taken**: kept hashes (D-1) and the gate's answer (D-2); the sweep (D-12): the rule is SQL, needing no entry; `earlyAdmitted`'s entry count goes to 2 | 2 |
 | A4 | Story 1.8 spec 3, B4/E1/E2 (775) | The membership add accepts a deactivated account and the members read lists one unmarked. Also story 1.8 spec 3's leftover note 1 | story 1.9 | **Taken** (D-7): add refuses `account_deactivated`; the read gains `active`; rows kept | 3 |
 | B1 | `callObject` retries after a bare reset, story 1.1 (3) | Writes are never retried after a bare reset; the deployed proof is outstanding | deployed proof: future work (story 1.2's D-11) | **Taken** (constraint): the three changes without `idempotent`, with "a bare reset is not retried" tests; the read retried once. Deployed proof's owner unchanged | 1, 2 |
@@ -50,7 +50,7 @@ Counts: **14 distinct items** (10 entries in `deferred-work.md`, 4 found only in
 - **515** (`changePassword` and `hash_identity`; owner story 1.11): reactivation writes no hash.
 - **172** (cookie isolation by port), **56**, **260** (origin and public address behind a TLS proxy), **65**, **245** (deploy and deployed checks), **268**, **277** (story 1.5's phone check and recovery-code length), **337**, **631** (browser-test buffer errors; spec 4 runs its files alone), **721** (an account dialog when the prototype mounts): unrelated to roles or deactivation.
 
-## Leftovers for the dated lines (after the rulings)
+## Dated lines written with the rulings (2026-12-02)
 
 - A2's remaining owner: story 1.10 (the administrator's rename carries `users.version`).
 - D-13: story 1.10's page shows an Administration save refused `administrator_only` as "not saved: access changed".

@@ -6,7 +6,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Build to D-3, D-4 (read and role change), D-5 (demotion), D-6 and D-12 once ruled. Deferred rows A2 (in part),
+    Build to D-3, D-4 (read and role change), D-5 (demotion), D-6 and D-12 as ruled on 2026-12-02. Deferred rows A2 (in part),
     B1, B2, B4, B5, B6. shared/accounts.ts (new), shared/routes.ts, shared/refusal.ts, setupStore.ts,
     accountAdminStore.ts (new), accountStore.ts (changeName raises the version), Installation.ts, handlers.ts, the
     sweeps. The rule in SQL. The role change is never retried after a bare reset. Re-create a local installation
@@ -20,7 +20,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Build to D-1, D-2, D-4 (deactivate, reactivate), D-5, D-6, D-8 and D-12 once ruled. Deferred rows A3, B1, B2,
+    Build to D-1, D-2, D-4 (deactivate, reactivate), D-5, D-6, D-8 and D-12 as ruled on 2026-12-02. Deferred rows A3, B1, B2,
     B3 (deletions), B4, B5, B6, C2. Needs spec 1. signInStore.ts, gate.ts, twoStepStore.ts (earlyAdmitted),
     invitationStore.ts, accountAdminStore.ts, Installation.ts, handlers.ts, shared/routes.ts, shared/accounts.ts,
     shared/refusal.ts (comment only), tests/access-checks.test.mjs (one count), the sweeps. Changes never retried
@@ -34,7 +34,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Build to D-7, D-8 and D-9 once ruled. Deferred rows A4, B3 (tests), C1. Needs spec 2. membershipStore.ts,
+    Build to D-7, D-8 and D-9 as ruled on 2026-12-02. Deferred rows A4, B3 (tests), C1. Needs spec 2. membershipStore.ts,
     shared/projects.ts, shared/refusal.ts (account_deactivated), tests. No sign-in code change is expected (D-9);
     if a test shows one is needed, stop and raise it.
 - id: "4"
@@ -46,7 +46,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Build to D-10 once ruled. Uses specs 1 and 2's routes; built after spec 3 by order. src/ (the five clients,
+    Build to D-10 as ruled on 2026-12-02. Uses specs 1 and 2's routes; built after spec 3 by order. src/ (the five clients,
     main.jsx's unchecked-path message only, AccountMenu.jsx, the list's control) and a new
     browser-tests/account-state.spec.mjs only. Built alone on the machine. Real accounts only on
     signInServers(project)[1]. Targeted local checks: typecheck, unit, server, build, and in both projects

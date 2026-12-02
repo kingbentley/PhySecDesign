@@ -15,7 +15,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-9-installation-roles-deactivation-and-the-last-administrator/brownfield.md'
 ---
 
-> Builds to D-10 once ruled (and shows D-6's page). Uses specs 1 and 2's routes; built after spec 3 by order. Owns no criterion; supports criterion 3. Takes deferred rows A1 and A5.
+> Builds to D-10 as ruled on 2026-12-02 (and shows D-6's page). Uses specs 1 and 2's routes; built after spec 3 by order. Owns no criterion; supports criterion 3. Takes deferred rows A1 and A5.
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 

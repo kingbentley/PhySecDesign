@@ -1,4 +1,4 @@
-# Story 1.9: wording (draft, awaiting rulings; Claude's text)
+# Story 1.9: wording (frozen 2026-12-02; Claude's text, ruled with D-2 to D-10, D-3 and D-8 by Kevin, the rest Claude, accepted on Kevin's instruction, 2026-12-02)
 
 Exact text for every refusal this story adds or reuses. ‹…› marks a value filled in. A builder adds no other text; anything missing is raised, not invented. No message repeats an entered value (AD-22). Style follows `shared/refusal.ts`: a plain sentence on what happened, "Nothing was changed." where a change was refused, and the next step where there is one.
 
@@ -21,7 +21,7 @@ Exact text for every refusal this story adds or reuses. ‹…› marks a value 
 | `not_signed_in` | Sign in to do this. | An old cookie after reactivation or past its kept time; D-2's named exceptions |
 | `signin_failed` | That email and password do not match. | Sign-in of a deactivated account, and its completion after a deactivation (D-9) |
 | `second_step_expired` | This sign-in has expired. Sign in again with your email and password. | The second step after a deactivation removed the pending sign-in (D-9) |
-| `invitation_unusable` | This invitation link no longer works. It may have been used, replaced by a newer invitation, or expired. Ask an administrator for a new one. | A link of an invitation cancelled by its sender's deactivation (D-8 (a)); story 1.11 gives cancelled links their own wording |
+| `invitation_unusable` | This invitation link no longer works. It may have been used, replaced by a newer invitation, or expired. Ask an administrator for a new one. | A link of an invitation cancelled by its sender's deactivation (D-8); story 1.11 gives cancelled links their own wording |
 | `invalid_input` | (story 1.1's text, naming the field) | A malformed `userId`, `role` or `version` (D-4) |
 | `origin_refused` | (story 1.3's text) | The three changes without the app's header or from another origin (standing rule 13) |
 
