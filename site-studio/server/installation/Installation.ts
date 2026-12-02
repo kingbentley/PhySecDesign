@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Actor } from "../../shared/actor";
-import { TEST_ROUTES_ON } from "../../shared/testRoutes";
+import type { RouteId } from "../../shared/routes";
+import { TEST_ROUTES_ON, type TestRouteId } from "../../shared/testRoutes";
 import type { Env } from "../env";
 import { ObjectBase } from "../objects/ObjectBase";
 import type { SetupState } from "../../shared/setup";
@@ -89,13 +90,13 @@ import {
  * The routes `admit` serves (story 1.8, D-2): the gate's test routes (D-6). Story 2.1's project-room
  * routes will add theirs, deciding here and passing `Admitted` to the room in the same request.
  */
-export const ADMIT_ROUTES = ["testProjectRead", "testProjectChange", "testPersonOnly"] as const;
+export const ADMIT_ROUTES = ["testProjectRead", "testProjectChange", "testPersonOnly"] as const satisfies readonly TestRouteId[];
 
 /**
  * The production routes `admit` also serves (story 1.8, spec 5): the use ping, which is decided by
  * the gate (person only) and then records its use through the ungated `recordUse` (D-7).
  */
-export const ADMIT_PRODUCTION_ROUTES = ["sessionUse"] as const;
+export const ADMIT_PRODUCTION_ROUTES = ["sessionUse"] as const satisfies readonly RouteId[];
 
 /** `admit`'s input: the gate input the router built, passed unchanged by the handler. */
 export const admitInput = z.object({ gate: gateField }).strict();
@@ -110,7 +111,7 @@ export const MEMBERSHIP_ROUTES = {
   addProjectMember: ["projectMemberAdd"],
   changeProjectMemberRole: ["projectMemberRole"],
   removeProjectMember: ["projectMemberRemove"],
-} as const satisfies Record<string, readonly string[]>;
+} as const satisfies Record<string, readonly RouteId[]>;
 
 export const projectMembersOperationInput = z.object({ gate: gateField }).strict();
 export const addProjectMemberInput = z.object({ gate: gateField, memberId: accountIdField, role: memberRole }).strict();
@@ -128,7 +129,7 @@ export const PROJECT_ROUTES = {
   listProjects: ["projects"],
   createProject: ["projectCreate"],
   projectRecord: ["project"],
-} as const satisfies Record<string, readonly string[]>;
+} as const satisfies Record<string, readonly RouteId[]>;
 
 export const listProjectsInput = z.object({ gate: gateField }).strict();
 export const createProjectInput = z.object({ gate: gateField, name: projectNameField }).strict();
@@ -148,7 +149,20 @@ export const ACCOUNT_ROUTES = {
   changePassword: ["accountPassword"],
   endOtherSessions: ["signOutOthers"],
   accountCheck: ["accountPassword", "twoStepStart", "twoStepTurnOff", "twoStepRecoveryCodes"],
-} as const satisfies Record<string, readonly string[]>;
+} as const satisfies Record<string, readonly RouteId[]>;
+
+/**
+ * Two-step verification's operations the gate decides and the route each accepts (story 1.8, D-2,
+ * spec 6): the state read and the four completions. Their password checks go through `accountCheck`
+ * (`ACCOUNT_ROUTES`).
+ */
+export const TWO_STEP_ROUTES = {
+  twoStepState: ["twoStepState"],
+  startTwoStep: ["twoStepStart"],
+  confirmTwoStep: ["twoStepConfirm"],
+  turnOffTwoStep: ["twoStepTurnOff"],
+  renewRecoveryCodes: ["twoStepRecoveryCodes"],
+} as const satisfies Record<string, readonly RouteId[]>;
 
 /** The account's session list (story 1.6, D-4): the gate input only (story 1.8, spec 5). */
 export const accountSessionsInput = z.object({ gate: gateField }).strict();
@@ -158,7 +172,7 @@ export const endOtherSessionsInput = z.object({ gate: gateField }).strict();
 /** The invitation operation the gate decides and the route it accepts (story 1.8, D-2, spec 4). */
 export const INVITATION_ROUTES = {
   createInvitation: ["invite"],
-} as const satisfies Record<string, readonly string[]>;
+} as const satisfies Record<string, readonly RouteId[]>;
 
 export interface InstallationStatus {
   dataFormat: number;
@@ -503,23 +517,24 @@ export class Installation extends ObjectBase<Env> {
       },
     });
 
-    // Two-step verification (story 1.5, spec 2). Each identifies the account from the presented
-    // session cookie; the key arrives only in the input (D-22). Every one but the state read
-    // writes, and none is retried after a bare reset. Each one that writes is passed the real clock
-    // as its deciding clock, read once after its cryptography, so a ticket or set-up that expires
-    // while the cryptography runs is expired at the deciding step (story 1.6's D-15).
+    // Two-step verification (story 1.5, spec 2). Each is decided by the gate for its own routes
+    // (`TWO_STEP_ROUTES`, `ACCOUNT_ROUTES.accountCheck`; story 1.8, D-2, specs 5 and 6) in its
+    // deciding step; the key arrives only in the input (D-22). Every one but the state read
+    // writes, and none is retried after a bare reset. Each is passed the real clock as its deciding
+    // clock, read once after its cryptography, so a session that ends or a ticket or set-up that
+    // expires while the cryptography runs is refused or expired at the deciding step (story 1.6's D-15).
 
     // The signed-in account's state (D-12): writes nothing, so it may be retried.
     this.ops.set("twoStepState", {
       run: (raw): Promise<TwoStepState> => {
         const input = parseOperationInput(twoStepStateInput, raw);
-        return this.twoStep.twoStepState(input, Date.now());
+        return this.twoStep.twoStepState(input, TWO_STEP_ROUTES.twoStepState, Date.now(), () => Date.now());
       },
     });
 
     // Counts the password check of an account action as a sign-in attempt (D-5); answers the
     // stored hash and a ticket for the completion below. Decided by the gate for its routes (story
-    // 1.8, spec 5); the completions below still identify the account themselves until spec 6.
+    // 1.8, spec 5).
     this.ops.set("accountCheck", {
       run: (raw): Promise<AccountCheckCounted> => {
         const input = parseOperationInput(accountCheckInput, raw);
@@ -531,7 +546,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("startTwoStep", {
       run: (raw): Promise<TwoStepStarted> => {
         const input = parseOperationInput(startTwoStepInput, raw);
-        return this.twoStep.startTwoStep(input, Date.now(), () => Date.now());
+        return this.twoStep.startTwoStep(input, TWO_STEP_ROUTES.startTwoStep, Date.now(), () => Date.now());
       },
     });
 
@@ -539,7 +554,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("confirmTwoStep", {
       run: (raw): Promise<RecoveryCodesMade> => {
         const input = parseOperationInput(confirmTwoStepInput, raw);
-        return this.twoStep.confirmTwoStep(input, Date.now(), () => Date.now());
+        return this.twoStep.confirmTwoStep(input, TWO_STEP_ROUTES.confirmTwoStep, Date.now(), () => Date.now());
       },
     });
 
@@ -547,7 +562,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("turnOffTwoStep", {
       run: (raw): Promise<TwoStepTurnedOff> => {
         const input = parseOperationInput(turnOffTwoStepInput, raw);
-        return this.twoStep.turnOffTwoStep(input, Date.now(), () => Date.now());
+        return this.twoStep.turnOffTwoStep(input, TWO_STEP_ROUTES.turnOffTwoStep, Date.now(), () => Date.now());
       },
     });
 
@@ -555,7 +570,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("renewRecoveryCodes", {
       run: (raw): Promise<RecoveryCodesMade> => {
         const input = parseOperationInput(renewRecoveryCodesInput, raw);
-        return this.twoStep.renewRecoveryCodes(input, Date.now(), () => Date.now());
+        return this.twoStep.renewRecoveryCodes(input, TWO_STEP_ROUTES.renewRecoveryCodes, Date.now(), () => Date.now());
       },
     });
   }

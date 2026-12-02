@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { HASH_QUEUE_MAX_WAITING, hashPassword, hashQueue, toBase64, type PasswordHash } from "../server/auth/password";
 import { newSessionToken, pendingCookieName, sessionCookieName, sessionTokenHash } from "../server/auth/session";
 import { candidateSteps, stepAt, totpAt } from "../server/auth/totp";
-import { ACCOUNT_ROUTES, type Installation } from "../server/installation/Installation";
+import { ACCOUNT_ROUTES, TWO_STEP_ROUTES, type Installation } from "../server/installation/Installation";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import { PENDING_TABLE, SESSIONS_TABLE, secondStepOperationInput, type SignInCompleted, type SignInCompletion } from "../server/installation/signInStore";
 import { accountCheckInput, confirmTwoStepInput, startTwoStepInput } from "../server/installation/twoStepStore";
@@ -113,10 +113,10 @@ async function twoStepAccount(name: string) {
       ),
     ),
   ).ticket;
-  const started = valueOf(await inObject(name, (i) => i.twoStep.startTwoStep(startTwoStepInput.parse({ cookies, ticket, outcome: "success", deploymentKey: key }), T0)));
+  const started = valueOf(await inObject(name, (i) => i.twoStep.startTwoStep(startTwoStepInput.parse({ gate: gateInputFor("twoStepStart", cookies), ticket, outcome: "success", deploymentKey: key }), TWO_STEP_ROUTES.startTwoStep, T0)));
   const secret = base32Decode(started.secret)!;
   const code = await totpAt(secret, stepAt(T0));
-  valueOf(await inObject(name, (i) => i.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ cookies, setupId: started.setupId, code, deploymentKey: key }), T0)));
+  valueOf(await inObject(name, (i) => i.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ gate: gateInputFor("twoStepConfirm", cookies), setupId: started.setupId, code, deploymentKey: key }), TWO_STEP_ROUTES.confirmTwoStep, T0)));
   return { id, key, secret };
 }
 

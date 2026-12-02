@@ -6,7 +6,7 @@ import { toBase64 } from "../server/auth/password";
 import { newSessionToken, pendingCookieName, sessionCookieName, sessionTokenHash } from "../server/auth/session";
 import { stepAt, totpAt } from "../server/auth/totp";
 import { accountProfileInput, changeNameInput, changePasswordInput } from "../server/installation/accountStore";
-import { ACCOUNT_ROUTES, accountSessionsInput, endOtherSessionsInput, type Installation } from "../server/installation/Installation";
+import { ACCOUNT_ROUTES, TWO_STEP_ROUTES, accountSessionsInput, endOtherSessionsInput, type Installation } from "../server/installation/Installation";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import {
   MARKER_FLOORS_TABLE,
@@ -371,12 +371,12 @@ async function turnOnTwoStep(name: string, userId: string, key: string, at: numb
   const setup = await seedSession(name, userId, { signedInAt: at });
   const ticket = valueOf(await checkAt(name, setup.cookies, at, { purpose: "turn_on", deploymentKey: key })).ticket;
   const started = valueOf(
-    await inObject(name, (i) => i.twoStep.startTwoStep(startTwoStepInput.parse({ cookies: setup.cookies, ticket, outcome: "success", deploymentKey: key }), at)),
+    await inObject(name, (i) => i.twoStep.startTwoStep(startTwoStepInput.parse({ gate: gateInputFor("twoStepStart", setup.cookies), ticket, outcome: "success", deploymentKey: key }), TWO_STEP_ROUTES.startTwoStep, at)),
   );
   const secret = base32Decode(started.secret)!;
   const code = await totpAt(secret, stepAt(at));
   valueOf(
-    await inObject(name, (i) => i.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ cookies: setup.cookies, setupId: started.setupId, code, deploymentKey: key }), at)),
+    await inObject(name, (i) => i.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ gate: gateInputFor("twoStepConfirm", setup.cookies), setupId: started.setupId, code, deploymentKey: key }), TWO_STEP_ROUTES.confirmTwoStep, at)),
   );
   return { secret };
 }
@@ -768,7 +768,7 @@ describe("a change ends what was begun before it (deferred-intake row 9 (1))", (
     const changed = await changePasswordAt(name, s1.cookies, a, T0 + 2 * SECOND);
     // On the current session's new token: the ticket is gone, and was bound to the old hash and the old stored hash.
     expect(
-      await inObject(name, (i) => i.twoStep.turnOffTwoStep(turnOffTwoStepInput.parse({ cookies: changed.cookies, ticket: turnOff, outcome: "success" }), T0 + 3 * SECOND)),
+      await inObject(name, (i) => i.twoStep.turnOffTwoStep(turnOffTwoStepInput.parse({ gate: gateInputFor("twoStepTurnOff", changed.cookies), ticket: turnOff, outcome: "success" }), TWO_STEP_ROUTES.turnOffTwoStep, T0 + 3 * SECOND)),
     ).toEqual({ ok: false, code: "two_step_password_wrong" });
     expect(await countOf(name, TWO_STEP_TABLE, "account_id = ?", a)).toBe(1);
   });

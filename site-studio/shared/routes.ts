@@ -757,6 +757,9 @@ export const ROUTES = {
   }),
 } as const;
 
+/** A production route's id (story 1.8, spec 6): the lists of routes each gated operation accepts are typed by it, so a misspelt id does not compile. */
+export type RouteId = keyof typeof ROUTES;
+
 export const ROUTE_LIST: readonly RouteDeclaration[] = Object.values(ROUTES);
 
 /** Finds the declarations for a path, whatever their method. */

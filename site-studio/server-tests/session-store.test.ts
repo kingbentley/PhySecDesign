@@ -6,7 +6,7 @@ import { deviceLabel } from "../server/auth/device";
 import { toBase64 } from "../server/auth/password";
 import { newSessionToken, pendingCookieName, sessionCookieName, sessionTokenHash } from "../server/auth/session";
 import { stepAt, totpAt } from "../server/auth/totp";
-import { ACCOUNT_ROUTES, INVITATION_ROUTES, type Installation } from "../server/installation/Installation";
+import { ACCOUNT_ROUTES, TWO_STEP_ROUTES, INVITATION_ROUTES, type Installation } from "../server/installation/Installation";
 import { acceptInvitationInput, invitationSecretHash } from "../server/installation/invitationStore";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import {
@@ -223,7 +223,7 @@ describe("the idle limit (D-2; criteria 8, 18)", () => {
     await seedUser(name);
     const { cookies } = await signInAt(name, T0);
     const key = newDeploymentKey();
-    const state = (now: number) => inObject(name, (i) => i.twoStep.twoStepState(twoStepStateInput.parse({ cookies, deploymentKey: key }), now));
+    const state = (now: number) => inObject(name, (i) => i.twoStep.twoStepState(twoStepStateInput.parse({ gate: gateInputFor("twoStepState", cookies), deploymentKey: key }), TWO_STEP_ROUTES.twoStepState, now));
     const invite = (now: number) =>
       inObject(name, (i) => i.invitations.createInvitation({ email: `p${now}@acme.test`, name: "Pat Person", role: "standard", gate: gateInputFor("invite", cookies) }, INVITATION_ROUTES.createInvitation, now));
     expect((await state(T0 + IDLE_LIMIT_MS - 1)).ok).toBe(true);
@@ -376,7 +376,7 @@ describe("recording use (D-1 store side)", () => {
     const { cookies, hash } = await signInAt(name, T0);
     const key = newDeploymentKey();
     await infoAt(name, cookies, T0 + HOUR);
-    valueOf(await inObject(name, (i) => i.twoStep.twoStepState(twoStepStateInput.parse({ cookies, deploymentKey: key }), T0 + 2 * HOUR)));
+    valueOf(await inObject(name, (i) => i.twoStep.twoStepState(twoStepStateInput.parse({ gate: gateInputFor("twoStepState", cookies), deploymentKey: key }), TWO_STEP_ROUTES.twoStepState, T0 + 2 * HOUR)));
     expect(await lastUsedAt(name, hash)).toBe(T0);
     expect(await liveAt(name, cookies, T0 + IDLE_LIMIT_MS)).toBe(false);
   });
@@ -581,10 +581,10 @@ describe("no details row without its session (D-3)", () => {
         ),
       ),
     ).ticket;
-    const started = valueOf(await inObject(name, (i) => i.twoStep.startTwoStep(startTwoStepInput.parse({ cookies: setup.cookies, ticket, outcome: "success", deploymentKey: key }), T0)));
+    const started = valueOf(await inObject(name, (i) => i.twoStep.startTwoStep(startTwoStepInput.parse({ gate: gateInputFor("twoStepStart", setup.cookies), ticket, outcome: "success", deploymentKey: key }), TWO_STEP_ROUTES.startTwoStep, T0)));
     const secret = base32Decode(started.secret)!;
     const confirmCode = await totpAt(secret, stepAt(T0));
-    valueOf(await inObject(name, (i) => i.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ cookies: setup.cookies, setupId: started.setupId, code: confirmCode, deploymentKey: key }), T0)));
+    valueOf(await inObject(name, (i) => i.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ gate: gateInputFor("twoStepConfirm", setup.cookies), setupId: started.setupId, code: confirmCode, deploymentKey: key }), TWO_STEP_ROUTES.confirmTwoStep, T0)));
 
     // The browser presents session A at the password step and session B at the second step; both
     // have details rows (made by a use, as for sessions made before story 1.6).

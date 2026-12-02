@@ -140,6 +140,12 @@ describe("the route classes (story 1.8, D-3)", () => {
     expect(Object.fromEntries(ROUTE_LIST.map((route) => [route.id, route.class]))).toEqual(EXPECTED_CLASSES);
   });
 
+  it("are keyed by their own ids, production and test routes alike, so the route-id types (the keys) name what the gate compares (the ids; review of spec 6)", () => {
+    for (const [key, route] of Object.entries(ROUTES)) expect(route.id, key).toBe(key);
+    for (const [key, route] of Object.entries(TEST_ROUTES ?? {})) expect(route.id, key).toBe(key);
+    expect(TEST_ROUTES).not.toBeNull();
+  });
+
   it("keep sign-out, the session read, the pre-session routes and the second step public (deferred-intake row 28)", () => {
     for (const id of ["signOut", "session", "signIn", "secondStep", "acceptInvite", "invitationRead", "setup", "status", "setupState", "deploymentKeyState"] as const) {
       expect(ROUTES[id].class, id).toBe("public");

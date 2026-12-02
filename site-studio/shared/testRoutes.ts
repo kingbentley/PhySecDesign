@@ -115,6 +115,12 @@ function unclassifiedTestRoute(): UnclassifiedTestRoute {
 
 export type TestRoutes = ReturnType<typeof declareTestRoutes> & { testUnclassified: UnclassifiedTestRoute };
 
+/**
+ * A classified test route's id (story 1.8, spec 6): `admit`'s list of test routes is typed by it.
+ * `testUnclassified` is left out, as no operation may accept it (review of spec 6).
+ */
+export type TestRouteId = keyof ReturnType<typeof declareTestRoutes>;
+
 /** The six test routes by id, or null when they are off. */
 export const TEST_ROUTES: TestRoutes | null = TEST_ROUTES_ON ? { ...declareTestRoutes(), testUnclassified: unclassifiedTestRoute() } : null;
 

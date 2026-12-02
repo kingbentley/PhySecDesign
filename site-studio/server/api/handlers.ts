@@ -683,9 +683,10 @@ export const HANDLERS: RouteHandlers = {
     return { ok: true, value: { sessionsEnded: done.sessionsEnded }, cookies: [sessionCookieLine(done.identifier, done.sessionToken)] };
   },
 
-  // Two-step verification for the signed-in account (story 1.5, CAP-1, CAP-2, CAP-7, D-12). The
-  // installation object identifies the account from this installation's session cookie; with no
-  // live session every one is `not_signed_in`. The Worker's key goes only in the input (D-22).
+  // Two-step verification for the signed-in account (story 1.5, CAP-1, CAP-2, CAP-7, D-12). Each
+  // passes the router's gate input unchanged; the installation object's gate decides in the
+  // operation's deciding step (story 1.8, D-2, spec 6) and refuses a request without a live session.
+  // The Worker's key goes only in the input (D-22).
 
   // The state read: writes nothing, so retried once after a bare reset.
   async twoStepState(_input, env, context) {
@@ -694,7 +695,7 @@ export const HANDLERS: RouteHandlers = {
       namespace,
       id,
       "twoStepState",
-      { cookies: context.cookies, ...deploymentKeyInput(env) },
+      { gate: context.gate, ...deploymentKeyInput(env) },
       { idempotent: true },
     );
     if (!result.ok) return result;
@@ -709,7 +710,7 @@ export const HANDLERS: RouteHandlers = {
     if (!checked.ok) return checked;
     const { namespace, id } = installation(env);
     const started = await callObject<TwoStepStarted>(namespace, id, "startTwoStep", {
-      cookies: context.cookies,
+      gate: context.gate,
       ticket: checked.ticket,
       outcome: checked.outcome,
       ...deploymentKeyInput(env),
@@ -724,7 +725,7 @@ export const HANDLERS: RouteHandlers = {
   async twoStepConfirm(input, env, context) {
     const { namespace, id } = installation(env);
     const made = await callObject<RecoveryCodesMade>(namespace, id, "confirmTwoStep", {
-      cookies: context.cookies,
+      gate: context.gate,
       setupId: input.setupId,
       code: input.code,
       ...deploymentKeyInput(env),
@@ -740,7 +741,7 @@ export const HANDLERS: RouteHandlers = {
     if (!checked.ok) return checked;
     const { namespace, id } = installation(env);
     const done = await callObject<TwoStepTurnedOff>(namespace, id, "turnOffTwoStep", {
-      cookies: context.cookies,
+      gate: context.gate,
       ticket: checked.ticket,
       outcome: checked.outcome,
     });
@@ -755,7 +756,7 @@ export const HANDLERS: RouteHandlers = {
     if (!checked.ok) return checked;
     const { namespace, id } = installation(env);
     const made = await callObject<FreshRecoveryCodesMade>(namespace, id, "renewRecoveryCodes", {
-      cookies: context.cookies,
+      gate: context.gate,
       ticket: checked.ticket,
       outcome: checked.outcome,
       code: input.code,

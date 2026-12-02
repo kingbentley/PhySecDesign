@@ -7,7 +7,7 @@ import { toBase64 } from "../server/auth/password";
 import { fromBase64Url, newSessionToken, sessionCookieName, sessionTokenHash, sha256Hex, toHex } from "../server/auth/session";
 import { setupCodeFingerprint } from "../server/auth/setupCode";
 import { candidateSteps, matchingStep, stepAt, totpAt } from "../server/auth/totp";
-import { ACCOUNT_ROUTES, type Installation } from "../server/installation/Installation";
+import { ACCOUNT_ROUTES, TWO_STEP_ROUTES, type Installation } from "../server/installation/Installation";
 import { PROJECTS_TABLE } from "../server/installation/projectStore";
 import { PROJECT_MEMBERS_TABLE } from "../server/installation/membershipStore";
 import { gateInputFor } from "./signin-helpers";
@@ -137,7 +137,7 @@ function inObject<T>(name: string, run: (instance: Installation) => Promise<T> |
 }
 
 const state = (name: string, cookies: Record<string, string>, deploymentKey: string | null | undefined, now: number) =>
-  inObject<TwoStepState>(name, (i) => i.twoStep.twoStepState(twoStepStateInput.parse({ cookies, deploymentKey }), now));
+  inObject<TwoStepState>(name, (i) => i.twoStep.twoStepState(twoStepStateInput.parse({ gate: gateInputFor("twoStepState", cookies), deploymentKey }), TWO_STEP_ROUTES.twoStepState, now));
 
 const check = (
   name: string,
@@ -156,13 +156,13 @@ const check = (
   );
 
 const start = (name: string, cookies: Record<string, string>, ticket: string, outcome: "success" | "failure", deploymentKey: string | undefined, now: number) =>
-  inObject<TwoStepStarted>(name, (i) => i.twoStep.startTwoStep(startTwoStepInput.parse({ cookies, ticket, outcome, deploymentKey }), now));
+  inObject<TwoStepStarted>(name, (i) => i.twoStep.startTwoStep(startTwoStepInput.parse({ gate: gateInputFor("twoStepStart", cookies), ticket, outcome, deploymentKey }), TWO_STEP_ROUTES.startTwoStep, now));
 
 const confirm = (name: string, cookies: Record<string, string>, setupId: string, code: string, deploymentKey: string | undefined, now: number) =>
-  inObject<RecoveryCodesMade>(name, (i) => i.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ cookies, setupId, code, deploymentKey }), now));
+  inObject<RecoveryCodesMade>(name, (i) => i.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ gate: gateInputFor("twoStepConfirm", cookies), setupId, code, deploymentKey }), TWO_STEP_ROUTES.confirmTwoStep, now));
 
 const turnOff = (name: string, cookies: Record<string, string>, ticket: string, outcome: "success" | "failure", now: number) =>
-  inObject(name, (i) => i.twoStep.turnOffTwoStep(turnOffTwoStepInput.parse({ cookies, ticket, outcome }), now));
+  inObject(name, (i) => i.twoStep.turnOffTwoStep(turnOffTwoStepInput.parse({ gate: gateInputFor("twoStepTurnOff", cookies), ticket, outcome }), TWO_STEP_ROUTES.turnOffTwoStep, now));
 
 const renew = (
   name: string,
@@ -172,7 +172,7 @@ const renew = (
   code: string,
   deploymentKey: string | undefined,
   now: number,
-) => inObject<RecoveryCodesMade>(name, (i) => i.twoStep.renewRecoveryCodes(renewRecoveryCodesInput.parse({ cookies, ticket, outcome, code, deploymentKey }), now));
+) => inObject<RecoveryCodesMade>(name, (i) => i.twoStep.renewRecoveryCodes(renewRecoveryCodesInput.parse({ gate: gateInputFor("twoStepRecoveryCodes", cookies), ticket, outcome, code, deploymentKey }), TWO_STEP_ROUTES.renewRecoveryCodes, now));
 
 function valueOf<T>(outcome: Outcome<T>): T {
   if (!outcome.ok) throw new Error(`refused: ${outcome.code}`);
@@ -271,9 +271,9 @@ describe("keys of any length or null (D-22)", () => {
     const call = (operation: string, input: unknown) => callObject(env.INSTALLATION, idFor(name), operation, input);
     for (const deploymentKey of [null, "", "x".repeat(5000)]) {
       const inputs: [string, unknown][] = [
-        ["startTwoStep", { cookies, ticket: "a".repeat(64), outcome: "success", deploymentKey }],
-        ["confirmTwoStep", { cookies, setupId: "a".repeat(32), code: "123456", deploymentKey }],
-        ["renewRecoveryCodes", { cookies, ticket: "a".repeat(64), outcome: "success", code: "123456", deploymentKey }],
+        ["startTwoStep", { gate: gateInputFor("twoStepStart", cookies), ticket: "a".repeat(64), outcome: "success", deploymentKey }],
+        ["confirmTwoStep", { gate: gateInputFor("twoStepConfirm", cookies), setupId: "a".repeat(32), code: "123456", deploymentKey }],
+        ["renewRecoveryCodes", { gate: gateInputFor("twoStepRecoveryCodes", cookies), ticket: "a".repeat(64), outcome: "success", code: "123456", deploymentKey }],
       ];
       for (const [operation, input] of inputs) {
         const result = await call(operation, input);
@@ -553,7 +553,7 @@ describe("starting and confirming a set-up (D-10)", () => {
         return pending;
       };
       try {
-        return await refusedOr(() => instance.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ cookies, setupId: started.setupId, code, deploymentKey: key }), T0));
+        return await refusedOr(() => instance.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ gate: gateInputFor("twoStepConfirm", cookies), setupId: started.setupId, code, deploymentKey: key }), TWO_STEP_ROUTES.confirmTwoStep, T0));
       } finally {
         guard.encrypt = original;
       }
@@ -741,7 +741,7 @@ describe("fresh recovery codes (D-5, D-6)", () => {
       };
       try {
         return await refusedOr(() =>
-          instance.twoStep.renewRecoveryCodes(renewRecoveryCodesInput.parse({ cookies, ticket, outcome: "success", code, deploymentKey: key }), now),
+          instance.twoStep.renewRecoveryCodes(renewRecoveryCodesInput.parse({ gate: gateInputFor("twoStepRecoveryCodes", cookies), ticket, outcome: "success", code, deploymentKey: key }), TWO_STEP_ROUTES.renewRecoveryCodes, now),
         );
       } finally {
         guard.decrypt = original;
@@ -751,6 +751,116 @@ describe("fresh recovery codes (D-5, D-6)", () => {
     expect(JSON.stringify(await rowsOf(name, RECOVERY_CODES_TABLE))).toBe(codesBefore);
     expect((await rowsOf(name, TWO_STEP_TABLE))[0]!.last_step).toBe(stepAt(T0));
     expect(await emailFailures(name)).toBe(1);
+  });
+});
+
+describe("the two-step operations on the gate (story 1.8, D-2, spec 6)", () => {
+  it("each operation accepts only its own route, and refuses another route's gate input, none, or the old cookies input, writing nothing", async () => {
+    expect(TWO_STEP_ROUTES).toEqual({
+      twoStepState: ["twoStepState"],
+      startTwoStep: ["twoStepStart"],
+      confirmTwoStep: ["twoStepConfirm"],
+      turnOffTwoStep: ["twoStepTurnOff"],
+      renewRecoveryCodes: ["twoStepRecoveryCodes"],
+    });
+    const name = "gate-accepted-routes";
+    const { id } = await seedUser(name, EMAIL);
+    // Through the object, which reads the real clock.
+    const cookies = await sessionFor(name, id, Date.now());
+    const key = newDeploymentKey();
+    const call = (operation: string, input: unknown) => callObject(env.INSTALLATION, idFor(name), operation, input);
+    const codeOf = async (operation: string, input: unknown) => {
+      const result = await call(operation, input);
+      return result.ok ? "ok" : result.body.error.code;
+    };
+    const everything = async () =>
+      JSON.stringify(await Promise.all([...TWO_STEP_TABLES, SESSIONS_TABLE, "signin_email_failures", "signin_address_failures"].map((table) => rowsOf(name, table))));
+    const before = await everything();
+    const ticket = "a".repeat(64);
+    const bodies: Array<[string, string, (gate: unknown) => Record<string, unknown>]> = [
+      ["twoStepState", "twoStepState", (gate) => ({ gate, deploymentKey: key })],
+      ["startTwoStep", "twoStepStart", (gate) => ({ gate, ticket, outcome: "success", deploymentKey: key })],
+      ["confirmTwoStep", "twoStepConfirm", (gate) => ({ gate, setupId: "0".repeat(32), code: "000000", deploymentKey: key })],
+      ["turnOffTwoStep", "twoStepTurnOff", (gate) => ({ gate, ticket, outcome: "success" })],
+      ["renewRecoveryCodes", "twoStepRecoveryCodes", (gate) => ({ gate, ticket, outcome: "success", code: "000000", deploymentKey: key })],
+    ];
+    for (const [operation, own, body] of bodies) {
+      // My account's read, and every other two-step route: none is this operation's.
+      for (const route of ["account", ...bodies.map(([, other]) => other).filter((other) => other !== own)]) {
+        expect(await codeOf(operation, body(gateInputFor(route, cookies))), `${operation} on ${route}`).toBe("internal_error");
+      }
+      expect(await codeOf(operation, body(null)), operation).toBe("internal_error");
+      expect(await codeOf(operation, { ...body(undefined), gate: undefined, cookies }), operation).toBe("invalid_input");
+    }
+    expect(await everything()).toBe(before);
+    // Its own route admits it: the state read answers, the others reach their own refusals.
+    expect(await codeOf("twoStepState", bodies[0]![2](gateInputFor("twoStepState", cookies)))).toBe("ok");
+    expect(await codeOf("startTwoStep", bodies[1]![2](gateInputFor("twoStepStart", cookies)))).toBe("two_step_password_wrong");
+    expect(await codeOf("confirmTwoStep", bodies[2]![2](gateInputFor("twoStepConfirm", cookies)))).toBe("two_step_setup_expired");
+    expect(await codeOf("turnOffTwoStep", bodies[3]![2](gateInputFor("twoStepTurnOff", cookies)))).toBe("two_step_password_wrong");
+    expect(await codeOf("renewRecoveryCodes", bodies[4]![2](gateInputFor("twoStepRecoveryCodes", cookies)))).toBe("two_step_password_wrong");
+  });
+
+  it("a completion given another route's gate input is refused internal_error before its ticket is consumed (review of spec 6)", async () => {
+    const name = "gate-wiring-ticket-kept";
+    const { id } = await seedUser(name, EMAIL);
+    const cookies = await sessionFor(name, id, Date.now());
+    const key = newDeploymentKey();
+    const call = (operation: string, input: unknown) => callObject(env.INSTALLATION, idFor(name), operation, input);
+    const checked = await call("accountCheck", { gate: gateInputFor("twoStepStart", cookies), address: ADDRESS, purpose: "turn_on", deploymentKey: key });
+    if (!checked.ok) throw new Error(`accountCheck refused ${checked.body.error.code}`);
+    const ticket = (checked.value as { ticket: string }).ticket;
+    const wrong = gateInputFor("twoStepConfirm", cookies);
+    for (const [operation, body] of [
+      ["startTwoStep", { gate: wrong, ticket, outcome: "success", deploymentKey: key }],
+      ["turnOffTwoStep", { gate: wrong, ticket, outcome: "success" }],
+      ["renewRecoveryCodes", { gate: wrong, ticket, outcome: "success", code: "000000", deploymentKey: key }],
+    ] as const) {
+      const result = await call(operation, body);
+      expect(result.ok ? "ok" : result.body.error.code, operation).toBe("internal_error");
+      expect((await rowsOf(name, ACCOUNT_CHECK_TICKETS_TABLE)).map((row) => row.ticket), operation).toEqual([ticket]);
+    }
+  });
+
+  it("confirm is refused not_signed_in when the session ended between start and confirm, turning nothing on and keeping the set-up (I/O matrix)", async () => {
+    const name = "gate-ended-before-confirm";
+    const { cookies } = await withAccount(name);
+    const key = newDeploymentKey();
+    const { setupId, secretBytes } = await startedAt(name, cookies, key, T0);
+    const setups = await rowsOf(name, TWO_STEP_SETUPS_TABLE);
+    expect(setups).toHaveLength(1);
+    await runInDurableObject(stubFor(name), (_instance, s) => s.storage.sql.exec(`DELETE FROM ${SESSIONS_TABLE}`));
+    const now = T0 + STEP;
+    expect(await confirm(name, cookies, setupId, await totpAt(secretBytes, stepAt(now)), key, now)).toEqual({ ok: false, code: "not_signed_in" });
+    expect(await rowsOf(name, TWO_STEP_TABLE)).toEqual([]);
+    expect(await rowsOf(name, RECOVERY_CODES_TABLE)).toEqual([]);
+    expect(await rowsOf(name, TWO_STEP_SETUPS_TABLE)).toEqual(setups);
+  });
+
+  it("each operation is refused not_signed_in by the gate without a cookie or with an ended session, the completions still consuming their tickets and writing nothing else", async () => {
+    const name = "gate-signed-out";
+    const { id, cookies } = await withAccount(name);
+    const key = newDeploymentKey();
+    const { secret } = await turnedOnAt(name, cookies, key, T0);
+    const now = T0 + STEP;
+    // Signed in and last used 30 days before T0: past both limits (the limits themselves are the gate's tests').
+    const ended = await sessionFor(name, id, T0 - SESSION_MAX_AGE_MS);
+    for (const presented of [{}, ended]) {
+      const rows = await twoStepRows(name);
+      const code = await totpAt(secret, stepAt(now));
+      const turnOffTicket = await ticketFor(name, cookies, "turn_off", key, now);
+      const freshTicket = await ticketFor(name, cookies, "fresh_codes", key, now);
+      expect(await state(name, presented, key, now)).toEqual({ ok: false, code: "not_signed_in" });
+      expect(await confirm(name, presented, "0".repeat(32), code, key, now)).toEqual({ ok: false, code: "not_signed_in" });
+      expect(await start(name, presented, "a".repeat(64), "success", key, now)).toEqual({ ok: false, code: "not_signed_in" });
+      expect(await turnOff(name, presented, turnOffTicket, "success", now)).toEqual({ ok: false, code: "not_signed_in" });
+      expect(await renew(name, presented, freshTicket, "success", code, key, now)).toEqual({ ok: false, code: "not_signed_in" });
+      expect(await twoStepRows(name)).toBe(rows);
+      // The completions consumed their tickets whatever followed (story 1.5, D-5).
+      for (const used of [turnOffTicket, freshTicket]) {
+        expect((await rowsOf(name, ACCOUNT_CHECK_TICKETS_TABLE)).filter((row) => row.ticket === used)).toEqual([]);
+      }
+    }
   });
 });
 

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { toBase64 } from "../server/auth/password";
 import { newSessionToken, pendingCookieName, sessionCookieName, sessionTokenHash } from "../server/auth/session";
 import { stepAt, totpAt } from "../server/auth/totp";
-import { ACCOUNT_ROUTES, accountSessionsInput, endOtherSessionsInput, INVITATION_ROUTES, type Installation } from "../server/installation/Installation";
+import { ACCOUNT_ROUTES, TWO_STEP_ROUTES, accountSessionsInput, endOtherSessionsInput, INVITATION_ROUTES, type Installation } from "../server/installation/Installation";
 import { acceptInvitationInput, invitationSecretHash } from "../server/installation/invitationStore";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import {
@@ -267,12 +267,12 @@ async function turnOnTwoStep(name: string, userId: string, key: string, at: numb
     ),
   ).ticket;
   const started = valueOf(
-    await inObject(name, (i) => i.twoStep.startTwoStep(startTwoStepInput.parse({ cookies: setup.cookies, ticket, outcome: "success", deploymentKey: key }), at)),
+    await inObject(name, (i) => i.twoStep.startTwoStep(startTwoStepInput.parse({ gate: gateInputFor("twoStepStart", setup.cookies), ticket, outcome: "success", deploymentKey: key }), TWO_STEP_ROUTES.startTwoStep, at)),
   );
   const secret = base32Decode(started.secret)!;
   const code = await totpAt(secret, stepAt(at));
   valueOf(
-    await inObject(name, (i) => i.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ cookies: setup.cookies, setupId: started.setupId, code, deploymentKey: key }), at)),
+    await inObject(name, (i) => i.twoStep.confirmTwoStep(confirmTwoStepInput.parse({ gate: gateInputFor("twoStepConfirm", setup.cookies), setupId: started.setupId, code, deploymentKey: key }), TWO_STEP_ROUTES.confirmTwoStep, at)),
   );
   return { secret, setup };
 }
@@ -652,7 +652,7 @@ describe("the session_rotations tombstone (collision C1 as ruled)", () => {
     expect(await recordUseAt(name, current.cookies, within)).toEqual({ identifier: ended.identifier, live: false });
     expect(await listAt(name, current.cookies, within)).toEqual({ ok: false, code: "not_signed_in" });
     expect(await endOthersAt(name, current.cookies, a, within)).toEqual({ ok: false, code: "not_signed_in" });
-    expect(await inObject(name, (i) => i.twoStep.twoStepState(twoStepStateInput.parse({ cookies: current.cookies, deploymentKey: key }), within))).toEqual({
+    expect(await inObject(name, (i) => i.twoStep.twoStepState(twoStepStateInput.parse({ gate: gateInputFor("twoStepState", current.cookies), deploymentKey: key }), TWO_STEP_ROUTES.twoStepState, within))).toEqual({
       ok: false,
       code: "not_signed_in",
     });
@@ -885,7 +885,7 @@ describe("a sign-out on a replaced or rotated-away cookie ends its successor (Ke
     expect(await recordUseAt(name, current.cookies, within)).toMatchObject({ live: false });
     expect(await listAt(name, current.cookies, within)).toEqual({ ok: false, code: "not_signed_in" });
     expect(await endOthersAt(name, current.cookies, a, within)).toEqual({ ok: false, code: "not_signed_in" });
-    expect(await inObject(name, (i) => i.twoStep.twoStepState(twoStepStateInput.parse({ cookies: current.cookies, deploymentKey: key }), within))).toEqual({
+    expect(await inObject(name, (i) => i.twoStep.twoStepState(twoStepStateInput.parse({ gate: gateInputFor("twoStepState", current.cookies), deploymentKey: key }), TWO_STEP_ROUTES.twoStepState, within))).toEqual({
       ok: false,
       code: "not_signed_in",
     });
