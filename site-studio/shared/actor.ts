@@ -14,3 +14,12 @@ export const actorSchema = z
   .strict();
 
 export type Actor = z.infer<typeof actorSchema>;
+
+/**
+ * A recorded `via` as the stores write it (story 1.8, PR 19 review round 1): null for a signed-in
+ * person, otherwise the via's JSON text. The parameter is typed wider than today's `via` (null only)
+ * so the stores keep a token's via when story 1.19 widens the type, without a change of their own.
+ */
+export function viaText(via: Actor["via"] | Readonly<Record<string, unknown>>): string | null {
+  return via === null ? null : JSON.stringify(via);
+}

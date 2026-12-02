@@ -789,7 +789,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Three stores write how an actor acted with the same expression (`actor.via === null ? null : JSON.stringify(actor.via)`) into `projects.created_via`, `project_members.added_via` and `invitations.inviter_via`. When story 1.19 widens `via` to a token's id and name, one helper should write that JSON so its shape is decided in one place, with a test of a non-null `via`.
   evidence: `projectStore.ts` `createProject`, `membershipStore.ts` `addMember`, `invitationStore.ts` `createInvitation`; `shared/actor.ts` types `via` as `z.null()` today, so no test can make it non-null.
   owner: story 1.19.
-  Status: open, deferred.
+  update (2026-12-02, pull request 19 review round 1, Codacy's "unnecessary conditional" on the three expressions): the helper now exists. `viaText` in `shared/actor.ts` answers null for a person and the JSON text otherwise, with a parameter typed wider than today's `via`, and all three stores write through it; `server-tests/gate-input-and-via.test.ts` passes it a non-null via directly. What remains for story 1.19: widen `via` in `actorSchema`, and test a non-null `via` written through a store.
+  Status: open, narrowed; owner story 1.19.
 
 ## Deferred from: story 1.8 spec 5 (2026-12-02)
 

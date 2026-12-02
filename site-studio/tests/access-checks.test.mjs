@@ -13,9 +13,16 @@
 // function, so a new check in a listed function fails as surely as one in an unlisted file, and a
 // listed use that is gone fails too (the list never outlives the code). Comments are not read:
 // block comments, also inside a line, and lines starting with `//`. A `//` comment after code on the
-// same line is read, so it may fail the sweep, never pass it.
+// same line is read, so it may fail the sweep, never pass it. A line is read left to right, so a
+// quoted string or a `//` comment is recognised before a block comment's delimiters: a `/*` written
+// in either opens no block comment (PR 19 review round 1).
 //
-// Limits (review of spec 6): the sweep reads text, not a parse tree. A code built by concatenation,
+// Limits (review of spec 6): the sweep reads text, not a parse tree. A regular expression literal is
+// not recognised as one: a quote in it is taken to open a string, and a `/*` or `//` in it to start a
+// comment; a string taken wrongly only makes the sweep read more, but a `/*` so taken hides the code
+// up to the next `*/` (review round 1). Nor is a template literal nested inside another's `${…}`: its
+// opening backtick is taken to close the outer one, so a `/*` later in the outer literal's text would
+// hide code the same way. A code built by concatenation,
 // or taken from a constant whose name is not the code, is not seen; nor is a role named through a
 // constant. `within` is the nearest function, method or handler declared above the line, which fits
 // this code base's layout (methods and handlers at two spaces, functions at the top level); two
@@ -154,30 +161,47 @@ function enclosingName(lines, index) {
   return "(top level)";
 }
 
-/** Each line's code with its comments blanked: block comments (across lines too, or inside one) and `//` lines. */
+/**
+ * Each line's code with its comments blanked: block comments (across lines too, or inside one) and
+ * `//` lines. Read left to right, so a quoted string or a `//` comment is recognised before a block
+ * comment's delimiters: a `/*` inside either opens nothing (PR 19 review round 1). A `//` comment after
+ * code is kept, as code. A template literal may run on to later lines; a single or double quote ends
+ * with its line.
+ */
 function codeLines(lines) {
   let inBlock = false;
+  let quote = null;
   return lines.map((line) => {
+    const startsInString = quote !== null;
     let code = "";
-    let rest = line;
-    while (rest.length > 0) {
+    let at = 0;
+    while (at < line.length) {
       if (inBlock) {
-        const end = rest.indexOf("*/");
+        const end = line.indexOf("*/", at);
         if (end < 0) break;
-        rest = rest.slice(end + 2);
+        at = end + 2;
         inBlock = false;
-      } else {
-        const start = rest.indexOf("/*");
-        if (start < 0) {
-          code += rest;
-          break;
-        }
-        code += rest.slice(0, start);
-        rest = rest.slice(start + 2);
+      } else if (quote !== null) {
+        const char = line[at];
+        const step = char === "\\" ? 2 : 1;
+        code += line.slice(at, at + step);
+        at += step;
+        if (char === quote) quote = null;
+      } else if (line.startsWith("//", at)) {
+        code += line.slice(at);
+        break;
+      } else if (line.startsWith("/*", at)) {
         inBlock = true;
+        at += 2;
+      } else {
+        const char = line[at];
+        if (char === '"' || char === "'" || char === "`") quote = char;
+        code += char;
+        at += 1;
       }
     }
-    return code.trim().startsWith("//") ? "" : code;
+    if (quote === '"' || quote === "'") quote = null;
+    return !startsInString && code.trim().startsWith("//") ? "" : code;
   });
 }
 
@@ -314,6 +338,58 @@ describe("no access check outside the gate (story 1.8, D-13; criterion 2; deferr
         [2, "f", "gate code"],
         [4, "f", "gate code"],
       ],
+    );
+  });
+
+  it("does not take a /* in a // comment or a string for a block comment, so the code after it is read (PR 19 review round 1)", () => {
+    const { unlisted } = sweep([
+      {
+        file: "server/api/slash-star.ts",
+        text: [
+          "// Matches paths like /api/* only.",
+          "function g() {",
+          '  throw new OperationRefusal("administrator_only");',
+          "}",
+          "function h() {",
+          '  const glob = "/api/*"; // and a /* here',
+          "  const tail = `/*",
+          "  ` + '/*';",
+          '  return refused("access_changed");',
+          "}",
+          "/* a real",
+          '   "not_signed_in" block */',
+          "function k() {",
+          '  return refused("account_changed");',
+          "}",
+        ].join("\n"),
+      },
+    ]);
+    assert.deepEqual(
+      unlisted.map((hit) => [hit.line, hit.within, hit.rule]),
+      [
+        [3, "g", "gate code"],
+        [9, "h", "gate code"],
+        [14, "k", "gate code"],
+      ],
+    );
+  });
+
+  it("keeps a string open past an escaped quote and the other kind of quote, and never blanks a template literal's line that starts with //", () => {
+    const { unlisted } = sweep([
+      {
+        file: "server/api/quotes.ts",
+        text: [
+          "function m() {",
+          `  const a = "say \\"/*\\" now"; const b = "it's /*";`,
+          "  const c = `one",
+          '// two ${"x"}`; return refused("not_signed_in");',
+          "}",
+        ].join("\n"),
+      },
+    ]);
+    assert.deepEqual(
+      unlisted.map((hit) => [hit.line, hit.within, hit.rule]),
+      [[4, "m", "gate code"]],
     );
   });
 

@@ -555,8 +555,11 @@ export class TwoStepStore implements TwoStepAccess {
     // Cryptography and reads that need no deciding first. An early decision fails before the
     // cryptography; the one in the deciding step below binds (story 1.8, D-2).
     const caller = await this.gate.identify(input.gate);
-    // A wiring fault, decided before anything that depends on the session (review of spec 5).
-    if (ACCOUNT_CHECK_ROUTE_OF_PURPOSE[input.purpose] !== caller.gate?.route) throw new OperationRefusal("internal_error");
+    // A wiring fault, decided before anything that depends on the session (review of spec 5): a
+    // missing gate input (which `identify` above accepts; this line refuses it), or one for another
+    // purpose's route.
+    const gate = caller.gate;
+    if (gate === null || ACCOUNT_CHECK_ROUTE_OF_PURPOSE[input.purpose] !== gate.route) throw new OperationRefusal("internal_error");
     const early = this.gate.decide(caller, now, accepts);
     const tokenHash = early.session.tokenHash;
     const before = this.accountRow(early.actor.accountId);
@@ -564,7 +567,7 @@ export class TwoStepStore implements TwoStepAccess {
     // The key's status only for the actions that use the key (an explicit list, story 1.6, D-5).
     const status = needsKey(input.purpose) ? await this.keyGuard.keyStatus(input.deploymentKey) : null;
     // The gate input's cookies are the request's (the marker cookie among them).
-    const { emailKey, marker } = await this.signIn.countingInputs(before.email, caller.gate?.cookies ?? {}, now);
+    const { emailKey, marker } = await this.signIn.countingInputs(before.email, gate.cookies, now);
     const ticket = randomHex(TICKET_BYTES);
 
     // From here to the return there is no await: the checks, the counting and the ticket are one

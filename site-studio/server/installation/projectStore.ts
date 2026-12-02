@@ -1,3 +1,4 @@
+import { viaText } from "../../shared/actor";
 import type { MembershipRole, ProjectReply, ProjectsReply } from "../../shared/projects";
 import { OperationRefusal } from "../objects/ObjectBase";
 import type { Gate, GateInput } from "./gate";
@@ -147,7 +148,7 @@ export class ProjectStore {
         input.name,
         actor.accountId,
         actor.name,
-        actor.via === null ? null : JSON.stringify(actor.via),
+        viaText(actor.via),
         decideAt,
       );
       return { id, name: input.name };

@@ -1,4 +1,4 @@
-import type { Actor } from "../../shared/actor";
+import { viaText, type Actor } from "../../shared/actor";
 import type { MembershipRole, ProjectMember, ProjectMembersReply } from "../../shared/projects";
 import { OperationRefusal } from "../objects/ObjectBase";
 import { NAME_ORDER } from "./projectStore";
@@ -122,7 +122,7 @@ export class MembershipStore {
     const existing = this.membershipRow(projectId, memberId);
     if (existing?.role) throw new OperationRefusal("member_exists");
     const version = existing ? existing.version + 1 : 1;
-    const via = actor.via === null ? null : JSON.stringify(actor.via);
+    const via = viaText(actor.via);
     this.sql.exec(
       `INSERT INTO ${PROJECT_MEMBERS_TABLE} (project_id, account_id, role, version, added_by, added_by_name, added_via, added_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { viaText } from "../../shared/actor";
 import { INVITATION_TTL_MS, inviteInput, type InvitationRole } from "../../shared/invitation";
 import { normaliseEmail, personNameField } from "../../shared/setup";
 import { newMarkerId } from "../auth/marker";
@@ -216,7 +217,7 @@ export class InvitationStore {
         input.role,
         actor.accountId,
         actor.name,
-        actor.via === null ? null : JSON.stringify(actor.via),
+        viaText(actor.via),
         decideAt,
         expiresAt,
       );

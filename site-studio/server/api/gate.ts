@@ -37,7 +37,9 @@ export function gateFor(route: Pick<ServedRoute, "id" | "class" | "projectField"
   if (!isGatedClass(route.class)) return null;
   const fields = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
   const valueOf = (key: string | undefined): string | null => {
-    if (key === undefined) return null;
+    // Only the input's own property is read, never one it inherits (PR 19 review round 1). The key is
+    // the route's declared field name, never request data.
+    if (key === undefined || !Object.hasOwn(fields, key)) return null;
     const value = fields[key];
     return typeof value === "string" ? value : null;
   };
