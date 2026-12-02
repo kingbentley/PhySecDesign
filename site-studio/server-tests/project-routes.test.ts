@@ -120,11 +120,13 @@ describe("creating a project through the route (criteria 2, 11; CAP-2)", { timeo
     expect(second.id).not.toBe(first.id);
     const response = await list(admin);
     expect(response.status).toBe(200);
-    const body = (await response.json()) as { canCreate: boolean; projects: { id: string; name: string; createdAt: string }[] };
+    const body = (await response.json()) as { canCreate: boolean; projects: { id: string; name: string; createdAt: string; role: string }[] };
     expect(body.canCreate).toBe(true);
     expect(body.projects.map((project) => project.id).sort()).toEqual([first.id, second.id].sort());
     expect(body.projects.map((project) => project.name)).toEqual(["Head office", "Head office"]);
     for (const project of body.projects) expect(new Date(project.createdAt).toISOString()).toBe(project.createdAt);
+    // An administrator's list answers every project with the role editor (story 1.8, D-11).
+    for (const project of body.projects) expect(project.role).toBe("editor");
   });
 
   it("refuses a name of 0 characters after trimming or of 121 invalid_input naming name, and accepts 1 and 120, stored trimmed", async () => {
@@ -239,7 +241,7 @@ describe("the list and the record read (supporting 1, criteria 9, 10)", { timeou
 });
 
 describe("a standard member through the routes (story 1.8: criterion 15, supporting 4; D-11)", { timeout: 120_000 }, () => {
-  it("lists a member's projects only, sorted, in story 1.7's reply shape with no create, and reads each; a project the member is not in, or was removed from, is project_not_found", async () => {
+  it("lists a member's projects only, sorted, each with the member's role and no create, and reads each; a project the member is not in, or was removed from, is project_not_found", async () => {
     const admin = await administrator("member");
     const s = await created(admin, "Site S");
     const r = await created(admin, "Room R");
@@ -252,11 +254,12 @@ describe("a standard member through the routes (story 1.8: criterion 15, support
 
     const response = await list(member);
     expect(response.status).toBe(200);
-    const body = (await response.json()) as { canCreate: boolean; projects: { id: string; name: string; createdAt: string }[] };
+    const body = (await response.json()) as { canCreate: boolean; projects: { id: string; name: string; createdAt: string; role: string }[] };
     expect(body.canCreate).toBe(false);
     expect(body.projects.map((project) => project.id)).toEqual([p.id, q.id]);
-    // The reply keeps story 1.7's shape until spec 7 adds the role.
-    for (const project of body.projects) expect(Object.keys(project).sort()).toEqual(["createdAt", "id", "name"]);
+    // Each item carries the member's role, the strings the page shows as Editor and Viewer (spec 7).
+    expect(body.projects.map((project) => project.role)).toEqual(["viewer", "editor"]);
+    for (const project of body.projects) expect(Object.keys(project).sort()).toEqual(["createdAt", "id", "name", "role"]);
 
     for (const project of [p, q]) {
       const read = await record(member, project.id);
@@ -264,9 +267,10 @@ describe("a standard member through the routes (story 1.8: criterion 15, support
       expect(await read.json()).toEqual({ id: project.id, name: project.name });
     }
     for (const project of [r, s]) await refusal(await record(member, project.id), 404, "project_not_found");
-    // The administrator still lists every project.
-    const all = (await (await list(admin)).json()) as { projects: { id: string }[] };
+    // The administrator still lists every project, each as an Editor (FR-68), whatever the memberships.
+    const all = (await (await list(admin)).json()) as { projects: { id: string; role: string }[] };
     expect(all.projects.map((project) => project.id)).toEqual([p.id, q.id, r.id, s.id]);
+    expect(all.projects.map((project) => project.role)).toEqual(["editor", "editor", "editor", "editor"]);
   });
 });
 

@@ -43,13 +43,10 @@ export interface CreateProjectInput {
   name: string;
 }
 
-/** One project the caller may open, with the caller's role in it (D-11). */
-export type ListedProject = ProjectsReply["projects"][number] & { role: MembershipRole };
+/** One project the caller may open, with the caller's role in it (D-11): the list reply's item. */
+export type ListedProject = ProjectsReply["projects"][number];
 
-/**
- * What the list operation answers (D-11): each project with the caller's role in it. The route keeps
- * story 1.7's reply shape until spec 7 adds the role to it.
- */
+/** What the list operation answers (D-11): each project with the caller's role in it, as the route answers it. */
 export interface ProjectsListed {
   canCreate: boolean;
   projects: ListedProject[];

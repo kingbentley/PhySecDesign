@@ -101,8 +101,14 @@ export const projectMemberRemoveReply = z.object({ removed: z.literal(true) }).s
 export type ProjectMember = z.infer<typeof projectMember>;
 export type ProjectMembersReply = z.infer<typeof projectMembersReply>;
 
-/** One project as the list shows it (D-2): its identifier, name and creation time (UTC, ISO 8601). */
-export const projectListItem = z.object({ id: projectIdField, name: z.string(), createdAt: z.iso.datetime() }).strict();
+/**
+ * One project as the list shows it (story 1.7's D-2): its identifier, name and creation time (UTC,
+ * ISO 8601), and the caller's role in it (story 1.8, D-11): a member's role, `editor` on every
+ * project for an administrator (FR-68).
+ */
+export const projectListItem = z
+  .object({ id: projectIdField, name: z.string(), createdAt: z.iso.datetime(), role: memberRole })
+  .strict();
 
 /** The list (D-2, D-3): whether the caller may create a project, and the projects, sorted by name, then creation time, then identifier. */
 export const projectsReply = z.object({ canCreate: z.boolean(), projects: z.array(projectListItem) }).strict();

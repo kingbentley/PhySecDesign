@@ -45,6 +45,9 @@ body.projects-open{min-width:0;background:#fafbf9}
 .projects-list a{display:inline-flex;align-items:center;min-height:32px;min-width:0;color:#005a52;font-size:16px;font-weight:700;overflow-wrap:anywhere}
 .projects-list a:hover{color:#007e73}
 .projects-list a:focus-visible{outline:2px solid #007e73;outline-offset:2px}
+/* The caller's role after the name (story 1.8, D-11): plain text, not a status shape (standing rule 3);
+   its auto margin keeps it beside the name, with the creation date at the row's end. */
+.projects-role{margin-right:auto;color:#36413d;font-size:14px;font-weight:600}
 .projects-created{color:#4f5b57;font-size:14px}
 
 @media(max-width:850px){

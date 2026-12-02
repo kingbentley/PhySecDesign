@@ -798,3 +798,11 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: each list is pinned by a store or gate test, so a slip fails a test today; the type is the cheaper guard once spec 6 moves the remaining two-step operations, which adds more lists.
   owner: story 1.8, spec 6.
   Status: done (story 1.8 spec 6, 2026-12-02): `RouteId` (the keys of `ROUTES`, `shared/routes.ts`) and `TestRouteId` (`shared/testRoutes.ts`) type every list named here and spec 6's `TWO_STEP_ROUTES` with `satisfies`; a misspelt id fails `tsc` (checked by hand with `twoStepTurnof`, `TS2820`). The stores' `accepts` parameters stay `readonly string[]`, since the typed lists are the only values passed to them.
+
+## Deferred from: story 1.8 spec 7 (2026-12-02)
+
+- source_spec: `_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/stories/6-two-step-on-the-gate-and-the-sweep.md` (its leftover note 2, carried to spec 7)
+  summary: The router's handler context still carries `cookies` for gated routes, which spec 1 kept beside `gate`. Since spec 6 no gated handler decides access from it; its remaining readers on gated routes are the use recording, which stays ungated by D-7 (`recordUse`, called by the router's `recordRouteUse` for every counted route and by the `sessionUse` handler). Narrowing what gated handlers receive, so a later handler cannot decide from raw cookies by mistake while the use recording keeps its cookies, is a clean-up of spec 1's choice to keep both.
+  evidence: `server/api/router.ts` `requestContext` gives cookies to every route that gets the session cookie, gated classes included; in `server/api/handlers.ts` `context.cookies` is read by `recordUse` (through `recordRouteUse` and `sessionUse`), the pending-cookie helpers and the public handlers (`session`, `signIn`, `secondStep`, `signOut`, `acceptInvite`). Spec 6's note said no gated handler reads it; `sessionUse` does, through `recordUse`, for the use it records. Spec 7 changes no server rule, so nothing is removed here.
+  owner: story 1.19 (tokens add a caller kind to the gate's input and the handler context), or sooner any story that changes `requestContext`.
+  Status: open, deferred.

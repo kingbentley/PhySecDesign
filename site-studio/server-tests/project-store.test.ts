@@ -12,7 +12,7 @@ import { PROJECTS_TABLE, type ProjectsListed } from "../server/installation/proj
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import { SESSIONS_TABLE } from "../server/installation/signInStore";
 import type { ObjectBase } from "../server/objects/ObjectBase";
-import { PROJECT_ID_PATTERN, PROJECT_NAME_MAX, projectNameField, type MembershipRole } from "../shared/projects";
+import { PROJECT_ID_PATTERN, PROJECT_NAME_MAX, projectNameField, projectsReply, type MembershipRole } from "../shared/projects";
 import { checkInput, projectCreateInput, ROUTES } from "../shared/routes";
 import { SESSION_MAX_AGE_MS } from "../shared/signin";
 import { tableExists } from "./helpers";
@@ -456,6 +456,16 @@ describe("the routes each operation accepts (story 1.8, D-2; spec 4)", { timeout
     // Each one's own route admits it.
     for (const [operation, extra] of Object.entries(extras)) {
       expect((await call(operation, { gate: gateFor(accepted[operation]![0]!), ...extra })).ok, operation).toBe(true);
+    }
+  });
+});
+
+describe("the list reply's role (story 1.8, D-11; spec 7)", () => {
+  it("requires each item's role, editor or viewer, and refuses an item with none or another value", () => {
+    const item = { id: "11111111-1111-4111-8111-111111111111", name: "Harbour", createdAt: "2026-11-30T09:00:00.000Z" };
+    for (const role of ["editor", "viewer"]) expect(projectsReply.safeParse({ canCreate: false, projects: [{ ...item, role }] }).success).toBe(true);
+    for (const projects of [[item], [{ ...item, role: "owner" }], [{ ...item, role: "Editor" }], [{ ...item, role: null }]]) {
+      expect(projectsReply.safeParse({ canCreate: false, projects }).success).toBe(false);
     }
   });
 });

@@ -770,14 +770,16 @@ export const HANDLERS: RouteHandlers = {
   // object's gate decides in the same step as its read or write (story 1.8, D-2).
 
   // The list: read-only, so retried once after a bare reset; a GET, so no use is recorded. The
-  // object answers each project with the caller's role; the reply keeps story 1.7's shape until
-  // story 1.8's spec 7 adds the role to it.
+  // object answers each project with the caller's role, which the reply carries (story 1.8, D-11).
   async projects(_input, env, context) {
     const { namespace, id } = installation(env);
     const listed = await callObject<ProjectsListed>(namespace, id, "listProjects", { gate: context.gate }, { idempotent: true });
     if (!listed.ok) return listed;
     const { canCreate, projects } = listed.value;
-    return { ok: true, value: { canCreate, projects: projects.map(({ id: projectId, name, createdAt }) => ({ id: projectId, name, createdAt })) } };
+    return {
+      ok: true,
+      value: { canCreate, projects: projects.map(({ id: projectId, name, createdAt, role }) => ({ id: projectId, name, createdAt, role })) },
+    };
   },
 
   // Creating a project (D-14). The router has already checked the origin and the app's header, then
