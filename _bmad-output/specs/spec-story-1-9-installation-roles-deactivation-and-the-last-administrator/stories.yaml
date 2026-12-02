@@ -1,0 +1,49 @@
+- id: "1"
+  title: The account version, the accounts read and the role change
+  description: >-
+    users.version raised by every change of name, role or state; the administrator-only accounts read and
+    accountRole with its version and the last-administrator rule. Owns criteria 6, 8 and 12; supports 1, 11 and 13.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-3, D-4 (read and role change), D-5 (demotion), D-6 and D-12 once ruled. shared/accounts.ts (new),
+    shared/routes.ts, shared/refusal.ts, server/installation/setupStore.ts, accountAdminStore.ts (new),
+    accountStore.ts (changeName raises the version), Installation.ts, server/api/handlers.ts, the sweeps. The role
+    change is never retried after a bare reset. Re-create a local installation afterwards; say so in the build
+    record. Targeted checks; no browser file.
+- id: "2"
+  title: Deactivation, reactivation and the gate
+  description: >-
+    accountDeactivate and accountReactivate; the account's sessions, pending second steps and tickets ended in the
+    deactivating step with their hashes kept; the gate answering access_changed; the rule for deactivation and two
+    simultaneous requests. Owns criteria 1, 3, 4, 9, 10, 11 and 13.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-1, D-2, D-4 (deactivate, reactivate), D-5, D-6, D-8 and D-12 once ruled. Needs spec 1.
+    signInStore.ts, gate.ts, accountAdminStore.ts, Installation.ts, handlers.ts, shared/routes.ts,
+    shared/accounts.ts, shared/refusal.ts (comment only), the sweeps. Changes never retried after a bare reset.
+- id: "3"
+  title: Sign-in, memberships and names after deactivation
+  description: >-
+    Sign-in refused while deactivated and in mid-flight, the same password after reactivation, adding a
+    deactivated account refused, the members read marking it, and earlier records keeping its name. Owns
+    criteria 2, 5 and 7.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-7, D-8 and D-9 once ruled. Needs spec 2. membershipStore.ts, shared/projects.ts, shared/refusal.ts
+    (account_deactivated), tests. No sign-in code change is expected (D-9); if a test shows one is needed, stop
+    and raise it.
+- id: "4"
+  title: The page after deactivation or a role change
+  description: >-
+    Page clients treat access_changed on a request naming no project as a lost session; the account menu and
+    invite panel follow a role change without a reload; browser tests. Owns deferred row A1; supports criterion 3.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-10 once ruled. Needs spec 3. src/ (the five clients, AccountMenu.jsx) and a new
+    browser-tests/account-state.spec.mjs only. Built alone on the machine. Real accounts only on
+    signInServers(project)[1]. Targeted local checks: typecheck, unit, server, build, and in both projects the
+    browser files it adds plus account.spec.mjs and invitation.spec.mjs; the whole suite runs in CI.
