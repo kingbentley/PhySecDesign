@@ -35,12 +35,13 @@ export function classRefusal(route: ServedRoute): Response | null {
  */
 export function gateFor(route: Pick<ServedRoute, "id" | "class" | "projectField" | "bindsAccount">, cookies: Record<string, string>, input: unknown): GateInput | null {
   if (!isGatedClass(route.class)) return null;
-  const fields = typeof input === "object" && input !== null ? (input as Record<string, unknown>) : {};
+  const fields: object = typeof input === "object" && input !== null ? input : {};
   const valueOf = (key: string | undefined): string | null => {
-    // Only the input's own property is read, never one it inherits (PR 19 review round 1). The key is
-    // the route's declared field name, never request data.
-    if (key === undefined || !Object.hasOwn(fields, key)) return null;
-    const value = fields[key];
+    // Only the input's own data property is read, through its descriptor: never one it inherits, and
+    // never an accessor, whose getter is not invoked (PR 19 review rounds 1 and 2). The key is the
+    // route's declared field name, never request data.
+    if (key === undefined) return null;
+    const value: unknown = Object.getOwnPropertyDescriptor(fields, key)?.value;
     return typeof value === "string" ? value : null;
   };
   return {
