@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-8-project-membership-and-the-access-gate
-status: frozen 2026-12-01 (on the orchestrator's rulings of D-1 to D-13: D-8 Kevin's, the rest Claude, accepted on Kevin's instruction, 2026-12-01)
+status: done (built in specs 1 to 7, merged into develop by pull request 19 on 2026-12-02; frozen 2026-12-01, on the orchestrator's rulings of D-1 to D-13: D-8 Kevin's, the rest Claude, accepted on Kevin's instruction, 2026-12-01)
 companions:
   - acceptance-trace.md
   - brownfield.md
