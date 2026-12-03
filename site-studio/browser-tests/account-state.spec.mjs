@@ -300,7 +300,10 @@ test("Demoted, re-read, while the invite panel's code is loading: once it has lo
   let asked = false;
   await page.route(/\/assets\/InvitePanel-[^/]*\.js$/, async (route) => { asked = true; await held; await route.continue(); });
   await menuButton(page).click();
-  await inviteItem(page).click();
+  // Chosen from the keyboard, so the item has focus in both browsers (WebKit does not focus a
+  // button that is tapped or clicked, and then no focus is lost when the item goes).
+  await inviteItem(page).focus();
+  await page.keyboard.press("Enter");
   await expect.poll(() => asked, { message: "the panel's code was asked for" }).toBe(true);
   await markDocument(page);
   await asSecond(playwright, origin, (api) => api.setRole(person.email, "standard"));
