@@ -853,3 +853,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: When the session read after an `access_changed` refusal cannot be checked, each form shows that refusal's own message (D-10, review finding E14); only My account's Save name is shown doing so in a browser test. The other callers (My account's other forms and load, two-step set-up, the invite panel, Create project, the projects list read, the project read) each pass `result.message` and are untested in a browser.
   owner: a later story touching those forms.
   Status: open, deferred (2026-12-02).
+
+- source_spec: `_bmad-output/specs/spec-story-1-9-installation-roles-deactivation-and-the-last-administrator/decisions.md` (whole-story review, findings 4 and 8)
+  summary: Hardening left from story 1.9's whole-story review, none giving a wrong result today. (a) `invitations.inviter_id` has no index, so cancelling an account's sent invitations scans the table. (b) The accounts read loads and sorts every account with no cap or paging. (c) Expired `sessions_deactivated` rows are pruned only on the sign-in and accept paths. (d) Deactivating an already inactive account answers success without sweeping sessions, tickets or invitations; it would matter only if a later restore, recovery or token path could leave an inactive account with live ones.
+  owner: story 1.10 for (b), which builds the Users screen on that read; (a), (c) and (d) with the first story that makes them matter (Epic 8 recovery, story 1.19 tokens).
+  Status: open, deferred (2026-12-03).

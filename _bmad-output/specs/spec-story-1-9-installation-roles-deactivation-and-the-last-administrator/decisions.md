@@ -163,3 +163,21 @@
   - An invite or create the server accepted whose reply arrives after a re-read closed the panel or form is ignored (D-10, review finding E13, as ruled). The list re-read shows a created project; an invitation is live without its link shown.
   - `browser-tests/projects.spec.mjs` "Create, refused" changed beyond spec 4's file list: it pinned story 1.7's "no session read after `administrator_only`", which D-10 overturns. Accepted.
   - Tests that sign the second server's administrator in at `/` depend on that server not having exactly one project (story 1.7's D-5 opens a single project on landing). Recorded as a constraint on browser tests.
+
+## Whole-story review (2026-12-03)
+
+An independent `bmad-review` of the whole story's diff (`3e7614b..d3fa99c`, `site-studio/`), three code lenses each on `opus` at medium effort, run by the orchestrator before the pull request. Nine findings; the fixes are commit `1a30053` (record: `_bmad-output/implementation-artifacts/spec-1-9-whole-story-review-1.md`). Verdicts are "Claude, accepted on Kevin's instruction, 2026-12-03" unless marked.
+
+| # | Finding | Verdict |
+|---|---|---|
+| 1 | Demoting an administrator leaves the invitations they sent live, administrator ones included; accept never checks the sender's role. D-8 cancels them only on deactivation | **Open, Kevin's** (extends D-8). Recommended: cancel on demotion too, in the demoting step. Not built into `story/1.9` |
+| 2 | A save of the name the account already has raised `users.version`, so an administrator's stale-free page was refused `user_changed` | Fixed: an unchanged name writes nothing and keeps the version. This reads D-3's "every change of name" as a change of text, and reverses spec 1's build note 2 (which built "adds 1 in its write" literally). Kevin may overrule |
+| 3 | No test pinned that deactivation and reactivation leave marker floors and sign-in failure counts alone (D-8) | Fixed: test added; the store needed no change |
+| 4 | Deactivating an already inactive account does not sweep leftovers | Rejected: no route can leave an inactive account with live tickets or invitations today. Deferred as hardening (`deferred-work.md`) |
+| 5 | The account menu lost focus when the role dropped with focus on "Invite a person"; a panel still loading when the role dropped was opened and closed | Fixed, each with a browser test |
+| 6 | Comments still said the gate answers `not_signed_in` to every ended session; `user_changed` described as role-change only | Fixed (comments only) |
+| 7 | The projects client shows the reply's own message before the fixed text for `access_changed` and `not_signed_in` | Rejected: that client's convention for every refusal; the server sends the same text |
+| 8 | No index on `invitations.inviter_id`; the accounts read is uncapped; expired `sessions_deactivated` rows are pruned only on sign-in and accept | Deferred to story 1.10 (`deferred-work.md`); no wrong result |
+| 9 | On promotion "Create project" shows before the list read answers | Rejected: D-10 has the control follow the role at once; a wrong create is refused `administrator_only` and recovers |
+
+The review found the last-administrator rule, "a deactivated account can do nothing", reactivation, the server-to-page seams and the absence of leaks clean, and every acceptance criterion with a proving test.
