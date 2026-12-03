@@ -129,7 +129,7 @@ describe("the last-administrator rule in the store (story 1.9, D-5; CA-23)", { t
     const admin = await gateAdministrator("account-admin-store-ca23");
     const dee = await gateAccountOn(admin.installed, { email: "dee@acme.test", name: "Dee Inactive", role: "administrator" });
     await setInactive(admin.installed, dee.accountId);
-    const invited = await call(admin, "createInvitation", { email: "ivy@acme.test", name: "Ivy Invited", role: "administrator", gate: gateInputFor("invite", admin.cookies) });
+    const invited = await call(admin, "createInvitation", { email: "ivy@acme.test", name: "Ivy Invited", role: "administrator", gate: gateInputFor("invite", admin.cookies, { account: admin.accountId }) });
     expect(invited.ok).toBe(true);
     const invitations = () => runInDurableObject(admin.installed.stub, (_instance, state) => JSON.stringify(state.storage.sql.exec(`SELECT * FROM ${INVITATIONS_TABLE}`).toArray()));
     const before = { users: await userRows(admin.installed), invitations: await invitations() };

@@ -9,14 +9,16 @@ import './invitation.css';
 // The invite panel (S-30 without its projects list, story 1.4, CAP-1, D-9, D-11). Opened from an
 // administrator's account menu and loaded only then. A labelled dialog: focus moves into it, Tab
 // stays inside, and Escape or Close returns focus to the menu trigger (`onClose`). The link is
-// shown once; closing the panel discards it (D-9).
+// shown once; closing the panel discards it (D-9). Story 1.10 (D-6): each invite names the account
+// the page shows (`accountId`, the page binding), so the server refuses it if another account has
+// signed in since.
 
 const EMPTY = { email: '', name: '', role: 'standard' };
 const COPY_FAILED = 'Select the link and copy it.';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), [tabindex]:not([tabindex="-1"])';
 
-function InviteForm({ onInvited, onSessionLost, onAccountChanged }) {
+function InviteForm({ accountId, onInvited, onSessionLost, onAccountChanged }) {
   const [values, setValues] = useState(EMPTY);
   const [errors, setErrors] = useState({});
   const [general, setGeneral] = useState({ message: '' });
@@ -58,7 +60,7 @@ function InviteForm({ onInvited, onSessionLost, onAccountChanged }) {
     let result;
     let lost = null;
     try {
-      result = await submitInvite(input);
+      result = await submitInvite({ accountId, ...input });
       // Not signed in: nothing is shown until the session read answers (E1); the form stays busy.
       // The read is the page's, so it runs even when the panel has closed meanwhile.
       if (result.kind === 'signedOut') lost = (await onSessionLost?.(result.message)) ?? null;
@@ -187,9 +189,10 @@ function InviteResult({ result, onAnother }) {
  * shows, or null (story 1.6, spec 7a2, E1). `onAccountChanged` reads the session after an invite
  * refused `administrator_only`, whether or not the panel is still open. The account menu closes the
  * panel when the role drops, even with a just-made link shown, as the demotion cancelled it (story
- * 1.9's D-10 and D-8; pull request 20, review round 1, finding 2).
+ * 1.9's D-10 and D-8; pull request 20, review round 1, finding 2). `accountId` is the account the
+ * page shows, sent with each invite (story 1.10, D-6).
  */
-export default function InvitePanel({ onClose, onSessionLost, onAccountChanged }) {
+export default function InvitePanel({ accountId, onClose, onSessionLost, onAccountChanged }) {
   const headingId = useId();
   const dialog = useRef(null);
   // The link lives only in this state: closing the panel unmounts it and discards the link (D-9).
@@ -242,7 +245,7 @@ export default function InvitePanel({ onClose, onSessionLost, onAccountChanged }
         </div>
         {result
           ? <InviteResult result={result} onAnother={() => { setResult(null); setForm((count) => count + 1); }}/>
-          : <InviteForm key={form} onInvited={setResult} onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}/>}
+          : <InviteForm key={form} accountId={accountId} onInvited={setResult} onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}/>}
       </div>
     </div>,
     document.body,

@@ -8,6 +8,8 @@ import { sha256Hex, TOKEN_HASH_PATTERN, toBase64Url } from "../auth/session";
 import { OperationRefusal } from "../objects/ObjectBase";
 import { insertUser, passwordHashInput, SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 import { gateField, type Gate } from "./gate";
+import type { MembershipStore } from "./membershipStore";
+import { PROJECTS_TABLE } from "./projectStore";
 import { cookiesField, sessionClientField, type AccountRole, type SignInStore } from "./signInStore";
 
 // Invitation storage in the installation object (story 1.4, spec 1). The table is created if
@@ -45,7 +47,20 @@ import { cookiesField, sessionClientField, type AccountRole, type SignInStore } 
 //   story 1.9: before the first release a changed table shape re-creates development and test
 //   installations (standing rule 8), so no conversion is written.
 // - Story 1.10 (D-2, D-4): `liveInvitations` lists the live invitations (not expired, not cancelled)
-//   by email for the Users read, at most a given number, never with the secret's hash.
+//   by email for the Users read, at most a given number, never with the secret's hash, each with the
+//   number of its projects that still exist.
+// - Story 1.10 (D-6, D-7, D-9): an invitation may name projects, each with Editor or Viewer, kept in
+//   `invitation_projects` (one row per project, keyed by the secret's hash), created beside
+//   `invitations` under data format 1 (standing rule 8; no conversion). Creating refuses, after the
+//   gate and writing nothing: a deactivated account's email `invitation_account_deactivated`, an
+//   active one's `invitation_email_taken` (both field `email`), then a project no row has
+//   `project_not_found` (field `projects`). The rows are deleted with their invitation when it is
+//   replaced, accepted or pruned, and kept with a cancelled one. Accepting adds, in its step after
+//   inserting the account, one membership per row whose project still exists, version 1, at the
+//   accepting time, recorded as added by the inviter by the name stored when the invitation was sent
+//   (`inviter_id`, `inviter_name`, `inviter_via`; D-7, Kevin's, 2026-12-03). They are installation
+//   records: a revision restore leaves them unchanged (D-21); no revision restore exists yet, and the
+//   story that builds one tests that it leaves them unchanged.
 // - A used, replaced, expired, cancelled or unknown hash is `invitation_unusable`, one refusal for
 //   all (D-3; story 1.11 gives cancelled links their own wording).
 // - Expired rows are deleted at most INVITATION_PRUNE_BATCH per call, by a successful create or
@@ -55,6 +70,8 @@ import { cookiesField, sessionClientField, type AccountRole, type SignInStore } 
 // object receives the secret only when it makes it.
 
 export const INVITATIONS_TABLE = "invitations";
+/** The projects an invitation adds on acceptance (story 1.10, D-6). */
+export const INVITATION_PROJECTS_TABLE = "invitation_projects";
 /** The most expired invitation rows one create or accept deletes. */
 export const INVITATION_PRUNE_BATCH = 20;
 const SECRET_BYTES = 32;
@@ -73,13 +90,19 @@ const SCHEMA = [
      cancelled_at INTEGER
    )`,
   `CREATE INDEX IF NOT EXISTS invitations_expires_at ON ${INVITATIONS_TABLE} (expires_at)`,
+  `CREATE TABLE IF NOT EXISTS ${INVITATION_PROJECTS_TABLE} (
+     invitation_hash TEXT NOT NULL,
+     project_id TEXT NOT NULL,
+     role TEXT NOT NULL CHECK (role IN ('editor', 'viewer')),
+     PRIMARY KEY (invitation_hash, project_id)
+   )`,
 ];
 
 /** The secret's hash as the Worker passes it: SHA-256, 64 lower-case hex digits. */
 export const secretHashField = z.string().regex(TOKEN_HASH_PATTERN);
 
 /** Creating an invitation: the route's input and the gate input the router built (story 1.8, D-2). */
-export const createInvitationInput = inviteInput.extend({ gate: gateField }).strict();
+export const createInvitationInput = inviteInput.omit({ accountId: true }).extend({ gate: gateField }).strict();
 export const invitationInfoInput = z.object({ secretHash: secretHashField }).strict();
 export const acceptInvitationInput = z
   .object({
@@ -142,7 +165,9 @@ type InvitationRow = {
   email: string;
   name: string;
   role: string;
+  inviter_id: string;
   inviter_name: string;
+  inviter_via: string | null;
 };
 
 export class InvitationStore {
@@ -150,6 +175,7 @@ export class InvitationStore {
     private readonly storage: DurableObjectStorage,
     private readonly signIn: SignInStore,
     private readonly gate: Gate,
+    private readonly memberships: MembershipStore,
   ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }
@@ -158,25 +184,43 @@ export class InvitationStore {
     return this.storage.sql;
   }
 
-  /** Deletes expired invitations, at most INVITATION_PRUNE_BATCH, oldest expiry first. */
+  /** Deletes expired invitations, at most INVITATION_PRUNE_BATCH, oldest expiry first, each with its project rows. */
   private prune(now: number): void {
-    this.sql.exec(
-      `DELETE FROM ${INVITATIONS_TABLE} WHERE rowid IN
-         (SELECT rowid FROM ${INVITATIONS_TABLE} WHERE expires_at <= ? ORDER BY expires_at LIMIT ?)`,
-      now,
-      INVITATION_PRUNE_BATCH,
-    );
+    const expired = this.sql
+      .exec<{ secret_hash: string }>(
+        `SELECT secret_hash FROM ${INVITATIONS_TABLE} WHERE expires_at <= ? ORDER BY expires_at LIMIT ?`,
+        now,
+        INVITATION_PRUNE_BATCH,
+      )
+      .toArray();
+    for (const { secret_hash } of expired) this.deleteInvitation(secret_hash);
+  }
+
+  /** Deletes one invitation and its project rows (story 1.10, D-6). */
+  private deleteInvitation(secretHash: string): void {
+    this.sql.exec(`DELETE FROM ${INVITATION_PROJECTS_TABLE} WHERE invitation_hash = ?`, secretHash);
+    this.sql.exec(`DELETE FROM ${INVITATIONS_TABLE} WHERE secret_hash = ?`, secretHash);
   }
 
   private emailHasAccount(email: string): boolean {
     return this.sql.exec(`SELECT 1 FROM ${USERS_TABLE} WHERE email = ? LIMIT 1`, email).toArray().length > 0;
   }
 
+  /** Whether an account holds the email, and whether it is active: null when none does. */
+  private emailAccount(email: string): { active: boolean } | null {
+    const row = this.sql.exec<{ active: number }>(`SELECT active FROM ${USERS_TABLE} WHERE email = ?`, email).toArray()[0];
+    return row ? { active: row.active === 1 } : null;
+  }
+
+  private projectExists(projectId: string): boolean {
+    return this.sql.exec(`SELECT 1 FROM ${PROJECTS_TABLE} WHERE id = ? LIMIT 1`, projectId).toArray().length > 0;
+  }
+
   private liveInvitation(secretHash: string, now: number): InvitationRow | null {
     return (
       this.sql
         .exec<InvitationRow>(
-          `SELECT email, name, role, inviter_name FROM ${INVITATIONS_TABLE}
+          `SELECT email, name, role, inviter_id, inviter_name, inviter_via FROM ${INVITATIONS_TABLE}
              WHERE secret_hash = ? AND expires_at > ? AND cancelled_at IS NULL`,
           secretHash,
           now,
@@ -196,7 +240,10 @@ export class InvitationStore {
    * Creates an invitation for the request the gate admits for `accepts` (an administrator), replacing
    * any earlier one for the email, and answers its secret once with the expiry and the public
    * address. The inviter recorded is the gate's actor, with its name at the time (D-8). Refuses,
-   * writing nothing: the gate's refusals, then `invitation_email_taken` (field `email`).
+   * writing nothing: the gate's refusals (the page binding's `account_changed` among them), then
+   * `invitation_account_deactivated` or `invitation_email_taken` (field `email`), then
+   * `project_not_found` (field `projects`, story 1.10's D-6, D-9). The earlier invitation for the
+   * email is deleted with its project rows, and one row is written per named project.
    *
    * `decidingClock` is read once, after the cryptography, and the gate's decision and the write use
    * that reading (never earlier than `now`; story 1.6's D-15, pull request 14 review round 1). It
@@ -218,11 +265,19 @@ export class InvitationStore {
     const decideAt = Math.max(now, decidingClock());
     return this.storage.transactionSync(() => {
       const { actor } = this.gate.decide(caller, decideAt, accepts);
-      if (this.emailHasAccount(email)) throw new OperationRefusal("invitation_email_taken", "email");
+      // A deactivated account's email has its own refusal (D-9), decided before an active one's.
+      const holder = this.emailAccount(email);
+      if (holder && !holder.active) throw new OperationRefusal("invitation_account_deactivated", "email");
+      if (holder) throw new OperationRefusal("invitation_email_taken", "email");
+      const projects = input.projects ?? [];
+      for (const project of projects) {
+        if (!this.projectExists(project.projectId)) throw new OperationRefusal("project_not_found", "projects");
+      }
       const settings = this.settings();
       if (!settings) throw new Error("The installation has an account but no settings row.");
       const expiresAt = decideAt + INVITATION_TTL_MS;
-      this.sql.exec(`DELETE FROM ${INVITATIONS_TABLE} WHERE email = ?`, email);
+      const earlier = this.sql.exec<{ secret_hash: string }>(`SELECT secret_hash FROM ${INVITATIONS_TABLE} WHERE email = ?`, email).toArray();
+      for (const { secret_hash } of earlier) this.deleteInvitation(secret_hash);
       this.sql.exec(
         `INSERT INTO ${INVITATIONS_TABLE} (secret_hash, email, name, role, inviter_id, inviter_name, inviter_via, issued_at, expires_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -236,6 +291,14 @@ export class InvitationStore {
         decideAt,
         expiresAt,
       );
+      for (const project of projects) {
+        this.sql.exec(
+          `INSERT INTO ${INVITATION_PROJECTS_TABLE} (invitation_hash, project_id, role) VALUES (?, ?, ?)`,
+          secretHash,
+          project.projectId,
+          project.role,
+        );
+      }
       this.prune(decideAt);
       return { secret, expiresAt: new Date(expiresAt).toISOString(), publicAddress: settings.publicAddress };
     });
@@ -253,15 +316,20 @@ export class InvitationStore {
   /**
    * The live invitations at `now` (story 1.10, D-2, D-4): not expired and not cancelled, by email,
    * at most `limit`, each with its email, name, role, expiry, the inviter's name stored when it was
-   * sent (story 1.8's D-8) and the projects it adds on acceptance (none until story 1.10's spec 3).
+   * sent (story 1.8's D-8) and the number of projects it adds on acceptance (its rows whose project
+   * still exists, as acceptance counts them; story 1.10's D-6).
    * Never the secret's hash. Synchronous and read-only: the caller passes `limit + 1` to learn
    * whether more exist.
    */
   liveInvitations(now: number, limit: number): UsersReadInvitation[] {
     return this.sql
-      .exec<{ email: string; name: string; role: string; expires_at: number; inviter_name: string }>(
-        `SELECT email, name, role, expires_at, inviter_name FROM ${INVITATIONS_TABLE}
-           WHERE expires_at > ? AND cancelled_at IS NULL ORDER BY email LIMIT ?`,
+      .exec<{ email: string; name: string; role: string; expires_at: number; inviter_name: string; project_count: number }>(
+        `SELECT i.email AS email, i.name AS name, i.role AS role, i.expires_at AS expires_at, i.inviter_name AS inviter_name,
+                (SELECT COUNT(*) FROM ${INVITATION_PROJECTS_TABLE} ip
+                   WHERE ip.invitation_hash = i.secret_hash
+                     AND EXISTS (SELECT 1 FROM ${PROJECTS_TABLE} p WHERE p.id = ip.project_id)) AS project_count
+           FROM ${INVITATIONS_TABLE} i
+           WHERE i.expires_at > ? AND i.cancelled_at IS NULL ORDER BY i.email LIMIT ?`,
         now,
         limit,
       )
@@ -272,7 +340,7 @@ export class InvitationStore {
         role: row.role as InvitationRole,
         expiresAt: new Date(row.expires_at).toISOString(),
         invitedBy: row.inviter_name,
-        projectCount: 0,
+        projectCount: row.project_count,
       }));
   }
 
@@ -296,8 +364,10 @@ export class InvitationStore {
   /**
    * Accepts a live invitation: creates the account with the invitation's email and role and the
    * given name and password hash, consumes the invitation, ends the presented session and starts a
-   * new one, all in one synchronous transaction. Refuses `invitation_unusable` or
-   * `invitation_email_taken` (field `email`), writing nothing.
+   * new one, all in one synchronous transaction. After the account is inserted, it becomes a member
+   * of each project the invitation names that still exists, recorded as the inviter's (story 1.10,
+   * D-6, D-7), and the invitation's project rows are deleted with it. Refuses `invitation_unusable`
+   * or `invitation_email_taken` (field `email`), writing nothing.
    */
   async acceptInvitation(input: z.output<typeof acceptInvitationInput>, now: number): Promise<InvitationAccepted> {
     const { tokenHash: presentedHash } = await this.signIn.presentedSession(input.cookies);
@@ -312,7 +382,14 @@ export class InvitationStore {
       if (this.emailHasAccount(invitation.email)) throw new OperationRefusal("invitation_email_taken", "email");
       const role = invitation.role as AccountRole;
       const userId = insertUser(this.sql, { email: invitation.email, name: input.name, role, passwordHash: input.passwordHash }, now);
-      this.sql.exec(`DELETE FROM ${INVITATIONS_TABLE} WHERE secret_hash = ?`, input.secretHash);
+      // D-7 (Kevin's, 2026-12-03): the inviter, by the name stored when the invitation was sent.
+      this.memberships.addFromInvitation(
+        input.secretHash,
+        userId,
+        { accountId: invitation.inviter_id, name: invitation.inviter_name, via: invitation.inviter_via },
+        now,
+      );
+      this.deleteInvitation(input.secretHash);
       this.signIn.writeSession(userId, presentedHash, session.tokenHash, now, input.client ?? null);
       this.prune(now);
       return { id: userId, name: input.name, role };

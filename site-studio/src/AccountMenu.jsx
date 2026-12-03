@@ -304,7 +304,7 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
         </div>
       )}
       {InvitePanel && isAdministrator && (
-        <InvitePanel onClose={closeInvite} onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}/>
+        <InvitePanel accountId={accountId} onClose={closeInvite} onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}/>
       )}
       {MyAccount && (
         <MyAccount

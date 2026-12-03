@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { REFUSALS } from "../shared/refusal.ts";
-import { INVITATION_MESSAGES, acceptOutcome, inviteOutcome, readOutcome } from "../src/admin/invitationClient.js";
+import { INVITATION_MESSAGES, acceptOutcome, inviteOutcome, readOutcome, submitInvite } from "../src/admin/invitationClient.js";
 
 const refusal = (code, extra = {}) => ({ error: { code, message: REFUSALS[code]?.message ?? "x", ...extra } });
 const LINK = `https://ssd.example/invite#${"A".repeat(43)}`;
@@ -39,6 +39,18 @@ describe("invite", () => {
     assert.equal(inviteOutcome(500, refusal("internal_error")).message, REFUSALS.internal_error.message);
     assert.equal(inviteOutcome(503, refusal("updating")).message, "Site Survey Design is updating. Try again in a moment.");
     assert.equal(inviteOutcome(502, null).message, "The server could not be reached. Check the connection and try again.");
+  });
+
+  test("sends the account the page shows with the panel's fields, as one JSON body to the invite route (story 1.10, D-6)", async () => {
+    const sent = [];
+    const fetcher = async (url, init) => {
+      sent.push({ url, method: init.method, body: JSON.parse(init.body) });
+      return new Response(JSON.stringify({ link: LINK, expiresAt: "2026-11-28T22:00:00.000Z" }), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const input = { accountId: "page-account", email: "sam@harbourside.example", name: "Sam", role: "standard" };
+    const outcome = await submitInvite(input, fetcher, { loadHeaders: async () => ({ "content-type": "application/json" }) });
+    assert.deepEqual(outcome, { kind: "invited", link: LINK, expiresAt: "2026-11-28T22:00:00.000Z" });
+    assert.deepEqual(sent, [{ url: "/api/v1/invitations", method: "POST", body: input }]);
   });
 
 });

@@ -145,7 +145,10 @@ function post(fetcher, url, input, timeoutMs, loadHeaders) {
   return postJson(fetcher, url, JSON.stringify(input), { timeoutMs, loadHeaders });
 }
 
-/** Sends the invite request (`{ email, name, role }`); resolves as `inviteOutcome` does. */
+/**
+ * Sends the invite request (`{ accountId, email, name, role }`: the account the page shows, story
+ * 1.10's D-6, then the panel's fields); resolves as `inviteOutcome` does.
+ */
 export async function submitInvite(input, fetcher = fetch, { timeoutMs = INVITE_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
   const reply = await post(fetcher, INVITE_URL, input, timeoutMs, loadHeaders);
   if (reply === NO_ANSWER) return { kind: 'refused', message: INVITATION_MESSAGES.network };

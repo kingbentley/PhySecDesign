@@ -190,3 +190,15 @@ Verdicts on the leftover notes of each build spec, by the orchestrator ("Claude,
   3. `gatedWithoutProject` gained an optional `prepare` that runs beside the gate's `identify`, so the email change's key (an HMAC) is ready before the one synchronous step. It runs for refused callers too. Accepted: it keeps story 1.9's "one await, one step" source test unchanged, and it is one key load and one HMAC that writes nothing; a later `prepare` must stay cheap and write nothing (the comment says so).
   4. The change routes answer the bare entry (as spec 1's note 3).
   5. Ten existing test files changed beyond the spec's file list, each to add the three routes to an operation or route sweep. Accepted.
+
+### Spec 3 (inviting with projects)
+
+  1. The invite panel does not read the session after `account_changed`, and shows `invitation_account_deactivated` as a general line, not on the Email field. Accepted for now: spec 3's frozen text says nothing else on the page changes. Spec 5 must do both.
+  2. A refusal naming `projects` (or a nested `projects.N` path) reaches the panel as the generic line. Spec 5 words it.
+  3. `checkInviteFields` checks against `inviteInput`, which now requires `accountId`; the extra issue is ignored, so nothing changes. Spec 5 should check the form's fields without `accountId`.
+  4. An invitation's project removed before acceptance is left out of its count and adds no membership. Accepted: D-6; tested by direct write, as no route removes a project yet.
+  5. Three test files beyond `brownfield.md`'s list changed (`two-step-routes`, `invitation-rules`, `route-classes`), and `src/AccountMenu.jsx` passes `accountId` to the panel. Accepted: the panel has no other way to learn the page's account.
+  6. `membershipStore.ts` imports a table name from `invitationStore.ts`, closing an import cycle that is safe only because the name is read when the method runs. Accepted, with its comment; move the constant if a later spec reads it while a module loads.
+  7. One query per project checks that each exists (at most 200). Accepted: inside one synchronous step, on an administrator's rare act.
+  8. `deploy/acceptance/two-step.mjs` was changed and not run (no Cloudflare call). Its unit test passes against the fake; the deployed run waits for Kevin's go-ahead.
+  9. Every local installation must be re-created (new table `invitation_projects`). Told to Kevin; nothing deleted.

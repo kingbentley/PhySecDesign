@@ -29,7 +29,7 @@ function rename(who: GateBrowser, name: string) {
 
 /** Sends an invitation as `who`; answers the link's secret. */
 async function invite(who: GateBrowser, email: string, name: string, role: Role): Promise<string> {
-  const invited = await post(who.installed.env, ROUTES.invite.path, { email, name, role }, { cookies: who.cookies });
+  const invited = await post(who.installed.env, ROUTES.invite.path, { accountId: who.accountId, email, name, role }, { cookies: who.cookies });
   expect(invited.status, await invited.clone().text()).toBe(200);
   const { link } = (await invited.json()) as { link: string };
   return link.slice(link.indexOf("#") + 1);

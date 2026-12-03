@@ -46,6 +46,9 @@ export const REFUSALS = {
   // Invitations (story 1.4, D-3, D-6, D-11). One refusal for a link that is used, replaced,
   // expired, unknown or malformed.
   invitation_email_taken: { status: 409, message: "That email already has an account." },
+  // Inviting the email of a deactivated account (story 1.10, D-9; CA-10; wording.md): names the field
+  // `email` and writes nothing. An active account's email keeps `invitation_email_taken`.
+  invitation_account_deactivated: { status: 409, message: "That email belongs to a deactivated account. Reactivate it in Users instead." },
   invitation_unusable: {
     status: 410,
     message:

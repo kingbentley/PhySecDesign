@@ -675,10 +675,10 @@ describe("the session_rotations tombstone (collision C1 as ruled)", () => {
 
   it("is written for the presented session an accepted invitation replaces", async () => {
     const name = "tombstone-accept";
-    await seedUser(name);
+    const accountId = await seedUser(name);
     const first = await signInAt(name, T0, { client: CLIENT });
     const created = valueOf(
-      await inObject(name, (i) => i.invitations.createInvitation({ email: "pat@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", first.cookies) }, INVITATION_ROUTES.createInvitation, T0 + SECOND)),
+      await inObject(name, (i) => i.invitations.createInvitation({ email: "pat@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", first.cookies, { account: accountId }) }, INVITATION_ROUTES.createInvitation, T0 + SECOND)),
     );
     const passwordHash = { algorithm: "scrypt", n: 131_072, r: 8, p: 1, keyLength: 32, salt: randomBase64(16), hash: randomBase64(32) };
     const input = acceptInvitationInput.parse({ secretHash: await invitationSecretHash(created.secret), name: "Pat Person", passwordHash, cookies: first.cookies });
@@ -937,10 +937,10 @@ describe("a sign-out on a replaced or rotated-away cookie ends its successor (Ke
 
   it("covers an accepted invitation: a sign-out on the cookie it replaced ends the new account's session, the same browser's", async () => {
     const name = "successor-accept";
-    await seedUser(name);
+    const accountId = await seedUser(name);
     const first = await signInAt(name, T0, { client: CLIENT });
     const created = valueOf(
-      await inObject(name, (i) => i.invitations.createInvitation({ email: "pat@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", first.cookies) }, INVITATION_ROUTES.createInvitation, T0 + SECOND)),
+      await inObject(name, (i) => i.invitations.createInvitation({ email: "pat@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", first.cookies, { account: accountId }) }, INVITATION_ROUTES.createInvitation, T0 + SECOND)),
     );
     const passwordHash = { algorithm: "scrypt", n: 131_072, r: 8, p: 1, keyLength: 32, salt: randomBase64(16), hash: randomBase64(32) };
     const input = acceptInvitationInput.parse({ secretHash: await invitationSecretHash(created.secret), name: "Pat Person", passwordHash, cookies: first.cookies });

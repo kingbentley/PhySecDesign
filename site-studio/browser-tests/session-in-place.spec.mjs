@@ -681,7 +681,9 @@ test("At /invite nothing changes: a session found signed out there shows no dial
   try {
     const signedIn = await admin.post(`${origin}${SIGN_IN_PATH}`, { headers: { origin, ...APP }, data: { email: SIGN_IN_ADMIN.email, password: SIGN_IN_ADMIN.password } });
     expect(signedIn.status()).toBe(200);
-    const invite = await admin.post(`${origin}/api/v1/invitations`, { headers: { origin, ...APP }, data: { email: emailFor("invite", testInfo), name: "Ivo Invite", role: "standard" } });
+    // The invite is bound to the page's account (story 1.10, D-6): the session read names it.
+    const { accountId } = await (await admin.get(`${origin}/api/v1/session`, { headers: APP })).json();
+    const invite = await admin.post(`${origin}/api/v1/invitations`, { headers: { origin, ...APP }, data: { accountId, email: emailFor("invite", testInfo), name: "Ivo Invite", role: "standard" } });
     expect(invite.status()).toBe(200);
     ({ link } = await invite.json());
   } finally {

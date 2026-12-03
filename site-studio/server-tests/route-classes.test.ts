@@ -185,6 +185,8 @@ describe("the route classes (story 1.8, D-3)", () => {
       "accountRename",
       "accountRole",
       "accountSignOut",
+      // Story 1.10 (D-6): the invite is bound to the page's account.
+      "invite",
       "projectCreate",
       "projectMemberAdd",
       "projectMemberRemove",

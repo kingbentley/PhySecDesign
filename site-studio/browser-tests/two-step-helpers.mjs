@@ -167,7 +167,9 @@ export async function accountThroughApi(playwright, origin, { email, name, passw
       data: { email: SIGN_IN_ADMIN.email, password: SIGN_IN_ADMIN.password },
     });
     if (signIn.status() !== 200) throw new Error(`The administrator's sign-in through the API answered ${signIn.status()}.`);
-    const invite = await admin.post(`${origin}/api/v1/invitations`, { headers: { origin, ...APP }, data: { email, name, role: "standard" } });
+    // The invite is bound to the page's account (story 1.10, D-6): the session read names it.
+    const { accountId } = await (await admin.get(`${origin}/api/v1/session`, { headers: APP })).json();
+    const invite = await admin.post(`${origin}/api/v1/invitations`, { headers: { origin, ...APP }, data: { accountId, email, name, role: "standard" } });
     if (invite.status() !== 200) throw new Error(`Inviting through the API answered ${invite.status()}.`);
     ({ link } = await invite.json());
   } finally {

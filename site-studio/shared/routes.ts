@@ -517,6 +517,7 @@ export const ROUTES = {
     countsAsUse: false,
   }),
   // Invitations (story 1.4). The secret travels only in a JSON body, never a path or query (D-1).
+  // Story 1.10 (D-6): `invite` is bound to the page's account and may name projects.
   invite: declareRoute({
     id: "invite",
     method: "POST",
@@ -524,9 +525,11 @@ export const ROUTES = {
     input: inviteInput,
     reply: inviteReply,
     summary:
-      "Invites a person by email, name and role, for a signed-in administrator; answers the link once, with its expiry. " +
-      "Replaces any earlier invitation for the email.",
+      "Invites a person by email, name and role, with optional projects and a role in each that apply when the invitation is accepted, " +
+      "for a signed-in administrator and the account the page shows; answers the link once, with its expiry. Replaces any earlier invitation for the email.",
     class: "administratorOnly",
+    // The page binding (story 1.8's D-9, moved here by story 1.10's D-6).
+    bindsAccount: true,
     countsAsUse: true,
   }),
   invitationRead: declareRoute({

@@ -137,10 +137,10 @@ describe("the gate's object half: D-3's table (story 1.8, criterion 1)", { timeo
 
   it("administrator only: an administrator admitted; a standard account administrator_only, an Editor of a project included", async () => {
     const { admin, editor, viewer, outsider } = cast;
-    expect(await outcome(admin.installed, gateInputFor("invite", admin.cookies))).toBe("admitted");
+    expect(await outcome(admin.installed, gateInputFor("invite", admin.cookies, { account: admin.accountId }))).toBe("admitted");
     expect(await outcome(admin.installed, gateInputFor("projectCreate", admin.cookies, { account: admin.accountId }))).toBe("admitted");
     for (const who of [editor, viewer, outsider]) {
-      expect(await outcome(admin.installed, gateInputFor("invite", who.cookies)), who.name).toBe("administrator_only");
+      expect(await outcome(admin.installed, gateInputFor("invite", who.cookies, { account: who.accountId })), who.name).toBe("administrator_only");
       expect(await outcome(admin.installed, gateInputFor("projectCreate", who.cookies, { account: who.accountId })), who.name).toBe("administrator_only");
     }
   });
@@ -184,7 +184,7 @@ describe("the gate's object half: no live session (deferred-intake row 21)", { t
       gateInputFor("testProjectChange", cookies, { project: p }),
       gateInputFor("testPersonOnly", cookies, { project: p, account: accountId }),
       gateInputFor("account", cookies),
-      gateInputFor("invite", cookies),
+      gateInputFor("invite", cookies, { account: accountId }),
       gateInputFor("projectCreate", cookies, { account: accountId }),
     ];
     for (const gate of gates({}, admin.accountId)) expect(await outcome(admin.installed, gate), `${gate.route}, no cookie`).toBe("not_signed_in");
@@ -220,7 +220,7 @@ describe("the gate's object half: no live session (deferred-intake row 21)", { t
     await runInDurableObject(admin.installed.stub, (_i, state) => void state.storage.sql.exec(`UPDATE ${USERS_TABLE} SET active = 0 WHERE id = ?`, editor.accountId));
     try {
       expect(await outcome(admin.installed, gateInputFor("testProjectRead", editor.cookies, { project: p }), ADMIT_ROUTES)).toBe("access_changed");
-      for (const gate of [gateInputFor("projects", editor.cookies), gateInputFor("account", editor.cookies), gateInputFor("invite", editor.cookies)]) {
+      for (const gate of [gateInputFor("projects", editor.cookies), gateInputFor("account", editor.cookies), gateInputFor("invite", editor.cookies, { account: editor.accountId })]) {
         expect(await outcome(admin.installed, gate), gate.route).toBe("access_changed");
       }
       // The gate's own read finds the session; `liveSessionAccount` (active accounts only) does not.

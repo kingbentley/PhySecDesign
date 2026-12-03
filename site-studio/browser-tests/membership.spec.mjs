@@ -44,10 +44,11 @@ async function administratorApi(playwright, origin) {
  * `{ email, name, password, accountId }`.
  */
 async function standardThroughApi(playwright, origin, { email, name }) {
-  const { api: admin } = await administratorApi(playwright, origin);
+  // The invite is bound to the page's account (story 1.10, D-6).
+  const { api: admin, accountId } = await administratorApi(playwright, origin);
   let link;
   try {
-    const invite = await admin.post(`${origin}/api/v1/invitations`, { headers: { origin, ...APP }, data: { email, name, role: "standard" } });
+    const invite = await admin.post(`${origin}/api/v1/invitations`, { headers: { origin, ...APP }, data: { accountId, email, name, role: "standard" } });
     expect(invite.status(), "invite through the API").toBe(200);
     ({ link } = await invite.json());
   } finally {

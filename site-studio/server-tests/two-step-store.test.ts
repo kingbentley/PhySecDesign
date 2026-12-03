@@ -1073,7 +1073,7 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       return (result.value as { ticket: string }).ticket;
     };
     const liveHash = async (email: string) => {
-      const result = await call("createInvitation", { email, name: "Fixture Person", role: "standard", gate: gateInputFor("invite", sessionCookies()) });
+      const result = await call("createInvitation", { email, name: "Fixture Person", role: "standard", gate: gateInputFor("invite", sessionCookies(), { account: done!.account.id }) });
       if (!result.ok) throw new Error(result.body.error.code);
       return invitationSecretHash((result.value as InvitationCreated).secret);
     };
@@ -1119,7 +1119,7 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
         async () => ({ ticket: (await call("signInAttempt", { email: EMAIL, address: "198.51.100.4", cookies: {} }).then((r) => (r.ok ? (r.value as SignInAttemptCounted).ticket : ""))), outcome: "success" }),
       ],
       ["sessionInfo", async () => ({ cookies: sessionCookies() })],
-      ["createInvitation", async () => ({ email: "invited@acme.test", name: "Invited Person", role: "standard", gate: gateInputFor("invite", sessionCookies()) })],
+      ["createInvitation", async () => ({ email: "invited@acme.test", name: "Invited Person", role: "standard", gate: gateInputFor("invite", sessionCookies(), { account: done!.account.id }) })],
       ["invitationInfo", async () => ({ secretHash: await liveHash("read@acme.test") })],
       ["deploymentKeyState", async () => ({})],
       ["acceptInvitation", async () => ({ secretHash: await liveHash("accept@acme.test"), name: "Accepting Person", passwordHash: passwordHash(), cookies: {} })],

@@ -95,9 +95,11 @@ async function createInvitation(playwright, origin, invitee) {
   const api = await playwright.request.newContext({ ignoreHTTPSErrors: true });
   try {
     await signInThroughApi(api, origin);
+    // The invite is bound to the page's account (story 1.10, D-6): the session read names it.
+    const { accountId } = await (await api.get(`${origin}/api/v1/session`, { headers: APP })).json();
     const reply = await api.post(`${origin}/api/v1/invitations`, {
       headers: { origin, ...APP },
-      data: { email: invitee.email, name: invitee.name, role: invitee.role ?? "standard" },
+      data: { accountId, email: invitee.email, name: invitee.name, role: invitee.role ?? "standard" },
     });
     expect(reply.status(), "invite through the API").toBe(200);
     const { link } = await reply.json();

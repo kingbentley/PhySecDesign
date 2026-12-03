@@ -521,6 +521,9 @@ export const HANDLERS: RouteHandlers = {
       email: input.email,
       name: input.name,
       role: input.role,
+      // Story 1.10 (D-6): the projects it adds on acceptance. The page's account travels only in the
+      // gate input: the operation's input omits `accountId`.
+      ...(input.projects === undefined ? {} : { projects: input.projects }),
       gate: context.gate,
     });
     if (!created.ok) return created;

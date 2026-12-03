@@ -97,7 +97,9 @@ async function standardThroughApi(playwright, origin, { email, name }) {
   let link;
   try {
     await signInContext({ request: admin }, origin, SECOND);
-    const invite = await admin.post(`${origin}/api/v1/invitations`, { headers: { origin, ...APP }, data: { email, name, role: "standard" } });
+    // The invite is bound to the page's account (story 1.10, D-6): the session read names it.
+    const { accountId } = await (await admin.get(`${origin}/api/v1/session`, { headers: APP })).json();
+    const invite = await admin.post(`${origin}/api/v1/invitations`, { headers: { origin, ...APP }, data: { accountId, email, name, role: "standard" } });
     expect(invite.status(), "invite through the API").toBe(200);
     ({ link } = await invite.json());
   } finally {

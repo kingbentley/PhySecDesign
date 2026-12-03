@@ -85,7 +85,7 @@ function rename(who: GateBrowser, name: string) {
 }
 
 function invite(who: GateBrowser, email: string) {
-  return post(who.installed.env, ROUTES.invite.path, { email, name: "Invited Person", role: "standard" }, { cookies: who.cookies });
+  return post(who.installed.env, ROUTES.invite.path, { accountId: who.accountId, email, name: "Invited Person", role: "standard" }, { cookies: who.cookies });
 }
 
 function projects(who: GateBrowser) {
@@ -591,7 +591,7 @@ describe("the last administrator and deactivation (story 1.9, criteria 11 and 12
       const a = await gateAdministrator(`account-admin-ca23-${ending}`, undefined, { name: "Ann Admin", email: "ann@acme.test" });
       const dee = await gateAccountOn(a.installed, { email: "dee@acme.test", name: "Dee Admin", role: "administrator" });
       expect((await setActive(a, DEACTIVATE_PATH, dee.accountId, 1)).status).toBe(200);
-      expect((await post(a.installed.env, ROUTES.invite.path, { email: "ivy@acme.test", name: "Ivy Invited", role: "administrator" }, { cookies: a.cookies })).status).toBe(200);
+      expect((await post(a.installed.env, ROUTES.invite.path, { accountId: a.accountId, email: "ivy@acme.test", name: "Ivy Invited", role: "administrator" }, { cookies: a.cookies })).status).toBe(200);
       const before = await userRows(a.installed);
       expect(await answer(await setRole(a, a.accountId, "standard", 1))).toEqual({ status: 409, code: "last_administrator" });
       expect(await answer(await setActive(a, DEACTIVATE_PATH, a.accountId, 1))).toEqual({ status: 409, code: "last_administrator" });

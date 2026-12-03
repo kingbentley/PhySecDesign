@@ -251,8 +251,9 @@ export class Installation extends ObjectBase<Env> {
     this.memberships = new MembershipStore(ctx.storage);
     this.gate = new Gate(ctx.storage, this.signIn, this.memberships);
     // After both: invitations read users, settings and sessions, and start sessions (story 1.4); the
-    // gate decides who may invite (story 1.8).
-    this.invitations = new InvitationStore(ctx.storage, this.signIn, this.gate);
+    // gate decides who may invite (story 1.8); accepting adds the invited projects' memberships
+    // (story 1.10, D-6).
+    this.invitations = new InvitationStore(ctx.storage, this.signIn, this.gate, this.memberships);
     // After the sign-in store, whose sessions and counting it uses, and the key guard.
     // The gate decides its account checks (story 1.8, spec 5).
     this.twoStep = new TwoStepStore(ctx.storage, this.signIn, this.keyGuard, this.gate);
@@ -599,7 +600,8 @@ export class Installation extends ObjectBase<Env> {
 
     // Invitations (story 1.4). Creates one for the administrator the gate admits for the invite route
     // (story 1.8, D-2), deciding in the same step as the write (story 1.4's D-6), and records the
-    // inviter's name at the time (D-8); answers the secret once. A write: never retried after a bare
+    // inviter's name at the time (D-8), with the projects it names (story 1.10, D-6), the route bound
+    // to the page's account through the gate input; answers the secret once. A write: never retried after a bare
     // reset. The deciding clock is read after the hashing (story 1.6's D-15; pull request 14, review
     // round 1).
     this.ops.set("createInvitation", {

@@ -129,7 +129,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 const runtimePassword = () => `${crypto.randomUUID()}-${crypto.randomUUID()}`;
 
 function invite(who: GateBrowser, email: string, role: "administrator" | "standard" = "standard", name = "Invited Person") {
-  return post(who.installed.env, ROUTES.invite.path, { email, name, role }, { cookies: who.cookies });
+  return post(who.installed.env, ROUTES.invite.path, { accountId: who.accountId, email, name, role }, { cookies: who.cookies });
 }
 
 /** Invites through the route and answers the secret from the link. */

@@ -82,8 +82,9 @@ async function signedInAdmin(name: string, wrap?: Parameters<typeof installation
   return { installed, adminId, cookies };
 }
 
-function invite(admin: Admin, body: unknown = { email: INVITEE, name: INVITEE_NAME, role: "standard" }, cookies = admin.cookies) {
-  return post(admin.installed.env, INVITE_PATH, body, { cookies });
+/** Posts an invite bound to the administrator's account (story 1.10, D-6), as the page sends it. */
+function invite(admin: Admin, body: Record<string, unknown> = { email: INVITEE, name: INVITEE_NAME, role: "standard" }, cookies = admin.cookies) {
+  return post(admin.installed.env, INVITE_PATH, { accountId: admin.adminId, ...body }, { cookies });
 }
 
 /** Invites and answers the link's secret, failing the test unless the reply is 200. */
@@ -206,7 +207,7 @@ describe("POST /api/v1/invitations", { timeout: 60_000 }, () => {
       new Request(other + INVITE_PATH, {
         method: "POST",
         headers: { "content-type": "application/json", origin: other, [APP_HEADER]: APP_HEADER_VALUE, cookie },
-        body: JSON.stringify({ email: INVITEE, name: INVITEE_NAME, role: "standard" }),
+        body: JSON.stringify({ accountId: admin.adminId, email: INVITEE, name: INVITEE_NAME, role: "standard" }),
       }),
       admin.installed.env,
     );
@@ -275,7 +276,7 @@ describe("POST /api/v1/invitations", { timeout: 60_000 }, () => {
 
   it("with bad input is refused 400 invalid_input naming the field", async () => {
     const admin = await signedInAdmin("invite-bad-input");
-    const cases: [unknown, string, string[]][] = [
+    const cases: [Record<string, unknown>, string, string[]][] = [
       [{ email: "not-an-email", name: INVITEE_NAME, role: "standard" }, "email", ["not-an-email"]],
       [{ email: INVITEE, name: "", role: "standard" }, "name", [INVITEE]],
       [{ email: INVITEE, name: INVITEE_NAME, role: "owner" }, "role", [INVITEE, "owner"]],
@@ -621,6 +622,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       accountRename: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, userId: await standardCopy(admin) }),
       accountEmail: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, userId: await standardCopy(admin) }),
       accountSignOut: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, userId: await standardCopy(admin) }),
+      // Story 1.10, spec 3: the invite, bound to the administrator's account.
+      invite: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
     };
     /** Another account: the administrator's row copied with a new id and email, standard; answers its id. */
     async function standardCopy(admin: Admin): Promise<string> {
@@ -666,7 +669,7 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       session: () => ({}),
       signIn: () => ({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD }),
       signOut: () => ({}),
-      invite: () => ({ email: "sweep-new@acme.test", name: INVITEE_NAME, role: "standard" }),
+      invite: (_secret, _installed, two) => ({ accountId: two.accountId, email: "sweep-new@acme.test", name: INVITEE_NAME, role: "standard" }),
       invitationRead: (secret) => ({ secret }),
       acceptInvite: (secret) => ({ secret, name: INVITEE_NAME, password: NEW_PASSWORD }),
       secondStep: (_secret, _installed, two) => ({ method: "code", code: two.code }),

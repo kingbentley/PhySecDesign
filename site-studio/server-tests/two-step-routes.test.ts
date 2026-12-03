@@ -84,9 +84,9 @@ beforeAll(async () => {
 /** An installation with one account, signed in; answers it and the browser's cookies. */
 async function signedInAccount(name: string, wrap?: Wrap) {
   const installed = installationFor(`two-step-routes:${name}`, wrap);
-  await seedAccount(installed.stub, { email: EMAIL, hash });
+  const accountId = await seedAccount(installed.stub, { email: EMAIL, hash });
   const cookies = await signedIn(installed.env, EMAIL, PASSWORD);
-  return { installed, cookies };
+  return { installed, cookies, accountId };
 }
 
 /** The env of the same installation namespace with another `DEPLOYMENT_KEY` (or none). */
@@ -645,7 +645,7 @@ describe("the deployment key (D-18, D-22)", { timeout: 120_000 }, () => {
 
 describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
   it("finds the authenticator secret only in the start reply and recovery codes only in the confirm and fresh-codes replies, over every route after set-up (Reply sweep)", async () => {
-    const { installed, cookies } = await signedInAccount("reply-sweep");
+    const { installed, cookies, accountId } = await signedInAccount("reply-sweep");
     type RouteId = keyof typeof ROUTES;
     const replies: { id: RouteId; text: string }[] = [];
     const keep = async (id: RouteId, response: Response) => {
@@ -685,7 +685,8 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       session: () => readSession(installed.env, { cookies }),
       signIn: () => signIn(installed.env, EMAIL, PASSWORD),
       signOut: () => signOut(installed.env, {}),
-      invite: () => post(installed.env, ROUTES.invite.path, { email: "robin@acme.test", name: "Robin", role: "standard" }, { cookies }),
+      // Bound to the signed-in account (story 1.10, D-6), so the invite succeeds and its link is swept.
+      invite: () => post(installed.env, ROUTES.invite.path, { accountId, email: "robin@acme.test", name: "Robin", role: "standard" }, { cookies }),
       invitationRead: () => post(installed.env, ROUTES.invitationRead.path, { secret: "a".repeat(43) }),
       acceptInvite: () => post(installed.env, ROUTES.acceptInvite.path, { secret: "a".repeat(43), name: "Robin", password: "a brand new long password" }),
       // Completed with a recovery code, so only the fresh-codes request below needs a later code; the
