@@ -172,3 +172,14 @@
 - A demoted administrator's open Administration page stays until they leave it (D-17).
 - A deactivated administrator's unsaved Administration entry is lost with the page (D-18: the session-ended dialog), except My account's name as story 1.6 keeps it.
 - No token exists yet, so the new routes' refusal of tokens (standing rule 2) is story 1.19's (a dated line).
+
+## Notes added while building (2026-12-03)
+
+Verdicts on the leftover notes of each build spec, by the orchestrator ("Claude, accepted on Kevin's instruction, 2026-12-03" unless marked).
+
+- **Spec 1** (commit `3f0e46b`; checked by the orchestrator: typecheck, 495 unit tests, 1,010 server tests in 61 files, build).
+  1. The cap chooses its 2,000 accounts in SQLite's `NOCASE` order (ASCII folding only) and then sorts them with the collator, so past 2,000 accounts a name starting with an accented letter can be cut while a later ASCII name is kept. Accepted as part of D-4's limit: the frozen spec asks for the SQL order, the cut is stable, and a cut account still opens by its detail address. Kevin may overrule.
+  2. Invitations answer `projectCount: 0` until `invitation_projects` exists. Spec 3's to change; carried in its brief.
+  3. The change routes answer the bare entry, without the Users read's added fields. Accepted (D-2); specs 4, 6 and 7 must keep a row's other fields or read again, carried in their briefs.
+  4. Every local installation must be re-created (`site-studio/.wrangler/` deleted and set up again), or every sign-in fails for want of `users.last_signed_in_at`. Accepted (D-3's stated cost); told to Kevin, nothing deleted by a session.
+  5. Eleven existing test files changed beyond the spec's file list, each for the new route in an operation or route sweep or for the reply's new fields. Accepted.
