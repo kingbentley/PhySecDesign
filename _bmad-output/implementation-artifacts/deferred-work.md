@@ -842,3 +842,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.7's intake row 35 said a dated line would add that story 1.9's re-read test also covers the projects list's "Create project" control appearing and going with the role; that line never reached this file. Recorded here: story 1.9 took it (its deferred-intake row A5), with the invite-panel entry from story 1.4.
   owner: story 1.9, spec 4.
   Status: open, taken by story 1.9 spec 4 (not yet built).
+
+- source_spec: `_bmad-output/specs/spec-story-1-9-installation-roles-deactivation-and-the-last-administrator/stories/3-sign-in-memberships-and-names-after-deactivation.md` (leftover note 2; review finding B3)
+  summary: The members read answers each member's `active` (story 1.9, D-7), but the add and role-change replies (`projectMember`) do not. A page that changes an inactive member's role learns the account's state from the read, not from the change's reply. Story 1.12, which builds the members page, decides whether the change replies should carry `active` or the page reads again.
+  owner: story 1.12.
+  Status: open, deferred (2026-12-02).
