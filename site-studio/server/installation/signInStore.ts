@@ -91,7 +91,8 @@ import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 //   tickets, and gives the current session a new token with its times kept (`rotateSession`).
 // - From story 1.8 (spec 5; D-2, D-9) both are decided by the access gate (attached with
 //   `attachGate`) for the routes they accept, in the same synchronous step as their read or write:
-//   the gate refuses `not_signed_in` and, for sign-out-others' page binding, `account_changed`.
+//   the gate refuses `not_signed_in` (`access_changed` for a session ended by deactivation, story
+//   1.9's D-2) and, for sign-out-others' page binding, `account_changed`.
 //   `recordUse`, `sessionInfo` and `endSession` stay the session's own functions, not gated (D-7):
 //   the router's counted use records a request the gate then refuses.
 // - `session_rotations` keeps each replaced or rotated-away hash 60 seconds. The session read on

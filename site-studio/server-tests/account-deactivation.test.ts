@@ -11,6 +11,10 @@ import type { Installation } from "../server/installation/Installation";
 import { INVITATIONS_TABLE } from "../server/installation/invitationStore";
 import { USERS_TABLE } from "../server/installation/setupStore";
 import {
+  ADDRESS_FAILURES_TABLE,
+  EMAIL_FAILURES_TABLE,
+  MARKER_FAILURES_TABLE,
+  MARKER_FLOORS_TABLE,
   PENDING_TABLE,
   PRUNE_BATCH,
   SESSION_DETAILS_TABLE,
@@ -34,12 +38,14 @@ import {
   gateInputFor,
   get,
   insertMembership,
+  jarFrom,
   post,
   projectCreatedBy,
   readSession,
   refusalOf,
   setCookiesOf,
   signedIn,
+  signIn,
   signOut,
   startedByRoutes,
   turnedOnByRoutes,
@@ -364,6 +370,35 @@ describe("reactivation (story 1.9, criterion 4; D-1, D-8)", { timeout: 600_000 }
     expect(await answer(await deactivate(admin, pat.accountId, 2))).toMatchObject({ status: 200, body: { active: false, version: 2 } });
     expect(JSON.stringify(await users())).toBe(deactivated);
     expect(await keptRows(admin.installed, pat.accountId)).toEqual(kept);
+  });
+
+  it("leaves the marker floors and the sign-in failure counts as they were, through the deactivation and again through the reactivation (D-8; whole-story review, finding 2)", async () => {
+    const admin = await gateAdministrator("account-deactivation-floors-and-counts");
+    const { installed } = admin;
+    const pat = await gateAccountOn(installed, { email: "pat@acme.test", name: "Pat Person" });
+    // A password change sets Pat's marker floor (story 1.6, D-6); it does not raise the version (D-3).
+    const changed = await post(installed.env, ROUTES.accountPassword.path, { accountId: pat.accountId, currentPassword: GATE_PASSWORD, newPassword: "a brand new long password" }, { cookies: pat.cookies });
+    expect(changed.status, await changed.clone().text()).toBe(200);
+    // A wrong password from Pat's browser, with its new marker and a known address: the email's, the
+    // marker's and the address's counts are raised.
+    const wrong = await signIn(installed.env, pat.email, "not the password at all", { cookies: jarFrom(changed, pat.cookies), address: "203.0.113.7" });
+    expect({ status: wrong.status, code: (await refusalOf(wrong, [])).code }).toEqual({ status: 401, code: "signin_failed" });
+    const snapshot = async () => ({
+      floors: await rows(installed, `SELECT * FROM ${MARKER_FLOORS_TABLE} ORDER BY account_id`),
+      emailFailures: await rows(installed, `SELECT * FROM ${EMAIL_FAILURES_TABLE} ORDER BY 1`),
+      addressFailures: await rows(installed, `SELECT * FROM ${ADDRESS_FAILURES_TABLE} ORDER BY 1`),
+      markerFailures: await rows(installed, `SELECT * FROM ${MARKER_FAILURES_TABLE} ORDER BY 1`),
+    });
+    const before = await snapshot();
+    expect(before.floors.map((row) => row.account_id)).toContain(pat.accountId);
+    expect(before.emailFailures).not.toHaveLength(0);
+    expect(before.addressFailures).not.toHaveLength(0);
+    expect(before.markerFailures).not.toHaveLength(0);
+
+    expect(await answer(await deactivate(admin, pat.accountId, 1))).toMatchObject({ status: 200, body: { active: false, version: 2 } });
+    expect(await snapshot()).toEqual(before);
+    expect(await answer(await reactivate(admin, pat.accountId, 2))).toMatchObject({ status: 200, body: { active: true, version: 3 } });
+    expect(await snapshot()).toEqual(before);
   });
 });
 

@@ -374,6 +374,21 @@ describe("the account's version (story 1.9, D-3; deferred row A2)", { timeout: 1
     expect(await answer(await setRole(admin, ray.accountId, "administrator", 2))).toEqual({ status: 409, code: "user_changed" });
     expect(await answer(await setRole(admin, ray.accountId, "administrator", 3))).toMatchObject({ status: 200, body: { version: 4 } });
   });
+
+  it("is left by a save of the name the account already has, so an administrator's role change from the earlier version still succeeds; a real rename still raises it (whole-story review, finding 1)", async () => {
+    const { admin } = cast;
+    const tess = await gateAccountOn(admin.installed, { email: "tess@acme.test", name: "Tess Same" });
+    const read = async () => ((await answer(await accounts(admin))).body as { accounts: Entry[] }).accounts.find((entry) => entry.id === tess.accountId)!;
+    expect((await read()).version).toBe(1);
+    // The same name: the route answers it as before, and nothing changed, so the version is kept.
+    expect(await answer(await rename(tess, "Tess Same"))).toEqual({ status: 200, body: { name: "Tess Same" } });
+    expect(await read()).toMatchObject({ name: "Tess Same", version: 1 });
+    expect(await answer(await setRole(admin, tess.accountId, "administrator", 1))).toMatchObject({ status: 200, body: { role: "administrator", version: 2 } });
+    // A real rename still raises it, and the page from before it is refused.
+    expect(await answer(await rename(tess, "Tess Changed"))).toEqual({ status: 200, body: { name: "Tess Changed" } });
+    expect(await read()).toMatchObject({ name: "Tess Changed", version: 3 });
+    expect(await answer(await setRole(admin, tess.accountId, "standard", 2))).toEqual({ status: 409, code: "user_changed" });
+  });
 });
 
 const bareReset = () => Object.assign(new Error("Durable Object reset because its code was updated."), { durableObjectReset: true });

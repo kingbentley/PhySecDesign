@@ -951,7 +951,7 @@ describe("the account's profile and its name (D-8; CAP-1 store side)", () => {
     expect((await userRow(name, a)).name).toBe(eighty);
   });
 
-  it("raises the account's version by one with every rename, taking no version; other accounts keep theirs, and a password change does not raise it (story 1.9, D-3; deferred row A2)", async () => {
+  it("raises the account's version by one with every rename to another name, taking no version; a save of the same name leaves it; other accounts keep theirs, and a password change does not raise it (story 1.9, D-3; deferred row A2)", async () => {
     const name = "name-version";
     const a = await seedUser(name);
     const b = await seedUser(name, OTHER_EMAIL, "Bo Standard");
@@ -964,17 +964,18 @@ describe("the account's profile and its name (D-8; CAP-1 store side)", () => {
     expect(await versions()).toEqual(both(1));
     valueOf(await nameAt(name, s1.cookies, a, "Dana Renamed", T0 + SECOND));
     expect(await versions()).toEqual(both(2));
-    // Every rename is a change of the name field, the same text included: the write adds 1.
-    valueOf(await nameAt(name, s1.cookies, a, "Dana Renamed", T0 + 2 * SECOND));
-    expect(await versions()).toEqual(both(3));
+    // A save of the name the account already has is no change of name (whole-story review, finding
+    // 1): it answers the name as before and leaves the version.
+    expect(valueOf(await nameAt(name, s1.cookies, a, "Dana Renamed", T0 + 2 * SECOND))).toEqual({ name: "Dana Renamed" });
+    expect(await versions()).toEqual(both(2));
     // A refused rename writes nothing.
     expect(await nameAt(name, s1.cookies, b, "Someone Else", T0 + 3 * SECOND)).toEqual({ ok: false, code: "account_changed" });
-    expect(await versions()).toEqual(both(3));
+    expect(await versions()).toEqual(both(2));
     // A password change is not a change of name, role or state (D-3).
     const changed = await changePasswordAt(name, s1.cookies, a, T0 + 4 * SECOND);
-    expect(await versions()).toEqual(both(3));
+    expect(await versions()).toEqual(both(2));
     valueOf(await nameAt(name, changed.cookies, a, "Dana Again", T0 + 5 * SECOND));
-    expect(await versions()).toEqual(both(4));
+    expect(await versions()).toEqual(both(3));
   });
 
   it("refuses account_changed when the page's account is not the session's, and not_signed_in without a live session, changing nothing", async () => {

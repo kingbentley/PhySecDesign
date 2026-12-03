@@ -465,7 +465,8 @@ export const HANDLERS: RouteHandlers = {
   // A counted use (story 1.6, D-1, D-8): the page's ping. Declared `countsAsUse: false`, so the router
   // does not record it. The router has already checked the origin and the app's header. The
   // installation object's gate decides it first (person only; story 1.8, D-2, spec 5), from the gate
-  // input passed unchanged: without a live session it is `not_signed_in` and nothing is recorded.
+  // input passed unchanged: without a live session it is `not_signed_in` (`access_changed` for a
+  // session ended by deactivation; story 1.9, D-2) and nothing is recorded.
   // Then the use is recorded once through the ungated `recordUse` (D-7), as the router records every
   // counted route. Both write nothing that a repeat changes, so each is retried once after a bare
   // reset. Answers signed in only when the record also found the session live: a session that ended

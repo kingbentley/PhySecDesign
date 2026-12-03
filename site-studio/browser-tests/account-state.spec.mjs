@@ -273,6 +273,50 @@ test("Demoted, re-read: an administrator's page drops Invite a person and Create
   expect(await documentMarked(page), "the page did not reload").toBe(true);
 });
 
+test("Demoted, re-read, with the menu open and focus on Invite a person: the item goes and focus returns to the menu button, not the page (D-10; whole-story review, finding 3)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("menufocus", testInfo), name: "Mo Menu Focus", role: "administrator" });
+  await openList(page, origin, person);
+  await menuButton(page).click();
+  await inviteItem(page).focus();
+  await expect(inviteItem(page)).toBeFocused();
+  await markDocument(page);
+  await asSecond(playwright, origin, (api) => api.setRole(person.email, "standard"));
+  await reread(page);
+  await expect(inviteItem(page)).toHaveCount(0);
+  // The menu is still open, and focus did not fall to the page.
+  await expect(page.getByRole("button", { name: "My account" })).toBeVisible();
+  await expect(menuButton(page)).toBeFocused();
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+});
+
+test("Demoted, re-read, while the invite panel's code is loading: once it has loaded nothing is opened, the menu stays as it was with focus on its button (D-10; whole-story review, finding 3)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("loading", testInfo), name: "Lo Loading", role: "administrator" });
+  await openList(page, origin, person);
+  // The panel's code is held until the role has dropped.
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let asked = false;
+  await page.route(/\/assets\/InvitePanel-[^/]*\.js$/, async (route) => { asked = true; await held; await route.continue(); });
+  await menuButton(page).click();
+  await inviteItem(page).click();
+  await expect.poll(() => asked, { message: "the panel's code was asked for" }).toBe(true);
+  await markDocument(page);
+  await asSecond(playwright, origin, (api) => api.setRole(person.email, "standard"));
+  await reread(page);
+  await expect(inviteItem(page)).toHaveCount(0);
+  release();
+  // Let the held module load and its continuation run.
+  await page.waitForLoadState("networkidle");
+  // Nothing was opened: the menu was not closed for a panel (the panel itself would not be drawn
+  // for a standard user either way, and the use ping is held back by the page-open ping's minute).
+  await expect(page.getByRole("button", { name: "My account" })).toBeVisible();
+  await expect(invitePanel(page)).toHaveCount(0);
+  await expect(menuButton(page)).toBeFocused();
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+});
+
 test("Demoted, re-read, with the Create project form open: the form closes with its typed name dropped, focus goes to the heading, and the list is read again without projects the person is not a member of (D-10; deferred row A5)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const person = await accountThroughApi(playwright, origin, { email: emailFor("formopen", testInfo), name: "Flo Form Open", role: "administrator" });

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { CaretDown, Folders, SignOut, UserCircle, UserGear, UserPlus } from '@phosphor-icons/react';
 import './account-menu.css';
 
@@ -113,6 +113,26 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
   const request = useRef(0);
   const panelId = useId();
   const isAdministrator = role === 'administrator';
+  // The role as last rendered, for a load that finishes after a session read dropped it.
+  const administratorNow = useRef(isAdministrator);
+  useLayoutEffect(() => { administratorNow.current = isAdministrator; }, [isAdministrator]);
+
+  // "Invite a person" removed while it had focus (the role dropped with the menu open): focus would
+  // fall to the page, so it returns to this menu's button (whole-story review of story 1.9, finding
+  // 3). The ref is detached before the item leaves the document, so focus is still on it then.
+  const inviteItem = useRef(null);
+  const inviteItemLostFocus = useRef(false);
+  const inviteItemRef = useCallback((node) => {
+    if (node === null && inviteItem.current && document.activeElement === inviteItem.current) inviteItemLostFocus.current = true;
+    inviteItem.current = node;
+  }, []);
+  useLayoutEffect(() => {
+    if (!inviteItemLostFocus.current) return;
+    inviteItemLostFocus.current = false;
+    // Only when focus did fall to the page: choosing the item itself closes the menu and opens the panel.
+    const active = document.activeElement;
+    if (!isAdministrator && (active === null || active === document.body)) trigger.current?.focus();
+  });
 
   async function openInvite() {
     setError('');
@@ -121,6 +141,8 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
       // Loaded only when chosen, as the sign-in page is (review finding 27).
       const module = await import('./admin/InvitePanel.jsx');
       if (mine !== request.current) return;
+      // The role dropped while the panel's code was loading: it is not opened (story 1.9's D-10).
+      if (!administratorNow.current) return;
       setOpen(false);
       setInviteLinkShown(false);
       setInvitePanel(() => module.default);
@@ -272,7 +294,7 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
             <UserGear size={18} aria-hidden="true"/>My account
           </button>
           {isAdministrator && (
-            <button type="button" className="account-item" onClick={openInvite}>
+            <button ref={inviteItemRef} type="button" className="account-item" onClick={openInvite}>
               <UserPlus size={18} aria-hidden="true"/>Invite a person
             </button>
           )}

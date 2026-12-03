@@ -21,8 +21,9 @@ import { cookiesField, sessionClientField, type AccountRole, type SignInStore } 
 //   table shape re-creates development and test installations (standing rule 8), so no conversion
 //   is written.
 // - Creating an invitation is decided by the access gate (story 1.8, D-2) for the routes it accepts,
-//   in the same synchronous step as the write: the gate refuses `not_signed_in` and
-//   `administrator_only` (D-6's rule, now the gate's), and the inviter is the gate's actor (D-8),
+//   in the same synchronous step as the write: the gate refuses `not_signed_in` (`access_changed`
+//   for a session ended by deactivation, story 1.9's D-2) and `administrator_only` (D-6's rule, now
+//   the gate's), and the inviter is the gate's actor (D-8),
 //   never a body field. An email any account has is `invitation_email_taken`. Any earlier
 //   row for the email, live or expired, is deleted before the new one is inserted, in the same
 //   transaction (CA-10), so the earlier link stops working at once. The secret, 32 random bytes as
