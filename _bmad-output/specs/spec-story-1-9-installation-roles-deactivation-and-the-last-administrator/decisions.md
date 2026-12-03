@@ -157,3 +157,9 @@
   - The add and role-change replies carry no `active` (D-7 adds it to the members read only). Left for story 1.12, which builds the members page.
   - `server/api/handlers.ts` was changed beyond spec 3's file list: one mapping line that copies `active` into the members read's reply. Accepted.
   - The deactivate and reactivate request helpers are repeated in the test files that use them. Accepted; not moved to a shared helper.
+- **Spec 4's leftover notes (Claude, accepted on Kevin's instruction, 2026-12-02).**
+  - Builder's choices, no wording changed: with the Create project form open when the role drops, the form closes and focus goes to the page heading; "Invite another person" in a panel kept for its link closes the panel. Accepted.
+  - The `administrator_only` message is set and then goes with the panel or form when the session read closes it, as the frozen matrix rules ("refused; session read; panel closes"). Accepted as ruled; whether the person should be told why is a product question left for Kevin.
+  - An invite or create the server accepted whose reply arrives after a re-read closed the panel or form is ignored (D-10, review finding E13, as ruled). The list re-read shows a created project; an invitation is live without its link shown.
+  - `browser-tests/projects.spec.mjs` "Create, refused" changed beyond spec 4's file list: it pinned story 1.7's "no session read after `administrator_only`", which D-10 overturns. Accepted.
+  - Tests that sign the second server's administrator in at `/` depend on that server not having exactly one project (story 1.7's D-5 opens a single project on landing). Recorded as a constraint on browser tests.
