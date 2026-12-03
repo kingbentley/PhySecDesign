@@ -1,0 +1,75 @@
+- id: "1"
+  title: The Users read and last sign-in
+  description: >-
+    The accounts read extended with two-step, last sign-in, memberships and live invitations, capped at 2,000 of each
+    with a truncated flag; users.last_signed_in_at written by every new session. Owns no criterion; supports 2 and 8;
+    owns deferred row A3.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-2, D-3, D-4, D-5 (data only), D-18 and D-19 as ruled. shared/accounts.ts, shared/routes.ts (summary),
+    setupStore.ts, signInStore.ts (writeSession only), accountAdminStore.ts, invitationStore.ts (a live-invitations list),
+    Installation.ts, handlers.ts, and story 1.9's tests that pin the reply. Re-create a local installation afterwards
+    (users.last_signed_in_at); say so in the build record. Targeted checks; no browser file.
+- id: "2"
+  title: Rename, email change and sign out everywhere
+  description: >-
+    accountRename and accountEmail with users.version, accountSignOut without one, and SignInStore.endAllSessions;
+    the email refusals. Owns criteria 6 (in part) and 10; supports 5 and 8.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-9, D-10, D-12, D-14 as ruled (D-11 decides whether criterion 6's log clause is built). Needs spec 1.
+    shared/accounts.ts, shared/routes.ts, shared/refusal.ts, signInStore.ts, accountAdminStore.ts, Installation.ts,
+    handlers.ts, route-classes.test.ts, signin-declarations.test.ts, new server-tests/account-admin-changes.test.ts.
+    Changes never retried after a bare reset. Targeted checks; no browser file.
+- id: "3"
+  title: Inviting with projects
+  description: >-
+    invite gains the page binding and optional projects with a role each, stored in invitation_projects and added as
+    memberships in the accepting step; a deactivated account's email refused with its own code. Owns criteria 4 and 9;
+    supports 8.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-6 and D-8 as ruled. Needs spec 2. shared/invitation.ts, shared/routes.ts, shared/refusal.ts,
+    invitationStore.ts, membershipStore.ts, Installation.ts, handlers.ts, the invite tests brownfield.md lists, and
+    src/admin/invitationClient.js only to send accountId (the panel otherwise unchanged until spec 5), new
+    server-tests/invitation-projects.test.ts. Re-create a local installation afterwards (invitation_projects).
+- id: "4"
+  title: The Administration area and the Users table
+  description: >-
+    Administration in the account menu, its addresses, the left-hand list, the Users table from the read, and the
+    standard user's page. Owns criteria 1, 2 and 8.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-1, D-2 to D-5 (display) as ruled. Needs specs 1 to 3. src/main.jsx (Signed only), src/AccountMenu.jsx
+    (the Administration item only; Invite a person stays until spec 5), new src/admin/AdministrationPage.jsx,
+    UsersTable.jsx, usersClient.js, administration.css, tests/users-client.test.mjs, browser-tests/administration.spec.mjs,
+    test-addresses.mjs. Real accounts only on signInServers(project)[1]. Browser files in both projects, alone on the
+    machine.
+- id: "5"
+  title: The invite panel in Users
+  description: >-
+    The invite panel opened from Users with its projects section and the deactivated-email message; the account
+    menu's Invite a person removed and six browser files moved to the new entry. Owns criterion 3; supports 4, 9,
+    12 and 13.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-6, D-7, D-8 and D-15 (the panel) as ruled. Needs spec 4. src/admin/InvitePanel.jsx, invitationClient.js,
+    AdministrationPage.jsx, src/AccountMenu.jsx, new browser-tests/users-invite.spec.mjs, and the six files
+    brownfield.md lists through one helper. Browser files in both projects, alone on the machine.
+- id: "6"
+  title: A user's detail
+  description: >-
+    The detail at its own address with rename, role, email, sign out everywhere, deactivate and reactivate, their
+    confirmations, the last administrator's disabled controls, and Not saved lines with the entry kept. Owns
+    criteria 5, 7, 11, 12 and 13; supports 6 and 10.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Build to D-9, D-10, D-13 to D-17 as ruled. Needs specs 2 and 5. New src/admin/UserDetail.jsx, usersClient.js,
+    AdministrationPage.jsx, administration.css, tests/users-client.test.mjs, new browser-tests/user-detail.spec.mjs,
+    test-addresses.mjs. Browser files in both projects, alone on the machine.
