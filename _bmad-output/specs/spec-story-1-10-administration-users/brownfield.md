@@ -50,8 +50,10 @@ Found on 2026-12-03 by searching for the route id and its path: `server-tests/` 
 | `server-tests/route-classes.test.ts`, `server-tests/signin-declarations.test.ts` | 1, 2, 3 | the new routes and `invite`'s flag |
 | Story 1.9's tests pinning the `accounts` reply (`account-admin-routes.test.ts`, `account-admin-store.test.ts`) | 1 | the added fields |
 | The callers of `invite` above | 3 | `accountId` in the input |
-| `src/admin/invitationClient.js` | 3 | sends `accountId` (the panel passes it) |
+| `src/admin/invitationClient.js`, `src/admin/InvitePanel.jsx` | 3 | sends `accountId` (the panel passes it) |
+| New server tests: `server-tests/account-users-read.test.ts` (1), `account-admin-changes.test.ts` (2), `invitation-projects.test.ts` (3) | 1, 2, 3 | each spec's tests first |
+| Unit tests: new `tests/users-client.test.mjs` (4, extended by 6 and 7), new `tests/administration-address.test.mjs` (4); `tests/invitation-client.test.mjs` (3 for `accountId`, 5 for `inviteOutcome`) | 3–7 | the page clients' mappings and the address parser |
 | `src/main.jsx` (`Signed` only), `src/AccountMenu.jsx` (the Administration item, focus return), new `src/admin/AdministrationPage.jsx`, `UsersTable.jsx`, `usersClient.js`, `administrationAddress.js`, `administration.css` | 4 | the area, addresses, table, standard user's page, latch (D-17) |
 | `src/admin/InvitePanel.jsx`, `src/admin/invitationClient.js`, `src/AccountMenu.jsx` (invite parts removed), `AdministrationPage.jsx` | 5 | the panel in Users with projects |
 | new `src/admin/UserDetail.jsx`, `usersClient.js`, `AdministrationPage.jsx`, `administration.css` | 6, 7 | the detail: name, role, state, last administrator, refusal lines (6); email and sign out everywhere, self-warnings (7) |
-| `browser-tests/`: new `administration.spec.mjs` (4), `users-invite.spec.mjs` (5), `user-detail.spec.mjs` (6, extended by 7); the six files that open the panel from the menu (5); `test-addresses.mjs` (4–7) | 4–7 | see each spec |
+| `browser-tests/`: new `administration.spec.mjs` (4), `users-invite.spec.mjs` (5), `user-detail.spec.mjs` (6, extended by 7); the six files that open the panel from the menu (5); `test-addresses.mjs` (4–7, each only if its file makes refused sign-ins) | 4–7 | see each spec |

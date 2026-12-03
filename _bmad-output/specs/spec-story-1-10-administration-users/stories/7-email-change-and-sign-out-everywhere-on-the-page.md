@@ -2,7 +2,7 @@
 title: "Story 1.10, spec 7: Email change and sign out everywhere on the page"
 type: 'feature'
 created: '2026-12-03'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: 'ad15532'
 story_key: '1-10-administration-users'
@@ -15,7 +15,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-10-administration-users/deferred-intake.md'
 ---
 
-> Builds to D-11, D-15, D-16 and D-18 as ruled. Needs spec 6. Owns criteria 5 (completing it) and 6 (in part); supports 10. Takes deferred row B1. **Depends on Kevin's rulings D-13, D-14, D-16** only through spec 2's server behaviour; no page row changes with them. **Draft.**
+> Builds to D-11, D-12, D-15, D-16, D-17 (outcomes, as spec 6), D-18 and D-20 (sections by state) as ruled on 2026-12-03. Needs spec 6. Owns criteria 5 (completing it) and 6 (in part); supports 10. Takes deferred rows A7, B1. **Built on Kevin's rulings of 2026-12-03 (option (a)):** D-12 (the email change sends the version) and D-17 (`administrator_only` → "Not saved: access changed.", as spec 6) on the page; D-13, D-14 and D-16 only through spec 2's server behaviour.
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 
@@ -54,7 +54,7 @@ context:
 ## Code Map
 
 - `src/admin/UserDetail.jsx`, `usersClient.js` (email and sign-out calls and outcomes), `administration.css`.
-- Tests: `tests/users-client.test.mjs`; `browser-tests/user-detail.spec.mjs` (extended; second browser context for the signed-in account).
+- Tests: `tests/users-client.test.mjs`; `browser-tests/user-detail.spec.mjs` (extended; second browser context for the signed-in account); `test-addresses.mjs` if the file makes refused sign-ins.
 
 ## Tasks & Acceptance
 

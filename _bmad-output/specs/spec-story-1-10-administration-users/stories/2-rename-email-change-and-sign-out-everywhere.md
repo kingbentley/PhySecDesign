@@ -2,7 +2,7 @@
 title: "Story 1.10, spec 2: Rename, email change and sign out everywhere"
 type: 'feature'
 created: '2026-12-03'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: 'ad15532'
 story_key: '1-10-administration-users'
@@ -15,7 +15,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-10-administration-users/deferred-intake.md'
 ---
 
-> Builds to D-10, D-11, D-12, D-14 and D-16 as ruled. Needs spec 1. Owns criterion 10; supports 5, 6 and 8. Takes deferred rows A1, A4, B7. **Depends on Kevin's rulings:** the version clause of `accountEmail` (D-12), `accountSignOut` without a version (D-16), nothing cancelled (D-14), no log entry (D-13); a different ruling changes the Always rows marked ‡. **Draft.**
+> Builds to D-10, D-11, D-12, D-14 and D-16 as ruled on 2026-12-03. Needs spec 1. Owns criterion 10; supports 5, 6 and 8. Takes deferred rows A1, A4, B7. **Built on Kevin's rulings of 2026-12-03 (option (a)):** the version clause of `accountEmail` (D-12), `accountSignOut` without a version (D-16), nothing cancelled (D-14), no log entry (D-13); rows marked ‡ carry them.
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 

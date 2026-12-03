@@ -78,7 +78,29 @@ The fixes renumbered the decisions (19 → 22): a new D-7 (attribution, Kevin's)
 | S14 | Status repeated in frontmatter and body | Preserve | house shape |
 | S15 | The at-a-glance table | Preserve | first section |
 
+## Consistency pass on the frozen files (2026-12-03)
+
+After the rulings (all 22 decisions option (a), 2026-12-03), one reviewer subagent on the `opus` model at **medium** effort checked that decision references, criterion owners, file-in-scope lists, wording keys, deferred-row ids, route and field names and limits agree across `SPEC.md`, `decisions.md`, `acceptance-trace.md`, `stories.yaml`, the seven build specs, `wording.md`, `brownfield.md` and `deferred-intake.md`. It found no stale decision number from the renumbering, no disagreement on criterion owners, names or limits, and no leftover draft wording outside `.memlog.md`'s dated history. 13 findings, all accepted and fixed; no ruling changed.
+
+| # | Finding | Fix |
+|---|---|---|
+| C1 | Spec 4's `invoke_dev_with` omits D-18, which its header and body use | `stories.yaml` spec 4 |
+| C2 | Spec 7 relies on D-12, D-17 and D-20 without naming them; its Kevin's-rulings clause omits D-12 and D-17 | spec 7 header; `stories.yaml` spec 7 |
+| C3 | Spec 6 uses D-5 (the detail's memberships) without naming it | spec 6 header; `stories.yaml` spec 6 |
+| C4 | D-21 (restore) covers `invitation_projects`, built by spec 3, but only spec 1 named it | spec 1 "D-21 (last sign-in)"; spec 3 "D-21 (`invitation_projects`)"; `stories.yaml` |
+| C5 | `SPEC.md` omitted spec 4 from the specs that touch browser files | `SPEC.md` Always: "specs 3–7 touch `src/admin/` and browser files" |
+| C6 | `test-addresses.mjs` missing from spec 5's and spec 7's lists | `stories.yaml` specs 5 and 7; spec 7 Code Map ("if it makes refused sign-ins"); `brownfield.md` |
+| C7 | `brownfield.md` omitted `InvitePanel.jsx` from spec 3 | `brownfield.md` |
+| C8 | `brownfield.md` lacked the new and changed test files; spec 5's `invoke_dev_with` lacked `tests/invitation-client.test.mjs` | two `brownfield.md` rows; `stories.yaml` spec 5 |
+| C9 | Spec 5 gave `invalid_input` on `projects` the "a chosen project is gone" line | spec 5: that line for `project_not_found` only; `invalid_input` shows "Not saved: " + its message |
+| C10 | D-18 and `wording.md` put "Not saved:" on `invitation_account_deactivated`; spec 5 showed it as a plain field error | Clarified, no ruling changed: the invite panel's email field errors keep story 1.4's form without the prefix (D-18, `wording.md` intro, spec 5), so story 1.4's tested texts stand |
+| C11 | Spec 1 did not name deferred row B4, which the intake gives it | spec 1 header; `stories.yaml` spec 1 |
+| C12 | Spec 6 did not name B1 (in part) | spec 6 header |
+| C13 | Spec 7 adds focus moves but A7 was not given to it | intake A7 Spec column "4, 5, 6, 7"; spec 7 header |
+
+The reviewer also noted that `accountDetail`'s route summary was not named by spec 1 (fixed: "both routes' summaries"). This session also found that `deferred-intake.md` cited entry 213 for the email-comparison entry, which begins at line 221; corrected in the intake and in the dated line.
+
 ## Leftover for the orchestrator
 
-- Six decisions are Kevin's (D-7, D-12, D-13, D-14, D-16, D-17); the spec stays unfrozen until they and the Claude items are ruled.
-- The review was not run a second time on the revised folder.
+- Ruled 2026-12-03, all option (a); the spec is frozen and the build specs are ready for development.
+- The review's three lenses ran once, on the draft; the revised and frozen folder was checked by the consistency pass above, not by the full lenses again.

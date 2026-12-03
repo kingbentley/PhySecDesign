@@ -1,6 +1,6 @@
-# Story 1.10: wording (draft, awaiting rulings)
+# Story 1.10: wording (frozen 2026-12-03; Claude's text, ruled with the decisions it cites, D-7, D-12, D-13, D-14, D-16 and D-17 by Kevin, the rest Claude, accepted on Kevin's instruction, 2026-12-03)
 
-Exact text for everything new the person sees, and every refusal this story adds or reuses. ‹…› marks a value filled in. All of it is Claude's draft and is ruled with the decision it cites. A builder adds no other text; anything missing is raised, not invented. No message repeats an entered value (AD-22). Style follows `shared/refusal.ts`: a plain sentence on what happened, "Nothing was changed." where a change was refused, and the next step where there is one. A refused Administration change shows "Not saved: " followed by its reason (standing rule 11, D-17, D-18).
+Exact text for everything new the person sees, and every refusal this story adds or reuses. ‹…› marks a value filled in. A builder adds no other text; anything missing is raised, not invented. No message repeats an entered value (AD-22). Style follows `shared/refusal.ts`: a plain sentence on what happened, "Nothing was changed." where a change was refused, and the next step where there is one. A refused Administration change shows "Not saved: " followed by its reason (standing rule 11, D-17, D-18), except the invite panel's email field errors, which keep story 1.4's field-error form.
 
 ## New refusals (`shared/refusal.ts`)
 

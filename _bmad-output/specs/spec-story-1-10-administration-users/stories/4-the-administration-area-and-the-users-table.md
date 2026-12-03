@@ -2,7 +2,7 @@
 title: "Story 1.10, spec 4: The Administration area and the Users table"
 type: 'feature'
 created: '2026-12-03'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: 'ad15532'
 story_key: '1-10-administration-users'
@@ -15,7 +15,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-10-administration-users/deferred-intake.md'
 ---
 
-> Builds to D-1, D-2 to D-5 (display), D-17 (the latch), D-18 (the read's outcomes) and D-20 (rows) as ruled. Needs specs 1 to 3. Owns criteria 1, 2 and 8. Takes deferred row A7 for its screens. **Depends on Kevin's ruling D-17** (the latch; rows marked ‡). **Draft.**
+> Builds to D-1, D-2 to D-5 (display), D-17 (the latch), D-18 (the read's outcomes) and D-20 (rows) as ruled on 2026-12-03. Needs specs 1 to 3. Owns criteria 1, 2 and 8. Takes deferred row A7 for its screens. **Built on Kevin's ruling of 2026-12-03 (option (a)) D-17** (the latch; rows marked ‡).
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 

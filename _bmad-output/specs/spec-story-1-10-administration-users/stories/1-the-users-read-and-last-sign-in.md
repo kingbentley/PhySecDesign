@@ -2,7 +2,7 @@
 title: "Story 1.10, spec 1: The Users read and last sign-in"
 type: 'feature'
 created: '2026-12-03'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: 'ad15532'
 story_key: '1-10-administration-users'
@@ -15,7 +15,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-10-administration-users/deferred-intake.md'
 ---
 
-> Builds to D-2, D-3, D-4, D-5 (data), D-21 and D-22 as ruled. Owns no criterion; supports 2 and 8. Takes deferred row A3. Depends on no Kevin item. **Draft: not to be built until the rulings freeze the spec.**
+> Builds to D-2, D-3, D-4, D-5 (data), D-21 (last sign-in) and D-22 as ruled on 2026-12-03. Owns no criterion; supports 2 and 8. Takes deferred rows A3 and B4 (the invitations list, in part). Rests on no ruling of Kevin's.
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 
@@ -29,7 +29,7 @@ context:
 
 **Always:**
 - `shared/accounts.ts`: the read's entry = the bare entry `{ id, name, email, role, active, version }` plus `twoStep: boolean`, `lastSignedInAt: iso datetime | null`, `projectCount: integer ≥ 0`; the reply `{ accounts, invitations, activeAdministrators, accountsTruncated, invitationsTruncated }`, an invitation `{ email, name, role, expiresAt, invitedBy, projectCount }`; `accountDetail` input `{ userId }` (account-id field), reply the read's entry plus `projects: [{ id, name, role: "editor" | "viewer" }]`; `USERS_READ_LIMIT = 2000`. The change replies keep the bare entry (its schema unchanged).
-- Route `accountDetail` (GET `/api/v1/accounts/detail`, administratorOnly, no flags), retried once (`idempotent: true`); added to `route-classes.test.ts` and `signin-declarations.test.ts`. `accounts` keeps its class; its summary as `wording.md`.
+- Route `accountDetail` (GET `/api/v1/accounts/detail`, administratorOnly, no flags), retried once (`idempotent: true`); added to `route-classes.test.ts` and `signin-declarations.test.ts`. `accounts` keeps its class; both routes' summaries as `wording.md`.
 - `users.last_signed_in_at INTEGER` (nullable) in `setupStore.ts`'s table; `SignInStore.writeSession` sets it to `now` in its step; nothing else writes it; it never raises `users.version`.
 - The read in SQL: accounts in a subquery `ORDER BY name COLLATE NOCASE, email LIMIT 2001`; `twoStep` from `two_step`; `projectCount` counted outside the limit from memberships with a role; `activeAdministrators` a separate count over all accounts; then the kept page sorted with the collator, then email, as today. Invitations `expires_at > now AND cancelled_at IS NULL ORDER BY email LIMIT 2001`, `invitedBy` = `inviter_name` (the name stored when sent, story 1.8's D-8), `projectCount` 0 until spec 3 adds its table; never the secret hash. A 2,001st row only sets its list's flag.
 - `accountDetail`: `account_not_found` for an unknown id; `projects` from memberships with a role joined to `projects`, sorted with story 1.7's collator.

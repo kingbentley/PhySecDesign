@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-10-administration-users
-status: draft, awaiting rulings (D-1 to D-22 open; D-7, D-12, D-13, D-14, D-16 and D-17 are Kevin's, the rest Claude, to be accepted on Kevin's instruction; not frozen)
+status: frozen 2026-12-03, on the rulings of D-1 to D-22 (all option (a)): D-7, D-12, D-13, D-14, D-16 and D-17 Kevin's ("(a) for all six"), the rest Claude, accepted on Kevin's instruction, 2026-12-03; nothing built
 companions:
   - acceptance-trace.md
   - brownfield.md
@@ -26,7 +26,7 @@ sources: []
 
 The acceptance contract is story 1.10 of epics draft 0.7 (`epics.md`, "### Story 1.10: Administration: users"), read with standing rules 1–15, the definition of done, CA-10 and CA-50, and UX section 17.4 (S-30) and 17.5. Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers its 13 criteria and maps each to a capability and the one build spec that owns it. The decisions of stories 1.2 to 1.9 hold; "story 1.n's D-n" names one of them, a bare "D-n" one of this story's.
 
-**Status: draft, not frozen.** Every D-n in `decisions.md` is open, with a recommendation. D-7 (who is recorded as adding an invitee's memberships), D-12 (an email change raises the version), D-13 (the email change's log entry), D-14 (which links an email change cancels), D-16 (sign out everywhere without a version) and D-17 (a role removed while Administration is open) are Kevin's; the rest are for the orchestrator to rule as "Claude, accepted on Kevin's instruction", with D-2, D-6, D-8 and D-10 flagged. The spec review (`review-spec.md`) is applied as its verdicts say. The Jira key is SCRUM-90 (label `1-10-administration-users`). Nothing is built.
+**Status: frozen 2026-12-03.** Every D-n in `decisions.md` (D-1 to D-22) was ruled on 2026-12-03 as its option (a): D-7 (who is recorded as adding an invitee's memberships), D-12 (an email change raises the version), D-13 (the email change's log entry), D-14 (which links an email change cancels), D-16 (sign out everywhere without a version) and D-17 (a role removed while Administration is open) by Kevin ("(a) for all six"), the rest by the orchestrator session (Claude, accepted on Kevin's instruction, 2026-12-03), which read the four Flags (D-2, D-6, D-8, D-10) first; Kevin may overrule any. The spec review (`review-spec.md`: three lenses, 57 findings, then a consistency pass on the frozen files) is applied as its verdicts say. `deferred-intake.md` gives every deferred entry found a verdict, and the dated lines it promises are in `deferred-work.md`, dated 2026-12-03. The Jira key is SCRUM-90 (label `1-10-administration-users`). Nothing is built.
 
 ## Why
 
@@ -71,7 +71,7 @@ FR-70 gives administrators one place to manage the installation, Users first: in
 ### Always
 
 - Build to the decisions in `decisions.md` as ruled; a change to a ruling is recorded in `.memlog.md` first.
-- One `bmad-build` session per spec file, strictly in the order of `stories.yaml` (1 → 7): specs 1–3 share `shared/routes.ts`, `server/api/handlers.ts` and `server/installation/Installation.ts`; specs 3–7 touch `src/admin/` and specs 3 and 5–7 browser files, so each runs its browser files alone on the machine.
+- One `bmad-build` session per spec file, strictly in the order of `stories.yaml` (1 → 7): specs 1–3 share `shared/routes.ts`, `server/api/handlers.ts` and `server/installation/Installation.ts`; specs 3–7 touch `src/admin/` and browser files, so each runs its browser files alone on the machine.
 - Local checks are targeted (Kevin's standing rule, 2026-11-29): `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`, plus each page spec's browser files in both projects. The whole browser suite runs in CI on the story's pull request. Each build record says so.
 
 ### Ask First
@@ -92,7 +92,7 @@ FR-70 gives administrators one place to manage the installation, Users first: in
 - Administration's Projects, membership changes from Users (story 1.12); Activity, including the email change's entry (story 1.14, D-13); Settings (story 1.15); Reviewer links (story 4.11); Backups (story 8.3); Software (story 9.6); a person's tokens in their detail (story 1.19).
 - A person changing their own email on My account (deferred row B8).
 - "Email it" in the invite panel (story 1.17).
-- Telling a demoted person why the projects page's Create project form closed, unless D-17 is ruled (c).
+- Telling a demoted person why the projects page's Create project form closed (D-17's option (c), not ruled).
 
 ## Access and restore
 
