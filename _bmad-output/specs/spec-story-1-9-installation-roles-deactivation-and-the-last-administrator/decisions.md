@@ -166,12 +166,12 @@
 
 ## Whole-story review (2026-12-03)
 
-An independent `bmad-review` of the whole story's diff (`3e7614b..d3fa99c`, `site-studio/`), three code lenses each on `opus` at medium effort, run by the orchestrator before the pull request. Nine findings; the fixes are commit `1a30053` (record: `_bmad-output/implementation-artifacts/spec-1-9-whole-story-review-1.md`). Verdicts are "Claude, accepted on Kevin's instruction, 2026-12-03" unless marked.
+An independent `bmad-review` of the whole story's diff (`3e7614b..d3fa99c`, `site-studio/`), three code lenses each on `opus` at medium effort, run by the orchestrator before the pull request. Nine findings; the fixes are commits `1a30053` and `51e71cd` (a test made to mean the same in WebKit) (record: `_bmad-output/implementation-artifacts/spec-1-9-whole-story-review-1.md`). Verdicts are "Claude, accepted on Kevin's instruction, 2026-12-03" unless marked.
 
 | # | Finding | Verdict |
 |---|---|---|
 | 1 | Demoting an administrator leaves the invitations they sent live, administrator ones included; accept never checks the sender's role. D-8 cancels them only on deactivation | **Open, Kevin's** (extends D-8). Recommended: cancel on demotion too, in the demoting step. Not built into `story/1.9` |
-| 2 | A save of the name the account already has raised `users.version`, so an administrator's stale-free page was refused `user_changed` | Fixed: an unchanged name writes nothing and keeps the version. This reads D-3's "every change of name" as a change of text, and reverses spec 1's build note 2 (which built "adds 1 in its write" literally). Kevin may overrule |
+| 2 | A save of the name the account already has raised `users.version`, so an administrator's page that was not stale was refused `user_changed` | Fixed: an unchanged name writes nothing and keeps the version. This reads D-3's "every change of name" as a change of text, and reverses spec 1's build note 2 (which built "adds 1 in its write" literally). Kevin may overrule |
 | 3 | No test pinned that deactivation and reactivation leave marker floors and sign-in failure counts alone (D-8) | Fixed: test added; the store needed no change |
 | 4 | Deactivating an already inactive account does not sweep leftovers | Rejected: no route can leave an inactive account with live tickets or invitations today. Deferred as hardening (`deferred-work.md`) |
 | 5 | The account menu lost focus when the role dropped with focus on "Invite a person"; a panel still loading when the role dropped was opened and closed | Fixed, each with a browser test |
