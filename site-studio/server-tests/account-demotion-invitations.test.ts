@@ -5,7 +5,7 @@ import { INVITATIONS_TABLE } from "../server/installation/invitationStore";
 import { USERS_TABLE } from "../server/installation/setupStore";
 import { gateAccountOn, gateAdministrator, get, jarFrom, post, refusalOf, type GateBrowser, type Installed } from "./signin-helpers";
 
-// A demotion cancels the invitations the demoted account sent (proposal on story 1.9's whole-story
+// A demotion cancels the invitations the demoted account sent (Kevin, 2026-12-03, on story 1.9's whole-story
 // review, finding 1; extends D-8, which cancels them on deactivation). In the demoting step, every
 // unused invitation the account sent, administrator and standard alike, is marked cancelled exactly as
 // a deactivation marks it: the row, its role and its sender's name kept, `cancelled_at` the deciding
@@ -89,7 +89,7 @@ async function scene(name: string): Promise<Scene> {
   return { ann, eve, ivy, sam, otto, acc: { id: accId, cookies: jarFrom(accepted) } };
 }
 
-describe("a demotion cancels the invitations the account sent (proposal on story 1.9's whole-story review, finding 1; extends D-8)", { timeout: 600_000 }, () => {
+describe("a demotion cancels the invitations the account sent (Kevin, 2026-12-03, on story 1.9's whole-story review, finding 1; extends D-8)", { timeout: 600_000 }, () => {
   it("cancels the demoted administrator's unused administrator and standard invitations in the demoting step, keeping each row; their links answer invitation_unusable; another administrator's invitation and an accepted one's account are untouched", async () => {
     const { ann, eve, ivy, sam, otto, acc } = await scene("cancels");
     const { installed } = ann;

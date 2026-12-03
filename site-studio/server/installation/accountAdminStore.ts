@@ -22,8 +22,8 @@ import type { SignInStore } from "./signInStore";
 //   account is allowed and raises the version; while inactive the account does not count. An
 //   administrator may change their own role (D-6). A demotion (an administrator given the standard
 //   role, active or not) cancels the account's unused invitations in the same step, as a
-//   deactivation does (`InvitationStore.cancelSentBy`, D-8; proposal on the whole-story review's
-//   finding 1); a promotion revives none, and a refused change or the role already held cancels none.
+//   deactivation does (`InvitationStore.cancelSentBy`, D-8 as extended by Kevin,
+//   2026-12-03); a promotion revives none, and a refused change or the role already held cancels none.
 // - `deactivate` and `reactivate` set the account's active state, given the version the page read,
 //   with the same order of refusals (`last_administrator` only for a deactivation). Deactivating ends
 //   everything the account had in flight and keeps its live cookies' hashes
@@ -105,7 +105,7 @@ export class AccountAdminStore {
     // Only a different role is written, with the next version; the same role writes nothing.
     this.sql.exec(`UPDATE ${USERS_TABLE} SET role = ?, version = version + 1 WHERE id = ? AND role != ?`, role, userId, role);
     // A demotion cancels every unused invitation the account sent, in this step, as a deactivation
-    // does (D-8, extended by the proposal on the whole-story review's finding 1): a demoted person
+    // does (D-8, extended by Kevin on 2026-12-03 after the whole-story review's finding 1): a demoted person
     // can no longer accept an administrator invitation they sent and so become one again.
     if (demotesAny === 1) this.invitations.cancelSentBy(userId, now);
     const stored = this.row(userId);

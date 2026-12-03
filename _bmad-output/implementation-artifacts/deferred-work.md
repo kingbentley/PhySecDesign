@@ -859,7 +859,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: story 1.10 for (b), which builds the Users screen on that read; (a), (c) and (d) with the first story that makes them matter (Epic 8 recovery, story 1.19 tokens).
   Status: open, deferred (2026-12-03).
 
-- source_spec: `_bmad-output/implementation-artifacts/spec-1-9-demotion-cancels-invitations.md` (review finding 1; only if Kevin approves the proposal)
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-9-demotion-cancels-invitations.md` (review finding 1; Kevin approved the proposal on 2026-12-03, merged into `story/1.9`)
   summary: With a demotion cancelling the invitations the account sent, D-10's invite panel that stays open after a demotion to show a just-made link (review finding E12, "the invitation is live") now shows a link that answers `invitation_unusable`; the panel should close, or say the link was cancelled, and `browser-tests/account-state.spec.mjs` "Demoted with link shown" (which still passes, as it never follows the link) should pin the new behaviour. Needs a page change and possibly wording, both outside the proposal.
-  owner: Kevin's ruling on the proposal; then story 1.10 or story 1.11 (cancelled-link wording).
+  owner: story 1.10 or story 1.11 (cancelled-link wording); what the panel should do is Kevin's to rule.
   Status: open, deferred (2026-12-03).

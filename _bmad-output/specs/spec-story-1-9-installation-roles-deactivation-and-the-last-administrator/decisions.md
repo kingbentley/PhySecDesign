@@ -105,6 +105,7 @@
 
 8. **D-8 What else deactivation and reactivation touch** — **Kevin's** (CA-28, story 1.19, security) (Kevin, 2026-12-02, "(a) for both"; option (a)).
    - (a) **Ruled.** In the deactivating step, besides `active`, `version` and D-1: mark every unused invitation whose `inviter_id` is the account cancelled (a new nullable `cancelled_at` INTEGER on `invitations`, created with the table under data format 1), keeping the row, its `inviter_name` and its role (review finding A5). A cancelled invitation's read and accept answer `invitation_unusable`, story 1.4's message for a link that no longer works, until story 1.11 gives cancelled links their own wording ("A cancelled link says it is no longer valid"); a new invitation for the same email replaces it as today (CA-10). Nothing else changes: password hash, two-step secret, recovery codes, memberships (D-7), names in records (criterion 7), sign-in counts and markers. Reactivation sets `active` to 1, raises the version and calls `clearDeactivated`; it creates no session and resets nothing, so the same password works (criterion 5) and the cancelled invitations stay cancelled. Cancelling the account's own unused invitation and reset links (CA-28) is story 1.11's; revoking its tokens is story 1.19's.
+     - **Extended (Kevin, 2026-12-03).** A demotion (an administrator given the standard role, active or not) cancels the account's unused sent invitations the same way, in the demoting step; a later promotion revives none; a promotion, the role already held and a refused change cancel none (whole-story review finding 1; `account-demotion-invitations.test.ts`). Known cost, deferred (`deferred-work.md`): D-10's invite panel that stays open after a demotion to show a just-made link now shows a cancelled link. `wording.md`'s row for `invitation_unusable` names only deactivation; the frozen file is left as it is, and the same message covers a demotion.
      - Pros: deactivation removes a compromised or departing administrator's way to mint accounts, before story 1.11 adds a way to cancel invitations.
      - Cons: invitees of a legitimately departing administrator must be invited again by another; their links stop working with the general "no longer works" message; one column added to `invitations`.
    - (b) Invitations the person sent stay valid until they expire or story 1.11 cancels them (the draft's first recommendation).
@@ -142,7 +143,7 @@
 - An administrator's role change is refused after a concurrent self-rename (D-3).
 - The race of D-5 is shown deterministically only if the build can hold an operation at its await; otherwise by sequenced runs and construction.
 - A self-deactivated administrator is told at sign-in that the email and password do not match (D-6, D-9).
-- Invitees of a deactivated administrator must be invited again; their cancelled links show story 1.4's general message until story 1.11 (D-8).
+- Invitees of a deactivated or (Kevin, 2026-12-03) demoted administrator must be invited again; their cancelled links show story 1.4's general message until story 1.11 (D-8).
 
 ## Notes added while building (2026-12-02)
 
@@ -170,7 +171,7 @@ An independent `bmad-review` of the whole story's diff (`3e7614b..d3fa99c`, `sit
 
 | # | Finding | Verdict |
 |---|---|---|
-| 1 | Demoting an administrator leaves the invitations they sent live, administrator ones included; accept never checks the sender's role. D-8 cancels them only on deactivation | **Open, Kevin's** (extends D-8). Recommended: cancel on demotion too, in the demoting step. Not built into `story/1.9` |
+| 1 | Demoting an administrator leaves the invitations they sent live, administrator ones included; accept never checks the sender's role. D-8 cancels them only on deactivation | **Fixed, Kevin's ruling** (Kevin, 2026-12-03, "Merge the demotion fix"; extends D-8): a demotion cancels the account's unused sent invitations in the demoting step, as deactivation does. Commit `5bbe19f`, record `_bmad-output/implementation-artifacts/spec-1-9-demotion-cancels-invitations.md` |
 | 2 | A save of the name the account already has raised `users.version`, so an administrator's page that was not stale was refused `user_changed` | Fixed: an unchanged name writes nothing and keeps the version. This reads D-3's "every change of name" as a change of text, and reverses spec 1's build note 2 (which built "adds 1 in its write" literally). Kevin may overrule |
 | 3 | No test pinned that deactivation and reactivation leave marker floors and sign-in failure counts alone (D-8) | Fixed: test added; the store needed no change |
 | 4 | Deactivating an already inactive account does not sweep leftovers | Rejected: no route can leave an inactive account with live tickets or invitations today. Deferred as hardening (`deferred-work.md`) |

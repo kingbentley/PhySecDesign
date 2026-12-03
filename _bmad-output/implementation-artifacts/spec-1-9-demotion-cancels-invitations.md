@@ -30,9 +30,6 @@ context: []
 - Invitations left live by a demotion made before this change are not swept. Before the first release a changed shape re-creates development and test installations (standing rule 8) and no production data exists, so no sweep is written.
 - Alternative not built: a check at accept (and read) that the sender is still an active administrator. It would also cover rows from before this change and any future way of losing the role, but it adds a rule to the accept path, and a refused invitation's row would show no cancellation (and would work again if the sender were promoted); the orchestrator's brief asked for D-8's mechanism. Left for Kevin.
 
-</content>
-</invoke>
-
 - Checks on the final code, in `site-studio/` after `npm ci --ignore-scripts`: `npm run typecheck` passes; `npm test` 495 passed; `npm run test:server` 994 passed in 60 files (baseline 987 in 59, plus the seven new tests in one new file); `npm run build` passes. No browser tests: nothing under `src/` changed.
 
 ## Review Triage Log

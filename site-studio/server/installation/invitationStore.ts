@@ -39,7 +39,7 @@ import { cookiesField, sessionClientField, type AccountRole, type SignInStore } 
 //   cancelled (`cancelled_at`, the deciding time), in the deactivating step (`cancelSentBy`). The row,
 //   its role and `inviter_name` are kept, so the record still shows who sent it; reactivation does not
 //   revive it, and a new invitation for the same email replaces it as before. A demotion of an
-//   administrator cancels them the same way, in the demoting step (proposal on story 1.9's
+//   administrator cancels them the same way, in the demoting step (Kevin, 2026-12-03, on story 1.9's
 //   whole-story review, finding 1), and a later promotion revives none. The column came with
 //   story 1.9: before the first release a changed table shape re-creates development and test
 //   installations (standing rule 8), so no conversion is written.
