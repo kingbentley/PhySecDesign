@@ -1,9 +1,9 @@
 import { z } from "zod";
 
 // Account administration (story 1.9, D-3, D-4), written once for the browser and the server
-// (standing rule 6). An administrator reads every account and changes one's installation role; each
-// change carries the version the page read (standing rule 1), which every change of the account's
-// name, role or active state raises by one (D-3). The page's own account is `accountId` (the page
+// (standing rule 6). An administrator reads every account, changes one's installation role, and
+// deactivates or reactivates one; each change carries the version the page read (standing rule 1),
+// which every change of the account's name, role or active state raises by one (D-3). The page's own account is `accountId` (the page
 // binding, story 1.8's D-9); the person acted on is `userId`, so the two cannot be confused.
 
 /** An account's identifier, as the session read answers it (story 1.6's field; `shared/routes.ts` re-exports it). */
@@ -31,6 +31,12 @@ export const accountsReply = z.object({ accounts: z.array(accountEntry) }).stric
 export const accountRoleInput = z
   .object({ accountId: accountIdField, userId: accountIdField, role: installationRole, version: accountVersionField })
   .strict();
+
+/**
+ * A deactivation or reactivation (D-4): the page's account, the person and the version the page read.
+ * Both routes take the same input.
+ */
+export const accountStateInput = z.object({ accountId: accountIdField, userId: accountIdField, version: accountVersionField }).strict();
 
 export type AccountEntry = z.infer<typeof accountEntry>;
 export type AccountsReply = z.infer<typeof accountsReply>;

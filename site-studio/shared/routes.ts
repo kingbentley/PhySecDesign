@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { accountIdField, accountEntry, accountRoleInput, accountsReply } from "./accounts";
+import { accountIdField, accountEntry, accountRoleInput, accountsReply, accountStateInput } from "./accounts";
 import { acceptInput, INVITATION_ROLES, invitationSecretField, inviteInput } from "./invitation";
 import {
   projectCreateReply,
@@ -769,6 +769,33 @@ export const ROUTES = {
     summary:
       "Changes an account's installation role, given the version the page read, for a signed-in administrator and the " +
       "account the page shows; refuses to demote the last active administrator.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  accountDeactivate: declareRoute({
+    id: "accountDeactivate",
+    method: "POST",
+    path: "/api/v1/accounts/deactivate",
+    input: accountStateInput,
+    reply: accountEntry,
+    summary:
+      "Deactivates an account, given the version the page read, for a signed-in administrator and the account the page " +
+      "shows: it cannot sign in, every session it had ends, and its unused invitations are cancelled; refuses the last " +
+      "active administrator.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  accountReactivate: declareRoute({
+    id: "accountReactivate",
+    method: "POST",
+    path: "/api/v1/accounts/reactivate",
+    input: accountStateInput,
+    reply: accountEntry,
+    summary:
+      "Reactivates a deactivated account, given the version the page read, for a signed-in administrator and the account " +
+      "the page shows; its earlier sessions stay ended.",
     class: "administratorOnly",
     bindsAccount: true,
     countsAsUse: true,

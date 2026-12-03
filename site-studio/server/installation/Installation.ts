@@ -142,10 +142,14 @@ export const PROJECT_ROUTES = {
 export const ACCOUNT_ADMIN_ROUTES = {
   listAccounts: ["accounts"],
   changeAccountRole: ["accountRole"],
+  deactivateAccount: ["accountDeactivate"],
+  reactivateAccount: ["accountReactivate"],
 } as const satisfies Record<string, readonly RouteId[]>;
 
 export const listAccountsInput = z.object({ gate: gateField }).strict();
 export const changeAccountRoleInput = z.object({ gate: gateField, userId: accountIdField, role: installationRole, version: accountVersionField }).strict();
+/** A deactivation or reactivation (story 1.9, D-4): the person and the base version. */
+export const accountStateOperationInput = z.object({ gate: gateField, userId: accountIdField, version: accountVersionField }).strict();
 
 export const listProjectsInput = z.object({ gate: gateField }).strict();
 export const createProjectInput = z.object({ gate: gateField, name: projectNameField }).strict();
@@ -212,7 +216,7 @@ export class Installation extends ObjectBase<Env> {
   readonly memberships: MembershipStore;
   /** The access gate's object half (story 1.8, D-2). */
   readonly gate: Gate;
-  /** Account administration (story 1.9, D-4): the accounts read and the role change, on `users`. */
+  /** Account administration (story 1.9, D-4): the accounts read, the role change, deactivation and reactivation. */
   readonly accountAdmin: AccountAdminStore;
   /**
    * Test build only (story 1.8, D-6): the actors `admit` recorded for the `testProjectChange` route,
@@ -247,8 +251,9 @@ export class Installation extends ObjectBase<Env> {
     this.account = new AccountStore(ctx.storage, this.signIn, this.twoStep, this.gate);
     // After the gate, which decides who may list, create and read (story 1.8, D-2).
     this.projects = new ProjectStore(ctx.storage, this.gate);
-    // After the set-up store, whose `users` table it reads and writes (story 1.9).
-    this.accountAdmin = new AccountAdminStore(ctx.storage);
+    // After the set-up store, whose `users` table it reads and writes, and after the sign-in and
+    // invitation stores, whose sessions a deactivation ends and whose invitations it cancels (story 1.9).
+    this.accountAdmin = new AccountAdminStore(ctx.storage, this.signIn, this.invitations);
 
     this.ops.set("status", {
       run: (): InstallationStatus => {
@@ -484,8 +489,9 @@ export class Installation extends ObjectBase<Env> {
     // (administrator only, no project) and works in one synchronous step and one `transactionSync`
     // with one reading of the deciding clock, after the cookie's hash (`gatedWithoutProject`), so the
     // last-administrator rule reads every earlier change. The read writes nothing, so it may be
-    // retried once after a bare reset; the role change is a write, never retried (deferred-intake
-    // rows B1 and B2).
+    // retried once after a bare reset; the role change, deactivation and reactivation are writes,
+    // never retried (deferred-intake rows B1 and B2). A deactivation ends the account's sessions and
+    // cancels its invitations in the same step (D-1, D-8).
     this.ops.set("listAccounts", {
       run: (raw): Promise<AccountsReply> => {
         const input = parseOperationInput(listAccountsInput, raw);
@@ -498,6 +504,24 @@ export class Installation extends ObjectBase<Env> {
         const input = parseOperationInput(changeAccountRoleInput, raw);
         return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.changeAccountRole, () =>
           this.accountAdmin.changeRole(input.userId, input.role, input.version),
+        );
+      },
+    });
+
+    this.ops.set("deactivateAccount", {
+      run: (raw): Promise<AccountEntry> => {
+        const input = parseOperationInput(accountStateOperationInput, raw);
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.deactivateAccount, (_admitted, decideAt) =>
+          this.accountAdmin.deactivate(input.userId, input.version, decideAt),
+        );
+      },
+    });
+
+    this.ops.set("reactivateAccount", {
+      run: (raw): Promise<AccountEntry> => {
+        const input = parseOperationInput(accountStateOperationInput, raw);
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.reactivateAccount, () =>
+          this.accountAdmin.reactivate(input.userId, input.version),
         );
       },
     });

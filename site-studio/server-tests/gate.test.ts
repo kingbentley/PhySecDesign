@@ -215,11 +215,14 @@ describe("the gate's object half: no live session (deferred-intake row 21)", { t
     expect(await decided(admin.installed, gate, ADMIT_ROUTES, expiresAt)).toEqual({ ok: false, code: "not_signed_in" });
   });
 
-  it("tells an inactive account apart from no session, and refuses it not_signed_in until story 1.9", async () => {
+  it("tells an inactive account apart from no session: a live session of an inactive account is refused access_changed (story 1.9, D-2: a guard, since deactivation deletes the sessions)", async () => {
     const { admin, editor, p } = cast;
     await runInDurableObject(admin.installed.stub, (_i, state) => void state.storage.sql.exec(`UPDATE ${USERS_TABLE} SET active = 0 WHERE id = ?`, editor.accountId));
     try {
-      expect(await outcome(admin.installed, gateInputFor("testProjectRead", editor.cookies, { project: p }), ADMIT_ROUTES)).toBe("not_signed_in");
+      expect(await outcome(admin.installed, gateInputFor("testProjectRead", editor.cookies, { project: p }), ADMIT_ROUTES)).toBe("access_changed");
+      for (const gate of [gateInputFor("projects", editor.cookies), gateInputFor("account", editor.cookies), gateInputFor("invite", editor.cookies)]) {
+        expect(await outcome(admin.installed, gate), gate.route).toBe("access_changed");
+      }
       // The gate's own read finds the session; `liveSessionAccount` (active accounts only) does not.
       const seen = await runInDurableObject(admin.installed.stub, async (instance: Installation, state) => {
         const caller = await instance.gate.identify(gateInputFor("testProjectRead", editor.cookies, { project: p }));

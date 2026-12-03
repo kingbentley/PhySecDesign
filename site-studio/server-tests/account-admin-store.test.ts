@@ -44,15 +44,27 @@ function roleInput(who: GateBrowser, userId: string, role: "administrator" | "st
   return { gate: gateInputFor("accountRole", who.cookies, { account: who.accountId }), userId, role, version };
 }
 
+/** `deactivateAccount`'s or `reactivateAccount`'s input for `who`'s session and page, acting on `userId`. */
+function stateInput(route: "accountDeactivate" | "accountReactivate", who: GateBrowser, userId: string, version: number) {
+  return { gate: gateInputFor(route, who.cookies, { account: who.accountId }), userId, version };
+}
+
 describe("the account administration operations (story 1.9, D-4)", { timeout: 120_000 }, () => {
   it("each accepts only its own route, and refuses another route's gate input or none internal_error, writing nothing", async () => {
-    expect(ACCOUNT_ADMIN_ROUTES).toEqual({ listAccounts: ["accounts"], changeAccountRole: ["accountRole"] });
+    expect(ACCOUNT_ADMIN_ROUTES).toEqual({
+      listAccounts: ["accounts"],
+      changeAccountRole: ["accountRole"],
+      deactivateAccount: ["accountDeactivate"],
+      reactivateAccount: ["accountReactivate"],
+    });
     const admin = await gateAdministrator("account-admin-store-routes");
     const person = await gateAccountOn(admin.installed, { email: "pat@acme.test", name: "Pat Person" });
     const gateFor = (route: string) => gateInputFor(route, admin.cookies, { account: ROUTES[route as keyof typeof ROUTES]?.bindsAccount ? admin.accountId : null });
     const extras: Record<keyof typeof ACCOUNT_ADMIN_ROUTES, Record<string, unknown>> = {
       listAccounts: {},
       changeAccountRole: { userId: person.accountId, role: "administrator", version: 1 },
+      deactivateAccount: { userId: person.accountId, version: 1 },
+      reactivateAccount: { userId: person.accountId, version: 1 },
     };
     const before = await userRows(admin.installed);
     // Each other's route, project-less gated routes of other operations, a route that declares a
@@ -125,6 +137,17 @@ describe("the last-administrator rule in the store (story 1.9, D-5; CA-23)", { t
     expect(await call(admin, "changeAccountRole", roleInput(admin, admin.accountId, "standard", 1))).toMatchObject({ ok: false, body: { error: { code: "last_administrator" } } });
   });
 
+  // Story 1.9, spec 2 (review finding V1): deactivation refuses in the role change's order.
+  it("checks a deactivation's account, then its version, then the rule: account_not_found, then user_changed for the last administrator at a stale version, then last_administrator", async () => {
+    const admin = await gateAdministrator("account-admin-store-deactivate-order");
+    const deactivate = (userId: string, version: number) => call(admin, "deactivateAccount", stateInput("accountDeactivate", admin, userId, version));
+    const before = await userRows(admin.installed);
+    expect(await deactivate(crypto.randomUUID(), 1)).toMatchObject({ ok: false, body: { error: { code: "account_not_found" } } });
+    expect(await deactivate(admin.accountId, 2)).toMatchObject({ ok: false, body: { error: { code: "user_changed" } } });
+    expect(await deactivate(admin.accountId, 1)).toMatchObject({ ok: false, body: { error: { code: "last_administrator" } } });
+    expect(await userRows(admin.installed)).toBe(before);
+  });
+
   it("decides two self-demotions held together at the gate's await one after the other: exactly one succeeds, the other is last_administrator", async () => {
     const admin = await gateAdministrator("account-admin-store-hold");
     const bea = await gateAccountOn(admin.installed, { email: "bea@acme.test", name: "Bea Boss", role: "administrator" });
@@ -137,6 +160,34 @@ describe("the last-administrator rule in the store (story 1.9, D-5; CA-23)", { t
       return settled.map((result) => (result.status === "fulfilled" ? "ok" : result.reason instanceof OperationRefusal ? result.reason.code : String(result.reason)));
     });
     expect([...outcomes].sort()).toEqual(["last_administrator", "ok"]);
+    expect(await activeAdministrators(admin.installed)).toBe(1);
+  });
+  // Story 1.9, spec 2: the same hold for deactivation (D-5). A count read before the gate's await
+  // would see the other administrator in both, and both deactivations would succeed.
+  it("decides two self-deactivations held together at the gate's await one after the other: exactly one succeeds, the other is last_administrator", async () => {
+    const admin = await gateAdministrator("account-admin-store-hold-deactivate");
+    const bea = await gateAccountOn(admin.installed, { email: "bea@acme.test", name: "Bea Boss", role: "administrator" });
+    const outcomes = await runInDurableObject(admin.installed.stub, async (instance: Installation) => {
+      const run = (who: GateBrowser) => instance.ops.get("deactivateAccount")!.run(stateInput("accountDeactivate", who, who.accountId, 1));
+      const settled = await Promise.allSettled([run(admin), run(bea)]);
+      return settled.map((result) => (result.status === "fulfilled" ? "ok" : result.reason instanceof OperationRefusal ? result.reason.code : String(result.reason)));
+    });
+    expect([...outcomes].sort()).toEqual(["last_administrator", "ok"]);
+    expect(await activeAdministrators(admin.installed)).toBe(1);
+  });
+
+  it("decides D-5's first deactivation pair held together the same way: one succeeds, the other is refused with that order's code (access_changed or last_administrator)", async () => {
+    const admin = await gateAdministrator("account-admin-store-hold-pair");
+    const bea = await gateAccountOn(admin.installed, { email: "bea@acme.test", name: "Bea Boss", role: "administrator" });
+    const outcomes = await runInDurableObject(admin.installed.stub, async (instance: Installation) => {
+      const run = (userId: string) => instance.ops.get("deactivateAccount")!.run(stateInput("accountDeactivate", admin, userId, 1));
+      const settled = await Promise.allSettled([run(admin.accountId), run(bea.accountId)]);
+      return settled.map((result) => (result.status === "fulfilled" ? "ok" : result.reason instanceof OperationRefusal ? result.reason.code : String(result.reason)));
+    });
+    expect([
+      ["ok", "access_changed"],
+      ["last_administrator", "ok"],
+    ]).toContainEqual(outcomes);
     expect(await activeAdministrators(admin.installed)).toBe(1);
   });
 });

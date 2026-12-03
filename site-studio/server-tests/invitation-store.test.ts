@@ -211,6 +211,8 @@ describe("creating an invitation", () => {
         inviter_via: null,
         issued_at: T0,
         expires_at: T0 + INVITATION_TTL_MS,
+        // Story 1.9 (D-8): not cancelled until its sender is deactivated.
+        cancelled_at: null,
       },
     ]);
     expect(rows[0]!.secret_hash).toMatch(/^[0-9a-f]{64}$/);
@@ -237,12 +239,13 @@ describe("creating an invitation", () => {
     expect(await snapshot(name)).toEqual(before);
   });
 
-  it("for an inactive administrator's session is refused not_signed_in and writes nothing (review finding 9)", async () => {
+  // Story 1.9 (D-2): a live session of an inactive account is access_changed, no longer not_signed_in.
+  it("for an inactive administrator's session is refused access_changed and writes nothing (review finding 9; story 1.9, D-2)", async () => {
     const name = "create-inactive";
     const { cookies } = await withAdministrator(name);
     await runInDurableObject(stubFor(name), (_instance, state) => void state.storage.sql.exec(`UPDATE ${USERS_TABLE} SET active = 0`));
     const before = await snapshot(name);
-    expect(await createAt(name, { email: "new@acme.test", cookies }, T0 + SECOND)).toEqual({ ok: false, code: "not_signed_in" });
+    expect(await createAt(name, { email: "new@acme.test", cookies }, T0 + SECOND)).toEqual({ ok: false, code: "access_changed" });
     expect(await snapshot(name)).toEqual(before);
   });
 
@@ -825,6 +828,35 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
           version: 1,
         }),
       ],
+      // Story 1.9, spec 2: the account acceptInvitation made (an administrator since the role change),
+      // given an unused invitation it sent before the snapshot, is deactivated (the invitation marked
+      // cancelled, D-8), then reactivated (the invitation stays cancelled).
+      [
+        "deactivateAccount",
+        async () => {
+          const accepted = value<InvitationAccepted>("acceptInvitation").account;
+          await runInDurableObject(stubFor(name), (_instance, state) =>
+            void state.storage.sql.exec(
+              `INSERT INTO ${INVITATIONS_TABLE} (secret_hash, email, name, role, inviter_id, inviter_name, inviter_via, issued_at, expires_at)
+                 VALUES (?, 'sent-by-accepted@acme.test', 'Sent Invitee', 'standard', ?, ?, NULL, ?, ?)`,
+              "d".repeat(64),
+              accepted.id,
+              accepted.name,
+              Date.now(),
+              Date.now() + 60_000,
+            ),
+          );
+          return { gate: gateInputFor("accountDeactivate", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }), userId: accepted.id, version: 2 };
+        },
+      ],
+      [
+        "reactivateAccount",
+        async () => ({
+          gate: gateInputFor("accountReactivate", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }),
+          userId: value<InvitationAccepted>("acceptInvitation").account.id,
+          version: 3,
+        }),
+      ],
       ["endSession", async () => ({ cookies: sessionCookies() })],
     ];
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
@@ -860,10 +892,19 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       if (after.some((id) => !before.users.includes(id))) insertedUsers.push(operation);
       if (JSON.stringify(await usersOf(name)) !== usersBefore) changedUsers.push(operation);
     }
-    expect(changedInvitations.sort()).toEqual(["acceptInvitation", "createInvitation"]);
+    expect(changedInvitations.sort()).toEqual(["acceptInvitation", "createInvitation", "deactivateAccount"]);
     expect(insertedUsers.sort()).toEqual(["acceptInvitation", "createFirstAdministrator"]);
-    // The inserts, the name change (with its version, D-3), the password change and the role change.
-    expect(changedUsers.sort()).toEqual(["acceptInvitation", "changeAccountRole", "changeName", "changePassword", "createFirstAdministrator"]);
+    // The inserts, the name change (with its version, D-3), the password change, the role change,
+    // deactivation and reactivation.
+    expect(changedUsers.sort()).toEqual([
+      "acceptInvitation",
+      "changeAccountRole",
+      "changeName",
+      "changePassword",
+      "createFirstAdministrator",
+      "deactivateAccount",
+      "reactivateAccount",
+    ]);
     // The project catalogue (story 1.7, spec 1): only createProject writes it.
     expect(changedProjects).toEqual(["createProject"]);
     // Project membership (story 1.8, spec 3): only the three membership changes write it.

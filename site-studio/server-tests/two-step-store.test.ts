@@ -1207,6 +1207,32 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
           ),
         }),
       ],
+      // Story 1.9, spec 2: another account with an unconfirmed set-up, written before the snapshot,
+      // deactivated (the set-up deleted, D-1), then reactivated (no two-step table changed).
+      [
+        "deactivateAccount",
+        async () => {
+          const other = await seedUser(name, "pat@acme.test");
+          await runInDurableObject(stubFor(name), (_instance, state) =>
+            void state.storage.sql.exec(
+              `INSERT INTO ${TWO_STEP_SETUPS_TABLE} (account_id, setup_id, secret_ciphertext, expires_at) VALUES (?, ?, 'v1.made-up', ?)`,
+              other.id,
+              "5".repeat(32),
+              Date.now() + TWO_STEP_SETUP_TTL_MS,
+            ),
+          );
+          return { gate: gateInputFor("accountDeactivate", sessionCookies(), { account: done!.account.id }), userId: other.id, version: 1 };
+        },
+      ],
+      [
+        "reactivateAccount",
+        async () => {
+          const other = await runInDurableObject(stubFor(name), (_instance, state) =>
+            state.storage.sql.exec<{ id: string; version: number }>(`SELECT id, version FROM ${USERS_TABLE} WHERE email = 'pat@acme.test'`).one(),
+          );
+          return { gate: gateInputFor("accountReactivate", sessionCookies(), { account: done!.account.id }), userId: other.id, version: other.version };
+        },
+      ],
       ["endSession", async () => ({ cookies: sessionCookies() })],
     ];
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
@@ -1237,7 +1263,7 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       if ((operation === "endOtherSessions" || operation === "changePassword") && result.ok) done = { ...done!, sessionToken: (result.value as { sessionToken: string }).sessionToken };
       if ((await snapshot()) !== before) changed.push(operation);
     }
-    expect(changed.sort()).toEqual(["accountCheck", "changePassword", "confirmTwoStep", "endOtherSessions", "renewRecoveryCodes", "secondStep", "startTwoStep", "turnOffTwoStep"]);
+    expect(changed.sort()).toEqual(["accountCheck", "changePassword", "confirmTwoStep", "deactivateAccount", "endOtherSessions", "renewRecoveryCodes", "secondStep", "startTwoStep", "turnOffTwoStep"]);
     // The project catalogue (story 1.7, spec 1): only createProject writes it.
     expect(changedProjects).toEqual(["createProject"]);
     // Project membership (story 1.8, spec 3): only the three membership changes write it.

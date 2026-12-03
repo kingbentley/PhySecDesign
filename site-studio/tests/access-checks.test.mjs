@@ -91,9 +91,9 @@ export const ALLOWED = [
     file: "server/installation/twoStepStore.ts",
     within: "earlyAdmitted",
     rule: "gate code",
-    count: 1,
+    count: 2,
     reason:
-      "Recognises the gate's own not_signed_in from an early decision so a completion skips its cryptography and still consumes its ticket; it refuses nothing, and the decision that binds is the gate's in the deciding step.",
+      "Recognises the gate's own not_signed_in, and its access_changed for a session ended by deactivation (story 1.9, D-2, D-12), from an early decision so a completion skips its cryptography and still consumes its ticket; it refuses nothing, and the decision that binds is the gate's in the deciding step.",
   },
   {
     file: "server/installation/twoStepStore.ts",

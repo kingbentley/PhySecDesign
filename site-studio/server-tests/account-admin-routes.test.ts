@@ -22,7 +22,7 @@ import {
 // and carrying the account's version (standing rule 1). Owns criteria 6 and 8; supports criteria 1
 // and 11 (the role change and the last administrator's demotion) and deferred-intake rows A2 (the
 // person's own rename raises the version), B1/B2 (the role change never retried after a bare reset).
-// Every value is made up for the test.
+// Spec 2 adds deactivation and reactivation at the end of the file. Every value is made up for the test.
 
 const ACCOUNTS_PATH = ROUTES.accounts.path;
 const ROLE_PATH = ROUTES.accountRole.path;
@@ -416,4 +416,189 @@ describe("a bare reset (deferred-intake rows B1 and B2)", { timeout: 300_000 }, 
     expect(await answer(await accounts(admin))).toMatchObject({ status: 200, body: { accounts: [{ id: admin.accountId, version: 1 }] } });
     expect(admin.installed.calls.get("listAccounts")).toBe(2);
   });
+});
+
+// Story 1.9, spec 2 (D-4, D-5, D-6, D-8): deactivation and reactivation through the router. Owns
+// criteria 1, 11 and 12 (with the role change above); the deactivated account's old cookies are
+// account-deactivation.test.ts's.
+
+const DEACTIVATE_PATH = ROUTES.accountDeactivate.path;
+const REACTIVATE_PATH = ROUTES.accountReactivate.path;
+
+function setActive(
+  who: GateBrowser,
+  path: string,
+  userId: string,
+  version: number,
+  options: { accountId?: string; cookies?: Record<string, string>; origin?: string | null; header?: string | null } = {},
+) {
+  return post(
+    who.installed.env,
+    path,
+    { accountId: options.accountId ?? who.accountId, userId, version },
+    { cookies: options.cookies ?? who.cookies, origin: options.origin, header: options.header },
+  );
+}
+
+const STATE_PATHS = [
+  ["deactivate", DEACTIVATE_PATH],
+  ["reactivate", REACTIVATE_PATH],
+] as const;
+
+describe("deactivation and reactivation (story 1.9, criterion 1; D-4)", { timeout: 300_000 }, () => {
+  it("each with the current version succeeds, raises the version and answers the account entry; the accounts read shows the result", async () => {
+    const { admin } = cast;
+    const dot = await gateAccountOn(admin.installed, { email: "dot@acme.test", name: "Dot Deactivated" });
+    expect(await answer(await setActive(admin, DEACTIVATE_PATH, dot.accountId, 1))).toEqual({
+      status: 200,
+      body: { id: dot.accountId, name: "Dot Deactivated", email: "dot@acme.test", role: "standard", active: false, version: 2 },
+    });
+    expect(await stateOf(admin.installed, dot.accountId)).toEqual({ role: "standard", active: 0, version: 2 });
+    const listed = async () => ((await answer(await accounts(admin))).body as { accounts: Entry[] }).accounts.find((entry) => entry.id === dot.accountId);
+    expect(await listed()).toMatchObject({ active: false, version: 2 });
+    expect(await answer(await setActive(admin, REACTIVATE_PATH, dot.accountId, 2))).toEqual({
+      status: 200,
+      body: { id: dot.accountId, name: "Dot Deactivated", email: "dot@acme.test", role: "standard", active: true, version: 3 },
+    });
+    expect(await listed()).toMatchObject({ active: true, version: 3 });
+  });
+
+  it("refuses user_changed, writing nothing, for an old version, a request for the state the account already has included", async () => {
+    const { admin } = cast;
+    const rex = await gateAccountOn(admin.installed, { email: "rex@acme.test", name: "Rex Stale" });
+    expect((await rename(rex, "Rex Renamed")).status).toBe(200);
+    const before = await userRows(admin.installed);
+    for (const [what, path] of STATE_PATHS) {
+      for (const version of [1, 3]) {
+        const response = await setActive(admin, path, rex.accountId, version);
+        expect(response.status, `${what} ${version}`).toBe(409);
+        expect(await refusalOf(response, []), `${what} ${version}`).toEqual({ code: "user_changed", message: REFUSALS.user_changed.message });
+      }
+    }
+    expect(await userRows(admin.installed)).toBe(before);
+  });
+
+  it("refuses account_not_found for an unknown, well-formed account, and a malformed account or version invalid_input naming the field, writing nothing", async () => {
+    const { admin, sam } = cast;
+    const before = await userRows(admin.installed);
+    for (const [what, path] of STATE_PATHS) {
+      const unknown = crypto.randomUUID();
+      const response = await setActive(admin, path, unknown, 1);
+      expect(response.status, what).toBe(404);
+      expect(await refusalOf(response, [unknown]), what).toEqual({ code: "account_not_found", message: REFUSALS.account_not_found.message });
+      const body = { accountId: admin.accountId, userId: sam.accountId, version: 1 };
+      const cases: [Record<string, unknown>, string][] = [
+        [{ version: 0 }, "version"],
+        [{ version: 1.5 }, "version"],
+        [{ version: Number.MAX_SAFE_INTEGER + 1 }, "version"],
+        [{ version: "1" }, "version"],
+        [{ userId: "" }, "userId"],
+        [{ userId: "x".repeat(101) }, "userId"],
+      ];
+      for (const [change, field] of cases) {
+        const malformed = await post(admin.installed.env, path, { ...body, ...change }, { cookies: admin.cookies });
+        expect(malformed.status, `${what} ${JSON.stringify(change)}`).toBe(400);
+        expect(await refusalOf(malformed, []), `${what} ${JSON.stringify(change)}`).toMatchObject({ code: "invalid_input", field });
+      }
+      for (const key of ["userId", "version"] as const) {
+        const { [key]: _left, ...without } = body;
+        expect(await refusalOf(await post(admin.installed.env, path, without, { cookies: admin.cookies }), []), `${what} without ${key}`).toMatchObject({ code: "invalid_input", field: key });
+      }
+      const extra = await post(admin.installed.env, path, { ...body, role: "standard" }, { cookies: admin.cookies });
+      expect((await refusalOf(extra, [])).code, `${what} extra`).toBe("invalid_input");
+    }
+    expect(await userRows(admin.installed)).toBe(before);
+  });
+
+  it("refuses a standard user, an Editor of a project included, administrator_only; without a session or with an ended one not_signed_in; another page's account account_changed; writing nothing", async () => {
+    const { admin, sam, eddie } = cast;
+    const ended = await gateAccountOn(admin.installed, { email: "ended2@acme.test", name: "Ended Two", role: "administrator" });
+    expect((await signOut(ended.installed.env, { cookies: ended.cookies })).status).toBe(200);
+    const before = await userRows(admin.installed);
+    for (const [what, path] of STATE_PATHS) {
+      for (const who of [sam, eddie]) {
+        for (const userId of [who.accountId, admin.accountId, crypto.randomUUID()]) {
+          expect(await answer(await setActive(who, path, userId, 1)), `${what} by ${who.name}`).toEqual({ status: 403, code: "administrator_only" });
+        }
+      }
+      expect(await answer(await setActive(admin, path, sam.accountId, 1, { cookies: {} })), `${what} signed out`).toEqual({ status: 401, code: "not_signed_in" });
+      expect(await answer(await setActive(ended, path, sam.accountId, 1)), `${what} ended`).toEqual({ status: 401, code: "not_signed_in" });
+      expect(await answer(await setActive(admin, path, sam.accountId, 1, { accountId: sam.accountId })), `${what} other page`).toEqual({ status: 409, code: "account_changed" });
+    }
+    expect(await userRows(admin.installed)).toBe(before);
+  });
+
+  it("refuses each without the app's header, or from another origin, origin_refused, writing nothing", async () => {
+    const { admin, sam } = cast;
+    const before = await userRows(admin.installed);
+    for (const [what, path] of STATE_PATHS) {
+      for (const [how, options] of [
+        ["no header", { header: null }],
+        ["a wrong header", { header: "0" }],
+        ["another origin", { origin: "https://elsewhere.test" }],
+        ["no origin", { origin: null }],
+      ] as const) {
+        const response = await setActive(admin, path, sam.accountId, 1, options);
+        expect(response.status, `${what} ${how}`).toBe(403);
+        expect((await refusalOf(response, [])).code, `${what} ${how}`).toBe("origin_refused");
+      }
+    }
+    expect(await userRows(admin.installed)).toBe(before);
+  });
+});
+
+describe("the last administrator and deactivation (story 1.9, criteria 11 and 12; D-5, D-6, CA-23)", { timeout: 300_000 }, () => {
+  it("refuses the only active administrator's deactivation of themself last_administrator, writing nothing; with a second active administrator it succeeds, and their next request is access_changed", async () => {
+    const solo = await gateAdministrator("account-admin-last-deactivate", undefined, { name: "Solo Admin" });
+    const sam = await gateAccountOn(solo.installed, { email: "sam@acme.test", name: "Sam Standard" });
+    const before = await userRows(solo.installed);
+    const response = await setActive(solo, DEACTIVATE_PATH, solo.accountId, 1);
+    expect(response.status).toBe(409);
+    expect(await refusalOf(response, [])).toEqual({ code: "last_administrator", message: REFUSALS.last_administrator.message });
+    expect(await userRows(solo.installed)).toBe(before);
+
+    // Sam promoted: Solo may now deactivate themself (D-6), and is refused on the next request.
+    expect((await setRole(solo, sam.accountId, "administrator", 1)).status).toBe(200);
+    expect(await answer(await setActive(solo, DEACTIVATE_PATH, solo.accountId, 1))).toMatchObject({ status: 200, body: { active: false, version: 2 } });
+    expect(await answer(await accounts(solo))).toEqual({ status: 403, code: "access_changed" });
+    // Sam, the only active administrator now, cannot deactivate themself.
+    expect(await answer(await setActive(sam, DEACTIVATE_PATH, sam.accountId, 2))).toEqual({ status: 409, code: "last_administrator" });
+  });
+
+  for (const ending of ["deactivates", "demotes"] as const) {
+    it(`counts neither an administrator deactivated through the route nor an unaccepted administrator invitation; once that administrator is reactivated, A ${ending} A (CA-23)`, async () => {
+      const a = await gateAdministrator(`account-admin-ca23-${ending}`, undefined, { name: "Ann Admin", email: "ann@acme.test" });
+      const dee = await gateAccountOn(a.installed, { email: "dee@acme.test", name: "Dee Admin", role: "administrator" });
+      expect((await setActive(a, DEACTIVATE_PATH, dee.accountId, 1)).status).toBe(200);
+      expect((await post(a.installed.env, ROUTES.invite.path, { email: "ivy@acme.test", name: "Ivy Invited", role: "administrator" }, { cookies: a.cookies })).status).toBe(200);
+      const before = await userRows(a.installed);
+      expect(await answer(await setRole(a, a.accountId, "standard", 1))).toEqual({ status: 409, code: "last_administrator" });
+      expect(await answer(await setActive(a, DEACTIVATE_PATH, a.accountId, 1))).toEqual({ status: 409, code: "last_administrator" });
+      expect(await userRows(a.installed)).toBe(before);
+
+      // Reactivated, Dee counts again.
+      expect(await answer(await setActive(a, REACTIVATE_PATH, dee.accountId, 2))).toMatchObject({ status: 200, body: { role: "administrator", active: true, version: 3 } });
+      const ended = ending === "deactivates" ? await setActive(a, DEACTIVATE_PATH, a.accountId, 1) : await setRole(a, a.accountId, "standard", 1);
+      expect(await answer(ended)).toMatchObject({ status: 200, body: { version: 2 } });
+      expect(await stateOf(a.installed, dee.accountId)).toEqual({ role: "administrator", active: 1, version: 3 });
+    });
+  }
+});
+
+describe("a bare reset on deactivation and reactivation (deferred-intake rows B1 and B2)", { timeout: 300_000 }, () => {
+  for (const [operation, path, from, to] of [
+    ["deactivateAccount", DEACTIVATE_PATH, 1, 0],
+    ["reactivateAccount", REACTIVATE_PATH, 0, 1],
+  ] as const) {
+    it(`on ${operation} is not retried: one call, the error reaches the client, and the state changed once`, async () => {
+      const admin = await gateAdministrator(`account-admin-reset-${operation}`, resetOnce(operation));
+      const person = await gateAccountOn(admin.installed, { email: "reset@acme.test", name: "Reset Person" });
+      if (from === 0) await setInactive(admin.installed, person.accountId);
+      const response = await quietly(() => setActive(admin, path, person.accountId, 1));
+      expect(response.status).toBe(500);
+      expect((await refusalOf(response, [])).code).toBe("internal_error");
+      expect(admin.installed.calls.get(operation)).toBe(1);
+      expect(await stateOf(admin.installed, person.accountId)).toEqual({ role: "standard", active: to, version: 2 });
+    });
+  }
 });

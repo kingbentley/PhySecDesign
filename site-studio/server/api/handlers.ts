@@ -879,6 +879,23 @@ export const HANDLERS: RouteHandlers = {
     return { ok: true, value: accountEntryReply(changed.value) };
   },
 
+  // Deactivating an account (D-1, D-8): a write, never retried after a bare reset (a retry would be
+  // refused user_changed, or access_changed for a self-deactivation, for a change that was made).
+  async accountDeactivate(input, env, context) {
+    const { namespace, id } = installation(env);
+    const changed = await callObject<AccountEntry>(namespace, id, "deactivateAccount", { gate: context.gate, userId: input.userId, version: input.version });
+    if (!changed.ok) return changed;
+    return { ok: true, value: accountEntryReply(changed.value) };
+  },
+
+  // Reactivating an account: a write, never retried after a bare reset.
+  async accountReactivate(input, env, context) {
+    const { namespace, id } = installation(env);
+    const changed = await callObject<AccountEntry>(namespace, id, "reactivateAccount", { gate: context.gate, userId: input.userId, version: input.version });
+    if (!changed.ok) return changed;
+    return { ok: true, value: accountEntryReply(changed.value) };
+  },
+
   // The public key-state read (D-18 as ruled): read-only, so retried once after a bare reset.
   async deploymentKeyState(_input, env) {
     const { namespace, id } = installation(env);

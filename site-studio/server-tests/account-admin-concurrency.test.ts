@@ -7,8 +7,8 @@ import { gateAccountOn, gateAdministrator, post, refusalOf, type GateBrowser, ty
 // Two requests that would together leave no active administrator (story 1.9, D-5; supporting
 // criterion 13): spec 1's demotion pair, "A demotes A" and "A demotes B" with administrators A and B,
 // sequenced in both orders with the code D-5's table pins for the second, then once at the same time
-// accepting either order's outcome. Spec 2 adds the pairs with deactivation. Every value is made up
-// for the test.
+// accepting either order's outcome. Spec 2 adds the table's other three rows (criterion 13). Every
+// value is made up for the test.
 
 /** An installation of its own with two active administrators, A and B, both signed in. */
 async function pair(name: string): Promise<{ a: GateBrowser; b: GateBrowser }> {
@@ -65,3 +65,85 @@ describe("the demotion pair (story 1.9, D-5; supporting criterion 13)", { timeou
     expect(await administrators(a.installed)).toEqual(outcomes.self === "ok" ? ["ben@acme.test"] : ["ann@acme.test"]);
   });
 });
+
+// Story 1.9, spec 2 (D-5's table, rows 2 to 4; criterion 13): the pairs with deactivation, and the
+// pair where each administrator demotes the other. Each is sequenced in both orders with the code the
+// table pins for the second, then sent at the same time accepting either order's outcome.
+
+type Request = (pair: { a: GateBrowser; b: GateBrowser }) => Promise<Response>;
+
+/** `who` deactivates `userId` at version 1. */
+function deactivate(who: GateBrowser, userId: string) {
+  return post(who.installed.env, ROUTES.accountDeactivate.path, { accountId: who.accountId, userId, version: 1 }, { cookies: who.cookies });
+}
+
+/** `who` demotes `userId` to standard at version 1. */
+function demoteBy(who: GateBrowser, userId: string) {
+  return post(who.installed.env, ROUTES.accountRole.path, { accountId: who.accountId, userId, role: "standard", version: 1 }, { cookies: who.cookies });
+}
+
+interface Pair {
+  name: string;
+  /** The two requests: the first is A's own request in D-5's table, the second the other one. */
+  first: { label: string; send: Request; left: string };
+  second: { label: string; send: Request; left: string };
+  /** The second's code when the first goes first, and the first's when the second goes first. */
+  firstThenSecond: string;
+  secondThenFirst: string;
+}
+
+const PAIRS: Pair[] = [
+  {
+    name: "A deactivates A; A deactivates B",
+    first: { label: "A deactivates A", send: ({ a }) => deactivate(a, a.accountId), left: "ben@acme.test" },
+    second: { label: "A deactivates B", send: ({ a, b }) => deactivate(a, b.accountId), left: "ann@acme.test" },
+    firstThenSecond: "access_changed",
+    secondThenFirst: "last_administrator",
+  },
+  {
+    name: "A demotes B; B demotes A",
+    first: { label: "A demotes B", send: ({ a, b }) => demoteBy(a, b.accountId), left: "ann@acme.test" },
+    second: { label: "B demotes A", send: ({ a, b }) => demoteBy(b, a.accountId), left: "ben@acme.test" },
+    firstThenSecond: "administrator_only",
+    secondThenFirst: "administrator_only",
+  },
+  {
+    name: "A deactivates B; B deactivates A",
+    first: { label: "A deactivates B", send: ({ a, b }) => deactivate(a, b.accountId), left: "ann@acme.test" },
+    second: { label: "B deactivates A", send: ({ a, b }) => deactivate(b, a.accountId), left: "ben@acme.test" },
+    firstThenSecond: "access_changed",
+    secondThenFirst: "access_changed",
+  },
+];
+
+for (const pairCase of PAIRS) {
+  describe(`the pair "${pairCase.name}" (story 1.9, D-5; criterion 13)`, { timeout: 300_000 }, () => {
+    const slug = pairCase.name.toLowerCase().replace(/[^a-z]+/g, "-");
+
+    it(`${pairCase.first.label} first: it succeeds, and ${pairCase.second.label} is then ${pairCase.firstThenSecond}; one administrator is left`, async () => {
+      const pair2 = await pair(`${slug}-first`);
+      expect(await outcome(await pairCase.first.send(pair2))).toBe("ok");
+      expect(await outcome(await pairCase.second.send(pair2))).toBe(pairCase.firstThenSecond);
+      expect(await administrators(pair2.a.installed)).toEqual([pairCase.first.left]);
+    });
+
+    it(`${pairCase.second.label} first: it succeeds, and ${pairCase.first.label} is then ${pairCase.secondThenFirst}; one administrator is left`, async () => {
+      const pair2 = await pair(`${slug}-second`);
+      expect(await outcome(await pairCase.second.send(pair2))).toBe("ok");
+      expect(await outcome(await pairCase.first.send(pair2))).toBe(pairCase.secondThenFirst);
+      expect(await administrators(pair2.a.installed)).toEqual([pairCase.second.left]);
+    });
+
+    // A smoke test of the real interleaving (D-5), passing in either order.
+    it("sent at the same time (a smoke test), exactly one succeeds and the other is refused with that order's code; one administrator is left", async () => {
+      const pair2 = await pair(`${slug}-together`);
+      const [first, second] = await Promise.all([pairCase.first.send(pair2), pairCase.second.send(pair2)]);
+      const outcomes = { first: await outcome(first), second: await outcome(second) };
+      expect([
+        { first: "ok", second: pairCase.firstThenSecond },
+        { first: pairCase.secondThenFirst, second: "ok" },
+      ]).toContainEqual(outcomes);
+      expect(await administrators(pair2.a.installed)).toEqual([outcomes.first === "ok" ? pairCase.first.left : pairCase.second.left]);
+    });
+  });
+}

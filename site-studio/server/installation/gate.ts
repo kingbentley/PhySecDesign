@@ -13,6 +13,7 @@ import {
   cookiesField,
   liveSessionBindings,
   liveSessionCondition,
+  SESSIONS_DEACTIVATED_TABLE,
   SESSIONS_TABLE,
   type AccountRole,
   type SignInStore,
@@ -31,8 +32,12 @@ import {
 //   1. `internal_error` when the gate input is missing, names a route the operation does not accept
 //      (`accepts`, fixed where the operation is registered), a route that is not gated, or a
 //      project or account whose presence disagrees with the route's declaration (never fail open);
-//   2. `not_signed_in` without a live session (both limits; an inactive account is told apart
-//      from no session, for story 1.9, but refused the same today);
+//   2. without a live session of an active account (both limits): `access_changed` for a session
+//      ended by deactivation, that is a presented hash kept in `sessions_deactivated` with its
+//      `until` after the deciding time whose account is still inactive, or a live session of an
+//      inactive account (unreachable, since deactivation deletes the sessions; kept as a guard);
+//      `not_signed_in` otherwise, so after reactivation, or once the kept time is over, an old
+//      cookie is simply signed out (story 1.9, D-1, D-2). On every gated class, reads included.
 //   3. `account_changed` when the route declares the page binding and the page shows another account;
 //   4. for an administrator-only route, `administrator_only` for a standard account, before the
 //      project is looked at (no existence signal), then `project_not_found` for an unknown project;
@@ -126,8 +131,10 @@ export class Gate {
     if (namesProject !== (gate.project !== null) || bindsAccount !== (gate.account !== null)) throw new OperationRefusal("internal_error");
 
     const account = this.sessionAccount(caller.tokenHash, decideAt);
-    // Story 1.9 answers an inactive account `access_changed`; until then both are not signed in.
-    if (account === null || !account.active || caller.tokenHash === null) throw new OperationRefusal("not_signed_in");
+    if (account === null || caller.tokenHash === null) {
+      throw new OperationRefusal(this.endedByDeactivation(caller.tokenHash, decideAt) ? "access_changed" : "not_signed_in");
+    }
+    if (!account.active) throw new OperationRefusal("access_changed");
     if (bindsAccount && gate.account !== account.id) throw new OperationRefusal("account_changed");
 
     const isAdministrator = account.role === "administrator";
@@ -156,7 +163,7 @@ export class Gate {
   /**
    * The gate's own session read, under the same live-session condition as `liveSessionAccount`
    * (both limits), but without the active filter, so an inactive account is told apart from no
-   * session (story 1.9 needs it). Its name is read here, in the deciding step (D-8).
+   * session (story 1.9, D-2). Its name is read here, in the deciding step (D-8).
    */
   private sessionAccount(tokenHash: string | null, decideAt: number): SessionAccount | null {
     if (tokenHash === null) return null;
@@ -170,6 +177,25 @@ export class Gate {
       .toArray()[0];
     if (!found) return null;
     return { id: found.id, name: found.name, role: found.role as AccountRole, active: found.active === 1 };
+  }
+
+  /**
+   * Whether the presented hash names a session a deactivation ended (story 1.9, D-1, D-2): kept in
+   * `sessions_deactivated` with its `until` after the deciding time, and its account still inactive.
+   * Reactivation deletes the account's kept rows, so this answers false after it.
+   */
+  private endedByDeactivation(tokenHash: string | null, decideAt: number): boolean {
+    if (tokenHash === null) return false;
+    return (
+      this.storage.sql
+        .exec(
+          `SELECT 1 FROM ${SESSIONS_DEACTIVATED_TABLE} k JOIN ${USERS_TABLE} u ON u.id = k.user_id
+             WHERE k.token_hash = ? AND k.until > ? AND u.active = 0`,
+          tokenHash,
+          decideAt,
+        )
+        .toArray().length > 0
+    );
   }
 
   private projectExists(projectId: string): boolean {

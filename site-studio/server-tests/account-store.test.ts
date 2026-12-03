@@ -1097,18 +1097,20 @@ describe("ending other sessions and the password tickets (D-7)", () => {
 });
 
 describe("review round 1 rows", () => {
-  it("an account made inactive between the check and the completion is not_signed_in in every new operation", async () => {
+  // Story 1.9 (D-2): the gate answers a live session of an inactive account access_changed; the
+  // change happens between two requests here, not across an await inside one (D-2's exception).
+  it("an account made inactive between the check and the completion is access_changed in every new operation (story 1.9, D-2)", async () => {
     const name = "inactive";
     const a = await seedUser(name);
     const s1 = await seedSession(name, a, { signedInAt: T0 });
     const ticket = valueOf(await checkAt(name, s1.cookies, T0 + SECOND, { accountId: a })).ticket;
     await sql(name, `UPDATE ${USERS_TABLE} SET active = 0 WHERE id = ?`, a);
     const hashBefore = (await userRow(name, a)).password_hash;
-    expect(await changeAt(name, { cookies: s1.cookies, accountId: a, ticket }, T0 + 2 * SECOND)).toEqual({ ok: false, code: "not_signed_in" });
+    expect(await changeAt(name, { cookies: s1.cookies, accountId: a, ticket }, T0 + 2 * SECOND)).toEqual({ ok: false, code: "access_changed" });
     expect((await userRow(name, a)).password_hash).toBe(hashBefore);
-    expect(await checkAt(name, s1.cookies, T0 + 2 * SECOND, { accountId: a })).toEqual({ ok: false, code: "not_signed_in" });
-    expect(await profileAt(name, s1.cookies, T0 + 2 * SECOND)).toEqual({ ok: false, code: "not_signed_in" });
-    expect(await nameAt(name, s1.cookies, a, "Dana Renamed", T0 + 2 * SECOND)).toEqual({ ok: false, code: "not_signed_in" });
+    expect(await checkAt(name, s1.cookies, T0 + 2 * SECOND, { accountId: a })).toEqual({ ok: false, code: "access_changed" });
+    expect(await profileAt(name, s1.cookies, T0 + 2 * SECOND)).toEqual({ ok: false, code: "access_changed" });
+    expect(await nameAt(name, s1.cookies, a, "Dana Renamed", T0 + 2 * SECOND)).toEqual({ ok: false, code: "access_changed" });
   });
 
   it("a two-step purpose's check (whose route has no page binding, story 1.8 spec 5) counts and writes an account-check ticket, not a password ticket", async () => {
@@ -1177,6 +1179,7 @@ describe("restore (standing rule 9)", () => {
       "createFirstAdministrator",
       "createInvitation",
       "createProject",
+      "deactivateAccount",
       "deploymentKeyState",
       "discardPending",
       "endOtherSessions",
@@ -1186,6 +1189,7 @@ describe("restore (standing rule 9)", () => {
       "listProjects",
       "projectMembers",
       "projectRecord",
+      "reactivateAccount",
       "recordUse",
       "removeProjectMember",
       "renewRecoveryCodes",

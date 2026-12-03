@@ -824,7 +824,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
     expect(await sessionsOf(name)).toHaveLength(2);
   });
 
-  it("is changed only by completeSignIn, acceptInvitation, secondStep, recordUse, endOtherSessions, changePassword, endSession and the bounded pruning; sessionInfo, accountSessions, accountProfile and changeName change nothing; session_rotations only by endOtherSessions and changePassword here", async () => {
+  it("is changed only by completeSignIn, acceptInvitation, secondStep, recordUse, endOtherSessions, changePassword, endSession, deactivateAccount and the bounded pruning; sessionInfo, accountSessions, accountProfile, changeName and reactivateAccount change nothing; session_rotations only by endOtherSessions and changePassword here", async () => {
     const name = "sessions-operations";
     const fingerprint = await setupCodeFingerprint("a-set-up-code-for-this-test");
     await seedUser(name, "dana@acme.test");
@@ -847,6 +847,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "createFirstAdministrator",
       "createInvitation",
       "createProject",
+      "deactivateAccount",
       "deploymentKeyState",
       "discardPending",
       "endOtherSessions",
@@ -856,6 +857,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "listProjects",
       "projectMembers",
       "projectRecord",
+      "reactivateAccount",
       "recordUse",
       "removeProjectMember",
       "renewRecoveryCodes",
@@ -1002,6 +1004,19 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
           state.storage.sql.exec<{ version: number }>(`SELECT version FROM ${USERS_TABLE} WHERE id = ?`, live.done.account.id).one().version,
         ),
       }),
+      // Story 1.9, spec 2: another account, signed in before the snapshot, deactivated (its session
+      // ended and its hash kept, D-1), then reactivated (its kept hash deleted; no session written).
+      deactivateAccount: async () => {
+        const otherId = await seedUser(name, "pat@acme.test", { userName: "Pat Other" });
+        await signInAt(name, "pat@acme.test", Date.now());
+        return { gate: gateInputFor("accountDeactivate", live.cookies, { account: live.done.account.id }), userId: otherId, version: 1 };
+      },
+      reactivateAccount: async () => {
+        const other = await runInDurableObject(stubFor(name), (_instance, state) =>
+          state.storage.sql.exec<{ id: string; version: number }>(`SELECT id, version FROM ${USERS_TABLE} WHERE email = 'pat@acme.test'`).one(),
+        );
+        return { gate: gateInputFor("accountReactivate", live.cookies, { account: live.done.account.id }), userId: other.id, version: other.version };
+      },
     };
     const changed: string[] = [];
     const changedRotations: string[] = [];
@@ -1045,7 +1060,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       if ((await snapshot()) !== before) changed.push(operation);
       if ((await rotations()) !== rotationsBefore) changedRotations.push(operation);
     }
-    expect(changed.sort()).toEqual(["acceptInvitation", "changePassword", "completeSignIn", "endOtherSessions", "endSession", "recordUse", "secondStep"]);
+    expect(changed.sort()).toEqual(["acceptInvitation", "changePassword", "completeSignIn", "deactivateAccount", "endOtherSessions", "endSession", "recordUse", "secondStep"]);
     // No fixture here presents a session to a replacing sign-in, so only the rotations write a tombstone.
     expect(changedRotations).toEqual(["endOtherSessions", "changePassword"]);
     // The project catalogue (story 1.7, spec 1): only createProject writes it.

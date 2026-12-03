@@ -55,8 +55,9 @@ export const REFUSALS = {
   not_signed_in: { status: 401, message: "Sign in to do this." },
   administrator_only: { status: 403, message: "Only an administrator can do this." },
   // The access gate (story 1.8, D-7): a live signed-in account refused a change on an existing
-  // project because of its membership or role. Distinct from `not_signed_in` in code and status,
-  // and project-neutral so stories 1.9 and 1.10 reuse it (wording.md).
+  // project because of its membership or role, or a session ended by deactivation (story 1.9, D-2).
+  // Distinct from `not_signed_in` in code and status, and project-neutral so stories 1.9 and 1.10
+  // reuse it (wording.md).
   access_changed: { status: 403, message: "Your access does not allow this, or it has changed. Nothing was changed." },
   // Two-step verification (story 1.5, D-13, D-21). A wrong or reused code is one message, a wrong
   // or used recovery code another, and a missing, expired or foreign pending sign-in a third.

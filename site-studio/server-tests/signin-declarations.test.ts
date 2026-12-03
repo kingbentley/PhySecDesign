@@ -67,8 +67,10 @@ describe("the route declarations", () => {
     expect(getting.map((route) => [route.id, route.method]).sort()).toEqual([
       ["acceptInvite", "POST"],
       ["account", "GET"],
+      ["accountDeactivate", "POST"],
       ["accountName", "POST"],
       ["accountPassword", "POST"],
+      ["accountReactivate", "POST"],
       ["accountRole", "POST"],
       ["accounts", "GET"],
       ["invite", "POST"],
@@ -134,8 +136,10 @@ describe("the route declarations", () => {
     // Every origin-checked route, public or gated, is a POST (story 1.4's invitation read included).
     expect(ROUTE_LIST.filter((route) => isOriginChecked(route)).map((route) => route.id).sort()).toEqual([
       "acceptInvite",
+      "accountDeactivate",
       "accountName",
       "accountPassword",
+      "accountReactivate",
       "accountRole",
       "invitationRead",
       "invite",
@@ -162,8 +166,10 @@ describe("the route declarations", () => {
     const counted = ROUTE_LIST.filter((route) => route.countsAsUse === true).map((route) => route.id).sort();
     const notCounted = ROUTE_LIST.filter((route) => route.countsAsUse === false).map((route) => route.id).sort();
     expect(counted).toEqual([
+      "accountDeactivate",
       "accountName",
       "accountPassword",
+      "accountReactivate",
       "accountRole",
       "invite",
       "projectCreate",

@@ -328,17 +328,18 @@ export class TwoStepStore implements TwoStepAccess {
 
   /**
    * An early decision (story 1.8, D-2) for a completion that consumes its ticket whatever follows:
-   * the admitted account, or null when the gate refuses `not_signed_in` (no live session), so the
-   * completion skips its cryptography but still consumes the ticket and is refused in its deciding
-   * step, as before the gate. Any other refusal (a wiring fault, `internal_error`, the only other one
-   * a two-step route can meet) is raised at once, before the ticket is consumed. Recognising the
-   * gate's refusal here refuses nothing itself (allow-listed in tests/access-checks.test.mjs).
+   * the admitted account, or null when the gate refuses `not_signed_in` (no live session) or
+   * `access_changed` (a session ended by deactivation, story 1.9's D-2), so the completion skips its
+   * cryptography but still consumes the ticket and is refused in its deciding step, as before the
+   * gate. Any other refusal (a wiring fault, `internal_error`, the only other one a two-step route
+   * can meet) is raised at once, before the ticket is consumed. Recognising the gate's refusal here
+   * refuses nothing itself (allow-listed in tests/access-checks.test.mjs).
    */
   private earlyAdmitted(caller: Caller, now: number, accepts: readonly string[]): Admitted | null {
     try {
       return this.gate.decide(caller, now, accepts);
     } catch (error) {
-      if (error instanceof OperationRefusal && error.code === "not_signed_in") return null;
+      if (error instanceof OperationRefusal && (error.code === "not_signed_in" || error.code === "access_changed")) return null;
       throw error;
     }
   }
@@ -390,6 +391,11 @@ export class TwoStepStore implements TwoStepAccess {
   deleteAccountChecks(accountId: string): void {
     this.sql.exec(`DELETE FROM ${ACCOUNT_CHECK_TICKETS_TABLE} WHERE account_id = ?`, accountId);
     this.sql.exec(`DELETE FROM ${ACCOUNT_PASSWORD_TICKETS_TABLE} WHERE account_id = ?`, accountId);
+  }
+
+  /** Synchronous: deletes the account's unconfirmed set-up, for its deactivation (story 1.9, D-1). */
+  deleteSetups(accountId: string): void {
+    this.sql.exec(`DELETE FROM ${TWO_STEP_SETUPS_TABLE} WHERE account_id = ?`, accountId);
   }
 
   /** Synchronous: deletes the account's recovery code with this hash, once (`DELETE … RETURNING`). */

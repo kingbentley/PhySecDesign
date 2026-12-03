@@ -1,7 +1,9 @@
 import type { AccountEntry, AccountsReply, InstallationRole } from "../../shared/accounts";
 import { OperationRefusal } from "../objects/ObjectBase";
 import { NAME_ORDER } from "./projectStore";
+import type { InvitationStore } from "./invitationStore";
 import { USERS_TABLE } from "./setupStore";
+import type { SignInStore } from "./signInStore";
 
 // Account administration in the installation object (story 1.9, D-3, D-4, D-5, D-6). It reads and
 // writes the `users` table (setupStore.ts) and keeps no table of its own.
@@ -19,6 +21,14 @@ import { USERS_TABLE } from "./setupStore";
 //   already has, at the current version, succeeds and writes nothing. A role change of an inactive
 //   account is allowed and raises the version; while inactive the account does not count. An
 //   administrator may change their own role (D-6).
+// - `deactivate` and `reactivate` set the account's active state, given the version the page read,
+//   with the same order of refusals (`last_administrator` only for a deactivation). Deactivating ends
+//   everything the account had in flight and keeps its live cookies' hashes
+//   (`SignInStore.endSessionsForDeactivation`, D-1), and cancels its unused invitations
+//   (`InvitationStore.cancelSentBy`, D-8). Reactivating deletes the kept hashes
+//   (`SignInStore.clearDeactivated`), creates no session and revives no invitation; a reactivated
+//   administrator counts again. The state the account already has, at the current version, succeeds
+//   and writes nothing. An administrator may deactivate themself while another is active (D-6).
 // - The last-administrator rule is SQL (D-5, D-12): whether the target is an active administrator
 //   the change would demote, and how many other active administrators there are, both read in the
 //   deciding step, so of two requests that would together leave none the second reads the first
@@ -45,7 +55,11 @@ function entryOf(row: AccountRow): AccountEntry {
 }
 
 export class AccountAdminStore {
-  constructor(private readonly storage: DurableObjectStorage) {}
+  constructor(
+    private readonly storage: DurableObjectStorage,
+    private readonly signIn: SignInStore,
+    private readonly invitations: InvitationStore,
+  ) {}
 
   private get sql(): SqlStorage {
     return this.storage.sql;
@@ -82,6 +96,65 @@ export class AccountAdminStore {
     if (demotes === 1 && others === 0) throw new OperationRefusal("last_administrator");
     // Only a different role is written, with the next version; the same role writes nothing.
     this.sql.exec(`UPDATE ${USERS_TABLE} SET role = ?, version = version + 1 WHERE id = ? AND role != ?`, role, userId, role);
+    const stored = this.row(userId);
+    // Accounts are never deleted, and this step holds no await, so the row read above is still there.
+    if (!stored) throw new OperationRefusal("internal_error");
+    return entryOf(stored);
+  }
+
+  /**
+   * Deactivates `userId` at `now`, given `baseVersion`, the version the page read; answers the account
+   * as stored. Refuses, writing nothing, `account_not_found`, then `user_changed`, then
+   * `last_administrator` when it is the only active administrator (D-5). Ends its sessions and
+   * everything in flight, keeping the live cookies' hashes (D-1), and cancels its unused invitations
+   * (D-8). An account already inactive, at the current version, writes nothing. Synchronous: call it
+   * in the operation's deciding step, after the gate admitted it.
+   */
+  deactivate(userId: string, baseVersion: number, now: number): AccountEntry {
+    const current = this.checked(userId, baseVersion);
+    if (current.active === 0) return entryOf(current);
+    // D-5: deactivating an active administrator is refused when no other active administrator exists.
+    const { administrator, others } = this.sql
+      .exec<{ administrator: number; others: number }>(
+        `SELECT (role = 'administrator' AND active = 1) AS administrator,
+                (SELECT COUNT(*) FROM ${USERS_TABLE} WHERE role = 'administrator' AND active = 1 AND id != ?) AS others
+           FROM ${USERS_TABLE} WHERE id = ?`,
+        userId,
+        userId,
+      )
+      .one();
+    if (administrator === 1 && others === 0) throw new OperationRefusal("last_administrator");
+    this.sql.exec(`UPDATE ${USERS_TABLE} SET active = 0, version = version + 1 WHERE id = ? AND active = 1`, userId);
+    this.signIn.endSessionsForDeactivation(userId, now);
+    this.invitations.cancelSentBy(userId, now);
+    return this.stored(userId);
+  }
+
+  /**
+   * Reactivates `userId`, given `baseVersion`; answers the account as stored. Refuses, writing
+   * nothing, `account_not_found`, then `user_changed`. Deletes the account's kept hashes, so its
+   * old cookies answer `not_signed_in`; creates no session and revives no cancelled invitation (D-8).
+   * An account already active, at the current version, writes nothing. Synchronous: call it in the
+   * operation's deciding step, after the gate admitted it.
+   */
+  reactivate(userId: string, baseVersion: number): AccountEntry {
+    const current = this.checked(userId, baseVersion);
+    if (current.active === 1) return entryOf(current);
+    this.sql.exec(`UPDATE ${USERS_TABLE} SET active = 1, version = version + 1 WHERE id = ? AND active = 0`, userId);
+    this.signIn.clearDeactivated(userId);
+    return this.stored(userId);
+  }
+
+  /** The account, refused `account_not_found` when unknown and `user_changed` at another version. */
+  private checked(userId: string, baseVersion: number): AccountRow {
+    const current = this.row(userId);
+    if (!current) throw new OperationRefusal("account_not_found");
+    if (current.version !== baseVersion) throw new OperationRefusal("user_changed");
+    return current;
+  }
+
+  /** The account as stored after a change in this step. */
+  private stored(userId: string): AccountEntry {
     const stored = this.row(userId);
     // Accounts are never deleted, and this step holds no await, so the row read above is still there.
     if (!stored) throw new OperationRefusal("internal_error");

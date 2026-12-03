@@ -336,7 +336,7 @@ describe("the account's session list (D-4 order; criterion 5, row 9 (2))", () =>
     expect(valueOf(await listAt(name, current.cookies, T0 + IDLE_LIMIT_MS)).sessions).toHaveLength(1);
   });
 
-  it("is not_signed_in for an absent, unknown, malformed, ended or idle session, or an inactive account, and writes nothing", async () => {
+  it("is not_signed_in for an absent, unknown, malformed, ended or idle session, and access_changed for an inactive account's session (story 1.9, D-2), and writes nothing", async () => {
     const name = "list-not-signed-in";
     await seedUser(name);
     const { cookies } = await signInAt(name, T0);
@@ -348,7 +348,7 @@ describe("the account's session list (D-4 order; criterion 5, row 9 (2))", () =>
     expect(await listAt(name, cookies, T0 + IDLE_LIMIT_MS)).toEqual({ ok: false, code: "not_signed_in" });
     expect(await everything(name)).toEqual(before);
     await sql(name, `UPDATE ${USERS_TABLE} SET active = 0`);
-    expect(await listAt(name, cookies, T0 + SECOND)).toEqual({ ok: false, code: "not_signed_in" });
+    expect(await listAt(name, cookies, T0 + SECOND)).toEqual({ ok: false, code: "access_changed" });
   });
 
   it("decides with the deciding clock, read once after its cryptography", async () => {
