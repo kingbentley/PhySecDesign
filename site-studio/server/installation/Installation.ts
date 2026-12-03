@@ -491,7 +491,7 @@ export class Installation extends ObjectBase<Env> {
     // last-administrator rule reads every earlier change. The read writes nothing, so it may be
     // retried once after a bare reset; the role change, deactivation and reactivation are writes,
     // never retried (deferred-intake rows B1 and B2). A deactivation ends the account's sessions and
-    // cancels its invitations in the same step (D-1, D-8).
+    // cancels its invitations in the same step (D-1, D-8); a demotion cancels the invitations it sent too.
     this.ops.set("listAccounts", {
       run: (raw): Promise<AccountsReply> => {
         const input = parseOperationInput(listAccountsInput, raw);
@@ -502,8 +502,8 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("changeAccountRole", {
       run: (raw): Promise<AccountEntry> => {
         const input = parseOperationInput(changeAccountRoleInput, raw);
-        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.changeAccountRole, () =>
-          this.accountAdmin.changeRole(input.userId, input.role, input.version),
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.changeAccountRole, (_admitted, decideAt) =>
+          this.accountAdmin.changeRole(input.userId, input.role, input.version, decideAt),
         );
       },
     });

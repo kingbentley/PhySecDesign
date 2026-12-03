@@ -20,7 +20,10 @@ import type { SignInStore } from "./signInStore";
 //   when the change would demote the only active administrator (FR-68, D-5). The role the account
 //   already has, at the current version, succeeds and writes nothing. A role change of an inactive
 //   account is allowed and raises the version; while inactive the account does not count. An
-//   administrator may change their own role (D-6).
+//   administrator may change their own role (D-6). A demotion (an administrator given the standard
+//   role, active or not) cancels the account's unused invitations in the same step, as a
+//   deactivation does (`InvitationStore.cancelSentBy`, D-8; proposal on the whole-story review's
+//   finding 1); a promotion revives none, and a refused change or the role already held cancels none.
 // - `deactivate` and `reactivate` set the account's active state, given the version the page read,
 //   with the same order of refusals (`last_administrator` only for a deactivation). Deactivating ends
 //   everything the account had in flight and keeps its live cookies' hashes
@@ -75,19 +78,24 @@ export class AccountAdminStore {
   /**
    * Sets `userId`'s installation role to `role`, given `baseVersion`, the version the page read;
    * answers the account as stored. Refuses, writing nothing, in the order at the top of this file.
-   * Synchronous: call it in the operation's deciding step, after the gate admitted it.
+   * A demotion cancels the account's unused invitations at `now`. Synchronous: call it in the
+   * operation's deciding step, after the gate admitted it.
    */
-  changeRole(userId: string, role: InstallationRole, baseVersion: number): AccountEntry {
+  changeRole(userId: string, role: InstallationRole, baseVersion: number, now: number): AccountEntry {
     const current = this.row(userId);
     if (!current) throw new OperationRefusal("account_not_found");
     if (current.version !== baseVersion) throw new OperationRefusal("user_changed");
     // D-5: the change demotes an active administrator when the target is one and the role asked for
-    // is another; it is refused when no other active administrator exists.
-    const { demotes, others } = this.sql
-      .exec<{ demotes: number; others: number }>(
+    // is another; it is refused when no other active administrator exists. `demotesAny` is any
+    // administrator, active or not, given another role (with two roles, the standard role): it
+    // cancels the invitations they sent.
+    const { demotes, demotesAny, others } = this.sql
+      .exec<{ demotes: number; demotesAny: number; others: number }>(
         `SELECT (role = 'administrator' AND active = 1 AND role != ?) AS demotes,
+                (role = 'administrator' AND role != ?) AS demotesAny,
                 (SELECT COUNT(*) FROM ${USERS_TABLE} WHERE role = 'administrator' AND active = 1 AND id != ?) AS others
            FROM ${USERS_TABLE} WHERE id = ?`,
+        role,
         role,
         userId,
         userId,
@@ -96,6 +104,10 @@ export class AccountAdminStore {
     if (demotes === 1 && others === 0) throw new OperationRefusal("last_administrator");
     // Only a different role is written, with the next version; the same role writes nothing.
     this.sql.exec(`UPDATE ${USERS_TABLE} SET role = ?, version = version + 1 WHERE id = ? AND role != ?`, role, userId, role);
+    // A demotion cancels every unused invitation the account sent, in this step, as a deactivation
+    // does (D-8, extended by the proposal on the whole-story review's finding 1): a demoted person
+    // can no longer accept an administrator invitation they sent and so become one again.
+    if (demotesAny === 1) this.invitations.cancelSentBy(userId, now);
     const stored = this.row(userId);
     // Accounts are never deleted, and this step holds no await, so the row read above is still there.
     if (!stored) throw new OperationRefusal("internal_error");

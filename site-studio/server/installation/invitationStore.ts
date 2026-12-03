@@ -38,7 +38,9 @@ import { cookiesField, sessionClientField, type AccountRole, type SignInStore } 
 // - Story 1.9 (D-8, Kevin, 2026-12-02): deactivating an account marks every unused invitation it sent
 //   cancelled (`cancelled_at`, the deciding time), in the deactivating step (`cancelSentBy`). The row,
 //   its role and `inviter_name` are kept, so the record still shows who sent it; reactivation does not
-//   revive it, and a new invitation for the same email replaces it as before. The column came with
+//   revive it, and a new invitation for the same email replaces it as before. A demotion of an
+//   administrator cancels them the same way, in the demoting step (proposal on story 1.9's
+//   whole-story review, finding 1), and a later promotion revives none. The column came with
 //   story 1.9: before the first release a changed table shape re-creates development and test
 //   installations (standing rule 8), so no conversion is written.
 // - A used, replaced, expired, cancelled or unknown hash is `invitation_unusable`, one refusal for
@@ -239,7 +241,7 @@ export class InvitationStore {
   /**
    * Marks every unused invitation `inviterId` sent cancelled at `now` (story 1.9, D-8), keeping each
    * row with its role and sender's name; one already cancelled keeps its time. Synchronous: call it
-   * inside the deactivating step's `transactionSync`.
+   * inside the deactivating or demoting step's `transactionSync`.
    */
   cancelSentBy(inviterId: string, now: number): void {
     this.sql.exec(`UPDATE ${INVITATIONS_TABLE} SET cancelled_at = ? WHERE inviter_id = ? AND cancelled_at IS NULL`, now, inviterId);

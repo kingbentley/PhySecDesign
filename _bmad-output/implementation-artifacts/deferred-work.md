@@ -858,3 +858,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Hardening left from story 1.9's whole-story review, none giving a wrong result today. (a) `invitations.inviter_id` has no index, so cancelling an account's sent invitations scans the table. (b) The accounts read loads and sorts every account with no cap or paging. (c) Expired `sessions_deactivated` rows are pruned only on the sign-in and accept paths. (d) Deactivating an already inactive account answers success without sweeping sessions, tickets or invitations; it would matter only if a later restore, recovery or token path could leave an inactive account with live ones.
   owner: story 1.10 for (b), which builds the Users screen on that read; (a), (c) and (d) with the first story that makes them matter (Epic 8 recovery, story 1.19 tokens).
   Status: open, deferred (2026-12-03).
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-9-demotion-cancels-invitations.md` (review finding 1; only if Kevin approves the proposal)
+  summary: With a demotion cancelling the invitations the account sent, D-10's invite panel that stays open after a demotion to show a just-made link (review finding E12, "the invitation is live") now shows a link that answers `invitation_unusable`; the panel should close, or say the link was cancelled, and `browser-tests/account-state.spec.mjs` "Demoted with link shown" (which still passes, as it never follows the link) should pin the new behaviour. Needs a page change and possibly wording, both outside the proposal.
+  owner: Kevin's ruling on the proposal; then story 1.10 or story 1.11 (cancelled-link wording).
+  Status: open, deferred (2026-12-03).
