@@ -13,7 +13,7 @@ What stories 1.1 to 1.9 left in `site-studio/`, read on 2026-12-03 at `ad15532` 
 ## What exists today, elsewhere
 
 - **Accounts** (`setupStore.ts` 75–90): `users` with `email TEXT NOT NULL UNIQUE` (stored normalised: `normaliseEmail` = trim and lower case, `shared/setup.ts` 78), `name`, `role`, `active`, `version`, password columns, `created_at`. **No last sign-in column.**
-- **Sessions** (`signInStore.ts` 181–283): `sessions(token_hash, user_id, signed_in_at, last_used_at, expires_at)`, rows deleted on sign-out, rotation, deactivation and prune, so `signed_in_at` is not a durable last sign-in. `writeSession` (1208) is the one writer of a new session (sign-in completion, invitation accept, set-up). `endOthersAndRotate` (1295) is story 1.6's "sign out everywhere else" (keeps the caller's session); `endSessionsForDeactivation` (1327) deletes every session, details row, pending sign-in, ticket, account check and set-up of the account and keeps hashes; `deleteSessions` is private (1234). **No helper ends every session of an account without keeping hashes.**
+- **Sessions** (`signInStore.ts` 181–283): `sessions(token_hash, user_id, signed_in_at, last_used_at, expires_at)`, rows deleted on sign-out, rotation, deactivation and prune, so `signed_in_at` is not a durable last sign-in. `writeSession` (1209) is the one writer of a new session: sign-in completion (1006, 1156) and invitation accept (`invitationStore.ts` 287); set-up (`setupStore.ts` `createFirstAdministrator`, 373–396) creates no session. `endSessionsForDeactivation` deletes no `session_rotations` row: it copies live tombstones into `sessions_deactivated`, and a tombstone grants nothing once its successor is gone (1252–1261). `endOthersAndRotate` (1295) is story 1.6's "sign out everywhere else" (keeps the caller's session); `endSessionsForDeactivation` (1327) deletes every session, details row, pending sign-in, ticket, account check and set-up of the account and keeps hashes; `deleteSessions` is private (1234). **No helper ends every session of an account without keeping hashes.**
 - **Per-email rows** are keyed by `email_key`, an HMAC of the normalised email (`signInStore.ts` 668): `signin_email_failures`, tickets, pending sign-ins, `account_check_tickets`, `account_password_tickets`. `accountStore.ts` `changePassword` refuses `not_signed_in` if the account's email changed since the Worker's check (197).
 - **Two-step** (`twoStepStore.ts` 93–134): a row in `two_step` means On (`secretRow`, 371).
 - **Invitations** (`invitationStore.ts`): `invitations(secret_hash PK, email UNIQUE, name, role, inviter_id, inviter_name, inviter_via, issued_at, expires_at, cancelled_at)` (60–71); `createInvitation` (202–239) refuses `invitation_email_taken` for any account, active or not (`emailHasAccount`, 168), deletes any earlier row for the email, writes a 7-day expiry (`INVITATION_TTL_MS`, `shared/invitation.ts` 68); `acceptInvitation` (273–299) inserts the account, deletes the row and writes the session, **creating no membership**; `InvitationStore` holds no `MembershipStore`. `inviteInput` = `{ email, name, role }`, strict (`shared/invitation.ts` 85). `invite` has no `bindsAccount` (story 1.8's D-9: "until story 1.10 moves it"). **No read lists invitations.**
@@ -29,24 +29,29 @@ What stories 1.1 to 1.9 left in `site-studio/`, read on 2026-12-03 at `ad15532` 
 - **Browser tests.** `signInServers(project)[1]` holds real accounts; `project-test-helpers.mjs` (`SECOND`, `setUpSecondServer`, `signInThroughApi`); `two-step-helpers.mjs` (`accountThroughApi`, `expectAccessible` (axe), `watchFocusOnAppear`); `test-addresses.mjs` `FILES` (22) needs a number for each new file that makes refused sign-ins. Six files open the invite panel from the account menu: `account-state.spec.mjs` (15 uses), `invitation.spec.mjs` (5), `session-in-place.spec.mjs` (5), `two-step.spec.mjs` (5), `pending-input.spec.mjs` (3), `session-use.spec.mjs` (3). `account-state.spec.mjs` reads `/api/v1/accounts` and posts role changes as an administrator (103–125).
 - **Server-test helpers** (`server-tests/signin-helpers.ts`): `installationFor`, `post`, `get`, `signIn`, `seedAccount`, `gateAdministrator`, `gateAccountOn`, `projectCreatedBy`, `insertMembership`; invite and deactivate helpers are local to their files (`account-admin-routes.test.ts` 41–91, `account-deactivation.test.ts` 79–83, `invitation-routes.test.ts` 85–101).
 
+## Callers of `invite` (D-6 adds `accountId`)
+
+Found on 2026-12-03 by searching for the route id and its path: `server-tests/` `account-admin-store.test.ts`, `account-routes.test.ts`, `gate.test.ts`, `invitation-page-text.test.ts`, `invitation-routes.test.ts`, `invitation-store.test.ts`, `project-store.test.ts`, `session-list-store.test.ts`, `session-store.test.ts`, `session-use-routes.test.ts`, `signin-declarations.test.ts`, `signin-store.test.ts`, `two-step-store.test.ts` (many through `gateInputFor("invite", …)`, whose account defaults to null, `signin-helpers.ts` 424–431, and so become `internal_error` once the route binds an account); `tests/acceptance-two-step.test.mjs`, `tests/invitation-client.test.mjs`; `browser-tests/` `account.spec.mjs`, `account-state.spec.mjs`, `invitation.spec.mjs`, `membership.spec.mjs`, `projects.spec.mjs`, `project-test-helpers.mjs`, `session-in-place.spec.mjs`, `two-step.spec.mjs`, `two-step-helpers.mjs`; `deploy/acceptance/two-step.mjs` (1365, 1369), the deployed acceptance script, changed but not run (no Cloudflare call). Any further caller the type check or a failing test shows is added and named in the build record.
+
 ## What each spec changes
 
 | File | Spec | Change |
 |---|---|---|
-| `shared/accounts.ts` | 1, 2 | the Users read's entry and reply, the cap constant (1); rename, email and sign-out inputs (2) |
-| `shared/invitation.ts` | 3 | `inviteInput` gains `accountId` and `projects` |
-| `shared/routes.ts` | 1, 2, 3 | `accounts` summary (1); `accountRename`, `accountEmail`, `accountSignOut` (2); `invite` gains `bindsAccount` and its summary (3) |
+| `shared/accounts.ts` | 1, 2 | the Users read's entry and reply, `accountDetail`'s input and reply, `USERS_READ_LIMIT` (1); rename, email and sign-out inputs (2) |
+| `shared/invitation.ts` | 3 | `inviteInput` gains `accountId` and `projects`; `INVITE_PROJECTS_LIMIT` |
+| `shared/routes.ts` | 1, 2, 3 | `accounts` summary and `accountDetail` (1); `accountRename`, `accountEmail`, `accountSignOut` (2); `invite`'s flag and summary (3) |
 | `shared/refusal.ts` | 2, 3 | `account_email_taken`, `account_email_invited` (2); `invitation_account_deactivated` (3) |
-| `server/installation/setupStore.ts` | 1 | `users.last_signed_in_at` |
-| `server/installation/signInStore.ts` | 1, 2 | `writeSession` sets it (1); public `endAllSessions`, sharing `endSessionsForDeactivation`'s deletions (2) |
-| `server/installation/accountAdminStore.ts` | 1, 2 | the extended read with its cap (1); rename, email change, sign-out (2) |
-| `server/installation/invitationStore.ts` | 1, 3 | the live-invitations list for the read (1); `invitation_projects`, the deactivated refusal, memberships on accept (3) |
-| `server/installation/membershipStore.ts` | 3 | a synchronous insert usable from the accepting step (or `addMember` reused) |
-| `server/installation/Installation.ts`, `server/api/handlers.ts` | 1, 2, 3 | the operations, accepted routes and handlers |
-| `server-tests/route-classes.test.ts`, `server-tests/signin-declarations.test.ts` | 2, 3 | the new routes and `invite`'s flag |
-| Story 1.9's tests pinning the `accounts` reply exactly (`account-admin-routes.test.ts`, `account-admin-store.test.ts`) | 1 | the added fields |
-| Story 1.4 and 1.8 tests that post `invite` (`invitation-routes.test.ts`, `invitation-retry.test.ts`, `invitation-rules.test.ts`, `gate-routes.test.ts` and helpers posting it) | 3 | `accountId` in the input |
-| `src/main.jsx` (`Signed` only), `src/AccountMenu.jsx`, new `src/admin/AdministrationPage.jsx`, `src/admin/UsersTable.jsx`, `src/admin/usersClient.js`, `src/admin/administration.css` | 4 | the area, the addresses, the table, the standard user's page |
-| `src/admin/InvitePanel.jsx`, `src/admin/invitationClient.js`, `src/AccountMenu.jsx` | 5 | the panel in Users with projects; the menu item removed |
-| new `src/admin/UserDetail.jsx`, `src/admin/usersClient.js` | 6 | the detail, its confirmations and "Not saved:" lines |
-| `browser-tests/`: new `administration.spec.mjs` (4), `users-invite.spec.mjs` (5), `user-detail.spec.mjs` (6); the six files above (5); `test-addresses.mjs` | 4, 5, 6 | see each spec |
+| `server/installation/setupStore.ts` | 1, 2 | `users.last_signed_in_at` (1); the header comment on what raises `users.version` (2, D-12) |
+| `server/installation/signInStore.ts` | 1, 2 | `writeSession` sets it (1); `endAllSessions`, used by `endSessionsForDeactivation`, and clearing one email key's counts (2) |
+| `server/installation/accountAdminStore.ts` | 1, 2 | the Users read, `accountDetail` (1); rename, email change, sign-out (2) |
+| `server/installation/invitationStore.ts` | 1, 3 | the live-invitations list (1); `invitation_projects`, the deactivated refusal, memberships on accept (3) |
+| `server/installation/membershipStore.ts` | 3 | a synchronous insert usable from the accepting step |
+| `server/installation/Installation.ts`, `server/api/handlers.ts` | 1, 2, 3 | operations, accepted routes and handlers |
+| `server-tests/route-classes.test.ts`, `server-tests/signin-declarations.test.ts` | 1, 2, 3 | the new routes and `invite`'s flag |
+| Story 1.9's tests pinning the `accounts` reply (`account-admin-routes.test.ts`, `account-admin-store.test.ts`) | 1 | the added fields |
+| The callers of `invite` above | 3 | `accountId` in the input |
+| `src/admin/invitationClient.js` | 3 | sends `accountId` (the panel passes it) |
+| `src/main.jsx` (`Signed` only), `src/AccountMenu.jsx` (the Administration item, focus return), new `src/admin/AdministrationPage.jsx`, `UsersTable.jsx`, `usersClient.js`, `administrationAddress.js`, `administration.css` | 4 | the area, addresses, table, standard user's page, latch (D-17) |
+| `src/admin/InvitePanel.jsx`, `src/admin/invitationClient.js`, `src/AccountMenu.jsx` (invite parts removed), `AdministrationPage.jsx` | 5 | the panel in Users with projects |
+| new `src/admin/UserDetail.jsx`, `usersClient.js`, `AdministrationPage.jsx`, `administration.css` | 6, 7 | the detail: name, role, state, last administrator, refusal lines (6); email and sign out everywhere, self-warnings (7) |
+| `browser-tests/`: new `administration.spec.mjs` (4), `users-invite.spec.mjs` (5), `user-detail.spec.mjs` (6, extended by 7); the six files that open the panel from the menu (5); `test-addresses.mjs` (4–7) | 4–7 | see each spec |

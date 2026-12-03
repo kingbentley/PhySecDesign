@@ -1,161 +1,174 @@
 # Story 1.10: decisions (draft, awaiting rulings)
 
-**Open.** Nothing here is ruled. Each item gives its options, pros, cons and a recommendation (option (a) unless it says otherwise), and says whose ruling it is: **Kevin's** (it touches one of Kevin's own rulings, a standing rule, a ruled value, or a product question earlier stories left for him) or **Claude** (the orchestrator rules it as "Claude, accepted on Kevin's instruction"). **Flag** marks a Claude item that changes another story's ruling, reply shape or scope, so the orchestrator should read it before ruling. Earlier stories' decisions are named "story 1.n's D-n"; a bare "D-n" is this story's. Code references are to `site-studio/` at `ad15532` (`develop`), as read on 2026-12-03.
+**Open.** Nothing here is ruled. Each item gives its options, pros, cons and a recommendation (option (a) unless it says otherwise), and says whose ruling it is: **Kevin's** (it touches one of Kevin's own rulings, a standing rule, a ruled choice or value, or a product question earlier stories left for him) or **Claude** (the orchestrator rules it as "Claude, accepted on Kevin's instruction"). **Flag** marks a Claude item that changes another story's ruling, reply shape or scope, so the orchestrator reads it before ruling. Earlier stories' decisions are named "story 1.n's D-n"; a bare "D-n" is this story's. Code references are to `site-studio/` at `ad15532` (`develop`), as read on 2026-12-03. The spec review's findings (`review-spec.md`) are applied.
 
 ## All decisions at a glance
 
 | D | Question | Recommended | Whose | Touches |
 |---|---|---|---|---|
-| D-1 | Where Administration lives, and what a standard user or a signed-out person sees at its address | "Administration" in the account menu for administrators; `/administration/users` and `/administration/users/‹id›`; a standard user sees "Only an administrator can open Administration." with a link to Projects; signed out, the sign-in page, then the same address | Claude | story 1.7's D-5, D-6 (addresses) |
-| D-2 | What the Users table reads | Extend the `accounts` read: each account gains `twoStep`, `lastSignedInAt`, `projects`; the reply gains `invitations` (live ones) and `truncated` | Claude, **Flag** | story 1.9's D-4 reply shape |
-| D-3 | Where "last sign-in" comes from | A new `users.last_signed_in_at`, written by `writeSession` (every new session: sign-in, invitation accept, set-up); "Never" when null | Claude | standing rule 8 (re-create) |
-| D-4 | How large the read may grow (deferred row A3) | One unpaged read, each list capped at 2,000 rows, `truncated` set and said on the page beyond it | Claude | deferred entry 857(b) |
-| D-5 | What the Projects column shows | Administrators: "All projects"; others: the number of memberships ("None", "1 project", "‹n› projects"); the detail lists each with its role | Claude | |
-| D-6 | Inviting with projects; the invite's page binding | `invite` gains `accountId` (`bindsAccount`) and optional `projects: [{ projectId, role }]`, stored in `invitation_projects`, added as memberships in the accepting step, attributed to the inviter | Claude, **Flag** | story 1.8's D-9, D-10; story 1.4's route |
-| D-7 | Where the invite panel goes | The same panel, a dialog opened by "Invite a person" in Users; removed from the account menu; story 1.9's D-10 panel rules move with it, replaced by D-15 for a role drop | Claude, **Flag** | story 1.4's CAP-1; story 1.9's D-10 |
-| D-8 | Inviting a deactivated account's email (CA-10) | A new refusal `invitation_account_deactivated` with its own text; an active account keeps `invitation_email_taken` | Claude | story 1.4's CAP-3 |
-| D-9 | The administrator's rename | `accountRename`, carrying `users.version` (`user_changed`); an unchanged name writes nothing | Claude, **Flag** | story 1.9's D-3 (Kevin's) |
-| D-10 | The email change (CA-50) | `accountEmail` with the version; normalised as the invite does; refused `account_email_taken` (any other account) or `account_email_invited` (a live invitation); ends everything "sign out everywhere" ends; raises the version | Claude | CA-50; story 1.3's D-15 |
-| D-11 | The email change's activity-log entry | Left to story 1.14, which builds the log and already lists "email changes" | **Kevin's** | criterion 6, CA-50 |
-| D-12 | "Cancels the user's unused links" | Nothing of that kind exists yet; story 1.11 cancels an account's reset links on an email change; invitations the person sent are not cancelled | Claude, **Flag** | CA-50 reading; story 1.11 |
-| D-13 | Which actions confirm, and the self-warnings (story 1.9's D-6) | Role change, deactivate, email change and sign out everywhere confirm; acting on oneself adds a sentence saying what follows; rename and reactivate do not confirm | Claude | story 1.9's D-6 |
-| D-14 | The administrator's "sign out everywhere" | `accountSignOut`, no base version; deletes what deactivation deletes, keeps no hash; an old cookie answers `not_signed_in` | **Kevin's** | standing rule 1 |
-| D-15 | A role removed while Administration is open (criteria 12, 13) | The page stays with what was entered; a refused save says "Not saved: access changed." and is not sent again; the menu loses Administration on the session read that follows | **Kevin's** | standing rule 11; story 1.9's leftover product question |
-| D-16 | The last administrator's disabled controls | Computed from the read; role and Deactivate disabled with the `last_administrator` sentence beside them; the server's refusal stays the guard | Claude | story 1.9's D-5 |
-| D-17 | The detail's controls by state; Invited rows | Deactivated: rename, role, email and Reactivate; no sign out. Invited rows open no detail (cancel is story 1.11's) | Claude | |
-| D-18 | Restore statement (standing rule 9) | `invitation_projects` and `last_signed_in_at` are installation records; a revision restore leaves them unchanged | Claude | standing rule 9 |
-| D-19 | The source sweep | No new `ALLOWED` entry; every rule in SQL or the gate | Claude | story 1.8's D-13 |
+| D-1 | Where Administration lives; what others see at its addresses | "Administration" in an administrator's account menu; `/administration/users` and `/administration/users/‹id›`; every other `/administration…` address replaced by `/administration/users`; a standard user sees "Only an administrator can open Administration." | Claude | story 1.7's D-5, D-6 |
+| D-2 | What the Users table and a detail read | The `accounts` read gains `twoStep`, `lastSignedInAt`, `projectCount`, `activeAdministrators`, live `invitations` and two truncation flags; a new `accountDetail` read gives one account with its memberships | Claude, **Flag** | story 1.9's D-4 reply |
+| D-3 | Where "last sign-in" comes from | `users.last_signed_in_at`, written by `writeSession` (sign-in completion, invitation accept); "Never" when null, set-up included | Claude | standing rule 8 |
+| D-4 | How large the read may grow (deferred row A3); a new value | Each list capped at 2,000 in SQL order; the page says which list was cut | Claude (new value) | deferred entry 857(b) |
+| D-5 | What the Projects column shows | "All projects" for an administrator (an Invited administrator too); otherwise a count | Claude | |
+| D-6 | Inviting with projects; the invite's page binding | `invite` gains `accountId` (`bindsAccount`) and optional `projects` (at most 200); stored in `invitation_projects`; memberships added in the accepting step | Claude, **Flag** | story 1.8's D-9, D-10; story 1.4's route |
+| D-7 | Who is recorded as adding an invitee's memberships | The inviter, by the name stored when the invitation was sent | **Kevin's** | standing rule 2; FR-69; story 1.8's D-8 |
+| D-8 | Where the invite panel goes | The same dialog, opened by "Invite a person" in Users; removed from the account menu | Claude, **Flag** | story 1.4's CAP-1; story 1.9's D-10 |
+| D-9 | Inviting a deactivated account's email (CA-10) | A new refusal `invitation_account_deactivated` | Claude | story 1.4's CAP-3 |
+| D-10 | The administrator's rename | `accountRename`, carrying `users.version` | Claude, **Flag** | story 1.9's D-3 (Kevin's), applied |
+| D-11 | The email change (CA-50) | `accountEmail` with the version; refused for another account's or a waiting invitation's email; ends every session; clears the new address's failure counts | Claude | CA-50; story 1.3's D-15 |
+| D-12 | Does an email change raise `users.version`? | Yes: email joins name, role and state | **Kevin's** | story 1.9's D-3 |
+| D-13 | The email change's activity-log entry | Left to story 1.14 | **Kevin's** | criterion 6; CA-50 |
+| D-14 | "Cancels the user's unused links" | Read as the account's own links; none exist yet; story 1.11 cancels reset links on an email change | **Kevin's** | CA-50 reading; story 1.11 |
+| D-15 | Which actions confirm; the self-warnings | Role, Deactivate, email change and Sign out everywhere confirm; acting on oneself adds a sentence | Claude | story 1.9's D-6 |
+| D-16 | The administrator's "sign out everywhere" | `accountSignOut`, no base version | **Kevin's** | standing rule 1 |
+| D-17 | A role removed while Administration is open (criteria 12, 13), and the invite panel then | The page stays open with what was entered; a refused save says "Not saved: access changed."; a panel showing a just-made link closes; a new Administration address shows the standard-user page | **Kevin's** | standing rule 11; story 1.9's D-10 and leftover question; entry 862 |
+| D-18 | How the page handles every other outcome of an Administration request | "Not saved:" with the refusal's reason, entry kept; `account_changed` brings the session read; no answer re-reads before another send; unchanged email sends nothing | Claude | standing rule 11 |
+| D-19 | The last administrator's disabled controls | From the read's `activeAdministrators`; the reason shown | Claude | story 1.9's D-5 |
+| D-20 | The detail's controls by state; Invited rows | Deactivated: rename, role, email, Reactivate; Invited rows open nothing | Claude | |
+| D-21 | Restore statement (standing rule 9) | Both new records are installation records, unchanged by a revision restore | Claude | standing rule 9 |
+| D-22 | The source sweep | No new `ALLOWED` entry | Claude | story 1.8's D-13 |
 
-## Items Kevin must see first
+## Kevin rules
 
-- **D-15 (Kevin's).** Criterion 12 has a demoted administrator's save "refused and shown as 'not saved: access changed'" with the entry kept (criterion 13). Story 1.9's D-10 closes the invite panel and the Create project form on a role drop, and its builder left "whether the person should be told why" as a product question for Kevin. Recommended: in Administration the page stays open with what was entered, a refused save says "Not saved: access changed.", and the person leaves when they choose. Option (c) also tells the person why on the projects page's Create project form.
-- **D-14 (Kevin's).** Standing rule 1 forbids a change without a base version. Ending another person's sessions edits no field the administrator read, so the recommendation sends none, as story 1.6's own "sign out everywhere else" sends none. Kevin may prefer the version for uniformity.
-- **D-11 (Kevin's).** Criterion 6 asks that an email change be "recorded in the activity log with the earlier and new address". The log is story 1.14, built after this one; its criteria list "email changes". Recommended: leave the entry to story 1.14, so criterion 6 is met in part here and a dated line hands the rest on. The alternative builds a minimal log table now.
-- **D-6, D-7, D-9 (Flag).** Change story 1.8's `invite` route (page binding, projects), move story 1.4's panel out of the account menu (six browser files change), and apply story 1.9's D-3 to the new rename.
-- **D-2 (Flag).** Adds fields to story 1.9's `accounts` reply, which its tests pin.
-- **D-12 (Flag).** Reads CA-50's "cancels the user's unused links" against this code base.
+- **D-17 (Kevin's).** Criterion 12 has a demoted administrator's save "refused and shown as 'not saved: access changed'" with the entry kept (criterion 13); story 1.9's D-10 closes the invite panel and the Create project form on a role drop, its builder left "whether the person should be told why" for Kevin, and entry 862 left "what the panel should do" to him. Options: (a) the page stays with the entry, a refused save says "Not saved: access changed.", a panel showing a just-made link (already cancelled by the demotion) closes as pull request 20 made it; (b) replace the page at once (entry lost); (c) as (a), and also tell the person on the projects page's Create project form.
+- **D-16 (Kevin's).** Standing rule 1 and the administrator's "sign out everywhere": no base version recommended, as story 1.6's own sign-out routes take none.
+- **D-12 (Kevin's).** Story 1.9's D-3, Kevin's, lists name, role and active state as what raises `users.version`. The email change adds email.
+- **D-13 (Kevin's).** Criterion 6's activity-log clause waits for story 1.14, which builds the log.
+- **D-14 (Kevin's).** CA-50's "cancels the user's unused links" read as the account's own links, none of which exist yet.
+- **D-7 (Kevin's).** Standing rule 2 says the actor recorded is the signed-in account; memberships made at acceptance are recommended to be recorded as the inviter's.
+
+## Orchestrator reads before ruling (Flags)
+
+- **D-2** extends story 1.9's `accounts` reply, which its tests pin, and adds a read.
+- **D-6** changes story 1.8's `invite` route (page binding, projects); about 30 test files and one deployed acceptance script post it (`brownfield.md`).
+- **D-8** moves story 1.4's panel out of the account menu; six browser files open it from there.
+- **D-10** applies story 1.9's D-3 to the new rename.
 
 ## Decisions
 
-1. **D-1 Where Administration lives, and what others see at its address** (Claude).
-   - (a) **Recommended.** The account menu gains "Administration" for an administrator, above "My account", an ordinary link like "Projects" (story 1.7's criterion 8), marked as the current page inside Administration; it follows the role on a session read as "Create project" does (story 1.9's D-10). Administration is its own page at `/administration/users` (and `/administration`, replaced by it), with the app header and account menu, a heading "Administration" and a left-hand list holding "Users" (later stories add items). A user's detail is at `/administration/users/‹id›`, so Back and a reload keep it. Every other address keeps story 1.7's rules. For a standard user, any `/administration` address shows "Only an administrator can open Administration." with a link "Go to Projects", and no Administration request is sent. Signed out, the sign-in page shows at the address, and after signing in the page for that address shows (story 1.7's D-6 for project addresses). Where there is no server (`none`), Administration does not exist; the address shows the prototype as before.
-     - Pros: addressable, survives reload; the left-hand list is ready for stories 1.11 to 1.15; a standard user is told plainly.
+1. **D-1 Where Administration lives; what others see at its addresses** (Claude).
+   - (a) **Recommended.** The account menu gains "Administration" for an administrator, above "My account", an ordinary link like "Projects" (story 1.7's criterion 8), current inside Administration; it follows the role on a session read, and its focus return when it disappears is the one "Invite a person" has today (`AccountMenu.jsx` 117–132). Administration is its own page at `/administration/users`, with the app header and account menu, the heading "Administration" and a left-hand list holding "Users". A user's detail is at `/administration/users/‹id›` (the id decoded once; an empty or multi-segment id is an unknown id). `/administration` and every other address under it are replaced by `/administration/users`. Every other address keeps story 1.7's rules. A page mounted for a standard user shows only "Only an administrator can open Administration." with "Go to Projects", and sends no Administration request. Signed out, the sign-in page shows at the address and then this page. Where there is no server (`none`), the address shows the prototype as before.
+     - Pros: addressable, survives reload; ready for stories 1.11 to 1.15; a standard user is told plainly.
      - Cons: one more page module and address family in `main.jsx`'s `Signed`.
-   - (b) Administration as a dialog over the projects list. Cons: UX 17.4 makes it its own area with a left-hand list; no address to reopen a detail.
-   - (c) A standard user at the address is silently sent to `/projects`. Cons: says nothing; the criterion asks only that they cannot open it, so either works, but a silent move looks like a fault.
+   - (b) A dialog over the projects list. Cons: UX 17.4 makes it its own area; no address for a detail.
+   - (c) A standard user silently sent to `/projects`. Cons: looks like a fault.
 
-2. **D-2 What the Users table reads** — **Flag** (Claude).
-   - (a) **Recommended.** Extend the `accounts` read (story 1.9's D-4) into the Users read. Each account entry keeps `{ id, name, email, role, active, version }` and gains `twoStep` (boolean: a confirmed two-step row exists), `lastSignedInAt` (UTC ISO 8601 or null, D-3) and `projects` (`[{ id, name, role }]`, the account's memberships, sorted as the projects list sorts). The reply gains `invitations`: every live invitation (not expired, not cancelled), `{ email, name, role, expiresAt, invitedBy, projects }` with `invitedBy` the inviter's current name and `projects` as D-6 stores them; never its secret or hash. And `truncated` (D-4). Accounts sorted as today (story 1.7's collator by name, then email); invitations by email. The three change replies keep the bare entry; the page merges a reply into its row and reads again after an email change or sign-out.
-     - Pros: one request draws the table; the reply story 1.9 built and tested is extended, not duplicated.
-     - Cons: story 1.9's tests that pin the reply exactly change (`brownfield.md` lists them); the read joins memberships and two-step rows.
-   - (b) A separate `users` read beside `accounts`. Cons: two reads of the same accounts; the old one is then unused by any page.
-   - (c) Invitations in their own read. Cons: two requests and two failure states for one table; story 1.11 can still add one when it adds cancelling.
+2. **D-2 What the Users table and a detail read** — **Flag** (Claude).
+   - (a) **Recommended.** The `accounts` read becomes the Users read. Each entry keeps `{ id, name, email, role, active, version }` and gains `twoStep` (a `two_step` row exists), `lastSignedInAt` (UTC ISO 8601 or null, D-3) and `projectCount` (memberships with a role). The reply gains `activeAdministrators` (a SQL count over all accounts, for D-19), `invitations` (live ones: not expired, not cancelled; `{ email, name, role, expiresAt, invitedBy, projectCount }`, `invitedBy` the name stored when it was sent, as the invitation page shows it, story 1.8's D-8; never the secret or its hash), `accountsTruncated` and `invitationsTruncated` (D-4). A new read `accountDetail` (GET `/api/v1/accounts/detail`, administratorOnly, input `{ userId }`, retried once) answers one entry as above plus `projects: [{ id, name, role }]` sorted by name with story 1.7's collator; an unknown id is `account_not_found`. The change replies keep the bare entry.
+     - Pros: the table's reply is bounded by D-4 (no per-account lists); a detail opens for any account, also beyond the cap; the last-administrator count is exact.
+     - Cons: one more route; story 1.9's tests pinning the reply change.
+   - (b) Every membership inside the Users read. Cons: rows × projects with no bound; beyond the cap a detail cannot open.
+   - (c) Invitations in their own read. Cons: two requests and two failure states for one table.
 
 3. **D-3 Where "last sign-in" comes from** (Claude).
-   - (a) **Recommended.** A new nullable `users.last_signed_in_at` (INTEGER, UTC ms), created with the table under data format 1 (re-creating development and test installations, standing rule 8). `SignInStore.writeSession` (`signInStore.ts` 1208), the one writer of a new session, sets it to `now` in the same step: a completed sign-in (with or without the second step), an invitation's acceptance, and set-up. A session rotation (`replaceSession`, sign-out everywhere else, a password change) is not a sign-in and does not write it. It does not raise `users.version`. Shown as a date and time in the viewer's locale; "Never" when null.
-     - Pros: survives the session's end, which the session rows do not; one writer.
-     - Cons: one column; a deployed installation made before this build shows "Never" until each person signs in again (none exists, story 1.13 aside).
-   - (b) The latest `signed_in_at` among live sessions. Cons: lost on sign-out or expiry; "last sign-in" would read "Never" for anyone signed out.
+   - (a) **Recommended.** A nullable `users.last_signed_in_at` (INTEGER, UTC ms), created with the table under data format 1. `SignInStore.writeSession` (`signInStore.ts` 1209), the one writer of a new session, sets it in the same step; its callers are sign-in completion with or without the second step (1006, 1156) and invitation accept (`invitationStore.ts` 287). Set-up starts no session (`setupStore.ts` 373–396), so the first administrator shows "Never" until they sign in. Rotations do not write it; it never raises `users.version`. Shown as a date and time in the viewer's locale; "Never" when null.
+     - Pros: survives the session's end; one writer.
+     - Cons: `CREATE TABLE IF NOT EXISTS` adds no column to an existing table, so an installation not re-created stops signing people in. Every installation is re-created after this build: the local ones, the CI servers (fresh each run) and any deployed test installation (none is kept; story 1.9 spec 1's record lists the same set).
+   - (b) The latest `signed_in_at` among live sessions. Cons: lost on sign-out or expiry.
 
-4. **D-4 How large the read may grow** (deferred row A3) (Claude).
-   - (a) **Recommended.** One read, no paging. Each of `accounts` and `invitations` is capped at 2,000 rows in SQL (`LIMIT 2001`, the 2,001st only setting `truncated: true`); the page then says "Only the first 2,000 people are shown." under the table. A server test seeds 2,001 accounts and checks the cap and the flag; the cap is a constant in `shared/accounts.ts`. The table is not virtualised.
-     - Pros: closes the hardening entry with a stated, tested bound; the proof of concept's installations hold tens of people.
-     - Cons: a new value (2,000; Claude's, not a ruled value); past it, people beyond the cap cannot be reached from Users until paging is built.
-   - (b) Keep it uncapped and record the limit. Cons: leaves the entry open with no bound.
-   - (c) Page it now (cursor by name). Cons: sorting, a cursor and a "more" control for a size no installation will reach in this proof of concept.
+4. **D-4 How large the read may grow** (deferred row A3) (Claude; a new value, 2,000, not a ruled one).
+   - (a) **Recommended.** One read, no paging. Accounts are selected in a subquery `ORDER BY name COLLATE NOCASE, email LIMIT 2001` and invitations `ORDER BY email LIMIT 2001`; a 2,001st row only sets that list's flag. The kept page is then sorted with the collator as today. Counts (`projectCount`, `activeAdministrators`) are computed outside the limit. Beyond the cap the page says "Only the first 2,000 people, by name, are shown." or "Only the first 2,000 invitations, by email, are shown." The constant `USERS_READ_LIMIT` is in `shared/accounts.ts`; server tests seed 2,001 of each, members of several projects near the cap included.
+     - Pros: closes the hardening entry with a stated, tested, stable bound.
+     - Cons: past it, people beyond the cap are reached only by their detail address.
+   - (b) Uncapped, limit recorded. Cons: leaves the entry open.
+   - (c) Paging now. Cons: a cursor and controls for a size no proof-of-concept installation reaches.
 
 5. **D-5 What the Projects column shows** (Claude).
-   - (a) **Recommended.** For an administrator, "All projects" (they open every project as Editor, FR-68). For a standard user, the count of their memberships: "None", "1 project", "‹n› projects". An Invited row shows the count of projects the invitation will add, with the same words. The detail lists each membership's project name and role (read only; changing memberships is story 1.12's).
-     - Pros: short in a table; never implies an administrator lacks access.
+   - (a) **Recommended.** For an administrator, an Invited administrator included, "All projects" (FR-68). Otherwise the count: "None", "1 project", "‹n› projects". The detail lists each membership with its role (read only; changing memberships is story 1.12's).
      - Cons: a count hides which projects until the detail is opened.
-   - (b) Project names in the cell, cut short. Cons: unbounded width; the names are in the detail anyway.
+   - (b) Names in the cell. Cons: unbounded width and reply.
 
 6. **D-6 Inviting with projects, and the invite's page binding** — **Flag** (Claude).
-   - (a) **Recommended.** `inviteInput` gains `accountId` (the page binding; `invite` gains `bindsAccount: true`, as story 1.8's D-9 anticipated "until story 1.10 moves it") and an optional `projects`: an array of `{ projectId, role: "editor" | "viewer" }`, each project at most once (`invalid_input`, field `projects`, on a repeat), every project existing (`project_not_found`, field `projects`, writing nothing). Offered for both installation roles (a membership matters to an administrator only if later demoted). Stored in a new `invitation_projects` (`invitation_hash` TEXT, `project_id` TEXT, `role` TEXT CHECK editor/viewer; primary key both ids), created beside `invitations` under data format 1. Replacing an invitation for the same email replaces its projects; cancelling (story 1.9's D-8) keeps them with the row. In the accepting step (`invitationStore.ts` `acceptInvitation`, one `transactionSync`), after the account is created, a membership row is inserted for each, with version 1, `added_by` the inviter's id, `added_by_name` the inviter's name at that moment, and `added_via` the invitation's `inviter_via`; the invitation's project rows are deleted with it. The invitation page (`invitationRead`) is unchanged.
-     - Pros: one step, so an accepted account never lacks its chosen projects; attribution to the person who chose them (FR-69); the binding closes story 1.8's leftover.
-     - Cons: `invite`'s input changes, so story 1.4's and 1.8's tests and the panel send `accountId`; one table.
-   - (b) Apply the projects through the membership routes after acceptance. Cons: nobody is there to call them; the criterion says they apply on acceptance.
-   - (c) Leave `invite` without a page binding. Cons: the one administrator change still without one.
+   - (a) **Recommended.** `inviteInput` gains `accountId` (`invite` gains `bindsAccount: true`, as story 1.8's D-9 foresaw) and optional `projects`: an array of at most 200 `{ projectId, role: "editor" | "viewer" }` (a new value, `INVITE_PROJECTS_LIMIT`), each project at most once; an empty array means none. Over the limit or repeated: `invalid_input` (field `projects`); an unknown project: `project_not_found` (field `projects`); nothing written. Offered for both installation roles. Stored in `invitation_projects` (`invitation_hash`, `project_id`, `role` CHECK editor/viewer; primary key both ids), created beside `invitations` under data format 1 and deleted by every path that deletes an invitation; kept with a cancelled one. In the accepting step, after the account is inserted, one membership per row whose project still exists (`INSERT … SELECT … WHERE EXISTS`), version 1, attributed as D-7 rules; then the rows are deleted. The invitation page is unchanged.
+     - Pros: one step, so an accepted account never lacks its projects; the binding closes story 1.8's leftover.
+     - Cons: `invite`'s input changes for about 30 test files, the browser helpers and `deploy/acceptance/two-step.mjs` (`brownfield.md`).
+   - (b) Memberships through the membership routes after acceptance. Cons: nobody is there to call them.
+   - (c) No page binding. Cons: the one administrator change without one.
 
-7. **D-7 Where the invite panel goes** — **Flag** (Claude).
-   - (a) **Recommended.** Users holds "Invite a person", which opens the same `InvitePanel` dialog (title, fields, link copy, focus rules unchanged) with a projects section added (D-6). The account menu's "Invite a person" is removed. Story 1.9's D-10 panel rules move with it: a reply after the panel closed is ignored except for the session read it brings; a refusal `administrator_only` brings the session read. A role drop no longer closes the panel by itself: D-15 governs. On a successful invite the Users read runs again, so the new Invited row shows. The browser files that open the panel from the menu (`invitation.spec.mjs`, `account-state.spec.mjs`, `pending-input.spec.mjs`, `session-use.spec.mjs`, `session-in-place.spec.mjs`, `two-step.spec.mjs`) open it from Users instead, through one helper; what each test checks is unchanged unless `brownfield.md` names it. The unchecked session read after `access_changed` shows the refusal's own message in the panel (deferred row A6, one browser test).
-     - Pros: the panel's tested behaviour carries over; one helper absorbs the new route to it.
+7. **D-7 Who is recorded as adding an invitee's memberships** — **Kevin's** (standing rule 2: "the actor recorded is always the signed-in account"; FR-69 "name at the time").
+   - (a) **Recommended.** The inviter: `added_by` the invitation's `inviter_id`, `added_by_name` its `inviter_name` (the name stored when the invitation was sent, story 1.8's D-8), `added_via` its `inviter_via`, `added_at` the accepting time. The inviter made the choice, signed in, at invite time; the accepting step only carries it out.
+     - Cons: `added_at` and the name come from different moments.
+   - (b) The inviter, by their name at acceptance. Cons: the name of a moment the inviter did nothing.
+   - (c) The accepting account. Cons: says the invitee chose their own access.
+
+8. **D-8 Where the invite panel goes** — **Flag** (Claude).
+   - (a) **Recommended.** Users holds "Invite a person", which opens the same `InvitePanel` dialog (title, fields, link copy, focus and Escape rules) with a projects section (D-6); the account menu's "Invite a person", its lazy load and its role-drop effect go (its focus-return logic serves "Administration", D-1). A reply after the panel closed changes nothing in it but still brings its session read (story 1.9's D-10). After a successful invite the Users read runs again. Six browser files reach the panel through one helper. A role drop is D-17's.
+     - Pros: the panel's tested behaviour carries over.
      - Cons: six browser files change.
-   - (b) An inline form on the Users page. Cons: rewrites a tested dialog; loses its focus and Escape rules.
+   - (b) An inline form. Cons: rewrites a tested dialog.
 
-8. **D-8 Inviting a deactivated account's email** (CA-10) (Claude).
-   - (a) **Recommended.** `createInvitation` refuses an email whose account is deactivated with a new code `invitation_account_deactivated` (409, field `email`): "That email belongs to a deactivated account. Reactivate it in Users instead." An active account keeps `invitation_email_taken`. Acceptance (`invitationStore.ts` 283) keeps `invitation_email_taken` for any account, as a link cannot reach the administrator.
-     - Pros: the administrator is told what to do; no other account's state is revealed (only administrators invite).
-     - Cons: a second code for one rule.
-   - (b) Keep one code with a message naming both cases. Cons: "told the account is deactivated" is then not specific.
+9. **D-9 Inviting a deactivated account's email** (CA-10) (Claude).
+   - (a) **Recommended.** `createInvitation` refuses an email whose account is deactivated `invitation_account_deactivated` (409, field `email`); an active account keeps `invitation_email_taken`; acceptance keeps `invitation_email_taken` for any account.
+   - (b) One code naming both cases. Cons: "told the account is deactivated" is then not specific.
 
-9. **D-9 The administrator's rename** — **Flag** (follows story 1.9's D-3, Kevin's) (Claude).
-   - (a) **Recommended.** A new route `accountRename` (POST `/api/v1/accounts/name`, administratorOnly, `bindsAccount`, `countsAsUse`, never retried after a bare reset) with `{ accountId, userId, name, version }`, the name under `personNameField` (story 1.6's rules). In one `transactionSync` after the gate: `account_not_found`, then `user_changed` for another version, then the write raising the version; a name equal to the stored one writes nothing and keeps the version (story 1.9's whole-story finding 2). Answers the bare entry. Allowed on oneself and on a deactivated account. Records already made keep the earlier name (FR-69); the invitation page shows an inviter's current name (story 1.4's D-10).
-     - Pros: D-3 as Kevin ruled; same shape as the other account changes.
-     - Cons: none beyond one route.
-   - (b) Reuse `accountName` with an optional `userId`. Cons: mixes a personOnly route with an administrator one; the person's own rename takes no version (D-3).
+10. **D-10 The administrator's rename** — **Flag** (Claude; applies story 1.9's D-3, which Kevin ruled).
+    - (a) **Recommended.** `accountRename` (POST `/api/v1/accounts/name`, administratorOnly, `bindsAccount`, `countsAsUse`, never retried after a bare reset) with `{ accountId, userId, name, version }`, `personNameField`. After the gate: `account_not_found`, `user_changed`, then the write raising the version; an unchanged name writes nothing and keeps the version. Allowed on oneself and on a deactivated account. Records already made keep the earlier name (FR-69); invitations show the name stored when sent (story 1.8's D-8).
+    - (b) Reuse `accountName` with an optional `userId`. Cons: mixes a person-only route with an administrator one.
 
-10. **D-10 The email change** (CA-50) (Claude).
-    - (a) **Recommended.** A new route `accountEmail` (POST `/api/v1/accounts/email`, administratorOnly, `bindsAccount`, `countsAsUse`, never retried) with `{ accountId, userId, email, version }`; the email under the set-up email field and `normaliseEmail` (trim, lower case, no Unicode normalisation; story 1.3's D-15). In one `transactionSync` after the gate: `account_not_found`; `user_changed` for another version; an email equal to the stored one succeeds and changes nothing; another account with that email, active or deactivated, is `account_email_taken` (409, field `email`); a live invitation for that email is `account_email_invited` (409, field `email`). Then the email is written, the version raised, and everything sign-out-everywhere ends is ended through a new public `SignInStore.endAllSessions(accountId, now)`: the account's sessions and their details rows, tombstones whose successor is one of them, pending second steps, sign-in tickets, account checks and password tickets, and unconfirmed two-step set-ups. It shares `endSessionsForDeactivation`'s deletions but keeps no hash. Old cookies then answer `not_signed_in`. Two-step, recovery codes, password, memberships and sent invitations are unchanged. Allowed on oneself (the page then shows the session-ended dialog) and on a deactivated account (nothing to end). Per-email sign-in failure counts stay keyed by the old address's hash and lapse (a recorded limit).
-      - Pros: CA-50 as written; a check in flight cannot finish on the old address (deferred row B7); no silent loss of a pending invitation.
-      - Cons: the administrator must wait for, or (story 1.11) cancel, an invitation to that email before changing an account to it.
-    - (b) As (a), but a live invitation to the new email is cancelled instead of refusing. Cons: a link someone holds stops working with no word to the administrator.
-    - (c) Keep sessions alive. Cons: contradicts CA-50.
+11. **D-11 The email change** (CA-50) (Claude).
+    - (a) **Recommended.** `accountEmail` (POST `/api/v1/accounts/email`, administratorOnly, `bindsAccount`, `countsAsUse`, never retried) with `{ accountId, userId, email, version }`, normalised (story 1.3's D-15). After the gate, in one `transactionSync`: `account_not_found`; `user_changed`; an email equal to the stored one succeeds and changes nothing (the page sends none, D-18); another account with it, active or deactivated: `account_email_taken`; a live invitation for it: `account_email_invited` (field `email`, nothing written). Then the email is written, the version raised (D-12), the per-email failure counts of the new address cleared (they were failures against an address no account held), and for an active account a new public `SignInStore.endAllSessions(accountId)` deletes exactly what `endSessionsForDeactivation` deletes (sessions with details rows, pending sign-ins, tickets, account checks and password tickets, unconfirmed set-ups) and keeps no hash; tombstones are neither kept nor deleted (a tombstone grants nothing once its successor is gone, `signInStore.ts` 1252–1261). `endSessionsForDeactivation` keeps its hashes and then calls it, behaviour unchanged. For a deactivated account nothing is ended and its kept hashes stay, so its old cookies still answer `access_changed`. Otherwise old cookies answer `not_signed_in`. Unchanged: two-step, recovery codes, password, memberships, sent invitations, markers.
+      - Pros: CA-50 as written; a check in flight cannot finish on the old address (deferred row B7); nobody can pre-lock the new address.
+      - Cons: an invitation to the new address must expire or (story 1.11) be cancelled first. A sign-in mid-way when the change lands answers `signin_failed` with its counts raised (a limit).
+    - (b) Cancel a waiting invitation instead of refusing. Cons: a link someone holds stops working unannounced.
+    - (c) Keep sessions. Cons: contradicts CA-50.
 
-11. **D-11 The email change's activity-log entry** — **Kevin's** (criterion 6; CA-50).
-    - (a) **Recommended.** Not built here. Story 1.14, which builds the activity log, already lists "email changes" among its entries; a dated line in `deferred-work.md` names the entry's content (time, the administrator, the account, the earlier and new address). Criterion 6 is met here in part, and the trace says so.
-      - Pros: no throwaway log; one story owns the log's shape, export and retention.
-      - Cons: an email change made between story 1.10 and story 1.14 leaves no record (no installation is deployed for use before then).
-    - (b) A minimal append-only `activity` table now, with one kind of entry, that story 1.14 adopts. Cons: designs part of story 1.14's record ahead of it; its filters, CSV and retention rules (CA-31, CA-56) would bind a shape chosen here.
+12. **D-12 Does an email change raise `users.version`?** — **Kevin's** (story 1.9's D-3 lists name, role and active state).
+    - (a) **Recommended.** Yes: email joins the list; `setupStore.ts`'s header comment (21–25) is updated. An administrator's page never overwrites an email it did not see.
+      - Cons: a person's own rename refuses an administrator's email change made from an older read (`user_changed`; read again).
+    - (b) No: the email change takes no version. Cons: breaks standing rule 1 for a field two administrators can edit.
 
-12. **D-12 "Cancels the user's unused links"** — **Flag** (CA-50 reading) (Claude).
-    - (a) **Recommended.** Read as the account's own links: its invitation (always used, since an account exists only after acceptance, story 1.9's D-5) and its reset links (story 1.11; none exist). So nothing is cancelled here, and a dated line hands story 1.11 the rule that an email change cancels the account's unused reset links. Invitations the person *sent* are not touched: changing their address does not compromise them.
-      - Pros: the reading CA-28 uses for the same words; no rule for a record that does not exist.
-      - Cons: story 1.11 must remember it (the dated line).
+13. **D-13 The email change's activity-log entry** — **Kevin's** (criterion 6; CA-50).
+    - (a) **Recommended.** Not built here: story 1.14 builds the log and lists "email changes"; a dated line names the entry (time, administrator, account, earlier and new address). Criterion 6 is met in part.
+      - Cons: an email change before story 1.14 leaves no record (no installation is in real use before then).
+    - (b) A minimal `activity` table now. Cons: fixes part of story 1.14's record shape ahead of it.
+
+14. **D-14 "Cancels the user's unused links"** — **Kevin's** (a reading of CA-50).
+    - (a) **Recommended.** The account's own links: its invitation (always used, since an account exists only after acceptance) and reset links (story 1.11; none exist). Nothing is cancelled here; a dated line gives story 1.11 the rule that an email change cancels the account's unused reset links. Invitations the person sent are untouched.
     - (b) Also cancel invitations the person sent. Cons: punishes invitees for a correction of the sender's address.
 
-13. **D-13 Which actions confirm, and the self-warnings** (story 1.9's D-6) (Claude).
-    - (a) **Recommended.** A confirmation step (in the detail, not a separate dialog; Confirm and Cancel, focus to its heading as it appears, Cancel returning focus to the control) before: a role change (both ways), Deactivate, an email change and Sign out everywhere. Deactivate's step says the person's records keep their name (criterion 7). When the person is the signed-in administrator, each step adds a sentence saying what follows for them (`wording.md`): a self-demotion loses Administration at once; a self-deactivation signs them out and they cannot sign in again until another administrator reactivates them; an own email change and an own sign out everywhere sign them out. Rename and Reactivate act at once with a status line.
-      - Pros: story 1.9's D-6 warning lands where it said; the deactivation criterion has its place.
-      - Cons: one more step for routine role changes.
-    - (b) Confirm only Deactivate. Cons: an own email change or demotion ends access without a warning.
+15. **D-15 Which actions confirm; the self-warnings** (story 1.9's D-6) (Claude).
+    - (a) **Recommended.** An inline confirmation step (Confirm and Cancel; focus to its heading as it appears, a layout effect; Cancel returns focus to its control by script) before a role change (both ways), Deactivate, an email change and Sign out everywhere. Deactivate's step says the person's records keep their name (criterion 7). On oneself each step adds a sentence (`wording.md`). For a deactivated account the email confirmation and status say nothing about sessions. Rename and Reactivate act at once with a status line.
+    - (b) Confirm only Deactivate. Cons: an own email change or demotion ends access unwarned.
 
-14. **D-14 The administrator's "sign out everywhere"** — **Kevin's** (standing rule 1).
-    - (a) **Recommended.** A new route `accountSignOut` (POST `/api/v1/accounts/sign-out`, administratorOnly, `bindsAccount`, `countsAsUse`, never retried) with `{ accountId, userId }` and no version: it calls `endAllSessions` (D-10) and answers the bare entry (its version unchanged). An unknown `userId` is `account_not_found`; a deactivated account succeeds, ending nothing. Old cookies answer `not_signed_in`, so the person's open page shows the session-ended dialog. On oneself it ends the administrator's own session too. Story 1.14 will log it.
-      - Pros: ending sessions overwrites nothing the page read, so a stale page cannot undo anyone's work; matches story 1.6's own sign-out routes, which take none.
-      - Cons: standing rule 1's wording ("every change ... through a versioned operation") is read as not covering ending sessions (the reading story 1.9's D-3 made for password, two-step and session changes, which do not raise the version).
-    - (b) Carry the version, refusing `user_changed`. Cons: an administrator is refused signing someone out because that person renamed themselves a moment before.
+16. **D-16 The administrator's "sign out everywhere"** — **Kevin's** (standing rule 1).
+    - (a) **Recommended.** `accountSignOut` (POST `/api/v1/accounts/sign-out`, administratorOnly, `bindsAccount`, `countsAsUse`, never retried) with `{ accountId, userId }` and no version: `endAllSessions` (D-11); answers the bare entry, version unchanged; unknown id `account_not_found`; a deactivated account succeeds, ending nothing (its kept hashes stay). On oneself it ends the administrator's session too. A sign-in mid-way answers `signin_failed` (as D-11's limit).
+      - Pros: overwrites nothing the page read; matches story 1.6's sign-out routes.
+      - Cons: reads standing rule 1 as not covering ending sessions (the reading story 1.9's D-3 made for session changes).
+    - (b) Carry the version. Cons: refused because the person renamed themselves a moment before.
 
-15. **D-15 A role removed while Administration is open** (criteria 12, 13) — **Kevin's** (standing rule 11; story 1.9's leftover product question).
-    - (a) **Recommended.** Every Administration save (the detail's changes, the invite) maps `administrator_only` to "Not saved: access changed." beside the control, keeps what was entered, sends nothing again, and brings the session read (story 1.9's D-10), which removes "Administration" from the account menu. The Administration page itself stays as it is, its controls usable but each refused the same way, until the person leaves; a session read that finds the role dropped while nothing is being saved also leaves the page as it is. Returning to an `/administration` address then shows D-1's standard-user page. Other refusals of a change made underneath (`user_changed`, `last_administrator`, `account_email_taken`, `account_email_invited`, `account_not_found`) also keep the entry and say "Not saved:" followed by their reason, with "Read again" for `user_changed`. A deactivated administrator's save gets the session-ended dialog as today (story 1.9's D-10), with the entry kept as pending input where story 1.6 keeps it (My account's name only; elsewhere it is lost with the page, a recorded limit).
-      - Pros: meets criteria 12 and 13 literally; answers story 1.9's question for Administration (the person is told why).
-      - Cons: a demoted administrator keeps seeing a page of refused controls until they leave.
-    - (b) On a role drop, replace the page at once with D-1's standard-user page. Cons: the entry is lost, breaking criterion 13 whenever the read comes before the save.
-    - (c) As (a), and also tell the person on the projects page: when the Create project form closes on a role drop, a status line says "Not saved: access changed." Cons: changes story 1.9's built and tested form; new text there.
+17. **D-17 A role removed while Administration is open; the invite panel then** — **Kevin's** (standing rule 11; story 1.9's leftover question; entry 862).
+    - (a) **Recommended.** The Administration page latches "opened as administrator" for as long as it stays mounted. A save refused `administrator_only` says "Not saved: access changed." beside its control, keeps what was entered, sends nothing again, and brings the session read, which removes "Administration" from the menu. The page and its entries stay until the person leaves; a session read that finds the role dropped while nothing is being saved leaves them too. A move to another Administration address (a detail, Back to Users, a reload) then mounts the standard-user page; rows already read are not drawn again. The invite panel: unsaved fields stay and a refused send says the same; a panel showing a just-made link closes when the role drops (that link was cancelled by the demotion, story 1.9's D-8 as Kevin extended it), focus to Users' "Invite a person", as pull request 20 made it; `account-state.spec.mjs` "Demoted with link shown" keeps its assertions with the new entry point.
+      - Pros: criteria 12 and 13 literally; the person is told why; no dead link shown.
+      - Cons: a demoted person sees refused controls until they leave.
+    - (b) Replace the page at once. Cons: entry lost, breaking criterion 13 when the read comes first.
+    - (c) As (a), and on the projects page a status line "Not saved: access changed." when Create project closes on a role drop. Cons: changes story 1.9's built form.
 
-16. **D-16 The last administrator's disabled controls** (Claude).
-    - (a) **Recommended.** From the Users read: when the person is an active administrator and the read holds no other active administrator, the role control and Deactivate are disabled (`aria-disabled` with the reason linked by `aria-describedby`, so they stay focusable) and the reason is shown beside them: "This is the only active administrator. Make another person an administrator first." The server's `last_administrator` remains the guard when the read is stale, shown as D-15's "Not saved:" line.
-      - Pros: the criterion's "with the reason shown"; no new server rule.
-      - Cons: a stale read can show a control enabled that the server refuses (handled).
-    - (b) Hide the controls. Cons: the criterion says disabled.
+18. **D-18 How the page handles every other outcome of an Administration request** (Claude).
+    - (a) **Recommended.** Every Administration change keeps what was entered and sends nothing again (standing rule 11). `user_changed`, `last_administrator`, `account_email_taken`, `account_email_invited`, `account_not_found`, `invitation_account_deactivated`, `project_not_found`: "Not saved: " and the reason from `wording.md`, on the field where one is named, with "Read again" after `user_changed`. `account_changed`: the session read, as `accountClient.js` 193 does (a different account reloads the page). `not_signed_in`, `access_changed`: story 1.9's D-10. No answer, a failure or `updating`: `wording.md`'s line; after no answer the detail reads the account again before allowing another send (the change may have landed). An email entered equal to the stored one (after normalising) sends nothing and says so. After a success focus moves by script to the status line (a layout effect). A success whose target is the signed-in account brings the session read (the menu's name and role). The Users read or detail read answered `administrator_only` shows the standard-user text in place of the table or detail.
+    - (b) Leave these to the builder. Cons: text not in `wording.md` is Ask First, so the builder is blocked.
 
-17. **D-17 The detail's controls by state; Invited rows** (Claude).
-    - (a) **Recommended.** Active account: rename, role, email, Sign out everywhere, Deactivate. Deactivated: rename, role, email and Reactivate (story 1.9 allows a role change of an inactive account); no Sign out everywhere (nothing to end) and no Deactivate. An Invited row opens no detail in this story; cancelling and re-issuing is story 1.11's, and inviting the same email again replaces it (CA-10).
-      - Pros: every control acts on something; nothing of story 1.11 is built early.
-      - Cons: an Invited row is not clickable while the others are.
-    - (b) Rename and email only for active accounts. Cons: a mistyped email on a deactivated account could not be corrected before reactivation.
+19. **D-19 The last administrator's disabled controls** (Claude).
+    - (a) **Recommended.** When the person is an active administrator and the read's `activeAdministrators` is 1, the role control and Deactivate are `aria-disabled` (focusable) with the reason beside them, linked by `aria-describedby`. The server's `last_administrator` stays the guard (D-18 shows it). The browser test sets the state by intercepting the read (`activeAdministrators: 1`), never by demoting the shared second server's administrators; the server tests already prove the rule (story 1.9).
+    - (b) Hide them. Cons: the criterion says disabled.
 
-18. **D-18 Restore statement** (standing rule 9) (Claude).
-    - (a) **Recommended.** Story 1.10 adds two installation records, `invitation_projects` and `users.last_signed_in_at`; both live in the installation object, which a revision restore does not touch (story 1.8's D-12, story 1.9's D-11).
+20. **D-20 The detail's controls by state; Invited rows** (Claude).
+    - (a) **Recommended.** Active: rename, role, email, Sign out everywhere, Deactivate. Deactivated: rename, role, email, Reactivate. An Invited row is not a link; its cells: Role its role, State "Invited, expires ‹date›", Two-step "Off", Projects per D-5, Last sign-in "Never". Cancelling is story 1.11's; inviting again replaces it.
+    - (b) Rename and email only when active. Cons: a mistyped email of a deactivated account cannot be fixed first.
 
-19. **D-19 The source sweep** (Claude).
-    - (a) **Recommended.** No new `ALLOWED` entry in `tests/access-checks.test.mjs`: every access decision stays in the gate; the Projects column's "All projects" is decided by `role` on the page, where the sweep does not look, and any server role test is SQL. A build that needs an entry adds it with its reason and count and names it in its record.
+21. **D-21 Restore statement** (standing rule 9) (Claude).
+    - (a) **Recommended.** `invitation_projects` and `users.last_signed_in_at` live in the installation object, which a revision restore does not touch.
+
+22. **D-22 The source sweep** (Claude).
+    - (a) **Recommended.** No new `ALLOWED` entry: access stays in the gate; "All projects" and the disabled controls are decided on the page from the read; any server role test is SQL.
 
 ## Limits recorded (accepted only with the rulings)
 
-- The Users read shows at most 2,000 accounts and 2,000 invitations (D-4).
-- "Last sign-in" starts empty for accounts made before this build (D-3).
-- An email change's activity-log entry is not recorded until story 1.14 (D-11, if ruled (a)).
-- Per-email sign-in failure counts for an account's old address lapse on their own after an email change (D-10).
-- A demoted administrator's open Administration page stays until they leave it (D-15, if ruled (a)).
-- A deactivated administrator's unsaved Administration entry is lost with the page, except what story 1.6 keeps as pending input (D-15).
+- The Users read shows at most 2,000 accounts and 2,000 invitations (D-4); others are reached by address.
+- "Last sign-in" is "Never" until a person's first sign-in after this build, the first administrator included (D-3).
+- An email change before story 1.14 leaves no log entry (D-13, if ruled (a)).
+- A sign-in mid-way when an email change or an administrator's sign-out lands answers `signin_failed`, with its counts raised (D-11, D-16).
+- Per-email failure counts of an account's old address lapse on their own (D-11).
+- A demoted administrator's open Administration page stays until they leave it (D-17, if ruled (a)).
+- A deactivated administrator's unsaved Administration entry is lost with the page (D-18: the session-ended dialog), except My account's name as story 1.6 keeps it.
+- No token exists yet, so the new routes' refusal of tokens (standing rule 2) is story 1.19's (a dated line).
