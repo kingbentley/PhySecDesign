@@ -91,7 +91,8 @@ import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 //   tickets, and gives the current session a new token with its times kept (`rotateSession`).
 // - From story 1.8 (spec 5; D-2, D-9) both are decided by the access gate (attached with
 //   `attachGate`) for the routes they accept, in the same synchronous step as their read or write:
-//   the gate refuses `not_signed_in` and, for sign-out-others' page binding, `account_changed`.
+//   the gate refuses `not_signed_in` (`access_changed` for a session ended by deactivation, story
+//   1.9's D-2) and, for sign-out-others' page binding, `account_changed`.
 //   `recordUse`, `sessionInfo` and `endSession` stay the session's own functions, not gated (D-7):
 //   the router's counted use records a request the gate then refuses.
 // - `session_rotations` keeps each replaced or rotated-away hash 60 seconds. The session read on
@@ -141,6 +142,11 @@ export const SESSION_DETAILS_TABLE = "session_details";
 export const SESSION_ROTATIONS_TABLE = "session_rotations";
 /** Each account's marker floor: the deciding time of its last password change (story 1.6, D-6). */
 export const MARKER_FLOORS_TABLE = "marker_floors";
+/**
+ * The hash of each session, and live tombstone, that a deactivation ended (story 1.9, D-1), kept until
+ * that cookie would have stopped working anyway, so the access gate answers it `access_changed`.
+ */
+export const SESSIONS_DEACTIVATED_TABLE = "sessions_deactivated";
 export const SIGNIN_TABLES = [
   SESSIONS_TABLE,
   EMAIL_FAILURES_TABLE,
@@ -152,6 +158,7 @@ export const SIGNIN_TABLES = [
   SESSION_DETAILS_TABLE,
   SESSION_ROTATIONS_TABLE,
   MARKER_FLOORS_TABLE,
+  SESSIONS_DEACTIVATED_TABLE,
 ] as const;
 
 /** How long a replaced or rotated-away session's hash is kept in `session_rotations` (C1 as ruled). */
@@ -200,6 +207,17 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS session_rotations_until ON ${SESSION_ROTATIONS_TABLE} (until)`,
   // For the sign-out's walk back from a successor (review round 2, finding 7's review).
   `CREATE INDEX IF NOT EXISTS session_rotations_new_hash ON ${SESSION_ROTATIONS_TABLE} (new_hash)`,
+  // Story 1.9, D-1: the hash of each session and live tombstone a deactivation ended, never a token,
+  // with the account and the time that cookie would have stopped working anyway (at most 24 hours
+  // after the session's last use). A new table, created if absent under data format 1 (standing
+  // rule 8); it grants nothing. Rows go with the bounded prune, and reactivation deletes the account's.
+  `CREATE TABLE IF NOT EXISTS ${SESSIONS_DEACTIVATED_TABLE} (
+     token_hash TEXT PRIMARY KEY,
+     user_id TEXT NOT NULL,
+     until INTEGER NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS sessions_deactivated_until ON ${SESSIONS_DEACTIVATED_TABLE} (until)`,
+  `CREATE INDEX IF NOT EXISTS sessions_deactivated_user_id ON ${SESSIONS_DEACTIVATED_TABLE} (user_id)`,
   // Story 1.6, D-6: one row per account that has changed its password, never pruned.
   `CREATE TABLE IF NOT EXISTS ${MARKER_FLOORS_TABLE} (
      account_id TEXT PRIMARY KEY,
@@ -404,6 +422,8 @@ export interface TwoStepAccess {
    * (story 1.6, D-7; spec 3).
    */
   deleteAccountChecks(accountId: string): void;
+  /** Synchronous: deletes the account's unconfirmed two-step set-up, if any (story 1.9, D-1). */
+  deleteSetups(accountId: string): void;
 }
 
 /** An installation role (story 1.2's `users.role`). */
@@ -693,6 +713,8 @@ export class SignInStore {
       [ADDRESS_FAILURES_TABLE, "clears_at"],
       // Tombstones whose 60 seconds are over (story 1.6, C1), with the sessions' bounded prune.
       [SESSION_ROTATIONS_TABLE, "until"],
+      // Kept hashes of sessions a deactivation ended, once that cookie would have stopped working (story 1.9, D-1).
+      [SESSIONS_DEACTIVATED_TABLE, "until"],
     ];
     for (const [table, column] of batches) {
       this.exec(`DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} WHERE ${column} <= ? ORDER BY ${column} LIMIT ?)`, now, PRUNE_BATCH);
@@ -1287,6 +1309,60 @@ export class SignInStore {
     access.deleteAccountChecks(accountId);
     this.rotateSession(keptHash, newHash, now);
     return live;
+  }
+
+  /**
+   * Ends everything the account has in flight, for its deactivation (story 1.9, D-1). In this order:
+   * 1. keeps in `sessions_deactivated` the hash of each of the account's sessions live at `now`, until
+   *    the earlier of its idle end and its 30-day end (the two limits of `liveSessionCondition`), and
+   *    of each tombstone (story 1.6, C1) whose successor is one of those sessions and whose `until`
+   *    is after `now`, until the earlier of the tombstone's and its successor's; a hash kept twice
+   *    keeps the later time;
+   * 2. deletes every session of the account with its details (`deleteSessions`), its pending second
+   *    steps and sign-in tickets, its unused account-check and password-change tickets, and its
+   *    unconfirmed two-step set-up.
+   * A dead session is deleted but not kept: its cookie already answers `not_signed_in`. Keeps hashes
+   * only, never a token. Synchronous: call it inside the deactivating step's `transactionSync`.
+   */
+  endSessionsForDeactivation(accountId: string, now: number): void {
+    const access = this.twoStep;
+    if (!access) throw new Error("The two-step rows are not attached to the sign-in store.");
+    const [liveAt, idleAfter] = liveSessionBindings(now);
+    this.exec(
+      `INSERT INTO ${SESSIONS_DEACTIVATED_TABLE} (token_hash, user_id, until)
+         SELECT s.token_hash, s.user_id, MIN(s.expires_at, s.last_used_at + ?) FROM ${SESSIONS_TABLE} s
+          WHERE s.user_id = ? AND ${liveSessionCondition("s")}
+       ON CONFLICT (token_hash) DO UPDATE SET until = MAX(${SESSIONS_DEACTIVATED_TABLE}.until, excluded.until)`,
+      IDLE_LIMIT_MS,
+      accountId,
+      liveAt,
+      idleAfter,
+    );
+    this.exec(
+      `INSERT INTO ${SESSIONS_DEACTIVATED_TABLE} (token_hash, user_id, until)
+         SELECT r.old_hash, s.user_id, MIN(r.until, s.expires_at, s.last_used_at + ?) FROM ${SESSION_ROTATIONS_TABLE} r
+           JOIN ${SESSIONS_TABLE} s ON s.token_hash = r.new_hash
+          WHERE s.user_id = ? AND r.until > ? AND ${liveSessionCondition("s")}
+       ON CONFLICT (token_hash) DO UPDATE SET until = MAX(${SESSIONS_DEACTIVATED_TABLE}.until, excluded.until)`,
+      IDLE_LIMIT_MS,
+      accountId,
+      now,
+      liveAt,
+      idleAfter,
+    );
+    this.deleteSessions("user_id = ?", accountId);
+    this.exec(`DELETE FROM ${PENDING_TABLE} WHERE user_id = ?`, accountId);
+    this.exec(`DELETE FROM ${TICKETS_TABLE} WHERE user_id = ?`, accountId);
+    access.deleteAccountChecks(accountId);
+    access.deleteSetups(accountId);
+  }
+
+  /**
+   * Deletes the account's kept hashes (story 1.9, D-1), for its reactivation: its old cookies then
+   * answer `not_signed_in`. Creates no session. Synchronous: call it inside the reactivating step.
+   */
+  clearDeactivated(accountId: string): void {
+    this.exec(`DELETE FROM ${SESSIONS_DEACTIVATED_TABLE} WHERE user_id = ?`, accountId);
   }
 
   /**

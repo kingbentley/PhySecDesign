@@ -42,7 +42,12 @@ describe("the list read", () => {
   });
 
   test("not_signed_in is the session's (story 1.6's E1)", () => {
-    assert.deepEqual(listOutcome(401, refusal("not_signed_in"), LIST), { kind: "signedOut" });
+    assert.deepEqual(listOutcome(401, refusal("not_signed_in"), LIST), { kind: "signedOut", message: REFUSALS.not_signed_in.message });
+  });
+
+  test("access_changed (a session ended by deactivation, story 1.9's D-10) is the session's too, with its own message", () => {
+    assert.deepEqual(listOutcome(403, refusal("access_changed"), LIST), { kind: "signedOut", message: REFUSALS.access_changed.message });
+    assert.deepEqual(listOutcome(403, { error: { code: "access_changed" } }, LIST), { kind: "signedOut", message: REFUSALS.access_changed.message });
   });
 
   test("readProjects asks GET /api/v1/projects and gives up at its time limit as a failure", async () => {
@@ -77,7 +82,8 @@ describe("creating a project", () => {
   });
 
   test("refusals show the reply's message: by the field when it names name, else by the form", () => {
-    assert.deepEqual(createOutcome(403, refusal("administrator_only"), CREATED), { kind: "refused", message: "Only an administrator can do this." });
+    // administrator_only has its own kind since story 1.9 (D-10), below.
+    assert.deepEqual(createOutcome(403, refusal("project_not_found"), CREATED), { kind: "refused", message: REFUSALS.project_not_found.message });
     assert.deepEqual(createOutcome(400, refusal("invalid_input", { field: "name" }), CREATED), { kind: "field", message: REFUSALS.invalid_input.message });
     assert.deepEqual(createOutcome(400, refusal("invalid_input", { field: "accountId" }), CREATED), { kind: "refused", message: REFUSALS.invalid_input.message });
     assert.deepEqual(createOutcome(503, refusal("updating"), CREATED), { kind: "refused", message: REFUSALS.updating.message });
@@ -87,7 +93,12 @@ describe("creating a project", () => {
 
   test("account_changed is shown by the form and then the session is read (E11); not_signed_in is the session's (E1)", () => {
     assert.deepEqual(createOutcome(409, refusal("account_changed"), CREATED), { kind: "accountChanged", message: REFUSALS.account_changed.message });
-    assert.deepEqual(createOutcome(401, refusal("not_signed_in"), CREATED), { kind: "signedOut" });
+    assert.deepEqual(createOutcome(401, refusal("not_signed_in"), CREATED), { kind: "signedOut", message: REFUSALS.not_signed_in.message });
+  });
+
+  test("access_changed is the session's (story 1.9's D-10); administrator_only is shown and then the session is read", () => {
+    assert.deepEqual(createOutcome(403, refusal("access_changed"), CREATED), { kind: "signedOut", message: REFUSALS.access_changed.message });
+    assert.deepEqual(createOutcome(403, refusal("administrator_only"), CREATED), { kind: "adminOnly", message: REFUSALS.administrator_only.message });
   });
 
   test("createProject posts the account and the name with the app's header, never resending", async () => {

@@ -55,8 +55,9 @@ export const REFUSALS = {
   not_signed_in: { status: 401, message: "Sign in to do this." },
   administrator_only: { status: 403, message: "Only an administrator can do this." },
   // The access gate (story 1.8, D-7): a live signed-in account refused a change on an existing
-  // project because of its membership or role. Distinct from `not_signed_in` in code and status,
-  // and project-neutral so stories 1.9 and 1.10 reuse it (wording.md).
+  // project because of its membership or role, or a session ended by deactivation (story 1.9, D-2).
+  // Distinct from `not_signed_in` in code and status, and project-neutral so stories 1.9 and 1.10
+  // reuse it (wording.md).
   access_changed: { status: 403, message: "Your access does not allow this, or it has changed. Nothing was changed." },
   // Two-step verification (story 1.5, D-13, D-21). A wrong or reused code is one message, a wrong
   // or used recovery code another, and a missing, expired or foreign pending sign-in a third.
@@ -93,6 +94,20 @@ export const REFUSALS = {
   membership_changed: {
     status: 409,
     message: "This person's access to the project was changed or removed by someone else. Nothing was changed. Read the members again.",
+  },
+  // An add of a deactivated account to a project (story 1.9, D-7; wording.md). Writes nothing.
+  account_deactivated: { status: 409, message: "This account is deactivated. Reactivate it first. Nothing was changed." },
+  // Account administration (story 1.9, D-3, D-5; wording.md): a role change, deactivation or
+  // reactivation whose version differs from the account's (a request for the state it already has
+  // included), and a demotion or deactivation that would leave no active administrator. Each writes
+  // nothing.
+  user_changed: {
+    status: 409,
+    message: "This person's account was changed since this page read it. Nothing was changed. Read it again.",
+  },
+  last_administrator: {
+    status: 409,
+    message: "This is the only active administrator. Make another person an administrator first. Nothing was changed.",
   },
   // A password change whose current password was wrong, or whose ticket is missing, used, expired,
   // of another purpose or of another account (story 1.6, D-5); the counts are left raised.

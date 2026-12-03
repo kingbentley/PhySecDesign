@@ -11,7 +11,10 @@ import {
   post,
   projectCreatedBy,
   refusalOf,
+  signedIn,
+  signIn,
   signOut,
+  GATE_PASSWORD,
   type GateBrowser,
   type Installed,
   type Wrap,
@@ -150,6 +153,10 @@ describe("the membership functions (story 1.8, criterion 3)", { timeout: 120_000
     const listed = (await answer(await members(admin, project))).body as { members: { accountId: string; role: string; version: number; addedAt: string }[] };
     expect(listed.members.map((member) => [member.accountId, member.role, member.version])).toEqual([[second.accountId, "editor", 1]]);
     expect(Date.parse(listed.members[0]!.addedAt)).toBe((await rowOf(admin.installed, project, second.accountId))!.added_at);
+    // The read's whole member (story 1.9, D-7: `active` added): an active account is `active: true`.
+    expect(listed.members).toEqual([
+      { accountId: second.accountId, name: "Second Person", email: "second@acme.test", role: "editor", version: 1, addedAt: listed.members[0]!.addedAt, active: true },
+    ]);
   });
 
   it("reads the members with a role, each with the current name and email, sorted by name with story 1.7's collator, then by email", async () => {
@@ -258,6 +265,93 @@ describe("the membership functions (story 1.8, criterion 3)", { timeout: 120_000
     expect(await answer(await remove(admin, project, person.accountId, 1))).toEqual({ status: 409, code: "membership_changed" });
     expect(await memberRows(admin.installed)).toBe(rows);
     expect(await answer(await setRole(admin, project, person.accountId, "editor", 3))).toMatchObject({ status: 200, body: { member: { version: 4 } } });
+  });
+});
+
+function setActive(admin: GateBrowser, path: string, userId: string, version: number) {
+  return post(admin.installed.env, path, { accountId: admin.accountId, userId, version }, { cookies: admin.cookies });
+}
+
+describe("a deactivated account (story 1.9, spec 3; D-7, deferred row A4)", { timeout: 300_000 }, () => {
+  it("refuses adding a deactivated account 409 account_deactivated with its message, before member_exists, writing nothing", async () => {
+    const { admin } = cast;
+    const p = await projectCreatedBy(admin, "Deactivated adds");
+    const dee = await gateAccountOn(admin.installed, { email: "dee@acme.test", name: "Dee Deactivated" });
+    const mo = await gateAccountOn(admin.installed, { email: "mo@acme.test", name: "Mo Member" });
+    expect((await add(admin, p, mo.accountId, "viewer")).status).toBe(200);
+    expect((await setActive(admin, ROUTES.accountDeactivate.path, dee.accountId, 1)).status).toBe(200);
+    expect((await setActive(admin, ROUTES.accountDeactivate.path, mo.accountId, 1)).status).toBe(200);
+    const before = await memberRows(admin.installed);
+    for (const [label, memberId] of [
+      ["never a member", dee.accountId],
+      ["a member already", mo.accountId],
+    ] as const) {
+      for (const role of ["editor", "viewer"] as const) {
+        const response = await add(admin, p, memberId, role);
+        expect(response.status, `${label} as ${role}`).toBe(409);
+        expect(await refusalOf(response, [])).toEqual({ code: "account_deactivated", message: REFUSALS.account_deactivated.message });
+      }
+    }
+    expect(REFUSALS.account_deactivated).toEqual({ status: 409, message: "This account is deactivated. Reactivate it first. Nothing was changed." });
+    expect(await memberRows(admin.installed)).toBe(before);
+    // Reactivated, the never-added account can be added.
+    expect((await setActive(admin, ROUTES.accountReactivate.path, dee.accountId, 2)).status).toBe(200);
+    expect(await answer(await add(admin, p, dee.accountId, "viewer"))).toMatchObject({ status: 200, body: { member: { accountId: dee.accountId, version: 1 } } });
+  });
+
+  it("keeps an existing member's row through deactivation and reactivation; the read shows the member active: false, then true; reactivated, the person reads the project again", async () => {
+    const { admin } = cast;
+    const project = await projectCreatedBy(admin, "Kept rows");
+    const ed = await gateAccountOn(admin.installed, { email: "ed@acme.test", name: "Ed Viewer" });
+    const al = await gateAccountOn(admin.installed, { email: "al@acme.test", name: "Al Active" });
+    expect((await add(admin, project, ed.accountId, "viewer")).status).toBe(200);
+    expect((await add(admin, project, al.accountId, "editor")).status).toBe(200);
+    const read = async () =>
+      ((await answer(await members(admin, project))).body as { members: { accountId: string; role: string; version: number; active: boolean }[] }).members.map(
+        (member) => [member.accountId, member.role, member.version, member.active],
+      );
+    const rows = await memberRows(admin.installed);
+    expect(await read()).toEqual([
+      [al.accountId, "editor", 1, true],
+      [ed.accountId, "viewer", 1, true],
+    ]);
+
+    expect((await setActive(admin, ROUTES.accountDeactivate.path, ed.accountId, 1)).status).toBe(200);
+    expect(await memberRows(admin.installed)).toBe(rows);
+    // While deactivated, Ed's old session is refused and he cannot sign in.
+    expect(await answer(await get(admin.installed.env, `${TEST_READ_PATH}?projectId=${project}`, { cookies: ed.cookies }))).toEqual({ status: 403, code: "access_changed" });
+    expect((await signIn(admin.installed.env, ed.email, GATE_PASSWORD)).status).toBe(401);
+    expect(await read()).toEqual([
+      [al.accountId, "editor", 1, true],
+      [ed.accountId, "viewer", 1, false],
+    ]);
+
+    expect((await setActive(admin, ROUTES.accountReactivate.path, ed.accountId, 2)).status).toBe(200);
+    expect(await memberRows(admin.installed)).toBe(rows);
+    expect(await read()).toEqual([
+      [al.accountId, "editor", 1, true],
+      [ed.accountId, "viewer", 1, true],
+    ]);
+    // Signed in again with the same password, Ed reads the project as its Viewer, and still cannot change it.
+    const cookies = await signedIn(admin.installed.env, ed.email, GATE_PASSWORD);
+    expect((await get(admin.installed.env, `${TEST_READ_PATH}?projectId=${project}`, { cookies })).status).toBe(200);
+    expect(await answer(await post(admin.installed.env, TEST_CHANGE_PATH, { projectId: project }, { cookies }))).toEqual({ status: 403, code: "access_changed" });
+  });
+
+  it("changes the role of an inactive member and removes one, given the version, as for an active member", async () => {
+    const { admin } = cast;
+    const project = await projectCreatedBy(admin, "Inactive changes");
+    const ina = await gateAccountOn(admin.installed, { email: "ina@acme.test", name: "Ina Inactive" });
+    expect((await add(admin, project, ina.accountId, "viewer")).status).toBe(200);
+    expect((await setActive(admin, ROUTES.accountDeactivate.path, ina.accountId, 1)).status).toBe(200);
+    expect(await answer(await setRole(admin, project, ina.accountId, "editor", 1))).toEqual({
+      status: 200,
+      body: { member: { accountId: ina.accountId, name: "Ina Inactive", email: "ina@acme.test", role: "editor", version: 2 } },
+    });
+    // An out-of-date version is still membership_changed.
+    expect(await answer(await remove(admin, project, ina.accountId, 1))).toEqual({ status: 409, code: "membership_changed" });
+    expect(await answer(await remove(admin, project, ina.accountId, 2))).toEqual({ status: 200, body: { removed: true } });
+    expect(await rowOf(admin.installed, project, ina.accountId)).toMatchObject({ role: null, version: 3 });
   });
 });
 

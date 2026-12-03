@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { accountIdField, accountEntry, accountRoleInput, accountsReply, accountStateInput } from "./accounts";
 import { acceptInput, INVITATION_ROLES, invitationSecretField, inviteInput } from "./invitation";
 import {
   projectCreateReply,
@@ -372,9 +373,10 @@ export const accountReply = z
 /**
  * The account the page shows (story 1.6, D-8): the random identifier the session read answers. It is
  * the route's page binding (story 1.8, D-9): the access gate refuses `account_changed` when the
- * session's account is another.
+ * session's account is another. Declared in `shared/accounts.ts` (story 1.9), which cannot import
+ * this file, so both use the one field.
  */
-export const accountIdField = z.string().min(1).max(100);
+export { accountIdField };
 
 /** A name change (D-8): the page's account and the new name, 1 to 80 characters after trimming. */
 export const accountNameInput = z.object({ accountId: accountIdField, name: personNameField }).strict();
@@ -696,8 +698,8 @@ export const ROUTES = {
     input: projectMembersInput,
     reply: projectMembersReply,
     summary:
-      "A project's members, for a signed-in administrator: each member's account, current name and email, role, version " +
-      "and when it was added, sorted by name, then email.",
+      "A project's members, for a signed-in administrator: each member's account, current name and email, role, version, " +
+      "when it was added and whether the account is active, sorted by name, then email.",
     class: "administratorOnly",
     projectField: "projectId",
   }),
@@ -709,7 +711,7 @@ export const ROUTES = {
     reply: projectMemberReply,
     summary:
       "Adds an existing account to a project as Editor or Viewer, for a signed-in administrator and the account the page " +
-      "shows; answers the member with its version.",
+      "shows; answers the member with its version; refuses a deactivated account.",
     class: "administratorOnly",
     projectField: "projectId",
     bindsAccount: true,
@@ -740,6 +742,62 @@ export const ROUTES = {
       "page shows.",
     class: "administratorOnly",
     projectField: "projectId",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  // Account administration (story 1.9, D-4): administrator only, naming no project. The read is a
+  // GET, so it records no use and takes no page binding; the role change binds the page's account
+  // (story 1.8's D-9), counts as use, carries the account's version (D-3, standing rule 1) and is
+  // never retried after a bare reset. The person acted on is `userId`.
+  accounts: declareRoute({
+    id: "accounts",
+    method: "GET",
+    path: "/api/v1/accounts",
+    input: z.object({}).strict(),
+    reply: accountsReply,
+    summary:
+      "The installation's accounts, for a signed-in administrator: each account's identifier, name, email, installation " +
+      "role, whether it is active, and version, sorted by name, then email.",
+    class: "administratorOnly",
+  }),
+  accountRole: declareRoute({
+    id: "accountRole",
+    method: "POST",
+    path: "/api/v1/accounts/role",
+    input: accountRoleInput,
+    reply: accountEntry,
+    summary:
+      "Changes an account's installation role, given the version the page read, for a signed-in administrator and the " +
+      "account the page shows; a demotion cancels the account's unused invitations; refuses to demote the last active " +
+      "administrator.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  accountDeactivate: declareRoute({
+    id: "accountDeactivate",
+    method: "POST",
+    path: "/api/v1/accounts/deactivate",
+    input: accountStateInput,
+    reply: accountEntry,
+    summary:
+      "Deactivates an account, given the version the page read, for a signed-in administrator and the account the page " +
+      "shows: it cannot sign in, every session it had ends, and its unused invitations are cancelled; refuses the last " +
+      "active administrator.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  accountReactivate: declareRoute({
+    id: "accountReactivate",
+    method: "POST",
+    path: "/api/v1/accounts/reactivate",
+    input: accountStateInput,
+    reply: accountEntry,
+    summary:
+      "Reactivates a deactivated account, given the version the page read, for a signed-in administrator and the account " +
+      "the page shows; its earlier sessions stay ended.",
+    class: "administratorOnly",
     bindsAccount: true,
     countsAsUse: true,
   }),

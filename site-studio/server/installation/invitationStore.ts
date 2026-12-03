@@ -21,8 +21,9 @@ import { cookiesField, sessionClientField, type AccountRole, type SignInStore } 
 //   table shape re-creates development and test installations (standing rule 8), so no conversion
 //   is written.
 // - Creating an invitation is decided by the access gate (story 1.8, D-2) for the routes it accepts,
-//   in the same synchronous step as the write: the gate refuses `not_signed_in` and
-//   `administrator_only` (D-6's rule, now the gate's), and the inviter is the gate's actor (D-8),
+//   in the same synchronous step as the write: the gate refuses `not_signed_in` (`access_changed`
+//   for a session ended by deactivation, story 1.9's D-2) and `administrator_only` (D-6's rule, now
+//   the gate's), and the inviter is the gate's actor (D-8),
 //   never a body field. An email any account has is `invitation_email_taken`. Any earlier
 //   row for the email, live or expired, is deleted before the new one is inserted, in the same
 //   transaction (CA-10), so the earlier link stops working at once. The secret, 32 random bytes as
@@ -34,7 +35,16 @@ import { cookiesField, sessionClientField, type AccountRole, type SignInStore } 
 //   presented cookies. One synchronous transaction checks the invitation is live and its email
 //   still free, inserts the account with the invitation's email and role, deletes the invitation
 //   (D-3: nothing is kept after use), ends the presented session and stores the new one (D-4).
-// - A used, replaced, expired or unknown hash is `invitation_unusable`, one refusal for all (D-3).
+// - Story 1.9 (D-8, Kevin, 2026-12-02): deactivating an account marks every unused invitation it sent
+//   cancelled (`cancelled_at`, the deciding time), in the deactivating step (`cancelSentBy`). The row,
+//   its role and `inviter_name` are kept, so the record still shows who sent it; reactivation does not
+//   revive it, and a new invitation for the same email replaces it as before. A demotion of an
+//   administrator cancels them the same way, in the demoting step (Kevin, 2026-12-03, on story 1.9's
+//   whole-story review, finding 1), and a later promotion revives none. The column came with
+//   story 1.9: before the first release a changed table shape re-creates development and test
+//   installations (standing rule 8), so no conversion is written.
+// - A used, replaced, expired, cancelled or unknown hash is `invitation_unusable`, one refusal for
+//   all (D-3; story 1.11 gives cancelled links their own wording).
 // - Expired rows are deleted at most INVITATION_PRUNE_BATCH per call, by a successful create or
 //   accept only; the read never prunes. A refused call writes nothing: its transaction is undone.
 //
@@ -56,7 +66,8 @@ const SCHEMA = [
      inviter_name TEXT NOT NULL,
      inviter_via TEXT,
      issued_at INTEGER NOT NULL,
-     expires_at INTEGER NOT NULL
+     expires_at INTEGER NOT NULL,
+     cancelled_at INTEGER
    )`,
   `CREATE INDEX IF NOT EXISTS invitations_expires_at ON ${INVITATIONS_TABLE} (expires_at)`,
 ];
@@ -162,7 +173,8 @@ export class InvitationStore {
     return (
       this.sql
         .exec<InvitationRow>(
-          `SELECT email, name, role, inviter_name FROM ${INVITATIONS_TABLE} WHERE secret_hash = ? AND expires_at > ?`,
+          `SELECT email, name, role, inviter_name FROM ${INVITATIONS_TABLE}
+             WHERE secret_hash = ? AND expires_at > ? AND cancelled_at IS NULL`,
           secretHash,
           now,
         )
@@ -224,6 +236,15 @@ export class InvitationStore {
       this.prune(decideAt);
       return { secret, expiresAt: new Date(expiresAt).toISOString(), publicAddress: settings.publicAddress };
     });
+  }
+
+  /**
+   * Marks every unused invitation `inviterId` sent cancelled at `now` (story 1.9, D-8), keeping each
+   * row with its role and sender's name; one already cancelled keeps its time. Synchronous: call it
+   * inside the deactivating or demoting step's `transactionSync`.
+   */
+  cancelSentBy(inviterId: string, now: number): void {
+    this.sql.exec(`UPDATE ${INVITATIONS_TABLE} SET cancelled_at = ? WHERE inviter_id = ? AND cancelled_at IS NULL`, now, inviterId);
   }
 
   /** Reads a live invitation by its secret's hash, writing nothing; refuses `invitation_unusable`. */

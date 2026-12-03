@@ -15,13 +15,18 @@ import { ticketField, type TwoStepStore } from "./twoStepStore";
 //
 // From story 1.8 (spec 5; D-2, D-9) each operation is decided by the access gate for the routes it
 // accepts (`ACCOUNT_ROUTES` in Installation.ts), in the same synchronous step as its read or write,
-// with one reading of the deciding clock after its last await: the gate refuses `not_signed_in`
-// without a live session and `account_changed` when the route's page binding names another account.
-// No session or binding check of its own is left here.
+// with one reading of the deciding clock after its last await: the gate refuses without a live
+// session (`access_changed` for a session ended by deactivation, `not_signed_in` otherwise; story
+// 1.9, D-2) and `account_changed` when the route's page binding names another account. No session
+// or binding check of its own is left here.
 //
 // - `accountProfile` reads the admitted account: its identifier, name and email. It writes nothing.
 // - `changeName` stores a name of 1 to 80 characters after trimming for the admitted account. Last
-//   write wins (standing rule 1 read as covering shared project records, SPEC.md).
+//   write wins (standing rule 1 read as covering shared project records, SPEC.md), and it takes no
+//   version; a change of name raises the account's version by one (story 1.9, D-3, Kevin's ruling),
+//   so an administrator's page that read the account before the rename is refused `user_changed`.
+//   A save of the name the account already has writes nothing and keeps the version (whole-story
+//   review of story 1.9, finding 1); it answers the name as any rename does.
 // - `changePassword` completes the counted check. The Worker checked the current password through
 //   the hash queue and passes only the outcome, the email it checked the new password's rules
 //   against and the new hash it made: the object never receives a password. In one synchronous step
@@ -130,7 +135,8 @@ export class AccountStore {
     const decideAt = Math.max(now, decidingClock());
     return this.storage.transactionSync(() => {
       const { actor } = this.gate.decide(caller, decideAt, accepts);
-      this.sql.exec(`UPDATE ${USERS_TABLE} SET name = ? WHERE id = ?`, input.name, actor.accountId);
+      // The name the account already has is no change: nothing is written and the version is kept.
+      this.sql.exec(`UPDATE ${USERS_TABLE} SET name = ?, version = version + 1 WHERE id = ? AND name IS NOT ?`, input.name, actor.accountId, input.name);
       return { name: input.name };
     });
   }

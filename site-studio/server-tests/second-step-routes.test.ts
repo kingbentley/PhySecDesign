@@ -10,9 +10,12 @@ import { newSessionToken, PENDING_MAX_AGE_SECONDS, pendingCookieName, sessionCoo
 import type { Env } from "../server/env";
 import { handleRequest } from "../server/index";
 import type { Installation } from "../server/installation/Installation";
-import { ADDRESS_FAILURES_TABLE, PENDING_TABLE } from "../server/installation/signInStore";
+import { ADDRESS_FAILURES_TABLE, PENDING_TABLE, SESSIONS_TABLE } from "../server/installation/signInStore";
 import {
   abortedWhileQueued,
+  gateAccountOn,
+  gateAdministrator,
+  GATE_PASSWORD,
   get,
   installationFor,
   jarFrom,
@@ -524,4 +527,66 @@ describe("POST /api/v1/session/second-step", { timeout: 120_000 }, () => {
       expect(await pendingCount(installed)).toBe(1);
     });
   }
+});
+
+describe("the second step after a deactivation (story 1.9, spec 3; criterion 2; D-9; deferred row B3)", { timeout: 300_000 }, () => {
+  it("refuses the second step with a right code, and with a recovery code, 401 second_step_expired once the account was deactivated after the password step, writing no session; reactivation revives nothing", async () => {
+    const ann = await gateAdministrator("second-step-routes:deactivated", undefined, { email: "ann@acme.test", name: "Ann Admin" });
+    const { installed } = ann;
+    const pat = await gateAccountOn(installed, { email: "pat@acme.test", name: "Pat Person" });
+    const on = await turnedOnByRoutes(installed.env, pat.cookies, GATE_PASSWORD);
+    const signedInPending = await signIn(installed.env, pat.email, GATE_PASSWORD);
+    expect(signedInPending.status).toBe(200);
+    expect(await signedInPending.json()).toEqual({ secondStep: true });
+    const jar = jarFrom(signedInPending);
+    expect(await pendingCount(installed)).toBe(1);
+
+    const setActive = (path: string, version: number) => post(installed.env, path, { accountId: ann.accountId, userId: pat.accountId, version }, { cookies: ann.cookies });
+    expect((await setActive(ROUTES.accountDeactivate.path, 1)).status).toBe(200);
+    // The deactivating step deleted the pending row (D-1).
+    expect(await pendingCount(installed)).toBe(0);
+    const sessionsOfPat = () =>
+      runInDurableObject(installed.stub, (_instance, state) =>
+        Number(state.storage.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${SESSIONS_TABLE} WHERE user_id = ?`, pat.accountId).one().n),
+      );
+
+    const tries = async () => [
+      await secondStep(installed.env, { method: "code", code: await on.codes.next() }, { cookies: jar }),
+      await secondStep(installed.env, { method: "recovery", code: on.recoveryCodes[0]! }, { cookies: jar }),
+    ];
+    const identifier = await identifierOf(installed);
+    const setsNoSession = (response: Response) => expect(setCookiesOf(response).map((cookie) => cookie.name)).not.toContain(sessionCookieName(identifier));
+    for (const response of await tries()) {
+      expect(response.status).toBe(401);
+      setsNoSession(response);
+      expect(await refusalOf(response, [])).toEqual({ code: "second_step_expired", message: REFUSALS.second_step_expired.message });
+    }
+    expect(await sessionsOfPat()).toBe(0);
+
+    // Reactivated: the pending cookie from before is still expired, and the recovery code still unused.
+    expect((await setActive(ROUTES.accountReactivate.path, 2)).status).toBe(200);
+    for (const response of await tries()) {
+      setsNoSession(response);
+      expect((await refusalOf(response, [])).code).toBe("second_step_expired");
+    }
+    expect(await sessionsOfPat()).toBe(0);
+    const fresh = await signIn(installed.env, pat.email, GATE_PASSWORD);
+    expect(await fresh.json()).toEqual({ secondStep: true });
+    const done = await secondStep(installed.env, { method: "recovery", code: on.recoveryCodes[0]! }, { cookies: jarFrom(fresh) });
+    expect(done.status, await done.clone().text()).toBe(200);
+    expect(await sessionsOfPat()).toBe(1);
+
+    // The second step's own re-check: a write of `active` alone keeps the pending row, which a real
+    // deactivation never does (it deletes the row and the sessions, and raises the version), so the
+    // row is live and only the account's state refuses the right code.
+    const again = await signIn(installed.env, pat.email, GATE_PASSWORD);
+    expect(await again.json()).toEqual({ secondStep: true });
+    await runInDurableObject(installed.stub, (_instance, state) => void state.storage.sql.exec(`UPDATE users SET active = 0 WHERE id = ?`, pat.accountId));
+    expect(await pendingCount(installed)).toBe(1);
+    const refused = await secondStep(installed.env, { method: "code", code: await on.codes.next() }, { cookies: jarFrom(again) });
+    expect(refused.status).toBe(401);
+    setsNoSession(refused);
+    expect((await refusalOf(refused, [])).code).toBe("second_step_expired");
+    expect(await sessionsOfPat()).toBe(1);
+  });
 });

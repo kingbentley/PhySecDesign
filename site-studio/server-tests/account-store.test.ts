@@ -951,6 +951,33 @@ describe("the account's profile and its name (D-8; CAP-1 store side)", () => {
     expect((await userRow(name, a)).name).toBe(eighty);
   });
 
+  it("raises the account's version by one with every rename to another name, taking no version; a save of the same name leaves it; other accounts keep theirs, and a password change does not raise it (story 1.9, D-3; deferred row A2)", async () => {
+    const name = "name-version";
+    const a = await seedUser(name);
+    const b = await seedUser(name, OTHER_EMAIL, "Bo Standard");
+    const s1 = await seedSession(name, a, { signedInAt: T0 });
+    const versions = async () => (await sql<{ id: string; version: number }>(name, `SELECT id, version FROM ${USERS_TABLE} ORDER BY email`)).map((row) => [row.id, row.version]);
+    const both = (first: number) => [
+      [b, 1],
+      [a, first],
+    ];
+    expect(await versions()).toEqual(both(1));
+    valueOf(await nameAt(name, s1.cookies, a, "Dana Renamed", T0 + SECOND));
+    expect(await versions()).toEqual(both(2));
+    // A save of the name the account already has is no change of name (whole-story review, finding
+    // 1): it answers the name as before and leaves the version.
+    expect(valueOf(await nameAt(name, s1.cookies, a, "Dana Renamed", T0 + 2 * SECOND))).toEqual({ name: "Dana Renamed" });
+    expect(await versions()).toEqual(both(2));
+    // A refused rename writes nothing.
+    expect(await nameAt(name, s1.cookies, b, "Someone Else", T0 + 3 * SECOND)).toEqual({ ok: false, code: "account_changed" });
+    expect(await versions()).toEqual(both(2));
+    // A password change is not a change of name, role or state (D-3).
+    const changed = await changePasswordAt(name, s1.cookies, a, T0 + 4 * SECOND);
+    expect(await versions()).toEqual(both(2));
+    valueOf(await nameAt(name, changed.cookies, a, "Dana Again", T0 + 5 * SECOND));
+    expect(await versions()).toEqual(both(3));
+  });
+
   it("refuses account_changed when the page's account is not the session's, and not_signed_in without a live session, changing nothing", async () => {
     const name = "name-refused";
     const a = await seedUser(name);
@@ -1071,18 +1098,20 @@ describe("ending other sessions and the password tickets (D-7)", () => {
 });
 
 describe("review round 1 rows", () => {
-  it("an account made inactive between the check and the completion is not_signed_in in every new operation", async () => {
+  // Story 1.9 (D-2): the gate answers a live session of an inactive account access_changed; the
+  // change happens between two requests here, not across an await inside one (D-2's exception).
+  it("an account made inactive between the check and the completion is access_changed in every new operation (story 1.9, D-2)", async () => {
     const name = "inactive";
     const a = await seedUser(name);
     const s1 = await seedSession(name, a, { signedInAt: T0 });
     const ticket = valueOf(await checkAt(name, s1.cookies, T0 + SECOND, { accountId: a })).ticket;
     await sql(name, `UPDATE ${USERS_TABLE} SET active = 0 WHERE id = ?`, a);
     const hashBefore = (await userRow(name, a)).password_hash;
-    expect(await changeAt(name, { cookies: s1.cookies, accountId: a, ticket }, T0 + 2 * SECOND)).toEqual({ ok: false, code: "not_signed_in" });
+    expect(await changeAt(name, { cookies: s1.cookies, accountId: a, ticket }, T0 + 2 * SECOND)).toEqual({ ok: false, code: "access_changed" });
     expect((await userRow(name, a)).password_hash).toBe(hashBefore);
-    expect(await checkAt(name, s1.cookies, T0 + 2 * SECOND, { accountId: a })).toEqual({ ok: false, code: "not_signed_in" });
-    expect(await profileAt(name, s1.cookies, T0 + 2 * SECOND)).toEqual({ ok: false, code: "not_signed_in" });
-    expect(await nameAt(name, s1.cookies, a, "Dana Renamed", T0 + 2 * SECOND)).toEqual({ ok: false, code: "not_signed_in" });
+    expect(await checkAt(name, s1.cookies, T0 + 2 * SECOND, { accountId: a })).toEqual({ ok: false, code: "access_changed" });
+    expect(await profileAt(name, s1.cookies, T0 + 2 * SECOND)).toEqual({ ok: false, code: "access_changed" });
+    expect(await nameAt(name, s1.cookies, a, "Dana Renamed", T0 + 2 * SECOND)).toEqual({ ok: false, code: "access_changed" });
   });
 
   it("a two-step purpose's check (whose route has no page binding, story 1.8 spec 5) counts and writes an account-check ticket, not a password ticket", async () => {
@@ -1142,6 +1171,7 @@ describe("restore (standing rule 9)", () => {
       "accountSessions",
       "addProjectMember",
       "admit",
+      "changeAccountRole",
       "changeName",
       "changePassword",
       "changeProjectMemberRole",
@@ -1150,14 +1180,17 @@ describe("restore (standing rule 9)", () => {
       "createFirstAdministrator",
       "createInvitation",
       "createProject",
+      "deactivateAccount",
       "deploymentKeyState",
       "discardPending",
       "endOtherSessions",
       "endSession",
       "invitationInfo",
+      "listAccounts",
       "listProjects",
       "projectMembers",
       "projectRecord",
+      "reactivateAccount",
       "recordUse",
       "removeProjectMember",
       "renewRecoveryCodes",

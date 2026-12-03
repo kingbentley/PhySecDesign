@@ -142,7 +142,9 @@ describe("the replies mapped to what the dialog shows", () => {
     expect(accountOutcome(200, { ...body, sessions: [{ ...SESSION, current: "yes" }] })).toEqual({ kind: "failed" });
     expect(accountOutcome(200, { ...body, accountId: 1 })).toEqual({ kind: "failed" });
     expect(accountOutcome(200, null)).toEqual({ kind: "failed" });
-    expect(accountOutcome(401, { error: { code: "not_signed_in" } })).toEqual({ kind: "signedOut" });
+    expect(accountOutcome(401, { error: { code: "not_signed_in" } })).toEqual({ kind: "signedOut", message: REFUSALS.not_signed_in.message });
+    // Story 1.9's D-10: a session ended by deactivation is the session's too, with its own message.
+    expect(accountOutcome(403, { error: { code: "access_changed" } })).toEqual({ kind: "signedOut", message: REFUSALS.access_changed.message });
     expect(accountOutcome(500, null)).toEqual({ kind: "failed" });
   });
 
@@ -153,7 +155,8 @@ describe("the replies mapped to what the dialog shows", () => {
     expect(changeRefusal(400, { error: { code: "invalid_input", field: "other" } }).kind).toBe("refused");
     expect(changeRefusal(429, { error: { code: "signin_wait", retryAfterSeconds: 60 } })).toEqual({ kind: "refused", message: "Too many attempts. Wait 1 minute before trying again." });
     expect(changeRefusal(503, { error: { code: "signin_busy" } })).toEqual({ kind: "refused", message: "Site Survey Design is busy. Try again in a moment." });
-    expect(changeRefusal(401, { error: { code: "not_signed_in" } })).toEqual({ kind: "signedOut" });
+    expect(changeRefusal(401, { error: { code: "not_signed_in" } })).toEqual({ kind: "signedOut", message: REFUSALS.not_signed_in.message });
+    expect(changeRefusal(403, { error: { code: "access_changed" } })).toEqual({ kind: "signedOut", message: REFUSALS.access_changed.message });
     // The wait from the Retry-After header when the refusal carries no seconds of its own.
     expect(changeRefusal(429, { error: { code: "signin_wait" } }, "120")).toEqual({ kind: "refused", message: "Too many attempts. Wait 2 minutes before trying again." });
     expect(changeRefusal(503, { error: { code: "updating" } })).toEqual({ kind: "refused", message: "Site Survey Design is updating. Try again in a moment." });

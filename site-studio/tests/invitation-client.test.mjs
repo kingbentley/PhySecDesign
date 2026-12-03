@@ -26,7 +26,12 @@ describe("invite", () => {
   test("an invalid field is named for the panel to word; not signed in shows the sign-in page", () => {
     assert.deepEqual(inviteOutcome(400, refusal("invalid_input", { field: "name" })), { kind: "field", field: "name", message: null });
     assert.deepEqual(inviteOutcome(400, refusal("invalid_input", { field: "x" })), { kind: "refused", message: INVITATION_MESSAGES.invalidInput });
-    assert.deepEqual(inviteOutcome(401, refusal("not_signed_in")), { kind: "signedOut" });
+    assert.deepEqual(inviteOutcome(401, refusal("not_signed_in")), { kind: "signedOut", message: REFUSALS.not_signed_in.message });
+  });
+
+  test("access_changed is the session's (story 1.9's D-10); administrator_only is shown and then the session is read", () => {
+    assert.deepEqual(inviteOutcome(403, refusal("access_changed")), { kind: "signedOut", message: REFUSALS.access_changed.message });
+    assert.deepEqual(inviteOutcome(403, refusal("administrator_only")), { kind: "adminOnly", message: REFUSALS.administrator_only.message });
   });
 
   test("refusals that name no field show their server message; failures to answer the network message", () => {

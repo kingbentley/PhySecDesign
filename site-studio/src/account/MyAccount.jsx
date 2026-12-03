@@ -143,7 +143,7 @@ function ProfileSection({ account, headingRef, onSaved, onSessionLost, onWrongAc
     try {
       result = await saveName({ accountId: account.accountId, name });
       // Nothing is shown until the session read answers; the form stays busy meanwhile (E1).
-      if (result.kind === 'signedOut') lost = await onSessionLost();
+      if (result.kind === 'signedOut') lost = await onSessionLost(result.message);
     } finally {
       inFlight.current = false;
       saving.current = false;
@@ -298,7 +298,7 @@ function PasswordSection({ account, onChanged, onUnsettled, onSessionLost, onWro
         onSessionChanging();
       }
       // After the reply is applied, so E1's read is not retired by it; the form stays busy.
-      if (result.kind === 'signedOut') lost = await onSessionLost();
+      if (result.kind === 'signedOut') lost = await onSessionLost(result.message);
     } finally {
       inFlight.current = false;
       setSending(false);
@@ -409,7 +409,7 @@ function SessionsSection({ account, onChanged, onUnsettled, onSessionLost, onWro
         onSessionChanging();
       }
       // After the reply is applied, as for a password change; the button stays busy.
-      if (result.kind === 'signedOut') lost = await onSessionLost();
+      if (result.kind === 'signedOut') lost = await onSessionLost(result.message);
     } finally {
       inFlight.current = false;
       setSending(false);
@@ -497,7 +497,7 @@ function FreshCodesForm({ email, onCodes, onCancel, onSessionLost, onBusy }) {
     try {
       result = await freshRecoveryCodes({ password: values.password, code });
       // Nothing is shown until the session read answers; the form stays busy meanwhile (E1).
-      if (result.kind === 'signedOut') lost = await onSessionLost();
+      if (result.kind === 'signedOut') lost = await onSessionLost(result.message);
     } finally {
       inFlight.current = false;
       setSending(false);
@@ -564,7 +564,7 @@ function TurnOffForm({ email, onOff, onCancel, onSessionLost, onBusy }) {
     try {
       result = await turnOffTwoStep({ password });
       // Nothing is shown until the session read answers; the form stays busy meanwhile (E1).
-      if (result.kind === 'signedOut') lost = await onSessionLost();
+      if (result.kind === 'signedOut') lost = await onSessionLost(result.message);
     } finally {
       inFlight.current = false;
       setSending(false);
@@ -698,7 +698,7 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
   // The latest callbacks, so a parent's re-render never reads the state again.
   const sessionLostNow = useRef(onSessionLost);
   sessionLostNow.current = onSessionLost;
-  const sessionLost = useCallback(() => sessionLostNow.current?.() ?? Promise.resolve(null), []);
+  const sessionLost = useCallback((message) => sessionLostNow.current?.(message) ?? Promise.resolve(null), []);
   const accountChanged = useRef(onAccountChanged);
   accountChanged.current = onAccountChanged;
   const wrongAccount = useCallback(() => { accountChanged.current?.(); }, []);
@@ -758,7 +758,8 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
       // session-ended dialog, with this dialog left loading beneath it; the resume after the same
       // account signs in again loads it. Signed in still, or a read that cannot be checked: the
       // failure with E1's line and Try again (a kept view stays as it is).
-      const lost = await sessionLost();
+      // The refusal's own message, should the session read not be checked (story 1.9's D-10).
+      const lost = await sessionLost([read, state].find((reply) => reply.kind === 'signedOut')?.message);
       // Decided again after the wait: a step opened while the session was checked stays too (pull
       // request 14, review round 1).
       const keptNow = keepView && KEPT_VIEWS.has(viewNow.current);

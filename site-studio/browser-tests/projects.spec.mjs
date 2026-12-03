@@ -402,7 +402,7 @@ test("Create, bad: an empty name and one of 121 characters are refused by the fi
   await expect(createButton(page)).toBeFocused();
 });
 
-test("Create, refused: administrator_only and account_changed are shown by the form; account_changed then reads the session (criterion 9, E11)", async ({ page }, testInfo) => {
+test("Create, refused: administrator_only and account_changed are shown by the form, then each reads the session (criterion 9, E11; story 1.9's D-10)", async ({ page }, testInfo) => {
   const [first] = servers(testInfo);
   await signInContext(page.context(), first.origin, SIGN_IN_ADMIN);
   await answerList(page, []);
@@ -420,8 +420,9 @@ test("Create, refused: administrator_only and account_changed are shown by the f
     const sessionReads = countRequests(page, "GET", SESSION_PATH);
     await send.click();
     await expect(page.locator(".projects-form").getByRole("alert"), code).toHaveText(message);
-    if (code === "account_changed") await expect.poll(sessionReads, { message: "a session read follows" }).toBeGreaterThanOrEqual(1);
-    else expect(sessionReads(), "no session read").toBe(0);
+    // Story 1.9's D-10 (review finding E11): administrator_only reads the session too, so a demoted
+    // administrator's page learns the role at once; still an administrator here, the form stays.
+    await expect.poll(sessionReads, { message: "a session read follows" }).toBeGreaterThanOrEqual(1);
     await page.unroute(isPath(PROJECTS_PATH));
     await answerList(page, []);
   }

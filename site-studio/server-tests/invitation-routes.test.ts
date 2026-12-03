@@ -25,6 +25,7 @@ import type { Installation } from "../server/installation/Installation";
 import { INVITATIONS_TABLE } from "../server/installation/invitationStore";
 import { USERS_TABLE } from "../server/installation/setupStore";
 import {
+  gateAccountOn,
   get,
   installationFor,
   jarFrom,
@@ -525,6 +526,32 @@ describe("POST /api/v1/invitations/accept", { timeout: 120_000 }, () => {
   });
 });
 
+describe("an invitation whose sender was deactivated (story 1.9, D-8)", { timeout: 120_000 }, () => {
+  it("is refused invitation_unusable on the read and the accept, the row kept with its sender's name; a new invitation for the email replaces it and works", async () => {
+    const admin = await signedInAdmin("sender-deactivated");
+    const sender = await gateAccountOn(admin.installed, { email: "sid@acme.test", name: "Sid Sender", role: "administrator" });
+    const secret = await invited({ installed: admin.installed, adminId: sender.accountId, cookies: sender.cookies }, INVITEE, "administrator");
+    expect((await readInvitation(admin.installed.env, secret)).status).toBe(200);
+    const deactivated = await post(admin.installed.env, ROUTES.accountDeactivate.path, { accountId: admin.adminId, userId: sender.accountId, version: 1 }, { cookies: admin.cookies });
+    expect(deactivated.status).toBe(200);
+
+    for (const response of [await readInvitation(admin.installed.env, secret), await accept(admin.installed.env, { secret })]) {
+      expect(await refusalOf(response, [secret]), "read and accept").toEqual({ code: "invitation_unusable", message: REFUSALS.invitation_unusable.message });
+    }
+    const [row] = await runInDurableObject(admin.installed.stub, (_instance, state) => state.storage.sql.exec(`SELECT inviter_name, role, cancelled_at FROM ${INVITATIONS_TABLE}`).toArray());
+    expect(row).toMatchObject({ inviter_name: "Sid Sender", role: "administrator" });
+    expect(row!.cancelled_at).not.toBeNull();
+    expect(await countRows(admin.installed, USERS_TABLE)).toBe(2);
+
+    // Another administrator's new invitation for the same email replaces the cancelled one (CA-10).
+    const fresh = await invited(admin, INVITEE);
+    expect((await readInvitation(admin.installed.env, fresh)).status).toBe(200);
+    expect(await runInDurableObject(admin.installed.stub, (_instance, state) => state.storage.sql.exec(`SELECT cancelled_at FROM ${INVITATIONS_TABLE}`).toArray())).toEqual([
+      { cancelled_at: null },
+    ]);
+  });
+});
+
 describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
   it("finds that only setup reaches createFirstAdministrator, only acceptInvite reaches acceptInvitation, and only they add users", async () => {
     type RouteId = keyof typeof ROUTES;
@@ -539,6 +566,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       accountId?: string;
       /** A project made through the create route, for story 1.7's record read. */
       projectId?: string;
+      /** Another account, for story 1.9's deactivation. */
+      userId?: string;
     }
     const prepare: Partial<Record<RouteId, (admin: Admin) => Promise<TwoStepPrepared>>> = {
       twoStepConfirm: async (admin) => {
@@ -577,7 +606,30 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       projectMemberAdd: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, projectId: await sweepProject(admin) }),
       projectMemberRole: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, projectId: await sweepMembership(admin) }),
       projectMemberRemove: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, projectId: await sweepMembership(admin) }),
+      // Story 1.9, spec 1: the role change, by and of the administrator, to the role it has at its
+      // first version (a success that writes nothing).
+      accountRole: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
+      // Story 1.9, spec 2: deactivation of another account, a copy of the administrator's row made
+      // standard (no session); reactivation of the administrator, already active at its first version
+      // (a success that writes nothing).
+      accountDeactivate: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, userId: await standardCopy(admin) }),
+      accountReactivate: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
     };
+    /** Another account: the administrator's row copied with a new id and email, standard; answers its id. */
+    async function standardCopy(admin: Admin): Promise<string> {
+      const id = crypto.randomUUID();
+      await runInDurableObject(admin.installed.stub, (_instance, state) =>
+        void state.storage.sql.exec(
+          `INSERT INTO ${USERS_TABLE} (id, email, name, role, active, password_algorithm, password_n, password_r, password_p, password_key_length,
+             password_salt, password_hash, created_at, version)
+           SELECT ?, 'copy@acme.test', 'Copy Person', 'standard', 1, password_algorithm, password_n, password_r, password_p, password_key_length,
+             password_salt, password_hash, created_at, 1 FROM ${USERS_TABLE} WHERE id = ?`,
+          id,
+          admin.adminId,
+        ),
+      );
+      return id;
+    }
     /** A project made through the create route; answers its id. */
     async function sweepProject(admin: Admin): Promise<string> {
       const made = await post(admin.installed.env, ROUTES.projectCreate.path, { accountId: admin.adminId, name: "Members" }, { cookies: admin.cookies });
@@ -634,6 +686,12 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       projectMemberAdd: (_secret, _installed, two) => ({ accountId: two.accountId, projectId: two.projectId, memberId: two.accountId, role: "editor" }),
       projectMemberRole: (_secret, _installed, two) => ({ accountId: two.accountId, projectId: two.projectId, memberId: two.accountId, role: "editor", version: 1 }),
       projectMemberRemove: (_secret, _installed, two) => ({ accountId: two.accountId, projectId: two.projectId, memberId: two.accountId, version: 1 }),
+      // Story 1.9, spec 1: the accounts read and the role change.
+      accounts: () => ({}),
+      accountRole: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.accountId, role: "administrator", version: 1 }),
+      // Story 1.9, spec 2: deactivation and reactivation.
+      accountDeactivate: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.userId, version: 1 }),
+      accountReactivate: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.accountId, version: 1 }),
     };
 
     const reached: Record<string, string[]> = {};
@@ -685,6 +743,11 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
     expect(reaching("addProjectMember")).toEqual(["projectMemberAdd"]);
     expect(reaching("changeProjectMemberRole")).toEqual(["projectMemberRole"]);
     expect(reaching("removeProjectMember")).toEqual(["projectMemberRemove"]);
+    // Story 1.9, spec 1: each account administration route reaches its own operation only.
+    expect(reaching("listAccounts")).toEqual(["accounts"]);
+    expect(reaching("changeAccountRole")).toEqual(["accountRole"]);
+    expect(reaching("deactivateAccount")).toEqual(["accountDeactivate"]);
+    expect(reaching("reactivateAccount")).toEqual(["accountReactivate"]);
     expect(Object.keys(usersAdded).filter((id) => usersAdded[id] !== 0).sort()).toEqual(["acceptInvite", "setup"]);
     expect(Object.keys(reached).sort()).toEqual(Object.keys(ROUTES).sort());
   });

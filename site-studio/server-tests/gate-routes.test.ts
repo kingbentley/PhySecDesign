@@ -144,6 +144,22 @@ describe("the gate's matrix on the test routes (story 1.8, criteria 5, 13 and 16
     }
   });
 
+  it("a deactivated caller (story 1.9, criterion 9; D-2): an Editor of P and an administrator, refused access_changed 403 on the read, the change and person only, and on the accounts read", async () => {
+    const { admin, p } = cast;
+    const dot = await gateAccountOn(admin.installed, { email: "dot@acme.test", name: "Dot Deactivated", role: "administrator" });
+    await insertMembership(admin.installed, { projectId: p, accountId: dot.accountId, role: "editor" });
+    expect((await answer(await change(dot, p))).status).toBe(200);
+    const deactivated = await post(admin.installed.env, ROUTES.accountDeactivate.path, { accountId: admin.accountId, userId: dot.accountId, version: 1 }, { cookies: admin.cookies });
+    expect(deactivated.status).toBe(200);
+    const refused = { status: 403, code: "access_changed" };
+    expect(await answer(await read(dot, p)), "read").toEqual(refused);
+    expect(await answer(await change(dot, p)), "change").toEqual(refused);
+    expect(await answer(await personOnly(dot, p)), "person only").toEqual(refused);
+    expect(await answer(await get(admin.installed.env, ROUTES.accounts.path, { cookies: dot.cookies })), "accounts").toEqual(refused);
+    // Nothing was recorded for the refused change.
+    expect((await recordedActors(dot)).filter((actor) => actor.accountId === dot.accountId)).toHaveLength(1);
+  });
+
   it("an administrator naming an unknown project: project_not_found on each", async () => {
     const { admin } = cast;
     const unknown = crypto.randomUUID();

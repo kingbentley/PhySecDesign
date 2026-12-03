@@ -33,14 +33,17 @@ export function firstShowPingDue({ loadedHidden, pageOpenSent, visibilityState }
 }
 
 /**
- * The ping's reply: `'used'` (recorded, signed in), `'signedOut'` (refused `not_signed_in`), or
- * `'other'` (anything else, no answer included), which changes nothing on the page.
+ * The ping's reply: `'used'` (recorded, signed in), `'signedOut'` (refused `not_signed_in`, or
+ * `access_changed`, which the gate answers a session ended by deactivation: story 1.9's D-10; the
+ * page's session read then decides), or `'other'` (anything else, no answer included), which changes
+ * nothing on the page.
  */
 export function useOutcome(reply) {
   if (!reply || reply === NO_ANSWER || typeof reply !== 'object') return 'other';
   const { status, body } = reply;
   if (status === 200 && body && typeof body === 'object' && Object.keys(body).length === 1 && body.signedIn === true) return 'used';
   if (status === 401 && body?.error?.code === 'not_signed_in') return 'signedOut';
+  if (status === 403 && body?.error?.code === 'access_changed') return 'signedOut';
   return 'other';
 }
 

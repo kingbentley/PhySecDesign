@@ -18,6 +18,12 @@ import { OperationRefusal } from "../objects/ObjectBase";
 // (standing rule 8). Accounts and the installation's name live only here, and no revision restore
 // writes this object (standing rule 9, CAP-11).
 //
+// An account's `version` (story 1.9, D-3) is 1 when the account is made and is raised by one by every
+// change of its name, installation role or active state, in the same write; an administrator's change
+// carries the version its page read (standing rule 1). Password, two-step and session changes leave
+// it. The column was added before the first release with no conversion (standing rule 8): a
+// development or test installation made earlier is set up again.
+//
 // Wrong-code limits (CA-05, CA-43, CA-45, D-3):
 // - Counts are raised before the code is checked: every attempt that is let through counts.
 // - Per network address: after 5 counted attempts, the address waits 1 minute, doubling with each
@@ -72,6 +78,7 @@ const SCHEMA = [
      name TEXT NOT NULL,
      role TEXT NOT NULL CHECK (role IN ('administrator', 'standard')),
      active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+     version INTEGER NOT NULL DEFAULT 1,
      password_algorithm TEXT NOT NULL,
      password_n INTEGER NOT NULL,
      password_r INTEGER NOT NULL,

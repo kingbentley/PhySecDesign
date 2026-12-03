@@ -251,7 +251,7 @@ export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, o
       const result = await request();
       // Not signed in, with `onSessionLost`: nothing is shown until the session read answers (E1);
       // the step stays busy meanwhile.
-      if (result?.kind === 'signedOut' && onSessionLost) return { ...result, lost: await onSessionLost() };
+      if (result?.kind === 'signedOut' && onSessionLost) return { ...result, lost: await onSessionLost(result.message) };
       return result;
     } finally {
       inFlight.current = false;

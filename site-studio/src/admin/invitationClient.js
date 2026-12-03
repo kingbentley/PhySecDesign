@@ -46,8 +46,10 @@ function refusalOf(body) {
 /**
  * Maps an invite reply to what the panel shows. Returns one of
  * `{ kind: 'invited', link, expiresAt }`, `{ kind: 'field', field, message }` (a refusal naming a
- * panel field), `{ kind: 'signedOut' }` (`not_signed_in`: the sign-in page shows), or
- * `{ kind: 'refused', message }` (shown above the panel's button).
+ * panel field), `{ kind: 'signedOut', message }` (`not_signed_in` or `access_changed`: the session is
+ * read; `message` is the refusal's own, shown when that read cannot be checked), `{ kind: 'adminOnly',
+ * message }` (`administrator_only`: shown, then the session is read) or `{ kind: 'refused', message }`
+ * (shown above the panel's button).
  */
 export function inviteOutcome(status, body) {
   if (status >= 200 && status < 300) {
@@ -64,8 +66,17 @@ export function inviteOutcome(status, body) {
     case 'invalid_input':
       if (INVITE_FIELDS.includes(error.field)) return { kind: 'field', field: error.field, message: null };
       return { kind: 'refused', message: INVITATION_MESSAGES.invalidInput };
+    // A session ended by deactivation is refused `access_changed` (story 1.9's D-10): the page's
+    // session read decides, as for `not_signed_in`; each keeps its own message for when that read
+    // cannot be checked.
     case 'not_signed_in':
-      return { kind: 'signedOut' };
+      return { kind: 'signedOut', message: REFUSALS.not_signed_in.message };
+    case 'access_changed':
+      return { kind: 'signedOut', message: REFUSALS.access_changed.message };
+    // A demoted administrator's invite (story 1.9's D-10, review finding E11): shown, then the
+    // session is read, so the page learns the new role at once.
+    case 'administrator_only':
+      return { kind: 'adminOnly', message: REFUSALS.administrator_only.message };
     case 'updating':
       return { kind: 'refused', message: INVITATION_MESSAGES.updating };
     default:

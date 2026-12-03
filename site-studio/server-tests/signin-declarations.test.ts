@@ -62,13 +62,17 @@ describe("the route declarations", () => {
     expect(flaggedNotPublic([...ROUTE_LIST, flagged, reading, undefinedFlag])).toEqual(["flaggedInvite", "readingProjects", "undefinedFlag"]);
   });
 
-  it("give the session cookie to the sign-in routes, the invite and accept routes, the second step, the account two-step routes, the use route, the account read, the name, password and sign-out-others routes, the project routes and the membership routes under /api/v1/; the session read, the two-step state read, the account read, the project list, the project read and the members read are the only GETs among them", () => {
+  it("give the session cookie to the sign-in routes, the invite and accept routes, the second step, the account two-step routes, the use route, the account read, the name, password and sign-out-others routes, the project routes, the membership routes and the account administration routes under /api/v1/; the session read, the two-step state read, the account read, the project list, the project read, the members read and the accounts read are the only GETs among them", () => {
     const getting = ROUTE_LIST.filter((route) => getsSessionCookie(route));
     expect(getting.map((route) => [route.id, route.method]).sort()).toEqual([
       ["acceptInvite", "POST"],
       ["account", "GET"],
+      ["accountDeactivate", "POST"],
       ["accountName", "POST"],
       ["accountPassword", "POST"],
+      ["accountReactivate", "POST"],
+      ["accountRole", "POST"],
+      ["accounts", "GET"],
       ["invite", "POST"],
       ["project", "GET"],
       ["projectCreate", "POST"],
@@ -132,8 +136,11 @@ describe("the route declarations", () => {
     // Every origin-checked route, public or gated, is a POST (story 1.4's invitation read included).
     expect(ROUTE_LIST.filter((route) => isOriginChecked(route)).map((route) => route.id).sort()).toEqual([
       "acceptInvite",
+      "accountDeactivate",
       "accountName",
       "accountPassword",
+      "accountReactivate",
+      "accountRole",
       "invitationRead",
       "invite",
       "projectCreate",
@@ -159,8 +166,11 @@ describe("the route declarations", () => {
     const counted = ROUTE_LIST.filter((route) => route.countsAsUse === true).map((route) => route.id).sort();
     const notCounted = ROUTE_LIST.filter((route) => route.countsAsUse === false).map((route) => route.id).sort();
     expect(counted).toEqual([
+      "accountDeactivate",
       "accountName",
       "accountPassword",
+      "accountReactivate",
+      "accountRole",
       "invite",
       "projectCreate",
       "projectMemberAdd",

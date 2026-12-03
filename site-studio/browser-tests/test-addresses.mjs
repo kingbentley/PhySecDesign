@@ -27,6 +27,7 @@ const FILES = {
   "account.spec.mjs": 5,
   "session-in-place.spec.mjs": 6,
   "session-use.spec.mjs": 7,
+  "account-state.spec.mjs": 8,
 };
 
 /** This test's own address: `fd00:<file>:<repeat>:<line>::1`, distinct per file, test and repeat. */

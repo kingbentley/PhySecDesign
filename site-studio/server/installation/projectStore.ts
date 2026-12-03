@@ -17,8 +17,8 @@ import { PROJECT_MEMBERS_TABLE } from "./membershipStore";
 // - Every operation is decided by the access gate (story 1.8, D-2): `identify` is its only await, the
 //   deciding clock is read once after it (story 1.6's D-15), and `decide`, for the routes the
 //   operation accepts (fixed where it is registered), runs in the same synchronous step as the read
-//   or write, inside its `transactionSync` when it writes. The gate refuses `not_signed_in`,
-//   `account_changed` (the create's page binding, D-9), `administrator_only` and `project_not_found`;
+//   or write, inside its `transactionSync` when it writes. The gate refuses `not_signed_in`
+//   (`access_changed` for a session ended by deactivation, story 1.9's D-2), `account_changed` (the create's page binding, D-9), `administrator_only` and `project_not_found`;
 //   no access check is left here. The store works for the gate's actor (D-8) and scopes the list by
 //   `seesAllProjects` and membership (D-11).
 // - No project room is made (story 2.1). Project records live only here; no operation of this

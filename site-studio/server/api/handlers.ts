@@ -46,6 +46,7 @@ import {
 import type { FirstAdministratorCreated, SetupAttemptCounted } from "../installation/setupStore";
 import type { ProjectCreated, ProjectsListed } from "../installation/projectStore";
 import type { ProjectMember, ProjectMembersReply, ProjectReply } from "../../shared/projects";
+import type { AccountEntry, AccountsReply } from "../../shared/accounts";
 import type {
   AccountSessionsListed,
   OtherSessionsEnded,
@@ -146,6 +147,11 @@ export function sessionClient(request: Request): { device: string | null; addres
 /** A member as a membership change answers it (story 1.8, D-10), copied field by field. */
 function memberReply(member: ProjectMember): ProjectMember {
   return { accountId: member.accountId, name: member.name, email: member.email, role: member.role, version: member.version };
+}
+
+/** One account as the account administration routes answer it (story 1.9, D-4), field by field. */
+function accountEntryReply(account: AccountEntry): AccountEntry {
+  return { id: account.id, name: account.name, email: account.email, role: account.role, active: account.active, version: account.version };
 }
 
 /** What `recordUse` answers: the installation's identifier and whether the session was live. */
@@ -459,7 +465,8 @@ export const HANDLERS: RouteHandlers = {
   // A counted use (story 1.6, D-1, D-8): the page's ping. Declared `countsAsUse: false`, so the router
   // does not record it. The router has already checked the origin and the app's header. The
   // installation object's gate decides it first (person only; story 1.8, D-2, spec 5), from the gate
-  // input passed unchanged: without a live session it is `not_signed_in` and nothing is recorded.
+  // input passed unchanged: without a live session it is `not_signed_in` (`access_changed` for a
+  // session ended by deactivation; story 1.9, D-2) and nothing is recorded.
   // Then the use is recorded once through the ungated `recordUse` (D-7), as the router records every
   // counted route. Both write nothing that a repeat changes, so each is retried once after a bare
   // reset. Answers signed in only when the record also found the session live: a session that ended
@@ -813,7 +820,10 @@ export const HANDLERS: RouteHandlers = {
     const { namespace, id } = installation(env);
     const listed = await callObject<ProjectMembersReply>(namespace, id, "projectMembers", { gate: context.gate }, { idempotent: true });
     if (!listed.ok) return listed;
-    return { ok: true, value: { members: listed.value.members.map((member) => ({ ...memberReply(member), addedAt: member.addedAt })) } };
+    return {
+      ok: true,
+      value: { members: listed.value.members.map((member) => ({ ...memberReply(member), addedAt: member.addedAt, active: member.active })) },
+    };
   },
 
   // Adding a member: a write, never retried after a bare reset (a retry could answer member_exists
@@ -844,6 +854,50 @@ export const HANDLERS: RouteHandlers = {
     const removed = await callObject<{ removed: true }>(namespace, id, "removeProjectMember", { gate: context.gate, memberId: input.memberId, version: input.version });
     if (!removed.ok) return removed;
     return { ok: true, value: { removed: true } };
+  },
+
+  // Account administration (story 1.9, D-4). Each passes the router's gate input unchanged (the
+  // page's account, for the role change, is in it) and the person, role and base version. The router
+  // has already checked the input and, for the role change, the origin rule and recorded the use, so
+  // a change the object refuses still counts (story 1.6's D-1).
+
+  // The accounts read: read-only, so retried once after a bare reset; a GET, so no use is recorded.
+  async accounts(_input, env, context) {
+    const { namespace, id } = installation(env);
+    const listed = await callObject<AccountsReply>(namespace, id, "listAccounts", { gate: context.gate }, { idempotent: true });
+    if (!listed.ok) return listed;
+    return { ok: true, value: { accounts: listed.value.accounts.map(accountEntryReply) } };
+  },
+
+  // Changing an account's installation role: a write, never retried after a bare reset (a retry
+  // would be refused user_changed for a change that was made; the administrator reads again).
+  async accountRole(input, env, context) {
+    const { namespace, id } = installation(env);
+    const changed = await callObject<AccountEntry>(namespace, id, "changeAccountRole", {
+      gate: context.gate,
+      userId: input.userId,
+      role: input.role,
+      version: input.version,
+    });
+    if (!changed.ok) return changed;
+    return { ok: true, value: accountEntryReply(changed.value) };
+  },
+
+  // Deactivating an account (D-1, D-8): a write, never retried after a bare reset (a retry would be
+  // refused user_changed, or access_changed for a self-deactivation, for a change that was made).
+  async accountDeactivate(input, env, context) {
+    const { namespace, id } = installation(env);
+    const changed = await callObject<AccountEntry>(namespace, id, "deactivateAccount", { gate: context.gate, userId: input.userId, version: input.version });
+    if (!changed.ok) return changed;
+    return { ok: true, value: accountEntryReply(changed.value) };
+  },
+
+  // Reactivating an account: a write, never retried after a bare reset.
+  async accountReactivate(input, env, context) {
+    const { namespace, id } = installation(env);
+    const changed = await callObject<AccountEntry>(namespace, id, "reactivateAccount", { gate: context.gate, userId: input.userId, version: input.version });
+    if (!changed.ok) return changed;
+    return { ok: true, value: accountEntryReply(changed.value) };
   },
 
   // The public key-state read (D-18 as ruled): read-only, so retried once after a bare reset.

@@ -86,8 +86,12 @@ export const projectMember = z
   .object({ accountId: memberAccountField, name: z.string(), email: z.string(), role: memberRole, version: membershipVersionField })
   .strict();
 
-/** One member as the members read answers it: as a change answers it, and when the membership was added (UTC, ISO 8601). */
-export const projectMembersItem = projectMember.extend({ addedAt: z.iso.datetime() }).strict();
+/**
+ * One member as the members read answers it: as a change answers it, when the membership was added
+ * (UTC, ISO 8601), and whether the account is active (story 1.9, D-7: a deactivated account keeps its
+ * memberships and is listed with `active: false`).
+ */
+export const projectMembersItem = projectMember.extend({ addedAt: z.iso.datetime(), active: z.boolean() }).strict();
 
 /** The members read (D-10): only rows with a role, sorted by current name (story 1.7's D-2 collator), then email. */
 export const projectMembersReply = z.object({ members: z.array(projectMembersItem) }).strict();

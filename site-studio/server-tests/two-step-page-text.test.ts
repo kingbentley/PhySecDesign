@@ -120,7 +120,9 @@ describe("the replies as the page shows them", () => {
     expect(stateOutcome(200, state)).toEqual({ kind: "state", state });
     expect(stateOutcome(200, { ...state, availability: "maybe" })).toEqual({ kind: "failed" });
     expect(stateOutcome(200, { ...state, recoveryCodesRemaining: 11 })).toEqual({ kind: "failed" });
-    expect(stateOutcome(401, { error: { code: "not_signed_in", message: REFUSALS.not_signed_in.message } })).toEqual({ kind: "signedOut" });
+    expect(stateOutcome(401, { error: { code: "not_signed_in", message: REFUSALS.not_signed_in.message } })).toEqual({ kind: "signedOut", message: REFUSALS.not_signed_in.message });
+    // Story 1.9's D-10: a session ended by deactivation is the session's too, with its own message.
+    expect(stateOutcome(403, { error: { code: "access_changed", message: REFUSALS.access_changed.message } })).toEqual({ kind: "signedOut", message: REFUSALS.access_changed.message });
     expect(stateOutcome(500, null)).toEqual({ kind: "failed" });
   });
 
@@ -145,6 +147,8 @@ describe("the replies as the page shows them", () => {
     );
     expect(refusalOutcome(503, { error: { code: "signin_busy", message: "" } }).message).toBe("Site Survey Design is busy. Try again in a moment.");
     expect(refusalOutcome(503, { error: { code: "updating", message: "" } }).message).toBe("Site Survey Design is updating. Try again in a moment.");
+    expect(refusalOutcome(401, { error: { code: "not_signed_in", message: "" } })).toEqual({ kind: "signedOut", message: REFUSALS.not_signed_in.message });
+    expect(refusalOutcome(403, { error: { code: "access_changed", message: "" } })).toEqual({ kind: "signedOut", message: REFUSALS.access_changed.message });
     expect(refusalOutcome(502, null).message).toBe("The server could not be reached. Check the connection and try again.");
   });
 

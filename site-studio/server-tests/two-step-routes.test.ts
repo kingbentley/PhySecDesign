@@ -34,6 +34,9 @@ import {
   abortedWhileQueued,
   awayFromStepEnd,
   codeSource,
+  gateAccountOn,
+  gateAdministrator,
+  GATE_PASSWORD,
   get,
   installationFor,
   jarFrom,
@@ -545,6 +548,32 @@ describe("the origin and session rules", { timeout: 120_000 }, () => {
   });
 });
 
+describe("a session ended by deactivation (story 1.9, D-2)", { timeout: 120_000 }, () => {
+  it("is refused access_changed 403 on the state read, start, confirm, turn off and fresh codes, before any password is counted or checked", async () => {
+    const admin = await gateAdministrator("two-step-deactivated");
+    const pat = await gateAccountOn(admin.installed, { email: "pat@acme.test", name: "Pat Person" });
+    const started = await startedByRoutes(admin.installed.env, pat.cookies, GATE_PASSWORD);
+    const deactivated = await post(admin.installed.env, ROUTES.accountDeactivate.path, { accountId: admin.accountId, userId: pat.accountId, version: 1 }, { cookies: admin.cookies });
+    expect(deactivated.status).toBe(200);
+    const target = admin.installed.env;
+    const cookies = pat.cookies;
+    for (const [what, request] of [
+      ["state", () => get(target, TWO_STEP_PATH, { cookies })],
+      ["start", () => post(target, TWO_STEP_START_PATH, { password: GATE_PASSWORD }, { cookies })],
+      ["confirm", () => post(target, TWO_STEP_CONFIRM_PATH, { setupId: started.setupId, code: "000000" }, { cookies })],
+      ["turn off", () => post(target, TWO_STEP_TURN_OFF_PATH, { password: GATE_PASSWORD }, { cookies })],
+      ["fresh codes", () => post(target, TWO_STEP_RECOVERY_CODES_PATH, { password: GATE_PASSWORD, code: "000000" }, { cookies })],
+    ] as const) {
+      const response = await request();
+      expect(response.status, what).toBe(403);
+      expect(await refusalOf(response, [GATE_PASSWORD]), what).toEqual({ code: "access_changed", message: REFUSALS.access_changed.message });
+    }
+    const counted = await runInDurableObject(admin.installed.stub, (instance: Installation) => instance.signIn.counts());
+    expect(counted.byEmail).toEqual([]);
+    expect(await runInDurableObject(admin.installed.stub, (_instance, state) => state.storage.sql.exec(`SELECT * FROM ${ACCOUNT_CHECK_TICKETS_TABLE}`).toArray())).toEqual([]);
+  });
+});
+
 describe("the deployment key (D-18, D-22)", { timeout: 120_000 }, () => {
   it("GET /api/v1/deployment-key/state answers none/present before a first set-up, stored/matches after it, stored/mismatch with another key and stored/none with none, never the fingerprint (Key state)", async () => {
     const { installed, cookies } = await signedInAccount("key-state");
@@ -698,6 +727,13 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
         post(installed.env, ROUTES.projectMemberRole.path, { accountId: "another-account", projectId: crypto.randomUUID(), memberId: "another-account", role: "viewer", version: 1 }, { cookies }),
       projectMemberRemove: () =>
         post(installed.env, ROUTES.projectMemberRemove.path, { accountId: "another-account", projectId: crypto.randomUUID(), memberId: "another-account", version: 1 }, { cookies }),
+      // Story 1.9, spec 1: the accounts read, and the role change refused account_changed (nothing
+      // written); neither holds a secret or a code.
+      accounts: () => get(installed.env, ROUTES.accounts.path, { cookies }),
+      accountRole: () => post(installed.env, ROUTES.accountRole.path, { accountId: "another-account", userId: "another-account", role: "standard", version: 1 }, { cookies }),
+      // Story 1.9, spec 2: deactivation and reactivation, each refused account_changed (nothing written).
+      accountDeactivate: () => post(installed.env, ROUTES.accountDeactivate.path, { accountId: "another-account", userId: "another-account", version: 1 }, { cookies }),
+      accountReactivate: () => post(installed.env, ROUTES.accountReactivate.path, { accountId: "another-account", userId: "another-account", version: 1 }, { cookies }),
     };
     for (const route of ROUTE_LIST) {
       const id = route.id as RouteId;

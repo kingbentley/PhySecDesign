@@ -50,6 +50,15 @@ const errorOf = (body) => (isObject(body?.error) ? body.error : {});
 const isKnownCode = (code) => typeof code === 'string' && Object.prototype.hasOwnProperty.call(REFUSALS, code);
 /** A known refusal's message: the reply's own, else the code's. */
 const refusalMessage = (error) => (typeof error.message === 'string' && error.message.length > 0 ? error.message : REFUSALS[error.code].message);
+/**
+ * The lost session's outcome, or null: `not_signed_in`, and `access_changed`, which the gate answers
+ * every request of a session ended by deactivation (story 1.9's D-10), each with its message (shown
+ * when the session read that follows cannot be checked). Only for the reads and the create, where a
+ * live account is never refused `access_changed`.
+ */
+const signedOutOutcome = (error) => (
+  error.code === 'not_signed_in' || error.code === 'access_changed' ? { kind: 'signedOut', message: refusalMessage(error) } : null
+);
 
 /** "Created ‹date›": the date in the local format story 1.4's expiry wording uses, without the time. `timeZone` is for tests. */
 export function createdLine(createdAt, timeZone) {
@@ -60,7 +69,8 @@ export function createdLine(createdAt, timeZone) {
 
 /**
  * Maps the list read's reply, checked against `schema` (`projectsReply`): `{ kind: 'list', canCreate,
- * projects }`, `{ kind: 'signedOut' }` (`not_signed_in`, story 1.6's E1) or `{ kind: 'failed' }`.
+ * projects }`, `{ kind: 'signedOut', message }` (`not_signed_in`, story 1.6's E1, or `access_changed`,
+ * story 1.9's D-10) or `{ kind: 'failed' }`.
  */
 export function listOutcome(status, body, schema) {
   if (status >= 200 && status < 300) {
@@ -68,16 +78,17 @@ export function listOutcome(status, body, schema) {
     if (!parsed.success) return { kind: 'failed' };
     return { kind: 'list', canCreate: parsed.data.canCreate, projects: parsed.data.projects };
   }
-  if (errorOf(body).code === 'not_signed_in') return { kind: 'signedOut' };
-  return { kind: 'failed' };
+  return signedOutOutcome(errorOf(body)) ?? { kind: 'failed' };
 }
 
 const NO_ANSWER_OUTCOME = Object.freeze({ kind: 'noAnswer', message: PROJECTS_MESSAGES.noAnswer });
 
 /**
  * Maps the create's reply, checked against `schema` (`projectCreateReply`): `{ kind: 'created',
- * project }`; `{ kind: 'signedOut' }`; `{ kind: 'accountChanged', message }` (shown by the form, then
- * the session is read, E11); `{ kind: 'field', message }` (`invalid_input` naming `name`);
+ * project }`; `{ kind: 'signedOut', message }` (as the list read's); `{ kind: 'accountChanged', message }`
+ * (shown by the form, then the session is read, E11); `{ kind: 'adminOnly', message }`
+ * (`administrator_only`, a demoted administrator's create: shown, then the session is read, story
+ * 1.9's D-10); `{ kind: 'field', message }` (`invalid_input` naming `name`);
  * `{ kind: 'refused', message }` (any other refusal with a reason code); or `{ kind: 'noAnswer',
  * message }` for anything after which the project may have been made (D-9): a 5xx,
  * `internal_error`, a success that is not the declared reply, or a reply with no known code.
@@ -90,7 +101,9 @@ export function createOutcome(status, body, schema) {
   const error = errorOf(body);
   if (status >= 500 && error.code !== 'updating') return NO_ANSWER_OUTCOME;
   if (!isKnownCode(error.code) || error.code === 'internal_error') return NO_ANSWER_OUTCOME;
-  if (error.code === 'not_signed_in') return { kind: 'signedOut' };
+  const signedOut = signedOutOutcome(error);
+  if (signedOut) return signedOut;
+  if (error.code === 'administrator_only') return { kind: 'adminOnly', message: refusalMessage(error) };
   if (error.code === 'account_changed') return { kind: 'accountChanged', message: refusalMessage(error) };
   if (error.code === 'invalid_input' && error.field === 'name') return { kind: 'field', message: refusalMessage(error) };
   return { kind: 'refused', message: refusalMessage(error) };
@@ -193,8 +206,12 @@ export const PROJECT_MESSAGES = {
 /**
  * Maps the record read's reply, checked against `schema` (`projectReply`): `{ kind: 'found', project }`
  * (only when the reply names the project asked for), `{ kind: 'notFound', message }`
- * (`project_not_found`: the reply's message, else the code's), `{ kind: 'signedOut' }`
- * (`not_signed_in`, story 1.6's E1) or `{ kind: 'failed' }` for anything else.
+ * (`project_not_found`: the reply's message, else the code's), `{ kind: 'signedOut', message }`
+ * (`not_signed_in`, story 1.6's E1, or `access_changed`) or `{ kind: 'failed' }` for anything else.
+ *
+ * A read answers a live account `project_not_found`, never `access_changed`, so here `access_changed`
+ * can only mean a session ended by deactivation (story 1.9's D-10). A client of a project *change*
+ * must not copy this mapping: there `access_changed` means a Viewer was refused (standing rule 11).
  */
 export function recordOutcome(status, body, schema, id) {
   if (status >= 200 && status < 300) {
@@ -203,8 +220,7 @@ export function recordOutcome(status, body, schema, id) {
   }
   const error = errorOf(body);
   if (error.code === 'project_not_found') return { kind: 'notFound', message: refusalMessage(error) };
-  if (error.code === 'not_signed_in') return { kind: 'signedOut' };
-  return { kind: 'failed' };
+  return signedOutOutcome(error) ?? { kind: 'failed' };
 }
 
 /** One GET of the record of project `id` under one deadline; resolves as `recordOutcome` does, `failed` on no answer. */
