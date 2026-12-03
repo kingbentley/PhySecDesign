@@ -143,3 +143,12 @@
 - The race of D-5 is shown deterministically only if the build can hold an operation at its await; otherwise by sequenced runs and construction.
 - A self-deactivated administrator is told at sign-in that the email and password do not match (D-6, D-9).
 - Invitees of a deactivated administrator must be invited again; their cancelled links show story 1.4's general message until story 1.11 (D-8).
+
+## Notes added while building (2026-12-02)
+
+- **D-1, set-ups (spec 2).** D-1 and spec 2's Always list name `twoStep.deleteAccountChecks(accountId)` for deleting the account's unconfirmed two-step set-ups. That function deletes only the account-check and password-change tickets. Ruled option (a) by Kevin, 2026-12-02 ("a"), on the orchestrator's recommendation: a new `TwoStepAccess.deleteSetups(accountId)`, called only by `endSessionsForDeactivation`, deletes the unconfirmed set-up; `deleteAccountChecks`, story 1.6's sign-out-everywhere and its password change are unchanged; a confirmed secret and its recovery codes are kept (D-8). D-1's intent is unchanged; only the function it names was wrong.
+- **D-4, the reply shape (spec 1).** "The account entry" is the bare entry (`{ id, name, email, role, active, version }`), not a wrapped one, for `accountRole`, `accountDeactivate` and `accountReactivate` (Claude, accepted on Kevin's instruction, 2026-12-02).
+- **Limits added (spec 2; Claude, accepted on Kevin's instruction, 2026-12-02).**
+  - A tombstone is kept only when its successor is a live session, as D-1 words it. A cookie rotated away twice within 60 seconds (its successor itself a tombstone) is not kept, so it answers `not_signed_in`, not `access_changed`, while the account is inactive. The request is refused either way.
+  - A tombstone left when the deactivated account's sign-in or invitation accept replaced another account's presented session is kept under the deactivated account, for at most 60 seconds, and answers `access_changed`. That cookie was already dead and nothing is granted.
+- **Spec 2's "tests first".** The tests and the code were written in the same pass, so no failing-first run was made; the thirteen deliberate breakages in its Build Record stand in for it (accepted by the orchestrator, 2026-12-02).
