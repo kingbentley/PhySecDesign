@@ -1,0 +1,204 @@
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { BrandMark } from '../BrandMark.jsx';
+import { AccountMenu, PendingNotice } from '../AccountMenu.jsx';
+import { LIST_PATH, replaceAddress } from '../projects/projectAddress.js';
+import { USERS_PATH, administrationView } from './administrationAddress.js';
+import { USERS_MESSAGES as TEXT, readUsers } from './usersClient.js';
+import { UsersTable } from './UsersTable.jsx';
+import './administration.css';
+
+// Administration (S-30; story 1.10, spec 4; CAP-1, CAP-2; D-1, D-17, D-18). Shown by main.jsx's
+// `Signed` for every signed-in address under /administration. It carries the app header with the
+// same account menu and pending-input notice as the projects list, with the same props, so My
+// account, Sign out, the notice, the use ping and the session-ended dialog (drawn over this page,
+// which is then inert and hidden) work here as there (story 1.6).
+//
+// Addresses (D-1): /administration/users shows the Users table; /administration/users/<id> names a
+// person's detail, which spec 6 draws (until then the table shows there); every other address under
+// /administration is replaced by /administration/users, and `Signed` then mounts this page afresh.
+//
+// The latch (D-17, Kevin's ruling): the page decides whether it was opened by an administrator when
+// it mounts, from the session's role, and keeps that while it stays mounted. A promotion seen on a
+// session read shows the table at once; a role drop leaves the page as it is (the menu loses
+// Administration, the rows already read stay); a move to another Administration address mounts it
+// afresh (`Signed` keys it by the address, and links are full page loads), which then shows the
+// standard user's page. Mounted for a standard user it shows only that text and its link, and sends
+// no Administration request.
+
+/**
+ * `path` is the address; `account` is `{ name, role, accountId }` as the session shows it; `ended`
+ * whether the session-ended dialog is drawn over the page. The menu's props and `pendingOffer` are
+ * those the projects list is given (main.jsx's `Signed`).
+ */
+export default function AdministrationPage({
+  path, account, ended = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated,
+  pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut,
+}) {
+  const view = administrationView(path);
+  const replacing = view.view === 'replace';
+  // Any other address under /administration is replaced before anything is drawn or read.
+  useLayoutEffect(() => {
+    if (replacing) replaceAddress(USERS_PATH);
+  }, [replacing]);
+
+  // The latch (D-17): set as the page mounts, raised by a promotion, never lowered while mounted.
+  const isAdministrator = account.role === 'administrator';
+  const [asAdministrator, setAsAdministrator] = useState(isAdministrator);
+  if (isAdministrator && !asAdministrator) setAsAdministrator(true);
+
+  // { state: 'loading' } | { state: 'failed', message } | { state: 'adminOnly' }
+  // | { state: 'loaded', accounts, invitations, activeAdministrators, accountsTruncated, invitationsTruncated }
+  // Each account is the read's full entry, keyed by its `id`: a later change that answers only the
+  // bare entry must keep the other fields or read again (spec 1's note 3).
+  const [users, setUsers] = useState({ state: 'loading' });
+  const generation = useRef(0);
+  const live = useRef(true);
+  const usersHeading = useRef(null);
+  const retryButton = useRef(null);
+  const listId = useId();
+  const usersHeadingId = useId();
+  // Where focus goes once the next view is drawn; setting it draws again, so it is never missed.
+  const focusAfter = useRef(null);
+  const [, setFocusRequest] = useState(0);
+  const requestFocus = useCallback((target) => {
+    focusAfter.current = target;
+    setFocusRequest((count) => count + 1);
+  }, []);
+  const sessionLostNow = useRef(onSessionLost);
+  sessionLostNow.current = onSessionLost;
+  const accountChangedNow = useRef(onAccountChanged);
+  accountChangedNow.current = onAccountChanged;
+
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+
+  useEffect(() => {
+    document.body.classList.add('administration-open');
+    return () => document.body.classList.remove('administration-open');
+  }, []);
+
+  /** Reads the Users table; answers the outcome's kind, or null when a newer read replaced it. */
+  const read = useCallback(async () => {
+    const mine = ++generation.current;
+    const outcome = await readUsers();
+    if (!live.current || mine !== generation.current) return null;
+    if (outcome.kind === 'users') {
+      const { kind, ...loaded } = outcome;
+      setUsers({ state: 'loaded', ...loaded });
+      return kind;
+    }
+    if (outcome.kind === 'adminOnly') {
+      // The standard user's text in place of the table, and the session read (D-18), which takes
+      // Administration out of the menu.
+      setUsers({ state: 'adminOnly' });
+      accountChangedNow.current?.();
+      return outcome.kind;
+    }
+    let message = TEXT.loadFailed;
+    if (outcome.kind === 'accountChanged') accountChangedNow.current?.();
+    if (outcome.kind === 'signedOut') {
+      // Story 1.6's E1, as story 1.9's D-10 maps it: the session is read; signed out moves the page to
+      // the session-ended dialog (or the sign-in page), which reads the table again after a
+      // same-account sign-in. A read that cannot be checked shows the refusal's own message.
+      const lost = await (sessionLostNow.current?.(outcome.message) ?? Promise.resolve(null));
+      if (!live.current || mine !== generation.current) return null;
+      if (lost) message = lost;
+    }
+    setUsers({ state: 'failed', message });
+    return outcome.kind;
+  }, []);
+
+  // The first read, once the page knows it was opened by an administrator (at mount, or on a
+  // promotion); never for a standard user, never at an address being replaced.
+  useEffect(() => {
+    if (!asAdministrator || replacing) return;
+    read();
+  }, [asAdministrator, replacing, read]);
+
+  // Promoted again after a read answered `administrator_only` (the latch was already set, so the
+  // first read's effect does not run again): the table is read again, at once (D-17). Only on the
+  // role's rise, so a session read that still shows the old role cannot start a loop of reads.
+  const shownRole = useRef(isAdministrator);
+  useEffect(() => {
+    const rose = isAdministrator && !shownRole.current;
+    shownRole.current = isAdministrator;
+    if (rose && users.state === 'adminOnly' && !replacing) read();
+  }, [isAdministrator, users.state, replacing, read]);
+
+  // The session-ended dialog closed over this page as the same account (another account reloads):
+  // the table is read again, as the projects list reads its list again.
+  const wasEnded = useRef(ended);
+  useEffect(() => {
+    if (wasEnded.current && !ended && asAdministrator && !replacing) read();
+    wasEnded.current = ended;
+  }, [ended, asAdministrator, replacing, read]);
+
+  // Focus after a reply (deferred row A7: a layout effect, as the element appears).
+  useLayoutEffect(() => {
+    const target = focusAfter.current;
+    if (!target) return;
+    const element = target.retry ? retryButton.current : usersHeading.current;
+    if (!element) return;
+    focusAfter.current = null;
+    element.focus();
+  });
+
+  async function retry() {
+    setUsers({ state: 'loading' });
+    const kind = await read();
+    // Focus goes to the Users heading over what was read, or to the failure's Try again, which
+    // replaced the one pressed.
+    if (live.current && kind) requestFocus(kind === 'users' || kind === 'adminOnly' ? { heading: true } : { retry: true });
+  }
+
+  const standardOnly = (
+    <div className="administration-standard">
+      <p>{TEXT.standardOnly}</p>
+      <a href={LIST_PATH} className="users-button secondary">{TEXT.toProjects}</a>
+    </div>
+  );
+
+  let main = null;
+  if (replacing) {
+    main = null;
+  } else if (!asAdministrator) {
+    main = <main className="administration-main">{standardOnly}</main>;
+  } else {
+    main = (
+      <main className="administration-main">
+        <h1 id={listId}>{TEXT.heading}</h1>
+        <div className="administration-layout">
+          <nav className="administration-nav" aria-labelledby={listId}>
+            <ul>
+              <li><a href={USERS_PATH} aria-current="page">{TEXT.usersItem}</a></li>
+            </ul>
+          </nav>
+          <section className="administration-section" aria-labelledby={usersHeadingId}>
+            <h2 id={usersHeadingId} ref={usersHeading} tabIndex={-1}>{TEXT.usersHeading}</h2>
+            {users.state === 'adminOnly'
+              ? <div role="status">{standardOnly}</div>
+              : <UsersTable users={users} onRetry={retry} retryRef={retryButton}/>}
+          </section>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <div className="administration-page">
+      <header className="app-header administration-header">
+        <span className="brand"><BrandMark size={32}/><span>Phy<b>Sec</b></span></span>
+        <AccountMenu
+          name={account.name} role={account.role} accountId={account.accountId} administrationCurrent
+          onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging} onSessionLost={onSessionLost}
+          onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} pendingInput={pendingInput}
+          myAccountRequest={myAccountRequest} pendingSignOut={pendingSignOut}
+        />
+      </header>
+      {pendingOffer && <PendingNotice onReview={pendingOffer.onReview} onDiscard={pendingOffer.onDiscard}/>}
+      {main}
+    </div>
+  );
+}

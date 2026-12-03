@@ -321,7 +321,7 @@ test("Session ends, Dialog return: a list read refused not_signed_in after the s
   await expect(page).toHaveURL(`${first.origin}/projects`);
 });
 
-test("Menu: the account menu holds Projects first, a link to /projects marked as the current page on the list, then My account (axe)", async ({ page }, testInfo) => {
+test("Menu: the account menu holds Projects first, a link to /projects marked as the current page on the list, then, for an administrator, Administration (story 1.10, D-1), then My account (axe)", async ({ page }, testInfo) => {
   const [first] = servers(testInfo);
   await signInContext(page.context(), first.origin, SIGN_IN_ADMIN);
   await answerList(page, []);
@@ -331,7 +331,8 @@ test("Menu: the account menu holds Projects first, a link to /projects marked as
   await expect(panel).toBeVisible();
   const items = panel.locator("a, button");
   await expect(items.nth(0)).toHaveText("Projects");
-  await expect(items.nth(1)).toHaveText("My account");
+  await expect(items.nth(1)).toHaveText("Administration");
+  await expect(items.nth(2)).toHaveText("My account");
   const link = panel.getByRole("link", { name: "Projects" });
   await expect(link).toHaveAttribute("href", "/projects");
   await expect(link).toHaveAttribute("aria-current", "page");

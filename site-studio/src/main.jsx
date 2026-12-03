@@ -26,6 +26,7 @@ import {
 } from "./account/pendingInput.js";
 import { REFUSALS } from "../shared/refusal.ts";
 import { currentPath, isLandingPath, isProjectPath, observeAddress } from "./projects/projectAddress.js";
+import { isAdministrationPath } from "./admin/administrationAddress.js";
 import { claimProjectData } from "./projectStorage.js";
 import "./styles.css";
 // The session-ended dialog's own styles, here so its opaque backdrop is drawn even when the sign-in
@@ -55,6 +56,7 @@ const CHUNK_PATTERNS = {
   SignInPage: /["'`]([^"'`]*SignInPage[^"'`]*\.jsx?)["'`]/,
   ProjectsPage: /["'`]([^"'`]*ProjectsPage[^"'`]*\.jsx?)["'`]/,
   ProjectPage: /["'`]([^"'`]*ProjectPage[^"'`]*\.jsx?)["'`]/,
+  AdministrationPage: /["'`]([^"'`]*AdministrationPage[^"'`]*\.jsx?)["'`]/,
 };
 /** The address of the chunk named `name` (a key of CHUNK_PATTERNS) that `importer` loads, as the build wrote it; null if it cannot be found. */
 function chunkAddress(importer, name) {
@@ -99,6 +101,9 @@ const importProjectsPage = () => import("./projects/ProjectsPage.jsx");
 const ProjectsPage = lazy(() => importProjectsPage().catch(() => retryPage(importProjectsPage, "ProjectsPage")));
 const importProjectPage = () => import("./projects/ProjectPage.jsx");
 const ProjectPage = lazy(() => importProjectPage().catch(() => retryPage(importProjectPage, "ProjectPage")));
+// Administration (story 1.10, spec 4) loads at an address under /administration, with the same retry.
+const importAdministrationPage = () => import("./admin/AdministrationPage.jsx");
+const AdministrationPage = lazy(() => importAdministrationPage().catch(() => retryPage(importAdministrationPage, "AdministrationPage")));
 
 /**
  * The one retry of a page's code (`importer`, whose chunk is named `name`). The build's preload asks
@@ -377,6 +382,11 @@ function wellFormedReviewLink(hash) {
 // Story 1.7, spec 4 (D-4, D-8): the project page mounts the prototype only once the project's record
 // is read and the browser's project data is claimed for the account the session shows now. `claim` is
 // the last claim `Start` ran, `{ accountId, status }`; a claim for another account counts as pending.
+//
+// Story 1.10, spec 4 (D-1): signed in (or in `ended`), any address under /administration shows the
+// Administration page, keyed by the address, so a move to another Administration address (a
+// replacement of an odd one included) mounts it afresh and it decides again whether it was opened by
+// an administrator (D-17). Signed out, such an address shows the sign-in page, then this page.
 function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onRetry, onDeliberateOpening, onSessionRotated, ended, pending }) {
   const hash = useSyncExternalStore(observeHash, currentHash);
   const path = useSyncExternalStore(observeAddress, currentPath);
@@ -405,6 +415,15 @@ function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSig
             pendingSignOut={pending?.signOut}
             onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging} onSessionLost={onSessionLost}
             onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated}
+          />
+        </Lazy>
+      );
+    } else if (withAccount && isAdministrationPath(path)) {
+      page = (
+        <Lazy page="administration">
+          <AdministrationPage
+            key={`account:${session.accountId}:${path}`} path={path} account={account} ended={session.kind === "ended"}
+            pendingOffer={pending?.offer ?? null} {...menu}
           />
         </Lazy>
       );

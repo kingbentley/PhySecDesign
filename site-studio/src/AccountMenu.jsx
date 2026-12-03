@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { CaretDown, Folders, SignOut, UserCircle, UserGear, UserPlus } from '@phosphor-icons/react';
+import { CaretDown, Folders, ShieldCheck, SignOut, UserCircle, UserGear, UserPlus } from '@phosphor-icons/react';
 import './account-menu.css';
 
 // The account menu in the app header (story 1.3, CAP-4): the signed-in person's name and Sign out.
@@ -8,7 +8,9 @@ import './account-menu.css';
 // "My account" (story 1.5, D-1), which loads and opens the My account dialog; for an administrator
 // also "Invite a person" (story 1.4, CAP-1, CAP-9), which loads and opens the invite panel. Above
 // "My account", for every signed-in person, "Projects" (story 1.7, criterion 8), an ordinary link to
-// the projects list, marked as the current page there. Later stories add Administration.
+// the projects list, marked as the current page there. For an administrator, between the two,
+// "Administration" (story 1.10, D-1), an ordinary link to /administration/users, marked as the current
+// page inside Administration; it follows the role on a session read.
 
 /** What the menu says when the server did not confirm a sign-out (E-6). */
 export const SIGN_OUT_NOT_CONFIRMED = 'You are still signed in. Try again.';
@@ -68,6 +70,18 @@ export function PendingNotice({ onReview, onDiscard, inert }) {
 }
 
 /**
+ * A callback ref for an item only an administrator is shown: when the item is detached while it has
+ * focus, `lostFocus` is set, so the menu can return focus to its button.
+ */
+function useRoleItemRef(lostFocus) {
+  const item = useRef(null);
+  return useCallback((node) => {
+    if (node === null && item.current && document.activeElement === item.current) lostFocus.current = true;
+    item.current = node;
+  }, [lostFocus]);
+}
+
+/**
  * `onAccountChanged` re-reads the session after My account saved a change (story 1.6, spec 6);
  * `onSessionChanging` retires the session reads in flight when a change of session is sent or applied
  * (ruling 1): My account's password change and "Sign out everywhere else", and the menu's sign-out
@@ -83,9 +97,10 @@ export function PendingNotice({ onReview, onDiscard, inert }) {
  * whether the account has pending input in storage (`has()`, the warning is shown first) and removes
  * it with the in-memory value (`remove()`, on confirming, before the sign-out request is sent).
  * `accountId` is the account the page shows; My account shows that account only (pull request 14,
- * review round 1). `projectsCurrent` is true on the projects list, whose link is then the current page.
+ * review round 1). `projectsCurrent` is true on the projects list, whose link is then the current page;
+ * `administrationCurrent` inside Administration, whose link is then the current page (story 1.10, D-1).
  */
-export function AccountMenu({ name, role, accountId = null, projectsCurrent = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, pendingInput, myAccountRequest = 0, pendingSignOut }) {
+export function AccountMenu({ name, role, accountId = null, projectsCurrent = false, administrationCurrent = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, pendingInput, myAccountRequest = 0, pendingSignOut }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -114,18 +129,16 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
   const administratorNow = useRef(isAdministrator);
   useLayoutEffect(() => { administratorNow.current = isAdministrator; }, [isAdministrator]);
 
-  // "Invite a person" removed while it had focus (the role dropped with the menu open): focus would
-  // fall to the page, so it returns to this menu's button (whole-story review of story 1.9, finding
-  // 3). The ref is detached before the item leaves the document, so focus is still on it then.
-  const inviteItem = useRef(null);
-  const inviteItemLostFocus = useRef(false);
-  const inviteItemRef = useCallback((node) => {
-    if (node === null && inviteItem.current && document.activeElement === inviteItem.current) inviteItemLostFocus.current = true;
-    inviteItem.current = node;
-  }, []);
+  // An administrator's item ("Administration", "Invite a person") removed while it had focus (the
+  // role dropped with the menu open): focus would fall to the page, so it returns to this menu's
+  // button (whole-story review of story 1.9, finding 3; story 1.10, D-1). Each ref is detached before
+  // its item leaves the document, so focus is still on it then.
+  const roleItemLostFocus = useRef(false);
+  const administrationItemRef = useRoleItemRef(roleItemLostFocus);
+  const inviteItemRef = useRoleItemRef(roleItemLostFocus);
   useLayoutEffect(() => {
-    if (!inviteItemLostFocus.current) return;
-    inviteItemLostFocus.current = false;
+    if (!roleItemLostFocus.current) return;
+    roleItemLostFocus.current = false;
     // Only when focus did fall to the page: choosing the item itself closes the menu and opens the panel.
     const active = document.activeElement;
     if (!isAdministrator && (active === null || active === document.body)) trigger.current?.focus();
@@ -286,6 +299,11 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
           <a href="/projects" className="account-item" aria-current={projectsCurrent ? 'page' : undefined}>
             <Folders size={18} aria-hidden="true"/>Projects
           </a>
+          {isAdministrator && (
+            <a ref={administrationItemRef} href="/administration/users" className="account-item" aria-current={administrationCurrent ? 'page' : undefined}>
+              <ShieldCheck size={18} aria-hidden="true"/>Administration
+            </a>
+          )}
           <button type="button" className="account-item" onClick={openMyAccount}>
             <UserGear size={18} aria-hidden="true"/>My account
           </button>
