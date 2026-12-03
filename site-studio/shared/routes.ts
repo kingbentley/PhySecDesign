@@ -698,8 +698,8 @@ export const ROUTES = {
     input: projectMembersInput,
     reply: projectMembersReply,
     summary:
-      "A project's members, for a signed-in administrator: each member's account, current name and email, role, version " +
-      "and when it was added, sorted by name, then email.",
+      "A project's members, for a signed-in administrator: each member's account, current name and email, role, version, " +
+      "when it was added and whether the account is active, sorted by name, then email.",
     class: "administratorOnly",
     projectField: "projectId",
   }),
@@ -711,7 +711,7 @@ export const ROUTES = {
     reply: projectMemberReply,
     summary:
       "Adds an existing account to a project as Editor or Viewer, for a signed-in administrator and the account the page " +
-      "shows; answers the member with its version.",
+      "shows; answers the member with its version; refuses a deactivated account.",
     class: "administratorOnly",
     projectField: "projectId",
     bindsAccount: true,

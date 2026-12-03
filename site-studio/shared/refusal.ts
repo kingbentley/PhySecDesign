@@ -95,6 +95,8 @@ export const REFUSALS = {
     status: 409,
     message: "This person's access to the project was changed or removed by someone else. Nothing was changed. Read the members again.",
   },
+  // An add of a deactivated account to a project (story 1.9, D-7; wording.md). Writes nothing.
+  account_deactivated: { status: 409, message: "This account is deactivated. Reactivate it first. Nothing was changed." },
   // Account administration (story 1.9, D-3, D-5; wording.md): a role change whose version differs
   // from the account's (a request for the state it already has included), and a demotion that would
   // leave no active administrator. Each writes nothing.

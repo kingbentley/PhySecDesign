@@ -20,8 +20,11 @@ import { USERS_TABLE } from "./setupStore";
 //   Each is called by its operation in the installation object inside one `transactionSync`, right
 //   after the gate's `decide` admitted the request in the same step, and works for the gate's actor
 //   (D-8), never a body field. The access rules are the gate's; the refusals here are the
-//   membership's own (`member_exists`, `account_not_found`, `membership_changed`), and each writes
-//   nothing.
+//   membership's own (`member_exists`, `account_not_found`, `account_deactivated`,
+//   `membership_changed`), and each writes nothing.
+// - A deactivated account (story 1.9, D-7) keeps its rows, so reactivation restores the same projects
+//   and roles; the read lists it with `active: false`, an add of it is refused `account_deactivated`,
+//   and a role change or removal of it works as for an active account.
 // - Members live only here: no operation of this object is on the revision restore path, so a
 //   restore leaves members and roles unchanged (standing rule 9, D-12). No revision restore exists
 //   yet; the story that builds one tests that it leaves them unchanged.
@@ -52,10 +55,11 @@ export interface MembershipRow {
   version: number;
 }
 
-/** A member's account as a reply shows it: its current name and email (D-10). */
+/** A member's account as a reply shows it: its current name and email (D-10), and whether it is active (story 1.9, D-7). */
 interface MemberAccount {
   name: string;
   email: string;
+  active: number;
 }
 
 export class MembershipStore {
@@ -85,12 +89,14 @@ export class MembershipStore {
 
   /**
    * The project's members (D-10): only rows with a role, each with the account's current name and
-   * email, sorted by name with story 1.7's collator, then by email. Synchronous and read-only.
+   * email and whether it is active (story 1.9, D-7), sorted by name with story 1.7's collator, then
+   * by email. Synchronous and read-only.
    */
   members(projectId: string): ProjectMembersReply {
     const rows = this.sql
-      .exec<{ account_id: string; name: string; email: string; role: string; version: number; added_at: number }>(
-        `SELECT m.account_id AS account_id, u.name AS name, u.email AS email, m.role AS role, m.version AS version, m.added_at AS added_at
+      .exec<{ account_id: string; name: string; email: string; active: number; role: string; version: number; added_at: number }>(
+        `SELECT m.account_id AS account_id, u.name AS name, u.email AS email, u.active AS active, m.role AS role, m.version AS version,
+                m.added_at AS added_at
            FROM ${PROJECT_MEMBERS_TABLE} m JOIN ${USERS_TABLE} u ON u.id = m.account_id
            WHERE m.project_id = ? AND m.role IS NOT NULL`,
         projectId,
@@ -105,6 +111,7 @@ export class MembershipStore {
         role: row.role as MembershipRole,
         version: row.version,
         addedAt: new Date(row.added_at).toISOString(),
+        active: row.active === 1,
       })),
     };
   }
@@ -113,12 +120,15 @@ export class MembershipStore {
    * Adds `memberId` to the project as `role`, recording `actor` (its id and name at the time, `via`)
    * and `decideAt` as the adder and the time. A new pair gets version 1; a removed row is reused with
    * the next version (D-1), so a page holding a version from before the removal is refused. Refuses,
-   * writing nothing: `account_not_found` when no account has the id; `member_exists` when the row has
-   * a role. Synchronous: call it in the operation's deciding step, after the gate admitted it.
+   * writing nothing, in this order: `account_not_found` when no account has the id;
+   * `account_deactivated` when the account is inactive (story 1.9, D-7), whether or not it is a
+   * member; `member_exists` when the row has a role. Synchronous: call it in the operation's deciding
+   * step, after the gate admitted it.
    */
   addMember(actor: Actor, projectId: string, memberId: string, role: MembershipRole, decideAt: number): ProjectMember {
     const account = this.account(memberId);
     if (!account) throw new OperationRefusal("account_not_found");
+    if (account.active !== 1) throw new OperationRefusal("account_deactivated");
     const existing = this.membershipRow(projectId, memberId);
     if (existing?.role) throw new OperationRefusal("member_exists");
     const version = existing ? existing.version + 1 : 1;
@@ -182,6 +192,8 @@ export class MembershipStore {
   }
 
   private account(accountId: string): MemberAccount | null {
-    return this.sql.exec<{ name: string; email: string }>(`SELECT name, email FROM ${USERS_TABLE} WHERE id = ?`, accountId).toArray()[0] ?? null;
+    return (
+      this.sql.exec<{ name: string; email: string; active: number }>(`SELECT name, email, active FROM ${USERS_TABLE} WHERE id = ?`, accountId).toArray()[0] ?? null
+    );
   }
 }

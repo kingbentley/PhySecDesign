@@ -11,9 +11,13 @@ import { newSessionToken, sessionCookieName, sessionTokenHash } from "../server/
 import { HSTS_HEADER, HSTS_VALUE } from "../server/httpsRedirect";
 import type { Env } from "../server/env";
 import type { Installation } from "../server/installation/Installation";
+import { USERS_TABLE } from "../server/installation/setupStore";
 import { SESSION_ROTATIONS_TABLE, SESSIONS_TABLE, SIGNIN_TABLES } from "../server/installation/signInStore";
 import {
   completeSetup,
+  gateAccountOn,
+  gateAdministrator,
+  GATE_PASSWORD,
   installationFor,
   jarFrom,
   ORIGIN,
@@ -21,13 +25,16 @@ import {
   readSession,
   refusalOf,
   seedAccount,
+  SECOND_STEP_PATH,
   SETUP_PATH,
   SIGN_IN_PATH,
   setCookiesOf,
   signedIn,
   signIn,
   signOut,
+  turnedOnByRoutes,
   wholeReply,
+  type GateBrowser,
   type Installed,
   type ParsedCookie,
 } from "./signin-helpers";
@@ -760,5 +767,117 @@ describe("two installations (CAP-10, local part)", { timeout: 60_000 }, () => {
     const underB = await readSession(b.env, { cookies: { [sessionCookieName(idB)]: tokenA } });
     expectClearsSession(underB, idB);
     expect(await underB.json()).toMatchObject({ signedIn: false });
+  });
+});
+
+// Sign-in and deactivation (story 1.9, spec 3; criteria 2 and 5, CAP-2, CAP-3; D-9; deferred rows B3
+// and C1). No sign-in code changed for it: the attempt treats an inactive account as a stand-in, the
+// completion re-checks that the account is active, and the deactivating step deletes the sign-in
+// tickets (D-1). The account is deactivated and reactivated through the administration routes.
+
+function setActive(admin: GateBrowser, path: string, userId: string, version: number) {
+  return post(admin.installed.env, path, { accountId: admin.accountId, userId, version }, { cookies: admin.cookies });
+}
+
+function sessionsFor(installed: Installed, userId: string): Promise<number> {
+  return runInDurableObject(installed.stub, (_instance, state) =>
+    Number(state.storage.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${SESSIONS_TABLE} WHERE user_id = ?`, userId).one().n),
+  );
+}
+
+/** The parts of a reply a refusal must share: the status, the body and the headers, Date left out. */
+async function comparable(response: Response) {
+  const whole = await wholeReply(response);
+  return { ...whole, headers: whole.headers.filter(([name]) => name !== "date") };
+}
+
+describe("sign-in and deactivation (story 1.9, criteria 2 and 5; D-9)", { timeout: 300_000 }, () => {
+  it("refuses a deactivated account's right password with the one signin_failed reply, the same as a wrong password's and an unknown email's: no cookie, no session (criterion 2; row C1)", async () => {
+    const ann = await gateAdministrator("signin-deactivated", undefined, { email: "ann@acme.test", name: "Ann Admin" });
+    const { installed } = ann;
+    const eve = await gateAccountOn(installed, { email: "eve@acme.test", name: "Eve Person" });
+    expect((await setActive(ann, ROUTES.accountDeactivate.path, eve.accountId, 1)).status).toBe(200);
+    expect(await sessionsFor(installed, eve.accountId)).toBe(0);
+
+    const refused = await signIn(installed.env, eve.email, GATE_PASSWORD);
+    await refusalOf(refused.clone(), [eve.email, GATE_PASSWORD]);
+    const reply = await comparable(refused);
+    expect(reply.status).toBe(401);
+    expect(JSON.parse(reply.body)).toEqual({ error: { code: "signin_failed", message: REFUSALS.signin_failed.message } });
+    expect(reply.headers.some(([name]) => name === "set-cookie" || name === "retry-after")).toBe(false);
+    expect(await comparable(await signIn(installed.env, eve.email, WRONG))).toEqual(reply);
+    expect(await comparable(await signIn(installed.env, "nobody@acme.test", GATE_PASSWORD))).toEqual(reply);
+    expect(await sessionsFor(installed, eve.accountId)).toBe(0);
+  });
+
+  it("refuses a sign-in whose account is deactivated between the password step and the completion signin_failed, writing no session: through the route, and by a write that leaves the ticket (criterion 2; row B3)", async () => {
+    let between: (() => Promise<void>) | null = null;
+    const ann = await gateAdministrator(
+      "signin-deactivated-mid-flight",
+      async (operation, _init, send) => {
+        if (operation === "completeSignIn" && between) {
+          const work = between;
+          between = null;
+          await work();
+        }
+        return send();
+      },
+      { email: "ann@acme.test", name: "Ann Admin" },
+    );
+    const { installed } = ann;
+    const eve = await gateAccountOn(installed, { email: "eve@acme.test", name: "Eve Person" });
+    const fay = await gateAccountOn(installed, { email: "fay@acme.test", name: "Fay Person" });
+
+    // Through the deactivation route: the deactivating step also deletes the sign-in ticket (D-1).
+    between = async () => {
+      expect((await setActive(ann, ROUTES.accountDeactivate.path, eve.accountId, 1)).status).toBe(200);
+    };
+    const viaRoute = await signIn(installed.env, eve.email, GATE_PASSWORD);
+    expect(between).toBeNull();
+    expect(viaRoute.status).toBe(401);
+    expect(await refusalOf(viaRoute.clone(), [eve.email, GATE_PASSWORD])).toEqual({ code: "signin_failed", message: REFUSALS.signin_failed.message });
+    expect(setCookiesOf(viaRoute)).toEqual([]);
+    expect(await sessionsFor(installed, eve.accountId)).toBe(0);
+
+    // By a write of `active` alone, which leaves the ticket: the completion's own re-check refuses it.
+    // The write is not a deactivation (Fay keeps her session and her version); it only isolates the
+    // re-check, so Fay is not used again.
+    between = async () => {
+      await runInDurableObject(installed.stub, (_instance, state) => void state.storage.sql.exec(`UPDATE ${USERS_TABLE} SET active = 0 WHERE id = ?`, fay.accountId));
+    };
+    const viaWrite = await signIn(installed.env, fay.email, GATE_PASSWORD);
+    expect(between).toBeNull();
+    expect(viaWrite.status).toBe(401);
+    expect(await refusalOf(viaWrite.clone(), [fay.email, GATE_PASSWORD])).toEqual({ code: "signin_failed", message: REFUSALS.signin_failed.message });
+    expect(setCookiesOf(viaWrite)).toEqual([]);
+    // Fay's session from before the write is her only one: the completion wrote none.
+    expect(await sessionsFor(installed, fay.accountId)).toBe(1);
+  });
+
+  it("signs a reactivated account in with its original password; with two-step verification on, the second step is still asked and then signs in (criterion 5)", async () => {
+    const ann = await gateAdministrator("signin-reactivated", undefined, { email: "ann@acme.test", name: "Ann Admin" });
+    const { installed } = ann;
+    const eve = await gateAccountOn(installed, { email: "eve@acme.test", name: "Eve Person" });
+    const pat = await gateAccountOn(installed, { email: "pat@acme.test", name: "Pat Person" });
+    const on = await turnedOnByRoutes(installed.env, pat.cookies, GATE_PASSWORD);
+    for (const who of [eve, pat]) {
+      expect((await setActive(ann, ROUTES.accountDeactivate.path, who.accountId, 1)).status).toBe(200);
+      expect((await signIn(installed.env, who.email, GATE_PASSWORD)).status).toBe(401);
+      expect((await setActive(ann, ROUTES.accountReactivate.path, who.accountId, 2)).status).toBe(200);
+    }
+
+    const back = await signIn(installed.env, eve.email, GATE_PASSWORD);
+    expect(back.status, await back.clone().text()).toBe(200);
+    expect(await back.json()).toEqual({ name: "Eve Person" });
+    expect(await (await readSession(installed.env, { cookies: jarFrom(back) })).json()).toMatchObject({ signedIn: true, accountId: eve.accountId });
+
+    const pending = await signIn(installed.env, pat.email, GATE_PASSWORD);
+    expect(pending.status).toBe(200);
+    expect(await pending.json()).toEqual({ secondStep: true });
+    expect(await sessionsFor(installed, pat.accountId)).toBe(0);
+    const done = await post(installed.env, SECOND_STEP_PATH, { method: "code", code: await on.codes.next() }, { cookies: jarFrom(pending) });
+    expect(done.status, await done.clone().text()).toBe(200);
+    expect(await done.json()).toEqual({ name: "Pat Person" });
+    expect(await sessionsFor(installed, pat.accountId)).toBe(1);
   });
 });

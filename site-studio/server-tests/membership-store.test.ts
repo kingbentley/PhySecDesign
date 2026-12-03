@@ -5,7 +5,7 @@ import { callObject } from "../server/objects/call";
 import { INSTALLATION_NAME } from "../server/env";
 import { MEMBERSHIP_ROUTES, type Installation } from "../server/installation/Installation";
 import { PROJECT_MEMBERS_TABLE } from "../server/installation/membershipStore";
-import { gateAccountOn, gateAdministrator, gateInputFor, projectCreatedBy, type GateBrowser, type Installed } from "./signin-helpers";
+import { gateAccountOn, gateAdministrator, gateInputFor, post, projectCreatedBy, type GateBrowser, type Installed } from "./signin-helpers";
 
 // The membership operations in the installation object on their own (story 1.8, spec 3; D-1, D-2,
 // D-10, D-12): the route each accepts, the decision and the work in one synchronous step, and
@@ -74,6 +74,51 @@ describe("the membership operations (story 1.8, D-2, D-10)", { timeout: 120_000 
       state.storage.sql.exec(`SELECT added_by, added_by_name, added_via FROM ${PROJECT_MEMBERS_TABLE} WHERE project_id = ?`, project).toArray(),
     );
     expect(row).toEqual([{ added_by: admin.accountId, added_by_name: "Dana Admin", added_via: null }]);
+  });
+});
+
+describe("a deactivated account's membership (story 1.9, spec 3; D-7, deferred row A4)", { timeout: 300_000 }, () => {
+  it("refuses adding an inactive account account_deactivated, after account_not_found and before member_exists, writing nothing; a role change and a removal of an inactive member succeed", async () => {
+    const { installed } = admin;
+    const id = installed.env.INSTALLATION.idFromName(INSTALLATION_NAME);
+    const call = (operation: string, input: Record<string, unknown>) => callObject(installed.env.INSTALLATION, id, operation, input);
+    const q = await projectCreatedBy(admin, "Deactivated members");
+    // The members read binds no account; the three changes bind the page's.
+    const gate = (route: string) => gateInputFor(route, admin.cookies, { project: q, account: route === "projectMembers" ? null : admin.accountId });
+    const deactivate = async (userId: string) => {
+      const response = await post(installed.env, ROUTES.accountDeactivate.path, { accountId: admin.accountId, userId, version: 1 }, { cookies: admin.cookies });
+      expect(response.status, await response.clone().text()).toBe(200);
+    };
+    // Mel is a Viewer of Q, then deactivated; Dee was never a member, and is deactivated.
+    const mel = await gateAccountOn(installed, { email: "mel@acme.test", name: "Mel Member" });
+    const dee = await gateAccountOn(installed, { email: "dee@acme.test", name: "Dee Deactivated" });
+    expect(await call("addProjectMember", { gate: gate("projectMemberAdd"), memberId: mel.accountId, role: "viewer" })).toMatchObject({ ok: true, value: { version: 1 } });
+    await deactivate(mel.accountId);
+    await deactivate(dee.accountId);
+
+    const before = await memberRows(installed);
+    const add = (memberId: string) => call("addProjectMember", { gate: gate("projectMemberAdd"), memberId, role: "editor" });
+    expect(await add(crypto.randomUUID())).toMatchObject({ ok: false, status: 404, body: { error: { code: "account_not_found" } } });
+    expect(await add(dee.accountId)).toMatchObject({ ok: false, status: 409, body: { error: { code: "account_deactivated" } } });
+    // Mel's row has a role, so the add would be member_exists for an active account: the inactive check comes first.
+    expect(await add(mel.accountId)).toMatchObject({ ok: false, status: 409, body: { error: { code: "account_deactivated" } } });
+    expect(await memberRows(installed)).toBe(before);
+
+    // The read lists Mel, inactive, with her row as it was.
+    expect(await call("projectMembers", { gate: gate("projectMembers") })).toMatchObject({
+      ok: true,
+      value: { members: [{ accountId: mel.accountId, name: "Mel Member", role: "viewer", version: 1, active: false }] },
+    });
+    // A role change and a removal work whatever the account's state.
+    expect(await call("changeProjectMemberRole", { gate: gate("projectMemberRole"), memberId: mel.accountId, role: "editor", version: 1 })).toMatchObject({
+      ok: true,
+      value: { accountId: mel.accountId, role: "editor", version: 2 },
+    });
+    expect(await call("removeProjectMember", { gate: gate("projectMemberRemove"), memberId: mel.accountId, version: 2 })).toMatchObject({ ok: true });
+    // A removed row of an inactive account is not added again either.
+    const removed = await memberRows(installed);
+    expect(await add(mel.accountId)).toMatchObject({ ok: false, status: 409, body: { error: { code: "account_deactivated" } } });
+    expect(await memberRows(installed)).toBe(removed);
   });
 });
 

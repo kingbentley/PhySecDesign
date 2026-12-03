@@ -819,7 +819,10 @@ export const HANDLERS: RouteHandlers = {
     const { namespace, id } = installation(env);
     const listed = await callObject<ProjectMembersReply>(namespace, id, "projectMembers", { gate: context.gate }, { idempotent: true });
     if (!listed.ok) return listed;
-    return { ok: true, value: { members: listed.value.members.map((member) => ({ ...memberReply(member), addedAt: member.addedAt })) } };
+    return {
+      ok: true,
+      value: { members: listed.value.members.map((member) => ({ ...memberReply(member), addedAt: member.addedAt, active: member.active })) },
+    };
   },
 
   // Adding a member: a write, never retried after a bare reset (a retry could answer member_exists
