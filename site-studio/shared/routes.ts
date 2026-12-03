@@ -768,7 +768,8 @@ export const ROUTES = {
     reply: accountEntry,
     summary:
       "Changes an account's installation role, given the version the page read, for a signed-in administrator and the " +
-      "account the page shows; refuses to demote the last active administrator.",
+      "account the page shows; a demotion cancels the account's unused invitations; refuses to demote the last active " +
+      "administrator.",
     class: "administratorOnly",
     bindsAccount: true,
     countsAsUse: true,

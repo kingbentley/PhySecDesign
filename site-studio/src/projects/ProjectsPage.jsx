@@ -78,6 +78,10 @@ function CreateForm({ accountId, onCancel, onCreated, onUnsettled, onLateSuccess
       inFlight.current = false;
       if (live.current) setSending(false);
     }
+    // The session read after `account_changed` (E11) or a demoted administrator's create (story 1.9's
+    // D-10, review finding E11) is the page's: it runs even when the form has closed meanwhile, so the
+    // page learns the new account or role at once (pull request 20, review round 1, finding 1).
+    if (result.kind === 'accountChanged' || result.kind === 'adminOnly') onAccountChanged?.();
     if (!live.current || result.kind === 'created') return;
     if (result.kind === 'field') {
       setError(result.message);
@@ -90,10 +94,6 @@ function CreateForm({ accountId, onCancel, onCreated, onUnsettled, onLateSuccess
     }
     setAlert({ message: result.message, at: Date.now() });
     if (result.kind === 'noAnswer') onUnsettled();
-    if (result.kind === 'accountChanged') onAccountChanged?.();
-    // A demoted administrator's create (story 1.9's D-10, review finding E11): the session is read,
-    // so the page learns the new role at once, and Create project goes with it.
-    if (result.kind === 'adminOnly') onAccountChanged?.();
   }
 
   const hintId = `${fieldId}-hint`;

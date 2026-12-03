@@ -100,9 +100,6 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
   }, [warning]);
   // The invite panel's component once loaded and chosen (story 1.4); null while it is closed.
   const [InvitePanel, setInvitePanel] = useState(null);
-  // Whether the open panel shows a just-made link (story 1.9's D-10): it then stays after the role
-  // drops, until the person closes it, as the link is shown once and the invitation is live.
-  const [inviteLinkShown, setInviteLinkShown] = useState(false);
   // The My account dialog's component once loaded and chosen (story 1.5); null while it is closed.
   const [MyAccount, setMyAccount] = useState(null);
   const root = useRef(null);
@@ -144,7 +141,6 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
       // The role dropped while the panel's code was loading: it is not opened (story 1.9's D-10).
       if (!administratorNow.current) return;
       setOpen(false);
-      setInviteLinkShown(false);
       setInvitePanel(() => module.default);
       onDeliberateOpening?.();
     } catch {
@@ -154,19 +150,19 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
 
   function closeInvite() {
     setInvitePanel(null);
-    setInviteLinkShown(false);
     trigger.current?.focus();
   }
 
   // The role dropped (a session read applied it, story 1.9's D-10; deferred row A1): the open panel
-  // closes, its state is dropped and focus returns to this menu's button, unless it shows a just-made
-  // link. The panel is no longer drawn from the render that applied the role; this runs before the
-  // browser paints that render.
+  // closes, its state is dropped and focus returns to this menu's button, even when it shows a
+  // just-made link: the demotion cancelled that invitation (D-8; pull request 20, review round 1,
+  // finding 2). The panel is no longer drawn from the render that applied the role; this runs before
+  // the browser paints that render.
   useLayoutEffect(() => {
-    if (!InvitePanel || isAdministrator || inviteLinkShown) return;
+    if (!InvitePanel || isAdministrator) return;
     closeInvite();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- closeInvite reads only refs and setters
-  }, [InvitePanel, isAdministrator, inviteLinkShown]);
+  }, [InvitePanel, isAdministrator]);
 
   async function openMyAccount() {
     setError('');
@@ -307,8 +303,8 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
           )}
         </div>
       )}
-      {InvitePanel && (isAdministrator || inviteLinkShown) && (
-        <InvitePanel onClose={closeInvite} onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} onLinkShown={setInviteLinkShown}/>
+      {InvitePanel && isAdministrator && (
+        <InvitePanel onClose={closeInvite} onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}/>
       )}
       {MyAccount && (
         <MyAccount

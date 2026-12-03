@@ -14,14 +14,14 @@ Exact text for every refusal this story adds or reuses. ‹…› marks a value 
 
 | Code | Text | New use |
 |---|---|---|
-| `access_changed` | Your access does not allow this, or it has changed. Nothing was changed. | Every gated request of a session ended by deactivation, while the account stays deactivated (D-2). Its comment in `shared/refusal.ts` also names "or a session ended by deactivation (story 1.9)". |
+| `access_changed` | Your access does not allow this, or it has changed. Nothing was changed. | Every gated request of a session ended by deactivation, while the account stays deactivated (D-2). (Clarified 2026-12-03, pull request 20 review round 1: past the session's kept time the answer is `not_signed_in`, as that row says.) Its comment in `shared/refusal.ts` also names "or a session ended by deactivation (story 1.9)". |
 | `account_not_found` | There is no such account on this installation. | An unknown `userId` on the three changes (D-4) |
 | `administrator_only` | Only an administrator can do this. | The accounts read and the three changes by a standard user; the second of two simultaneous requests whose caller the first demoted (D-5) |
 | `account_changed` | This page was showing a different account from the one now signed in. Nothing was changed. | The three changes with another page's `accountId` (D-4) |
 | `not_signed_in` | Sign in to do this. | An old cookie after reactivation or past its kept time; D-2's named exceptions |
 | `signin_failed` | That email and password do not match. | Sign-in of a deactivated account, and its completion after a deactivation (D-9) |
 | `second_step_expired` | This sign-in has expired. Sign in again with your email and password. | The second step after a deactivation removed the pending sign-in (D-9) |
-| `invitation_unusable` | This invitation link no longer works. It may have been used, replaced by a newer invitation, or expired. Ask an administrator for a new one. | A link of an invitation cancelled by its sender's deactivation (D-8); story 1.11 gives cancelled links their own wording |
+| `invitation_unusable` | This invitation link no longer works. It may have been used, replaced by a newer invitation, or expired. Ask an administrator for a new one. | A link of an invitation cancelled by its sender's deactivation (D-8) or (amended 2026-12-03, following Kevin's ruling of that day extending D-8) its sender's demotion; story 1.11 gives cancelled links their own wording |
 | `invalid_input` | (story 1.1's text, naming the field) | A malformed `userId`, `role` or `version` (D-4) |
 | `origin_refused` | (story 1.3's text) | The three changes without the app's header or from another origin (standing rule 13) |
 
@@ -34,6 +34,6 @@ No new text. The deactivated person sees story 1.6's session-ended dialog, uncha
 | Route | Summary |
 |---|---|
 | `accounts` | The installation's accounts, for a signed-in administrator: each account's identifier, name, email, installation role, whether it is active, and version, sorted by name, then email. |
-| `accountRole` | Changes an account's installation role, given the version the page read, for a signed-in administrator and the account the page shows; refuses to demote the last active administrator. |
+| `accountRole` | Changes an account's installation role, given the version the page read, for a signed-in administrator and the account the page shows; a demotion cancels the account's unused invitations; refuses to demote the last active administrator. (Amended 2026-12-03, following Kevin's ruling of that day that a demotion cancels the invitations the account sent.) |
 | `accountDeactivate` | Deactivates an account, given the version the page read, for a signed-in administrator and the account the page shows: it cannot sign in, every session it had ends, and its unused invitations are cancelled; refuses the last active administrator. |
 | `accountReactivate` | Reactivates a deactivated account, given the version the page read, for a signed-in administrator and the account the page shows; its earlier sessions stay ended. |

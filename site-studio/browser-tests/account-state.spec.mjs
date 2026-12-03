@@ -386,7 +386,47 @@ test("Demoted, acts first: a create sent from the open Create project form after
   expect(await documentMarked(page), "the page did not reload").toBe(true);
 });
 
-test("Demoted with link shown: a panel showing a just-made link stays after a demotion until it is closed; then no Invite a person (D-10, review finding E12; axe)", async ({ page, playwright }, testInfo) => {
+test("Demoted, acts first, panel closed before the reply: an invite refused administrator_only after the panel closed still brings the session read, and Invite a person goes (D-10; pull request 20, review round 1, finding 1)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("closedfirst", testInfo), name: "Cleo Closed First", role: "administrator" });
+  await openList(page, origin, person);
+  await openInvite(page);
+  const panel = invitePanel(page);
+  await panel.getByLabel("Email").fill(emailFor("closedinvitee", testInfo));
+  await panel.getByLabel("Name").fill("Cal Closed Invitee");
+  await markDocument(page);
+  await asSecond(playwright, origin, (api) => api.setRole(person.email, "standard"));
+  // The invite's reply is held until the panel has closed.
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let asked = false;
+  await page.route(pathIs("/api/v1/invitations"), async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    asked = true;
+    await held;
+    await route.continue();
+  });
+  // Sent and closed from the keyboard, so both browsers act the same (WebKit does not focus a
+  // clicked button).
+  await panel.getByLabel("Name").press("Enter");
+  await expect.poll(() => asked, { message: "the invite was sent" }).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(invitePanel(page)).toHaveCount(0);
+  await expect(menuButton(page)).toBeFocused();
+  const sessionReads = [];
+  page.on("request", (request) => { if (request.method() === "GET" && new URL(request.url()).pathname === SESSION_PATH) sessionReads.push(request.url()); });
+  const refused = page.waitForResponse((response) => pathIs("/api/v1/invitations")(response.url()) && response.request().method() === "POST");
+  release();
+  expect((await refused).status(), "the invite was refused").toBe(403);
+  await expect.poll(() => sessionReads.length, { message: "the refusal brought a session read" }).toBeGreaterThan(0);
+  await expect(createButton(page)).toHaveCount(0);
+  expect(await menuOffersInvite(page), "a standard user is not offered Invite a person").toBe(false);
+  await expect(invitePanel(page)).toHaveCount(0);
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+  await page.unroute(pathIs("/api/v1/invitations"));
+});
+
+test("Demoted with link shown: a panel showing a just-made link closes on the demotion's re-read with focus on the menu button, as the demotion cancelled the invitation; the link then no longer works (D-10 as changed by pull request 20, review round 1, finding 2; D-8; axe)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const person = await accountThroughApi(playwright, origin, { email: emailFor("linkshown", testInfo), name: "Lu Link Shown", role: "administrator" });
   await openList(page, origin, person);
@@ -398,36 +438,21 @@ test("Demoted with link shown: a panel showing a just-made link stays after a de
   const link = panel.getByLabel("Invitation link for Lin Linked");
   await expect(link).toBeVisible();
   const made = await link.inputValue();
+  await markDocument(page);
   await asSecond(playwright, origin, (api) => api.setRole(person.email, "standard"));
   await reread(page);
+  await expect(invitePanel(page)).toHaveCount(0);
+  await expect(menuButton(page)).toBeFocused();
   await expect(createButton(page)).toHaveCount(0);
-  await expect(invitePanel(page)).toBeVisible();
-  await expect(link).toHaveValue(made);
+  expect(await menuOffersInvite(page), "a standard user is not offered Invite a person").toBe(false);
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+  // The demotion cancelled the invitation (D-8 as extended on 2026-12-03). The link names the
+  // server's http:// origin; its path and fragment are opened on the https:// origin, as
+  // invitation.spec.mjs does.
+  const address = new URL(made);
+  await page.goto(`${origin}${address.pathname}${address.hash}`);
+  await expect(page.getByRole("heading", { name: "This invitation link no longer works." })).toBeVisible();
   await expectAccessible(page);
-  await panel.getByRole("button", { name: "Close" }).click();
-  await expect(invitePanel(page)).toHaveCount(0);
-  await expect(menuButton(page)).toBeFocused();
-  expect(await menuOffersInvite(page), "a standard user is not offered Invite a person").toBe(false);
-});
-
-test("Demoted with link shown, then Invite another person: the panel closes with focus on the menu button, as no link is shown any more (D-10)", async ({ page, playwright }, testInfo) => {
-  const { origin } = server(testInfo);
-  const person = await accountThroughApi(playwright, origin, { email: emailFor("another", testInfo), name: "Ana Another", role: "administrator" });
-  await openList(page, origin, person);
-  await openInvite(page);
-  const panel = invitePanel(page);
-  await panel.getByLabel("Email").fill(emailFor("anotherinvitee", testInfo));
-  await panel.getByLabel("Name").fill("Ari Another Invitee");
-  await panel.getByRole("button", { name: "Create invitation" }).click();
-  await expect(panel.getByLabel("Invitation link for Ari Another Invitee")).toBeVisible();
-  await asSecond(playwright, origin, (api) => api.setRole(person.email, "standard"));
-  await reread(page);
-  await expect(createButton(page)).toHaveCount(0);
-  await expect(invitePanel(page)).toBeVisible();
-  await panel.getByRole("button", { name: "Invite another person" }).click();
-  await expect(invitePanel(page)).toHaveCount(0);
-  await expect(menuButton(page)).toBeFocused();
-  expect(await menuOffersInvite(page), "a standard user is not offered Invite a person").toBe(false);
 });
 
 test("Promoted: a standard user's page gains Invite a person and Create project on a re-read, without a reload (D-10; deferred rows A1, A5)", async ({ page, playwright }, testInfo) => {
