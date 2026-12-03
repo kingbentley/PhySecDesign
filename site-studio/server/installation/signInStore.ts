@@ -1321,15 +1321,14 @@ export class SignInStore {
    *    of each tombstone (story 1.6, C1) whose successor is one of those sessions and whose `until`
    *    is after `now`, until the earlier of the tombstone's and its successor's; a hash kept twice
    *    keeps the later time;
-   * 2. deletes every session of the account with its details (`deleteSessions`), its pending second
-   *    steps and sign-in tickets, its unused account-check and password-change tickets, and its
-   *    unconfirmed two-step set-up.
+   * 2. deletes every session of the account with its details, its pending second steps and sign-in
+   *    tickets, its unused account-check and password-change tickets, and its unconfirmed two-step
+   *    set-up (`endAllSessions`, story 1.10).
    * A dead session is deleted but not kept: its cookie already answers `not_signed_in`. Keeps hashes
    * only, never a token. Synchronous: call it inside the deactivating step's `transactionSync`.
    */
   endSessionsForDeactivation(accountId: string, now: number): void {
-    const access = this.twoStep;
-    if (!access) throw new Error("The two-step rows are not attached to the sign-in store.");
+    if (!this.twoStep) throw new Error("The two-step rows are not attached to the sign-in store.");
     const [liveAt, idleAfter] = liveSessionBindings(now);
     this.exec(
       `INSERT INTO ${SESSIONS_DEACTIVATED_TABLE} (token_hash, user_id, until)
@@ -1353,11 +1352,36 @@ export class SignInStore {
       liveAt,
       idleAfter,
     );
+    this.endAllSessions(accountId);
+  }
+
+  /**
+   * Ends everything the account has in flight, keeping nothing (story 1.10, D-11, D-16): every
+   * session with its details (`deleteSessions`), its pending second steps and sign-in tickets, its
+   * unused account-check and password-change tickets, and its unconfirmed two-step set-up; exactly
+   * what a deactivation deletes. It keeps no hash and neither writes nor deletes a `session_rotations`
+   * row: a tombstone grants nothing once its successor is gone (story 1.6, C1), so its cookie then
+   * answers `not_signed_in`. Used by the administrator's email change and sign out everywhere, and
+   * by `endSessionsForDeactivation` after it has kept its hashes. Synchronous: call it inside the
+   * caller's `transactionSync`.
+   */
+  endAllSessions(accountId: string): void {
+    const access = this.twoStep;
+    if (!access) throw new Error("The two-step rows are not attached to the sign-in store.");
     this.deleteSessions("user_id = ?", accountId);
     this.exec(`DELETE FROM ${PENDING_TABLE} WHERE user_id = ?`, accountId);
     this.exec(`DELETE FROM ${TICKETS_TABLE} WHERE user_id = ?`, accountId);
     access.deleteAccountChecks(accountId);
     access.deleteSetups(accountId);
+  }
+
+  /**
+   * Deletes the failure count of one email key (story 1.10, D-11): an email change clears the new
+   * address's count, which recorded failures against an address no account held. Synchronous: call
+   * it inside the changing step.
+   */
+  clearEmailCount(emailKey: string): void {
+    this.exec(`DELETE FROM ${EMAIL_FAILURES_TABLE} WHERE email_key = ?`, emailKey);
   }
 
   /**

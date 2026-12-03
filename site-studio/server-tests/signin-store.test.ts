@@ -824,7 +824,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
     expect(await sessionsOf(name)).toHaveLength(2);
   });
 
-  it("is changed only by completeSignIn, acceptInvitation, secondStep, recordUse, endOtherSessions, changePassword, endSession, deactivateAccount and the bounded pruning; sessionInfo, accountSessions, accountProfile, changeName and reactivateAccount change nothing; session_rotations only by endOtherSessions and changePassword here", async () => {
+  it("is changed only by completeSignIn, acceptInvitation, secondStep, recordUse, endOtherSessions, changePassword, endSession, deactivateAccount, changeAccountEmail, signAccountOut and the bounded pruning; sessionInfo, accountSessions, accountProfile, changeName, reactivateAccount and renameAccount change nothing; session_rotations only by endOtherSessions and changePassword here", async () => {
     const name = "sessions-operations";
     const fingerprint = await setupCodeFingerprint("a-set-up-code-for-this-test");
     await seedUser(name, "dana@acme.test");
@@ -839,6 +839,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "accountSessions",
       "addProjectMember",
       "admit",
+      "changeAccountEmail",
       "changeAccountRole",
       "changeName",
       "changePassword",
@@ -861,11 +862,13 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "reactivateAccount",
       "recordUse",
       "removeProjectMember",
+      "renameAccount",
       "renewRecoveryCodes",
       "secondStep",
       "sessionInfo",
       "setupAttempt",
       "setupState",
+      "signAccountOut",
       "signInAttempt",
       "startTwoStep",
       "status",
@@ -1020,6 +1023,23 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         );
         return { gate: gateInputFor("accountReactivate", live.cookies, { account: live.done.account.id }), userId: other.id, version: other.version };
       },
+      // Story 1.10, spec 2: the rename of an account of its own (no session changed); the email change
+      // and sign out everywhere of accounts of their own, each signed in before the snapshot, whose
+      // session each ends (D-11, D-16).
+      renameAccount: async () => {
+        const otherId = await seedUser(name, "rae@acme.test", { userName: "Rae Other" });
+        return { gate: gateInputFor("accountRename", live.cookies, { account: live.done.account.id }), userId: otherId, name: "Rae Renamed", version: 1 };
+      },
+      changeAccountEmail: async () => {
+        const otherId = await seedUser(name, "quinn@acme.test", { userName: "Quinn Other" });
+        await signInAt(name, "quinn@acme.test", Date.now());
+        return { gate: gateInputFor("accountEmail", live.cookies, { account: live.done.account.id }), userId: otherId, email: "quinn.new@acme.test", version: 1 };
+      },
+      signAccountOut: async () => {
+        const otherId = await seedUser(name, "sol@acme.test", { userName: "Sol Other" });
+        await signInAt(name, "sol@acme.test", Date.now());
+        return { gate: gateInputFor("accountSignOut", live.cookies, { account: live.done.account.id }), userId: otherId };
+      },
     };
     const changed: string[] = [];
     const changedRotations: string[] = [];
@@ -1063,7 +1083,18 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       if ((await snapshot()) !== before) changed.push(operation);
       if ((await rotations()) !== rotationsBefore) changedRotations.push(operation);
     }
-    expect(changed.sort()).toEqual(["acceptInvitation", "changePassword", "completeSignIn", "deactivateAccount", "endOtherSessions", "endSession", "recordUse", "secondStep"]);
+    expect(changed.sort()).toEqual([
+      "acceptInvitation",
+      "changeAccountEmail",
+      "changePassword",
+      "completeSignIn",
+      "deactivateAccount",
+      "endOtherSessions",
+      "endSession",
+      "recordUse",
+      "secondStep",
+      "signAccountOut",
+    ]);
     // No fixture here presents a session to a replacing sign-in, so only the rotations write a tombstone.
     expect(changedRotations).toEqual(["endOtherSessions", "changePassword"]);
     // The project catalogue (story 1.7, spec 1): only createProject writes it.

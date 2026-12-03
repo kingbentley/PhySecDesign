@@ -939,6 +939,33 @@ export const HANDLERS: RouteHandlers = {
     return { ok: true, value: accountEntryReply(changed.value) };
   },
 
+  // The administrator's rename (story 1.10, D-10): a write, never retried after a bare reset (a
+  // retry would be refused user_changed for a change that was made).
+  async accountRename(input, env, context) {
+    const { namespace, id } = installation(env);
+    const changed = await callObject<AccountEntry>(namespace, id, "renameAccount", { gate: context.gate, userId: input.userId, name: input.name, version: input.version });
+    if (!changed.ok) return changed;
+    return { ok: true, value: accountEntryReply(changed.value) };
+  },
+
+  // The administrator's email change (story 1.10, D-11, D-12): a write, never retried after a bare
+  // reset (a retry would be refused user_changed, or not_signed_in for one's own email).
+  async accountEmail(input, env, context) {
+    const { namespace, id } = installation(env);
+    const changed = await callObject<AccountEntry>(namespace, id, "changeAccountEmail", { gate: context.gate, userId: input.userId, email: input.email, version: input.version });
+    if (!changed.ok) return changed;
+    return { ok: true, value: accountEntryReply(changed.value) };
+  },
+
+  // The administrator's sign out everywhere (story 1.10, D-16): a write, never retried after a bare
+  // reset (a retry of one's own sign-out would be refused not_signed_in for a change that was made).
+  async accountSignOut(input, env, context) {
+    const { namespace, id } = installation(env);
+    const changed = await callObject<AccountEntry>(namespace, id, "signAccountOut", { gate: context.gate, userId: input.userId });
+    if (!changed.ok) return changed;
+    return { ok: true, value: accountEntryReply(changed.value) };
+  },
+
   // The public key-state read (D-18 as ruled): read-only, so retried once after a bare reset.
   async deploymentKeyState(_input, env) {
     const { namespace, id } = installation(env);

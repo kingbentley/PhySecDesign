@@ -861,6 +861,34 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
           version: 3,
         }),
       ],
+      // Story 1.10, spec 2: the account acceptInvitation made is renamed and given a new email (each
+      // writes users with its version), then signed out everywhere (no users or invitation row
+      // written; the invitation it sent is left as it was, D-14).
+      [
+        "renameAccount",
+        async () => ({
+          gate: gateInputFor("accountRename", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }),
+          userId: value<InvitationAccepted>("acceptInvitation").account.id,
+          name: "Accepted Renamed",
+          version: 4,
+        }),
+      ],
+      [
+        "changeAccountEmail",
+        async () => ({
+          gate: gateInputFor("accountEmail", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }),
+          userId: value<InvitationAccepted>("acceptInvitation").account.id,
+          email: "accepted.new@acme.test",
+          version: 5,
+        }),
+      ],
+      [
+        "signAccountOut",
+        async () => ({
+          gate: gateInputFor("accountSignOut", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }),
+          userId: value<InvitationAccepted>("acceptInvitation").account.id,
+        }),
+      ],
       ["endSession", async () => ({ cookies: sessionCookies() })],
     ];
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
@@ -900,9 +928,11 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
     expect(insertedUsers.sort()).toEqual(["acceptInvitation", "createFirstAdministrator"]);
     // The inserts, the name change (with its version, D-3), the password change, the role change,
     // deactivation and reactivation; and (story 1.10, D-3) every operation that starts a session,
-    // which records the account's last sign-in.
+    // which records the account's last sign-in; and (story 1.10, spec 2) the administrator's rename
+    // and email change.
     expect(changedUsers.sort()).toEqual([
       "acceptInvitation",
+      "changeAccountEmail",
       "changeAccountRole",
       "changeName",
       "changePassword",
@@ -910,6 +940,7 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       "createFirstAdministrator",
       "deactivateAccount",
       "reactivateAccount",
+      "renameAccount",
       "secondStep",
     ]);
     // The project catalogue (story 1.7, spec 1): only createProject writes it.

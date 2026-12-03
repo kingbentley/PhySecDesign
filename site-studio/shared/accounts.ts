@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { memberRole, projectIdField } from "./projects";
+import { emailField, personNameField } from "./setup";
 
 // Account administration (story 1.9, D-3, D-4), written once for the browser and the server
 // (standing rule 6). An administrator reads every account, changes one's installation role, and
@@ -12,6 +13,10 @@ import { memberRole, projectIdField } from "./projects";
 // invitations, the number of active administrators and, per list, whether more than
 // USERS_READ_LIMIT exist. `accountDetail` answers one account's entry with its memberships. The
 // changes keep answering the bare entry.
+//
+// Story 1.10 (D-10, D-11, D-12, D-16) adds three changes, each answering the bare entry: the
+// administrator's rename and email change carry the version the page read (an email change raises
+// it too, D-12); sign out everywhere carries none.
 
 /** An account's identifier, as the session read answers it (story 1.6's field; `shared/routes.ts` re-exports it). */
 export const accountIdField = z.string().min(1).max(100);
@@ -23,7 +28,7 @@ export type InstallationRole = (typeof INSTALLATION_ROLES)[number];
 /** An installation role as a route takes and answers it: nothing else. */
 export const installationRole = z.enum(INSTALLATION_ROLES);
 
-/** An account's version (D-3): 1 for a new account, raised by one on every change of name, role or active state. */
+/** An account's version (D-3): 1 for a new account, raised by one on every change of name, email (story 1.10, D-12), role or active state. */
 export const accountVersionField = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 
 /** One account as the read and each change answer it (D-4). */
@@ -96,6 +101,22 @@ export const accountRoleInput = z
  * Both routes take the same input.
  */
 export const accountStateInput = z.object({ accountId: accountIdField, userId: accountIdField, version: accountVersionField }).strict();
+
+/** The administrator's rename (story 1.10, D-10): the page's account, the person, the new name and the version the page read. */
+export const accountRenameInput = z
+  .object({ accountId: accountIdField, userId: accountIdField, name: personNameField, version: accountVersionField })
+  .strict();
+
+/**
+ * The administrator's email change (story 1.10, D-11): the page's account, the person, the new email
+ * (set-up's field: trimmed and lower-cased, story 1.3's D-15) and the version the page read.
+ */
+export const accountEmailInput = z
+  .object({ accountId: accountIdField, userId: accountIdField, email: emailField, version: accountVersionField })
+  .strict();
+
+/** The administrator's sign out everywhere (story 1.10, D-16): the page's account and the person; no version. */
+export const accountSignOutInput = z.object({ accountId: accountIdField, userId: accountIdField }).strict();
 
 export type AccountEntry = z.infer<typeof accountEntry>;
 export type AccountsReply = z.infer<typeof accountsReply>;

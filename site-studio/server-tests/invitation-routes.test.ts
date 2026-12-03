@@ -616,6 +616,11 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       accountReactivate: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
       // Story 1.10, spec 1: the detail read of the administrator.
       accountDetail: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
+      // Story 1.10, spec 2: the rename, the email change and sign out everywhere, each of another
+      // account (the standard copy, with no session), at its first version where one is carried.
+      accountRename: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, userId: await standardCopy(admin) }),
+      accountEmail: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, userId: await standardCopy(admin) }),
+      accountSignOut: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, userId: await standardCopy(admin) }),
     };
     /** Another account: the administrator's row copied with a new id and email, standard; answers its id. */
     async function standardCopy(admin: Admin): Promise<string> {
@@ -696,6 +701,10 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       accountReactivate: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.accountId, version: 1 }),
       // Story 1.10, spec 1: the detail read (its person in the query string), of the administrator.
       accountDetail: (_secret, _installed, two) => ({ userId: two.accountId }),
+      // Story 1.10, spec 2: the rename, the email change and sign out everywhere, of the standard copy.
+      accountRename: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.userId, name: "Copy Renamed", version: 1 }),
+      accountEmail: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.userId, email: "copy.new@acme.test", version: 1 }),
+      accountSignOut: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.userId }),
     };
 
     const reached: Record<string, string[]> = {};
@@ -754,6 +763,10 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
     expect(reaching("reactivateAccount")).toEqual(["accountReactivate"]);
     // Story 1.10, spec 1: the detail read reaches its own operation only.
     expect(reaching("accountDetail")).toEqual(["accountDetail"]);
+    // Story 1.10, spec 2: each change reaches its own operation only.
+    expect(reaching("renameAccount")).toEqual(["accountRename"]);
+    expect(reaching("changeAccountEmail")).toEqual(["accountEmail"]);
+    expect(reaching("signAccountOut")).toEqual(["accountSignOut"]);
     expect(Object.keys(usersAdded).filter((id) => usersAdded[id] !== 0).sort()).toEqual(["acceptInvite", "setup"]);
     expect(Object.keys(reached).sort()).toEqual(Object.keys(ROUTES).sort());
   });

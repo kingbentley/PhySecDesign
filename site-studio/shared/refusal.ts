@@ -109,6 +109,11 @@ export const REFUSALS = {
     status: 409,
     message: "This is the only active administrator. Make another person an administrator first. Nothing was changed.",
   },
+  // The administrator's email change (story 1.10, D-11; wording.md): an email another account holds,
+  // active or deactivated, and an email a live invitation is waiting for. Each names the field
+  // `email` and writes nothing.
+  account_email_taken: { status: 409, message: "Another account already uses that email. Nothing was changed." },
+  account_email_invited: { status: 409, message: "An invitation is waiting for that email. Nothing was changed." },
   // A password change whose current password was wrong, or whose ticket is missing, used, expired,
   // of another purpose or of another account (story 1.6, D-5); the counts are left raised.
   account_password_wrong: { status: 403, message: "That password is not correct." },

@@ -3,7 +3,7 @@ import type { MembershipRole } from "../../shared/projects";
 import { OperationRefusal } from "../objects/ObjectBase";
 import { PROJECT_MEMBERS_TABLE } from "./membershipStore";
 import { NAME_ORDER, PROJECTS_TABLE, sortProjects } from "./projectStore";
-import type { InvitationStore } from "./invitationStore";
+import { INVITATIONS_TABLE, type InvitationStore } from "./invitationStore";
 import { USERS_TABLE } from "./setupStore";
 import type { SignInStore } from "./signInStore";
 import { TWO_STEP_TABLE } from "./twoStepStore";
@@ -45,6 +45,24 @@ import { TWO_STEP_TABLE } from "./twoStepStore";
 //   (`SignInStore.clearDeactivated`), creates no session and revives no invitation; a reactivated
 //   administrator counts again. The state the account already has, at the current version, succeeds
 //   and writes nothing. An administrator may deactivate themself while another is active (D-6).
+// - Story 1.10 (D-10, D-11, D-12, D-16) adds three changes, each allowed on oneself and on a
+//   deactivated account, each answering the bare entry:
+//   - `rename` sets an account's name, given the version the page read: `account_not_found`, then
+//     `user_changed`, then the write raising the version; the name the account already has, at the
+//     current version, writes nothing and keeps the version.
+//   - `changeEmail` sets an account's email (normalised by the route), given the version the page
+//     read: `account_not_found`; `user_changed`; the email the account already has succeeds and
+//     writes nothing; `account_email_taken` when another account holds it, active or deactivated;
+//     `account_email_invited` when a live invitation (not expired at the deciding time, not
+//     cancelled) is waiting for it; both name the field `email`. Then the email is written with the
+//     version raised (D-12) and the new address's failure count cleared (its key made before the
+//     step); for an active account `SignInStore.endAllSessions` ends everything it had in flight,
+//     keeping no hash. A deactivated account's kept hashes stay, so its old cookies still answer
+//     `access_changed`. Two-step, recovery codes, the password, memberships, the invitations the
+//     account sent and markers are unchanged (D-14), and nothing is logged (D-13).
+//   - `signOut` ends everything an active account has in flight (`endAllSessions`), taking no version
+//     and leaving it; `account_not_found` for an unknown account; a deactivated account succeeds,
+//     ending nothing.
 // - The last-administrator rule is SQL (D-5, D-12): whether the target is an active administrator
 //   the change would demote, and how many other active administrators there are, both read in the
 //   deciding step, so of two requests that would together leave none the second reads the first
@@ -234,6 +252,53 @@ export class AccountAdminStore {
     this.sql.exec(`UPDATE ${USERS_TABLE} SET active = 1, version = version + 1 WHERE id = ? AND active = 0`, userId);
     this.signIn.clearDeactivated(userId);
     return this.stored(userId);
+  }
+
+  /**
+   * Sets `userId`'s name to `name` (already trimmed by the route's field), given `baseVersion`, the
+   * version the page read (story 1.10, D-10); answers the account as stored. Refuses, writing
+   * nothing, `account_not_found`, then `user_changed`. The name it already has writes nothing and
+   * keeps the version. Synchronous: call it in the operation's deciding step, after the gate admitted it.
+   */
+  rename(userId: string, name: string, baseVersion: number): AccountEntry {
+    const current = this.checked(userId, baseVersion);
+    if (current.name === name) return entryOf(current);
+    this.sql.exec(`UPDATE ${USERS_TABLE} SET name = ?, version = version + 1 WHERE id = ? AND name != ?`, name, userId, name);
+    return this.stored(userId);
+  }
+
+  /**
+   * Sets `userId`'s email to `email` (already normalised by the route's field), given `baseVersion`
+   * (story 1.10, D-11, D-12); answers the account as stored. `emailKey` is the new address's failure
+   * key, made before the deciding step; `now` the deciding time, for whether an invitation is live.
+   * Refuses, writing nothing, in the order at the top of this file. Synchronous: call it in the
+   * operation's deciding step, after the gate admitted it.
+   */
+  changeEmail(userId: string, email: string, emailKey: string, baseVersion: number, now: number): AccountEntry {
+    const current = this.checked(userId, baseVersion);
+    if (current.email === email) return entryOf(current);
+    const taken = this.sql.exec(`SELECT 1 FROM ${USERS_TABLE} WHERE email = ? AND id != ? LIMIT 1`, email, userId).toArray().length > 0;
+    if (taken) throw new OperationRefusal("account_email_taken", "email");
+    const invited =
+      this.sql.exec(`SELECT 1 FROM ${INVITATIONS_TABLE} WHERE email = ? AND expires_at > ? AND cancelled_at IS NULL LIMIT 1`, email, now).toArray().length > 0;
+    if (invited) throw new OperationRefusal("account_email_invited", "email");
+    this.sql.exec(`UPDATE ${USERS_TABLE} SET email = ?, version = version + 1 WHERE id = ?`, email, userId);
+    this.signIn.clearEmailCount(emailKey);
+    if (current.active === 1) this.signIn.endAllSessions(userId);
+    return this.stored(userId);
+  }
+
+  /**
+   * Ends everything `userId` has in flight (story 1.10, D-16), taking no version; answers the account
+   * as stored, its version unchanged. Refuses `account_not_found` for an unknown account. A
+   * deactivated account succeeds and nothing is ended (its kept hashes stay). Synchronous: call it
+   * in the operation's deciding step, after the gate admitted it.
+   */
+  signOut(userId: string): AccountEntry {
+    const current = this.row(userId);
+    if (!current) throw new OperationRefusal("account_not_found");
+    if (current.active === 1) this.signIn.endAllSessions(userId);
+    return entryOf(current);
   }
 
   /** The account, refused `account_not_found` when unknown and `user_changed` at another version. */

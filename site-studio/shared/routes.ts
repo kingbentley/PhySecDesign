@@ -1,5 +1,16 @@
 import { z } from "zod";
-import { accountDetailInput, accountDetailReply, accountIdField, accountEntry, accountRoleInput, accountsReply, accountStateInput } from "./accounts";
+import {
+  accountDetailInput,
+  accountDetailReply,
+  accountEmailInput,
+  accountIdField,
+  accountEntry,
+  accountRenameInput,
+  accountRoleInput,
+  accountSignOutInput,
+  accountsReply,
+  accountStateInput,
+} from "./accounts";
 import { acceptInput, INVITATION_ROLES, invitationSecretField, inviteInput } from "./invitation";
 import {
   projectCreateReply,
@@ -809,6 +820,44 @@ export const ROUTES = {
     summary:
       "Reactivates a deactivated account, given the version the page read, for a signed-in administrator and the account " +
       "the page shows; its earlier sessions stay ended.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  // Story 1.10 (D-10, D-11, D-12, D-16): the administrator's rename and email change, each carrying
+  // the version the page read, and sign out everywhere, carrying none. Each binds the page's account,
+  // counts as use, is never retried after a bare reset and answers the bare entry.
+  accountRename: declareRoute({
+    id: "accountRename",
+    method: "POST",
+    path: "/api/v1/accounts/name",
+    input: accountRenameInput,
+    reply: accountEntry,
+    summary: "Changes an account's name, given the version the page read, for a signed-in administrator and the account the page shows.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  accountEmail: declareRoute({
+    id: "accountEmail",
+    method: "POST",
+    path: "/api/v1/accounts/email",
+    input: accountEmailInput,
+    reply: accountEntry,
+    summary:
+      "Changes an account's email, given the version the page read, for a signed-in administrator and the account the page " +
+      "shows: every session it had ends; refuses an email another account holds or an invitation is waiting for.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  accountSignOut: declareRoute({
+    id: "accountSignOut",
+    method: "POST",
+    path: "/api/v1/accounts/sign-out",
+    input: accountSignOutInput,
+    reply: accountEntry,
+    summary: "Ends every session of an account, for a signed-in administrator and the account the page shows.",
     class: "administratorOnly",
     bindsAccount: true,
     countsAsUse: true,

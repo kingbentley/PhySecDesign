@@ -19,10 +19,10 @@ import { OperationRefusal } from "../objects/ObjectBase";
 // writes this object (standing rule 9, CAP-11).
 //
 // An account's `version` (story 1.9, D-3) is 1 when the account is made and is raised by one by every
-// change of its name, installation role or active state, in the same write; an administrator's change
-// carries the version its page read (standing rule 1). Password, two-step and session changes leave
-// it. The column was added before the first release with no conversion (standing rule 8): a
-// development or test installation made earlier is set up again.
+// change of its name, email (story 1.10, D-12), installation role or active state, in the same write;
+// an administrator's change carries the version its page read (standing rule 1). Password, two-step
+// and session changes leave it. The column was added before the first release with no conversion
+// (standing rule 8): a development or test installation made earlier is set up again.
 //
 // An account's `last_signed_in_at` (story 1.10, D-3; UTC milliseconds) is null until its first
 // session and is written only by `SignInStore.writeSession`, in the step that stores a new session

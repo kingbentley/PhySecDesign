@@ -736,6 +736,12 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       accountReactivate: () => post(installed.env, ROUTES.accountReactivate.path, { accountId: "another-account", userId: "another-account", version: 1 }, { cookies }),
       // Story 1.10, spec 1: the detail read of an unknown account; it holds no secret or code.
       accountDetail: () => get(installed.env, `${ROUTES.accountDetail.path}?userId=${crypto.randomUUID()}`, { cookies }),
+      // Story 1.10, spec 2: the rename, the email change and sign out everywhere, each refused
+      // account_changed (nothing written, so the later calls keep this session).
+      accountRename: () => post(installed.env, ROUTES.accountRename.path, { accountId: "another-account", userId: "another-account", name: "X", version: 1 }, { cookies }),
+      accountEmail: () =>
+        post(installed.env, ROUTES.accountEmail.path, { accountId: "another-account", userId: "another-account", email: "x@acme.test", version: 1 }, { cookies }),
+      accountSignOut: () => post(installed.env, ROUTES.accountSignOut.path, { accountId: "another-account", userId: "another-account" }, { cookies }),
     };
     for (const route of ROUTE_LIST) {
       const id = route.id as RouteId;

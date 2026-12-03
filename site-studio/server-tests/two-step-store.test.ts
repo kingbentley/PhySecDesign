@@ -1235,6 +1235,46 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
           return { gate: gateInputFor("accountReactivate", sessionCookies(), { account: done!.account.id }), userId: other.id, version: other.version };
         },
       ],
+      // Story 1.10, spec 2: the rename of an account of its own changes no two-step table; the email
+      // change and sign out everywhere each delete the unconfirmed set-up of an account of their own,
+      // written before the snapshot (D-11, D-16).
+      [
+        "renameAccount",
+        async () => {
+          const other = await seedUser(name, "rae@acme.test");
+          return { gate: gateInputFor("accountRename", sessionCookies(), { account: done!.account.id }), userId: other.id, name: "Rae Renamed", version: 1 };
+        },
+      ],
+      [
+        "changeAccountEmail",
+        async () => {
+          const other = await seedUser(name, "quinn@acme.test");
+          await runInDurableObject(stubFor(name), (_instance, state) =>
+            void state.storage.sql.exec(
+              `INSERT INTO ${TWO_STEP_SETUPS_TABLE} (account_id, setup_id, secret_ciphertext, expires_at) VALUES (?, ?, 'v1.made-up', ?)`,
+              other.id,
+              "6".repeat(32),
+              Date.now() + TWO_STEP_SETUP_TTL_MS,
+            ),
+          );
+          return { gate: gateInputFor("accountEmail", sessionCookies(), { account: done!.account.id }), userId: other.id, email: "quinn.new@acme.test", version: 1 };
+        },
+      ],
+      [
+        "signAccountOut",
+        async () => {
+          const other = await seedUser(name, "sol@acme.test");
+          await runInDurableObject(stubFor(name), (_instance, state) =>
+            void state.storage.sql.exec(
+              `INSERT INTO ${TWO_STEP_SETUPS_TABLE} (account_id, setup_id, secret_ciphertext, expires_at) VALUES (?, ?, 'v1.made-up', ?)`,
+              other.id,
+              "8".repeat(32),
+              Date.now() + TWO_STEP_SETUP_TTL_MS,
+            ),
+          );
+          return { gate: gateInputFor("accountSignOut", sessionCookies(), { account: done!.account.id }), userId: other.id };
+        },
+      ],
       ["endSession", async () => ({ cookies: sessionCookies() })],
     ];
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
@@ -1265,7 +1305,19 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       if ((operation === "endOtherSessions" || operation === "changePassword") && result.ok) done = { ...done!, sessionToken: (result.value as { sessionToken: string }).sessionToken };
       if ((await snapshot()) !== before) changed.push(operation);
     }
-    expect(changed.sort()).toEqual(["accountCheck", "changePassword", "confirmTwoStep", "deactivateAccount", "endOtherSessions", "renewRecoveryCodes", "secondStep", "startTwoStep", "turnOffTwoStep"]);
+    expect(changed.sort()).toEqual([
+      "accountCheck",
+      "changeAccountEmail",
+      "changePassword",
+      "confirmTwoStep",
+      "deactivateAccount",
+      "endOtherSessions",
+      "renewRecoveryCodes",
+      "secondStep",
+      "signAccountOut",
+      "startTwoStep",
+      "turnOffTwoStep",
+    ]);
     // The project catalogue (story 1.7, spec 1): only createProject writes it.
     expect(changedProjects).toEqual(["createProject"]);
     // Project membership (story 1.8, spec 3): only the three membership changes write it.
