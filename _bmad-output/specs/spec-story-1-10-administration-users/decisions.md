@@ -183,3 +183,10 @@ Verdicts on the leftover notes of each build spec, by the orchestrator ("Claude,
   3. The change routes answer the bare entry, without the Users read's added fields. Accepted (D-2); specs 4, 6 and 7 must keep a row's other fields or read again, carried in their briefs.
   4. Every local installation must be re-created (`site-studio/.wrangler/` deleted and set up again), or every sign-in fails for want of `users.last_signed_in_at`. Accepted (D-3's stated cost); told to Kevin, nothing deleted by a session.
   5. Eleven existing test files changed beyond the spec's file list, each for the new route in an operation or route sweep or for the reply's new fields. Accepted.
+
+- **Spec 2** (commit `af0f474`; checked by the orchestrator: typecheck, 495 unit tests, 1,037 server tests in 62 files, build).
+  1. Changing one's own email, or signing oneself out everywhere, answers success without clearing the caller's cookie; the next session read clears it. Accepted, as story 1.9's self-deactivation answers the same way; spec 7's page must treat that reply as signed out and show the session-ended dialog (carried in its brief).
+  2. The new address's failure count is cleared for a deactivated account's email change too. Accepted: D-11 states the clearing without condition.
+  3. `gatedWithoutProject` gained an optional `prepare` that runs beside the gate's `identify`, so the email change's key (an HMAC) is ready before the one synchronous step. It runs for refused callers too. Accepted: it keeps story 1.9's "one await, one step" source test unchanged, and it is one key load and one HMAC that writes nothing; a later `prepare` must stay cheap and write nothing (the comment says so).
+  4. The change routes answer the bare entry (as spec 1's note 3).
+  5. Ten existing test files changed beyond the spec's file list, each to add the three routes to an operation or route sweep. Accepted.
