@@ -152,3 +152,8 @@
   - A tombstone is kept only when its successor is a live session, as D-1 words it. A cookie rotated away twice within 60 seconds (its successor itself a tombstone) is not kept, so it answers `not_signed_in`, not `access_changed`, while the account is inactive. The request is refused either way.
   - A tombstone left when the deactivated account's sign-in or invitation accept replaced another account's presented session is kept under the deactivated account, for at most 60 seconds, and answers `access_changed`. That cookie was already dead and nothing is granted.
 - **Spec 2's "tests first".** The tests and the code were written in the same pass, so no failing-first run was made; the thirteen deliberate breakages in its Build Record stand in for it (accepted by the orchestrator, 2026-12-02).
+- **Spec 3's leftover notes (Claude, accepted on Kevin's instruction, 2026-12-02).**
+  - The `projectMembers` and `projectMemberAdd` route summaries were extended to name `active` and the new refusal. They are not in `wording.md`; accepted as a direct correction.
+  - The add and role-change replies carry no `active` (D-7 adds it to the members read only). Left for story 1.12, which builds the members page.
+  - `server/api/handlers.ts` was changed beyond spec 3's file list: one mapping line that copies `active` into the members read's reply. Accepted.
+  - The deactivate and reactivate request helpers are repeated in the test files that use them. Accepted; not moved to a shared helper.
