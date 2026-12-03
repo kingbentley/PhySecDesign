@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-9-installation-roles-deactivation-and-the-last-administrator
-status: frozen 2026-12-02, on the rulings of D-1 to D-13 (all option (a)): D-3 and D-8 Kevin's, the rest Claude, accepted on Kevin's instruction, 2026-12-02
+status: done (built in specs 1 to 4, merged into develop by pull request 20 on 2026-12-03; frozen 2026-12-02, on the rulings of D-1 to D-13 (all option (a)): D-3 and D-8 Kevin's, the rest Claude, accepted on Kevin's instruction, 2026-12-02; D-8 extended by Kevin and D-10's shown-link exception withdrawn on 2026-12-03, see decisions.md)
 companions:
   - acceptance-trace.md
   - brownfield.md
