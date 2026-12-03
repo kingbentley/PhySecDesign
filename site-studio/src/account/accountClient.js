@@ -144,8 +144,10 @@ function isSession(value) {
 
 /**
  * Maps the account read's reply (`accountReply`). Returns
- * `{ kind: 'account', account: { accountId, name, email, sessions } }`, `{ kind: 'signedOut' }`
- * (`not_signed_in`) or `{ kind: 'failed' }` ("could not be loaded").
+ * `{ kind: 'account', account: { accountId, name, email, sessions } }`, `{ kind: 'signedOut', message }`
+ * (`not_signed_in`, or `access_changed` for a session ended by deactivation, story 1.9's D-10; the
+ * refusal's own message, which the form shows when the session read cannot be checked) or
+ * `{ kind: 'failed' }` ("could not be loaded").
  */
 export function accountOutcome(status, body) {
   if (status >= 200 && status < 300) {
@@ -156,14 +158,24 @@ export function accountOutcome(status, body) {
     const sessions = body.sessions.map(({ current, device, lastUsedAt, address, city, country }) => ({ current, device, lastUsedAt, address, city, country }));
     return { kind: 'account', account: { accountId: body.accountId, name: body.name, email: body.email, sessions } };
   }
-  if (isObject(body?.error) && body.error.code === 'not_signed_in') return { kind: 'signedOut' };
-  return { kind: 'failed' };
+  return signedOutOutcome(isObject(body?.error) ? body.error.code : null) ?? { kind: 'failed' };
 }
 
 const CHANGE_FIELDS = ['name', 'currentPassword', 'newPassword'];
 
 /**
- * Maps a refusal of one of the account changes. Returns one of `{ kind: 'signedOut' }`,
+ * The lost session's outcome for a refusal code, or null: `not_signed_in`, and `access_changed`,
+ * which the gate answers every request of a session ended by deactivation (story 1.9's D-10), each
+ * with its own message.
+ */
+function signedOutOutcome(code) {
+  if (code === 'not_signed_in') return { kind: 'signedOut', message: REFUSALS.not_signed_in.message };
+  if (code === 'access_changed') return { kind: 'signedOut', message: REFUSALS.access_changed.message };
+  return null;
+}
+
+/**
+ * Maps a refusal of one of the account changes. Returns one of `{ kind: 'signedOut', message }`,
  * `{ kind: 'accountChanged', message }` (D-8: shown by the form), `{ kind: 'field', field, message? }`
  * (`account_password_wrong` by Current password with its message; `invalid_input` naming a field,
  * which the page words) or `{ kind: 'refused', message }`.
@@ -175,7 +187,9 @@ export function changeRefusal(status, body, retryAfter = null) {
   const error = isObject(body?.error) ? body.error : {};
   switch (error.code) {
     case 'not_signed_in':
-      return { kind: 'signedOut' };
+      return { kind: 'signedOut', message: REFUSALS.not_signed_in.message };
+    case 'access_changed':
+      return { kind: 'signedOut', message: REFUSALS.access_changed.message };
     case 'account_changed':
       return { kind: 'accountChanged', message: REFUSALS.account_changed.message };
     case 'account_password_wrong':

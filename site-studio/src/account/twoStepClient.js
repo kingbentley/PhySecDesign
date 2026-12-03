@@ -118,7 +118,9 @@ function isStateReply(body) {
 /**
  * Maps the state read's reply to what the dialog shows. Returns one of
  * `{ kind: 'state', state: { enabled, recoveryCodesRemaining, availability, email } }`,
- * `{ kind: 'signedOut' }` (`not_signed_in`) or `{ kind: 'failed' }` ("could not be loaded").
+ * `{ kind: 'signedOut', message }` (`not_signed_in`, or `access_changed` for a session ended by
+ * deactivation, story 1.9's D-10; the refusal's own message, which the form shows when the session
+ * read cannot be checked) or `{ kind: 'failed' }` ("could not be loaded").
  */
 export function stateOutcome(status, body) {
   if (status >= 200 && status < 300) {
@@ -126,8 +128,18 @@ export function stateOutcome(status, body) {
     const { enabled, recoveryCodesRemaining, availability, email } = body;
     return { kind: 'state', state: { enabled, recoveryCodesRemaining, availability, email } };
   }
-  if (refusalOf(body).code === 'not_signed_in') return { kind: 'signedOut' };
-  return { kind: 'failed' };
+  return signedOutOutcome(refusalOf(body).code) ?? { kind: 'failed' };
+}
+
+/**
+ * The lost session's outcome for a refusal code, or null: `not_signed_in`, and `access_changed`,
+ * which the gate answers every request of a session ended by deactivation (story 1.9's D-10), each
+ * with its own message.
+ */
+function signedOutOutcome(code) {
+  if (code === 'not_signed_in') return { kind: 'signedOut', message: REFUSALS.not_signed_in.message };
+  if (code === 'access_changed') return { kind: 'signedOut', message: REFUSALS.access_changed.message };
+  return null;
 }
 
 /** True when `codes` is a set of recovery codes as the server answers them. */
@@ -138,7 +150,7 @@ function isCodeSet(codes) {
 
 /**
  * Maps a refusal of one of the account actions to what the page shows. Returns one of
- * `{ kind: 'signedOut' }`, `{ kind: 'field', field }` (`password` or `code`),
+ * `{ kind: 'signedOut', message }` (as `stateOutcome`), `{ kind: 'field', field }` (`password` or `code`),
  * `{ kind: 'expired', message }` (`two_step_setup_expired`: back to the start) or
  * `{ kind: 'refused', message }` (shown in the alert).
  * @param {number} status
@@ -149,7 +161,9 @@ export function refusalOutcome(status, body, retryAfter = null) {
   const error = refusalOf(body);
   switch (error.code) {
     case 'not_signed_in':
-      return { kind: 'signedOut' };
+      return { kind: 'signedOut', message: REFUSALS.not_signed_in.message };
+    case 'access_changed':
+      return { kind: 'signedOut', message: REFUSALS.access_changed.message };
     case 'invalid_input':
       if (error.field === 'password' || error.field === 'code') return { kind: 'field', field: error.field };
       return { kind: 'refused', message: SIGN_IN_MESSAGES.invalid_input };
@@ -207,7 +221,10 @@ export function codesOutcome(status, body, retryAfter = null) {
   return refusalOutcome(status, body, retryAfter);
 }
 
-/** Maps the turn-off reply: `{ kind: 'off' }`, or as `refusalOutcome`. */
+/**
+ * Maps the turn-off reply: `{ kind: 'off' }`, or as `refusalOutcome`.
+ * @returns {{ kind: string, message?: string, field?: string }}
+ */
 export function turnOffOutcome(status, body, retryAfter = null) {
   if (status >= 200 && status < 300) {
     if (isObject(body) && body.enabled === false) return { kind: 'off' };

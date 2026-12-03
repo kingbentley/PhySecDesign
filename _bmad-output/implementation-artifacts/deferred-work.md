@@ -266,6 +266,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-11-26, story 1.6 spec, draft, deferred-intake.md row 33): not applicable; owner unchanged, story 1.9. Story 1.6's draft spec 7 reworks the visibility check for an ended session and keeps its handling of a changed role as it is.
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 33): the spec that reworks the visibility check is now spec 7a1, not spec 7; owner unchanged, story 1.9.
   update (2026-12-02, story 1.9 spec, rulings applied, deferred-intake.md row A1): taken by story 1.9 spec 4 (D-10): a browser test of the account menu gaining and dropping "Invite a person" on a same-account re-read without a reload; when the role drops the invite panel closes, focus returns to the account menu button and its state is dropped (a panel showing a just-made link stays until closed). Story 1.7's addition (deferred-intake row 35 there, never written here) is taken too: "Create project" follows the role the same way. Open until spec 4 is built.
+  update (2026-12-02, story 1.9 spec 4): built. `browser-tests/account-state.spec.mjs` covers the menu gaining and dropping "Invite a person" and "Create project" on a same-account re-read without a reload; the open panel closes with focus on the account menu button and its state dropped; a panel showing a just-made link stays until closed. Status: closed.
 
 - source_spec: `_bmad-output/specs/spec-story-1-4-invite-a-person/stories/3-invite-panel-invitation-page-and-browser-tests.md`
   summary: On the invitation page an `updating` reply never shows the update wording: an `updating` read shows "The invitation cannot be checked … Check the connection", and an `updating` accept shows the failed-accept message, although spec 3's "Wording outside D-11" lists "Site Survey Design is updating. Try again in a moment." under Page.
@@ -841,9 +842,14 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/specs/spec-story-1-7-projects-list-and-creating-a-project/deferred-intake.md` (row 35)
   summary: Story 1.7's intake row 35 said a dated line would add that story 1.9's re-read test also covers the projects list's "Create project" control appearing and going with the role; that line never reached this file. Recorded here: story 1.9 took it (its deferred-intake row A5), with the invite-panel entry from story 1.4.
   owner: story 1.9, spec 4.
-  Status: open, taken by story 1.9 spec 4 (not yet built).
+  Status: closed, built by story 1.9 spec 4 (2026-12-02; `browser-tests/account-state.spec.mjs`).
 
 - source_spec: `_bmad-output/specs/spec-story-1-9-installation-roles-deactivation-and-the-last-administrator/stories/3-sign-in-memberships-and-names-after-deactivation.md` (leftover note 2; review finding B3)
   summary: The members read answers each member's `active` (story 1.9, D-7), but the add and role-change replies (`projectMember`) do not. A page that changes an inactive member's role learns the account's state from the read, not from the change's reply. Story 1.12, which builds the members page, decides whether the change replies should carry `active` or the page reads again.
   owner: story 1.12.
+  Status: open, deferred (2026-12-02).
+
+- source_spec: `_bmad-output/specs/spec-story-1-9-installation-roles-deactivation-and-the-last-administrator/stories/4-the-page-after-deactivation-or-a-role-change.md` (review finding V2)
+  summary: When the session read after an `access_changed` refusal cannot be checked, each form shows that refusal's own message (D-10, review finding E14); only My account's Save name is shown doing so in a browser test. The other callers (My account's other forms and load, two-step set-up, the invite panel, Create project, the projects list read, the project read) each pass `result.message` and are untested in a browser.
+  owner: a later story touching those forms.
   Status: open, deferred (2026-12-02).

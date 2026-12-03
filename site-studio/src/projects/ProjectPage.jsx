@@ -78,7 +78,7 @@ export default function ProjectPage({
     if (outcome.kind === 'signedOut') {
       // Story 1.6's E1: the session is read; signed out moves the page to the session-ended dialog
       // (or the sign-in page), which reads the record again after a same-account sign-in.
-      const lost = await (sessionLostNow.current?.() ?? Promise.resolve(null));
+      const lost = await (sessionLostNow.current?.(outcome.message) ?? Promise.resolve(null));
       if (!live.current || mine !== generation.current) return;
       if (lost) message = lost;
     }

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { REFUSALS } from "../shared/refusal.ts";
 import {
   USE_WINDOW_MS,
   createUsePing,
@@ -84,6 +85,8 @@ test("the ping's reply: signed in, refused as not signed in, or anything else", 
   assert.equal(useOutcome({ status: 200, body: { signedIn: false } }), "other");
   assert.equal(useOutcome({ status: 200, body: { signedIn: true, extra: 1 } }), "other");
   assert.equal(useOutcome({ status: 403, body: { error: { code: "origin_refused" } } }), "other");
+  // Story 1.9 (D-10): a session ended by deactivation is refused access_changed; the page reads the session.
+  assert.equal(useOutcome({ status: 403, body: { error: { code: "access_changed", message: REFUSALS.access_changed.message } } }), "signedOut");
   assert.equal(useOutcome({ status: 503, body: null }), "other");
   assert.equal(useOutcome(NO_ANSWER), "other");
   assert.equal(useOutcome(Symbol("no answer")), "other");

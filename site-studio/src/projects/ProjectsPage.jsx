@@ -70,7 +70,7 @@ function CreateForm({ accountId, onCancel, onCreated, onUnsettled, onLateSuccess
     try {
       result = await createProject({ accountId, name }, { onLateSuccess });
       // Nothing is shown until the session read answers (story 1.6's E1).
-      if (result.kind === 'signedOut') lost = await onSessionLost();
+      if (result.kind === 'signedOut') lost = await onSessionLost(result.message);
       // Still sending until the success is handled (the list read again, then the form closed), so a
       // second press cannot create the project twice (review round 1).
       if (result.kind === 'created' && live.current) await onCreated(result.project);
@@ -91,6 +91,9 @@ function CreateForm({ accountId, onCancel, onCreated, onUnsettled, onLateSuccess
     setAlert({ message: result.message, at: Date.now() });
     if (result.kind === 'noAnswer') onUnsettled();
     if (result.kind === 'accountChanged') onAccountChanged?.();
+    // A demoted administrator's create (story 1.9's D-10, review finding E11): the session is read,
+    // so the page learns the new role at once, and Create project goes with it.
+    if (result.kind === 'adminOnly') onAccountChanged?.();
   }
 
   const hintId = `${fieldId}-hint`;
@@ -155,7 +158,7 @@ export default function ProjectsPage({
   const noticeId = useId();
   const sessionLostNow = useRef(onSessionLost);
   sessionLostNow.current = onSessionLost;
-  const sessionLost = useCallback(() => sessionLostNow.current?.() ?? Promise.resolve(null), []);
+  const sessionLost = useCallback((message) => sessionLostNow.current?.(message) ?? Promise.resolve(null), []);
 
   useEffect(() => {
     live.current = true;
@@ -209,7 +212,7 @@ export default function ProjectsPage({
     if (outcome.kind === 'signedOut') {
       // Story 1.6's E1: the session is read; signed out moves the page to the session-ended dialog
       // (or the sign-in page), which reads the list again after a same-account sign-in.
-      const lost = await sessionLost();
+      const lost = await sessionLost(outcome.message);
       if (!live.current || mine !== generation.current) return null;
       if (lost) message = lost;
     }
@@ -224,6 +227,28 @@ export default function ProjectsPage({
     // is not a landing.
     read({ landing: landed }).finally(() => { if (landed) landingUsedNow.current?.(); });
   }, [landed, read]);
+
+  // The role changed (a session read applied it; story 1.9's D-10, deferred row A5): Create project
+  // follows it at once, and the list is read again, as an administrator's list differs from a
+  // standard user's; that read's answer then decides, as on any read.
+  const isAdministrator = account.role === 'administrator';
+  const shownRole = useRef(account.role);
+  // A layout effect, as the account menu's, so Create project is never drawn for a standard user.
+  useLayoutEffect(() => {
+    if (shownRole.current === account.role) return;
+    shownRole.current = account.role;
+    setCanCreate(isAdministrator);
+    read();
+  }, [account.role, isAdministrator, read]);
+
+  // Create project went with the form open: the form closes and what was typed is dropped. Focus,
+  // left on nothing as the form went, moves to the heading (the button it would return to is gone).
+  useLayoutEffect(() => {
+    if (canCreate || !formOpen) return;
+    setFormOpen(false);
+    const focused = document.activeElement;
+    if (!focused || focused === document.body) requestFocus({ heading: true });
+  }, [canCreate, formOpen, requestFocus]);
 
   // The session-ended dialog closed over this page as the same account (another account reloads):
   // the list is read again, as My account reads its data again (story 1.6, E11).

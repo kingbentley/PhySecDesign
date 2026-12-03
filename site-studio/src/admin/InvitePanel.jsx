@@ -16,7 +16,7 @@ const COPY_FAILED = 'Select the link and copy it.';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), [tabindex]:not([tabindex="-1"])';
 
-function InviteForm({ onInvited, onSessionLost }) {
+function InviteForm({ onInvited, onSessionLost, onAccountChanged }) {
   const [values, setValues] = useState(EMPTY);
   const [errors, setErrors] = useState({});
   const [general, setGeneral] = useState({ message: '' });
@@ -60,11 +60,16 @@ function InviteForm({ onInvited, onSessionLost }) {
     try {
       result = await submitInvite(input);
       // Not signed in: nothing is shown until the session read answers (E1); the form stays busy.
-      if (result.kind === 'signedOut') lost = (await onSessionLost?.()) ?? null;
+      // The read is the page's, so it runs even when the panel has closed meanwhile.
+      if (result.kind === 'signedOut') lost = (await onSessionLost?.(result.message)) ?? null;
     } finally {
       inFlight.current = false;
       if (live.current) setSending(false);
     }
+    // Otherwise a reply arriving after the panel closed (the role dropped meanwhile, say) is ignored
+    // (story 1.9's D-10, review finding E13). An invitation the server made before the demotion is
+    // then live without its link being shown: the ruled limit of E13.
+    if (!live.current) return;
     if (result.kind === 'invited') return onInvited({ name: input.name.trim(), link: result.link, expiresAt: result.expiresAt });
     if (result.kind === 'signedOut') {
       if (lost && live.current) setGeneral({ message: lost });
@@ -76,6 +81,9 @@ function InviteForm({ onInvited, onSessionLost }) {
       return;
     }
     setGeneral({ message: result.message });
+    // A demoted administrator's invite (story 1.9's D-10, review finding E11): the session is read,
+    // so the page learns the new role at once; the account menu then closes the panel.
+    if (result.kind === 'adminOnly') onAccountChanged?.();
   }
 
   const describedBy = (field) => (errors[field] ? `invite-${field}-error` : undefined);
@@ -173,14 +181,20 @@ function InviteResult({ result, onAnother }) {
 /**
  * The panel. `onClose` closes it and returns focus to the menu trigger; `onSessionLost` takes an
  * invite refused as not signed in: it reads the session first and resolves to the line the form
- * shows, or null (story 1.6, spec 7a2, E1).
+ * shows, or null (story 1.6, spec 7a2, E1). `onAccountChanged` reads the session after an invite
+ * refused `administrator_only`; `onLinkShown` is told whether a just-made link is shown, which keeps
+ * the panel open after the role drops until the person closes it (story 1.9's D-10).
  */
-export default function InvitePanel({ onClose, onSessionLost }) {
+export default function InvitePanel({ onClose, onSessionLost, onAccountChanged, onLinkShown }) {
   const headingId = useId();
   const dialog = useRef(null);
   // The link lives only in this state: closing the panel unmounts it and discards the link (D-9).
   const [result, setResult] = useState(null);
   const [form, setForm] = useState(0);
+  // Told before the browser paints, so a panel whose link has gone is never drawn for a standard user.
+  const linkShownNow = useRef(onLinkShown);
+  linkShownNow.current = onLinkShown;
+  useLayoutEffect(() => { linkShownNow.current?.(result !== null); }, [result]);
 
   // A layout effect, so Escape and the Tab trap work from the moment the panel can be seen (it
   // appears once its code has loaded; a passive effect could run after a first key press).
@@ -228,7 +242,7 @@ export default function InvitePanel({ onClose, onSessionLost }) {
         </div>
         {result
           ? <InviteResult result={result} onAnother={() => { setResult(null); setForm((count) => count + 1); }}/>
-          : <InviteForm key={form} onInvited={setResult} onSessionLost={onSessionLost}/>}
+          : <InviteForm key={form} onInvited={setResult} onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}/>}
       </div>
     </div>,
     document.body,

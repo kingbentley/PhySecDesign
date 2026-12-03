@@ -139,6 +139,9 @@ const SIGN_IN_FORM_NOT_LOADED = "The sign-in form could not be loaded. Check the
 // Shown by a form whose request was refused as not signed in while this browser is still signed in
 // as the same account (story 1.6, E1, finding 16).
 const SESSION_RENEWED = "That did not go through because your session was renewed meanwhile. Try again.";
+// What `readAfterRefusal` answers when its session read could not be checked: `sessionLost` puts the
+// refusal's own message in its place for each caller (story 1.9's D-10, review finding E14).
+const SESSION_UNCHECKED = Symbol("session unchecked");
 // A refused request's session read retired by a newer change of session is read again, this often
 // at most, before it is taken as one that cannot be checked.
 const SESSION_LOST_READS = 3;
@@ -730,15 +733,16 @@ function Start() {
   // line. Another account: the page reloads as that account (not at /invite, story 1.4's D-4).
   // Signed out: the session-ended dialog over the app (`ended`), or the full sign-in page when
   // nothing was done yet (ruling 3). A read that cannot be checked leaves the page as it is, and the
-  // form shows the refusal's own message. In `ended` (or any other kind) a late refusal is ignored:
-  // the app is inert under the dialog. Resolves to the line the form shows, or null for none.
+  // form shows the refusal's own message (`SESSION_UNCHECKED`, which `sessionLost` replaces with it:
+  // `access_changed`'s for a session ended by deactivation, story 1.9's D-10). In `ended` (or any
+  // other kind) a late refusal is ignored: the app is inert under the dialog. Resolves to the line the
+  // form shows, `SESSION_UNCHECKED`, or null for none.
   //
   // The read takes the next generation, as every session read does; if a newer change of session
   // retires it (this tab's own token rotation applied meanwhile, say), its answer may come from the
   // rotated-away cookie, so it is read again, a few times at most. Refusals that arrive while one
   // such read runs share it (`sessionLost`, below), so they never retire each other's reads.
   const readAfterRefusal = useCallback(async () => {
-    const notSignedIn = REFUSALS.not_signed_in.message;
     for (let attempt = 0; attempt < SESSION_LOST_READS; attempt += 1) {
       if (sessionNow.current?.kind !== "signedIn") return null;
       const next = await readConfirmed();
@@ -770,9 +774,9 @@ function Start() {
         else applySession(next);
         return null;
       }
-      return notSignedIn;
+      return SESSION_UNCHECKED;
     }
-    return notSignedIn;
+    return SESSION_UNCHECKED;
   }, [applySession, endedFrom, enterEnded, readConfirmed]);
 
   const lostRead = useRef(null);
@@ -780,9 +784,12 @@ function Start() {
   const afterRefusalRead = useRef(null);
   // The visibility or message read running (`checkSession`), with its source and pending source.
   const checkRun = useRef(null);
-  const sessionLost = useCallback(() => {
+  // `message` is the refusal's own (the client's `signedOut` outcome carries it); refusals sharing one
+  // read each get their own when it cannot be checked, and `not_signed_in`'s when none is given.
+  const sessionLost = useCallback((message) => {
     if (!lostRead.current) lostRead.current = readAfterRefusal().finally(() => { lostRead.current = null; });
-    return lostRead.current;
+    const own = typeof message === "string" && message.length > 0 ? message : REFUSALS.not_signed_in.message;
+    return lostRead.current.then((line) => (line === SESSION_UNCHECKED ? own : line));
   }, [readAfterRefusal]);
 
   // The use ping (story 1.6, spec 7b; D-1, criterion 11): one per page, reading the page's clock.
