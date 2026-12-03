@@ -1167,6 +1167,7 @@ describe("restore (standing rule 9)", () => {
     expect(operations).toEqual([
       "acceptInvitation",
       "accountCheck",
+      "accountDetail",
       "accountProfile",
       "accountSessions",
       "addProjectMember",

@@ -1204,10 +1204,13 @@ export class SignInStore {
    * Ends the presented session, if any, keeping its hash 60 seconds as a tombstone (story 1.6, C1),
    * and stores the new session's hash with its sign-in time and last use set to `now` and its expiry
    * 30 days later, with its details row (story 1.6, D-3): the client's details, or a row of nulls
-   * when the caller has none. Synchronous: call it inside the transaction that decides the account.
+   * when the caller has none. Records `now` as the account's last sign-in (story 1.10, D-3), the one
+   * writer of `users.last_signed_in_at`, leaving its version. Synchronous: call it inside the
+   * transaction that decides the account.
    */
   writeSession(userId: string, presentedSessionHash: string | null, tokenHash: string, now: number, details: SessionDetails | null): void {
     if (presentedSessionHash !== null) this.replaceSession(presentedSessionHash, now, tokenHash);
+    this.exec(`UPDATE ${USERS_TABLE} SET last_signed_in_at = ? WHERE id = ?`, now, userId);
     this.exec(
       `INSERT INTO ${SESSIONS_TABLE} (token_hash, user_id, signed_in_at, last_used_at, expires_at) VALUES (?, ?, ?, ?, ?)`,
       tokenHash,

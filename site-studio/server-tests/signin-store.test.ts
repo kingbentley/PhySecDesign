@@ -834,6 +834,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
     expect(operations).toEqual([
       "acceptInvitation",
       "accountCheck",
+      "accountDetail",
       "accountProfile",
       "accountSessions",
       "addProjectMember",
@@ -996,6 +997,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       // own role to the one it has, at its current version (a success that writes nothing). Neither
       // changes the sessions table.
       listAccounts: async () => ({ gate: gateInputFor("accounts", live.cookies) }),
+      // Story 1.10, spec 1: the detail read of the live administrator; it changes nothing.
+      accountDetail: async () => ({ gate: gateInputFor("accountDetail", live.cookies), userId: live.done.account.id }),
       changeAccountRole: async () => ({
         gate: gateInputFor("accountRole", live.cookies, { account: live.done.account.id }),
         userId: live.done.account.id,

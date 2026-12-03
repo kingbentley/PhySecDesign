@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { UsersReadInvitation } from "../../shared/accounts";
 import { viaText } from "../../shared/actor";
 import { INVITATION_TTL_MS, inviteInput, type InvitationRole } from "../../shared/invitation";
 import { normaliseEmail, personNameField } from "../../shared/setup";
@@ -43,6 +44,8 @@ import { cookiesField, sessionClientField, type AccountRole, type SignInStore } 
 //   whole-story review, finding 1), and a later promotion revives none. The column came with
 //   story 1.9: before the first release a changed table shape re-creates development and test
 //   installations (standing rule 8), so no conversion is written.
+// - Story 1.10 (D-2, D-4): `liveInvitations` lists the live invitations (not expired, not cancelled)
+//   by email for the Users read, at most a given number, never with the secret's hash.
 // - A used, replaced, expired, cancelled or unknown hash is `invitation_unusable`, one refusal for
 //   all (D-3; story 1.11 gives cancelled links their own wording).
 // - Expired rows are deleted at most INVITATION_PRUNE_BATCH per call, by a successful create or
@@ -245,6 +248,32 @@ export class InvitationStore {
    */
   cancelSentBy(inviterId: string, now: number): void {
     this.sql.exec(`UPDATE ${INVITATIONS_TABLE} SET cancelled_at = ? WHERE inviter_id = ? AND cancelled_at IS NULL`, now, inviterId);
+  }
+
+  /**
+   * The live invitations at `now` (story 1.10, D-2, D-4): not expired and not cancelled, by email,
+   * at most `limit`, each with its email, name, role, expiry, the inviter's name stored when it was
+   * sent (story 1.8's D-8) and the projects it adds on acceptance (none until story 1.10's spec 3).
+   * Never the secret's hash. Synchronous and read-only: the caller passes `limit + 1` to learn
+   * whether more exist.
+   */
+  liveInvitations(now: number, limit: number): UsersReadInvitation[] {
+    return this.sql
+      .exec<{ email: string; name: string; role: string; expires_at: number; inviter_name: string }>(
+        `SELECT email, name, role, expires_at, inviter_name FROM ${INVITATIONS_TABLE}
+           WHERE expires_at > ? AND cancelled_at IS NULL ORDER BY email LIMIT ?`,
+        now,
+        limit,
+      )
+      .toArray()
+      .map((row) => ({
+        email: row.email,
+        name: row.name,
+        role: row.role as InvitationRole,
+        expiresAt: new Date(row.expires_at).toISOString(),
+        invitedBy: row.inviter_name,
+        projectCount: 0,
+      }));
   }
 
   /** Reads a live invitation by its secret's hash, writing nothing; refuses `invitation_unusable`. */

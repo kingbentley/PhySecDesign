@@ -1196,6 +1196,8 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       // own role to the one it has, at its current version (a success that writes nothing). Neither
       // changes a two-step table.
       ["listAccounts", async () => ({ gate: gateInputFor("accounts", sessionCookies()) })],
+      // Story 1.10, spec 1: the detail read of the sweep's administrator; it changes no two-step table.
+      ["accountDetail", async () => ({ gate: gateInputFor("accountDetail", sessionCookies()), userId: done!.account.id })],
       [
         "changeAccountRole",
         async () => ({

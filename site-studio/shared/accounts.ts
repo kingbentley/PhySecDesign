@@ -1,10 +1,17 @@
 import { z } from "zod";
+import { memberRole, projectIdField } from "./projects";
 
 // Account administration (story 1.9, D-3, D-4), written once for the browser and the server
 // (standing rule 6). An administrator reads every account, changes one's installation role, and
 // deactivates or reactivates one; each change carries the version the page read (standing rule 1),
 // which every change of the account's name, role or active state raises by one (D-3). The page's own account is `accountId` (the page
 // binding, story 1.8's D-9); the person acted on is `userId`, so the two cannot be confused.
+//
+// Story 1.10 (D-2, D-3, D-4): the accounts read becomes the Users read. Each of its entries is the
+// bare entry with two-step, last sign-in and the number of projects; the reply adds the live
+// invitations, the number of active administrators and, per list, whether more than
+// USERS_READ_LIMIT exist. `accountDetail` answers one account's entry with its memberships. The
+// changes keep answering the bare entry.
 
 /** An account's identifier, as the session read answers it (story 1.6's field; `shared/routes.ts` re-exports it). */
 export const accountIdField = z.string().min(1).max(100);
@@ -24,8 +31,60 @@ export const accountEntry = z
   .object({ id: accountIdField, name: z.string(), email: z.string(), role: installationRole, active: z.boolean(), version: accountVersionField })
   .strict();
 
-/** The accounts read (D-4): every account, deactivated included, sorted by name (story 1.7's collator), then email. */
-export const accountsReply = z.object({ accounts: z.array(accountEntry) }).strict();
+/** The most accounts, and the most live invitations, one Users read answers (story 1.10, D-4). */
+export const USERS_READ_LIMIT = 2000;
+
+/**
+ * One account as the Users read and the detail answer it (story 1.10, D-2): the bare entry, whether
+ * two-step verification is on, the last sign-in (UTC, ISO 8601; null before the first, D-3) and the
+ * number of projects it is a member of with a role.
+ */
+export const usersReadEntry = accountEntry
+  .extend({ twoStep: z.boolean(), lastSignedInAt: z.iso.datetime().nullable(), projectCount: z.number().int().min(0) })
+  .strict();
+
+/**
+ * One live invitation (not expired, not cancelled) as the Users read answers it (story 1.10, D-2):
+ * `invitedBy` is the inviter's name stored when it was sent (story 1.8's D-8); `projectCount` the
+ * projects it adds on acceptance. Never the secret or its hash.
+ */
+export const usersReadInvitation = z
+  .object({
+    email: z.string(),
+    name: z.string(),
+    role: installationRole,
+    expiresAt: z.iso.datetime(),
+    invitedBy: z.string(),
+    projectCount: z.number().int().min(0),
+  })
+  .strict();
+
+/**
+ * The accounts read (story 1.9's D-4, extended by story 1.10's D-2 and D-4): at most
+ * USERS_READ_LIMIT accounts, deactivated included, chosen as the first by name and then email in
+ * SQLite's order (`COLLATE NOCASE`, which folds ASCII letters only, so beyond the cap an account
+ * whose name starts with an accented letter may be cut before an ASCII one), then sorted by name
+ * (story 1.7's collator), then email; at most USERS_READ_LIMIT live invitations, by email; how many
+ * active administrators there are among all accounts; and, per list, whether more exist.
+ */
+export const accountsReply = z
+  .object({
+    accounts: z.array(usersReadEntry),
+    invitations: z.array(usersReadInvitation),
+    activeAdministrators: z.number().int().min(0),
+    accountsTruncated: z.boolean(),
+    invitationsTruncated: z.boolean(),
+  })
+  .strict();
+
+/** The detail read (story 1.10, D-2): the person. */
+export const accountDetailInput = z.object({ userId: accountIdField }).strict();
+
+/** One membership as the detail answers it: the project and the account's role there. */
+export const accountDetailProject = z.object({ id: projectIdField, name: z.string(), role: memberRole }).strict();
+
+/** The detail read's reply: the Users read's entry with each project the account is a member of, sorted by name (story 1.7's collator). */
+export const accountDetailReply = usersReadEntry.extend({ projects: z.array(accountDetailProject) }).strict();
 
 /** A role change (D-4): the page's account, the person, the new role and the version the page read. */
 export const accountRoleInput = z
@@ -40,3 +99,6 @@ export const accountStateInput = z.object({ accountId: accountIdField, userId: a
 
 export type AccountEntry = z.infer<typeof accountEntry>;
 export type AccountsReply = z.infer<typeof accountsReply>;
+export type UsersReadEntry = z.infer<typeof usersReadEntry>;
+export type UsersReadInvitation = z.infer<typeof usersReadInvitation>;
+export type AccountDetailReply = z.infer<typeof accountDetailReply>;

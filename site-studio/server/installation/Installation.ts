@@ -49,7 +49,7 @@ import {
 } from "./accountStore";
 import { deploymentKeyStateInput, KeyGuard, type DeploymentKeyState } from "./keyGuard";
 import { AccountAdminStore } from "./accountAdminStore";
-import { accountVersionField, installationRole, type AccountEntry, type AccountsReply } from "../../shared/accounts";
+import { accountVersionField, installationRole, type AccountDetailReply, type AccountEntry, type AccountsReply } from "../../shared/accounts";
 import { Gate, gateField, type Admitted, type GateInput } from "./gate";
 import { MembershipStore } from "./membershipStore";
 import { ProjectStore, type ProjectCreated, type ProjectsListed } from "./projectStore";
@@ -87,7 +87,8 @@ import {
 // from story 1.6 the person's own name and password change (accountStore.ts), with marker floors;
 // from story 1.7 the project catalogue (projectStore.ts); from story 1.8 project membership
 // (membershipStore.ts) and the access gate's object half (gate.ts); from story 1.9 account
-// administration (accountAdminStore.ts) and each account's version.
+// administration (accountAdminStore.ts) and each account's version; from story 1.10 each account's
+// last sign-in, the Users read and the detail read.
 
 /**
  * The routes `admit` serves (story 1.8, D-2): the gate's test routes (D-6). Story 2.1's project-room
@@ -141,12 +142,15 @@ export const PROJECT_ROUTES = {
  */
 export const ACCOUNT_ADMIN_ROUTES = {
   listAccounts: ["accounts"],
+  accountDetail: ["accountDetail"],
   changeAccountRole: ["accountRole"],
   deactivateAccount: ["accountDeactivate"],
   reactivateAccount: ["accountReactivate"],
 } as const satisfies Record<string, readonly RouteId[]>;
 
 export const listAccountsInput = z.object({ gate: gateField }).strict();
+/** The detail read (story 1.10, D-2): the person. */
+export const accountDetailOperationInput = z.object({ gate: gateField, userId: accountIdField }).strict();
 export const changeAccountRoleInput = z.object({ gate: gateField, userId: accountIdField, role: installationRole, version: accountVersionField }).strict();
 /** A deactivation or reactivation (story 1.9, D-4): the person and the base version. */
 export const accountStateOperationInput = z.object({ gate: gateField, userId: accountIdField, version: accountVersionField }).strict();
@@ -492,10 +496,19 @@ export class Installation extends ObjectBase<Env> {
     // retried once after a bare reset; the role change, deactivation and reactivation are writes,
     // never retried (deferred-intake rows B1 and B2). A deactivation ends the account's sessions and
     // cancels its invitations in the same step (D-1, D-8); a demotion cancels the invitations it sent too.
+    // Story 1.10 (D-2, D-4): the read is the Users read, its live invitations those at the deciding
+    // time; the detail read is a read too, so may be retried once.
     this.ops.set("listAccounts", {
       run: (raw): Promise<AccountsReply> => {
         const input = parseOperationInput(listAccountsInput, raw);
-        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.listAccounts, () => this.accountAdmin.accounts());
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.listAccounts, (_admitted, decideAt) => this.accountAdmin.accounts(decideAt));
+      },
+    });
+
+    this.ops.set("accountDetail", {
+      run: (raw): Promise<AccountDetailReply> => {
+        const input = parseOperationInput(accountDetailOperationInput, raw);
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.accountDetail, () => this.accountAdmin.detail(input.userId));
       },
     });
 

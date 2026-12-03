@@ -734,6 +734,8 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       // Story 1.9, spec 2: deactivation and reactivation, each refused account_changed (nothing written).
       accountDeactivate: () => post(installed.env, ROUTES.accountDeactivate.path, { accountId: "another-account", userId: "another-account", version: 1 }, { cookies }),
       accountReactivate: () => post(installed.env, ROUTES.accountReactivate.path, { accountId: "another-account", userId: "another-account", version: 1 }, { cookies }),
+      // Story 1.10, spec 1: the detail read of an unknown account; it holds no secret or code.
+      accountDetail: () => get(installed.env, `${ROUTES.accountDetail.path}?userId=${crypto.randomUUID()}`, { cookies }),
     };
     for (const route of ROUTE_LIST) {
       const id = route.id as RouteId;

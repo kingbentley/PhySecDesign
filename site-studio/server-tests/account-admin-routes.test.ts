@@ -143,6 +143,7 @@ describe("the accounts read (story 1.9, D-4)", { timeout: 120_000 }, () => {
       ["Eve Stone", "eve@acme.test"],
       ["Zoë Zed", "zoe@acme.test"],
     ]);
+    // Story 1.10 (D-2) adds two-step, last sign-in and the project count; account-users-read.test.ts tests them.
     expect(listed.find((entry) => entry.email === "dana@acme.test")).toEqual({
       id: admin.accountId,
       name: "Dana Admin",
@@ -150,11 +151,16 @@ describe("the accounts read (story 1.9, D-4)", { timeout: 120_000 }, () => {
       role: "administrator",
       active: true,
       version: 1,
+      twoStep: false,
+      lastSignedInAt: expect.any(String),
+      projectCount: 0,
     });
     expect(listed.find((entry) => entry.email === "eve@acme.test")).toMatchObject({ id: made[1]!.accountId, role: "standard", active: false, version: 1 });
     // Zoe's rename raised the version (D-3).
     expect(listed.find((entry) => entry.email === "zoe@acme.test")).toMatchObject({ version: 2 });
-    for (const entry of listed) expect(Object.keys(entry).sort()).toEqual(["active", "email", "id", "name", "role", "version"]);
+    for (const entry of listed) {
+      expect(Object.keys(entry).sort()).toEqual(["active", "email", "id", "lastSignedInAt", "name", "projectCount", "role", "twoStep", "version"]);
+    }
   });
 });
 

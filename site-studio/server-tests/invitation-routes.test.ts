@@ -614,6 +614,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       // (a success that writes nothing).
       accountDeactivate: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, userId: await standardCopy(admin) }),
       accountReactivate: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
+      // Story 1.10, spec 1: the detail read of the administrator.
+      accountDetail: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
     };
     /** Another account: the administrator's row copied with a new id and email, standard; answers its id. */
     async function standardCopy(admin: Admin): Promise<string> {
@@ -692,6 +694,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       // Story 1.9, spec 2: deactivation and reactivation.
       accountDeactivate: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.userId, version: 1 }),
       accountReactivate: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.accountId, version: 1 }),
+      // Story 1.10, spec 1: the detail read (its person in the query string), of the administrator.
+      accountDetail: (_secret, _installed, two) => ({ userId: two.accountId }),
     };
 
     const reached: Record<string, string[]> = {};
@@ -748,6 +752,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
     expect(reaching("changeAccountRole")).toEqual(["accountRole"]);
     expect(reaching("deactivateAccount")).toEqual(["accountDeactivate"]);
     expect(reaching("reactivateAccount")).toEqual(["accountReactivate"]);
+    // Story 1.10, spec 1: the detail read reaches its own operation only.
+    expect(reaching("accountDetail")).toEqual(["accountDetail"]);
     expect(Object.keys(usersAdded).filter((id) => usersAdded[id] !== 0).sort()).toEqual(["acceptInvite", "setup"]);
     expect(Object.keys(reached).sort()).toEqual(Object.keys(ROUTES).sort());
   });

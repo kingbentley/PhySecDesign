@@ -431,6 +431,8 @@ describe("accepting an invitation", () => {
       active: 1,
       // Story 1.9 (D-3): a new account's version is 1.
       version: 1,
+      // Story 1.10 (D-3): the accepting step's session is the account's last sign-in.
+      last_signed_in_at: now,
       password_algorithm: "scrypt",
       password_n: 131_072,
       password_r: 8,
@@ -819,6 +821,8 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       // Account administration (story 1.9, spec 1): the read, and the sweep's administrator promoting
       // the account acceptInvitation made (standard, version 1), so the change is seen to write users.
       ["listAccounts", async () => ({ gate: gateInputFor("accounts", sessionCookies()) })],
+      // Story 1.10, spec 1: the detail read of the account acceptInvitation made; it writes nothing.
+      ["accountDetail", async () => ({ gate: gateInputFor("accountDetail", sessionCookies()), userId: value<InvitationAccepted>("acceptInvitation").account.id })],
       [
         "changeAccountRole",
         async () => ({
@@ -895,15 +899,18 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
     expect(changedInvitations.sort()).toEqual(["acceptInvitation", "createInvitation", "deactivateAccount"]);
     expect(insertedUsers.sort()).toEqual(["acceptInvitation", "createFirstAdministrator"]);
     // The inserts, the name change (with its version, D-3), the password change, the role change,
-    // deactivation and reactivation.
+    // deactivation and reactivation; and (story 1.10, D-3) every operation that starts a session,
+    // which records the account's last sign-in.
     expect(changedUsers.sort()).toEqual([
       "acceptInvitation",
       "changeAccountRole",
       "changeName",
       "changePassword",
+      "completeSignIn",
       "createFirstAdministrator",
       "deactivateAccount",
       "reactivateAccount",
+      "secondStep",
     ]);
     // The project catalogue (story 1.7, spec 1): only createProject writes it.
     expect(changedProjects).toEqual(["createProject"]);

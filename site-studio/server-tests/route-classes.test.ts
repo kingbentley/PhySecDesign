@@ -70,6 +70,8 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   // Story 1.9, spec 2 (D-4): deactivation and reactivation.
   accountDeactivate: "administratorOnly",
   accountReactivate: "administratorOnly",
+  // Story 1.10, spec 1 (D-2): the detail read.
+  accountDetail: "administratorOnly",
 };
 
 /** The input keys that would name an actor (criterion 17): the actor comes only from the gate (D-8). */

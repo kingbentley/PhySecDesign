@@ -608,6 +608,7 @@ describe("accounts and the installation's name are outside project revisions (CA
     expect(operations).toEqual([
       "acceptInvitation",
       "accountCheck",
+      "accountDetail",
       "accountProfile",
       "accountSessions",
       "addProjectMember",

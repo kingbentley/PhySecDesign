@@ -53,6 +53,8 @@ describe("the account administration operations (story 1.9, D-4)", { timeout: 12
   it("each accepts only its own route, and refuses another route's gate input or none internal_error, writing nothing", async () => {
     expect(ACCOUNT_ADMIN_ROUTES).toEqual({
       listAccounts: ["accounts"],
+      // Story 1.10, spec 1 (D-2).
+      accountDetail: ["accountDetail"],
       changeAccountRole: ["accountRole"],
       deactivateAccount: ["accountDeactivate"],
       reactivateAccount: ["accountReactivate"],
@@ -62,6 +64,7 @@ describe("the account administration operations (story 1.9, D-4)", { timeout: 12
     const gateFor = (route: string) => gateInputFor(route, admin.cookies, { account: ROUTES[route as keyof typeof ROUTES]?.bindsAccount ? admin.accountId : null });
     const extras: Record<keyof typeof ACCOUNT_ADMIN_ROUTES, Record<string, unknown>> = {
       listAccounts: {},
+      accountDetail: { userId: person.accountId },
       changeAccountRole: { userId: person.accountId, role: "administrator", version: 1 },
       deactivateAccount: { userId: person.accountId, version: 1 },
       reactivateAccount: { userId: person.accountId, version: 1 },
@@ -88,6 +91,7 @@ describe("the account administration operations (story 1.9, D-4)", { timeout: 12
       value: { id: person.accountId, role: "administrator", version: 2 },
     });
     expect(await call(admin, "listAccounts", { gate: gateFor("accounts") })).toMatchObject({ ok: true });
+    expect(await call(admin, "accountDetail", { gate: gateFor("accountDetail"), ...extras.accountDetail })).toMatchObject({ ok: true, value: { id: person.accountId } });
   });
 
   it("users.version is created with the users table, NOT NULL with 1 for a new account (deferred row B4)", async () => {
