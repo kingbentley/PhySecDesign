@@ -5,7 +5,7 @@ import { markerCookieName } from "../server/auth/marker";
 import { toBase64 } from "../server/auth/password";
 import { newSessionToken, sessionCookieName, sessionTokenHash } from "../server/auth/session";
 import { setupCodeFingerprint } from "../server/auth/setupCode";
-import { MEMBERSHIP_ROUTES, type Installation } from "../server/installation/Installation";
+import { ACCOUNT_ADMIN_ROUTES, MEMBERSHIP_ROUTES, type Installation } from "../server/installation/Installation";
 import {
   ADDRESS_FAILURES_TABLE,
   EMAIL_FAILURES_TABLE,
@@ -838,6 +838,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "accountSessions",
       "addProjectMember",
       "admit",
+      "changeAccountRole",
       "changeName",
       "changePassword",
       "changeProjectMemberRole",
@@ -851,6 +852,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "endOtherSessions",
       "endSession",
       "invitationInfo",
+      "listAccounts",
       "listProjects",
       "projectMembers",
       "projectRecord",
@@ -988,6 +990,18 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         memberId: live.done.account.id,
         version: 1,
       }),
+      // Account administration (story 1.9, spec 1): the read, and the live administrator setting its
+      // own role to the one it has, at its current version (a success that writes nothing). Neither
+      // changes the sessions table.
+      listAccounts: async () => ({ gate: gateInputFor("accounts", live.cookies) }),
+      changeAccountRole: async () => ({
+        gate: gateInputFor("accountRole", live.cookies, { account: live.done.account.id }),
+        userId: live.done.account.id,
+        role: "administrator",
+        version: await runInDurableObject(stubFor(name), (_instance, state) =>
+          state.storage.sql.exec<{ version: number }>(`SELECT version FROM ${USERS_TABLE} WHERE id = ?`, live.done.account.id).one().version,
+        ),
+      }),
     };
     const changed: string[] = [];
     const changedRotations: string[] = [];
@@ -1013,7 +1027,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       const membersBefore = await members();
       const result = await call(operation, input);
       if ((await members()) !== membersBefore) changedMembers.push(operation);
-      if (operation === "admit" || Object.hasOwn(MEMBERSHIP_ROUTES, operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
+      if (operation === "admit" || Object.hasOwn(MEMBERSHIP_ROUTES, operation) || Object.hasOwn(ACCOUNT_ADMIN_ROUTES, operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       // Each project operation must succeed, so its success is what the tables are compared against.
       if (["createProject", "listProjects", "projectRecord"].includes(operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       if ((await projects()) !== projectsBefore) changedProjects.push(operation);

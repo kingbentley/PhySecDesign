@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { accountIdField, accountEntry, accountRoleInput, accountsReply } from "./accounts";
 import { acceptInput, INVITATION_ROLES, invitationSecretField, inviteInput } from "./invitation";
 import {
   projectCreateReply,
@@ -372,9 +373,10 @@ export const accountReply = z
 /**
  * The account the page shows (story 1.6, D-8): the random identifier the session read answers. It is
  * the route's page binding (story 1.8, D-9): the access gate refuses `account_changed` when the
- * session's account is another.
+ * session's account is another. Declared in `shared/accounts.ts` (story 1.9), which cannot import
+ * this file, so both use the one field.
  */
-export const accountIdField = z.string().min(1).max(100);
+export { accountIdField };
 
 /** A name change (D-8): the page's account and the new name, 1 to 80 characters after trimming. */
 export const accountNameInput = z.object({ accountId: accountIdField, name: personNameField }).strict();
@@ -740,6 +742,34 @@ export const ROUTES = {
       "page shows.",
     class: "administratorOnly",
     projectField: "projectId",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  // Account administration (story 1.9, D-4): administrator only, naming no project. The read is a
+  // GET, so it records no use and takes no page binding; the role change binds the page's account
+  // (story 1.8's D-9), counts as use, carries the account's version (D-3, standing rule 1) and is
+  // never retried after a bare reset. The person acted on is `userId`.
+  accounts: declareRoute({
+    id: "accounts",
+    method: "GET",
+    path: "/api/v1/accounts",
+    input: z.object({}).strict(),
+    reply: accountsReply,
+    summary:
+      "The installation's accounts, for a signed-in administrator: each account's identifier, name, email, installation " +
+      "role, whether it is active, and version, sorted by name, then email.",
+    class: "administratorOnly",
+  }),
+  accountRole: declareRoute({
+    id: "accountRole",
+    method: "POST",
+    path: "/api/v1/accounts/role",
+    input: accountRoleInput,
+    reply: accountEntry,
+    summary:
+      "Changes an account's installation role, given the version the page read, for a signed-in administrator and the " +
+      "account the page shows; refuses to demote the last active administrator.",
+    class: "administratorOnly",
     bindsAccount: true,
     countsAsUse: true,
   }),

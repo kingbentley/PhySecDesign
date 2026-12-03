@@ -577,6 +577,9 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       projectMemberAdd: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, projectId: await sweepProject(admin) }),
       projectMemberRole: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, projectId: await sweepMembership(admin) }),
       projectMemberRemove: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, projectId: await sweepMembership(admin) }),
+      // Story 1.9, spec 1: the role change, by and of the administrator, to the role it has at its
+      // first version (a success that writes nothing).
+      accountRole: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
     };
     /** A project made through the create route; answers its id. */
     async function sweepProject(admin: Admin): Promise<string> {
@@ -634,6 +637,9 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       projectMemberAdd: (_secret, _installed, two) => ({ accountId: two.accountId, projectId: two.projectId, memberId: two.accountId, role: "editor" }),
       projectMemberRole: (_secret, _installed, two) => ({ accountId: two.accountId, projectId: two.projectId, memberId: two.accountId, role: "editor", version: 1 }),
       projectMemberRemove: (_secret, _installed, two) => ({ accountId: two.accountId, projectId: two.projectId, memberId: two.accountId, version: 1 }),
+      // Story 1.9, spec 1: the accounts read and the role change.
+      accounts: () => ({}),
+      accountRole: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.accountId, role: "administrator", version: 1 }),
     };
 
     const reached: Record<string, string[]> = {};
@@ -685,6 +691,9 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
     expect(reaching("addProjectMember")).toEqual(["projectMemberAdd"]);
     expect(reaching("changeProjectMemberRole")).toEqual(["projectMemberRole"]);
     expect(reaching("removeProjectMember")).toEqual(["projectMemberRemove"]);
+    // Story 1.9, spec 1: each account administration route reaches its own operation only.
+    expect(reaching("listAccounts")).toEqual(["accounts"]);
+    expect(reaching("changeAccountRole")).toEqual(["accountRole"]);
     expect(Object.keys(usersAdded).filter((id) => usersAdded[id] !== 0).sort()).toEqual(["acceptInvite", "setup"]);
     expect(Object.keys(reached).sort()).toEqual(Object.keys(ROUTES).sort());
   });

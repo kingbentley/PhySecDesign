@@ -64,6 +64,9 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   projectMemberAdd: "administratorOnly",
   projectMemberRole: "administratorOnly",
   projectMemberRemove: "administratorOnly",
+  // Story 1.9, spec 1 (D-4): the accounts read and the role change.
+  accounts: "administratorOnly",
+  accountRole: "administratorOnly",
 };
 
 /** The input keys that would name an actor (criterion 17): the actor comes only from the gate (D-8). */
@@ -164,7 +167,7 @@ describe("the route classes (story 1.8, D-3)", () => {
       ROUTE_LIST.filter((route) => route.bindsAccount === true)
         .map((route) => route.id)
         .sort(),
-    ).toEqual(["accountName", "accountPassword", "projectCreate", "projectMemberAdd", "projectMemberRemove", "projectMemberRole", "signOutOthers"]);
+    ).toEqual(["accountName", "accountPassword", "accountRole", "projectCreate", "projectMemberAdd", "projectMemberRemove", "projectMemberRole", "signOutOthers"]);
     expect(misplacedFields(ROUTE_LIST)).toEqual([]);
   });
 

@@ -46,6 +46,7 @@ import {
 import type { FirstAdministratorCreated, SetupAttemptCounted } from "../installation/setupStore";
 import type { ProjectCreated, ProjectsListed } from "../installation/projectStore";
 import type { ProjectMember, ProjectMembersReply, ProjectReply } from "../../shared/projects";
+import type { AccountEntry, AccountsReply } from "../../shared/accounts";
 import type {
   AccountSessionsListed,
   OtherSessionsEnded,
@@ -146,6 +147,11 @@ export function sessionClient(request: Request): { device: string | null; addres
 /** A member as a membership change answers it (story 1.8, D-10), copied field by field. */
 function memberReply(member: ProjectMember): ProjectMember {
   return { accountId: member.accountId, name: member.name, email: member.email, role: member.role, version: member.version };
+}
+
+/** One account as the account administration routes answer it (story 1.9, D-4), field by field. */
+function accountEntryReply(account: AccountEntry): AccountEntry {
+  return { id: account.id, name: account.name, email: account.email, role: account.role, active: account.active, version: account.version };
 }
 
 /** What `recordUse` answers: the installation's identifier and whether the session was live. */
@@ -844,6 +850,33 @@ export const HANDLERS: RouteHandlers = {
     const removed = await callObject<{ removed: true }>(namespace, id, "removeProjectMember", { gate: context.gate, memberId: input.memberId, version: input.version });
     if (!removed.ok) return removed;
     return { ok: true, value: { removed: true } };
+  },
+
+  // Account administration (story 1.9, D-4). Each passes the router's gate input unchanged (the
+  // page's account, for the role change, is in it) and the person, role and base version. The router
+  // has already checked the input and, for the role change, the origin rule and recorded the use, so
+  // a change the object refuses still counts (story 1.6's D-1).
+
+  // The accounts read: read-only, so retried once after a bare reset; a GET, so no use is recorded.
+  async accounts(_input, env, context) {
+    const { namespace, id } = installation(env);
+    const listed = await callObject<AccountsReply>(namespace, id, "listAccounts", { gate: context.gate }, { idempotent: true });
+    if (!listed.ok) return listed;
+    return { ok: true, value: { accounts: listed.value.accounts.map(accountEntryReply) } };
+  },
+
+  // Changing an account's installation role: a write, never retried after a bare reset (a retry
+  // would be refused user_changed for a change that was made; the administrator reads again).
+  async accountRole(input, env, context) {
+    const { namespace, id } = installation(env);
+    const changed = await callObject<AccountEntry>(namespace, id, "changeAccountRole", {
+      gate: context.gate,
+      userId: input.userId,
+      role: input.role,
+      version: input.version,
+    });
+    if (!changed.ok) return changed;
+    return { ok: true, value: accountEntryReply(changed.value) };
   },
 
   // The public key-state read (D-18 as ruled): read-only, so retried once after a bare reset.

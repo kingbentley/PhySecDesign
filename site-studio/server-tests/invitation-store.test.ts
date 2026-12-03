@@ -426,6 +426,8 @@ describe("accepting an invitation", () => {
       name: "Sam Chosen",
       role: "standard",
       active: 1,
+      // Story 1.9 (D-3): a new account's version is 1.
+      version: 1,
       password_algorithm: "scrypt",
       password_n: 131_072,
       password_r: 8,
@@ -811,6 +813,18 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       ["addProjectMember", async () => ({ ...(await membershipGate("projectMemberAdd", false)), role: "viewer" })],
       ["changeProjectMemberRole", async () => ({ ...(await membershipGate("projectMemberRole", true)), role: "editor", version: 1 })],
       ["removeProjectMember", async () => ({ ...(await membershipGate("projectMemberRemove", true)), version: 1 })],
+      // Account administration (story 1.9, spec 1): the read, and the sweep's administrator promoting
+      // the account acceptInvitation made (standard, version 1), so the change is seen to write users.
+      ["listAccounts", async () => ({ gate: gateInputFor("accounts", sessionCookies()) })],
+      [
+        "changeAccountRole",
+        async () => ({
+          gate: gateInputFor("accountRole", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }),
+          userId: value<InvitationAccepted>("acceptInvitation").account.id,
+          role: "administrator",
+          version: 1,
+        }),
+      ],
       ["endSession", async () => ({ cookies: sessionCookies() })],
     ];
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
@@ -825,9 +839,12 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
     const userIds = async () => (await usersOf(name)).map((row) => String(row.id)).sort();
     const changedInvitations: string[] = [];
     const insertedUsers: string[] = [];
+    // Story 1.9 (D-3): which operations write any account row, a version included.
+    const changedUsers: string[] = [];
     for (const [operation, fixture] of fixtures) {
       const input = await fixture();
       const before = { invitations: JSON.stringify(await invitationRows(name)), users: await userIds(), projects: await projectRows(), members: await memberRows() };
+      const usersBefore = JSON.stringify(await usersOf(name));
       const result = await call(operation, input);
       if ((await projectRows()) !== before.projects) changedProjects.push(operation);
       if ((await memberRows()) !== before.members) changedMembers.push(operation);
@@ -841,9 +858,12 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       // No operation removes or replaces a user: every identifier from before is still there.
       expect(before.users.filter((id) => !after.includes(id)), `users ${operation} removed or replaced`).toEqual([]);
       if (after.some((id) => !before.users.includes(id))) insertedUsers.push(operation);
+      if (JSON.stringify(await usersOf(name)) !== usersBefore) changedUsers.push(operation);
     }
     expect(changedInvitations.sort()).toEqual(["acceptInvitation", "createInvitation"]);
     expect(insertedUsers.sort()).toEqual(["acceptInvitation", "createFirstAdministrator"]);
+    // The inserts, the name change (with its version, D-3), the password change and the role change.
+    expect(changedUsers.sort()).toEqual(["acceptInvitation", "changeAccountRole", "changeName", "changePassword", "createFirstAdministrator"]);
     // The project catalogue (story 1.7, spec 1): only createProject writes it.
     expect(changedProjects).toEqual(["createProject"]);
     // Project membership (story 1.8, spec 3): only the three membership changes write it.

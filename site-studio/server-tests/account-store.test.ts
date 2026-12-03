@@ -951,6 +951,32 @@ describe("the account's profile and its name (D-8; CAP-1 store side)", () => {
     expect((await userRow(name, a)).name).toBe(eighty);
   });
 
+  it("raises the account's version by one with every rename, taking no version; other accounts keep theirs, and a password change does not raise it (story 1.9, D-3; deferred row A2)", async () => {
+    const name = "name-version";
+    const a = await seedUser(name);
+    const b = await seedUser(name, OTHER_EMAIL, "Bo Standard");
+    const s1 = await seedSession(name, a, { signedInAt: T0 });
+    const versions = async () => (await sql<{ id: string; version: number }>(name, `SELECT id, version FROM ${USERS_TABLE} ORDER BY email`)).map((row) => [row.id, row.version]);
+    const both = (first: number) => [
+      [b, 1],
+      [a, first],
+    ];
+    expect(await versions()).toEqual(both(1));
+    valueOf(await nameAt(name, s1.cookies, a, "Dana Renamed", T0 + SECOND));
+    expect(await versions()).toEqual(both(2));
+    // Every rename is a change of the name field, the same text included: the write adds 1.
+    valueOf(await nameAt(name, s1.cookies, a, "Dana Renamed", T0 + 2 * SECOND));
+    expect(await versions()).toEqual(both(3));
+    // A refused rename writes nothing.
+    expect(await nameAt(name, s1.cookies, b, "Someone Else", T0 + 3 * SECOND)).toEqual({ ok: false, code: "account_changed" });
+    expect(await versions()).toEqual(both(3));
+    // A password change is not a change of name, role or state (D-3).
+    const changed = await changePasswordAt(name, s1.cookies, a, T0 + 4 * SECOND);
+    expect(await versions()).toEqual(both(3));
+    valueOf(await nameAt(name, changed.cookies, a, "Dana Again", T0 + 5 * SECOND));
+    expect(await versions()).toEqual(both(4));
+  });
+
   it("refuses account_changed when the page's account is not the session's, and not_signed_in without a live session, changing nothing", async () => {
     const name = "name-refused";
     const a = await seedUser(name);
@@ -1142,6 +1168,7 @@ describe("restore (standing rule 9)", () => {
       "accountSessions",
       "addProjectMember",
       "admit",
+      "changeAccountRole",
       "changeName",
       "changePassword",
       "changeProjectMemberRole",
@@ -1155,6 +1182,7 @@ describe("restore (standing rule 9)", () => {
       "endOtherSessions",
       "endSession",
       "invitationInfo",
+      "listAccounts",
       "listProjects",
       "projectMembers",
       "projectRecord",

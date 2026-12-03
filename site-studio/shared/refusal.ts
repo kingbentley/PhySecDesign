@@ -94,6 +94,17 @@ export const REFUSALS = {
     status: 409,
     message: "This person's access to the project was changed or removed by someone else. Nothing was changed. Read the members again.",
   },
+  // Account administration (story 1.9, D-3, D-5; wording.md): a role change whose version differs
+  // from the account's (a request for the state it already has included), and a demotion that would
+  // leave no active administrator. Each writes nothing.
+  user_changed: {
+    status: 409,
+    message: "This person's account was changed since this page read it. Nothing was changed. Read it again.",
+  },
+  last_administrator: {
+    status: 409,
+    message: "This is the only active administrator. Make another person an administrator first. Nothing was changed.",
+  },
   // A password change whose current password was wrong, or whose ticket is missing, used, expired,
   // of another purpose or of another account (story 1.6, D-5); the counts are left raised.
   account_password_wrong: { status: 403, message: "That password is not correct." },

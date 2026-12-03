@@ -21,7 +21,9 @@ import { ticketField, type TwoStepStore } from "./twoStepStore";
 //
 // - `accountProfile` reads the admitted account: its identifier, name and email. It writes nothing.
 // - `changeName` stores a name of 1 to 80 characters after trimming for the admitted account. Last
-//   write wins (standing rule 1 read as covering shared project records, SPEC.md).
+//   write wins (standing rule 1 read as covering shared project records, SPEC.md), and it takes no
+//   version; the write raises the account's version by one (story 1.9, D-3, Kevin's ruling), so an
+//   administrator's page that read the account before the rename is refused `user_changed`.
 // - `changePassword` completes the counted check. The Worker checked the current password through
 //   the hash queue and passes only the outcome, the email it checked the new password's rules
 //   against and the new hash it made: the object never receives a password. In one synchronous step
@@ -130,7 +132,7 @@ export class AccountStore {
     const decideAt = Math.max(now, decidingClock());
     return this.storage.transactionSync(() => {
       const { actor } = this.gate.decide(caller, decideAt, accepts);
-      this.sql.exec(`UPDATE ${USERS_TABLE} SET name = ? WHERE id = ?`, input.name, actor.accountId);
+      this.sql.exec(`UPDATE ${USERS_TABLE} SET name = ?, version = version + 1 WHERE id = ?`, input.name, actor.accountId);
       return { name: input.name };
     });
   }

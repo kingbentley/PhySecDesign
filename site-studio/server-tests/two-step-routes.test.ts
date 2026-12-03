@@ -698,6 +698,10 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
         post(installed.env, ROUTES.projectMemberRole.path, { accountId: "another-account", projectId: crypto.randomUUID(), memberId: "another-account", role: "viewer", version: 1 }, { cookies }),
       projectMemberRemove: () =>
         post(installed.env, ROUTES.projectMemberRemove.path, { accountId: "another-account", projectId: crypto.randomUUID(), memberId: "another-account", version: 1 }, { cookies }),
+      // Story 1.9, spec 1: the accounts read, and the role change refused account_changed (nothing
+      // written); neither holds a secret or a code.
+      accounts: () => get(installed.env, ROUTES.accounts.path, { cookies }),
+      accountRole: () => post(installed.env, ROUTES.accountRole.path, { accountId: "another-account", userId: "another-account", role: "standard", version: 1 }, { cookies }),
     };
     for (const route of ROUTE_LIST) {
       const id = route.id as RouteId;

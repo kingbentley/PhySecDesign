@@ -1192,6 +1192,21 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       ["addProjectMember", async () => ({ ...(await membershipGate("projectMemberAdd", false)), role: "viewer" })],
       ["changeProjectMemberRole", async () => ({ ...(await membershipGate("projectMemberRole", true)), role: "editor", version: 1 })],
       ["removeProjectMember", async () => ({ ...(await membershipGate("projectMemberRemove", true)), version: 1 })],
+      // Account administration (story 1.9, spec 1): the read, and the sweep's administrator setting its
+      // own role to the one it has, at its current version (a success that writes nothing). Neither
+      // changes a two-step table.
+      ["listAccounts", async () => ({ gate: gateInputFor("accounts", sessionCookies()) })],
+      [
+        "changeAccountRole",
+        async () => ({
+          gate: gateInputFor("accountRole", sessionCookies(), { account: done!.account.id }),
+          userId: done!.account.id,
+          role: "administrator",
+          version: await runInDurableObject(stubFor(name), (_instance, state) =>
+            state.storage.sql.exec<{ version: number }>(`SELECT version FROM ${USERS_TABLE} WHERE id = ?`, done!.account.id).one().version,
+          ),
+        }),
+      ],
       ["endSession", async () => ({ cookies: sessionCookies() })],
     ];
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
