@@ -202,3 +202,15 @@ Verdicts on the leftover notes of each build spec, by the orchestrator ("Claude,
   7. One query per project checks that each exists (at most 200). Accepted: inside one synchronous step, on an administrator's rare act.
   8. `deploy/acceptance/two-step.mjs` was changed and not run (no Cloudflare call). Its unit test passes against the fake; the deployed run waits for Kevin's go-ahead.
   9. Every local installation must be re-created (new table `invitation_projects`). Told to Kevin; nothing deleted.
+
+### Spec 4 (the Administration area and the Users table)
+
+  1. The page sets no `document.title`, so the tab keeps the earlier title. Accepted for this spec: `wording.md` has no title text and no other page of the app sets one per page. Raised with Kevin as a possible follow-up, not built.
+  2. The standard user's page has no heading. Accepted: the frozen text says it shows only its text and link; axe passes.
+  3. Nothing is shown while the Users read runs, and after Try again focus sits on the page body until the reply. Accepted: as the projects list; `wording.md` has no loading text.
+  4. A `refused` read shows the failure text, not the refusal's message. Accepted: the frozen text.
+  5. The page keeps each account's full read entry keyed by `id`, and `activeAdministrators`. Specs 6 and 7 must merge a change route's bare entry into the row or read again.
+  6. Name links and the menu item are ordinary links (full page loads). Accepted: that is how a demoted person's next Administration address shows the standard user's page (D-17).
+  7. `src/main.jsx` changed outside `Signed` (the lazy import, its one retry and its chunk pattern). Accepted: a lazily loaded page needs them at module level, as the two projects pages have.
+  8. `browser-tests/projects.spec.mjs`'s "Menu" test now expects Projects, Administration, My account. Accepted: D-1 adds the item; nothing else in the file changed.
+  9. Review fix beyond the matrix: a person promoted again after a read answered `administrator_only` now has the table read again. Accepted: D-17's "a promotion shows the table at once".
