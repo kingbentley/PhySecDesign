@@ -51,6 +51,7 @@
 - source_spec: `_bmad-output/specs/spec-story-1-2-set-up-a-new-installation/stories/1-data-rules-and-storage.md`
   summary: The email is trimmed before the password-not-equal-to-email check but the password is not, so a password of " a@b.c " (with spaces) passes for the email "a@b.c".
   evidence: Follows D-4's wording (passwords are taken as typed; the comparison ignores only letter case). Flag for Kevin: whether the comparison should also ignore surrounding spaces on the password side is a product choice.
+  ruling: 2026-12-04 (Claude, accepted on Kevin's instruction): the comparison is to ignore spaces around the password as well; the password is still stored and checked as typed. A small fix after story 1.10 is merged, Jira SCRUM-312, which also rewords "the account's unused invitations" in the deactivation and demotion confirmations (pull request 20 review, triage item 12). Options weighed in `accepted-limits.md`, "Rulings of 2026-12-04".
 
 - source_spec: `_bmad-output/specs/spec-story-1-2-set-up-a-new-installation/stories/1-data-rules-and-storage.md`
   summary: During a deploy, Worker copies running the old and the new set-up code may alternate their fingerprints at the installation object, each change resetting the wrong-code counts and the tickets, and the old code keeps working briefly through the old copies.
@@ -930,3 +931,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Low: the refusal path is shared with the tested ones (`changeOutcome`, `showLine`).
   owner: a later story touching `UserDetail.jsx`, or a test-only round.
   Status: open, deferred (2026-12-04).
+
+- source_spec: `_bmad-output/implementation-artifacts/accepted-limits.md`
+  summary: The known, accepted limits of stories 1.1 to 1.10 (about 295 rows, most not otherwise in this file) were gathered on 2026-12-04 into `accepted-limits.md`, each with its source file and line, and filed in Jira under SCRUM-311 ("Epic 12: Known limits to revisit after the proof of concept", label `post-PoC`, tasks SCRUM-270 to SCRUM-310). Story 1.10's own limits (`decisions.md`, "Limits recorded") are SCRUM-270 to SCRUM-275, SCRUM-307 and SCRUM-308.
+  evidence: Open until after the proof of concept. Each later story adds its accepted limits to that file and that epic when it is done. Compiled by read-only research passes; five of its citations were checked by the orchestrator, the rest were not.
