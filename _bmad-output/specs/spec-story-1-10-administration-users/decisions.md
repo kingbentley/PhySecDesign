@@ -236,3 +236,13 @@ Verdicts on the leftover notes of each build spec, by the orchestrator ("Claude,
   6. The disabled-controls test presses them from the keyboard, since Playwright will not click an `aria-disabled` control. Accepted: it also shows they stay focusable.
   7. Files beyond the spec's list: `UsersTable.jsx` (chips exported for reuse), `administrationAddress.js` (a comment), `administration.spec.mjs` "Odd address" (a detail address now shows the detail, as spec 4's test said it would). Accepted.
   8. The build session ran the server tests before its review fixes, which touched only `src/admin/` and tests. Accepted: no file under `server/`, `shared/` or `server-tests/` changed since spec 5's run (1,058 passed).
+
+### Spec 7 (email change and sign out everywhere on the page)
+
+  1. On one's own account the status reads "Their sessions have ended." until the session-ended dialog covers it. Accepted: `wording.md` has no self variant; named to Kevin as a possible wording follow-up.
+  2. The unchanged-email notice is announced as an alert. Accepted: a second status role would clash with the status line.
+  3. Not tested in the browser: a refused or no-answer sign out everywhere, a no-answer email change, Read again after a stale email change (the build's deferred item). Each takes rename's tested code path. For the whole-story review to weigh.
+  4. A sign-out step left open could show again if the person is deactivated and then reactivated by later reads. Accepted: rare, and confirming it only signs the person out.
+  5. An empty email is sent and the server refuses it on the field; no client check, as spec 6's rename. Accepted.
+  6. Reviewers read a scratchpad copy of `UserDetail.jsx` while the breakage script was changing the file. Accepted: the copy was the built source.
+  7. Review fixes beyond the matrix: no reads on an ended session after a self change with no answer; only the email codes count as Email-field refusals; the read after a success is held so it cannot overwrite a later change. Accepted.
