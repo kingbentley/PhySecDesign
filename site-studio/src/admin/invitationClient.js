@@ -103,10 +103,11 @@ export function inviteOutcome(status, body) {
     // "Not saved: access changed.", then the session is read, so the page learns the new role at once.
     case 'administrator_only':
       return { kind: 'adminOnly', message: INVITATION_MESSAGES.accessChanged };
-    // Another account signed in since the page was drawn (D-6's binding): shown, then the session is
-    // read, which reloads the page for a different account (D-18).
+    // Another account signed in since the page was drawn (D-6's binding): "Not saved: " and its
+    // message, as the detail shows it (whole-story review, ruling 2), then the session is read, which
+    // reloads the page for a different account (D-18).
     case 'account_changed':
-      return { kind: 'accountChanged', message: REFUSALS.account_changed.message };
+      return { kind: 'accountChanged', message: `Not saved: ${REFUSALS.account_changed.message}` };
     case 'updating':
       return { kind: 'refused', message: INVITATION_MESSAGES.updating };
     default:

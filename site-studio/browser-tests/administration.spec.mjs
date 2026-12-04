@@ -183,6 +183,8 @@ test("Open: an administrator's menu offers Administration above My account; it o
   await expect(page).toHaveURL(`${origin}${USERS_PATH}`);
   for (let pass = 0; pass < 2; pass += 1) {
     await expect(pageHeading(page)).toBeVisible();
+    // The tab's title (wording.md; whole-story review, ruling 4).
+    await expect(page).toHaveTitle("Administration · Site Survey Design");
     const list = page.getByRole("navigation", { name: "Administration" });
     await expect(list.getByRole("link")).toHaveText(["Users"]);
     await expect(list.getByRole("link", { name: "Users" })).toHaveAttribute("aria-current", "page");

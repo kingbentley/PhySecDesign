@@ -223,6 +223,7 @@ describe("the detail's wording", () => {
     assert.equal(DETAIL_MESSAGES.lastAdministrator, "This is the only active administrator. Make another person an administrator first.");
     assert.equal(DETAIL_MESSAGES.accessChanged, "Not saved: access changed.");
     assert.equal(DETAIL_MESSAGES.noAnswer, "Not saved: there was no answer from the server. Read this person again before trying once more.");
+    assert.equal(DETAIL_MESSAGES.readFirst, "Not saved: this person was read again first. Check what is shown, then try once more.");
     assert.equal(DETAIL_MESSAGES.readAgain, "Read again");
   });
 
@@ -338,6 +339,8 @@ describe("a change's reply (D-17, D-18)", () => {
       assert.deepEqual(changeOutcome(409, refusal(code), ENTRY_SCHEMA), { kind: "refused", message: `Not saved: ${REFUSALS[code].message}`, field: "email" }, `${code} without a field`);
     }
     assert.deepEqual(changeOutcome(400, refusal("invalid_input", { field: "email" }), ENTRY_SCHEMA), { kind: "refused", message: `Not saved: ${REFUSALS.invalid_input.message}`, field: "email" });
+    // invalid_input naming the name is refused on the Name field (whole-story review, ruling 9).
+    assert.deepEqual(changeOutcome(400, refusal("invalid_input", { field: "name" }), ENTRY_SCHEMA), { kind: "refused", message: `Not saved: ${REFUSALS.invalid_input.message}`, field: "name" });
     // Any other refusal keeps its own handling, whatever field it names.
     assert.deepEqual(changeOutcome(409, refusal("user_changed", { field: "email" }), ENTRY_SCHEMA), { kind: "stale", message: `Not saved: ${REFUSALS.user_changed.message}` });
     assert.deepEqual(changeOutcome(401, refusal("not_signed_in", { field: "email" }), ENTRY_SCHEMA), { kind: "signedOut", message: REFUSALS.not_signed_in.message });

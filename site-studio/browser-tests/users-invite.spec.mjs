@@ -264,7 +264,7 @@ test("Project gone: an invite answered project_not_found on projects shows wordi
   await page.unroute(pathIs(PROJECTS_PATH));
 });
 
-test("Other refusals: account_changed shows its message and brings the session read; invalid_input naming a project's role is the section's \"Not saved:\" line with focus there; every field kept (D-18)", async ({ page, playwright }, testInfo) => {
+test("Other refusals: account_changed shows \"Not saved: \" and its message and brings the session read; invalid_input naming a project's role is the section's \"Not saved:\" line with focus there; every field kept (D-18)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const [p1] = await secondServerProjects(playwright, origin, [`Refused P1 ${testInfo.project.name}`, `Refused P2 ${testInfo.project.name}`]);
   await openUsers(page, origin);
@@ -275,7 +275,7 @@ test("Other refusals: account_changed shows its message and brings the session r
   await page.route(pathIs(INVITE_PATH), (route) => route.fulfill({ status: reply.status, contentType: "application/json", body: JSON.stringify({ error: reply.error }) }));
   const sessionReads = watch(page, "GET", SESSION_PATH);
   await invitePanel(page).getByRole("button", { name: "Create invitation" }).click();
-  await expect(invitePanel(page).getByRole("alert")).toHaveText(ACCOUNT_CHANGED);
+  await expect(invitePanel(page).getByRole("alert")).toHaveText(`Not saved: ${ACCOUNT_CHANGED}`);
   await expect.poll(() => sessionReads.length, { message: "the refusal brought a session read" }).toBeGreaterThan(0);
   await expect(invitePanel(page).getByLabel("Name")).toHaveValue("Rex Refused");
   await expect(projectChoice(page, p1.name).getByRole("radio", { name: "Editor" })).toBeChecked();

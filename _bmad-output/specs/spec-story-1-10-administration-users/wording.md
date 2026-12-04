@@ -65,9 +65,11 @@ Exact text for everything new the person sees, and every refusal this story adds
 | Refused, role removed | Not saved: access changed. | D-17; criterion 12 |
 | Refused, other reasons | Not saved: ‹the refusal's message›; after `user_changed` also a button: Read again | D-18 |
 | No answer | Not saved: there was no answer from the server. Read this person again before trying once more. | D-18 |
+| A change pressed while the person is still unread after no answer: the person is read first, nothing is sent, and the step (if any) stays open; shown in the section of the change pressed, or under Account when a Sign out everywhere step closes because the person read is deactivated | Not saved: this person was read again first. Check what is shown, then try once more. | D-18 (Claude's ruling, accepted on Kevin's instruction, 2026-12-04; whole-story review, finding 1) |
+| Browser tab title (Administration, every address under it) | Administration · Site Survey Design | D-1 (Claude's ruling, accepted on Kevin's instruction, 2026-12-04; whole-story review, finding 4; the pattern of the other pages' titles) |
 | Failed or updating | Not saved: ‹the refusal's message› (`internal_error`'s or `updating`'s) | D-18 |
 
-Dates and times use the viewer's locale through `Intl.DateTimeFormat` with the date and a short time, as My account's session list does.
+Dates and times are written in British English for every viewer (`Intl.DateTimeFormat` with the `en-GB` locale: day, month name and year, and for the last sign-in a 24-hour time), in the viewer's time zone, as My account's session list does. (Corrected to what the code does: Claude's ruling, accepted on Kevin's instruction, 2026-12-04; whole-story review, finding 13. Using the viewer's own locale is recorded as open in `deferred-work.md`.)
 
 ## Route summaries (`shared/routes.ts`)
 

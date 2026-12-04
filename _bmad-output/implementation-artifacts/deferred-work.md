@@ -227,6 +227,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-11-30, story 1.7 spec 3, built): (a) `Signed` still checks a `#review=` hash before choosing a page by its address, so a well-formed link skips sign-in, and signed in a malformed one shows the review page's error at /projects as at any other address (`projects.spec.mjs` "Review link: …"); the reviewer-link tests in signin.spec.mjs are unchanged. (c) is spec 4's (the claim); the list page sends no use of its own.
   update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 29): (a) taken by story 1.8 specs 1 and 2: the reviewer-link class is declared and the gate refuses every request on it (`not_available`) until stories 4.10 and 4.11; the browser's well-formed-link rule is unchanged.
   update (2026-12-03, story 1.10 spec, rulings applied, deferred-intake.md row A4; D-11, Claude, accepted on Kevin's instruction): (b) taken by story 1.10 spec 2: the administrator's email change normalises with `normaliseEmail` and compares exactly, as the invite does; stories 1.4 and 1.17 keep their parts.
+  update (2026-12-04, story 1.10 spec 2, built; recorded by the whole-story review, finding 5): (b) built for story 1.10: `accountEmail` stores the email through `normaliseEmail` and compares exactly; `server-tests/account-admin-changes.test.ts` "refuses an email an active account holds, then a deactivated one's in another case with spaces, …" and "answers the same address in another case with success, writing nothing and ending nothing". Stories 1.4 and 1.17 keep their parts.
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md` (applied corrections)
   summary: Corrections applied to the story 1.3 spec that later stories must respect. (1) The sign-in ticket is bound inside the installation object to the account (or a stand-in flag), the email key, the address key, the marker flag, the identity of the stored hash that was checked and the presented session's hash; completion takes only the ticket and the outcome, refuses success on a stand-in ticket and re-checks that the account is still active with the same hash (A-1, E-4, E-22). (2) Sessions, failure counts and tickets carry an indexed expiry or clearing time and are pruned in bounded steps (A-14, E-17). (3) A declaration sweep test requires every non-GET route that reads the session cookie to be `appOriginOnly` (V-12). (4) The cross-host probe lives in `deploy/probe/`, built by Wrangler with the app's compatibility date and flags (V-3, A-22).
@@ -511,6 +512,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   update (2026-12-02, story 1.9 spec, rulings applied, deferred-intake.md row A2; D-3 ruled by Kevin, "(a) for both"): taken in part by story 1.9 spec 1: `users.version` is raised by every change of an account's name, role or active state, the person's own rename included, and the three account changes carry it (`user_changed`). Kevin's ruling also confirms story 1.6's reading for a person's own rename: it carries no version. Remaining owner: story 1.10, whose administrator rename carries `users.version`.
   update (2026-12-02, story 1.9 spec 1, built): `users.version` added; `accountStore.ts` `changeName` raises it by one in its write and still takes no version; `accountRole` carries it and refuses `user_changed`. `account-store.test.ts` "raises the account's version by one with every rename, taking no version; …" and `account-admin-routes.test.ts` "is raised by the person's own rename, so an administrator's page from before it is refused; the rename itself takes no version". Deactivate and reactivate carry it in spec 2. Remaining owner unchanged: story 1.10 (the administrator's rename).
   update (2026-12-03, story 1.10 spec, rulings applied, deferred-intake.md row A1; D-10, Claude, accepted on Kevin's instruction): taken by story 1.10 spec 2: a new administrator route `accountRename` carries `users.version` and refuses `user_changed` for another; an unchanged name writes nothing and keeps the version; the person's own `accountName` is unchanged. Open until spec 2 is built, then closed.
+  update (2026-12-04, story 1.10 spec 2, built; recorded by the whole-story review, finding 5): `accountRename` carries `users.version`, refuses `user_changed` for another and writes nothing for an unchanged name; the person's own `accountName` is unchanged. `server-tests/account-admin-changes.test.ts` "the administrator's rename (D-10; deferred row A1)" ("renames at the current version, …; the same name answers the entry and writes nothing", "refuses user_changed after the person renamed themselves, writing nothing"); on the page, `browser-tests/user-detail.spec.mjs` "Stale: …". Status: closed (2026-12-04).
 
 ## Deferred from: story 1.6 spec 1 review (2026-11-26)
 
@@ -842,6 +844,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: story 1.10.
   Status: open, deferred.
   update (2026-12-03, story 1.10 spec, rulings applied, deferred-intake.md row A2; D-17 ruled by Kevin, "(a) for all six"): taken by story 1.10 specs 5 (the invite panel) and 6 (a user's detail): a save refused `administrator_only` says "Not saved: access changed.", keeps what was entered, sends nothing again and brings the session read; the Administration page stays open until the person leaves it. Open until those specs are built.
+  update (2026-12-04, story 1.10 specs 5 and 6, built; recorded by the whole-story review, finding 5): the invite panel and a user's detail show a save refused `administrator_only` as "Not saved: access changed.", keep what was entered, send nothing again and bring the session read. `browser-tests/user-detail.spec.mjs` "Demoted mid-edit: …"; `browser-tests/account-state.spec.mjs` "Demoted, sends: …" and "Demoted, acts first, panel closed before the reply: …". Status: closed (2026-12-04).
 
 - source_spec: `_bmad-output/specs/spec-story-1-7-projects-list-and-creating-a-project/deferred-intake.md` (row 35)
   summary: Story 1.7's intake row 35 said a dated line would add that story 1.9's re-read test also covers the projects list's "Create project" control appearing and going with the role; that line never reached this file. Recorded here: story 1.9 took it (its deferred-intake row A5), with the invite-panel entry from story 1.4.
@@ -858,12 +861,14 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: a later story touching those forms.
   Status: open, deferred (2026-12-02).
   update (2026-12-03, story 1.10 spec, rulings applied, deferred-intake.md row A6; D-8, Claude, accepted on Kevin's instruction): narrowed. The invite panel, which story 1.10 spec 5 moves into Administration's Users, gets one browser test of the unchecked read showing `access_changed`'s message. The other callers (My account's other forms and load, two-step set-up, Create project, the projects list read, the project read) stay open with the same owner.
+  update (2026-12-04, story 1.10 spec 5, built; recorded by the whole-story review, finding 5): the invite panel's part is built: `browser-tests/users-invite.spec.mjs` "Unchecked read: a deactivated administrator's invite whose session read fails shows access_changed's own message, …". The other callers stay open with the same owner.
 
 - source_spec: `_bmad-output/specs/spec-story-1-9-installation-roles-deactivation-and-the-last-administrator/decisions.md` (whole-story review, findings 4 and 8)
   summary: Hardening left from story 1.9's whole-story review, none giving a wrong result today. (a) `invitations.inviter_id` has no index, so cancelling an account's sent invitations scans the table. (b) The accounts read loads and sorts every account with no cap or paging. (c) Expired `sessions_deactivated` rows are pruned only on the sign-in and accept paths. (d) Deactivating an already inactive account answers success without sweeping sessions, tickets or invitations; it would matter only if a later restore, recovery or token path could leave an inactive account with live ones.
   owner: story 1.10 for (b), which builds the Users screen on that read; (a), (c) and (d) with the first story that makes them matter (Epic 8 recovery, story 1.19 tokens).
   Status: open, deferred (2026-12-03).
   update (2026-12-03, story 1.10 spec, rulings applied, deferred-intake.md rows A3 and A9; D-4, Claude, accepted on Kevin's instruction): (b) taken by story 1.10 spec 1: the accounts read and its live invitations are each capped at 2,000 rows in a stable SQL order, each list saying when more exist (`accountsTruncated`, `invitationsTruncated`), and a new `accountDetail` read opens any account by id. (a), (c) and (d) unchanged with their owners: the new invitations list reads by expiry and cancellation, not by inviter.
+  update (2026-12-04, story 1.10 spec 1, built; recorded by the whole-story review, finding 5): (b) built and closed: each list is capped at 2,000 rows in SQL order and says when more exist; `server-tests/account-users-read.test.ts` "keeps the first 2,000 accounts by name and email …" and "keeps the first 2,000 live invitations by email …"; on the page, `browser-tests/administration.spec.mjs` "Columns, edge: … each list cut at the cap says so". (a), (c) and (d) stay open with their owners.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-9-demotion-cancels-invitations.md` (review finding 1; Kevin approved the proposal on 2026-12-03, merged into `story/1.9`)
   summary: With a demotion cancelling the invitations the account sent, D-10's invite panel that stays open after a demotion to show a just-made link (review finding E12, "the invitation is live") now shows a link that answers `invitation_unusable`; the panel should close, or say the link was cancelled, and `browser-tests/account-state.spec.mjs` "Demoted with link shown" (which still passes, as it never follows the link) should pin the new behaviour. Needs a page change and possibly wording, both outside the proposal.
@@ -887,3 +892,41 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.10 adds or changes the administrator-only routes `accounts`, `accountDetail`, `accountRename`, `accountEmail`, `accountSignOut` and `invite`. No token exists yet, so none is tested with one. Story 1.19 tests each with tokens as standing rule 2 and its class require, including an administrator's token acting on the administrator's own account (a rename, an email change or signing out everywhere on oneself).
   owner: story 1.19.
   Status: open, deferred (2026-12-03).
+
+## Deferred from: story 1.10 whole-story review, 2026-12-04
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-10-whole-story-review-1.md` (story 1.10 whole-story review, 2026-12-04, review finding 8)
+  summary: An account's `projectCount` in the Users read (`server/installation/accountAdminStore.ts`, the `project_count` subquery in `USERS_READ_COLUMNS`) counts memberships of projects that no longer exist, while the detail's list joins `projects` and the invitation count checks `EXISTS`. Add the same `EXISTS` to the count.
+  evidence: Latent: no project can be removed yet, so no count is wrong today.
+  owner: the story that first lets a project be removed (or story 1.12 if it gets there first).
+  Status: open, deferred (2026-12-04).
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-10-whole-story-review-1.md` (story 1.10 whole-story review, 2026-12-04, review finding 10)
+  summary: After a change with no answer that did land, a later read of the person shows the new value, but the "Not saved: there was no answer from the server. …" line stays in that section (`src/admin/UserDetail.jsx`, `read` with `keepLine`). Clear the no-answer line once a read answers after it.
+  evidence: Seen by reading the code; the line is misleading only after the change landed, and the value shown is right.
+  owner: a later story touching `UserDetail.jsx` (story 1.10's owner may take it in a later round).
+  Status: open, deferred (2026-12-04).
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-10-whole-story-review-1.md` (story 1.10 whole-story review, 2026-12-04, review finding 16)
+  summary: Choosing more than 200 projects in the invite panel is refused `invalid_input` and shown as "Not saved: The request is not valid." with no reason. The server's reply carries only that generic message, so naming the limit needs a wording ruling and a page change, not a one-line fix.
+  evidence: The server's `invalid_input` message for `projects` is the shared generic text (`shared/refusal.ts`); no reason is in the reply.
+  owner: story 1.10's owner, for a wording ruling (Kevin), then the invite panel.
+  Status: open, deferred (2026-12-04).
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-10-whole-story-review-1.md` (story 1.10 whole-story review, 2026-12-04, review finding 13)
+  summary: Dates on the Users table and a user's detail are written in British English (`Intl.DateTimeFormat('en-GB', …)`) for every viewer, not in the viewer's locale, as My account's session list also does. `wording.md` now says so (Claude's ruling, 2026-12-04); using the viewer's locale would change both screens together.
+  evidence: Matches My account today; a product choice, not a defect.
+  owner: Kevin, for a product ruling; then the story that changes date display app-wide.
+  Status: open, deferred (2026-12-04).
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-10-whole-story-review-1.md` (story 1.10 whole-story review, 2026-12-04, review finding 12)
+  summary: An administrator's explicit project memberships (from an invitation with projects, or kept across a demotion and a promotion) are hidden behind "All projects" on the Users table and a user's detail, including on the demotion step, which does not say which projects they keep as a standard user.
+  evidence: A product question; no change was made (Claude's ruling: put to Kevin).
+  owner: Kevin, for a product ruling.
+  Status: open, deferred (2026-12-04).
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-10-whole-story-review-1.md` (story 1.10 whole-story review, 2026-12-04, review finding 6e)
+  summary: A sign out everywhere refused by the server (for example `account_not_found`) has no browser test; only its line's place in the Sessions section differs from the other refusals, which are tested.
+  evidence: Low: the refusal path is shared with the tested ones (`changeOutcome`, `showLine`).
+  owner: a later story touching `UserDetail.jsx`, or a test-only round.
+  Status: open, deferred (2026-12-04).

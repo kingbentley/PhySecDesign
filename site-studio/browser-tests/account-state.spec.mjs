@@ -481,3 +481,35 @@ test("Promoted: a standard user's page gains Administration and Create project o
   expect(await menuOffersAdministration(page), "an administrator is offered Administration").toBe(true);
   expect(await documentMarked(page), "the page did not reload").toBe(true);
 });
+
+test("My account chosen, then the invite panel opened while My account's code is loading: once loaded, My account does not open beside the panel (story 1.10, whole-story review, ruling 8)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("beside", testInfo), name: "Bes Beside", role: "administrator" });
+  await openList(page, origin, person);
+  await page.goto(`${origin}${USERS_PATH}`);
+  await expect(inviteButton(page)).toBeVisible();
+  // My account's code is held until the invite panel is open.
+  const chunk = /\/assets\/MyAccount-[^/]*\.js$/;
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let asked = false;
+  let chunkUrl = null;
+  await page.route(chunk, async (route) => { asked = true; chunkUrl = route.request().url(); await held; await route.continue(); });
+  await openMyAccount(page);
+  await expect.poll(() => asked, { message: "My account's code was asked for" }).toBe(true);
+  // From the keyboard, so the menu is not dismissed (a press outside it would cancel the load).
+  await inviteButton(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(invitePanel(page)).toBeVisible();
+  release();
+  // The same module the menu asked for, imported here: once it has been evaluated, the menu's import
+  // has resolved too; two frames later React has drawn whatever it was going to.
+  await page.evaluate(async (url) => {
+    await import(url);
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }, chunkUrl);
+  await expect(myAccount(page)).toHaveCount(0);
+  await expect(invitePanel(page)).toBeVisible();
+  await expect(page.locator('[aria-modal="true"]')).toHaveCount(1);
+  await page.unroute(chunk);
+});

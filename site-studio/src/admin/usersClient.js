@@ -270,6 +270,9 @@ export const DETAIL_MESSAGES = {
   lastAdministrator: 'This is the only active administrator. Make another person an administrator first.',
   accessChanged: `${NOT_SAVED}access changed.`,
   noAnswer: `${NOT_SAVED}there was no answer from the server. Read this person again before trying once more.`,
+  // A press after no answer read the person instead of sending (Claude's ruling, 2026-12-04;
+  // whole-story review, ruling 1).
+  readFirst: `${NOT_SAVED}this person was read again first. Check what is shown, then try once more.`,
   readAgain: 'Read again',
 };
 
@@ -311,7 +314,8 @@ export function readDetail(userId, { fetcher = fetch, timeoutMs = USERS_TIMEOUT_
  * `internal_error` and any other known code; `internal_error`'s for a reply that is not the declared
  * one or carries no known code). A refusal of the email (`account_email_taken`,
  * `account_email_invited`, or `invalid_input` naming the field `email`) adds `field: 'email'`, so the
- * page shows it on the Email field (D-18).
+ * page shows it on the Email field (D-18); `invalid_input` naming `name` adds `field: 'name'`, for the
+ * Name field (whole-story review, ruling 9).
  */
 export function changeOutcome(status, body, schema) {
   const failed = { kind: 'refused', message: `${NOT_SAVED}${REFUSALS.internal_error.message}` };
@@ -323,6 +327,9 @@ export function changeOutcome(status, body, schema) {
   const { code } = error;
   if (code === 'account_email_taken' || code === 'account_email_invited' || (code === 'invalid_input' && error.field === 'email')) {
     return { kind: 'refused', message: `${NOT_SAVED}${REFUSALS[code].message}`, field: 'email' };
+  }
+  if (code === 'invalid_input' && error.field === 'name') {
+    return { kind: 'refused', message: `${NOT_SAVED}${REFUSALS.invalid_input.message}`, field: 'name' };
   }
   if (!isKnownCode(code)) return failed;
   switch (code) {

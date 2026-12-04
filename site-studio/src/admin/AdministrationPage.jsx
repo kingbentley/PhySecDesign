@@ -39,6 +39,9 @@ import './administration.css';
 export const INVITE_NOT_LOADED = 'The invite panel could not be loaded. Check the connection and try again.';
 const INVITE_LABEL = 'Invite a person';
 
+/** The tab's title at every Administration address (wording.md, Claude's ruling of 2026-12-04). */
+export const ADMINISTRATION_TITLE = 'Administration · Site Survey Design';
+
 /**
  * `path` is the address; `account` is `{ name, role, accountId }` as the session shows it; `ended`
  * whether the session-ended dialog is drawn over the page. The menu's props and `pendingOffer` are
@@ -92,6 +95,16 @@ export default function AdministrationPage({
   useEffect(() => {
     document.body.classList.add('administration-open');
     return () => document.body.classList.remove('administration-open');
+  }, []);
+
+  // The tab's title, as the other pages set theirs, put back on leaving (wording.md; whole-story
+  // review, finding 4).
+  useEffect(() => {
+    const previous = document.title;
+    document.title = ADMINISTRATION_TITLE;
+    return () => {
+      document.title = previous;
+    };
   }, []);
 
   // The invite panel's component once loaded and chosen; null while it is closed. Each press takes
@@ -222,7 +235,8 @@ export default function AdministrationPage({
         <div className="administration-layout">
           <nav className="administration-nav" aria-labelledby={listId}>
             <ul>
-              <li><a href={USERS_PATH} aria-current="page">{TEXT.usersItem}</a></li>
+              {/* At a detail the item is the current section, not the current page (finding 7). */}
+              <li><a href={USERS_PATH} aria-current={detailId === null ? 'page' : 'true'}>{TEXT.usersItem}</a></li>
             </ul>
           </nav>
           {detailId !== null ? (

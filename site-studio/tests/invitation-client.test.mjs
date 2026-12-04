@@ -84,8 +84,8 @@ describe("invite", () => {
     assert.deepEqual(inviteOutcome(400, refusal("invalid_input", { field: "projectsx" })), { kind: "refused", message: INVITATION_MESSAGES.invalidInput });
   });
 
-  test("account_changed shows its message and brings the session read (D-18)", () => {
-    assert.deepEqual(inviteOutcome(409, refusal("account_changed")), { kind: "accountChanged", message: REFUSALS.account_changed.message });
+  test("account_changed shows \"Not saved: \" and its message, as a user's detail does, and brings the session read (D-18; whole-story review, ruling 2)", () => {
+    assert.deepEqual(inviteOutcome(409, refusal("account_changed")), { kind: "accountChanged", message: `Not saved: ${REFUSALS.account_changed.message}` });
   });
 
   test("administrator_only says \"Not saved: access changed.\" and brings the session read (D-17)", () => {

@@ -35,6 +35,8 @@ const RECORDS_KEEP_NAME = "Their name stays on everything they did.";
 const ACCESS_CHANGED = "Not saved: access changed.";
 const STALE = "Not saved: This person's account was changed since this page read it. Nothing was changed. Read it again.";
 const NO_ANSWER = "Not saved: there was no answer from the server. Read this person again before trying once more.";
+const READ_FIRST = "Not saved: this person was read again first. Check what is shown, then try once more.";
+const DEACTIVATE_PATH = "/api/v1/accounts/deactivate";
 const EMAIL_PATH = "/api/v1/accounts/email";
 const SIGN_OUT_PATH = "/api/v1/accounts/sign-out";
 const ENDED_HEADING = "Your session has ended";
@@ -151,6 +153,7 @@ async function administratorApi(playwright, origin) {
     entry,
     setRole: (email, role) => change("/api/v1/accounts/role", email, { role }),
     deactivate: (email) => change("/api/v1/accounts/deactivate", email),
+    rename: (email, name) => change(RENAME_PATH, email, { name }),
     async addMember(projectId, email, role) {
       const { id } = await entry(email);
       const reply = await api.post(`${origin}/api/v1/project/members`, { headers, data: { accountId, projectId, memberId: id, role } });
@@ -251,6 +254,9 @@ test("Open: a row's name opens the person's detail at its address, with the name
   await rowFor(page, person.email).getByRole("link", { name: person.name, exact: true }).click();
   await expect(page).toHaveURL(`${origin}${detailPath(person)}`);
   await expect(detailHeading(page, person.name)).toBeVisible();
+  // At a detail, Users is the current section, not the current page (whole-story review, ruling 7).
+  await expect(page.getByRole("navigation", { name: "Administration" }).getByRole("link", { name: "Users" })).toHaveAttribute("aria-current", "true");
+  await expect(page).toHaveTitle("Administration · Site Survey Design");
   await expect(summary(page)).toContainText("Standard user");
   await expect(summary(page)).toContainText("Active");
   await expect(summary(page)).toContainText(person.email);
@@ -532,6 +538,8 @@ test("No answer: a rename whose answer hangs up shows the no-answer line, the de
   await expect(section(page, "Name").getByRole("alert")).toHaveText(NO_ANSWER);
   await expect(nameField(page)).toHaveValue("Nia After");
   await expect.poll(() => requests.includes(`GET ${DETAIL_PATH}`), { message: "the detail is read again" }).toBe(true);
+  // Pressed only once that read has finished: a press while it is under way is held back (aria-busy).
+  await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
   await page.unroute(renameMatcher);
   await saveName(page).click();
   await expect(statusLine(page)).toHaveText("Name saved.");
@@ -567,7 +575,7 @@ test("Read fails: an aborted detail read shows its failure line with Try again, 
   await expect(detailHeading(page, admin.name)).toBeFocused();
 });
 
-test("No answer, then the read fails: the no-answer line stays, and the next press reads the person instead of sending; after that read, a press sends (D-18)", async ({ page, playwright }, testInfo) => {
+test("No answer, then the read fails: the no-answer line stays, and the next press reads the person instead of sending; after that read answers, the line says it was read first, and a press sends (D-18; whole-story review, ruling 1)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await accountThroughApi(playwright, origin, { email: emailFor("noanswerread", testInfo), name: "Nol No-Read", role: "administrator" });
   const person = await accountThroughApi(playwright, origin, { email: emailFor("noanswerreadtarget", testInfo), name: "Ned Before", role: "standard" });
@@ -590,10 +598,45 @@ test("No answer, then the read fails: the no-answer line stays, and the next pre
   await page.unroute(detailReadMatcher);
   await saveName(page).click();
   await expect.poll(() => requests.slice(before).includes(`GET ${DETAIL_PATH}`) && requests.filter((r) => r === `GET ${DETAIL_PATH}`).length >= 3, { message: "a read that answers" }).toBe(true);
-  await expect(section(page, "Name").getByRole("alert")).toHaveCount(0);
+  // That press sent nothing either, and says so (whole-story review, ruling 1).
+  await expect(section(page, "Name").getByRole("alert")).toHaveText(READ_FIRST);
   await saveName(page).click();
   await expect(statusLine(page)).toHaveText("Name saved.");
   expect(requests.filter((request) => request === `POST ${RENAME_PATH}`), "the first rename and the last").toHaveLength(2);
+});
+
+test("No answer, then the read fails, then a step: Deactivate's Confirm reads the person first, keeps the step open and says so, sending nothing; a second Confirm sends exactly one (whole-story review, ruling 1; D-18)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("stepread", testInfo), name: "Ste Step-Read", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("stepreadtarget", testInfo), name: "Sta Step", role: "standard" });
+  await openDetail(page, origin, admin, person);
+  await page.route(renameMatcher, (route) => route.abort("connectionreset"));
+  await page.route(detailReadMatcher, (route) => route.abort("failed"));
+  const requests = watchAccountRequests(page);
+  await nameField(page).fill("Sta Renamed");
+  await saveName(page).click();
+  await expect(section(page, "Name").getByRole("alert")).toHaveText(NO_ANSWER);
+  await expect.poll(() => requests.includes(`GET ${DETAIL_PATH}`), { message: "the detail is read again" }).toBe(true);
+  // The automatic read has failed and finished: the person is still unread.
+  await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
+  await page.unroute(renameMatcher);
+  await page.unroute(detailReadMatcher);
+  const posts = watchPosts(page, DEACTIVATE_PATH);
+  await deactivateButton(page).click();
+  const confirm = step(page, "Deactivate Sta Step?");
+  await expect(confirm).toBeVisible();
+  const before = requests.length;
+  await confirm.getByRole("button", { name: "Deactivate", exact: true }).click();
+  const line = section(page, "Account").getByRole("alert");
+  await expect(line).toHaveText(READ_FIRST);
+  await expect(confirm).toBeVisible();
+  expect(requests.slice(before), "the Confirm read the person").toContain(`GET ${DETAIL_PATH}`);
+  await page.waitForLoadState("networkidle");
+  expect(posts, "no deactivation sent while the person was unread").toHaveLength(0);
+  await confirm.getByRole("button", { name: "Deactivate", exact: true }).click();
+  await expect(statusLine(page)).toHaveText("Deactivated.");
+  await page.waitForLoadState("networkidle");
+  expect(posts, "exactly one deactivation").toHaveLength(1);
 });
 
 test("Email: with the person signed in elsewhere, Change email asks first (focus on the step's heading; Cancel returns focus), confirming says the email changed with focus on the status, the detail and Users are read again, and the other browser's next action shows the session-ended dialog, where the new email signs in (criterion 6 in part; D-11, D-12, D-15, D-18; axe)", async ({ page, browser, playwright }, testInfo) => {
@@ -796,4 +839,196 @@ test("Self: on one's own detail both steps add the self sentence; confirming Sig
   await expect(endedDialog(page)).toBeVisible();
   await signInFromDialog(page, newEmail, self.name);
   expect(await documentMarked(page), "the page did not reload").toBe(true);
+});
+
+test("Self deactivation: deactivating one's own account shows the session-ended dialog, reading neither Users nor the person after the change (whole-story review, ruling 3; D-15)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const self = await accountThroughApi(playwright, origin, { email: emailFor("selfdeact", testInfo), name: "Sed Self-Deactivates", role: "administrator" });
+  await openDetail(page, origin, self, self);
+  // SECOND is another active administrator, so Deactivate is enabled (D-19).
+  await expect(deactivateButton(page)).not.toHaveAttribute("aria-disabled", "true");
+  const requests = watchAccountRequests(page);
+  await deactivateButton(page).click();
+  await step(page, "Deactivate Sed Self-Deactivates?").getByRole("button", { name: "Deactivate", exact: true }).click();
+  await expect(endedDialog(page)).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  const sent = requests.indexOf(`POST ${DEACTIVATE_PATH}`);
+  expect(sent, "the deactivation").toBeGreaterThanOrEqual(0);
+  expect(requests.slice(sent + 1), "no read on the ended session").toEqual([]);
+  await expect(endedDialog(page)).toHaveCount(1);
+  expect((await asSecond(playwright, origin, (api) => api.entry(self.email))).active).toBe(false);
+});
+
+for (const kind of ["signOut", "deactivate"]) {
+  const what = kind === "signOut" ? "sign out everywhere" : "deactivation";
+  test(`No answer on oneself, ${what}: a change that landed with its answer lost brings one session-ended dialog, and neither Users nor the person is read after it (whole-story review, rulings 3 and 6b; D-18)`, async ({ page, playwright }, testInfo) => {
+    const { origin } = server(testInfo);
+    const self = await accountThroughApi(playwright, origin, { email: emailFor(`selfnoanswer${kind.toLowerCase()}`, testInfo), name: "Sno Self", role: "administrator" });
+    await openDetail(page, origin, self, self);
+    const path = kind === "signOut" ? SIGN_OUT_PATH : DEACTIVATE_PATH;
+    const matcher = (url) => new URL(url).pathname === path;
+    // The change reaches the server and lands; its answer is lost on the way back.
+    await page.route(matcher, async (route) => {
+      await route.fetch();
+      await route.abort("connectionreset");
+    });
+    const requests = watchAccountRequests(page);
+    if (kind === "signOut") {
+      await signOutButton(page).click();
+      await step(page, "Sign Sno Self out everywhere?").getByRole("button", { name: "Sign out everywhere", exact: true }).click();
+    } else {
+      await deactivateButton(page).click();
+      await step(page, "Deactivate Sno Self?").getByRole("button", { name: "Deactivate", exact: true }).click();
+    }
+    await expect(endedDialog(page)).toBeVisible();
+    await page.waitForLoadState("networkidle");
+    await page.unroute(matcher);
+    const sent = requests.indexOf(`POST ${path}`);
+    expect(sent, "the change").toBeGreaterThanOrEqual(0);
+    expect(requests.slice(sent + 1), "no Users or detail read on the ended session").toEqual([]);
+    await expect(endedDialog(page)).toHaveCount(1);
+  });
+}
+
+test("No answer on another person, sign out everywhere: the line goes to the Sessions section with focus on it, and the person and Users are read again (whole-story review, ruling 6c; D-18)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("othernoanswer", testInfo), name: "Ono Other", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("othernoanswertarget", testInfo), name: "Ota Target", role: "standard" });
+  await openDetail(page, origin, admin, person);
+  await page.route((url) => new URL(url).pathname === SIGN_OUT_PATH, (route) => route.abort("connectionreset"));
+  const requests = watchAccountRequests(page);
+  await signOutButton(page).click();
+  await step(page, "Sign Ota Target out everywhere?").getByRole("button", { name: "Sign out everywhere", exact: true }).click();
+  const line = section(page, "Sessions").getByRole("alert");
+  await expect(line).toHaveText(NO_ANSWER);
+  await expect(line).toBeFocused();
+  await expect.poll(() => {
+    const sent = requests.indexOf(`POST ${SIGN_OUT_PATH}`);
+    return sent >= 0 && requests.indexOf(`GET ${DETAIL_PATH}`, sent) > sent && requests.indexOf("GET /api/v1/accounts", sent) > sent;
+  }, { message: "the person and Users read again after no answer" }).toBe(true);
+  // The read has finished, and focus is still on the line. (Whether the line should then go is open:
+  // deferred-work.md, review finding 10.)
+  await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
+  await expect(line).toBeFocused();
+});
+
+test("No answer on another person, email change: the line goes to the Email section with focus on it, the typed email kept, and the person and Users are read again (whole-story review, ruling 6c; D-18)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("emailnoanswer", testInfo), name: "Eno Email", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("emailnoanswertarget", testInfo), name: "Eta Target", role: "standard" });
+  const typed = emailFor("emailnoanswernew", testInfo);
+  await openDetail(page, origin, admin, person);
+  await page.route((url) => new URL(url).pathname === EMAIL_PATH, (route) => route.abort("connectionreset"));
+  const requests = watchAccountRequests(page);
+  await emailField(page).fill(typed);
+  await changeEmail(page).click();
+  await step(page, "Change Eta Target's email?").getByRole("button", { name: "Change email", exact: true }).click();
+  const line = section(page, "Email").getByRole("alert");
+  await expect(line).toHaveText(NO_ANSWER);
+  await expect(line).toBeFocused();
+  await expect.poll(() => {
+    const sent = requests.indexOf(`POST ${EMAIL_PATH}`);
+    return sent >= 0 && requests.indexOf(`GET ${DETAIL_PATH}`, sent) > sent && requests.indexOf("GET /api/v1/accounts", sent) > sent;
+  }, { message: "the person and Users read again after no answer" }).toBe(true);
+  await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
+  await expect(line).toBeFocused();
+  await expect(emailField(page)).toHaveValue(typed);
+});
+
+test("Stale email change, Read again: the person renamed themselves after the read; Change email is refused \"Not saved: …\" with Read again, which reads the person keeping the typed email, focus on Email; then the change is made (whole-story review, ruling 6d; D-18)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("staleemail", testInfo), name: "Ste Stale-Email", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("staleemailtarget", testInfo), name: "Sem Before", role: "standard" });
+  const typed = emailFor("staleemailnew", testInfo);
+  await openDetail(page, origin, admin, person);
+  await renameThemselves(playwright, origin, person, "Sem Self-Named");
+  await emailField(page).fill(typed);
+  await changeEmail(page).click();
+  await step(page, "Change Sem Before's email?").getByRole("button", { name: "Change email", exact: true }).click();
+  const emailSection = section(page, "Email");
+  await expect(emailSection.getByRole("alert")).toHaveText(STALE);
+  await expect(emailField(page)).toHaveValue(typed);
+  await emailSection.getByRole("button", { name: "Read again", exact: true }).click();
+  await expect(detailHeading(page, "Sem Self-Named")).toBeVisible();
+  await expect(emailField(page)).toHaveValue(typed);
+  await expect(emailField(page)).toBeFocused();
+  await expect(emailSection.getByRole("alert")).toHaveCount(0);
+  await changeEmail(page).click();
+  await step(page, "Change Sem Self-Named's email?").getByRole("button", { name: "Change email", exact: true }).click();
+  await expect(statusLine(page)).toHaveText(EMAIL_CHANGED);
+  await expect(summary(page)).toContainText(typed);
+});
+
+test("Refused name: an empty name is refused on the Name field, marked invalid and described by its line until edited (whole-story review, ruling 9; D-18)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("badname", testInfo), name: "Bad Name-Checker", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("badnametarget", testInfo), name: "Bea Named", role: "standard" });
+  await openDetail(page, origin, admin, person);
+  await nameField(page).fill("   ");
+  await saveName(page).click();
+  const line = section(page, "Name").getByRole("alert");
+  await expect(line).toHaveText(/^Not saved: /);
+  const message = await line.textContent();
+  await expect(nameField(page)).toHaveAttribute("aria-invalid", "true");
+  const described = await nameField(page).getAttribute("aria-describedby");
+  const description = await page.evaluate((ids) => ids.split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" "), described ?? "");
+  expect(description).toContain(message);
+  await nameField(page).fill("Bea Renamed");
+  await expect(nameField(page)).not.toHaveAttribute("aria-invalid", "true");
+  await expect(nameField(page)).not.toHaveAttribute("aria-describedby", /.+/);
+});
+
+test("Read again after the session-ended dialog: signed in again as the same account, the detail reads the person again, so a rename made meanwhile shows and Save name saves (whole-story review, ruling 6a; D-18)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const self = await accountThroughApi(playwright, origin, { email: emailFor("selfreread", testInfo), name: "Sre Before", role: "administrator" });
+  await openDetail(page, origin, self, self);
+  await markDocument(page);
+  await signOutButton(page).click();
+  await step(page, "Sign Sre Before out everywhere?").getByRole("button", { name: "Sign out everywhere", exact: true }).click();
+  await expect(endedDialog(page)).toBeVisible();
+  // Renamed by another administrator while the dialog is up: the version the page holds is now old.
+  await asSecond(playwright, origin, (api) => api.rename(self.email, "Sre Renamed"));
+  const requests = watchAccountRequests(page);
+  await signInFromDialog(page, self.email, "Sre Renamed");
+  await expect.poll(() => requests.includes(`GET ${DETAIL_PATH}`), { message: "the detail is read again" }).toBe(true);
+  await expect(detailHeading(page, "Sre Renamed")).toBeVisible();
+  await expect(summary(page)).toContainText(self.email);
+  await nameField(page).fill("Sre Final");
+  await saveName(page).click();
+  await expect(statusLine(page)).toHaveText("Name saved.");
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+});
+
+test("No answer on a deactivation that landed, the read failing, then Sign out everywhere: Confirm reads the person first, finds them deactivated, closes the step and shows the line under Account with focus there; nothing more is sent (whole-story review, ruling 1; D-18)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("landedread", testInfo), name: "Lan Landed", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("landedreadtarget", testInfo), name: "Lra Target", role: "standard" });
+  await openDetail(page, origin, admin, person);
+  const deactivateMatcher = (url) => new URL(url).pathname === DEACTIVATE_PATH;
+  // The deactivation lands; its answer is lost, and the read after it fails.
+  await page.route(deactivateMatcher, async (route) => {
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  await page.route(detailReadMatcher, (route) => route.abort("failed"));
+  const requests = watchAccountRequests(page);
+  await deactivateButton(page).click();
+  await step(page, "Deactivate Lra Target?").getByRole("button", { name: "Deactivate", exact: true }).click();
+  await expect(section(page, "Account").getByRole("alert")).toHaveText(NO_ANSWER);
+  await expect.poll(() => requests.includes(`GET ${DETAIL_PATH}`), { message: "the detail is read again" }).toBe(true);
+  await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
+  await page.unroute(deactivateMatcher);
+  await page.unroute(detailReadMatcher);
+  // Still shown as active: the read failed. Sign out everywhere is offered.
+  const posts = watchPosts(page, SIGN_OUT_PATH);
+  await signOutButton(page).click();
+  const confirm = step(page, "Sign Lra Target out everywhere?");
+  await confirm.getByRole("button", { name: "Sign out everywhere", exact: true }).click();
+  const line = section(page, "Account").getByRole("alert");
+  await expect(line).toHaveText(READ_FIRST);
+  await expect(line).toBeFocused();
+  await expect(confirm).toHaveCount(0);
+  await expect(section(page, "Sessions")).toHaveCount(0);
+  await expect(summary(page)).toContainText("Deactivated");
+  expect(posts, "no sign out everywhere sent").toHaveLength(0);
 });

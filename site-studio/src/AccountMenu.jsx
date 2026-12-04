@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { CaretDown, Folders, ShieldCheck, SignOut, UserCircle, UserGear } from '@phosphor-icons/react';
+import { USERS_PATH } from './admin/administrationAddress.js';
 import './account-menu.css';
 
 // The account menu in the app header (story 1.3, CAP-4): the signed-in person's name and Sign out.
@@ -143,6 +144,13 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
       // Loaded only when chosen, as the sign-in page is (review finding 27).
       const module = await import('./account/MyAccount.jsx');
       if (mine !== request.current) return;
+      // Another dialog opened while the code was loading (the invite panel, or the session-ended
+      // dialog): the last chosen wins, and My account never opens beside it, as the invite panel
+      // does not (story 1.10, whole-story review, ruling 8).
+      if (document.querySelector('[aria-modal="true"]')) {
+        setOpen(false);
+        return;
+      }
       setOpen(false);
       setMyAccount(() => module.default);
       onDeliberateOpening?.();
@@ -259,7 +267,7 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
             <Folders size={18} aria-hidden="true"/>Projects
           </a>
           {isAdministrator && (
-            <a ref={administrationItemRef} href="/administration/users" className="account-item" aria-current={administrationCurrent ? 'page' : undefined}>
+            <a ref={administrationItemRef} href={USERS_PATH} className="account-item" aria-current={administrationCurrent ? 'page' : undefined}>
               <ShieldCheck size={18} aria-hidden="true"/>Administration
             </a>
           )}
