@@ -214,3 +214,14 @@ Verdicts on the leftover notes of each build spec, by the orchestrator ("Claude,
   7. `src/main.jsx` changed outside `Signed` (the lazy import, its one retry and its chunk pattern). Accepted: a lazily loaded page needs them at module level, as the two projects pages have.
   8. `browser-tests/projects.spec.mjs`'s "Menu" test now expects Projects, Administration, My account. Accepted: D-1 adds the item; nothing else in the file changed.
   9. Review fix beyond the matrix: a person promoted again after a read answered `administrator_only` now has the table read again. Accepted: D-17's "a promotion shows the table at once".
+
+### Spec 5 (the invite panel in Users)
+
+  1. Under the latch a demoted person can still open the panel from Users; its project list then shows only their own projects and any send is refused "Not saved: access changed.". Accepted: it follows from D-17 (a) (Kevin's), and the server refuses the send. Named to Kevin.
+  2. Two rare double-load cases are not handled: the account menu open while the panel's code loads (the panel opens over it), and My account chosen while the invite's code is loading with the invite's arriving first (both dialogs can open). Accepted for this spec; for the whole-story review to weigh.
+  3. A projects read refused as signed out shows only the "could not be loaded" line. Accepted: inviting without projects is still allowed, and the send itself brings the session read.
+  4. A failed Users read after an invite replaces the table with the usual failure view. Accepted: Try again reads it.
+  5. Files beyond the spec's list: `invitation.css`, `administration.css`, new `browser-tests/invite-helpers.mjs` (a helper cannot live in a spec file), and `administration.spec.mjs`'s "Open" (the menu no longer lists Invite a person). Accepted.
+  6. Two unit assertions on `administrator_only`'s message now expect "Not saved: access changed.". Accepted: D-17 and `wording.md`.
+  7. Review fix: a failed second read of the projects after a gone project keeps the list instead of dropping it. Accepted.
+  8. The build session once started its breakage script during a browser run; it discarded that run, restored the source by hash and re-ran on a clean build. Accepted: the orchestrator's own checks ran on the committed tree.
