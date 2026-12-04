@@ -203,7 +203,7 @@ test("Open: an administrator's menu offers Administration above My account; it o
   }
 });
 
-test("Odd address: /administration, /administration/x, /administration/users/ and a multi-segment id are each replaced by /administration/users; a detail address keeps its address and shows the table until spec 6 (D-1)", async ({ page, playwright }, testInfo) => {
+test("Odd address: /administration, /administration/x, /administration/users/ and a multi-segment id are each replaced by /administration/users; a detail address keeps its address and shows the person's detail (D-1)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await accountThroughApi(playwright, origin, { email: emailFor("odd", testInfo), name: "Odo Odd", role: "administrator" });
   await openAt(page, origin, admin, "/projects");
@@ -214,7 +214,9 @@ test("Odd address: /administration, /administration/x, /administration/users/ an
   }
   const { id } = await asSecond(playwright, origin, (api) => api.entry(admin.email));
   await page.goto(`${origin}${USERS_PATH}/${id}`);
-  await expect(usersTable(page)).toBeVisible();
+  // Spec 6 draws the detail there: the person's name as its heading, and no table.
+  await expect(page.getByRole("heading", { name: admin.name, exact: true, level: 2 })).toBeVisible();
+  await expect(usersTable(page)).toHaveCount(0);
   await expect(page).toHaveURL(`${origin}${USERS_PATH}/${id}`);
 });
 

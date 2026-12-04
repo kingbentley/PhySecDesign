@@ -67,12 +67,44 @@ body.administration-open{min-width:0;background:#fafbf9}
 
 .users-capped{color:#36413d;font-size:14px;font-weight:600}
 
+/* A user's detail (spec 6; D-1, D-5, D-15, D-19, D-20): the name as its heading, the chips, the
+   memberships, the status line, then one section per control with its inline confirmation step and
+   its refusal line ("Not saved: …"). A disabled control (the last administrator) stays focusable
+   and is drawn faded, with its reason beside it in text. */
+.user-detail{align-self:stretch;display:flex;flex-direction:column;align-items:flex-start;gap:14px;min-width:0}
+.user-detail h2{font-size:24px;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
+.user-detail h2:focus,.user-detail h4:focus,.user-detail [role=status]:focus,.user-detail [role=alert]:focus{outline:none}
+.user-detail h2:focus-visible,.user-detail h4:focus-visible,.user-detail [role=status]:focus-visible,.user-detail [role=alert]:focus-visible{outline:2px solid #007e73;outline-offset:4px}
+.user-detail-back a{color:#005a52;font-weight:700}
+.user-detail-back a:hover{color:#007e73}
+.user-detail-back a:focus-visible{outline:2px solid #007e73;outline-offset:2px}
+.user-detail-missing{font-size:16px;font-weight:600}
+.user-detail-summary{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.user-detail-email{color:#26322e;overflow-wrap:anywhere}
+.user-detail-projects{color:#26322e}
+.user-detail-projects ul{margin:4px 0 0;padding-left:20px}
+.user-detail-status{min-height:1.45em;color:#14532d;font-weight:700}
+.user-detail-section{align-self:stretch;display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:16px;border:1px solid #d9e0db;border-radius:10px;background:#fff}
+.user-detail-section h3{font-size:17px;font-weight:700}
+.user-detail-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;max-width:100%}
+.user-detail-row input{width:min(360px,100%);min-height:40px;padding:0 12px;border:1px solid #6b7671;border-radius:8px;font:inherit;color:#17231f;background:#fff}
+.user-detail-row input:focus-visible{outline:2px solid #007e73;outline-offset:2px}
+.user-detail .users-button[aria-disabled=true]{opacity:.55;cursor:not-allowed}
+.user-detail .users-button[aria-disabled=true]:hover{background:#fff}
+.user-detail-reason{color:#36413d;font-weight:600}
+.user-detail-step{align-self:stretch;display:flex;flex-direction:column;gap:8px;padding:14px;border-left:4px solid #007e73;border-radius:8px;background:#f2f8f5}
+.user-detail-step h4{font-size:16px;font-weight:700;overflow-wrap:anywhere}
+.user-detail-self{font-weight:700;color:#6b1d14}
+.user-detail-step-actions{display:flex;flex-wrap:wrap;gap:10px}
+.user-detail-line{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.user-detail-line p{color:#8a1c12;font-weight:600}
+
 @media(max-width:850px){
  .administration-main{padding:22px 16px 40px}
  .administration-main h1{font-size:24px}
  .administration-layout{grid-template-columns:minmax(0,1fr);gap:16px}
  .administration-nav ul{flex-direction:row;flex-wrap:wrap}
- .administration-nav a,.users-button,.users-table a{min-height:44px}
+ .administration-nav a,.users-button,.users-table a,.user-detail-row input{min-height:44px}
  .users-table a{display:inline-flex;align-items:center}
 }
 @media(max-width:500px){

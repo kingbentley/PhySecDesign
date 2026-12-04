@@ -5,6 +5,7 @@ import { LIST_PATH, replaceAddress } from '../projects/projectAddress.js';
 import { USERS_PATH, administrationView } from './administrationAddress.js';
 import { USERS_MESSAGES as TEXT, readUsers } from './usersClient.js';
 import { UsersTable } from './UsersTable.jsx';
+import { UserDetail } from './UserDetail.jsx';
 import './administration.css';
 
 // Administration (S-30; story 1.10, spec 4; CAP-1, CAP-2; D-1, D-17, D-18). Shown by main.jsx's
@@ -13,9 +14,12 @@ import './administration.css';
 // account, Sign out, the notice, the use ping and the session-ended dialog (drawn over this page,
 // which is then inert and hidden) work here as there (story 1.6).
 //
-// Addresses (D-1): /administration/users shows the Users table; /administration/users/<id> names a
-// person's detail, which spec 6 draws (until then the table shows there); every other address under
-// /administration is replaced by /administration/users, and `Signed` then mounts this page afresh.
+// Addresses (D-1): /administration/users shows the Users table; /administration/users/<id> shows a
+// person's detail (spec 6, `UserDetail.jsx`) in its place; every other address under /administration
+// is replaced by /administration/users, and `Signed` then mounts this page afresh. At a detail the
+// Users read still runs: its `activeAdministrators` decides the last administrator's disabled
+// controls (D-19), and it runs again after a change of role or state; its other outcomes do not
+// replace the detail, which reads the person itself.
 //
 // The latch (D-17, Kevin's ruling): the page decides whether it was opened by an administrator when
 // it mounts, from the session's role, and keeps that while it stays mounted. A promotion seen on a
@@ -46,6 +50,7 @@ export default function AdministrationPage({
 }) {
   const view = administrationView(path);
   const replacing = view.view === 'replace';
+  const detailId = view.view === 'detail' ? view.userId : null;
   // Any other address under /administration is replaced before anything is drawn or read.
   useLayoutEffect(() => {
     if (replacing) replaceAddress(USERS_PATH);
@@ -169,9 +174,14 @@ export default function AdministrationPage({
 
   // The session-ended dialog closed over this page as the same account (another account reloads):
   // the table is read again, as the projects list reads its list again.
+  // A detail reads its person again then too (`detailRefresh`).
   const wasEnded = useRef(ended);
+  const [detailRefresh, setDetailRefresh] = useState(0);
   useEffect(() => {
-    if (wasEnded.current && !ended && asAdministrator && !replacing) read();
+    if (wasEnded.current && !ended && asAdministrator && !replacing) {
+      read();
+      setDetailRefresh((count) => count + 1);
+    }
     wasEnded.current = ended;
   }, [ended, asAdministrator, replacing, read]);
 
@@ -215,20 +225,30 @@ export default function AdministrationPage({
               <li><a href={USERS_PATH} aria-current="page">{TEXT.usersItem}</a></li>
             </ul>
           </nav>
-          <section className="administration-section" aria-labelledby={usersHeadingId}>
-            <h2 id={usersHeadingId} ref={usersHeading} tabIndex={-1}>{TEXT.usersHeading}</h2>
-            {users.state === 'adminOnly'
-              ? <div role="status">{standardOnly}</div>
-              : (
-                <>
-                  <div className="users-actions">
-                    <button ref={inviteButton} type="button" className="users-button" onClick={openInvite}>{INVITE_LABEL}</button>
-                    {inviteError && <p role="alert" className="users-invite-error">{inviteError}</p>}
-                  </div>
-                  <UsersTable users={users} onRetry={retry} retryRef={retryButton}/>
-                </>
-              )}
-          </section>
+          {detailId !== null ? (
+            <div className="administration-section">
+              <UserDetail
+                key={detailId} userId={detailId} account={account} standardOnly={standardOnly} refresh={detailRefresh}
+                activeAdministrators={users.state === 'loaded' ? users.activeAdministrators : null}
+                onCountMayChange={read} onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}
+              />
+            </div>
+          ) : (
+            <section className="administration-section" aria-labelledby={usersHeadingId}>
+              <h2 id={usersHeadingId} ref={usersHeading} tabIndex={-1}>{TEXT.usersHeading}</h2>
+              {users.state === 'adminOnly'
+                ? <div role="status">{standardOnly}</div>
+                : (
+                  <>
+                    <div className="users-actions">
+                      <button ref={inviteButton} type="button" className="users-button" onClick={openInvite}>{INVITE_LABEL}</button>
+                      {inviteError && <p role="alert" className="users-invite-error">{inviteError}</p>}
+                    </div>
+                    <UsersTable users={users} onRetry={retry} retryRef={retryButton}/>
+                  </>
+                )}
+            </section>
+          )}
         </div>
       </main>
     );

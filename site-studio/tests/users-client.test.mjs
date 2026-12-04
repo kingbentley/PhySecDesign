@@ -6,13 +6,22 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { REFUSALS } from "../shared/refusal.ts";
 import {
+  ACCOUNT_CHANGE_URLS,
+  DETAIL_MESSAGES,
+  DETAIL_URL,
   USERS_MESSAGES,
   USERS_URL,
+  changeOutcome,
+  detailOutcome,
   invitedText,
   lastSignInText,
+  mergeEntry,
+  notSaved,
   projectsText,
+  readDetail,
   readUsers,
   roleText,
+  sendAccountChange,
   twoStepText,
   usersOutcome,
 } from "../src/admin/usersClient.js";
@@ -161,5 +170,205 @@ describe("the Users read", () => {
     const outcome = await readUsers({ fetcher, loadRules, timeoutMs: 20 });
     assert.deepEqual(outcome, { kind: "noAnswer" });
     assert.equal(signal.aborted, true);
+  });
+});
+
+// Spec 6: a user's detail (D-2, D-10, D-15, D-18, D-19, D-20; wording.md).
+
+const DETAIL = { ...ACCOUNT, role: "standard", projectCount: 1, projects: [{ id: "p1", name: "Alpha", role: "editor" }] };
+const DETAIL_SCHEMA = schema((value) => value !== null && typeof value === "object" && typeof value.id === "string" && Array.isArray(value.projects));
+const ENTRY = { id: "u1", name: "Ada Renamed", email: "ada@example.test", role: "standard", active: true, version: 4 };
+const ENTRY_SCHEMA = schema((value) => value !== null && typeof value === "object" && typeof value.id === "string" && Number.isInteger(value.version) && !("projects" in value));
+const DETAIL_RULES = { accountDetailReply: DETAIL_SCHEMA, accountEntry: ENTRY_SCHEMA };
+const loadDetailRules = async () => DETAIL_RULES;
+const headers = async () => ({ "content-type": "application/json", accept: "application/json", "x-site-survey-design": "1" });
+
+describe("the detail's wording", () => {
+  test("is wording.md's, word for word, the confirmations split only between their question and the rest", () => {
+    assert.equal(DETAIL_MESSAGES.backToUsers, "Back to Users");
+    assert.equal(DETAIL_MESSAGES.loadFailed, "This person's details could not be loaded. Check the connection and try again.");
+    assert.deepEqual(DETAIL_MESSAGES.sections, { name: "Name", role: "Installation role", account: "Account" });
+    assert.equal(DETAIL_MESSAGES.saveName, "Save name");
+    assert.equal(DETAIL_MESSAGES.changeRole, "Change role");
+    assert.equal(DETAIL_MESSAGES.deactivate, "Deactivate");
+    assert.equal(DETAIL_MESSAGES.reactivate, "Reactivate");
+    assert.equal(DETAIL_MESSAGES.cancel, "Cancel");
+    assert.equal(DETAIL_MESSAGES.projects, "Projects:");
+    assert.deepEqual(DETAIL_MESSAGES.memberRoles, { editor: "Editor", viewer: "Viewer" });
+    assert.deepEqual(DETAIL_MESSAGES.status, {
+      rename: "Name saved.",
+      role: "Role changed.",
+      deactivate: "Deactivated.",
+      reactivate: "Reactivated. They can sign in with their password.",
+    });
+    const toAdministrator = DETAIL_MESSAGES.confirmRole("Bo", "administrator");
+    assert.equal(`${toAdministrator.question} ${toAdministrator.detail}`, "Make Bo an administrator? They will be able to open every project and manage every person.");
+    assert.equal(toAdministrator.confirm, "Make administrator");
+    const toStandard = DETAIL_MESSAGES.confirmRole("Bo", "standard");
+    assert.equal(`${toStandard.question} ${toStandard.detail}`, "Make Bo a standard user? They keep only the projects they are a member of, and invitations they sent stop working.");
+    assert.equal(toStandard.confirm, "Make standard user");
+    const deactivate = DETAIL_MESSAGES.confirmDeactivate("Bo");
+    assert.equal(
+      `${deactivate.question} ${deactivate.detail}`,
+      "Deactivate Bo? They can no longer sign in, every session they have ends now, and invitations they sent stop working. Their name stays on everything they did. You can reactivate them later.",
+    );
+    assert.equal(deactivate.confirm, "Deactivate");
+    assert.equal(DETAIL_MESSAGES.selfDemotion, "This is your account: you lose Administration as soon as you confirm.");
+    assert.equal(DETAIL_MESSAGES.selfDeactivate, "This is your account: you are signed out at once and cannot sign in until another administrator reactivates you.");
+    assert.equal(DETAIL_MESSAGES.lastAdministrator, "This is the only active administrator. Make another person an administrator first.");
+    assert.equal(DETAIL_MESSAGES.accessChanged, "Not saved: access changed.");
+    assert.equal(DETAIL_MESSAGES.noAnswer, "Not saved: there was no answer from the server. Read this person again before trying once more.");
+    assert.equal(DETAIL_MESSAGES.readAgain, "Read again");
+  });
+
+  test("a refused change's line is \"Not saved: \" and the reason", () => {
+    assert.equal(notSaved(REFUSALS.account_changed.message), `Not saved: ${REFUSALS.account_changed.message}`);
+  });
+
+  test("the last administrator's reason is last_administrator's first two sentences (D-19)", () => {
+    assert.ok(REFUSALS.last_administrator.message.startsWith(DETAIL_MESSAGES.lastAdministrator));
+  });
+});
+
+describe("the detail read's reply", () => {
+  test("a declared reply is the person, memberships included", () => {
+    assert.deepEqual(detailOutcome(200, DETAIL, DETAIL_SCHEMA), { kind: "detail", person: DETAIL });
+  });
+
+  test("a reply that is not the declared one is a failure", () => {
+    assert.deepEqual(detailOutcome(200, { id: "u1" }, DETAIL_SCHEMA), { kind: "failed" });
+  });
+
+  test("account_not_found, or an id the input refuses, is an unknown person with account_not_found's message", () => {
+    assert.deepEqual(detailOutcome(404, refusal("account_not_found"), DETAIL_SCHEMA), { kind: "notFound", message: REFUSALS.account_not_found.message });
+    assert.deepEqual(detailOutcome(400, refusal("invalid_input", { field: "userId" }), DETAIL_SCHEMA), { kind: "notFound", message: REFUSALS.account_not_found.message });
+  });
+
+  test("administrator_only, a lost session and account_changed map as the Users read maps them", () => {
+    assert.deepEqual(detailOutcome(403, refusal("administrator_only"), DETAIL_SCHEMA), { kind: "adminOnly" });
+    assert.deepEqual(detailOutcome(401, refusal("not_signed_in"), DETAIL_SCHEMA), { kind: "signedOut", message: REFUSALS.not_signed_in.message });
+    assert.deepEqual(detailOutcome(403, refusal("access_changed"), DETAIL_SCHEMA), { kind: "signedOut", message: REFUSALS.access_changed.message });
+    assert.deepEqual(detailOutcome(409, refusal("account_changed"), DETAIL_SCHEMA), { kind: "accountChanged" });
+  });
+
+  test("a 5xx, updating, another refusal or an unknown code is a failure", () => {
+    assert.deepEqual(detailOutcome(500, refusal("internal_error"), DETAIL_SCHEMA), { kind: "failed" });
+    assert.deepEqual(detailOutcome(503, refusal("updating"), DETAIL_SCHEMA), { kind: "failed" });
+    assert.deepEqual(detailOutcome(403, refusal("origin_refused"), DETAIL_SCHEMA), { kind: "failed" });
+    assert.deepEqual(detailOutcome(400, { error: { code: "no_such_code" } }, DETAIL_SCHEMA), { kind: "failed" });
+  });
+});
+
+describe("the detail read", () => {
+  test("one GET of the detail's address with the id as its query, without the app's header", async () => {
+    const calls = [];
+    const fetcher = async (url, init) => { calls.push({ url, init }); return reply(200, DETAIL); };
+    const outcome = await readDetail("u 1/é", { fetcher, loadRules: loadDetailRules });
+    assert.deepEqual(outcome, { kind: "detail", person: DETAIL });
+    assert.equal(DETAIL_URL, "/api/v1/accounts/detail");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, `${DETAIL_URL}?userId=${encodeURIComponent("u 1/é")}`);
+    assert.equal(calls[0].init.method ?? "GET", "GET");
+    assert.deepEqual(calls[0].init.headers, { accept: "application/json" });
+    assert.equal(calls[0].init.credentials, "same-origin");
+    assert.equal(calls[0].init.cache, "no-store");
+  });
+
+  test("a failure to send or a deadline passed is no answer", async () => {
+    assert.deepEqual(await readDetail("u1", { fetcher: async () => { throw new TypeError("network"); }, loadRules: loadDetailRules }), { kind: "noAnswer" });
+    const outcome = await readDetail("u1", { fetcher: () => new Promise(() => {}), loadRules: loadDetailRules, timeoutMs: 20 });
+    assert.deepEqual(outcome, { kind: "noAnswer" });
+  });
+});
+
+describe("a change's reply (D-17, D-18)", () => {
+  test("a declared reply is the bare entry", () => {
+    assert.deepEqual(changeOutcome(200, ENTRY, ENTRY_SCHEMA), { kind: "changed", entry: ENTRY });
+  });
+
+  test("a reply that is not the declared one is a failure, with internal_error's message", () => {
+    assert.deepEqual(changeOutcome(200, { name: "x" }, ENTRY_SCHEMA), { kind: "refused", message: `Not saved: ${REFUSALS.internal_error.message}` });
+  });
+
+  test("administrator_only is \"Not saved: access changed.\" (D-17)", () => {
+    assert.deepEqual(changeOutcome(403, refusal("administrator_only"), ENTRY_SCHEMA), { kind: "adminOnly", message: "Not saved: access changed." });
+  });
+
+  test("user_changed is stale: \"Not saved: \" and its message, to be read again", () => {
+    assert.deepEqual(changeOutcome(409, refusal("user_changed"), ENTRY_SCHEMA), { kind: "stale", message: `Not saved: ${REFUSALS.user_changed.message}` });
+  });
+
+  test("last_administrator, account_not_found, updating and internal_error are refused with \"Not saved: \" and their message", () => {
+    for (const [status, code] of [[409, "last_administrator"], [404, "account_not_found"], [503, "updating"], [500, "internal_error"], [400, "invalid_input"]]) {
+      assert.deepEqual(changeOutcome(status, refusal(code), ENTRY_SCHEMA), { kind: "refused", message: `Not saved: ${REFUSALS[code].message}` }, code);
+    }
+  });
+
+  test("account_changed brings the session read, with its line", () => {
+    assert.deepEqual(changeOutcome(409, refusal("account_changed"), ENTRY_SCHEMA), { kind: "accountChanged", message: `Not saved: ${REFUSALS.account_changed.message}` });
+  });
+
+  test("not_signed_in and access_changed are a lost session, each with its own message (story 1.9's D-10)", () => {
+    assert.deepEqual(changeOutcome(401, refusal("not_signed_in"), ENTRY_SCHEMA), { kind: "signedOut", message: REFUSALS.not_signed_in.message });
+    assert.deepEqual(changeOutcome(403, refusal("access_changed"), ENTRY_SCHEMA), { kind: "signedOut", message: REFUSALS.access_changed.message });
+  });
+
+  test("an unknown code or a body that is not JSON is a failure, with internal_error's message", () => {
+    assert.deepEqual(changeOutcome(502, null, ENTRY_SCHEMA), { kind: "refused", message: `Not saved: ${REFUSALS.internal_error.message}` });
+    assert.deepEqual(changeOutcome(400, { error: { code: "no_such_code", message: "typed text" } }, ENTRY_SCHEMA), { kind: "refused", message: `Not saved: ${REFUSALS.internal_error.message}` });
+  });
+});
+
+describe("sending a change", () => {
+  test("each change posts its input as JSON to its route, with the app's header", async () => {
+    assert.deepEqual(ACCOUNT_CHANGE_URLS, {
+      rename: "/api/v1/accounts/name",
+      role: "/api/v1/accounts/role",
+      deactivate: "/api/v1/accounts/deactivate",
+      reactivate: "/api/v1/accounts/reactivate",
+    });
+    for (const change of Object.keys(ACCOUNT_CHANGE_URLS)) {
+      const calls = [];
+      const fetcher = async (url, init) => { calls.push({ url, init }); return { status: 200, text: async () => JSON.stringify(ENTRY), headers: new Map() }; };
+      const input = { accountId: "me", userId: "u1", version: 3, ...(change === "rename" ? { name: "Ada" } : {}), ...(change === "role" ? { role: "administrator" } : {}) };
+      const outcome = await sendAccountChange(change, input, { fetcher, loadHeaders: headers, loadRules: loadDetailRules });
+      assert.deepEqual(outcome, { kind: "changed", entry: ENTRY }, change);
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].url, ACCOUNT_CHANGE_URLS[change]);
+      assert.equal(calls[0].init.method, "POST");
+      assert.deepEqual(JSON.parse(calls[0].init.body), input);
+      assert.equal(calls[0].init.headers["x-site-survey-design"], "1");
+    }
+  });
+
+  test("a refusal is mapped as changeOutcome maps it, and sent once", async () => {
+    let sent = 0;
+    const fetcher = async () => { sent += 1; return { status: 403, text: async () => JSON.stringify(refusal("administrator_only")), headers: new Map() }; };
+    const outcome = await sendAccountChange("rename", { accountId: "me", userId: "u1", name: "x", version: 1 }, { fetcher, loadHeaders: headers, loadRules: loadDetailRules });
+    assert.deepEqual(outcome, { kind: "adminOnly", message: "Not saved: access changed." });
+    assert.equal(sent, 1);
+  });
+
+  test("a hang-up, a deadline passed or rules that cannot be loaded is no answer, never sent again", async () => {
+    let sent = 0;
+    const hangUp = async () => { sent += 1; throw new TypeError("reset"); };
+    assert.deepEqual(await sendAccountChange("rename", { accountId: "me", userId: "u1", name: "x", version: 1 }, { fetcher: hangUp, loadHeaders: headers, loadRules: loadDetailRules }), { kind: "noAnswer", message: DETAIL_MESSAGES.noAnswer });
+    assert.equal(sent, 1);
+    const stall = () => new Promise(() => {});
+    assert.deepEqual(await sendAccountChange("deactivate", { accountId: "me", userId: "u1", version: 1 }, { fetcher: stall, loadHeaders: headers, loadRules: loadDetailRules, timeoutMs: 20 }), { kind: "noAnswer", message: DETAIL_MESSAGES.noAnswer });
+    const ok = async () => ({ status: 200, text: async () => JSON.stringify(ENTRY), headers: new Map() });
+    assert.deepEqual(await sendAccountChange("reactivate", { accountId: "me", userId: "u1", version: 1 }, { fetcher: ok, loadHeaders: headers, loadRules: async () => { throw new Error("chunk"); } }), { kind: "noAnswer", message: DETAIL_MESSAGES.noAnswer });
+  });
+});
+
+describe("merging a change's bare entry", () => {
+  test("keeps the read's other fields (two-step, last sign-in, projects) and takes the entry's own", () => {
+    assert.deepEqual(mergeEntry(DETAIL, ENTRY), { ...DETAIL, ...ENTRY });
+    assert.deepEqual(mergeEntry(DETAIL, ENTRY).projects, DETAIL.projects);
+    assert.equal(mergeEntry(DETAIL, ENTRY).twoStep, true);
+  });
+
+  test("ignores an entry of another person", () => {
+    assert.equal(mergeEntry(DETAIL, { ...ENTRY, id: "u2" }), DETAIL);
   });
 });

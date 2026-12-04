@@ -1,6 +1,6 @@
 // Administration's addresses (story 1.10, spec 4; D-1). `/administration/users` shows the Users
-// table; `/administration/users/<id>`, the id decoded once, names a person's detail (spec 6 draws
-// it; until then the table shows there); every other address under `/administration`, an empty or
+// table; `/administration/users/<id>`, the id decoded once, names a person's detail (spec 6's
+// `UserDetail.jsx`); every other address under `/administration`, an empty or
 // multi-segment id included, is replaced by `/administration/users` (through
 // `projectAddress.js`'s `replaceAddress`, so no history entry is added). Every address outside
 // `/administration` keeps story 1.7's rules (main.jsx's `Signed`).

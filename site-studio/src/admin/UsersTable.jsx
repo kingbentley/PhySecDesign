@@ -6,15 +6,15 @@ import { USERS_MESSAGES as TEXT, invitedText, lastSignInText, projectsText, role
 // The Users table (story 1.10, spec 4; S-30; D-2 to D-5, D-20; criterion 2): account rows in the
 // order the read answers them, then one Invited row per live invitation. Each value is in
 // `wording.md`'s words; the role is a text chip (UX 17.5) and the state a chip with a label and a
-// shape, never colour alone (standing rule 3). An account's name links to its detail address (spec 6
-// draws the detail); an Invited row opens nothing (D-20). Beyond the cap the line under the table
+// shape, never colour alone (standing rule 3). An account's name links to its detail address
+// (`UserDetail.jsx`, spec 6, which reuses the two chips); an Invited row opens nothing (D-20). Beyond the cap the line under the table
 // says which list was cut (D-4). On a phone the table scrolls sideways inside its own focusable
 // region, so the page never does.
 
 const STATE_ICONS = { active: CheckCircle, deactivated: Prohibit, invited: EnvelopeSimple };
 
 /** A state chip: `kind` is 'active', 'deactivated' or 'invited'; the label says it, the icon gives it a shape. */
-function StateChip({ kind, children }) {
+export function StateChip({ kind, children }) {
   const Icon = STATE_ICONS[kind];
   return (
     <span className={`users-chip users-state users-state-${kind}`}>
@@ -23,7 +23,7 @@ function StateChip({ kind, children }) {
   );
 }
 
-function RoleChip({ role }) {
+export function RoleChip({ role }) {
   return <span className="users-chip users-role">{roleText(role)}</span>;
 }
 

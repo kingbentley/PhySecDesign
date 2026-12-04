@@ -6,6 +6,7 @@
 // The reply schema is spec 1's, in shared/accounts.ts, loaded only when a request is sent (as
 // `projectsClient.js` loads its own), so `tests/` loads this module under `node --test`.
 import { REFUSALS } from '../../shared/refusal.ts';
+import { NO_ANSWER as POST_NO_ANSWER, appHeaders, postJson } from './postJson.js';
 
 export const USERS_URL = '/api/v1/accounts';
 
@@ -126,11 +127,12 @@ async function readJson(response) {
 }
 
 /**
- * One GET of the Users read under one deadline, without the app's header (a read needs none);
- * resolves as `usersOutcome` does, or `{ kind: 'noAnswer' }` when it could not be sent, its body was
- * cut off, its rules could not be loaded, or the deadline passed (the request is then abandoned).
+ * One GET of `url` under one deadline, without the app's header (a read needs none); the reply is
+ * mapped by `map(status, body, rules)`. Resolves to that, or `{ kind: 'noAnswer' }` when it could not
+ * be sent, its body was cut off, its rules could not be loaded, or the deadline passed (the request
+ * is then abandoned).
  */
-export async function readUsers({ fetcher = fetch, timeoutMs = USERS_TIMEOUT_MS, loadRules = loadAccountRules } = {}) {
+async function getJson(url, map, { fetcher, timeoutMs, loadRules }) {
   const controller = new AbortController();
   let timer;
   const deadline = new Promise((resolve) => {
@@ -142,11 +144,11 @@ export async function readUsers({ fetcher = fetch, timeoutMs = USERS_TIMEOUT_MS,
   const attempt = (async () => {
     const [rules, response] = await Promise.all([
       loadRules(),
-      fetcher(USERS_URL, { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal }),
+      fetcher(url, { headers: { accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store', signal: controller.signal }),
     ]);
     const body = await readJson(response);
     if (body === NO_ANSWER) return NO_ANSWER;
-    return usersOutcome(response.status, body, rules.accountsReply);
+    return map(response.status, body, rules);
   })().catch(() => NO_ANSWER);
   try {
     const outcome = await Promise.race([attempt, deadline]);
@@ -154,4 +156,166 @@ export async function readUsers({ fetcher = fetch, timeoutMs = USERS_TIMEOUT_MS,
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** One GET of the Users read; resolves as `usersOutcome` does, or `{ kind: 'noAnswer' }` (`getJson`). */
+export function readUsers({ fetcher = fetch, timeoutMs = USERS_TIMEOUT_MS, loadRules = loadAccountRules } = {}) {
+  return getJson(USERS_URL, (status, body, rules) => usersOutcome(status, body, rules.accountsReply), { fetcher, timeoutMs, loadRules });
+}
+
+// Spec 6: a user's detail (D-1, D-2, D-5, D-10, D-15, D-17 to D-20; wording.md). The detail read
+// (`accountDetail`), and the four changes it sends with the version it read: rename, role,
+// deactivate and reactivate. Each change answers the bare entry, which `mergeEntry` folds into the
+// person as read. Email change and sign out everywhere are spec 7's.
+
+export const DETAIL_URL = '/api/v1/accounts/detail';
+
+/** Each change's route (shared/routes.ts: accountRename, accountRole, accountDeactivate, accountReactivate). */
+export const ACCOUNT_CHANGE_URLS = {
+  rename: '/api/v1/accounts/name',
+  role: '/api/v1/accounts/role',
+  deactivate: '/api/v1/accounts/deactivate',
+  reactivate: '/api/v1/accounts/reactivate',
+};
+
+/** How long a change may take before it counts as no answer, as the invite's. */
+export const CHANGE_TIMEOUT_MS = 15000;
+
+const NOT_SAVED = 'Not saved: ';
+
+/** A refused change's line: "Not saved: " and the reason (standing rule 11, D-18). */
+export const notSaved = (reason) => `${NOT_SAVED}${reason}`;
+
+/**
+ * The detail's wording (story 1.10's `wording.md`, Page), word for word. A confirmation's text is
+ * split only between its question, which is the step's heading, and the rest.
+ */
+export const DETAIL_MESSAGES = {
+  backToUsers: 'Back to Users',
+  loadFailed: "This person's details could not be loaded. Check the connection and try again.",
+  tryAgain: 'Try again',
+  sections: { name: 'Name', role: 'Installation role', account: 'Account' },
+  saveName: 'Save name',
+  changeRole: 'Change role',
+  deactivate: 'Deactivate',
+  reactivate: 'Reactivate',
+  cancel: 'Cancel',
+  projects: 'Projects:',
+  memberRoles: { editor: 'Editor', viewer: 'Viewer' },
+  status: {
+    rename: 'Name saved.',
+    role: 'Role changed.',
+    deactivate: 'Deactivated.',
+    reactivate: 'Reactivated. They can sign in with their password.',
+  },
+  /** The role step for a change to `role` ('administrator' or 'standard'). */
+  confirmRole: (name, role) => (role === 'administrator'
+    ? { question: `Make ${name} an administrator?`, detail: 'They will be able to open every project and manage every person.', confirm: 'Make administrator' }
+    : {
+      question: `Make ${name} a standard user?`,
+      detail: 'They keep only the projects they are a member of, and invitations they sent stop working.',
+      confirm: 'Make standard user',
+    }),
+  confirmDeactivate: (name) => ({
+    question: `Deactivate ${name}?`,
+    detail: 'They can no longer sign in, every session they have ends now, and invitations they sent stop working. Their name stays on everything they did. You can reactivate them later.',
+    confirm: 'Deactivate',
+  }),
+  selfDemotion: 'This is your account: you lose Administration as soon as you confirm.',
+  selfDeactivate: 'This is your account: you are signed out at once and cannot sign in until another administrator reactivates you.',
+  lastAdministrator: 'This is the only active administrator. Make another person an administrator first.',
+  accessChanged: `${NOT_SAVED}access changed.`,
+  noAnswer: `${NOT_SAVED}there was no answer from the server. Read this person again before trying once more.`,
+  readAgain: 'Read again',
+};
+
+/**
+ * Maps the detail read's reply, checked against `schema` (`accountDetailReply`):
+ * `{ kind: 'detail', person }`; `{ kind: 'notFound', message }` (`account_not_found`, or an id the
+ * input refuses, which names no account either: `account_not_found`'s message, D-2);
+ * `{ kind: 'signedOut', message }`, `{ kind: 'adminOnly' }` and `{ kind: 'accountChanged' }` as
+ * `usersOutcome`; `{ kind: 'failed' }` for anything else (the detail's failure line, D-2).
+ */
+export function detailOutcome(status, body, schema) {
+  if (status >= 200 && status < 300) {
+    const parsed = schema.safeParse(body);
+    return parsed.success ? { kind: 'detail', person: parsed.data } : { kind: 'failed' };
+  }
+  const error = errorOf(body);
+  if (status < 500 && (error.code === 'account_not_found' || (error.code === 'invalid_input' && error.field === 'userId'))) {
+    return { kind: 'notFound', message: REFUSALS.account_not_found.message };
+  }
+  const read = usersOutcome(status, body, schema);
+  return read.kind === 'refused' ? { kind: 'failed' } : read;
+}
+
+/** One GET of the detail read for `userId`; resolves as `detailOutcome` does, or `{ kind: 'noAnswer' }` (`getJson`). */
+export function readDetail(userId, { fetcher = fetch, timeoutMs = USERS_TIMEOUT_MS, loadRules = loadAccountRules } = {}) {
+  const url = `${DETAIL_URL}?userId=${encodeURIComponent(userId)}`;
+  return getJson(url, (status, body, rules) => detailOutcome(status, body, rules.accountDetailReply), { fetcher, timeoutMs, loadRules });
+}
+
+/**
+ * Maps a change's reply, checked against `schema` (`accountEntry`), as D-17 and D-18 rule. Every
+ * refusal keeps what was entered and is never sent again:
+ * `{ kind: 'changed', entry }` (the bare entry); `{ kind: 'adminOnly', message }` ("Not saved: access
+ * changed.", then the session read); `{ kind: 'stale', message }` (`user_changed`: "Not saved: " and
+ * its message, with Read again); `{ kind: 'accountChanged', message }` (shown, then the session read);
+ * `{ kind: 'signedOut', message }` (`not_signed_in`, `access_changed`: story 1.9's D-10, the
+ * refusal's own message shown when the session read cannot be checked); `{ kind: 'refused', message }`
+ * ("Not saved: " and the refusal's message: `last_administrator`, `account_not_found`, `updating`,
+ * `internal_error` and any other known code; `internal_error`'s for a reply that is not the declared
+ * one or carries no known code).
+ */
+export function changeOutcome(status, body, schema) {
+  const failed = { kind: 'refused', message: `${NOT_SAVED}${REFUSALS.internal_error.message}` };
+  if (status >= 200 && status < 300) {
+    const parsed = schema.safeParse(body);
+    return parsed.success ? { kind: 'changed', entry: parsed.data } : failed;
+  }
+  const { code } = errorOf(body);
+  if (!isKnownCode(code)) return failed;
+  switch (code) {
+    case 'administrator_only':
+      return { kind: 'adminOnly', message: DETAIL_MESSAGES.accessChanged };
+    case 'user_changed':
+      return { kind: 'stale', message: `${NOT_SAVED}${REFUSALS.user_changed.message}` };
+    case 'account_changed':
+      return { kind: 'accountChanged', message: `${NOT_SAVED}${REFUSALS.account_changed.message}` };
+    case 'not_signed_in':
+    case 'access_changed':
+      return { kind: 'signedOut', message: REFUSALS[code].message };
+    default:
+      return { kind: 'refused', message: `${NOT_SAVED}${REFUSALS[code].message}` };
+  }
+}
+
+/**
+ * Sends one change (`change` a key of ACCOUNT_CHANGE_URLS) with `input` (the page's account, the
+ * person, the version read, and the new name or role) as JSON with the app's header, under
+ * `postJson`'s one deadline; never sent again. Resolves as `changeOutcome` does, or
+ * `{ kind: 'noAnswer', message }` when there was no answer, the body was cut off, or the reply's
+ * rules could not be loaded (the change may have landed: the detail reads the person again).
+ */
+export async function sendAccountChange(change, input, {
+  fetcher = fetch, timeoutMs = CHANGE_TIMEOUT_MS, loadHeaders = appHeaders, loadRules = loadAccountRules,
+} = {}) {
+  const noAnswer = { kind: 'noAnswer', message: DETAIL_MESSAGES.noAnswer };
+  const rules = loadRules().catch(() => null);
+  const reply = await postJson(fetcher, ACCOUNT_CHANGE_URLS[change], JSON.stringify(input), { timeoutMs, loadHeaders });
+  if (reply === POST_NO_ANSWER || reply.bodyUnreadable) return noAnswer;
+  const loaded = await rules;
+  if (!loaded) return noAnswer;
+  return changeOutcome(reply.status, reply.body, loaded.accountEntry);
+}
+
+/**
+ * The person as read, with a change's bare entry (`{ id, name, email, role, active, version }`)
+ * folded in: the read's other fields (two-step, last sign-in, project count, memberships) are kept.
+ * An entry of another person changes nothing.
+ */
+export function mergeEntry(person, entry) {
+  if (!person || !entry || person.id !== entry.id) return person;
+  const { id, name, email, role, active, version } = entry;
+  return { ...person, id, name, email, role, active, version };
 }
