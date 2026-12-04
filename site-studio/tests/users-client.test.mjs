@@ -93,6 +93,16 @@ describe("the wording", () => {
     assert.equal(lastSignInText("2026-12-03T09:05:00.000Z", "Pacific/Auckland"), "3 December 2026, 22:05");
     assert.equal(lastSignInText(null, "UTC"), "Never");
   });
+
+  test("formatters reused per option set keep each zone and each form apart (pull request 21, round 1, finding 5)", () => {
+    // Alternating zones and forms: a formatter shared across option sets would answer the wrong one.
+    for (let round = 0; round < 2; round += 1) {
+      assert.equal(lastSignInText("2026-12-03T23:30:00.000Z", "UTC"), "3 December 2026, 23:30");
+      assert.equal(invitedText("2026-12-03T23:30:00.000Z", "UTC"), "Invited, expires 3 December 2026");
+      assert.equal(lastSignInText("2026-12-03T23:30:00.000Z", "Pacific/Auckland"), "4 December 2026, 12:30");
+      assert.equal(invitedText("2026-12-03T23:30:00.000Z", "Pacific/Auckland"), "Invited, expires 4 December 2026");
+    }
+  });
 });
 
 describe("the Users read's reply", () => {

@@ -53,12 +53,29 @@ export function projectsText(role, count) {
   return count === 1 ? '1 project' : `${count.toLocaleString('en-GB')} projects`;
 }
 
+/**
+ * One formatter per option set (time zone, with or without the time), made on first use and reused,
+ * so a table of many rows does not build one per value (pull request 21, round 1, finding 5). The
+ * viewer's own zone (no `timeZone`) is the one the browser had at first use, for the page's life.
+ */
+const formatters = new Map();
+
+function formatterFor(timeZone, withTime) {
+  const key = `${timeZone ?? ''}|${withTime ? 'time' : 'date'}`;
+  let formatter = formatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-GB', {
+      day: 'numeric', month: 'long', year: 'numeric', timeZone,
+      ...(withTime ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : {}),
+    });
+    formatters.set(key, formatter);
+  }
+  return formatter;
+}
+
 /** The parts of `at` in the viewer's time zone (`timeZone` is for tests), in the format My account's session list uses. */
 function dateParts(at, timeZone, withTime) {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric', month: 'long', year: 'numeric', timeZone,
-    ...(withTime ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : {}),
-  }).formatToParts(new Date(at));
+  const parts = formatterFor(timeZone, withTime).formatToParts(new Date(at));
   return (type) => parts.find((item) => item.type === type)?.value ?? '';
 }
 

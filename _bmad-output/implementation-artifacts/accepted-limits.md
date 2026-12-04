@@ -47,7 +47,7 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 | Story 1.7 | 25 |
 | Story 1.8 | 26 |
 | Story 1.9 | 20 |
-| Story 1.10 | 30 |
+| Story 1.10 | 31 |
 | CI, Codacy and housekeeping | 12 |
 | Prototype documents | 3 grouped rows |
 | Since closed | about 60 items |
@@ -122,7 +122,7 @@ Each is "Claude, accepted on Kevin's instruction, 2026-12-04" ("Recommend ruling
 | 7 | The public address is taken from the request's own origin | Finding B4 ("may be `http:`") was rejected. Story 1.4 later found invitation links starting with `http://` (see story 1.4 row 2). | B4 | S12 st 1 L126 | Triager | Unclear | DW 278 | medium |
 | 8 | Without a client address, every request shares one wrong-code bucket | This was an assumption for local runs. DW 413 later found that Miniflare sets 127.0.0.1. | Assumption | S12 `SPEC.md` L115 | Unstated | None | DW 413 (related) | medium |
 | 9 | Tables are created before the data-format check | Harmless before the first release (standing rule 8). Every later story adds tables the same way. | Spec 1 | S12 st 1 L84 | Unstated | Epic 9 | DW 38 (also DW 784) | high |
-| 10 | A password with spaces around it passes the "not equal to the email" check | Flagged as a product choice for Kevin. No ruling was found. | Spec 1 | DW 52–53 | Unruled | None | DW 52 | medium |
+| 10 | **Ruled 2026-12-04, fix planned.** A password with spaces around it passes the "not equal to the email" check | Ruled on 2026-12-04 (section "Rulings of 2026-12-04 on five rows that had none", ruling 1): the comparison will also ignore spaces around the password, the password itself still stored and checked as typed. A small fix after story 1.10 is merged, not in its pull request (Jira SCRUM-312). | Spec 1 | DW 52–53 | Claude/K (2026-12-04) | SCRUM-312, after story 1.10 | DW 52 | medium |
 | 11 | Names accept control and bidirectional characters; Turkish dotless i and combining marks are counted imperfectly | A character rule is a product choice. | B7, B11 | S12 st 1 L129, 133 | Triager | None | Not tracked | medium |
 | 12 | Set-up tickets are stored as they are and matched by SQL equality, not in constant time | Only the Worker can reach them, and each is 256 bits. | B13 | S12 st 1 L144 | Triager | None | Not tracked (similar to DW 669) | medium |
 | 13 | The `setup_code_replaced` table is never pruned | It gains one row per redeploy before set-up. | Spec 5 #1 | S12 st 5 L94 | Triager | None | Not tracked | high (low impact) |
@@ -401,7 +401,7 @@ D-n are Claude/K except D-8, which is Kevin's (`S8\decisions.md` L3).
 | 15 | The members read shows an administrator's stored role while the gate treats them as Editor, and the removal reply has no version | | Spec 3 | S8 st 3 L136–137 | Claude/K (D-10) | Story 1.12 | Not tracked | medium |
 | 16 | The password change answers "account changed" before checking its ticket | Kevin may want to confirm. | Spec 5 | S8 st 5 L94–95 | Builder | None | Not tracked | medium |
 | 17 | WebKit reads "Your role:Editor" | Not checked with a screen reader. | Spec 7 | S8 st 7 L127 | Unstated | None | Not tracked | medium |
-| 18 | `invite` has no page binding | Story 1.10 may have fixed this; not checked. | D-9 | S8 `decisions.md` L149 | Claude/K | Story 1.10 | Not tracked | medium |
+| 18 | **Closed 2026-12-04.** `invite` has no page binding | Fixed by story 1.10 (D-6), checked in the code on 2026-12-04 (pull request 21, review round 1): the `invite` route declares `bindsAccount: true` and takes `accountId` (`site-studio\shared\routes.ts`, `site-studio\shared\invitation.ts`), and the gate refuses `account_changed` when it is not the session's account (`site-studio\server\installation\gate.ts`); the "Binding" test in `site-studio\server-tests\invitation-projects.test.ts` pins it. | D-9 | S8 `decisions.md` L149 | Claude/K | Story 1.10 | Not tracked | medium |
 | 19 | The token `via` shape is still to be decided | | B5; PR 19 #3 | S8 st 4 L131; st `review-round-1.md` L43 | — | Story 1.19 | DW 816 | medium |
 | 20 | Builds are about 5 to 8 seconds slower | | D-5 | S8 `decisions.md` L105 | Claude/K | None | Not tracked | low |
 | 21 | Gaps in the declaration checks | | Spec 1 | S8 st 1 L92–93, 108, 129, 141–143 | Unstated | None | Not tracked | low |
@@ -442,7 +442,7 @@ The "Limits recorded" list is at `S10\decisions.md` L165–174. Rows 1, 2 and 4 
 
 | # | Limit | What and why | Ref | Source | Ruled | Owner | DW | Conf. |
 |---|---|---|---|---|---|---|---|---|
-| 1 | Users shows at most 2,000 accounts and 2,000 invitations; others open only by their address | Paging was judged too much for proof-of-concept sizes. | D-4 | S10 `decisions.md` L167, 70–75; `SPEC.md` L114 | Claude/K (new value) | None | DW 863 (b), taken at L866 | high |
+| 1 | Users shows at most 2,000 accounts and 2,000 invitations; an account cut from the table opens only by its detail address, and a cut invitation cannot be opened at all, as an Invited row has no detail address (D-20) | Paging was judged too much for proof-of-concept sizes. | D-4 | S10 `decisions.md` L167, 70–75; `SPEC.md` L114 | Claude/K (new value) | None | DW 863 (b), taken at L866 | high |
 | 2 | Past 2,000 accounts, a name starting with an accented letter can be cut while a later ASCII name is kept | `NOCASE` folds only ASCII. "Kevin may overrule." | D-4; spec 1 note 1 | S10 `decisions.md` L181; st 1 L106, 139, 147–148 | Claude/K | None | Not tracked | high |
 | 3 | An invitation can carry at most 200 projects | | D-6 | S10 `decisions.md` L83; `review-spec.md` L24, 26 | Claude/K (new value) | None | Not tracked | high |
 | 4 | "Last sign-in" is "Never" until the first sign-in after this build | | D-3 | S10 `decisions.md` L168, 65 | Claude/K | None | Not tracked | high |
@@ -472,6 +472,7 @@ The "Limits recorded" list is at `S10\decisions.md` L165–174. Rows 1, 2 and 4 
 | 28 | Wording gaps | "Their sessions have ended." shows on one's own account, and an unchanged email is announced as an alert. | Spec 7 notes 1, 2 | S10 `decisions.md` L242–243; st 7 L106, 110 | Claude/K (named to Kevin) | None | Not tracked | high |
 | 29 | A sign-out confirmation left open can reappear after deactivation and reactivation | | Spec 7 note 4 | S10 `decisions.md` L245; st 7 L114 | Claude/K | None | Not tracked | high |
 | 30 | A person cannot change their own email on My account | | Intake B8 | S10 `deferred-intake.md` L38; `SPEC.md` L93 | Spec (CA-50 reading) | None ("no later owner named by the epics") | Not tracked | medium |
+| 31 | Change role and Deactivate can be wrongly disabled on a person just made an administrator, until the Users read runs again | The detail's "last administrator" check combines the detail read's role with the Users read's `activeAdministrators`, which can be older. The server's `last_administrator` guard is unaffected. Also, a role step closed by a read that finds the person made an administrator moves focus (when it was in the step) to Change role, which can then be shown disabled with that wrong reason. Deferred by pull request 21, review round 1 (CodeRabbit, `UserDetail.jsx` `lastAdministrator`). | D-19 | `IA\spec-pr-21-review-round-1.md` | Claude/K (2026-12-04) | A later story touching `UserDetail.jsx` | DW 941 | high |
 
 ## CI, Codacy and housekeeping (not tied to one story)
 
@@ -518,7 +519,7 @@ These name no story, no ruler and no owner. Confidence that each is still a curr
 
 ## Other DW entries still open but not counted as accepted limits
 
-- **DW 52:** the password with spaces around it. Flagged for Kevin and never ruled; listed above as story 1.2 row 10.
+- **DW 52:** the password with spaces around it. Ruled on 2026-12-04, fix planned after story 1.10 is merged (Jira SCRUM-312); listed above as story 1.2 row 10.
 - **DW 247:** a possible flaky timing test.
 - **DW 790:** the source map. Listed above as story 1.8 row 12.
 - **DW 806:** a deactivated account added as a member. It is shown done in story 1.9 spec 3, but the DW status line is stale.
@@ -637,8 +638,7 @@ These name no story, no ruler and no owner. Confidence that each is still a curr
 **Not checked against later stories:**
 - Story 1.4 row 10.
 - Story 1.5 rows 36 and 37.
-- Story 1.8 row 18 (`invite` page binding in story 1.10).
 - Story 1.1 row 10 (security headers).
-- Whether a whole-story review of story 1.10 exists yet. Story 1.10 rows 22, 25 and 26 defer to it.
+- Story 1.10 row 26 against its whole-story review. That review exists (`S10\decisions.md`, "Whole-story review, round 1 (2026-12-04)"), and rows 22 and 25 were updated from it; row 26 was not re-checked (noted 2026-12-04, pull request 21, review round 1).
 
 **Who ruled.** "Triager" rows are build-review rejections that the record leaves unattributed. Treat their ruler as unknown, not as Kevin.

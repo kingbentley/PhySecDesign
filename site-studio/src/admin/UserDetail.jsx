@@ -38,6 +38,8 @@ import { RoleChip, StateChip } from './UsersTable.jsx';
 // then reads instead of sending, and once that read answers the section says so (wording.md), so
 // the press never ends silently; a step's Confirm keeps the step open meanwhile (whole-story review,
 // finding 1). A refused name marks the Name field invalid as a refused email marks Email (finding 9).
+// A read in place refreshes a field the person has not edited, a step that no longer fits the person
+// read closes, and a success leaves a field edited meanwhile as it is (pull request 21, round 1).
 
 const NO_LINES = { name: null, email: null, role: null, sessions: null, account: null };
 
@@ -107,6 +109,11 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
   const [lines, setLines] = useState(NO_LINES);
   const [confirm, setConfirm] = useState(null); // null | 'role' | 'deactivate' | 'email' | 'signOut'
   const [sending, setSending] = useState(false);
+  // The person as last installed and the open step (with the role it was opened on), kept as refs
+  // so a read can compare against them as it answers (pull request 21, round 1, findings 1 and 2).
+  const personNow = useRef(null);
+  const stepNow = useRef(null);
+  const stepRole = useRef(null);
   const inFlight = useRef(false);
   // After no answer, true until a read of the person has answered (D-18).
   const mustRead = useRef(false);
@@ -153,24 +160,59 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
     return () => { live.current = false; };
   }, []);
 
+  /** Opens step `kind` (or closes the step, null), noting the role a role step was opened on. */
+  const setStep = useCallback((kind) => {
+    stepNow.current = kind;
+    stepRole.current = kind === 'role' ? personNow.current?.role ?? null : null;
+    setConfirm(kind);
+  }, []);
+
+  /**
+   * Installs a person read. The first read (and Try again) fills both fields; a read in place
+   * refreshes a field that still holds the value stored before it and keeps one holding an unsaved
+   * edit, so an untouched field cannot send back an older value (pull request 21, round 1, finding
+   * 1); a field typed back to exactly the stored value counts as untouched. A step that no longer
+   * fits the person closes: Deactivate or Sign out everywhere for a person now deactivated, a role
+   * step whose role changed since it opened; focus inside it goes to the section's control, unless
+   * the caller places focus itself (`stepFocus` false: Confirm's read, which focuses its line)
+   * (finding 2).
+   */
+  const install = useCallback((next, inPlace, stepFocus = true) => {
+    const before = personNow.current;
+    personNow.current = next;
+    setPerson(next);
+    if (inPlace && before) {
+      setNameValue((value) => (value === before.name ? next.name : value));
+      setEmailValue((value) => (value === before.email ? next.email : value));
+    } else {
+      setNameValue(next.name);
+      setEmailValue(next.email);
+    }
+    const open = stepNow.current;
+    const fits = open === null
+      || (open === 'role' && next.role === stepRole.current)
+      || ((open === 'deactivate' || open === 'signOut') && next.active)
+      || open === 'email';
+    if (fits) return;
+    const focusWasInStep = Boolean(stepHeadingRef.current?.parentElement?.contains(document.activeElement));
+    setStep(null);
+    if (focusWasInStep && stepFocus) requestFocus({ control: open === 'role' ? 'role' : 'account' });
+  }, [requestFocus, setStep]);
+
   /**
    * Reads the person. The first read (and Try again) replaces the view with its outcome; a read again
    * (`inPlace`: Read again, after no answer, after the session-ended dialog) keeps the detail and what
    * was typed, and shows a failure as the section's line (`keepLine`: a line already shown, the
    * no-answer one, is kept instead). Answers the person read, or null.
    */
-  const read = useCallback(async ({ inPlace = false, section = null, keepLine = false } = {}) => {
+  const read = useCallback(async ({ inPlace = false, section = null, keepLine = false, stepFocus = true } = {}) => {
     const mine = ++generation.current;
     const outcome = await readDetail(userId);
     if (!live.current || mine !== generation.current) return null;
     if (outcome.kind === 'detail') {
       mustRead.current = false;
-      setPerson(outcome.person);
-      if (!inPlace) {
-        setNameValue(outcome.person.name);
-        setEmailValue(outcome.person.email);
-        setView({ state: 'loaded' });
-      }
+      install(outcome.person, inPlace, stepFocus);
+      if (!inPlace) setView({ state: 'loaded' });
       return outcome.person;
     }
     if (outcome.kind === 'adminOnly') accountChangedNow.current?.();
@@ -195,7 +237,7 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
     else if (outcome.kind === 'adminOnly') setView({ state: 'adminOnly' });
     else setView({ state: 'failed', message: lost ?? TEXT.loadFailed });
     return null;
-  }, [userId]);
+  }, [userId, install]);
 
   useEffect(() => { read(); }, [read]);
 
@@ -220,6 +262,7 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
     else if (target === 'nameField') element = nameFieldRef.current;
     else if (target === 'emailField') element = emailFieldRef.current;
     else if (target.line) element = lineRefs[target.line].current;
+    else if (target.control) element = (target.control === 'role' ? roleButton : accountButton).current;
     // A request whose element this view does not have (Try again ending in the unknown person) is
     // dropped, so it cannot fire on a later view.
     focusAfter.current = null;
@@ -245,12 +288,12 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
    * (the press sent nothing) and the next press sends; a failed read shows the read's own line.
    * Answers the person read, or null.
    */
-  async function readFirst(section) {
+  async function readFirst(section, { stepFocus = true } = {}) {
     inFlight.current = true;
     setSending(true);
     let found = null;
     try {
-      found = await read({ inPlace: true, section });
+      found = await read({ inPlace: true, section, stepFocus });
     } finally {
       inFlight.current = false;
       if (live.current) setSending(false);
@@ -298,9 +341,12 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
     if (!live.current) return;
     switch (result.kind) {
       case 'changed':
-        setPerson((current) => mergeEntry(current, result.entry));
-        if (change === 'rename') setNameValue(result.entry.name);
-        if (change === 'email') setEmailValue(result.entry.email);
+        personNow.current = mergeEntry(personNow.current, result.entry);
+        setPerson(personNow.current);
+        // A field edited while the change was on its way keeps the edit; one still holding what was
+        // sent takes the server's normalised value (pull request 21, round 1, finding 3).
+        if (change === 'rename') setNameValue((value) => (value === extra.name ? result.entry.name : value));
+        if (change === 'email') setEmailValue((value) => (value === extra.email ? result.entry.email : value));
         if (change === 'email') setStatus(result.entry.active ? TEXT.status.email : TEXT.status.emailDeactivated);
         else setStatus(TEXT.status[change]);
         requestFocus('status');
@@ -376,7 +422,7 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
   function openStep(kind) {
     if (sending || ((kind === 'role' || kind === 'deactivate') && lastAdministrator)) return;
     setStatus('');
-    setConfirm(kind);
+    setStep(kind);
     requestFocus('step');
   }
 
@@ -386,7 +432,7 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
     if (sending) return;
     if (emailUnchanged(emailValue, person.email)) {
       setStatus('');
-      setConfirm(null);
+      setStep(null);
       showLine('email', { message: TEXT.emailUnchanged, notice: true });
       return;
     }
@@ -396,7 +442,7 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
   }
 
   function cancelStep(control) {
-    setConfirm(null);
+    setStep(null);
     // By script: WebKit does not focus a pressed button, so focus would otherwise be lost.
     control.current?.focus();
   }
@@ -407,17 +453,14 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
     const kind = confirm;
     if (mustRead.current) {
       // After no answer: the person is read first, the step kept open on what is read, and the
-      // section says so; nothing is sent (D-18; whole-story review, ruling 1). A step that no
-      // longer fits the person read closes, with focus on the line: Deactivate or Sign out
-      // everywhere for a person deactivated meanwhile, and a role step whose role changed (the change
-      // it was opened for landed, so it would now ask for the reverse).
+      // section says so; nothing is sent (D-18; whole-story review, ruling 1). A step the read
+      // closed as no longer fitting the person (`install`: Deactivate or Sign out everywhere for a
+      // person deactivated meanwhile, a role step whose role changed, as the change it was opened for
+      // landed and it would now ask for the reverse) leaves focus on the line.
       setStatus('');
       const section = STEP_SECTIONS[kind];
-      const roleBefore = person.role;
-      const found = await readFirst(section);
-      const roleMoved = kind === 'role' && found && found.role !== roleBefore;
-      if (live.current && found && (roleMoved || (!found.active && (kind === 'deactivate' || kind === 'signOut')))) {
-        setConfirm(null);
+      const found = await readFirst(section, { stepFocus: false });
+      if (live.current && found && stepNow.current !== kind) {
         // An inactive person has no Sessions section: that line is shown under Account instead.
         const shown = kind === 'signOut' ? 'account' : section;
         if (shown !== section) setLines((current) => ({ ...current, [section]: null, [shown]: { message: TEXT.readFirst } }));
@@ -425,7 +468,7 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
       }
       return;
     }
-    setConfirm(null);
+    setStep(null);
     if (kind === 'role') await send('role', 'role', { role: person.role === 'administrator' ? 'standard' : 'administrator' }, { focusLine: true });
     else if (kind === 'deactivate') await send('deactivate', 'account', {}, { focusLine: true });
     else if (kind === 'email') {

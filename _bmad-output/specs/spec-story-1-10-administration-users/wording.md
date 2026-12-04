@@ -42,7 +42,7 @@ Exact text for everything new the person sees, and every refusal this story adds
 | Two-step values | On; Off (an Invited row: Off) | D-2, D-20 |
 | Projects values | All projects (an administrator, an Invited administrator too); None; 1 project; ‹n› projects | D-5 |
 | Last sign-in | ‹date and time›; Never (an Invited row: Never) | D-3, D-20 |
-| Beyond the cap | Only the first 2,000 people, by name, are shown. / Only the first 2,000 invitations, by email, are shown. | D-4 |
+| Beyond the cap (the 2,000 accounts kept are the first in SQLite's `NOCASE` order of name, then email, which folds ASCII letters only, so for names starting with an accented letter it can differ from the order the table shows them in, the collator's; the invitations are the first 2,000 by email) | Only the first 2,000 people, by name, are shown. / Only the first 2,000 invitations, by email, are shown. | D-4 (description clarified, text unchanged: Claude's ruling, accepted on Kevin's instruction, 2026-12-04; pull request 21, review round 1, finding 11; decisions.md "Notes added while building", note 1) |
 | Invite button in Users | Invite a person (story 1.4's label; opens story 1.4's panel) | D-8 |
 | Invite panel, new section | Projects (optional) — hint: They are added to these projects when they accept the invitation. — each project: ‹project name› with Not added, Editor, Viewer | D-6 |
 | Invite panel, no projects | There are no projects yet. | D-6 |

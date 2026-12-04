@@ -149,13 +149,13 @@ async function openMyAccount(page) {
   await page.getByRole("button", { name: "My account" }).click();
 }
 
-/** The menu's items as shown: whether "Administration" is there (story 1.10, D-1). The menu is closed again. */
-async function menuOffersAdministration(page) {
+/** Checks the menu offers "Administration" exactly when `offered` (story 1.10, D-1). The menu is closed again. */
+async function menuOffersAdministration(page, offered, message) {
   await menuButton(page).click();
   await expect(page.getByRole("button", { name: "My account" })).toBeVisible();
-  const offered = (await administrationItem(page).count()) > 0;
+  // Retried inside the open menu, so a read still settling is waited for (pull request 21, round 1, finding 6).
+  await expect(administrationItem(page), message).toHaveCount(offered ? 1 : 0);
   await page.keyboard.press("Escape");
-  return offered;
 }
 
 /** Lets the page's work in flight finish: no request for half a second. */
@@ -256,17 +256,17 @@ test("Demoted, re-read: the projects list drops Administration and Create projec
   const person = await accountThroughApi(playwright, origin, { email: emailFor("demoted", testInfo), name: "Bea Demoted", role: "administrator" });
   await openList(page, origin, person);
   await expect(createButton(page)).toBeVisible();
-  expect(await menuOffersAdministration(page), "an administrator is offered Administration").toBe(true);
+  await menuOffersAdministration(page, true, "an administrator is offered Administration");
   await markDocument(page);
   await asSecond(playwright, origin, (api) => api.setRole(person.email, "standard"));
   await reread(page);
   await expect(createButton(page)).toHaveCount(0);
-  expect(await menuOffersAdministration(page), "a standard user is not offered Administration").toBe(false);
+  await menuOffersAdministration(page, false, "a standard user is not offered Administration");
   // Promoted again, both come back.
   await asSecond(playwright, origin, (api) => api.setRole(person.email, "administrator"));
   await reread(page);
   await expect(createButton(page)).toBeVisible();
-  expect(await menuOffersAdministration(page), "an administrator is offered Administration again").toBe(true);
+  await menuOffersAdministration(page, true, "an administrator is offered Administration again");
   expect(await documentMarked(page), "the page did not reload").toBe(true);
   // On Users, a panel with unsaved fields stays when the role drops (D-17 (a)).
   await openInvitePanel(page);
@@ -279,7 +279,7 @@ test("Demoted, re-read: the projects list drops Administration and Create projec
   // The menu, behind the panel, is checked once the panel is closed.
   await page.keyboard.press("Escape");
   await expect(invitePanel(page)).toHaveCount(0);
-  expect(await menuOffersAdministration(page), "a standard user is not offered Administration").toBe(false);
+  await menuOffersAdministration(page, false, "a standard user is not offered Administration");
   expect(await documentMarked(page), "the page did not reload").toBe(true);
 });
 
@@ -316,7 +316,7 @@ test("Demoted, re-read, while the invite panel's code is loading: Users stays as
   await markDocument(page);
   await asSecond(playwright, origin, (api) => api.setRole(person.email, "standard"));
   await reread(page);
-  expect(await menuOffersAdministration(page), "a standard user is not offered Administration").toBe(false);
+  await menuOffersAdministration(page, false, "a standard user is not offered Administration");
   release();
   await expect(invitePanel(page)).toBeVisible();
   await expect(invitePanel(page).getByLabel("Email")).toBeFocused();
@@ -381,7 +381,7 @@ test("Demoted, sends: an invite sent from the open panel after a demotion says N
   // The menu, behind the panel, is checked once the panel is closed.
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
-  expect(await menuOffersAdministration(page), "a standard user is not offered Administration").toBe(false);
+  await menuOffersAdministration(page, false, "a standard user is not offered Administration");
   expect(await documentMarked(page), "the page did not reload").toBe(true);
 });
 
@@ -397,7 +397,7 @@ test("Demoted, acts first: a create sent from the open Create project form after
   await expect(createForm(page)).toHaveCount(0);
   await expect(createButton(page)).toHaveCount(0);
   await expect(projectsHeading(page)).toBeFocused();
-  expect(await menuOffersAdministration(page), "a standard user is not offered Administration").toBe(false);
+  await menuOffersAdministration(page, false, "a standard user is not offered Administration");
   expect(await documentMarked(page), "the page did not reload").toBe(true);
 });
 
@@ -434,7 +434,7 @@ test("Demoted, acts first, panel closed before the reply: an invite refused admi
   release();
   expect((await refused).status(), "the invite was refused").toBe(403);
   await expect.poll(() => sessionReads.length, { message: "the refusal brought a session read" }).toBeGreaterThan(0);
-  expect(await menuOffersAdministration(page), "a standard user is not offered Administration").toBe(false);
+  await menuOffersAdministration(page, false, "a standard user is not offered Administration");
   await expect(invitePanel(page)).toHaveCount(0);
   expect(await documentMarked(page), "the page did not reload").toBe(true);
   await page.unroute(pathIs("/api/v1/invitations"));
@@ -457,7 +457,7 @@ test("Demoted with link shown: a panel showing a just-made link closes on the de
   await reread(page);
   await expect(invitePanel(page)).toHaveCount(0);
   await expect(inviteButton(page)).toBeFocused();
-  expect(await menuOffersAdministration(page), "a standard user is not offered Administration").toBe(false);
+  await menuOffersAdministration(page, false, "a standard user is not offered Administration");
   expect(await documentMarked(page), "the page did not reload").toBe(true);
   // The demotion cancelled the invitation (D-8 as extended on 2026-12-03). The link names the
   // server's http:// origin; its path and fragment are opened on the https:// origin, as
@@ -473,12 +473,12 @@ test("Promoted: a standard user's page gains Administration and Create project o
   const person = await accountThroughApi(playwright, origin, { email: emailFor("promoted", testInfo), name: "Sol Promoted", role: "standard" });
   await openList(page, origin, person);
   await expect(createButton(page)).toHaveCount(0);
-  expect(await menuOffersAdministration(page), "a standard user is not offered Administration").toBe(false);
+  await menuOffersAdministration(page, false, "a standard user is not offered Administration");
   await markDocument(page);
   await asSecond(playwright, origin, (api) => api.setRole(person.email, "administrator"));
   await reread(page);
   await expect(createButton(page)).toBeVisible();
-  expect(await menuOffersAdministration(page), "an administrator is offered Administration").toBe(true);
+  await menuOffersAdministration(page, true, "an administrator is offered Administration");
   expect(await documentMarked(page), "the page did not reload").toBe(true);
 });
 

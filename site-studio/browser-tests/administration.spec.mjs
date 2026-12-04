@@ -156,13 +156,13 @@ async function openAt(page, origin, person, path = USERS_PATH) {
   await expect(page.getByTestId("account-name")).toHaveText(person.name);
 }
 
-/** The menu's items as shown: whether "Administration" is there. The menu is closed again. */
-async function menuOffersAdministration(page) {
+/** Checks the menu offers "Administration" exactly when `offered`. The menu is closed again. */
+async function menuOffersAdministration(page, offered, message) {
   await menuButton(page).click();
   await expect(page.getByRole("button", { name: "My account" })).toBeVisible();
-  const offered = (await administrationItem(page).count()) > 0;
+  // Retried inside the open menu, so a read still settling is waited for (pull request 21, round 1, finding 6).
+  await expect(administrationItem(page), message).toHaveCount(offered ? 1 : 0);
   await page.keyboard.press("Escape");
-  return offered;
 }
 
 test.beforeEach(async ({ request }, testInfo) => {
@@ -318,7 +318,7 @@ test("Standard user: no Administration in the menu; /administration/users and a 
   const { id } = await asSecond(playwright, origin, (api) => api.entry(SECOND.email));
   const reads = watchUsersReads(page);
   await openAt(page, origin, person, "/projects");
-  expect(await menuOffersAdministration(page), "a standard user is not offered Administration").toBe(false);
+  await menuOffersAdministration(page, false, "a standard user is not offered Administration");
   for (const path of [USERS_PATH, `${USERS_PATH}/${id}`]) {
     await page.goto(`${origin}${path}`);
     await expect(standardOnly(page)).toBeVisible();
@@ -327,7 +327,7 @@ test("Standard user: no Administration in the menu; /administration/users and a 
     await expect(usersTable(page)).toHaveCount(0);
     await expect(page.getByRole("navigation", { name: "Administration" })).toHaveCount(0);
     await expect(page).toHaveURL(`${origin}${path}`);
-    expect(await menuOffersAdministration(page), "still no Administration").toBe(false);
+    await menuOffersAdministration(page, false, "still no Administration");
   }
   await expectAccessible(page);
   await page.waitForLoadState("networkidle");
@@ -415,7 +415,7 @@ test("Promoted: a standard user at /administration/users gains Administration in
   await expect(usersTable(page)).toBeVisible();
   await expect(rowFor(page, person.email)).toHaveCount(1);
   await expect(standardOnly(page)).toHaveCount(0);
-  expect(await menuOffersAdministration(page), "an administrator is offered Administration").toBe(true);
+  await menuOffersAdministration(page, true, "an administrator is offered Administration");
   expect(await documentMarked(page), "the page did not reload").toBe(true);
 });
 
@@ -455,7 +455,7 @@ test("Demoted, then Try again: a read answered administrator_only shows the stan
   await expect(page.getByText(LOAD_FAILED)).toHaveCount(0);
   await expect(usersTable(page)).toHaveCount(0);
   await expect.poll(() => sessionReads.length, { message: "the refusal brought a session read" }).toBeGreaterThan(0);
-  await expect.poll(() => menuOffersAdministration(page), { message: "the menu lost Administration" }).toBe(false);
+  await menuOffersAdministration(page, false, "the menu lost Administration");
   await asSecond(playwright, origin, (api) => api.setRole(person.email, "administrator"));
   await reread(page);
   await expect(usersTable(page)).toBeVisible();

@@ -25,7 +25,11 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([t
  * The projects section (D-6): the projects read's list (an administrator's: every project), each with
  * Not added (the default), Editor and Viewer. `projects` is `{ state: 'loading' }`, `{ state:
  * 'failed' }` or `{ state: 'loaded', list }`; `choices` maps a project's id to `editor` or `viewer`;
- * `line` is a refusal's line (D-18), which the section shows and is described by.
+ * `line` is a refusal's line (D-18), which the section shows and is described by. While it is shown,
+ * each chosen project's choice (Editor or Viewer), a radio group (a role that supports
+ * `aria-invalid`, which the section's plain group does not), is marked invalid and described by it
+ * too; a project left at Not added was not part of what was refused (pull request 21, round 1,
+ * finding 4).
  */
 function ProjectsSection({ projects, choices, onChoose, line, sectionRef }) {
   const hintId = useId();
@@ -45,8 +49,12 @@ function ProjectsSection({ projects, choices, onChoose, line, sectionRef }) {
         <ul className="invite-project-list">
           {projects.list.map((project) => (
             <li key={project.id}>
-              <fieldset className="invite-project">
-                <legend>{project.name}</legend>
+              <fieldset
+                className="invite-project" role="radiogroup" aria-labelledby={`${groupName}-${project.id}-name`}
+                aria-invalid={line && choices[project.id] ? true : undefined}
+                aria-describedby={line && choices[project.id] ? lineId : undefined}
+              >
+                <legend id={`${groupName}-${project.id}-name`}>{project.name}</legend>
                 <div className="invite-project-roles">
                   {INVITATION_PROJECT_ROLES.map(([value, label]) => (
                     <label key={value} className="invite-radio">

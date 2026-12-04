@@ -39,7 +39,7 @@ const endedDialog = (page) => page.getByRole("dialog", { name: ENDED_HEADING });
 const usersTable = (page) => page.getByRole("table", { name: "People on this installation" });
 const rowFor = (page, email) => usersTable(page).getByRole("row").filter({ has: page.getByRole("cell", { name: email, exact: true }) });
 const projectsSection = (page) => invitePanel(page).getByRole("group", { name: "Projects (optional)" });
-const projectChoice = (page, name) => projectsSection(page).getByRole("group", { name, exact: true });
+const projectChoice = (page, name) => projectsSection(page).getByRole("radiogroup", { name, exact: true });
 const matchers = new Map();
 /** One matcher per path, so `page.unroute` removes what `page.route` added. */
 const pathIs = (path) => {
@@ -264,7 +264,7 @@ test("Project gone: an invite answered project_not_found on projects shows wordi
   await page.unroute(pathIs(PROJECTS_PATH));
 });
 
-test("Other refusals: account_changed shows \"Not saved: \" and its message and brings the session read; invalid_input naming a project's role is the section's \"Not saved:\" line with focus there; every field kept (D-18)", async ({ page, playwright }, testInfo) => {
+test("Other refusals: account_changed shows \"Not saved: \" and its message and brings the session read; invalid_input naming a project's role is the section's \"Not saved:\" line with focus there, each chosen project's choice marked invalid until a new choice; every field kept (D-18; pull request 21, round 1, finding 4)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const [p1] = await secondServerProjects(playwright, origin, [`Refused P1 ${testInfo.project.name}`, `Refused P2 ${testInfo.project.name}`]);
   await openUsers(page, origin);
@@ -287,6 +287,18 @@ test("Other refusals: account_changed shows \"Not saved: \" and its message and 
   await expect(invitePanel(page).getByRole("alert")).toHaveCount(0);
   await expect(invitePanel(page).getByLabel("Name")).toHaveValue("Rex Refused");
   await expect(projectChoice(page, p1.name).getByRole("radio", { name: "Editor" })).toBeChecked();
+  // The refusal is exposed on each project's choice, a radio group, described by the line; the
+  // section keeps its description (pull request 21, round 1, finding 4).
+  await expect(projectChoice(page, p1.name)).toHaveAttribute("aria-invalid", "true");
+  await expect(projectChoice(page, p1.name)).toHaveAccessibleDescription("Not saved: The request is not valid.");
+  // A project left at Not added was not refused.
+  await expect(projectChoice(page, `Refused P2 ${testInfo.project.name}`)).not.toHaveAttribute("aria-invalid", /.*/);
+  await expect(projectsSection(page)).toHaveAccessibleDescription(`${HINT} Not saved: The request is not valid.`);
+  await expectAccessible(page, ".invite-panel");
+  // A new choice clears the line and the mark.
+  await projectChoice(page, p1.name).getByRole("radio", { name: "Viewer" }).check();
+  await expect(projectChoice(page, p1.name)).not.toHaveAttribute("aria-invalid", /.*/);
+  await expect(projectsSection(page)).not.toContainText("Not saved:");
   await page.unroute(pathIs(INVITE_PATH));
 });
 

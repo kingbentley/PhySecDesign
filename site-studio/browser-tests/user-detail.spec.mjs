@@ -587,6 +587,9 @@ test("No answer, then the read fails: the no-answer line stays, and the next pre
   await saveName(page).click();
   await expect.poll(() => requests.includes(`GET ${DETAIL_PATH}`), { message: "the detail is read again" }).toBe(true);
   await expect(section(page, "Name").getByRole("alert")).toHaveText(NO_ANSWER);
+  // Pressed only once the automatic read has failed and finished: a press while it is under way is
+  // held back (pull request 21, round 1, finding 7).
+  await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
   await page.unroute(renameMatcher);
   // This press reads, and sends nothing.
   const before = requests.length;
@@ -1031,4 +1034,109 @@ test("No answer on a deactivation that landed, the read failing, then Sign out e
   await expect(section(page, "Sessions")).toHaveCount(0);
   await expect(summary(page)).toContainText("Deactivated");
   expect(posts, "no sign out everywhere sent").toHaveLength(0);
+});
+
+test("Read again refreshes an untouched field: another administrator renames the person; a stale email change's Read again shows the new name in Name and keeps the typed email, so Save name sends the new name, not the old (pull request 21, round 1, finding 1; D-18)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("refresh", testInfo), name: "Ref Refresh", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("refreshtarget", testInfo), name: "Rut Before", role: "standard" });
+  const typed = emailFor("refreshnew", testInfo);
+  await openDetail(page, origin, admin, person);
+  await asSecond(playwright, origin, (api) => api.rename(person.email, "Rut Renamed Elsewhere"));
+  await emailField(page).fill(typed);
+  await changeEmail(page).click();
+  await step(page, "Change Rut Before's email?").getByRole("button", { name: "Change email", exact: true }).click();
+  const emailSection = section(page, "Email");
+  await expect(emailSection.getByRole("alert")).toHaveText(STALE);
+  await emailSection.getByRole("button", { name: "Read again", exact: true }).click();
+  await expect(detailHeading(page, "Rut Renamed Elsewhere")).toBeVisible();
+  // Name was not touched: it shows the name read. Email holds an unsaved edit: it is kept.
+  await expect(nameField(page)).toHaveValue("Rut Renamed Elsewhere");
+  await expect(emailField(page)).toHaveValue(typed);
+  const renames = watchPosts(page, RENAME_PATH);
+  await saveName(page).click();
+  await expect(statusLine(page)).toHaveText("Name saved.");
+  expect(renames.map((body) => body.name), "the name read is sent, not the old one").toEqual(["Rut Renamed Elsewhere"]);
+  expect((await asSecond(playwright, origin, (api) => api.entry(person.email))).name).toBe("Rut Renamed Elsewhere");
+});
+
+test("A step that no longer fits closes on a read: a Deactivate step stays open through Read again while the person is only renamed, and closes when Read again finds them deactivated; the typed name kept, nothing sent (pull request 21, round 1, finding 2; D-15, D-18)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("stepfits", testInfo), name: "Sfi Step-Fits", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("stepfitstarget", testInfo), name: "Sft Before", role: "standard" });
+  await openDetail(page, origin, admin, person);
+  const nameSection = section(page, "Name");
+  // A stale rename leaves Read again on Name.
+  await asSecond(playwright, origin, (api) => api.rename(person.email, "Sft Once"));
+  await nameField(page).fill("Sft Typed");
+  await saveName(page).click();
+  await expect(nameSection.getByRole("alert")).toHaveText(STALE);
+  await deactivateButton(page).click();
+  await expect(step(page, "Deactivate Sft Before?")).toBeVisible();
+  const posts = watchPosts(page, DEACTIVATE_PATH);
+  // Still fits: the read finds the person renamed, still active.
+  await nameSection.getByRole("button", { name: "Read again", exact: true }).click();
+  await expect(detailHeading(page, "Sft Once")).toBeVisible();
+  await expect(step(page, "Deactivate Sft Once?")).toBeVisible();
+  // Stale again, and deactivated elsewhere: the read closes the step.
+  await asSecond(playwright, origin, (api) => api.rename(person.email, "Sft Twice"));
+  await saveName(page).click();
+  await expect(nameSection.getByRole("alert")).toHaveText(STALE);
+  await expect(step(page, "Deactivate Sft Once?")).toBeVisible();
+  await asSecond(playwright, origin, (api) => api.deactivate(person.email));
+  await nameSection.getByRole("button", { name: "Read again", exact: true }).click();
+  await expect(summary(page)).toContainText("Deactivated");
+  await expect(detail(page).getByRole("group")).toHaveCount(0);
+  await expect(reactivateButton(page)).toBeVisible();
+  await expect(nameField(page)).toHaveValue("Sft Typed");
+  await expect(nameField(page)).toBeFocused();
+  expect(posts, "no deactivation sent").toHaveLength(0);
+});
+
+test("A role step closes on a read that finds the role changed, so it cannot ask for the reverse (pull request 21, round 1, finding 2; D-15, D-18)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("rolefits", testInfo), name: "Rfi Role-Fits", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("rolefitstarget", testInfo), name: "Rft Before", role: "standard" });
+  await openDetail(page, origin, admin, person);
+  const nameSection = section(page, "Name");
+  await asSecond(playwright, origin, (api) => api.rename(person.email, "Rft Renamed"));
+  await nameField(page).fill("Rft Typed");
+  await saveName(page).click();
+  await expect(nameSection.getByRole("alert")).toHaveText(STALE);
+  await changeRole(page).click();
+  await expect(step(page, "Make Rft Before an administrator?")).toBeVisible();
+  await asSecond(playwright, origin, (api) => api.setRole(person.email, "administrator"));
+  const roleChanges = watchPosts(page, "/api/v1/accounts/role");
+  await nameSection.getByRole("button", { name: "Read again", exact: true }).click();
+  await expect(summary(page)).toContainText("Administrator");
+  await expect(detail(page).getByRole("group")).toHaveCount(0);
+  expect(roleChanges, "no role change sent").toHaveLength(0);
+});
+
+test("Edited while saving: a name typed while Save name's answer is on its way is kept; an untouched field takes the server's trimmed name (pull request 21, round 1, finding 3; D-18)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("pending", testInfo), name: "Pen Pending", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("pendingtarget", testInfo), name: "Pet Before", role: "standard" });
+  await openDetail(page, origin, admin, person);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(renameMatcher, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const renames = watchPosts(page, RENAME_PATH);
+  await nameField(page).fill("Pet Saved");
+  await saveName(page).click();
+  await expect.poll(() => renames.length, { message: "the rename was sent" }).toBe(1);
+  await nameField(page).fill("Pet Still Typing");
+  release();
+  await expect(statusLine(page)).toHaveText("Name saved.");
+  await expect(detailHeading(page, "Pet Saved")).toBeVisible();
+  await expect(nameField(page)).toHaveValue("Pet Still Typing");
+  await page.unroute(renameMatcher);
+  // Untouched while saving: the field takes the name as the server stored it.
+  await nameField(page).fill("  Pet Spaced  ");
+  await saveName(page).click();
+  await expect(detailHeading(page, "Pet Spaced")).toBeVisible();
+  await expect(nameField(page)).toHaveValue("Pet Spaced");
 });

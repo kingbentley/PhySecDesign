@@ -11,11 +11,12 @@ import { USERS_MESSAGES as TEXT, invitedText, lastSignInText, projectsText, role
 // says which list was cut (D-4). On a phone the table scrolls sideways inside its own focusable
 // region, so the page never does.
 
-const STATE_ICONS = { active: CheckCircle, deactivated: Prohibit, invited: EnvelopeSimple };
+// A Map, not an object, so `kind` can only find these three (pull request 21, round 1, finding 12).
+const STATE_ICONS = new Map([['active', CheckCircle], ['deactivated', Prohibit], ['invited', EnvelopeSimple]]);
 
 /** A state chip: `kind` is 'active', 'deactivated' or 'invited'; the label says it, the icon gives it a shape. */
 export function StateChip({ kind, children }) {
-  const Icon = STATE_ICONS[kind];
+  const Icon = STATE_ICONS.get(kind);
   return (
     <span className={`users-chip users-state users-state-${kind}`}>
       <Icon size={16} weight={kind === 'active' ? 'fill' : 'bold'} aria-hidden="true"/>{children}
