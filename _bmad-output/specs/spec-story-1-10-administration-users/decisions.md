@@ -225,3 +225,14 @@ Verdicts on the leftover notes of each build spec, by the orchestrator ("Claude,
   6. Two unit assertions on `administrator_only`'s message now expect "Not saved: access changed.". Accepted: D-17 and `wording.md`.
   7. Review fix: a failed second read of the projects after a gone project keeps the list instead of dropping it. Accepted.
   8. The build session once started its breakage script during a browser run; it discarded that run, restored the source by hash and re-ran on a clean build. Accepted: the orchestrator's own checks ran on the committed tree.
+
+### Spec 6 (a user's detail)
+
+  1. While the Users read is loading, has failed or gave no answer, the last administrator's controls are enabled. Accepted: the server's `last_administrator` refusal is the guard and its line shows (D-19).
+  2. At a detail, "Users" in the left-hand list stays marked as the current page. Accepted for this spec: the detail is inside Users; for the whole-story review to weigh whether `aria-current="true"` fits better there.
+  3. Not tested in the browser: the person read again after the session-ended dialog closes over a detail; refusals and no answer on role, Deactivate and Reactivate (the same code path as rename's, which is tested). Accepted for this spec; the first is for the whole-story review to add a test for.
+  4. No client check for an empty name; the server's `invalid_input` shows as "Not saved: ...". Accepted: `wording.md` has no client text for it.
+  5. The build's one deferred review item (note 3's first part) was not written to `deferred-work.md`. Recorded here instead.
+  6. The disabled-controls test presses them from the keyboard, since Playwright will not click an `aria-disabled` control. Accepted: it also shows they stay focusable.
+  7. Files beyond the spec's list: `UsersTable.jsx` (chips exported for reuse), `administrationAddress.js` (a comment), `administration.spec.mjs` "Odd address" (a detail address now shows the detail, as spec 4's test said it would). Accepted.
+  8. The build session ran the server tests before its review fixes, which touched only `src/admin/` and tests. Accepted: no file under `server/`, `shared/` or `server-tests/` changed since spec 5's run (1,058 passed).
