@@ -203,13 +203,21 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
    * Reads the person. The first read (and Try again) replaces the view with its outcome; a read again
    * (`inPlace`: Read again, after no answer, after the session-ended dialog) keeps the detail and what
    * was typed, and shows a failure as the section's line (`keepLine`: a line already shown, the
-   * no-answer one, is kept instead). Answers the person read, or null.
+   * no-answer one, is kept instead). A read made out of date by a newer read or a saved change shows
+   * nothing, but still passes on a sign-out or a refusal of access. Answers the person read, or null.
    */
   const read = useCallback(async ({ inPlace = false, section = null, keepLine = false, stepFocus = true } = {}) => {
     const mine = ++generation.current;
     const outcome = await readDetail(userId);
-    if (!live.current || mine !== generation.current) return null;
+    if (!live.current) return null;
+    // A read made out of date by a newer read or a saved change (pull request 21, round 2, finding
+    // 1) installs nothing and shows nothing, but still passes on a sign-out or a refusal of access:
+    // those are about this browser's session, not the person, and a newer read may never come
+    // (round 3). A newer read or change that meets the same refusal passes it on as well, which is
+    // harmless: refusals share one session read, and the session-ended dialog is raised once.
+    const current = () => live.current && mine === generation.current;
     if (outcome.kind === 'detail') {
+      if (!current()) return null;
       mustRead.current = false;
       install(outcome.person, inPlace, stepFocus);
       if (!inPlace) setView({ state: 'loaded' });
@@ -220,8 +228,8 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
     let lost = null;
     if (outcome.kind === 'signedOut') {
       lost = await (sessionLostNow.current?.(outcome.message) ?? Promise.resolve(null));
-      if (!live.current || mine !== generation.current) return null;
     }
+    if (!current()) return null;
     if (inPlace) {
       // A read made for a change: a refusal is worded as that change's (D-17, D-18); the person
       // not found is account_not_found's own message, as the detail says it (wording.md).
@@ -342,8 +350,10 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
     switch (result.kind) {
       case 'changed':
         // A read started before this reply (the one after the session-ended dialog, which does not
-        // hold the form) holds the person as before the change: it is dropped, so it cannot put the
-        // older name and version back (pull request 21, round 2, finding 1). No caller waits on it.
+        // hold the form) holds the person as before the change: it is out of date, so it installs
+        // and shows nothing and cannot put the older name and version back (pull request 21, round
+        // 2, finding 1); a sign-out or refusal of access it meets is still passed on (round 3). No
+        // caller waits on it.
         generation.current += 1;
         personNow.current = mergeEntry(personNow.current, result.entry);
         setPerson(personNow.current);

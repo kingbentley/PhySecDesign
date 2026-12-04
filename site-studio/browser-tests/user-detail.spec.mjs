@@ -154,6 +154,12 @@ async function administratorApi(playwright, origin) {
     setRole: (email, role) => change("/api/v1/accounts/role", email, { role }),
     deactivate: (email) => change("/api/v1/accounts/deactivate", email),
     rename: (email, name) => change(RENAME_PATH, email, { name }),
+    /** Signs `email` out everywhere; the route takes no version. */
+    async signOut(email) {
+      const { id } = await entry(email);
+      const reply = await api.post(`${origin}${SIGN_OUT_PATH}`, { headers, data: { accountId, userId: id } });
+      expect(reply.status(), "signing out everywhere through the API").toBe(200);
+    },
     async addMember(projectId, email, role) {
       const { id } = await entry(email);
       const reply = await api.post(`${origin}/api/v1/project/members`, { headers, data: { accountId, projectId, memberId: id, role } });
@@ -1181,4 +1187,48 @@ test("A read overtaken by a change: the read after the session-ended dialog answ
   await saveName(page).click();
   await expect(detailHeading(page, "Ovt Again")).toBeVisible();
   await expect(section(page, "Name").getByRole("alert")).toHaveCount(0);
+});
+
+test("A read overtaken by a change still passes on a sign-out: the read after the session-ended dialog, answered as not signed in after Save name's reply, brings the dialog back (pull request 21, round 3; D-18)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const self = await accountThroughApi(playwright, origin, { email: emailFor("overtakenout", testInfo), name: "Ovo Before", role: "administrator" });
+  await openDetail(page, origin, self, self);
+  await signOutButton(page).click();
+  await step(page, "Sign Ovo Before out everywhere?").getByRole("button", { name: "Sign out everywhere", exact: true }).click();
+  await expect(endedDialog(page)).toBeVisible();
+  // The read after the dialog is held before it reaches the server, until after the rename's reply.
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let arrived;
+  const readStarted = new Promise((resolve) => { arrived = resolve; });
+  let first = true;
+  await page.route(detailReadMatcher, async (route) => {
+    if (!first) return route.continue();
+    first = false;
+    arrived();
+    await held;
+    await route.continue();
+  });
+  await signInFromDialog(page, self.email, "Ovo Before");
+  await readStarted;
+  // A rename of one's own account reads the session again: wait for that read, so the sign-out
+  // below can only be found by the held read.
+  // The session reads started from the Save on; the rename's is sent before its status shows.
+  const sessionReads = new Map();
+  const isSessionRead = (request) => new URL(request.url()).pathname === SESSION_PATH;
+  page.on("request", (request) => { if (isSessionRead(request)) sessionReads.set(request, false); });
+  const settled = (request) => { if (sessionReads.has(request)) sessionReads.set(request, true); };
+  page.on("requestfinished", settled);
+  page.on("requestfailed", settled);
+  await nameField(page).fill("Ovo Saved");
+  await saveName(page).click();
+  await expect(statusLine(page)).toHaveText("Name saved.");
+  await expect.poll(() => sessionReads.size > 0 && [...sessionReads.values()].every(Boolean), { message: "the session reads since the Save have answered" }).toBe(true);
+  await expect(endedDialog(page)).toHaveCount(0);
+  await asSecond(playwright, origin, (api) => api.signOut(self.email));
+  const heldReply = page.waitForResponse((response) => detailReadMatcher(response.url()));
+  release();
+  expect((await heldReply).status(), "the held read is refused as not signed in").toBe(401);
+  await expect(endedDialog(page)).toBeVisible();
+  await page.unroute(detailReadMatcher);
 });
