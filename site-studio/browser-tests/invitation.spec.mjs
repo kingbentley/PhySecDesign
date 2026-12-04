@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
+import { USERS_PATH, inviteButton, openInvitePanel } from "./invite-helpers.mjs";
 import { focusedOnAppear, watchFocusOnAppear, watchFocusOnAppearFromLoad } from "./two-step-helpers.mjs";
 
 // The invite panel (S-30), the invitation page (S-27) and the account's identity in the page
@@ -146,15 +147,10 @@ async function openAccountMenu(page) {
   await expect(page.getByRole("group", { name: "Account" })).toBeVisible();
 }
 
-const inviteItem = (page) => page.getByRole("button", { name: "Invite a person" });
+/** The menu's Administration item, shown to administrators only (story 1.10, D-1). */
+const administrationItem = (page) => page.getByRole("link", { name: "Administration" });
 const panel = (page) => page.getByRole("dialog", { name: "Invite a person" });
 const joinHeading = (page) => page.getByRole("heading", { name: `Join ${ADMIN.installationName}` });
-
-async function openInvitePanel(page) {
-  await openAccountMenu(page);
-  await inviteItem(page).click();
-  await expect(panel(page)).toBeVisible();
-}
 
 async function fillInvite(page, { email, name, role = "Standard user" }) {
   await panel(page).getByLabel("Email").fill(email);
@@ -190,16 +186,16 @@ test.beforeEach(async ({ request }, testInfo) => {
   await completeSetup(request, servers(testInfo)[0]);
 });
 
-test("an administrator's account menu holds Invite a person, which opens a labelled panel that Escape and Close leave with focus on the menu", async ({ page }, testInfo) => {
+test("Users holds Invite a person, which opens a labelled panel that Escape and Close leave with focus on that button (story 1.10, D-8)", async ({ page }, testInfo) => {
   const [server] = servers(testInfo);
   await signInOnPage(page, server.origin);
-  await openAccountMenu(page);
-  await expectTarget(inviteItem(page), testInfo);
+  await page.goto(`${server.origin}${USERS_PATH}`);
+  await expectTarget(inviteButton(page), testInfo);
   // The panel appears once its code has loaded, after the click: focus must be on its first field
   // as it appears. Only WebKit tells the two kinds of effect apart here: with the field's focus made
   // a passive effect on purpose, this check failed in webkit-iphone and passed in chromium.
   await watchFocusOnAppear(page, "field", "Email");
-  await inviteItem(page).click();
+  await inviteButton(page).click();
   const dialog = panel(page);
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveAttribute("aria-modal", "true");
@@ -214,11 +210,11 @@ test("an administrator's account menu holds Invite a person, which opens a label
   await expectAccessible(page, ".invite-panel");
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
-  await expect(page.locator(".account-trigger")).toBeFocused();
+  await expect(inviteButton(page)).toBeFocused();
   await openInvitePanel(page);
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.locator(".account-trigger")).toBeFocused();
+  await expect(inviteButton(page)).toBeFocused();
 });
 
 test("inviting shows the link once with Copy and the expiry as local date and time; Invite another person starts again", async ({ page, context }, testInfo) => {
@@ -446,7 +442,7 @@ test("typing a password turns each rule met only once it is met, and a password 
   await expectAccessible(page);
 });
 
-test("accepting with an edited name opens the app as that standard user, with no Invite a person; the used link then no longer works", async ({ page, playwright }, testInfo) => {
+test("accepting with an edited name opens the app as that standard user, with no Administration; the used link then no longer works", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const link = await createInvitation(playwright, server.origin, { email: emailFor("accept", testInfo), name: "Avery Accept" });
   const secret = link.split("#")[1];
@@ -464,7 +460,7 @@ test("accepting with an edited name opens the app as that standard user, with no
   await expect(page).toHaveURL(`${server.origin}/projects`);
   await openAccountMenu(page);
   await expect(page.getByTestId("account-full-name")).toHaveText("Avery Edited");
-  await expect(inviteItem(page)).toHaveCount(0);
+  await expect(administrationItem(page)).toHaveCount(0);
   // The same link again: used, so it no longer works (criterion 11).
   await page.goto(link);
   await expect(page.getByRole("heading", { name: UNUSABLE_TITLE })).toBeVisible();
@@ -477,7 +473,7 @@ test("accepting with an edited name opens the app as that standard user, with no
   }
 });
 
-test("accepting an administrator invitation gives the new account Invite a person", async ({ page, playwright }, testInfo) => {
+test("accepting an administrator invitation gives the new account Administration", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const link = await createInvitation(playwright, server.origin, { email: emailFor("admin", testInfo), name: "Ada Admin", role: "administrator" });
   await page.goto(link);
@@ -488,7 +484,7 @@ test("accepting an administrator invitation gives the new account Invite a perso
   await skipTwoStepOffer(page);
   await expect(page.getByTestId("account-name")).toHaveText("Ada Admin");
   await openAccountMenu(page);
-  await expect(inviteItem(page)).toBeVisible();
+  await expect(administrationItem(page)).toBeVisible();
 });
 
 test("an expired link (the read answering 410) says the link no longer works", async ({ page }, testInfo) => {
@@ -658,7 +654,7 @@ test("a tab signed in as one account reloads as another account of the same name
   await acceptThroughApi(playwright, server.origin, link, twin.name);
   await signInOnPage(page, server.origin);
   await openAccountMenu(page);
-  await expect(inviteItem(page)).toBeVisible();
+  await expect(administrationItem(page)).toBeVisible();
   await page.keyboard.press("Escape");
   await setVisibility(page, "hidden");
   await page.evaluate(() => { window.__notReloaded = true; });
@@ -670,7 +666,7 @@ test("a tab signed in as one account reloads as another account of the same name
   expect(await page.evaluate(() => window.__notReloaded)).toBeUndefined();
   await expect(page.getByTestId("account-name")).toHaveText(ADMIN.name);
   await openAccountMenu(page);
-  await expect(inviteItem(page)).toHaveCount(0);
+  await expect(administrationItem(page)).toHaveCount(0);
 });
 
 test("at /invite, another account signed in from another tab updates the notice without a reload, keeping the form and what was typed (pull request 12)", async ({ page, context, playwright }, testInfo) => {

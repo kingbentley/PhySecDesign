@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import { SECOND, secondServerProjects, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
+import { USERS_PATH, inviteButton, invitePanel, openInvitePanel } from "./invite-helpers.mjs";
 import { useOwnAddress } from "./test-addresses.mjs";
 import { emailFor as emailForSpec, expectAccessible } from "./two-step-helpers.mjs";
 
@@ -27,14 +28,14 @@ const ENDED_HEADING = "Your session has ended";
 const SIGNIN_FAILED = "That email and password do not match.";
 const ACCESS_CHANGED = "Your access does not allow this, or it has changed. Nothing was changed.";
 const TYPED_NAME = "A name typed before the change";
+const NOT_SAVED_ACCESS = "Not saved: access changed.";
 
 const server = (testInfo) => signInServers(testInfo.project.name)[1];
 const emailFor = (label, testInfo) => emailForSpec(label, testInfo, "accountstate");
 const endedDialog = (page) => page.getByRole("dialog", { name: ENDED_HEADING });
 const myAccount = (page) => page.getByRole("dialog", { name: "My account" });
-const invitePanel = (page) => page.getByRole("dialog", { name: "Invite a person" });
 const menuButton = (page) => page.locator(".account-trigger");
-const inviteItem = (page) => page.getByRole("button", { name: "Invite a person" });
+const administrationItem = (page) => page.getByRole("link", { name: "Administration" });
 const createButton = (page) => page.getByRole("button", { name: "Create project" });
 const createForm = (page) => page.getByRole("form", { name: "Create project" });
 const projectsHeading = (page) => page.getByRole("heading", { name: "Projects", exact: true, level: 1 });
@@ -148,19 +149,18 @@ async function openMyAccount(page) {
   await page.getByRole("button", { name: "My account" }).click();
 }
 
-async function openInvite(page) {
-  await menuButton(page).click();
-  await inviteItem(page).click();
-  await expect(invitePanel(page)).toBeVisible();
-}
-
-/** The menu's items as shown: whether "Invite a person" is there. The menu is closed again. */
-async function menuOffersInvite(page) {
+/** The menu's items as shown: whether "Administration" is there (story 1.10, D-1). The menu is closed again. */
+async function menuOffersAdministration(page) {
   await menuButton(page).click();
   await expect(page.getByRole("button", { name: "My account" })).toBeVisible();
-  const offered = (await inviteItem(page).count()) > 0;
+  const offered = (await administrationItem(page).count()) > 0;
   await page.keyboard.press("Escape");
   return offered;
+}
+
+/** Lets the page's work in flight finish: no request for half a second. */
+async function settlePage(page) {
+  await page.waitForLoadState("networkidle");
 }
 
 /** From the session-ended dialog, the person's right password. */
@@ -251,75 +251,77 @@ test("Unchecked read: a deactivated person's save whose session read fails shows
   await expect(endedDialog(page)).toHaveCount(0);
 });
 
-test("Demoted, re-read: an administrator's page drops Invite a person and Create project without a reload; an open invite panel closes with focus on the menu button and its typed state dropped (D-10; deferred rows A1, A5)", async ({ page, playwright }, testInfo) => {
+test("Demoted, re-read: the projects list drops Administration and Create project without a reload; on Users an open invite panel keeps its typed fields (D-10; D-17; deferred rows A1, A5)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const person = await accountThroughApi(playwright, origin, { email: emailFor("demoted", testInfo), name: "Bea Demoted", role: "administrator" });
   await openList(page, origin, person);
   await expect(createButton(page)).toBeVisible();
-  expect(await menuOffersInvite(page), "an administrator is offered Invite a person").toBe(true);
-  await openInvite(page);
+  expect(await menuOffersAdministration(page), "an administrator is offered Administration").toBe(true);
+  await markDocument(page);
+  await asSecond(playwright, origin, (api) => api.setRole(person.email, "standard"));
+  await reread(page);
+  await expect(createButton(page)).toHaveCount(0);
+  expect(await menuOffersAdministration(page), "a standard user is not offered Administration").toBe(false);
+  // Promoted again, both come back.
+  await asSecond(playwright, origin, (api) => api.setRole(person.email, "administrator"));
+  await reread(page);
+  await expect(createButton(page)).toBeVisible();
+  expect(await menuOffersAdministration(page), "an administrator is offered Administration again").toBe(true);
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+  // On Users, a panel with unsaved fields stays when the role drops (D-17 (a)).
+  await openInvitePanel(page);
   await invitePanel(page).getByLabel("Email").fill("someone.typed@harbourside.example");
   await markDocument(page);
   await asSecond(playwright, origin, (api) => api.setRole(person.email, "standard"));
   await reread(page);
+  await expect(invitePanel(page)).toBeVisible();
+  await expect(invitePanel(page).getByLabel("Email")).toHaveValue("someone.typed@harbourside.example");
+  // The menu, behind the panel, is checked once the panel is closed.
+  await page.keyboard.press("Escape");
   await expect(invitePanel(page)).toHaveCount(0);
-  await expect(menuButton(page)).toBeFocused();
-  await expect(createButton(page)).toHaveCount(0);
-  expect(await menuOffersInvite(page), "a standard user is not offered Invite a person").toBe(false);
-  // Promoted again, the panel opens empty: its state went with it.
-  await asSecond(playwright, origin, (api) => api.setRole(person.email, "administrator"));
-  await reread(page);
-  await expect(createButton(page)).toBeVisible();
-  await openInvite(page);
-  await expect(invitePanel(page).getByLabel("Email")).toHaveValue("");
+  expect(await menuOffersAdministration(page), "a standard user is not offered Administration").toBe(false);
   expect(await documentMarked(page), "the page did not reload").toBe(true);
 });
 
-test("Demoted, re-read, with the menu open and focus on Invite a person: the item goes and focus returns to the menu button, not the page (D-10; whole-story review, finding 3)", async ({ page, playwright }, testInfo) => {
+test("Demoted, re-read, with the menu open and focus on Administration: the item goes and focus returns to the menu button, not the page (D-10; whole-story review, finding 3; story 1.10, D-1)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const person = await accountThroughApi(playwright, origin, { email: emailFor("menufocus", testInfo), name: "Mo Menu Focus", role: "administrator" });
   await openList(page, origin, person);
   await menuButton(page).click();
-  await inviteItem(page).focus();
-  await expect(inviteItem(page)).toBeFocused();
+  await administrationItem(page).focus();
+  await expect(administrationItem(page)).toBeFocused();
   await markDocument(page);
   await asSecond(playwright, origin, (api) => api.setRole(person.email, "standard"));
   await reread(page);
-  await expect(inviteItem(page)).toHaveCount(0);
+  await expect(administrationItem(page)).toHaveCount(0);
   // The menu is still open, and focus did not fall to the page.
   await expect(page.getByRole("button", { name: "My account" })).toBeVisible();
   await expect(menuButton(page)).toBeFocused();
   expect(await documentMarked(page), "the page did not reload").toBe(true);
 });
 
-test("Demoted, re-read, while the invite panel's code is loading: once it has loaded nothing is opened, the menu stays as it was with focus on its button (D-10; whole-story review, finding 3)", async ({ page, playwright }, testInfo) => {
+test("Demoted, re-read, while the invite panel's code is loading: Users stays as it was opened (D-17's latch), so once the code has loaded the panel opens, with focus on Email (D-10; D-17)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const person = await accountThroughApi(playwright, origin, { email: emailFor("loading", testInfo), name: "Lo Loading", role: "administrator" });
   await openList(page, origin, person);
+  await page.goto(`${origin}${USERS_PATH}`);
+  await expect(inviteButton(page)).toBeVisible();
   // The panel's code is held until the role has dropped.
   let release;
   const held = new Promise((resolve) => { release = resolve; });
   let asked = false;
   await page.route(/\/assets\/InvitePanel-[^/]*\.js$/, async (route) => { asked = true; await held; await route.continue(); });
-  await menuButton(page).click();
-  // Chosen from the keyboard, so the item has focus in both browsers (WebKit does not focus a
-  // button that is tapped or clicked, and then no focus is lost when the item goes).
-  await inviteItem(page).focus();
-  await page.keyboard.press("Enter");
+  await inviteButton(page).click();
   await expect.poll(() => asked, { message: "the panel's code was asked for" }).toBe(true);
   await markDocument(page);
   await asSecond(playwright, origin, (api) => api.setRole(person.email, "standard"));
   await reread(page);
-  await expect(inviteItem(page)).toHaveCount(0);
+  expect(await menuOffersAdministration(page), "a standard user is not offered Administration").toBe(false);
   release();
-  // Let the held module load and its continuation run.
-  await page.waitForLoadState("networkidle");
-  // Nothing was opened: the menu was not closed for a panel (the panel itself would not be drawn
-  // for a standard user either way, and the use ping is held back by the page-open ping's minute).
-  await expect(page.getByRole("button", { name: "My account" })).toBeVisible();
-  await expect(invitePanel(page)).toHaveCount(0);
-  await expect(menuButton(page)).toBeFocused();
+  await expect(invitePanel(page)).toBeVisible();
+  await expect(invitePanel(page).getByLabel("Email")).toBeFocused();
   expect(await documentMarked(page), "the page did not reload").toBe(true);
+  await page.unroute(/\/assets\/InvitePanel-[^/]*\.js$/);
 });
 
 test("Demoted, re-read, with the Create project form open: the form closes with its typed name dropped, focus goes to the heading, and the list is read again without projects the person is not a member of (D-10; deferred row A5)", async ({ page, playwright }, testInfo) => {
@@ -351,24 +353,35 @@ test("Demoted, re-read, with the Create project form open: the form closes with 
   expect(await documentMarked(page), "the page did not reload").toBe(true);
 });
 
-test("Demoted, acts first: an invite sent from the open panel after a demotion is refused, the session is read, and the panel closes with focus on the menu button (D-10)", async ({ page, playwright }, testInfo) => {
+test("Demoted, sends: an invite sent from the open panel after a demotion says Not saved: access changed., keeps every field, is sent once, and the session read takes Administration from the menu (D-10; D-17; criteria 12, 13)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const person = await accountThroughApi(playwright, origin, { email: emailFor("actsfirst", testInfo), name: "Bo Acts First", role: "administrator" });
   await openList(page, origin, person);
-  await openInvite(page);
+  await openInvitePanel(page);
   const panel = invitePanel(page);
-  await panel.getByLabel("Email").fill(emailFor("invitee", testInfo));
+  const invitee = emailFor("invitee", testInfo);
+  await panel.getByLabel("Email").fill(invitee);
   await panel.getByLabel("Name").fill("Ivy Invitee");
+  await panel.getByRole("radio", { name: "Administrator" }).check();
   await markDocument(page);
   await asSecond(playwright, origin, (api) => api.setRole(person.email, "standard"));
   const sessionReads = [];
   page.on("request", (request) => { if (request.method() === "GET" && new URL(request.url()).pathname === SESSION_PATH) sessionReads.push(request.url()); });
+  const invites = [];
+  page.on("request", (request) => { if (request.method() === "POST" && new URL(request.url()).pathname === "/api/v1/invitations") invites.push(request.url()); });
   await panel.getByRole("button", { name: "Create invitation" }).click();
-  await expect(invitePanel(page)).toHaveCount(0);
-  await expect(menuButton(page)).toBeFocused();
-  expect(sessionReads.length, "the refusal brought a session read").toBeGreaterThan(0);
-  await expect(createButton(page)).toHaveCount(0);
-  expect(await menuOffersInvite(page), "a standard user is not offered Invite a person").toBe(false);
+  await expect(panel.getByRole("alert")).toHaveText(NOT_SAVED_ACCESS);
+  await expect.poll(() => sessionReads.length, { message: "the refusal brought a session read" }).toBeGreaterThan(0);
+  await expect(panel).toBeVisible();
+  await expect(panel.getByLabel("Email")).toHaveValue(invitee);
+  await expect(panel.getByLabel("Name")).toHaveValue("Ivy Invitee");
+  await expect(panel.getByRole("radio", { name: "Administrator" })).toBeChecked();
+  await settlePage(page);
+  expect(invites.length, "one invite request, nothing sent again").toBe(1);
+  // The menu, behind the panel, is checked once the panel is closed.
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  expect(await menuOffersAdministration(page), "a standard user is not offered Administration").toBe(false);
   expect(await documentMarked(page), "the page did not reload").toBe(true);
 });
 
@@ -384,15 +397,15 @@ test("Demoted, acts first: a create sent from the open Create project form after
   await expect(createForm(page)).toHaveCount(0);
   await expect(createButton(page)).toHaveCount(0);
   await expect(projectsHeading(page)).toBeFocused();
-  expect(await menuOffersInvite(page), "a standard user is not offered Invite a person").toBe(false);
+  expect(await menuOffersAdministration(page), "a standard user is not offered Administration").toBe(false);
   expect(await documentMarked(page), "the page did not reload").toBe(true);
 });
 
-test("Demoted, acts first, panel closed before the reply: an invite refused administrator_only after the panel closed still brings the session read, and Invite a person goes (D-10; pull request 20, review round 1, finding 1)", async ({ page, playwright }, testInfo) => {
+test("Demoted, acts first, panel closed before the reply: an invite refused administrator_only after the panel closed still brings the session read, and Administration goes from the menu (D-10; pull request 20, review round 1, finding 1)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const person = await accountThroughApi(playwright, origin, { email: emailFor("closedfirst", testInfo), name: "Cleo Closed First", role: "administrator" });
   await openList(page, origin, person);
-  await openInvite(page);
+  await openInvitePanel(page);
   const panel = invitePanel(page);
   await panel.getByLabel("Email").fill(emailFor("closedinvitee", testInfo));
   await panel.getByLabel("Name").fill("Cal Closed Invitee");
@@ -414,25 +427,24 @@ test("Demoted, acts first, panel closed before the reply: an invite refused admi
   await expect.poll(() => asked, { message: "the invite was sent" }).toBe(true);
   await page.keyboard.press("Escape");
   await expect(invitePanel(page)).toHaveCount(0);
-  await expect(menuButton(page)).toBeFocused();
+  await expect(inviteButton(page)).toBeFocused();
   const sessionReads = [];
   page.on("request", (request) => { if (request.method() === "GET" && new URL(request.url()).pathname === SESSION_PATH) sessionReads.push(request.url()); });
   const refused = page.waitForResponse((response) => pathIs("/api/v1/invitations")(response.url()) && response.request().method() === "POST");
   release();
   expect((await refused).status(), "the invite was refused").toBe(403);
   await expect.poll(() => sessionReads.length, { message: "the refusal brought a session read" }).toBeGreaterThan(0);
-  await expect(createButton(page)).toHaveCount(0);
-  expect(await menuOffersInvite(page), "a standard user is not offered Invite a person").toBe(false);
+  expect(await menuOffersAdministration(page), "a standard user is not offered Administration").toBe(false);
   await expect(invitePanel(page)).toHaveCount(0);
   expect(await documentMarked(page), "the page did not reload").toBe(true);
   await page.unroute(pathIs("/api/v1/invitations"));
 });
 
-test("Demoted with link shown: a panel showing a just-made link closes on the demotion's re-read with focus on the menu button, as the demotion cancelled the invitation; the link then no longer works (D-10 as changed by pull request 20, review round 1, finding 2; D-8; axe)", async ({ page, playwright }, testInfo) => {
+test("Demoted with link shown: a panel showing a just-made link closes on the demotion's re-read with focus on Users' Invite a person, as the demotion cancelled the invitation; the link then no longer works (D-10 as changed by pull request 20, review round 1, finding 2; D-8; D-17; axe)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const person = await accountThroughApi(playwright, origin, { email: emailFor("linkshown", testInfo), name: "Lu Link Shown", role: "administrator" });
   await openList(page, origin, person);
-  await openInvite(page);
+  await openInvitePanel(page);
   const panel = invitePanel(page);
   await panel.getByLabel("Email").fill(emailFor("linked", testInfo));
   await panel.getByLabel("Name").fill("Lin Linked");
@@ -444,9 +456,8 @@ test("Demoted with link shown: a panel showing a just-made link closes on the de
   await asSecond(playwright, origin, (api) => api.setRole(person.email, "standard"));
   await reread(page);
   await expect(invitePanel(page)).toHaveCount(0);
-  await expect(menuButton(page)).toBeFocused();
-  await expect(createButton(page)).toHaveCount(0);
-  expect(await menuOffersInvite(page), "a standard user is not offered Invite a person").toBe(false);
+  await expect(inviteButton(page)).toBeFocused();
+  expect(await menuOffersAdministration(page), "a standard user is not offered Administration").toBe(false);
   expect(await documentMarked(page), "the page did not reload").toBe(true);
   // The demotion cancelled the invitation (D-8 as extended on 2026-12-03). The link names the
   // server's http:// origin; its path and fragment are opened on the https:// origin, as
@@ -457,16 +468,16 @@ test("Demoted with link shown: a panel showing a just-made link closes on the de
   await expectAccessible(page);
 });
 
-test("Promoted: a standard user's page gains Invite a person and Create project on a re-read, without a reload (D-10; deferred rows A1, A5)", async ({ page, playwright }, testInfo) => {
+test("Promoted: a standard user's page gains Administration and Create project on a re-read, without a reload (D-10; deferred rows A1, A5; story 1.10, D-1)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const person = await accountThroughApi(playwright, origin, { email: emailFor("promoted", testInfo), name: "Sol Promoted", role: "standard" });
   await openList(page, origin, person);
   await expect(createButton(page)).toHaveCount(0);
-  expect(await menuOffersInvite(page), "a standard user is not offered Invite a person").toBe(false);
+  expect(await menuOffersAdministration(page), "a standard user is not offered Administration").toBe(false);
   await markDocument(page);
   await asSecond(playwright, origin, (api) => api.setRole(person.email, "administrator"));
   await reread(page);
   await expect(createButton(page)).toBeVisible();
-  expect(await menuOffersInvite(page), "an administrator is offered Invite a person").toBe(true);
+  expect(await menuOffersAdministration(page), "an administrator is offered Administration").toBe(true);
   expect(await documentMarked(page), "the page did not reload").toBe(true);
 });

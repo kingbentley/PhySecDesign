@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
+import { USERS_PATH, invitePanel, openInvitePanel } from "./invite-helpers.mjs";
 import { useOwnAddress } from "./test-addresses.mjs";
 import {
   SIGN_IN_ADMIN,
@@ -333,19 +334,18 @@ test("Deliberate opening, the invite panel: opened 60 seconds after the page-ope
   const pageOpenAt = Date.now();
   await page.clock.setFixedTime(pageOpenAt);
   const requests = watchRequests(page);
-  await openApp(page, server.origin, SIGN_IN_ADMIN);
+  // Users, where the panel is opened (story 1.10, D-8): opened as the page, so its page-open ping is
+  // the first.
+  await page.goto(`${server.origin}${USERS_PATH}`);
+  await expect(page.getByTestId("account-name")).toHaveText(SIGN_IN_ADMIN.name);
   await expect.poll(requests.uses).toBe(1);
   const firstOpeningAt = pageOpenAt + 60_000;
   await page.clock.setFixedTime(firstOpeningAt);
-  const openInvite = async () => {
-    await page.locator(".account-trigger").click();
-    await page.getByRole("button", { name: "Invite a person" }).click();
-    await expect(page.getByRole("dialog", { name: "Invite a person" })).toBeVisible();
-  };
+  const openInvite = () => openInvitePanel(page);
   await openInvite();
   await expect.poll(requests.uses).toBe(2);
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog", { name: "Invite a person" })).toHaveCount(0);
+  await expect(invitePanel(page)).toHaveCount(0);
   await page.clock.setFixedTime(firstOpeningAt + 59_000);
   await openInvite();
   await settlePage(page);

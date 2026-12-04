@@ -24,6 +24,16 @@ import './administration.css';
 // afresh (`Signed` keys it by the address, and links are full page loads), which then shows the
 // standard user's page. Mounted for a standard user it shows only that text and its link, and sends
 // no Administration request.
+//
+// Inviting (spec 5, D-8): "Invite a person" above the table loads and opens the invite panel, as the
+// account menu did (same dialog, fields, focus, Escape and load-failure text); closing it returns
+// focus to that button, and each invitation made reads Users again. Under the latch the button stays
+// after a role drop: a panel with unsaved fields stays, and a send is refused "Not saved: access
+// changed."; a panel showing a just-made link closes, as the demotion cancelled it (D-17 (a)).
+
+/** What Users says when the invite panel's code could not be loaded (the menu's text, story 1.4). */
+export const INVITE_NOT_LOADED = 'The invite panel could not be loaded. Check the connection and try again.';
+const INVITE_LABEL = 'Invite a person';
 
 /**
  * `path` is the address; `account` is `{ name, role, accountId }` as the session shows it; `ended`
@@ -77,6 +87,36 @@ export default function AdministrationPage({
   useEffect(() => {
     document.body.classList.add('administration-open');
     return () => document.body.classList.remove('administration-open');
+  }, []);
+
+  // The invite panel's component once loaded and chosen; null while it is closed. Each press takes
+  // the next request number, so only the latest load may open it.
+  const [InvitePanel, setInvitePanel] = useState(null);
+  const [inviteError, setInviteError] = useState('');
+  const inviteRequest = useRef(0);
+  const inviteButton = useRef(null);
+
+  async function openInvite() {
+    setInviteError('');
+    const mine = ++inviteRequest.current;
+    try {
+      // Loaded only when chosen, as from the menu before (story 1.4, review finding 27).
+      const module = await import('./InvitePanel.jsx');
+      if (!live.current || mine !== inviteRequest.current) return;
+      // Another dialog opened while the code was loading (My account from the menu, or the
+      // session-ended dialog): the last chosen wins, and the panel never opens beside it.
+      if (document.querySelector('[aria-modal="true"]')) return;
+      setInvitePanel(() => module.default);
+      onDeliberateOpening?.();
+    } catch {
+      if (live.current && mine === inviteRequest.current) setInviteError(INVITE_NOT_LOADED);
+    }
+  }
+
+  const closeInvite = useCallback(() => {
+    setInvitePanel(null);
+    // By script, so WebKit, which does not focus a pressed button, returns there too.
+    (inviteButton.current ?? usersHeading.current)?.focus();
   }, []);
 
   /** Reads the Users table; answers the outcome's kind, or null when a newer read replaced it. */
@@ -179,7 +219,15 @@ export default function AdministrationPage({
             <h2 id={usersHeadingId} ref={usersHeading} tabIndex={-1}>{TEXT.usersHeading}</h2>
             {users.state === 'adminOnly'
               ? <div role="status">{standardOnly}</div>
-              : <UsersTable users={users} onRetry={retry} retryRef={retryButton}/>}
+              : (
+                <>
+                  <div className="users-actions">
+                    <button ref={inviteButton} type="button" className="users-button" onClick={openInvite}>{INVITE_LABEL}</button>
+                    {inviteError && <p role="alert" className="users-invite-error">{inviteError}</p>}
+                  </div>
+                  <UsersTable users={users} onRetry={retry} retryRef={retryButton}/>
+                </>
+              )}
           </section>
         </div>
       </main>
@@ -199,6 +247,12 @@ export default function AdministrationPage({
       </header>
       {pendingOffer && <PendingNotice onReview={pendingOffer.onReview} onDiscard={pendingOffer.onDiscard}/>}
       {main}
+      {InvitePanel && (
+        <InvitePanel
+          accountId={account.accountId} administrator={isAdministrator} onClose={closeInvite}
+          onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} onInviteCreated={read}
+        />
+      )}
     </div>
   );
 }

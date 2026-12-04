@@ -4,6 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import jsQR from "jsqr";
 import { signInServers } from "./playwright.config.mjs";
+import { USERS_PATH, inviteButton } from "./invite-helpers.mjs";
 import { addressFor, useOwnAddress } from "./test-addresses.mjs";
 import {
   codeForStep,
@@ -1158,7 +1159,7 @@ test("Round 1, dialog held open: while fresh codes or a set-up start is in fligh
 
 test("Round 1, account menu: Escape while My account is loading cancels it", async ({ page, context }, testInfo) => {
   const [server] = servers(testInfo);
-  // The administrator, who has both My account and Invite a person.
+  // The administrator, who has both My account and Administration.
   const signIn = await context.request.post(`${server.origin}/api/v1/session/sign-in`, {
     headers: { origin: server.origin, ...APP },
     data: { email: ADMIN.email, password: ADMIN.password },
@@ -1188,7 +1189,7 @@ test("Round 1, account menu: Escape while My account is loading cancels it", asy
   await page.unroute(/\/assets\/MyAccount-[^/]*\.js$/);
 });
 
-test("Round 1, account menu: of two dialogs chosen while the first is loading, only the last opens", async ({ page, context }, testInfo) => {
+test("Round 1, account menu: of two dialogs chosen while the first is loading, only the last opens (the invite panel from Users, story 1.10's D-8)", async ({ page, context }, testInfo) => {
   const [server] = servers(testInfo);
   const signIn = await context.request.post(`${server.origin}/api/v1/session/sign-in`, {
     headers: { origin: server.origin, ...APP },
@@ -1199,17 +1200,18 @@ test("Round 1, account menu: of two dialogs chosen while the first is loading, o
   const invite = page.getByRole("dialog", { name: "Invite a person" });
   const importedInPage = (url) => page.evaluate((src) => import(src).then(() => undefined), url);
 
-  // Invite a person still loading, then My account: only the last chosen opens, and the invite
-  // panel, released afterwards, never mounts beside it (AccountMenu.jsx:55). My account's code is
-  // not held: WebKit may serve it from its memory cache after the first half (no request), so the
-  // test does not depend on whether it is fetched again.
-  await page.goto(`${server.origin}/`);
+  // Users' Invite a person still loading, then the menu's My account: only the last chosen opens,
+  // and the invite panel, released afterwards, never mounts beside it (AdministrationPage.jsx: a
+  // panel whose code arrives while another dialog is open is not opened). My account's code is not
+  // held: WebKit may serve it from its memory cache after the first half (no request), so the test
+  // does not depend on whether it is fetched again.
+  await page.goto(`${server.origin}${USERS_PATH}`);
   await expect(page.getByTestId("account-name")).toHaveText(ADMIN.name);
   const inviteChunk = holdRoute(page, /\/assets\/InvitePanel-[^/]*\.js$/);
   await inviteChunk.ready;
-  await trigger.click();
-  await page.getByRole("button", { name: "Invite a person" }).click();
+  await inviteButton(page).click();
   await inviteChunk.arrived;
+  await trigger.click();
   await page.getByRole("button", { name: "My account" }).click();
   await expect(dialog(page)).toBeVisible();
   inviteChunk.release();

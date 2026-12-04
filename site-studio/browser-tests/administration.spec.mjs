@@ -175,8 +175,8 @@ test("Open: an administrator's menu offers Administration above My account; it o
   await openAt(page, origin, admin, "/projects");
   await menuButton(page).click();
   const items = page.locator(".account-panel .account-item");
-  // "Invite a person" stays in the menu until spec 5.
-  await expect(items).toHaveText(["Projects", "Administration", "My account", "Invite a person"]);
+  // "Invite a person" is in Users, not the menu (spec 5, D-8).
+  await expect(items).toHaveText(["Projects", "Administration", "My account"]);
   await expect(administrationItem(page)).toHaveAttribute("href", USERS_PATH);
   await expect(administrationItem(page)).not.toHaveAttribute("aria-current", "page");
   await administrationItem(page).click();

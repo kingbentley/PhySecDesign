@@ -33,6 +33,10 @@ body.administration-open{min-width:0;background:#fafbf9}
 .users-button.secondary:hover{background:#eaf6f1}
 .users-button:focus-visible{outline:2px solid #007e73;outline-offset:2px}
 
+/* Invite a person above the table (spec 5, D-8), with the panel's load-failure line beside it. */
+.users-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.users-invite-error{color:#8a1c12;font-weight:600}
+
 .users-loading{min-height:120px}
 .users-failure{display:flex;flex-direction:column;align-items:flex-start;gap:10px}
 .users-failure p{color:#8a1c12;font-weight:600}

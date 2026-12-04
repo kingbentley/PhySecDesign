@@ -34,6 +34,17 @@
 .invite-copy-failed{color:#8a1c12}
 .invite-expiry{color:#4f5b57}
 .invite-panel input:focus-visible,.invite-panel button:focus-visible,.invite-alert:focus-visible{outline:2px solid #007e73;outline-offset:2px}
+/* The projects section (story 1.10, D-6): each project's name over its three choices, wrapping on a
+   phone. Focused by script after a refusal naming it, with the same ring. */
+.invite-projects{margin:0;padding:0;border:0;display:flex;flex-direction:column;gap:6px;min-width:0}
+.invite-projects>legend{padding:0;margin-bottom:2px;font-weight:600}
+.invite-projects:focus{outline:none}
+.invite-projects:focus-visible{outline:2px solid #007e73;outline-offset:4px}
+.invite-hint,.invite-projects-note{color:#4f5b57;font-size:14px}
+.invite-project-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.invite-project{margin:0;padding:8px 10px;border:1px solid #d9e0db;border-radius:8px;min-width:0}
+.invite-project legend{padding:0 4px;font-weight:600;overflow-wrap:anywhere}
+.invite-project-roles{display:flex;flex-wrap:wrap;column-gap:18px}
 @media (max-width:850px){
   .invite-close,.invite-radio{min-height:44px}
 }
