@@ -341,6 +341,10 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
     if (!live.current) return;
     switch (result.kind) {
       case 'changed':
+        // A read started before this reply (the one after the session-ended dialog, which does not
+        // hold the form) holds the person as before the change: it is dropped, so it cannot put the
+        // older name and version back (pull request 21, round 2, finding 1). No caller waits on it.
+        generation.current += 1;
         personNow.current = mergeEntry(personNow.current, result.entry);
         setPerson(personNow.current);
         // A field edited while the change was on its way keeps the edit; one still holding what was

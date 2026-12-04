@@ -32,9 +32,9 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 - "DW" is the `deferred-work.md` line of the entry's summary, or "not tracked".
 - "Conf." is how confident we are that the item is truly an accepted limit and still open.
 
-**How the file was made.** Six read-only research passes were run: one each for stories 1.2+1.3, 1.4+1.5, 1.6, 1.7+1.8 and 1.9+1.10, and one for `deferred-work.md`, story 1.1's spec and the `site-studio` documents. The passes were merged here. A restatement in a later story is cross-referenced ("see …") instead of repeated. Every row cites a line that one of the passes read. Story 1.10's "Limits recorded" (`S10\decisions.md` L165–174) and its build note on accented names (L181) were checked again directly.
+**How the file was made.** Six read-only research passes were run: one each for stories 1.2+1.3, 1.4+1.5, 1.6, 1.7+1.8 and 1.9+1.10, and one for `deferred-work.md`, story 1.1's spec and the `site-studio` documents. The passes were merged here. A restatement in a later story is cross-referenced ("see …") instead of repeated. Every row cites a line that one of the passes read. Story 1.10's "Limits recorded" (`S10\decisions.md` L165–174) and its build note on accented names (L181) were checked again directly. Since then the file has been edited by hand: rows closed in place and counts corrected in pull request 21's review rounds 1 and 2 (`S10\decisions.md`).
 
-**Counts.** The table below counts distinct rows. Grouped rows are counted once.
+**Counts.** Every count in this file is of open rows only: a row marked **Closed** is not counted, and one marked **Partly closed** is, as part of it is still open; so is a row ruled for a fix not yet made (story 1.2 row 10), until the fix lands. Grouped rows are counted once.
 
 | Group | Open rows |
 |---|---|
@@ -42,17 +42,16 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 | Story 1.2 | 22 |
 | Story 1.3 | 28 |
 | Story 1.4 | 12 |
-| Story 1.5 | 48 (plus a group of minor items) |
+| Story 1.5 | 36, numbered 13 to 48 (plus a group of minor items) |
 | Story 1.6 | 64 |
 | Story 1.7 | 25 |
-| Story 1.8 | 26 |
+| Story 1.8 | 25 |
 | Story 1.9 | 20 |
-| Story 1.10 | 31 |
+| Story 1.10 | 29 |
 | CI, Codacy and housekeeping | 12 |
 | Prototype documents | 3 grouped rows |
-| Since closed | about 60 items |
 
-About 300 rows remain after merging. About 40 of them are already tracked in DW; the rest are not.
+About 290 open rows remain after merging. About 40 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
 
 ---
 
@@ -625,6 +624,8 @@ These name no story, no ruler and no owner. Confidence that each is still a curr
 - `acceptance-trace.md`, `brownfield.md` and `wording.md` in most folders.
 - `stories.yaml`.
 - `IA\spec-pr-12-review-round-1.md`, which holds the details of story 1.4 row 12. It was opened for the story 1.6 pass but not for story 1.4.
+
+**Story 1.5 has no rows 1 to 12.** Its rows have been numbered 13 to 48 since the file was made (`093eaee`), and its count was given as 48. It now counts the 36 rows present (noted 2026-12-04, pull request 21, review round 2). Whether rows 1 to 12 were left out of the merge, or the numbering simply starts at 13, was not checked.
 
 **Files only searched, or read only in part:**
 - Story 1.3's three spec reviews. Their `.memlog.md` says every finding was applied or became a decision.

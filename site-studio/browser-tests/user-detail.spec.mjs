@@ -1140,3 +1140,45 @@ test("Edited while saving: a name typed while Save name's answer is on its way i
   await expect(detailHeading(page, "Pet Spaced")).toBeVisible();
   await expect(nameField(page)).toHaveValue("Pet Spaced");
 });
+
+test("A read overtaken by a change: the read after the session-ended dialog answers after Save name's reply, and is dropped, so the older name and version do not come back and the next Save saves (pull request 21, round 2, finding 1; D-18)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const self = await accountThroughApi(playwright, origin, { email: emailFor("overtaken", testInfo), name: "Ovt Before", role: "administrator" });
+  await openDetail(page, origin, self, self);
+  await signOutButton(page).click();
+  await step(page, "Sign Ovt Before out everywhere?").getByRole("button", { name: "Sign out everywhere", exact: true }).click();
+  await expect(endedDialog(page)).toBeVisible();
+  // The read after the dialog reaches the server before the rename; its reply is held until after the rename's.
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let fetched;
+  const readServed = new Promise((resolve) => { fetched = resolve; });
+  let first = true;
+  await page.route(detailReadMatcher, async (route) => {
+    if (!first) return route.continue();
+    first = false;
+    const response = await route.fetch();
+    fetched();
+    await held;
+    await route.fulfill({ response });
+  });
+  await signInFromDialog(page, self.email, "Ovt Before");
+  await readServed;
+  await nameField(page).fill("Ovt Saved");
+  await saveName(page).click();
+  await expect(statusLine(page)).toHaveText("Name saved.");
+  await expect(detailHeading(page, "Ovt Saved")).toBeVisible();
+  const readFinished = page.waitForEvent("requestfinished", (request) => detailReadMatcher(request.url()));
+  release();
+  await readFinished;
+  // Let the page take in the held reply before looking.
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.unroute(detailReadMatcher);
+  await expect(detailHeading(page, "Ovt Saved")).toBeVisible();
+  await expect(nameField(page)).toHaveValue("Ovt Saved");
+  // The version held is the rename's: the next Save is not refused as stale.
+  await nameField(page).fill("Ovt Again");
+  await saveName(page).click();
+  await expect(detailHeading(page, "Ovt Again")).toBeVisible();
+  await expect(section(page, "Name").getByRole("alert")).toHaveCount(0);
+});
