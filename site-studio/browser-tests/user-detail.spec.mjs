@@ -12,6 +12,10 @@ import { emailFor as emailForSpec, expectAccessible, focusedOnAppear, watchFocus
 // the shared server's other administrators (D-19). Requests are counted with `page.on("request")`.
 // Each test makes its own accounts with emails no other spec uses. No test here makes a refused
 // sign-in. Every password here is made up for the test; none is printed.
+//
+// Spec 7 (D-11, D-12, D-15, D-16, D-18, D-20; criteria 5 and 6 in part, supporting 10; deferred rows
+// A7, B1) adds the Email and Sessions sections. A person signed in "elsewhere" is a second browser
+// context of its own (`signedInElsewhere`), whose next action shows the session-ended dialog.
 
 // One at a time (the config's single worker); every test makes its own accounts. Each sign-in runs
 // a slow scrypt hash.
@@ -31,6 +35,15 @@ const RECORDS_KEEP_NAME = "Their name stays on everything they did.";
 const ACCESS_CHANGED = "Not saved: access changed.";
 const STALE = "Not saved: This person's account was changed since this page read it. Nothing was changed. Read it again.";
 const NO_ANSWER = "Not saved: there was no answer from the server. Read this person again before trying once more.";
+const EMAIL_PATH = "/api/v1/accounts/email";
+const SIGN_OUT_PATH = "/api/v1/accounts/sign-out";
+const ENDED_HEADING = "Your session has ended";
+const EMAIL_CHANGED = "Email changed. Their sessions have ended.";
+const EMAIL_UNCHANGED = "That is already their email. Nothing was sent.";
+const EMAIL_TAKEN = "Not saved: Another account already uses that email. Nothing was changed.";
+const EMAIL_INVITED = "Not saved: An invitation is waiting for that email. Nothing was changed.";
+const SIGNED_OUT = "Signed out everywhere.";
+const SELF_SIGNED_OUT = "This is your account: this browser is signed out too.";
 
 const server = (testInfo) => signInServers(testInfo.project.name)[1];
 const emailFor = (label, testInfo) => emailForSpec(label, testInfo, "userdetail");
@@ -49,6 +62,10 @@ const saveName = (page) => section(page, "Name").getByRole("button", { name: "Sa
 const changeRole = (page) => section(page, "Installation role").getByRole("button", { name: "Change role", exact: true });
 const deactivateButton = (page) => section(page, "Account").getByRole("button", { name: "Deactivate", exact: true });
 const reactivateButton = (page) => section(page, "Account").getByRole("button", { name: "Reactivate", exact: true });
+const emailField = (page) => section(page, "Email").getByRole("textbox", { name: "Email", exact: true });
+const changeEmail = (page) => section(page, "Email").getByRole("button", { name: "Change email", exact: true });
+const signOutButton = (page) => section(page, "Sessions").getByRole("button", { name: "Sign out everywhere", exact: true });
+const endedDialog = (page) => page.getByRole("dialog", { name: ENDED_HEADING });
 /** An inline confirmation step: the group named by its question heading. */
 const step = (page, question) => detail(page).getByRole("group", { name: question, exact: true });
 const usersReadMatcher = (url) => new URL(url).pathname === "/api/v1/accounts";
@@ -63,6 +80,44 @@ function watchAccountRequests(page) {
     if (pathname.startsWith("/api/v1/accounts")) seen.push(`${request.method()} ${pathname}`);
   });
   return seen;
+}
+
+/** The JSON bodies the page posts to `path`, from now on. */
+function watchPosts(page, path) {
+  const bodies = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === path) bodies.push(request.postDataJSON());
+  });
+  return bodies;
+}
+
+/**
+ * `person` signed in in a browser context of its own, at the projects list: its page, and `close`.
+ * Its next action after its sessions end shows the session-ended dialog.
+ */
+async function signedInElsewhere(browser, origin, person) {
+  const context = await browser.newContext({ ignoreHTTPSErrors: true });
+  const elsewhere = await context.newPage();
+  await signInThroughApi(context, origin, person);
+  await elsewhere.goto(`${origin}/projects`);
+  await expect(elsewhere.getByTestId("account-name")).toHaveText(person.name);
+  return { page: elsewhere, close: () => context.close() };
+}
+
+/** Opens My account from the menu: a deliberate action that reads the account. */
+async function openMyAccount(page) {
+  await menuButton(page).click();
+  await page.getByRole("button", { name: "My account" }).click();
+}
+
+/** Signs in from the session-ended dialog with `email` and the test's password, and waits for it to close. */
+async function signInFromDialog(page, email, name) {
+  const dialog = endedDialog(page);
+  await dialog.getByLabel("Email").fill(email);
+  await dialog.getByLabel("Password").fill(PASSWORD);
+  await dialog.getByRole("button", { name: "Sign in" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("account-name")).toHaveText(name);
 }
 
 /** Marks the current document, so a reload is seen (the mark goes with the document). */
@@ -375,6 +430,19 @@ test("Last administrator: with the Users read answering activeAdministrators 1, 
   await expect(step(page, "Deactivate Lia Last?")).toHaveCount(0);
   await expectAccessible(page);
   expect(requests.filter((request) => request.startsWith("POST")), "nothing sent").toEqual([]);
+  // Change email and Sign out everywhere are not disabled for the last administrator (D-19 names
+  // only the role control and Deactivate): each still asks first (not confirmed here).
+  await expect(changeEmail(page)).not.toHaveAttribute("aria-disabled", "true");
+  await expect(signOutButton(page)).not.toHaveAttribute("aria-disabled", "true");
+  await emailField(page).fill(emailFor("lastadminnew", testInfo));
+  await changeEmail(page).click();
+  const emailStep = step(page, "Change Lia Last's email?");
+  await expect(emailStep).toBeVisible();
+  await emailStep.getByRole("button", { name: "Cancel", exact: true }).click();
+  await signOutButton(page).click();
+  const signOutStep = step(page, "Sign Lia Last out everywhere?");
+  await expect(signOutStep).toBeVisible();
+  await signOutStep.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.unroute(usersReadMatcher);
   await page.reload();
   await expect(detailHeading(page, admin.name)).toBeVisible();
@@ -526,4 +594,206 @@ test("No answer, then the read fails: the no-answer line stays, and the next pre
   await saveName(page).click();
   await expect(statusLine(page)).toHaveText("Name saved.");
   expect(requests.filter((request) => request === `POST ${RENAME_PATH}`), "the first rename and the last").toHaveLength(2);
+});
+
+test("Email: with the person signed in elsewhere, Change email asks first (focus on the step's heading; Cancel returns focus), confirming says the email changed with focus on the status, the detail and Users are read again, and the other browser's next action shows the session-ended dialog, where the new email signs in (criterion 6 in part; D-11, D-12, D-15, D-18; axe)", async ({ page, browser, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("emails", testInfo), name: "Ema Emails", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("emailed", testInfo), name: "Eve Emailed", role: "standard" });
+  const newEmail = emailFor("emailednew", testInfo);
+  const elsewhere = await signedInElsewhere(browser, origin, person);
+  try {
+    await openDetail(page, origin, admin, person);
+    await expect(emailField(page)).toHaveValue(person.email);
+    await expect(section(page, "Sessions")).toBeVisible();
+    await emailField(page).fill(newEmail);
+    const question = "Change Eve Emailed's email?";
+    await watchFocusOnAppear(page, "heading", question);
+    await changeEmail(page).click();
+    const confirm = step(page, question);
+    await expect(confirm).toContainText("Every session they have ends now, and from now on they sign in with the new email.");
+    await expect(confirm).not.toContainText(SELF_SIGNED_OUT);
+    expect(await focusedOnAppear(page, question), "focus on the step's heading as it appears").toBe(true);
+    await expectAccessible(page);
+    await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(changeEmail(page)).toBeFocused();
+    await expect(emailField(page)).toHaveValue(newEmail);
+    const posts = watchPosts(page, EMAIL_PATH);
+    const requests = watchAccountRequests(page);
+    await changeEmail(page).click();
+    await watchFocusOnAppear(page, "status", EMAIL_CHANGED);
+    await step(page, question).getByRole("button", { name: "Change email", exact: true }).click();
+    await expect(statusLine(page)).toHaveText(EMAIL_CHANGED);
+    expect(await focusedOnAppear(page, EMAIL_CHANGED), "focus on the status as it appears").toBe(true);
+    await expect(summary(page)).toContainText(newEmail);
+    // One change, carrying the version read (D-12); then the detail and the Users read again.
+    expect(posts, "one email change").toHaveLength(1);
+    expect(posts[0].email).toBe(newEmail);
+    expect(typeof posts[0].version, "the version read").toBe("number");
+    await expect.poll(() => {
+      const sent = requests.indexOf(`POST ${EMAIL_PATH}`);
+      return sent >= 0 && requests.indexOf(`GET ${DETAIL_PATH}`, sent) > sent && requests.indexOf("GET /api/v1/accounts", sent) > sent;
+    }, { message: "the detail and the Users read again after the change" }).toBe(true);
+    expect((await asSecond(playwright, origin, (api) => api.entry(newEmail))).id).toBe(person.id);
+    // The other browser's session has ended: its next action shows the dialog; the new email signs in.
+    await openMyAccount(elsewhere.page);
+    await expect(endedDialog(elsewhere.page)).toBeVisible();
+    await signInFromDialog(elsewhere.page, newEmail, person.name);
+  } finally {
+    await elsewhere.close();
+  }
+});
+
+test("Email taken, Email invited: another account's email and a waiting invitation's email are each refused on the Email field with \"Not saved: …\", the entry kept, each sent once and not retried (supporting criterion 10; D-11, D-18)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("taken", testInfo), name: "Tak Taken", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("takentarget", testInfo), name: "Tia Target", role: "standard" });
+  const holder = await accountThroughApi(playwright, origin, { email: emailFor("takenholder", testInfo), name: "Hal Holder", role: "standard" });
+  const invited = emailFor("takeninvited", testInfo);
+  await asSecond(playwright, origin, (api) => api.invite({ email: invited, name: "Ina Invited", role: "standard" }));
+  await openDetail(page, origin, admin, person);
+  const posts = watchPosts(page, EMAIL_PATH);
+  const question = "Change Tia Target's email?";
+  const emailSection = section(page, "Email");
+  for (const [typed, line] of [[holder.email, EMAIL_TAKEN], [invited, EMAIL_INVITED]]) {
+    await emailField(page).fill(typed);
+    await changeEmail(page).click();
+    await step(page, question).getByRole("button", { name: "Change email", exact: true }).click();
+    const alert = emailSection.getByRole("alert");
+    await expect(alert).toHaveText(line);
+    await expect(alert).toBeFocused();
+    await expect(emailField(page)).toHaveValue(typed);
+    // On the field: marked invalid and described by the line.
+    await expect(emailField(page)).toHaveAttribute("aria-invalid", "true");
+    const described = await emailField(page).getAttribute("aria-describedby");
+    const description = await page.evaluate((ids) => ids.split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" "), described ?? "");
+    expect(description).toContain(line);
+  }
+  // Edited, the field is no longer marked invalid; the line stays until the next press.
+  await emailField(page).fill(emailFor("takenedited", testInfo));
+  await expect(emailField(page)).not.toHaveAttribute("aria-invalid", "true");
+  await expect(emailSection.getByRole("alert")).toHaveText(EMAIL_INVITED);
+  await page.waitForLoadState("networkidle");
+  expect(posts.map((body) => body.email), "each sent once, not retried").toEqual([holder.email, invited]);
+  await expect(summary(page)).toContainText(person.email);
+  expect((await asSecond(playwright, origin, (api) => api.entry(person.email))).id).toBe(person.id);
+});
+
+test("Email unchanged: the same email in another case and with spaces says \"That is already their email. Nothing was sent.\" with no step and no request; put back while the step is open, confirming sends nothing either (D-18)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("unchanged", testInfo), name: "Una Unchanged", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("unchangedtarget", testInfo), name: "Uri Same", role: "standard" });
+  await openDetail(page, origin, admin, person);
+  const requests = watchAccountRequests(page);
+  await emailField(page).fill(`  ${person.email.toUpperCase()} `);
+  await changeEmail(page).click();
+  await expect(section(page, "Email")).toContainText(EMAIL_UNCHANGED);
+  await expect(step(page, "Change Uri Same's email?")).toHaveCount(0);
+  await page.waitForLoadState("networkidle");
+  expect(requests.filter((request) => request.startsWith("POST")), "nothing sent").toEqual([]);
+  await emailField(page).fill(emailFor("unchangedother", testInfo));
+  await changeEmail(page).click();
+  const confirm = step(page, "Change Uri Same's email?");
+  await expect(confirm).toBeVisible();
+  await emailField(page).fill(person.email);
+  await confirm.getByRole("button", { name: "Change email", exact: true }).click();
+  const notice = section(page, "Email").getByRole("alert");
+  await expect(notice).toHaveText(EMAIL_UNCHANGED);
+  await expect(notice).toBeFocused();
+  await page.waitForLoadState("networkidle");
+  expect(requests.filter((request) => request.startsWith("POST")), "still nothing sent").toEqual([]);
+});
+
+test("Deactivated email: a deactivated person's detail has Email and no Sessions; the step is the deactivated one, and confirming says \"Email changed.\" (D-15, D-20; axe)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("deactemail", testInfo), name: "Dea Emails", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("deactemailtarget", testInfo), name: "Dov Dormant", role: "standard" });
+  const newEmail = emailFor("deactemailnew", testInfo);
+  await asSecond(playwright, origin, (api) => api.deactivate(person.email));
+  await openDetail(page, origin, admin, person);
+  await expect(summary(page)).toContainText("Deactivated");
+  await expect(section(page, "Email")).toBeVisible();
+  await expect(section(page, "Sessions")).toHaveCount(0);
+  await expect(detail(page).getByRole("button", { name: "Sign out everywhere" })).toHaveCount(0);
+  await emailField(page).fill(newEmail);
+  const question = "Change Dov Dormant's email?";
+  await changeEmail(page).click();
+  const confirm = step(page, question);
+  await expect(confirm).toContainText("When they are reactivated they sign in with the new email.");
+  await expect(confirm).not.toContainText("Every session");
+  await expectAccessible(page);
+  await confirm.getByRole("button", { name: "Change email", exact: true }).click();
+  await expect(statusLine(page)).toHaveText("Email changed.");
+  await expect(summary(page)).toContainText(newEmail);
+  const stored = await asSecond(playwright, origin, (api) => api.entry(newEmail));
+  expect(stored.active).toBe(false);
+});
+
+test("Sign out: with the person signed in elsewhere, Sign out everywhere asks first (focus on the step's heading; Cancel returns focus), confirming says \"Signed out everywhere.\" with focus on the status, sends no version, and the other browser's next action shows the session-ended dialog (criterion 5; D-15, D-16; axe)", async ({ page, browser, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("signsout", testInfo), name: "Sig Signs-Out", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("signedout", testInfo), name: "Sol Signed-Out", role: "standard" });
+  const elsewhere = await signedInElsewhere(browser, origin, person);
+  try {
+    await openDetail(page, origin, admin, person);
+    const question = "Sign Sol Signed-Out out everywhere?";
+    await watchFocusOnAppear(page, "heading", question);
+    await signOutButton(page).click();
+    const confirm = step(page, question);
+    await expect(confirm).toContainText("Every session they have ends now. Their password and two-step verification are unchanged.");
+    await expect(confirm).not.toContainText(SELF_SIGNED_OUT);
+    expect(await focusedOnAppear(page, question), "focus on the step's heading as it appears").toBe(true);
+    await expectAccessible(page);
+    await confirm.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(confirm).toHaveCount(0);
+    await expect(signOutButton(page)).toBeFocused();
+    const posts = watchPosts(page, SIGN_OUT_PATH);
+    const requests = watchAccountRequests(page);
+    await signOutButton(page).click();
+    await watchFocusOnAppear(page, "status", SIGNED_OUT);
+    await step(page, question).getByRole("button", { name: "Sign out everywhere", exact: true }).click();
+    await expect(statusLine(page)).toHaveText(SIGNED_OUT);
+    expect(await focusedOnAppear(page, SIGNED_OUT), "focus on the status as it appears").toBe(true);
+    expect(posts, "one sign out everywhere").toHaveLength(1);
+    expect(posts[0], "no version (D-16)").toEqual({ accountId: expect.any(String), userId: person.id });
+    await expect.poll(() => {
+      const sent = requests.indexOf(`POST ${SIGN_OUT_PATH}`);
+      return sent >= 0 && requests.indexOf(`GET ${DETAIL_PATH}`, sent) > sent && requests.indexOf("GET /api/v1/accounts", sent) > sent;
+    }, { message: "the detail and the Users read again after the change" }).toBe(true);
+    await expect(summary(page)).toContainText("Active");
+    await openMyAccount(elsewhere.page);
+    await expect(endedDialog(elsewhere.page)).toBeVisible();
+  } finally {
+    await elsewhere.close();
+  }
+});
+
+test("Self: on one's own detail both steps add the self sentence; confirming Sign out everywhere shows the session-ended dialog; signed in again, confirming an email change shows it again and the new email signs in (B1; D-15, D-18; axe)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const self = await accountThroughApi(playwright, origin, { email: emailFor("selfemail", testInfo), name: "Sel Self", role: "administrator" });
+  const newEmail = emailFor("selfemailnew", testInfo);
+  await openDetail(page, origin, self, self);
+  await markDocument(page);
+  await emailField(page).fill(newEmail);
+  await changeEmail(page).click();
+  const emailStep = step(page, "Change Sel Self's email?");
+  await expect(emailStep).toContainText(SELF_SIGNED_OUT);
+  await expectAccessible(page);
+  await emailStep.getByRole("button", { name: "Cancel", exact: true }).click();
+  await signOutButton(page).click();
+  const signOutStep = step(page, "Sign Sel Self out everywhere?");
+  await expect(signOutStep).toContainText(SELF_SIGNED_OUT);
+  await expectAccessible(page);
+  await signOutStep.getByRole("button", { name: "Sign out everywhere", exact: true }).click();
+  await expect(endedDialog(page)).toBeVisible();
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+  await signInFromDialog(page, self.email, self.name);
+  await expect(detailHeading(page, self.name)).toBeVisible();
+  await emailField(page).fill(newEmail);
+  await changeEmail(page).click();
+  await step(page, "Change Sel Self's email?").getByRole("button", { name: "Change email", exact: true }).click();
+  await expect(endedDialog(page)).toBeVisible();
+  await signInFromDialog(page, newEmail, self.name);
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
 });

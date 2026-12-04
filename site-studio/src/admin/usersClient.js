@@ -166,17 +166,41 @@ export function readUsers({ fetcher = fetch, timeoutMs = USERS_TIMEOUT_MS, loadR
 // Spec 6: a user's detail (D-1, D-2, D-5, D-10, D-15, D-17 to D-20; wording.md). The detail read
 // (`accountDetail`), and the four changes it sends with the version it read: rename, role,
 // deactivate and reactivate. Each change answers the bare entry, which `mergeEntry` folds into the
-// person as read. Email change and sign out everywhere are spec 7's.
+// person as read. Spec 7 adds the email change (with the version, D-11, D-12) and sign out everywhere
+// (without one, D-16).
 
 export const DETAIL_URL = '/api/v1/accounts/detail';
 
-/** Each change's route (shared/routes.ts: accountRename, accountRole, accountDeactivate, accountReactivate). */
+/**
+ * Each change's route (shared/routes.ts: accountRename, accountRole, accountDeactivate,
+ * accountReactivate, accountEmail, accountSignOut).
+ */
 export const ACCOUNT_CHANGE_URLS = {
   rename: '/api/v1/accounts/name',
   role: '/api/v1/accounts/role',
   deactivate: '/api/v1/accounts/deactivate',
   reactivate: '/api/v1/accounts/reactivate',
+  email: '/api/v1/accounts/email',
+  signOut: '/api/v1/accounts/sign-out',
 };
+
+/**
+ * What `change` sends of `input`: everything, but sign out everywhere takes no version (D-16; its
+ * input is strict, so a version would be refused).
+ */
+export function accountChangeInput(change, input) {
+  if (change !== 'signOut') return input;
+  const { version: _version, ...rest } = input;
+  return rest;
+}
+
+/**
+ * Whether the email typed is the one stored, compared as `normaliseEmail` (shared/setup.ts, story
+ * 1.3's D-15) compares them: trimmed and in lower case. The page then sends nothing (D-18).
+ */
+export function emailUnchanged(typed, stored) {
+  return typed.trim().toLowerCase() === stored.trim().toLowerCase();
+}
 
 /** How long a change may take before it counts as no answer, as the invite's. */
 export const CHANGE_TIMEOUT_MS = 15000;
@@ -194,9 +218,11 @@ export const DETAIL_MESSAGES = {
   backToUsers: 'Back to Users',
   loadFailed: "This person's details could not be loaded. Check the connection and try again.",
   tryAgain: 'Try again',
-  sections: { name: 'Name', role: 'Installation role', account: 'Account' },
+  sections: { name: 'Name', email: 'Email', role: 'Installation role', sessions: 'Sessions', account: 'Account' },
   saveName: 'Save name',
+  changeEmail: 'Change email',
   changeRole: 'Change role',
+  signOutEverywhere: 'Sign out everywhere',
   deactivate: 'Deactivate',
   reactivate: 'Reactivate',
   cancel: 'Cancel',
@@ -207,7 +233,11 @@ export const DETAIL_MESSAGES = {
     role: 'Role changed.',
     deactivate: 'Deactivated.',
     reactivate: 'Reactivated. They can sign in with their password.',
+    email: 'Email changed. Their sessions have ended.',
+    emailDeactivated: 'Email changed.',
+    signOut: 'Signed out everywhere.',
   },
+  emailUnchanged: 'That is already their email. Nothing was sent.',
   /** The role step for a change to `role` ('administrator' or 'standard'). */
   confirmRole: (name, role) => (role === 'administrator'
     ? { question: `Make ${name} an administrator?`, detail: 'They will be able to open every project and manage every person.', confirm: 'Make administrator' }
@@ -221,7 +251,21 @@ export const DETAIL_MESSAGES = {
     detail: 'They can no longer sign in, every session they have ends now, and invitations they sent stop working. Their name stays on everything they did. You can reactivate them later.',
     confirm: 'Deactivate',
   }),
+  /** The email step; an account that is not active is told nothing about sessions (D-15). */
+  confirmEmail: (name, active) => ({
+    question: `Change ${name}'s email?`,
+    detail: active
+      ? 'Every session they have ends now, and from now on they sign in with the new email.'
+      : 'When they are reactivated they sign in with the new email.',
+    confirm: 'Change email',
+  }),
+  confirmSignOut: (name) => ({
+    question: `Sign ${name} out everywhere?`,
+    detail: 'Every session they have ends now. Their password and two-step verification are unchanged.',
+    confirm: 'Sign out everywhere',
+  }),
   selfDemotion: 'This is your account: you lose Administration as soon as you confirm.',
+  selfSignedOut: 'This is your account: this browser is signed out too.',
   selfDeactivate: 'This is your account: you are signed out at once and cannot sign in until another administrator reactivates you.',
   lastAdministrator: 'This is the only active administrator. Make another person an administrator first.',
   accessChanged: `${NOT_SAVED}access changed.`,
@@ -265,7 +309,9 @@ export function readDetail(userId, { fetcher = fetch, timeoutMs = USERS_TIMEOUT_
  * refusal's own message shown when the session read cannot be checked); `{ kind: 'refused', message }`
  * ("Not saved: " and the refusal's message: `last_administrator`, `account_not_found`, `updating`,
  * `internal_error` and any other known code; `internal_error`'s for a reply that is not the declared
- * one or carries no known code).
+ * one or carries no known code). A refusal of the email (`account_email_taken`,
+ * `account_email_invited`, or `invalid_input` naming the field `email`) adds `field: 'email'`, so the
+ * page shows it on the Email field (D-18).
  */
 export function changeOutcome(status, body, schema) {
   const failed = { kind: 'refused', message: `${NOT_SAVED}${REFUSALS.internal_error.message}` };
@@ -273,7 +319,11 @@ export function changeOutcome(status, body, schema) {
     const parsed = schema.safeParse(body);
     return parsed.success ? { kind: 'changed', entry: parsed.data } : failed;
   }
-  const { code } = errorOf(body);
+  const error = errorOf(body);
+  const { code } = error;
+  if (code === 'account_email_taken' || code === 'account_email_invited' || (code === 'invalid_input' && error.field === 'email')) {
+    return { kind: 'refused', message: `${NOT_SAVED}${REFUSALS[code].message}`, field: 'email' };
+  }
   if (!isKnownCode(code)) return failed;
   switch (code) {
     case 'administrator_only':
@@ -292,7 +342,8 @@ export function changeOutcome(status, body, schema) {
 
 /**
  * Sends one change (`change` a key of ACCOUNT_CHANGE_URLS) with `input` (the page's account, the
- * person, the version read, and the new name or role) as JSON with the app's header, under
+ * person, the version read, and the new name, role or email; `accountChangeInput` drops the version
+ * for sign out everywhere) as JSON with the app's header, under
  * `postJson`'s one deadline; never sent again. Resolves as `changeOutcome` does, or
  * `{ kind: 'noAnswer', message }` when there was no answer, the body was cut off, or the reply's
  * rules could not be loaded (the change may have landed: the detail reads the person again).
@@ -302,7 +353,7 @@ export async function sendAccountChange(change, input, {
 } = {}) {
   const noAnswer = { kind: 'noAnswer', message: DETAIL_MESSAGES.noAnswer };
   const rules = loadRules().catch(() => null);
-  const reply = await postJson(fetcher, ACCOUNT_CHANGE_URLS[change], JSON.stringify(input), { timeoutMs, loadHeaders });
+  const reply = await postJson(fetcher, ACCOUNT_CHANGE_URLS[change], JSON.stringify(accountChangeInput(change, input)), { timeoutMs, loadHeaders });
   if (reply === POST_NO_ANSWER || reply.bodyUnreadable) return noAnswer;
   const loaded = await rules;
   if (!loaded) return noAnswer;

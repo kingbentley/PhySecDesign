@@ -11,8 +11,10 @@ import {
   DETAIL_URL,
   USERS_MESSAGES,
   USERS_URL,
+  accountChangeInput,
   changeOutcome,
   detailOutcome,
+  emailUnchanged,
   invitedText,
   lastSignInText,
   mergeEntry,
@@ -187,7 +189,7 @@ describe("the detail's wording", () => {
   test("is wording.md's, word for word, the confirmations split only between their question and the rest", () => {
     assert.equal(DETAIL_MESSAGES.backToUsers, "Back to Users");
     assert.equal(DETAIL_MESSAGES.loadFailed, "This person's details could not be loaded. Check the connection and try again.");
-    assert.deepEqual(DETAIL_MESSAGES.sections, { name: "Name", role: "Installation role", account: "Account" });
+    assert.deepEqual(DETAIL_MESSAGES.sections, { name: "Name", email: "Email", role: "Installation role", sessions: "Sessions", account: "Account" });
     assert.equal(DETAIL_MESSAGES.saveName, "Save name");
     assert.equal(DETAIL_MESSAGES.changeRole, "Change role");
     assert.equal(DETAIL_MESSAGES.deactivate, "Deactivate");
@@ -200,6 +202,9 @@ describe("the detail's wording", () => {
       role: "Role changed.",
       deactivate: "Deactivated.",
       reactivate: "Reactivated. They can sign in with their password.",
+      email: "Email changed. Their sessions have ended.",
+      emailDeactivated: "Email changed.",
+      signOut: "Signed out everywhere.",
     });
     const toAdministrator = DETAIL_MESSAGES.confirmRole("Bo", "administrator");
     assert.equal(`${toAdministrator.question} ${toAdministrator.detail}`, "Make Bo an administrator? They will be able to open every project and manage every person.");
@@ -219,6 +224,29 @@ describe("the detail's wording", () => {
     assert.equal(DETAIL_MESSAGES.accessChanged, "Not saved: access changed.");
     assert.equal(DETAIL_MESSAGES.noAnswer, "Not saved: there was no answer from the server. Read this person again before trying once more.");
     assert.equal(DETAIL_MESSAGES.readAgain, "Read again");
+  });
+
+  test("spec 7's text is wording.md's: Email and Sessions, their confirmations and the self sentence (D-15, D-18)", () => {
+    assert.equal(DETAIL_MESSAGES.changeEmail, "Change email");
+    assert.equal(DETAIL_MESSAGES.signOutEverywhere, "Sign out everywhere");
+    assert.equal(DETAIL_MESSAGES.emailUnchanged, "That is already their email. Nothing was sent.");
+    const email = DETAIL_MESSAGES.confirmEmail("Bo", true);
+    assert.equal(`${email.question} ${email.detail}`, "Change Bo's email? Every session they have ends now, and from now on they sign in with the new email.");
+    assert.equal(email.confirm, "Change email");
+    const deactivatedEmail = DETAIL_MESSAGES.confirmEmail("Bo", false);
+    assert.equal(`${deactivatedEmail.question} ${deactivatedEmail.detail}`, "Change Bo's email? When they are reactivated they sign in with the new email.");
+    assert.equal(deactivatedEmail.confirm, "Change email");
+    const signOut = DETAIL_MESSAGES.confirmSignOut("Bo");
+    assert.equal(`${signOut.question} ${signOut.detail}`, "Sign Bo out everywhere? Every session they have ends now. Their password and two-step verification are unchanged.");
+    assert.equal(signOut.confirm, "Sign out everywhere");
+    assert.equal(DETAIL_MESSAGES.selfSignedOut, "This is your account: this browser is signed out too.");
+  });
+
+  test("an email equal to the stored one after trimming and lower case is unchanged (D-18)", () => {
+    assert.equal(emailUnchanged("  Ada@Example.TEST ", "ada@example.test"), true);
+    assert.equal(emailUnchanged("ada@example.test", "ada@example.test"), true);
+    assert.equal(emailUnchanged("ada2@example.test", "ada@example.test"), false);
+    assert.equal(emailUnchanged("", "ada@example.test"), false);
   });
 
   test("a refused change's line is \"Not saved: \" and the reason", () => {
@@ -304,6 +332,17 @@ describe("a change's reply (D-17, D-18)", () => {
     }
   });
 
+  test("account_email_taken and account_email_invited are refused on the Email field with \"Not saved: \" and their message (D-11, D-18)", () => {
+    for (const code of ["account_email_taken", "account_email_invited"]) {
+      assert.deepEqual(changeOutcome(409, refusal(code, { field: "email" }), ENTRY_SCHEMA), { kind: "refused", message: `Not saved: ${REFUSALS[code].message}`, field: "email" }, code);
+      assert.deepEqual(changeOutcome(409, refusal(code), ENTRY_SCHEMA), { kind: "refused", message: `Not saved: ${REFUSALS[code].message}`, field: "email" }, `${code} without a field`);
+    }
+    assert.deepEqual(changeOutcome(400, refusal("invalid_input", { field: "email" }), ENTRY_SCHEMA), { kind: "refused", message: `Not saved: ${REFUSALS.invalid_input.message}`, field: "email" });
+    // Any other refusal keeps its own handling, whatever field it names.
+    assert.deepEqual(changeOutcome(409, refusal("user_changed", { field: "email" }), ENTRY_SCHEMA), { kind: "stale", message: `Not saved: ${REFUSALS.user_changed.message}` });
+    assert.deepEqual(changeOutcome(401, refusal("not_signed_in", { field: "email" }), ENTRY_SCHEMA), { kind: "signedOut", message: REFUSALS.not_signed_in.message });
+  });
+
   test("account_changed brings the session read, with its line", () => {
     assert.deepEqual(changeOutcome(409, refusal("account_changed"), ENTRY_SCHEMA), { kind: "accountChanged", message: `Not saved: ${REFUSALS.account_changed.message}` });
   });
@@ -326,19 +365,34 @@ describe("sending a change", () => {
       role: "/api/v1/accounts/role",
       deactivate: "/api/v1/accounts/deactivate",
       reactivate: "/api/v1/accounts/reactivate",
+      email: "/api/v1/accounts/email",
+      signOut: "/api/v1/accounts/sign-out",
     });
     for (const change of Object.keys(ACCOUNT_CHANGE_URLS)) {
       const calls = [];
       const fetcher = async (url, init) => { calls.push({ url, init }); return { status: 200, text: async () => JSON.stringify(ENTRY), headers: new Map() }; };
-      const input = { accountId: "me", userId: "u1", version: 3, ...(change === "rename" ? { name: "Ada" } : {}), ...(change === "role" ? { role: "administrator" } : {}) };
+      const input = {
+        accountId: "me", userId: "u1", version: 3,
+        ...(change === "rename" ? { name: "Ada" } : {}), ...(change === "role" ? { role: "administrator" } : {}), ...(change === "email" ? { email: "ada@example.test" } : {}),
+      };
       const outcome = await sendAccountChange(change, input, { fetcher, loadHeaders: headers, loadRules: loadDetailRules });
       assert.deepEqual(outcome, { kind: "changed", entry: ENTRY }, change);
       assert.equal(calls.length, 1);
       assert.equal(calls[0].url, ACCOUNT_CHANGE_URLS[change]);
       assert.equal(calls[0].init.method, "POST");
-      assert.deepEqual(JSON.parse(calls[0].init.body), input);
+      // Sign out everywhere sends no version (D-16; its input is strict); every other change does.
+      const { version, ...unversioned } = input;
+      assert.deepEqual(JSON.parse(calls[0].init.body), change === "signOut" ? unversioned : input, change);
+      assert.equal(JSON.parse(calls[0].init.body).version, change === "signOut" ? undefined : version, change);
       assert.equal(calls[0].init.headers["x-site-survey-design"], "1");
     }
+  });
+
+  test("a change's input: the email change carries the version (D-12); sign out everywhere drops it (D-16)", () => {
+    const input = { accountId: "me", userId: "u1", version: 4 };
+    assert.deepEqual(accountChangeInput("email", { ...input, email: "a@b" }), { ...input, email: "a@b" });
+    assert.deepEqual(accountChangeInput("signOut", input), { accountId: "me", userId: "u1" });
+    assert.deepEqual(accountChangeInput("rename", { ...input, name: "x" }), { ...input, name: "x" });
   });
 
   test("a refusal is mapped as changeOutcome maps it, and sent once", async () => {

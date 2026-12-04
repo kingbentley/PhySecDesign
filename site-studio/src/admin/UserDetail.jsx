@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { USERS_PATH } from './administrationAddress.js';
 import { REFUSALS } from '../../shared/refusal.ts';
-import { DETAIL_MESSAGES as TEXT, USERS_MESSAGES, mergeEntry, notSaved, readDetail, sendAccountChange } from './usersClient.js';
+import { DETAIL_MESSAGES as TEXT, USERS_MESSAGES, emailUnchanged, mergeEntry, notSaved, readDetail, sendAccountChange } from './usersClient.js';
 import { RoleChip, StateChip } from './UsersTable.jsx';
 
 // A user's detail (S-30; story 1.10, spec 6; CAP-4, CAP-6; D-1, D-5, D-10, D-15, D-17 to D-20), at
@@ -9,14 +9,20 @@ import { RoleChip, StateChip } from './UsersTable.jsx';
 // with `accountDetail` (so an account beyond the table's cap opens too) and shows the name as its
 // heading, "Back to Users", the chips, the memberships (D-5), and the controls by state (D-20): Name
 // (Save name), Installation role (Change role) and Account (Deactivate, or Reactivate when
-// deactivated). Spec 7 adds Email and Sessions.
+// deactivated); spec 7 adds Email (Change email, both states) and Sessions (Sign out everywhere, an
+// active account only).
 //
-// A role change and Deactivate ask first in an inline step (D-15): focus moves to the step's heading
-// as it appears (a layout effect, deferred row A7), and Cancel returns focus to its control by script
-// (WebKit does not focus a pressed button). On one's own account the step adds its sentence. Rename
-// and Reactivate act at once. Each change sends the version read; a success updates the person from
-// the bare entry (`mergeEntry` keeps the read's other fields), shows its status line and moves focus
-// there by script; one on the signed-in account brings the session read (the menu's name and role).
+// A role change, Deactivate, an email change and Sign out everywhere ask first in an inline step
+// (D-15): focus moves to the step's heading as it appears (a layout effect, deferred row A7), and
+// Cancel returns focus to its control by script (WebKit does not focus a pressed button). On one's
+// own account the step adds its sentence. Rename and Reactivate act at once. An email equal to the
+// stored one (trimmed, lower case) opens no step and sends nothing (D-18). Each change sends the
+// version read (sign out everywhere none, D-16); a success updates the person from the bare entry
+// (`mergeEntry` keeps the read's other fields), shows its status line and moves focus there by
+// script; one on the signed-in account brings the session read (the menu's name and role). After an
+// email change or a sign out everywhere the person and the Users read are read again; on one's own
+// account they are not, as that session has ended too: the session read finds it ended (the server
+// keeps the cookie until then) and brings the session-ended dialog.
 //
 // The last administrator (D-19): when the person is an active administrator and the Users read's
 // `activeAdministrators` (the page's read, passed in) is 1, Change role and Deactivate are
@@ -24,20 +30,25 @@ import { RoleChip, StateChip } from './UsersTable.jsx';
 // `last_administrator` stays the guard.
 //
 // Outcomes (D-17, D-18): every refusal keeps what was typed and is never sent again; its line ("Not
-// saved: …") is shown in the control's section. `administrator_only` and `account_changed` bring the
-// session read; `user_changed` offers Read again, which reads the person and keeps the typed name; a
-// lost session goes to story 1.9's D-10 (the page's session read). After no answer the person is read
-// again at once, and no change is sent until a read has answered (the change may have landed): a press
-// before then reads instead of sending.
+// saved: …") is shown in the control's section; an email refusal also marks the Email field invalid
+// until it is edited (D-18). `administrator_only` and `account_changed` bring the session read;
+// `user_changed` offers Read again, which reads the person and keeps what was typed; a lost session
+// goes to story 1.9's D-10 (the page's session read). After no answer the person is read again at
+// once, and no change is sent until a read has answered (the change may have landed): a press before
+// then reads instead of sending.
 
-const NO_LINES = { name: null, role: null, account: null };
+const NO_LINES = { name: null, email: null, role: null, sessions: null, account: null };
 
-/** A section's refusal line (`{ message, readAgain }`), beside its control; Read again after `user_changed`. */
-function Line({ line, lineRef, onReadAgain }) {
+/**
+ * A section's line (`{ message, readAgain, field, notice }`), beside its control; Read again after
+ * `user_changed`; `notice` for a line that refuses nothing (the unchanged email). `id` lets a field
+ * it names be described by it.
+ */
+function Line({ line, lineRef, id, onReadAgain }) {
   if (!line) return null;
   return (
-    <div className="user-detail-line">
-      <p role="alert" ref={lineRef} tabIndex={-1}>{line.message}</p>
+    <div className={line.notice ? 'user-detail-line notice' : 'user-detail-line'}>
+      <p role="alert" ref={lineRef} id={id} tabIndex={-1}>{line.message}</p>
       {line.readAgain && <button type="button" className="users-button secondary" onClick={onReadAgain}>{TEXT.readAgain}</button>}
     </div>
   );
@@ -86,9 +97,10 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
   const [view, setView] = useState({ state: 'loading' });
   const [person, setPerson] = useState(null);
   const [nameValue, setNameValue] = useState('');
+  const [emailValue, setEmailValue] = useState('');
   const [status, setStatus] = useState('');
   const [lines, setLines] = useState(NO_LINES);
-  const [confirm, setConfirm] = useState(null); // null | 'role' | 'deactivate'
+  const [confirm, setConfirm] = useState(null); // null | 'role' | 'deactivate' | 'email' | 'signOut'
   const [sending, setSending] = useState(false);
   const inFlight = useRef(false);
   // After no answer, true until a read of the person has answered (D-18).
@@ -100,13 +112,19 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
   const statusRef = useRef(null);
   const stepHeadingRef = useRef(null);
   const nameFieldRef = useRef(null);
+  const emailFieldRef = useRef(null);
+  const emailButton = useRef(null);
   const roleButton = useRef(null);
+  const signOutButton = useRef(null);
   const accountButton = useRef(null);
   const retryButton = useRef(null);
-  const lineRefs = { name: useRef(null), role: useRef(null), account: useRef(null) };
+  const lineRefs = { name: useRef(null), email: useRef(null), role: useRef(null), sessions: useRef(null), account: useRef(null) };
   const headingId = useId();
   const nameHeadingId = useId();
+  const emailHeadingId = useId();
+  const emailLineId = useId();
   const roleHeadingId = useId();
+  const sessionsHeadingId = useId();
   const accountHeadingId = useId();
   const roleReasonId = useId();
   const accountReasonId = useId();
@@ -144,6 +162,7 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
       setPerson(outcome.person);
       if (!inPlace) {
         setNameValue(outcome.person.name);
+        setEmailValue(outcome.person.email);
         setView({ state: 'loaded' });
       }
       return true;
@@ -193,6 +212,7 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
     else if (target === 'status') element = statusRef.current;
     else if (target === 'step') element = stepHeadingRef.current;
     else if (target === 'nameField') element = nameFieldRef.current;
+    else if (target === 'emailField') element = emailFieldRef.current;
     else if (target.line) element = lineRefs[target.line].current;
     // A request whose element this view does not have (Try again ending in the unknown person) is
     // dropped, so it cannot fire on a later view.
@@ -249,17 +269,37 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
       if (live.current) setSending(false);
     }
     if (result.kind === 'adminOnly' || result.kind === 'accountChanged') accountChangedNow.current?.();
+    // An email change or a sign out everywhere on one's own account has ended this browser's session
+    // too: the status is shown, but neither the person nor Users is read again (either read would be
+    // refused); the session read brings the session-ended dialog.
+    const endsSessions = change === 'email' || change === 'signOut';
+    const selfChanged = result.kind === 'changed' && result.entry.id === account.accountId;
     if (result.kind === 'changed') {
-      if (result.entry.id === account.accountId) accountChangedNow.current?.();
-      if (change !== 'rename') onCountMayChange?.();
+      if (selfChanged) accountChangedNow.current?.();
+      if (change !== 'rename' && !(selfChanged && endsSessions)) onCountMayChange?.();
     }
     if (!live.current) return;
     switch (result.kind) {
       case 'changed':
         setPerson((current) => mergeEntry(current, result.entry));
         if (change === 'rename') setNameValue(result.entry.name);
-        setStatus(TEXT.status[change]);
+        if (change === 'email') setEmailValue(result.entry.email);
+        if (change === 'email') setStatus(result.entry.active ? TEXT.status.email : TEXT.status.emailDeactivated);
+        else setStatus(TEXT.status[change]);
         requestFocus('status');
+        // The person is read again after an email change or a sign out everywhere (D-18), keeping
+        // what is typed; a failure of that read is not shown (the change itself was made).
+        // Held like a change, so a press meanwhile cannot have its reply overwritten by this read.
+        if (endsSessions && !selfChanged) {
+          inFlight.current = true;
+          setSending(true);
+          try {
+            await read({ inPlace: true });
+          } finally {
+            inFlight.current = false;
+            if (live.current) setSending(false);
+          }
+        }
         return;
       case 'stale':
         showLine(section, { message: result.message, readAgain: true }, { focus: focusLine });
@@ -273,8 +313,11 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
         // and (for one's own account) the session are read again.
         mustRead.current = true;
         showLine(section, { message: result.message }, { focus: focusLine });
-        if (change !== 'rename') onCountMayChange?.();
         if (person.id === account.accountId) accountChangedNow.current?.();
+        // On one's own account an email change or a sign out everywhere that landed has ended this
+        // session: only the session read; the next press reads the person before sending.
+        if (endsSessions && person.id === account.accountId) return;
+        if (change !== 'rename') onCountMayChange?.();
         inFlight.current = true;
         setSending(true);
         try {
@@ -285,7 +328,8 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
         }
         return;
       default:
-        showLine(section, { message: result.message }, { focus: focusLine });
+        // `field: 'email'` marks the Email field invalid, described by the line (D-18).
+        showLine(section, { message: result.message, field: result.field, refused: extra.email }, { focus: focusLine });
     }
   }
 
@@ -302,7 +346,7 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
     }
     if (found && live.current) {
       setLines((current) => ({ ...current, [section]: null }));
-      requestFocus(section === 'name' ? 'nameField' : 'heading');
+      requestFocus(section === 'name' ? 'nameField' : section === 'email' ? 'emailField' : 'heading');
     }
   }
 
@@ -312,10 +356,25 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
   }
 
   function openStep(kind) {
-    if (lastAdministrator || sending) return;
+    if (sending || ((kind === 'role' || kind === 'deactivate') && lastAdministrator)) return;
     setStatus('');
     setConfirm(kind);
     requestFocus('step');
+  }
+
+  /** Change email: an email equal to the stored one opens no step and sends nothing (D-18). */
+  function openEmailStep(event) {
+    event.preventDefault();
+    if (sending) return;
+    if (emailUnchanged(emailValue, person.email)) {
+      setStatus('');
+      setConfirm(null);
+      showLine('email', { message: TEXT.emailUnchanged, notice: true });
+      return;
+    }
+    showLine('email', null);
+    // Enter in the field while the step is open leaves focus where it is.
+    if (confirm !== 'email') openStep('email');
   }
 
   function cancelStep(control) {
@@ -331,6 +390,11 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
     setConfirm(null);
     if (kind === 'role') await send('role', 'role', { role: person.role === 'administrator' ? 'standard' : 'administrator' }, { focusLine: true });
     else if (kind === 'deactivate') await send('deactivate', 'account', {}, { focusLine: true });
+    else if (kind === 'email') {
+      // The field may have been edited back while the step was open: nothing is sent then either.
+      if (emailUnchanged(emailValue, person.email)) showLine('email', { message: TEXT.emailUnchanged, notice: true }, { focus: true });
+      else await send('email', 'email', { email: emailValue }, { focusLine: true });
+    } else if (kind === 'signOut') await send('signOut', 'sessions', {}, { focusLine: true });
   }
 
   const back = <p className="user-detail-back"><a href={USERS_PATH}>{TEXT.backToUsers}</a></p>;
@@ -358,6 +422,8 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
   }
 
   const roleTarget = person.role === 'administrator' ? 'standard' : 'administrator';
+  // Marked invalid only while the field still holds the email refused.
+  const emailRefused = lines.email?.field === 'email' && lines.email.refused === emailValue;
   const reason = (id) => lastAdministrator && <p id={id} className="user-detail-reason">{TEXT.lastAdministrator}</p>;
 
   return (
@@ -386,6 +452,25 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
         <Line line={lines.name} lineRef={lineRefs.name} onReadAgain={() => readAgain('name')}/>
       </section>
 
+      <section className="user-detail-section" aria-labelledby={emailHeadingId}>
+        <h3 id={emailHeadingId}>{TEXT.sections.email}</h3>
+        <form className="user-detail-row" onSubmit={openEmailStep} noValidate>
+          <input
+            ref={emailFieldRef} type="email" value={emailValue} onChange={(event) => setEmailValue(event.target.value)}
+            aria-labelledby={emailHeadingId} autoComplete="off" spellCheck={false}
+            aria-invalid={emailRefused || undefined} aria-describedby={emailRefused ? emailLineId : undefined}
+          />
+          <button ref={emailButton} type="submit" className="users-button">{TEXT.changeEmail}</button>
+        </form>
+        {confirm === 'email' && (
+          <Step
+            text={TEXT.confirmEmail(person.name, person.active)} self={isSelf ? TEXT.selfSignedOut : null}
+            headingRef={stepHeadingRef} onConfirm={confirmStep} onCancel={() => cancelStep(emailButton)}
+          />
+        )}
+        <Line line={lines.email} lineRef={lineRefs.email} id={emailLineId} onReadAgain={() => readAgain('email')}/>
+      </section>
+
       <section className="user-detail-section" aria-labelledby={roleHeadingId}>
         <h3 id={roleHeadingId}>{TEXT.sections.role}</h3>
         <button
@@ -401,6 +486,20 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
         )}
         <Line line={lines.role} lineRef={lineRefs.role} onReadAgain={() => readAgain('role')}/>
       </section>
+
+      {person.active && (
+        <section className="user-detail-section" aria-labelledby={sessionsHeadingId}>
+          <h3 id={sessionsHeadingId}>{TEXT.sections.sessions}</h3>
+          <button ref={signOutButton} type="button" className="users-button secondary" onClick={() => openStep('signOut')}>{TEXT.signOutEverywhere}</button>
+          {confirm === 'signOut' && (
+            <Step
+              text={TEXT.confirmSignOut(person.name)} self={isSelf ? TEXT.selfSignedOut : null}
+              headingRef={stepHeadingRef} onConfirm={confirmStep} onCancel={() => cancelStep(signOutButton)}
+            />
+          )}
+          <Line line={lines.sessions} lineRef={lineRefs.sessions} onReadAgain={() => readAgain('sessions')}/>
+        </section>
+      )}
 
       <section className="user-detail-section" aria-labelledby={accountHeadingId}>
         <h3 id={accountHeadingId}>{TEXT.sections.account}</h3>
