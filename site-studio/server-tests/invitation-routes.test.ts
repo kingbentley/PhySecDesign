@@ -388,7 +388,7 @@ describe("POST /api/v1/invitations/accept", { timeout: 120_000 }, () => {
     expect(user).toMatchObject({ name: "Robin Edited", role: "standard" });
     const session = await readSession(admin.installed.env, { cookies: jarFrom(response) });
     const read = await session.json();
-    expect(read).toEqual({ signedIn: true, name: "Robin Edited", accountId: user!.id, role: "standard", installationName: "Acme Security" });
+    expect(read).toEqual({ signedIn: true, name: "Robin Edited", accountId: user!.id, role: "standard", installationName: "Acme Security", twoStepSetupRequired: false });
     expect(sessionReply.parse(read)).toEqual(read);
     expect(await isLive(admin.installed.env, secret)).toBe(false);
   });
@@ -658,6 +658,16 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       // Story 1.11, spec 2: a reset link issued for the standard copy, then read or used by its secret.
       resetLinkRead: async (admin) => ({ setupId: "", code: "", resetSecret: await sweepResetSecret(admin) }),
       resetLinkUse: async (admin) => ({ setupId: "", code: "", resetSecret: await sweepResetSecret(admin) }),
+      // Story 1.11, spec 3: the standard copy's two-step reset, with a two-step row written for it
+      // directly (no secret is ever decrypted), and a requirement for it at its first version.
+      accountTwoStepReset: async (admin) => {
+        const userId = await standardCopy(admin);
+        await runInDurableObject(admin.installed.stub, (_instance, state) =>
+          void state.storage.sql.exec(`INSERT INTO two_step (account_id, secret_ciphertext, last_step, turned_on_at) VALUES (?, 'v1.x.y', 0, 0)`, userId),
+        );
+        return { setupId: "", code: "", accountId: admin.adminId, userId };
+      },
+      accountTwoStepRequire: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, userId: await standardCopy(admin) }),
       invitationCancel: async (admin) => {
         const read = await get(admin.installed.env, ROUTES.accounts.path, { cookies: admin.cookies });
         expect(read.status, await read.clone().text()).toBe(200);
@@ -762,6 +772,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       invitationCancel: (_secret, _installed, two) => ({ accountId: two.accountId, linkId: two.linkId }),
       resetLinkRead: (_secret, _installed, two) => ({ secret: two.resetSecret }),
       resetLinkUse: (_secret, _installed, two) => ({ secret: two.resetSecret, password: NEW_PASSWORD }),
+      accountTwoStepReset: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.userId }),
+      accountTwoStepRequire: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.userId, required: true, version: 1 }),
     };
 
     const reached: Record<string, string[]> = {};
@@ -832,6 +844,9 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
     // Story 1.11, spec 2: the read reaches only the link's read; the use reads it and then uses it.
     expect(reaching("resetLinkInfo")).toEqual(["resetLinkRead", "resetLinkUse"]);
     expect(reaching("useResetLink")).toEqual(["resetLinkUse"]);
+    // Story 1.11, spec 3: the two-step reset and the requirement reach their own operation only.
+    expect(reaching("resetAccountTwoStep")).toEqual(["accountTwoStepReset"]);
+    expect(reaching("requireAccountTwoStep")).toEqual(["accountTwoStepRequire"]);
     expect(Object.keys(usersAdded).filter((id) => usersAdded[id] !== 0).sort()).toEqual(["acceptInvite", "setup"]);
     expect(Object.keys(reached).sort()).toEqual(Object.keys(ROUTES).sort());
   });

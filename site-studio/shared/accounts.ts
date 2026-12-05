@@ -22,6 +22,11 @@ import { emailField, personNameField } from "./setup";
 // the read adds the unused password reset links (only those of active accounts), at most
 // USERS_READ_LIMIT by expiry, with a truncation flag; the detail adds the account's own unused reset
 // link, or null. A link id is never derived from a secret, and no secret or hash is ever answered.
+//
+// Story 1.11, spec 3 (D-3, D-13, D-15, D-19): each entry in the Users read and the detail adds
+// `twoStepRequired`, whether an administrator requires two-step verification for the account. Two
+// changes answer the detail entry: the two-step reset (the page's account and the person, no version)
+// and the requirement (the person, the value and the version the page read, which it raises).
 
 /** An account's identifier, as the session read answers it (story 1.6's field; `shared/routes.ts` re-exports it). */
 export const accountIdField = z.string().min(1).max(100);
@@ -46,11 +51,17 @@ export const USERS_READ_LIMIT = 2000;
 
 /**
  * One account as the Users read and the detail answer it (story 1.10, D-2): the bare entry, whether
- * two-step verification is on, the last sign-in (UTC, ISO 8601; null before the first, D-3) and the
- * number of projects it is a member of with a role.
+ * two-step verification is on, whether an administrator requires it (story 1.11, D-19), the last
+ * sign-in (UTC, ISO 8601; null before the first, D-3) and the number of projects it is a member of
+ * with a role.
  */
 export const usersReadEntry = accountEntry
-  .extend({ twoStep: z.boolean(), lastSignedInAt: z.iso.datetime().nullable(), projectCount: z.number().int().min(0) })
+  .extend({
+    twoStep: z.boolean(),
+    twoStepRequired: z.boolean(),
+    lastSignedInAt: z.iso.datetime().nullable(),
+    projectCount: z.number().int().min(0),
+  })
   .strict();
 
 /**
@@ -152,6 +163,17 @@ export const accountEmailInput = z
 
 /** The administrator's sign out everywhere (story 1.10, D-16): the page's account and the person; no version. */
 export const accountSignOutInput = z.object({ accountId: accountIdField, userId: accountIdField }).strict();
+
+/** Resetting an account's two-step verification (story 1.11, D-13): the page's account and the person; no version (D-3). */
+export const accountTwoStepResetInput = z.object({ accountId: accountIdField, userId: accountIdField }).strict();
+
+/**
+ * Requiring two-step verification for an account, or removing the requirement (story 1.11, D-15):
+ * the page's account, the person, the value and the version the page read (D-3).
+ */
+export const accountTwoStepRequireInput = z
+  .object({ accountId: accountIdField, userId: accountIdField, required: z.boolean(), version: accountVersionField })
+  .strict();
 
 export type AccountEntry = z.infer<typeof accountEntry>;
 export type AccountsReply = z.infer<typeof accountsReply>;

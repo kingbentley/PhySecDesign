@@ -460,6 +460,8 @@ describe("accepting an invitation", () => {
       reset_notice_by: null,
       reset_notice_at: null,
       two_step_offer: 0,
+      // Story 1.11, spec 3 (D-15): not required.
+      two_step_required: 0,
       password_algorithm: "scrypt",
       password_n: 131_072,
       password_r: 8,
@@ -496,6 +498,8 @@ describe("accepting an invitation", () => {
       role: "standard",
       signedInAt: new Date(now).toISOString(),
       installationName: "Acme Security",
+      // Story 1.11, spec 3 (D-16): not required to set up two-step verification.
+      twoStepSetupRequired: false,
     });
   });
 
@@ -982,6 +986,28 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
           return { secretHash: await sha256Hex((issued.value as { secret: string }).secret), passwordHash: madeUpHash() };
         },
       ],
+      // Story 1.11, spec 3: the account acceptInvitation made, given a two-step row directly (nothing is
+      // decrypted) and its set-up offer cleared before the snapshot, is required at its current version
+      // (users written, no key needed with two-step on), then its two-step is reset (the offer set).
+      [
+        "requireAccountTwoStep",
+        async () => {
+          const userId = value<InvitationAccepted>("acceptInvitation").account.id;
+          const version = await runInDurableObject(stubFor(name), (_instance, state) => {
+            state.storage.sql.exec(`INSERT INTO two_step (account_id, secret_ciphertext, last_step, turned_on_at) VALUES (?, 'v1.made-up', 0, 0)`, userId);
+            state.storage.sql.exec(`UPDATE ${USERS_TABLE} SET two_step_offer = 0 WHERE id = ?`, userId);
+            return state.storage.sql.exec<{ version: number }>(`SELECT version FROM ${USERS_TABLE} WHERE id = ?`, userId).one().version;
+          });
+          return { gate: gateInputFor("accountTwoStepRequire", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }), userId, required: true, version };
+        },
+      ],
+      [
+        "resetAccountTwoStep",
+        async () => ({
+          gate: gateInputFor("accountTwoStepReset", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }),
+          userId: value<InvitationAccepted>("acceptInvitation").account.id,
+        }),
+      ],
       ["endSession", async () => ({ cookies: sessionCookies() })],
     ];
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
@@ -1023,7 +1049,8 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
     // The inserts, the name change (with its version, D-3), the password change, the role change,
     // deactivation and reactivation; and (story 1.10, D-3) every operation that starts a session,
     // which records the account's last sign-in; and (story 1.10, spec 2) the administrator's rename
-    // and email change.
+    // and email change; and (story 1.11) a reset link's use, the two-step requirement and a two-step
+    // reset, which sets the set-up offer.
     expect(changedUsers.sort()).toEqual([
       "acceptInvitation",
       "changeAccountEmail",
@@ -1035,6 +1062,8 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       "deactivateAccount",
       "reactivateAccount",
       "renameAccount",
+      "requireAccountTwoStep",
+      "resetAccountTwoStep",
       "secondStep",
       "useResetLink",
     ]);

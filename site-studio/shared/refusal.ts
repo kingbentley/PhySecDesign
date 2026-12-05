@@ -109,6 +109,25 @@ export const REFUSALS = {
   two_step_setup_expired: { status: 409, message: "This set-up has expired or was replaced. Start again." },
   two_step_already_on: { status: 409, message: "Two-step verification is already on for this account." },
   two_step_off: { status: 409, message: "Two-step verification is off for this account." },
+  // Story 1.11, spec 3 (D-15, D-16, D-18; wording.md). Decided by the access gate (gate.ts): any gated
+  // request but set-up's from an account an administrator requires to use two-step verification and
+  // that has not set it up.
+  two_step_setup_required: {
+    status: 403,
+    message: "Set up two-step verification to continue. An administrator requires it for your account.",
+  },
+  // Turning two-step verification off while an administrator requires it, refused before the password
+  // is counted (criterion 19). Writes nothing.
+  two_step_required: {
+    status: 409,
+    message: "An administrator requires two-step verification for your account, so it cannot be turned off. Nothing was changed.",
+  },
+  // An administrator requiring two-step verification for their own account while theirs is off.
+  // Writes nothing.
+  two_step_self_required: {
+    status: 409,
+    message: "Turn on two-step verification for your own account in My account first. Nothing was changed.",
+  },
   // My account (story 1.6, D-8): an account-changing request whose page shows another account than
   // the presented session's, refused by the access gate's page binding in the operation's deciding
   // step (story 1.8, D-9; the project create uses it too). Worded so it does not tell the

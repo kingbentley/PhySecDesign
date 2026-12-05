@@ -1,10 +1,10 @@
 // No store or handler keeps an access check of its own (story 1.8, D-13, criterion 2; deferred-intake
 // rows 21 and 72). Every source file under server/ is read, except the access gate's two halves
 // (server/installation/gate.ts and server/api/gate.ts), and the sweep fails on:
-// - a gate code (`not_signed_in`, `administrator_only`, `account_changed`, `access_changed`) written
-//   as a string in code or read as a property (`REFUSALS.not_signed_in`), which covers every way of
-//   refusing with one (`new OperationRefusal(…)`, `refused(…)`, `refusalResponse(…)`, or a code
-//   kept in a variable first);
+// - a gate code (`not_signed_in`, `administrator_only`, `account_changed`, `access_changed`, and from
+//   story 1.11's D-16 `two_step_setup_required`) written as a string in code or read as a property
+//   (`REFUSALS.not_signed_in`), which covers every way of refusing with one (`new OperationRefusal(…)`,
+//   `refused(…)`, `refusalResponse(…)`, or a code kept in a variable first);
 // - a test of an installation role (`=== "administrator"`, `!== "standard"`, `case "administrator"`):
 //   stores scope by the gate's `seesAllProjects` (D-2);
 // - a `liveSessionAccount(` call: only the sign-in store's own session functions find a session
@@ -42,7 +42,8 @@ export const GATE_FILES = ["server/installation/gate.ts", "server/api/gate.ts"];
 const RULES = [
   {
     rule: "gate code",
-    pattern: /["'`](?:not_signed_in|administrator_only|account_changed|access_changed)["'`]|\.(?:not_signed_in|administrator_only|account_changed|access_changed)\b/g,
+    pattern:
+      /["'`](?:not_signed_in|administrator_only|account_changed|access_changed|two_step_setup_required)["'`]|\.(?:not_signed_in|administrator_only|account_changed|access_changed|two_step_setup_required)\b/g,
   },
   {
     rule: "role test",
@@ -275,6 +276,14 @@ describe("no access check outside the gate (story 1.8, D-13; criterion 2; deferr
     assert.equal(unlisted.length, 1, describeUnlisted(unlisted));
     assert.equal(unlisted[0].file, "server/installation/projectStore.ts");
     assert.equal(unlisted[0].rule, "gate code");
+  });
+
+  it("catches a planted two_step_setup_required refusal outside the gate, written as a string or read as a property (story 1.11, D-16)", () => {
+    for (const line of [`    throw new OperationRefusal("two_step_setup_required");`, `    return refused(REFUSALS.two_step_setup_required);`]) {
+      const { unlisted } = sweep(planted(sources, "server/installation/twoStepStore.ts", line));
+      assert.equal(unlisted.length, 1, describeUnlisted(unlisted));
+      assert.equal(unlisted[0].rule, "gate code");
+    }
   });
 
   it("catches a planted liveSessionAccount( call in a handler", () => {

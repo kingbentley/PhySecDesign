@@ -38,6 +38,12 @@ import { OperationRefusal } from "../objects/ObjectBase";
 // two-step reset). None raises `version`. Added under data format 1 with no conversion (standing
 // rule 8): every installation made before is set up again.
 //
+// Story 1.11, spec 3 (D-15, D-16): `two_step_required` (0 or 1) is set and cleared by an
+// administrator's `accountTwoStepRequire`, which raises `version` (D-3); while it is 1 and the account
+// has no `two_step` row, the access gate confines its sessions to two-step set-up. Added under data
+// format 1 with no conversion (standing rule 8). Like every column here it is an installation record,
+// which a revision restore leaves unchanged (standing rule 9, D-25).
+//
 // Wrong-code limits (CA-05, CA-43, CA-45, D-3):
 // - Counts are raised before the code is checked: every attempt that is let through counts.
 // - Per network address: after 5 counted attempts, the address waits 1 minute, doubling with each
@@ -97,6 +103,7 @@ const SCHEMA = [
      reset_notice_by TEXT,
      reset_notice_at INTEGER,
      two_step_offer INTEGER NOT NULL DEFAULT 0 CHECK (two_step_offer IN (0, 1)),
+     two_step_required INTEGER NOT NULL DEFAULT 0 CHECK (two_step_required IN (0, 1)),
      password_algorithm TEXT NOT NULL,
      password_n INTEGER NOT NULL,
      password_r INTEGER NOT NULL,

@@ -470,6 +470,11 @@ export type SessionInfo =
       /** UTC, ISO 8601. */
       signedInAt: string;
       installationName: string | null;
+      /**
+       * Story 1.11 (D-16): an administrator requires two-step verification for the account and it has
+       * none, so the gate refuses every gated route but set-up's. The read itself refuses nothing.
+       */
+      twoStepSetupRequired: boolean;
     }
   | {
       identifier: string;
@@ -1046,7 +1051,9 @@ export class SignInStore {
     if (!row) return {};
     const notices: SignInNotices = {};
     if (row.reset_notice_by !== null && row.reset_notice_at !== null) notices.passwordReset = { by: row.reset_notice_by, at: new Date(row.reset_notice_at).toISOString() };
-    if (row.two_step_offer === 1) notices.offerTwoStep = true;
+    // Story 1.11, spec 3 (D-14): the offer only while two-step verification is off (always so when a
+    // password alone completes; a second step clears it without answering it).
+    if (row.two_step_offer === 1 && !this.twoStep?.secretRow(userId)) notices.offerTwoStep = true;
     if (row.reset_notice_by !== null || row.reset_notice_at !== null || row.two_step_offer !== 0) {
       this.exec(`UPDATE ${USERS_TABLE} SET reset_notice_by = NULL, reset_notice_at = NULL, two_step_offer = 0 WHERE id = ?`, userId);
     }
@@ -1415,6 +1422,15 @@ export class SignInStore {
   }
 
   /**
+   * Deletes the account's pending second steps (story 1.11, D-13): an administrator's two-step reset,
+   * through the two-step store's `resetForAccount`, so a second step under way answers
+   * `second_step_expired`. Synchronous: call it inside the caller's `transactionSync`.
+   */
+  deletePendingSignIns(accountId: string): void {
+    this.exec(`DELETE FROM ${PENDING_TABLE} WHERE user_id = ?`, accountId);
+  }
+
+  /**
    * Deletes the failure count of one email key (story 1.10, D-11): an email change clears the new
    * address's count, which recorded failures against an address no account held. Synchronous: call
    * it inside the changing step.
@@ -1596,12 +1612,23 @@ export class SignInStore {
         role: found.role,
         signedInAt: new Date(found.signedInAt).toISOString(),
         installationName,
+        // Story 1.11 (D-16): what the gate decides from the same rows; reported, never refused here.
+        twoStepSetupRequired: this.twoStepSetupRequired(found.id),
       };
     }
     const tombstoned =
       tokenHash !== null &&
       this.sql.exec(`SELECT 1 FROM ${SESSION_ROTATIONS_TABLE} WHERE old_hash = ? AND until > ?`, tokenHash, decideAt).toArray().length > 0;
     return { identifier, signedIn: false, installationName, clearSession: !tombstoned };
+  }
+
+  /**
+   * Whether an administrator requires two-step verification for the account and it has no `two_step`
+   * row (story 1.11, D-16), for the session read. Synchronous and read-only.
+   */
+  private twoStepSetupRequired(accountId: string): boolean {
+    const required = this.sql.exec(`SELECT 1 FROM ${USERS_TABLE} WHERE id = ? AND two_step_required = 1`, accountId).toArray().length > 0;
+    return required && !this.twoStep?.secretRow(accountId);
   }
 
   /**

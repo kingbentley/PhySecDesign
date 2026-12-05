@@ -1239,6 +1239,8 @@ describe("restore (standing rule 9)", () => {
       "removeProjectMember",
       "renameAccount",
       "renewRecoveryCodes",
+      "requireAccountTwoStep",
+      "resetAccountTwoStep",
       "resetLinkInfo",
       "secondStep",
       "sessionInfo",

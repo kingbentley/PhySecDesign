@@ -55,9 +55,9 @@ import { TWO_STEP_TABLE } from "./twoStepStore";
 //   other live links cancelled, every session, pending second step, ticket, account check and
 //   set-up ended (`SignInStore.endAllSessions`), the email's failure count cleared, the marker floor
 //   set to the deciding time (D-5), the notice stored on `users` (D-6), the offer flagged when
-//   two-step verification is off (D-14; spec 3 adds "and not required"), and at most
-//   RESET_LINK_PRUNE_BATCH expired rows pruned. It creates no session. Two-step, recovery codes,
-//   memberships, role, version and address counts are untouched.
+//   two-step verification is off and not required (D-14; a required account is confined by the
+//   gate instead, D-16), and at most RESET_LINK_PRUNE_BATCH expired rows pruned. It creates no
+//   session. Two-step, recovery codes, memberships, role, version and address counts are untouched.
 //
 // No refusal carries a value; nothing here logs.
 
@@ -327,7 +327,7 @@ export class ResetLinkStore {
       this.sql.exec(
         `UPDATE ${USERS_TABLE} SET password_algorithm = ?, password_n = ?, password_r = ?, password_p = ?, password_key_length = ?,
            password_salt = ?, password_hash = ?, reset_notice_by = ?, reset_notice_at = ?,
-           two_step_offer = CASE WHEN EXISTS (SELECT 1 FROM ${TWO_STEP_TABLE} WHERE account_id = ?) THEN two_step_offer ELSE 1 END
+           two_step_offer = CASE WHEN two_step_required = 1 OR EXISTS (SELECT 1 FROM ${TWO_STEP_TABLE} WHERE account_id = ?) THEN two_step_offer ELSE 1 END
          WHERE id = ?`,
         hash.algorithm,
         hash.n,

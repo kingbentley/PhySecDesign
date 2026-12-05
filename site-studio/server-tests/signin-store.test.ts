@@ -706,6 +706,8 @@ describe("the session read (D-4 as amended, V-18)", () => {
       role: "administrator",
       signedInAt: new Date(T0).toISOString(),
       installationName: "Acme Security",
+      // Story 1.11, spec 3 (D-16): not required to set up two-step verification.
+      twoStepSetupRequired: false,
     });
   });
 
@@ -867,6 +869,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "removeProjectMember",
       "renameAccount",
       "renewRecoveryCodes",
+      "requireAccountTwoStep",
+      "resetAccountTwoStep",
       "resetLinkInfo",
       "secondStep",
       "sessionInfo",
@@ -1083,6 +1087,25 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
           state.storage.sql.exec<{ link_id: string }>(`SELECT link_id FROM invitations WHERE email = 'cancelled@acme.test'`).one(),
         );
         return { gate: gateInputFor("invitationCancel", live.cookies, { account: live.done.account.id }), linkId };
+      },
+      // Story 1.11, spec 3: a two-step reset and a requirement, each for an account of its own with a
+      // two-step row written directly after it signed in (nothing is decrypted, and no key is needed
+      // with two-step on), before the snapshot, whose session each leaves (D-13, D-15).
+      resetAccountTwoStep: async () => {
+        const otherId = await seedUser(name, "tia@acme.test", { userName: "Tia Other" });
+        await signInAt(name, "tia@acme.test", Date.now());
+        await runInDurableObject(stubFor(name), (_instance, state) =>
+          void state.storage.sql.exec(`INSERT INTO two_step (account_id, secret_ciphertext, last_step, turned_on_at) VALUES (?, 'v1.made-up', 0, 0)`, otherId),
+        );
+        return { gate: gateInputFor("accountTwoStepReset", live.cookies, { account: live.done.account.id }), userId: otherId };
+      },
+      requireAccountTwoStep: async () => {
+        const otherId = await seedUser(name, "rui@acme.test", { userName: "Rui Other" });
+        await signInAt(name, "rui@acme.test", Date.now());
+        await runInDurableObject(stubFor(name), (_instance, state) =>
+          void state.storage.sql.exec(`INSERT INTO two_step (account_id, secret_ciphertext, last_step, turned_on_at) VALUES (?, 'v1.made-up', 0, 0)`, otherId),
+        );
+        return { gate: gateInputFor("accountTwoStepRequire", live.cookies, { account: live.done.account.id }), userId: otherId, required: true, version: 1 };
       },
     };
     const changed: string[] = [];
