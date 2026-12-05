@@ -82,22 +82,37 @@ describe("the second step (story 1.5, spec 8, D-12, D-13)", () => {
     assert.deepEqual(secondStepOutcome(200, null), { kind: "refused", message: SIGN_IN_MESSAGES.other });
   });
 
-  // Story 1.11, spec 2 (review A3): the replies' optional notice and offer are accepted, and ignored
-  // until spec 4 and spec 7 show them, so sign-in keeps working between the specs.
-  test("Page parser: a sign-in or second-step reply with passwordReset or offerTwoStep still signs in with the name", () => {
+  // Story 1.11, spec 2 (review A3) and spec 4 (D-6): the replies' optional notice and offer are
+  // accepted; spec 4 returns the notice with the name, and the offer stays ignored until spec 7.
+  test("Page parser: a sign-in or second-step reply with passwordReset returns the notice with the name; offerTwoStep is still ignored", () => {
     const passwordReset = { by: "Ann Admin", at: "2026-12-05T10:00:00.000Z" };
-    for (const body of [
-      { name: "Robin", passwordReset },
-      { name: "Robin", offerTwoStep: true },
-      { name: "Robin", passwordReset, offerTwoStep: true },
-    ]) {
-      assert.deepEqual(signInOutcome(200, body), { kind: "signedIn", name: "Robin" });
-      assert.deepEqual(secondStepOutcome(200, body), { kind: "signedIn", name: "Robin" });
+    for (const outcome of [signInOutcome, secondStepOutcome]) {
+      assert.deepEqual(outcome(200, { name: "Robin", passwordReset }), { kind: "signedIn", name: "Robin", passwordReset });
+      assert.deepEqual(outcome(200, { name: "Robin", passwordReset, offerTwoStep: true }), { kind: "signedIn", name: "Robin", passwordReset });
+      assert.deepEqual(outcome(200, { name: "Robin", offerTwoStep: true }), { kind: "signedIn", name: "Robin" });
+      // Without a notice there is no `passwordReset` key at all.
+      assert.equal(Object.hasOwn(outcome(200, { name: "Robin" }), "passwordReset"), false);
+      // A notice of another shape is dropped: the sign-in itself completed.
+      for (const odd of [{ by: 3, at: passwordReset.at }, { by: "Ann Admin", at: "yesterday" }, { by: "Ann Admin" }, "Ann Admin", null]) {
+        assert.deepEqual(outcome(200, { name: "Robin", passwordReset: odd }), { kind: "signedIn", name: "Robin" });
+      }
+      // The notice returned is a copy holding only `by` and `at`.
+      const returned = outcome(200, { name: "Robin", passwordReset: { ...passwordReset } }).passwordReset;
+      assert.deepEqual(Object.keys(returned).sort(), ["at", "by"]);
     }
     // Anything else beside the name is still refused, and the second step keeps its own shape.
     assert.equal(signInOutcome(200, { name: "Robin", passwordReset, token: "x" }).kind, "refused");
     assert.equal(secondStepOutcome(200, { name: "Robin", offerTwoStep: true, token: "x" }).kind, "refused");
     assert.equal(signInOutcome(200, { secondStep: true, passwordReset }).kind, "refused");
+  });
+
+  test("submitSignIn and submitSecondStep pass the notice on (D-6)", async () => {
+    const passwordReset = { by: "Ann Admin", at: "2026-12-05T10:00:00.000Z" };
+    const fetcher = async () => new Response(JSON.stringify({ name: "Robin", passwordReset }), { status: 200, headers: { "content-type": "application/json" } });
+    const loadHeaders = async () => ({ "content-type": "application/json" });
+    assert.deepEqual(await submitSignIn({ email: "r@example.com", password: "p" }, fetcher, { loadHeaders }), { kind: "signedIn", name: "Robin", passwordReset });
+    assert.deepEqual(await submitSecondStep({ method: "code", code: "123456" }, fetcher, { loadHeaders }), { kind: "signedIn", name: "Robin", passwordReset });
+    assert.deepEqual(await createSecondStepRun(fetcher, { loadHeaders }).send({ method: "recovery", code: "ABCD" }), { kind: "signedIn", name: "Robin", passwordReset });
   });
 
   test("a wrong code and a wrong recovery code stay on the second step with the server's message", () => {
