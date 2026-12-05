@@ -492,6 +492,150 @@ test("Last administrator, after a change: when the Users read that follows a dea
   await expect(section(page, "Account")).toContainText(LAST_ADMINISTRATOR);
 });
 
+test("R14: a person made administrator elsewhere, read in place while the Users read still says standard with activeAdministrators 1, has the Users read run again, so their controls are enabled (story 1.11, spec 5, deferred row R14; D-19)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("r14admin", testInfo), name: "Ada R-Fourteen", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("r14person", testInfo), name: "Per Promoted", role: "standard" });
+  // The first Users read answers a count of 1 (as if the page's read were older than the promotion);
+  // every later one is the real server's. The second is held, to see the controls while it is under
+  // way: the older count is not applied to a person it disagrees with.
+  let reads = 0;
+  let releaseUsers;
+  const usersHeld = new Promise((resolve) => { releaseUsers = resolve; });
+  await page.route(usersReadMatcher, async (route) => {
+    reads += 1;
+    const mine = reads;
+    if (mine === 2) await usersHeld;
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: mine === 1 ? { ...body, activeAdministrators: 1 } : body });
+  });
+  await openDetail(page, origin, admin, person);
+  await expect.poll(() => reads, { message: "the page's first Users read" }).toBe(1);
+  await expect(summary(page)).toContainText("Standard user");
+  // Promoted elsewhere, and renamed, so the page's next save is stale and Read again reads them.
+  await asSecond(playwright, origin, async (api) => {
+    await api.setRole(person.email, "administrator");
+    await api.rename(person.email, "Per Promoted-Renamed");
+  });
+  const requests = watchAccountRequests(page);
+  await nameField(page).fill("Per Typed");
+  await saveName(page).click();
+  await section(page, "Name").getByRole("button", { name: "Read again", exact: true }).click();
+  await expect(detailHeading(page, "Per Promoted-Renamed")).toBeVisible();
+  await expect(summary(page)).toContainText("Administrator");
+  // The installed person's role differs from the Users read's entry: Users is read again.
+  await expect.poll(() => {
+    const read = requests.lastIndexOf(`GET ${DETAIL_PATH}`);
+    return read >= 0 && requests.indexOf("GET /api/v1/accounts", read) > read;
+  }, { message: "the Users read again after the person was read" }).toBe(true);
+  await expect.poll(() => reads, { message: "a second Users read" }).toBe(2);
+  // While it is held: enabled, no reason shown.
+  await expect(changeRole(page)).not.toHaveAttribute("aria-disabled", "true");
+  await expect(deactivateButton(page)).not.toHaveAttribute("aria-disabled", "true");
+  await expect(detail(page).getByText(LAST_ADMINISTRATOR)).toHaveCount(0);
+  releaseUsers();
+  await page.waitForLoadState("networkidle");
+  await expect(changeRole(page)).not.toHaveAttribute("aria-disabled", "true");
+  await expect(deactivateButton(page)).not.toHaveAttribute("aria-disabled", "true");
+  await expect(detail(page).getByText(LAST_ADMINISTRATOR)).toHaveCount(0);
+  // A Users read still under way at the end is not answered after the page closes.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("R13: a sign out everywhere refused by the server (account_not_found, intercepted) shows its \"Not saved: …\" line under Sessions with focus on it, sent once (story 1.11, spec 5, deferred row R13; D-17, D-18)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("r13admin", testInfo), name: "Ada R-Thirteen", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("r13person", testInfo), name: "Ros Refused", role: "standard" });
+  await openDetail(page, origin, admin, person);
+  await page.route((url) => new URL(url).pathname === SIGN_OUT_PATH, (route) => route.fulfill({
+    status: 404, contentType: "application/json", json: { error: { code: "account_not_found", message: NOT_FOUND } },
+  }));
+  const posts = watchPosts(page, SIGN_OUT_PATH);
+  await signOutButton(page).click();
+  await step(page, "Sign Ros Refused out everywhere?").getByRole("button", { name: "Sign out everywhere", exact: true }).click();
+  const line = section(page, "Sessions").getByRole("alert");
+  await expect(line).toHaveText(`Not saved: ${NOT_FOUND}`);
+  await expect(line).toBeFocused();
+  await expect(statusLine(page)).toHaveText("");
+  await page.waitForLoadState("networkidle");
+  expect(posts, "sent once, not again").toHaveLength(1);
+});
+
+test("R12, landed: a rename that reaches the server with its reply lost shows the no-answer line until the read after it answers with the new version; then the line is cleared and the new name shown (story 1.11, spec 5, deferred row R12 as ruled; D-18)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("r12landed", testInfo), name: "Lan Landed", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("r12landedtarget", testInfo), name: "Lea Before", role: "standard" });
+  await openDetail(page, origin, admin, person);
+  // The rename reaches the server, then its reply is dropped; the read after it is held until the
+  // line has been seen.
+  await page.route(renameMatcher, async (route) => {
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  let releaseRead;
+  const readHeld = new Promise((resolve) => { releaseRead = resolve; });
+  await page.route(detailReadMatcher, async (route) => {
+    await readHeld;
+    await route.continue();
+  });
+  await nameField(page).fill("Lea After");
+  await saveName(page).click();
+  const nameSection = section(page, "Name");
+  await expect(nameSection.getByRole("alert")).toHaveText(NO_ANSWER);
+  releaseRead();
+  await expect(detailHeading(page, "Lea After")).toBeVisible();
+  await expect(nameSection.getByRole("alert")).toHaveCount(0);
+  await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
+  await expect(nameField(page)).toHaveValue("Lea After");
+  expect((await asSecond(playwright, origin, (api) => api.entry(person.email))).name).toBe("Lea After");
+});
+
+test("R12, landed, focus: an email change that reaches the server with its reply lost shows the no-answer line with focus; once the read answers with the new version the line is cleared and focus moves to Email, as Read again moves it (story 1.11, spec 5, deferred row R12 as ruled; D-18)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("r12focus", testInfo), name: "Foc Focus", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("r12focustarget", testInfo), name: "Fay Focus", role: "standard" });
+  const newEmail = emailFor("r12focusnew", testInfo);
+  await openDetail(page, origin, admin, person);
+  await page.route((url) => new URL(url).pathname === EMAIL_PATH, async (route) => {
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  let releaseRead;
+  const readHeld = new Promise((resolve) => { releaseRead = resolve; });
+  await page.route(detailReadMatcher, async (route) => {
+    await readHeld;
+    await route.continue();
+  });
+  await emailField(page).fill(newEmail);
+  await changeEmail(page).click();
+  await step(page, "Change Fay Focus's email?").getByRole("button", { name: "Change email", exact: true }).click();
+  const line = section(page, "Email").getByRole("alert");
+  await expect(line).toHaveText(NO_ANSWER);
+  await expect(line).toBeFocused();
+  releaseRead();
+  await expect(summary(page)).toContainText(newEmail);
+  await expect(section(page, "Email").getByRole("alert")).toHaveCount(0);
+  await expect(emailField(page)).toBeFocused();
+});
+
+test("R12, not landed: a rename that never reaches the server keeps the no-answer line after the read answers with the same version (story 1.11, spec 5, deferred row R12 as ruled; D-18)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("r12lost", testInfo), name: "Los Lost", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("r12losttarget", testInfo), name: "Lia Before", role: "standard" });
+  await openDetail(page, origin, admin, person);
+  await page.route(renameMatcher, (route) => route.abort("connectionreset"));
+  const requests = watchAccountRequests(page);
+  await nameField(page).fill("Lia After");
+  await saveName(page).click();
+  const line = section(page, "Name").getByRole("alert");
+  await expect(line).toHaveText(NO_ANSWER);
+  await expect.poll(() => requests.includes(`GET ${DETAIL_PATH}`), { message: "the detail is read again" }).toBe(true);
+  await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
+  await expect(line).toHaveText(NO_ANSWER);
+  await expect(detailHeading(page, "Lia Before")).toBeVisible();
+});
+
 test("Demoted mid-edit: B types a name, is demoted through the routes, presses Save name: \"Not saved: access changed.\", the name kept, exactly one rename request, and the menu loses Administration (criteria 12, 13; D-17)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const b = await accountThroughApi(playwright, origin, { email: emailFor("midedit", testInfo), name: "Bea Mid-Edit", role: "administrator" });

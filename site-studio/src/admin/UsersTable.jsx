@@ -1,7 +1,7 @@
 import { useId } from 'react';
-import { CheckCircle, EnvelopeSimple, Prohibit } from '@phosphor-icons/react';
+import { CheckCircle, Circle, EnvelopeSimple, Prohibit, Warning } from '@phosphor-icons/react';
 import { userPath } from './administrationAddress.js';
-import { USERS_MESSAGES as TEXT, invitedText, lastSignInText, projectsText, roleText, twoStepText } from './usersClient.js';
+import { USERS_MESSAGES as TEXT, invitedText, lastSignInText, projectsText, roleText, twoStepLabel, twoStepState } from './usersClient.js';
 
 // The Users table (story 1.10, spec 4; S-30; D-2 to D-5, D-20; criterion 2): account rows in the
 // order the read answers them, then one Invited row per live invitation. Each value is in
@@ -20,6 +20,26 @@ export function StateChip({ kind, children }) {
   return (
     <span className={`users-chip users-state users-state-${kind}`}>
       <Icon size={16} weight={kind === 'active' ? 'fill' : 'bold'} aria-hidden="true"/>{children}
+    </span>
+  );
+}
+
+// Story 1.11 (spec 5, D-19; criterion 12): the two-step cell is a status chip, its label always shown
+// and its shape an icon: a filled check for On, an empty circle for Off, a warning triangle for
+// Required but not set up. `data-shape` names the shape for the browser tests.
+const TWO_STEP_ICONS = new Map([
+  ['on', { Icon: CheckCircle, weight: 'fill', shape: 'check' }],
+  ['off', { Icon: Circle, weight: 'bold', shape: 'circle' }],
+  ['required', { Icon: Warning, weight: 'fill', shape: 'warning' }],
+]);
+
+/** The two-step chip: `state` is 'on', 'off' or 'required' (`twoStepState`). The user's detail reuses it. */
+export function TwoStepChip({ state }) {
+  const { Icon, weight, shape } = TWO_STEP_ICONS.get(state) ?? TWO_STEP_ICONS.get('off');
+  const kind = TWO_STEP_ICONS.has(state) ? state : 'off';
+  return (
+    <span className={`users-chip users-twostep users-twostep-${kind}`}>
+      <Icon size={16} weight={weight} aria-hidden="true" data-shape={shape}/>{twoStepLabel(kind)}
     </span>
   );
 }
@@ -63,7 +83,7 @@ export function UsersTable({ users, onRetry, retryRef }) {
                     ? <StateChip kind="active">{TEXT.active}</StateChip>
                     : <StateChip kind="deactivated">{TEXT.deactivated}</StateChip>}
                 </td>
-                <td>{twoStepText(account.twoStep)}</td>
+                <td><TwoStepChip state={twoStepState(account)}/></td>
                 <td>{projectsText(account.role, account.projectCount)}</td>
                 <td>{lastSignInText(account.lastSignedInAt)}</td>
               </tr>
@@ -74,7 +94,7 @@ export function UsersTable({ users, onRetry, retryRef }) {
                 <td>{invitation.email}</td>
                 <td><RoleChip role={invitation.role}/></td>
                 <td><StateChip kind="invited">{invitedText(invitation.expiresAt)}</StateChip></td>
-                <td>{twoStepText(false)}</td>
+                <td><TwoStepChip state="off"/></td>
                 <td>{projectsText(invitation.role, invitation.projectCount)}</td>
                 <td>{lastSignInText(null)}</td>
               </tr>

@@ -28,7 +28,8 @@ export const USERS_MESSAGES = {
   roles: { administrator: 'Administrator', standard: 'Standard user' },
   active: 'Active',
   deactivated: 'Deactivated',
-  twoStep: { on: 'On', off: 'Off' },
+  // Story 1.11 (D-19): the third value, for an account required and not set up.
+  twoStep: { on: 'On', off: 'Off', required: 'Required but not set up' },
   allProjects: 'All projects',
   noProjects: 'None',
   never: 'Never',
@@ -44,6 +45,21 @@ export function roleText(role) {
 /** Two-step verification: On or Off (an Invited row: Off, D-20). */
 export function twoStepText(on) {
   return on ? USERS_MESSAGES.twoStep.on : USERS_MESSAGES.twoStep.off;
+}
+
+/**
+ * The two-step chip's state (story 1.11, D-19): 'on' when two-step verification is on (required or
+ * not: only the detail says it is required, limit 11), 'required' when required and not set up,
+ * otherwise 'off'. An Invited row is 'off'.
+ */
+export function twoStepState(entry) {
+  if (entry.twoStep) return 'on';
+  return entry.twoStepRequired ? 'required' : 'off';
+}
+
+/** The two-step chip's label for a state of `twoStepState`. */
+export function twoStepLabel(state) {
+  return USERS_MESSAGES.twoStep[state] ?? USERS_MESSAGES.twoStep.off;
 }
 
 /** The Projects column (D-5): "All projects" for an administrator, an Invited one too; otherwise the count. */
@@ -88,8 +104,21 @@ export function invitedText(expiresAt, timeZone) {
 /** The last sign-in (D-3): the date and a short time, as My account's session list shows them; "Never" when there is none. */
 export function lastSignInText(lastSignedInAt, timeZone) {
   if (lastSignedInAt === null || lastSignedInAt === undefined) return USERS_MESSAGES.never;
-  const part = dateParts(lastSignedInAt, timeZone, true);
+  return dateTimeText(lastSignedInAt, timeZone);
+}
+
+/** A date and a 24-hour time in the viewer's time zone: "6 December 2026, 14:05". */
+function dateTimeText(at, timeZone) {
+  const part = dateParts(at, timeZone, true);
   return `${part('day')} ${part('month')} ${part('year')}, ${part('hour')}:${part('minute')}`;
+}
+
+/**
+ * A reset link's expiry (story 1.11's wording.md): day, month name, year and 24-hour time in the
+ * viewer's time zone, as the last sign-in is written.
+ */
+export function linkExpiryText(expiresAt, timeZone) {
+  return dateTimeText(expiresAt, timeZone);
 }
 
 /** The rules this client checks replies against, loaded when a request is sent. */
@@ -382,6 +411,136 @@ export async function sendAccountChange(change, input, {
   const loaded = await rules;
   if (!loaded) return noAnswer;
   return changeOutcome(reply.status, reply.body, loaded.accountEntry);
+}
+
+// Story 1.11, spec 5 (D-2, D-3, D-10, D-13, D-15, D-19, D-20, D-28; wording.md "A user's detail"):
+// the detail's Password and Two-step verification sections. Four changes, each sent once and never
+// again, with story 1.10's outcomes (D-17, D-18): issuing a reset link (answers the link once, its
+// expiry, its link id and whether an earlier link was replaced), cancelling the account's waiting
+// link by its link id (`link_gone` its own outcome, so the detail reads the person and Users again),
+// resetting two-step verification, and requiring it or removing the requirement (the only one with
+// the version read, D-3). The two-step changes answer the detail entry. The link is never logged.
+
+/** Each change's route (shared/routes.ts: accountResetLink, accountResetLinkCancel, accountTwoStepReset, accountTwoStepRequire). */
+export const SECURITY_CHANGE_URLS = {
+  resetLink: '/api/v1/accounts/reset-link',
+  resetLinkCancel: '/api/v1/accounts/reset-link/cancel',
+  twoStepReset: '/api/v1/accounts/two-step/reset',
+  twoStepRequire: '/api/v1/accounts/two-step/require',
+};
+
+/** Each change's reply schema, by name in shared/accounts.ts and shared/resetLink.ts. */
+const SECURITY_REPLIES = {
+  resetLink: 'accountResetLinkReply',
+  resetLinkCancel: 'linkCancelReply',
+  twoStepReset: 'accountDetailReply',
+  twoStepRequire: 'accountDetailReply',
+};
+
+/** The rules the four changes' replies are checked against, loaded when a request is sent. */
+const loadSecurityRules = async () => {
+  const [accounts, resetLink] = await Promise.all([import('../../shared/accounts.ts'), import('../../shared/resetLink.ts')]);
+  return { ...accounts, ...resetLink };
+};
+
+/**
+ * What `change` sends of `input` (`{ accountId, userId, version, linkId, required }`), each input
+ * being strict: issuing and the two-step reset the page's account and the person; a cancel the page's
+ * account and the link id; the requirement the person, the value and the version read (D-3).
+ */
+export function securityChangeInput(change, input) {
+  const { accountId, userId, version, linkId, required } = input;
+  if (change === 'resetLinkCancel') return { accountId, linkId };
+  if (change === 'twoStepRequire') return { accountId, userId, required, version };
+  return { accountId, userId };
+}
+
+/** The Password and Two-step verification sections' wording (story 1.11's wording.md), word for word. */
+export const SECURITY_MESSAGES = {
+  sections: { password: 'Password', twoStep: 'Two-step verification' },
+  issue: 'Issue a reset link',
+  issueHint: 'The current password keeps working until the link is used. The link works once, for 24 hours.',
+  waiting: (date) => `A reset link is waiting, expires ${date}.`,
+  cancelLink: 'Cancel',
+  reactivateFirst: 'Reactivate this person to issue a reset link.',
+  panelHeading: (name) => `Reset link for ${name}`,
+  linkLabel: 'Reset link',
+  copyLink: 'Copy link',
+  copied: 'Copied',
+  // Reused from the invite panel (wording.md, "Copy failed").
+  copyFailed: 'Select the link and copy it.',
+  expires: (date) => `Expires ${date}. Copy it now: it is not shown again.`,
+  ownAccount: 'This is your account: change your password or two-step verification in My account.',
+  required: 'Required by an administrator.',
+  resetTwoStep: 'Reset two-step verification',
+  requireTwoStep: 'Require two-step verification',
+  removeRequirement: 'Remove the requirement',
+  /** The reset step; for a required person, its required variant (D-13, review E8). */
+  confirmTwoStepReset: (name, required) => ({
+    question: `Reset ${name}'s two-step verification?`,
+    detail: required
+      ? 'Their authenticator app and recovery codes stop working. Two-step verification is required for them, so they must set it up again before doing anything else, from their next request.'
+      : 'Their authenticator app and recovery codes stop working. They sign in with their password alone and are offered set-up again. Their sessions stay signed in.',
+    confirm: 'Reset two-step verification',
+  }),
+  confirmRequire: (name) => ({
+    question: `Require two-step verification for ${name}?`,
+    detail: 'If they have not set it up, they must do so before anything else, from their next request.',
+    confirm: 'Require',
+  }),
+  status: {
+    issued: 'Reset link issued.',
+    issuedReplaced: 'Reset link issued. The earlier link no longer works.',
+    twoStepReset: 'Two-step verification reset.',
+    required: 'Two-step verification required.',
+    removed: 'Requirement removed.',
+    cancelled: 'Cancelled. The link no longer works.',
+  },
+};
+
+/**
+ * Maps a link or two-step change's reply, checked against `schema`, as `changeOutcome` maps a change
+ * (D-17, D-18), without its Name and Email fields: `{ kind: 'issued', link, expiresAt, linkId,
+ * replaced }` (resetLink); `{ kind: 'cancelled', cancelledAt }` (resetLinkCancel); `{ kind:
+ * 'changed', entry }` (the detail entry, for the two-step changes); `{ kind: 'gone', message }`
+ * (`link_gone`: "Not saved: " and its message); otherwise `changeOutcome`'s refusals.
+ */
+export function securityOutcome(change, status, body, schema) {
+  if (!(status >= 200 && status < 300) && errorOf(body).code === 'link_gone') {
+    return { kind: 'gone', message: `${NOT_SAVED}${REFUSALS.link_gone.message}` };
+  }
+  const outcome = changeOutcome(status, body, schema);
+  if (outcome.kind === 'changed') {
+    if (change === 'resetLink') {
+      const { link, expiresAt, linkId, replaced } = outcome.entry;
+      return { kind: 'issued', link, expiresAt, linkId, replaced };
+    }
+    if (change === 'resetLinkCancel') return { kind: 'cancelled', cancelledAt: outcome.entry.cancelledAt };
+    return outcome;
+  }
+  if (outcome.field) {
+    // None of these changes takes a name or an email: a refusal naming one marks no field.
+    const { field: _field, ...rest } = outcome;
+    return rest;
+  }
+  return outcome;
+}
+
+/**
+ * Sends one link or two-step change (`change` a key of SECURITY_CHANGE_URLS) as JSON with the app's
+ * header, under `postJson`'s one deadline; never sent again. Resolves as `securityOutcome` does, or
+ * `{ kind: 'noAnswer', message }` as `sendAccountChange` does.
+ */
+export async function sendSecurityChange(change, input, {
+  fetcher = fetch, timeoutMs = CHANGE_TIMEOUT_MS, loadHeaders = appHeaders, loadRules = loadSecurityRules,
+} = {}) {
+  const noAnswer = { kind: 'noAnswer', message: DETAIL_MESSAGES.noAnswer };
+  const rules = loadRules().catch(() => null);
+  const reply = await postJson(fetcher, SECURITY_CHANGE_URLS[change], JSON.stringify(securityChangeInput(change, input)), { timeoutMs, loadHeaders });
+  if (reply === POST_NO_ANSWER || reply.bodyUnreadable) return noAnswer;
+  const loaded = await rules;
+  if (!loaded) return noAnswer;
+  return securityOutcome(change, reply.status, reply.body, loaded[SECURITY_REPLIES[change]]);
 }
 
 /**

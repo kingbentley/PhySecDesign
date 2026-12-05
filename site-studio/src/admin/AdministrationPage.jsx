@@ -244,6 +244,7 @@ export default function AdministrationPage({
               <UserDetail
                 key={detailId} userId={detailId} account={account} standardOnly={standardOnly} refresh={detailRefresh}
                 activeAdministrators={users.state === 'loaded' ? users.activeAdministrators : null}
+                usersEntry={users.state === 'loaded' ? users.accounts.find((entry) => entry.id === detailId) ?? null : null}
                 onCountMayChange={read} onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}
               />
             </div>

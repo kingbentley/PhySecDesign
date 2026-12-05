@@ -23,7 +23,14 @@ import {
   readDetail,
   readUsers,
   roleText,
+  SECURITY_CHANGE_URLS,
+  SECURITY_MESSAGES,
+  linkExpiryText,
+  securityChangeInput,
   sendAccountChange,
+  sendSecurityChange,
+  twoStepLabel,
+  twoStepState,
   twoStepText,
   usersOutcome,
 } from "../src/admin/usersClient.js";
@@ -437,5 +444,170 @@ describe("merging a change's bare entry", () => {
 
   test("ignores an entry of another person", () => {
     assert.equal(mergeEntry(DETAIL, { ...ENTRY, id: "u2" }), DETAIL);
+  });
+});
+
+// Story 1.11, spec 5 (D-2, D-3, D-10, D-13, D-15, D-19, D-20, D-28; wording.md "A user's detail" and
+// "Users"): the detail's Password and Two-step verification sections, their four changes and the
+// table's two-step chip. Every link in these tests is made up; none is a real secret.
+const LINK_REPLY = { link: "https://example.test/reset#made-up", expiresAt: "2026-12-06T14:05:00.000Z", linkId: "L".repeat(22), replaced: false };
+const CANCEL_REPLY = { cancelledAt: "2026-12-05T14:05:00.000Z" };
+const TWO_STEP_DETAIL = { ...DETAIL, twoStep: false, twoStepRequired: true, resetLink: null };
+const isObject = (value) => value !== null && typeof value === "object";
+const SECURITY_RULES = {
+  accountResetLinkReply: schema((value) => isObject(value) && typeof value.link === "string" && typeof value.replaced === "boolean"),
+  linkCancelReply: schema((value) => isObject(value) && typeof value.cancelledAt === "string" && Object.keys(value).length === 1),
+  accountDetailReply: schema((value) => isObject(value) && typeof value.id === "string" && Array.isArray(value.projects) && "twoStepRequired" in value),
+};
+const loadSecurityRules = async () => SECURITY_RULES;
+const answer = (status, body) => async () => ({ status, text: async () => JSON.stringify(body), headers: new Map() });
+const ALL_INPUT = { accountId: "me", userId: "u1", version: 4, linkId: "L".repeat(22), required: true };
+
+describe("spec 5: the detail's Password and Two-step verification wording", () => {
+  test("is wording.md's, word for word", () => {
+    const T = SECURITY_MESSAGES;
+    assert.deepEqual(T.sections, { password: "Password", twoStep: "Two-step verification" });
+    assert.equal(T.issue, "Issue a reset link");
+    assert.equal(T.issueHint, "The current password keeps working until the link is used. The link works once, for 24 hours.");
+    assert.equal(T.waiting("6 December 2026, 14:05"), "A reset link is waiting, expires 6 December 2026, 14:05.");
+    assert.equal(T.cancelLink, "Cancel");
+    assert.equal(T.reactivateFirst, "Reactivate this person to issue a reset link.");
+    assert.equal(T.panelHeading("Bo"), "Reset link for Bo");
+    assert.equal(T.linkLabel, "Reset link");
+    assert.equal(T.copyLink, "Copy link");
+    assert.equal(T.copied, "Copied");
+    assert.equal(T.copyFailed, "Select the link and copy it.");
+    assert.equal(T.expires("6 December 2026, 14:05"), "Expires 6 December 2026, 14:05. Copy it now: it is not shown again.");
+    assert.equal(T.ownAccount, "This is your account: change your password or two-step verification in My account.");
+    assert.equal(T.required, "Required by an administrator.");
+    assert.equal(T.resetTwoStep, "Reset two-step verification");
+    assert.equal(T.requireTwoStep, "Require two-step verification");
+    assert.equal(T.removeRequirement, "Remove the requirement");
+    assert.deepEqual(T.status, {
+      issued: "Reset link issued.",
+      issuedReplaced: "Reset link issued. The earlier link no longer works.",
+      twoStepReset: "Two-step verification reset.",
+      required: "Two-step verification required.",
+      removed: "Requirement removed.",
+      cancelled: "Cancelled. The link no longer works.",
+    });
+  });
+
+  test("the confirmations are split only between their question and the rest; Reset has its required variant (D-13, D-15, D-20)", () => {
+    const reset = SECURITY_MESSAGES.confirmTwoStepReset("Bo", false);
+    assert.equal(
+      `${reset.question} ${reset.detail}`,
+      "Reset Bo's two-step verification? Their authenticator app and recovery codes stop working. They sign in with their password alone and are offered set-up again. Their sessions stay signed in.",
+    );
+    assert.equal(reset.question, "Reset Bo's two-step verification?");
+    assert.equal(reset.confirm, "Reset two-step verification");
+    const required = SECURITY_MESSAGES.confirmTwoStepReset("Bo", true);
+    assert.equal(
+      `${required.question} ${required.detail}`,
+      "Reset Bo's two-step verification? Their authenticator app and recovery codes stop working. Two-step verification is required for them, so they must set it up again before doing anything else, from their next request.",
+    );
+    assert.equal(required.confirm, "Reset two-step verification");
+    const require = SECURITY_MESSAGES.confirmRequire("Bo");
+    assert.equal(`${require.question} ${require.detail}`, "Require two-step verification for Bo? If they have not set it up, they must do so before anything else, from their next request.");
+    assert.equal(require.question, "Require two-step verification for Bo?");
+    assert.equal(require.confirm, "Require");
+  });
+
+  test("a link's expiry: day, month name, year and 24-hour time in the viewer's time zone", () => {
+    assert.equal(linkExpiryText("2026-12-06T14:05:00.000Z", "UTC"), "6 December 2026, 14:05");
+    assert.equal(linkExpiryText("2026-12-06T23:30:00.000Z", "Asia/Tokyo"), "7 December 2026, 08:30");
+  });
+});
+
+describe("spec 5: the two-step chip (D-19; criterion 12)", () => {
+  test("On, Off, or Required but not set up only while required and off", () => {
+    assert.equal(twoStepState({ twoStep: true, twoStepRequired: false }), "on");
+    assert.equal(twoStepState({ twoStep: true, twoStepRequired: true }), "on");
+    assert.equal(twoStepState({ twoStep: false, twoStepRequired: false }), "off");
+    assert.equal(twoStepState({ twoStep: false, twoStepRequired: true }), "required");
+    assert.equal(USERS_MESSAGES.twoStep.required, "Required but not set up");
+    assert.equal(twoStepLabel("on"), "On");
+    assert.equal(twoStepLabel("off"), "Off");
+    assert.equal(twoStepLabel("required"), "Required but not set up");
+  });
+});
+
+describe("spec 5: the detail's link and two-step changes", () => {
+  test("each change's route (shared/routes.ts) and what it sends: the requirement alone carries the version (D-3)", () => {
+    assert.deepEqual(SECURITY_CHANGE_URLS, {
+      resetLink: "/api/v1/accounts/reset-link",
+      resetLinkCancel: "/api/v1/accounts/reset-link/cancel",
+      twoStepReset: "/api/v1/accounts/two-step/reset",
+      twoStepRequire: "/api/v1/accounts/two-step/require",
+    });
+    assert.deepEqual(securityChangeInput("resetLink", ALL_INPUT), { accountId: "me", userId: "u1" });
+    assert.deepEqual(securityChangeInput("resetLinkCancel", ALL_INPUT), { accountId: "me", linkId: "L".repeat(22) });
+    assert.deepEqual(securityChangeInput("twoStepReset", ALL_INPUT), { accountId: "me", userId: "u1" });
+    assert.deepEqual(securityChangeInput("twoStepRequire", ALL_INPUT), { accountId: "me", userId: "u1", required: true, version: 4 });
+    assert.deepEqual(securityChangeInput("twoStepRequire", { ...ALL_INPUT, required: false }), { accountId: "me", userId: "u1", required: false, version: 4 });
+  });
+
+  test("each posts JSON once to its route with the app's header and answers its success", async () => {
+    const replies = { resetLink: LINK_REPLY, resetLinkCancel: CANCEL_REPLY, twoStepReset: TWO_STEP_DETAIL, twoStepRequire: TWO_STEP_DETAIL };
+    for (const change of Object.keys(SECURITY_CHANGE_URLS)) {
+      const calls = [];
+      const fetcher = async (url, init) => { calls.push({ url, init }); return { status: 200, text: async () => JSON.stringify(replies[change]), headers: new Map() }; };
+      const outcome = await sendSecurityChange(change, ALL_INPUT, { fetcher, loadHeaders: headers, loadRules: loadSecurityRules });
+      assert.equal(calls.length, 1, change);
+      assert.equal(calls[0].url, SECURITY_CHANGE_URLS[change]);
+      assert.equal(calls[0].init.method, "POST");
+      assert.equal(calls[0].init.headers["x-site-survey-design"], "1");
+      assert.deepEqual(JSON.parse(calls[0].init.body), securityChangeInput(change, ALL_INPUT), change);
+      if (change === "resetLink") {
+        // Compared without printing the link on failure.
+        assert.equal(outcome.kind, "issued");
+        assert.ok(outcome.link === LINK_REPLY.link, "the link answered");
+        assert.deepEqual({ expiresAt: outcome.expiresAt, linkId: outcome.linkId, replaced: outcome.replaced }, { expiresAt: LINK_REPLY.expiresAt, linkId: LINK_REPLY.linkId, replaced: false });
+      } else if (change === "resetLinkCancel") {
+        assert.deepEqual(outcome, { kind: "cancelled", cancelledAt: CANCEL_REPLY.cancelledAt });
+      } else {
+        assert.deepEqual(outcome, { kind: "changed", entry: TWO_STEP_DETAIL }, change);
+      }
+    }
+  });
+
+  test("issuing answers whether an earlier link was replaced (D-2, D-20)", async () => {
+    const outcome = await sendSecurityChange("resetLink", ALL_INPUT, { fetcher: answer(200, { ...LINK_REPLY, replaced: true }), loadHeaders: headers, loadRules: loadSecurityRules });
+    assert.equal(outcome.replaced, true);
+  });
+
+  test("a reply that is not the declared one is refused with internal_error's message", async () => {
+    for (const change of Object.keys(SECURITY_CHANGE_URLS)) {
+      const outcome = await sendSecurityChange(change, ALL_INPUT, { fetcher: answer(200, { nope: true }), loadHeaders: headers, loadRules: loadSecurityRules });
+      assert.deepEqual(outcome, { kind: "refused", message: `Not saved: ${REFUSALS.internal_error.message}` }, change);
+    }
+  });
+
+  test("refusals map as story 1.10's: access changed, stale with Read again, a lost session, account_changed, others \"Not saved: ‹message›\"", async () => {
+    const send = (status, body) => sendSecurityChange("twoStepRequire", ALL_INPUT, { fetcher: answer(status, body), loadHeaders: headers, loadRules: loadSecurityRules });
+    assert.deepEqual(await send(403, refusal("administrator_only")), { kind: "adminOnly", message: "Not saved: access changed." });
+    assert.deepEqual(await send(409, refusal("user_changed")), { kind: "stale", message: `Not saved: ${REFUSALS.user_changed.message}` });
+    assert.deepEqual(await send(401, refusal("not_signed_in")), { kind: "signedOut", message: REFUSALS.not_signed_in.message });
+    assert.deepEqual(await send(409, refusal("account_changed")), { kind: "accountChanged", message: `Not saved: ${REFUSALS.account_changed.message}` });
+    for (const code of ["two_step_self_required", "deployment_key_missing", "account_not_found", "two_step_off", "account_is_yours", "account_deactivated"]) {
+      assert.deepEqual(await send(409, refusal(code)), { kind: "refused", message: `Not saved: ${REFUSALS[code].message}` }, code);
+    }
+    // invalid_input never marks the detail's Name or Email field.
+    assert.deepEqual(await send(400, refusal("invalid_input", { field: "email" })), { kind: "refused", message: `Not saved: ${REFUSALS.invalid_input.message}` });
+  });
+
+  test("link_gone on Cancel is its own outcome, so the detail reads the person and Users again (D-10, D-19)", async () => {
+    const outcome = await sendSecurityChange("resetLinkCancel", ALL_INPUT, { fetcher: answer(409, refusal("link_gone")), loadHeaders: headers, loadRules: loadSecurityRules });
+    assert.deepEqual(outcome, { kind: "gone", message: `Not saved: ${REFUSALS.link_gone.message}` });
+  });
+
+  test("a hang-up, a deadline passed or rules that cannot be loaded is no answer, sent once", async () => {
+    let sent = 0;
+    const hangUp = async () => { sent += 1; throw new TypeError("reset"); };
+    assert.deepEqual(await sendSecurityChange("resetLink", ALL_INPUT, { fetcher: hangUp, loadHeaders: headers, loadRules: loadSecurityRules }), { kind: "noAnswer", message: DETAIL_MESSAGES.noAnswer });
+    assert.equal(sent, 1);
+    const stall = () => new Promise(() => {});
+    assert.deepEqual(await sendSecurityChange("twoStepReset", ALL_INPUT, { fetcher: stall, loadHeaders: headers, loadRules: loadSecurityRules, timeoutMs: 20 }), { kind: "noAnswer", message: DETAIL_MESSAGES.noAnswer });
+    assert.deepEqual(await sendSecurityChange("twoStepReset", ALL_INPUT, { fetcher: answer(200, TWO_STEP_DETAIL), loadHeaders: headers, loadRules: async () => { throw new Error("chunk"); } }), { kind: "noAnswer", message: DETAIL_MESSAGES.noAnswer });
   });
 });
