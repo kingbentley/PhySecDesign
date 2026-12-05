@@ -1,5 +1,16 @@
 import { z } from "zod";
-import { accountIdField, accountEntry, accountRoleInput, accountsReply, accountStateInput } from "./accounts";
+import {
+  accountDetailInput,
+  accountDetailReply,
+  accountEmailInput,
+  accountIdField,
+  accountEntry,
+  accountRenameInput,
+  accountRoleInput,
+  accountSignOutInput,
+  accountsReply,
+  accountStateInput,
+} from "./accounts";
 import { acceptInput, INVITATION_ROLES, invitationSecretField, inviteInput } from "./invitation";
 import {
   projectCreateReply,
@@ -506,6 +517,7 @@ export const ROUTES = {
     countsAsUse: false,
   }),
   // Invitations (story 1.4). The secret travels only in a JSON body, never a path or query (D-1).
+  // Story 1.10 (D-6): `invite` is bound to the page's account and may name projects.
   invite: declareRoute({
     id: "invite",
     method: "POST",
@@ -513,9 +525,11 @@ export const ROUTES = {
     input: inviteInput,
     reply: inviteReply,
     summary:
-      "Invites a person by email, name and role, for a signed-in administrator; answers the link once, with its expiry. " +
-      "Replaces any earlier invitation for the email.",
+      "Invites a person by email, name and role, with optional projects and a role in each that apply when the invitation is accepted, " +
+      "for a signed-in administrator and the account the page shows; answers the link once, with its expiry. Replaces any earlier invitation for the email.",
     class: "administratorOnly",
+    // The page binding (story 1.8's D-9, moved here by story 1.10's D-6).
+    bindsAccount: true,
     countsAsUse: true,
   }),
   invitationRead: declareRoute({
@@ -748,7 +762,8 @@ export const ROUTES = {
   // Account administration (story 1.9, D-4): administrator only, naming no project. The read is a
   // GET, so it records no use and takes no page binding; the role change binds the page's account
   // (story 1.8's D-9), counts as use, carries the account's version (D-3, standing rule 1) and is
-  // never retried after a bare reset. The person acted on is `userId`.
+  // never retried after a bare reset. The person acted on is `userId`. Story 1.10 (D-2, D-4) makes
+  // the read the Users read, capped per list, and adds the detail read, a GET like it.
   accounts: declareRoute({
     id: "accounts",
     method: "GET",
@@ -756,8 +771,19 @@ export const ROUTES = {
     input: z.object({}).strict(),
     reply: accountsReply,
     summary:
-      "The installation's accounts, for a signed-in administrator: each account's identifier, name, email, installation " +
-      "role, whether it is active, and version, sorted by name, then email.",
+      "The installation's accounts and live invitations, for a signed-in administrator: each account's identifier, name, " +
+      "email, installation role, whether it is active, version, whether two-step verification is on, last sign-in and " +
+      "number of projects; each invitation's email, name, role, expiry, inviter and number of projects; how many active " +
+      "administrators there are; at most 2,000 of each list, saying when more exist.",
+    class: "administratorOnly",
+  }),
+  accountDetail: declareRoute({
+    id: "accountDetail",
+    method: "GET",
+    path: "/api/v1/accounts/detail",
+    input: accountDetailInput,
+    reply: accountDetailReply,
+    summary: "One account, for a signed-in administrator: as in the accounts read, with each project it is a member of and its role there.",
     class: "administratorOnly",
   }),
   accountRole: declareRoute({
@@ -797,6 +823,44 @@ export const ROUTES = {
     summary:
       "Reactivates a deactivated account, given the version the page read, for a signed-in administrator and the account " +
       "the page shows; its earlier sessions stay ended.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  // Story 1.10 (D-10, D-11, D-12, D-16): the administrator's rename and email change, each carrying
+  // the version the page read, and sign out everywhere, carrying none. Each binds the page's account,
+  // counts as use, is never retried after a bare reset and answers the bare entry.
+  accountRename: declareRoute({
+    id: "accountRename",
+    method: "POST",
+    path: "/api/v1/accounts/name",
+    input: accountRenameInput,
+    reply: accountEntry,
+    summary: "Changes an account's name, given the version the page read, for a signed-in administrator and the account the page shows.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  accountEmail: declareRoute({
+    id: "accountEmail",
+    method: "POST",
+    path: "/api/v1/accounts/email",
+    input: accountEmailInput,
+    reply: accountEntry,
+    summary:
+      "Changes an account's email, given the version the page read, for a signed-in administrator and the account the page " +
+      "shows: every session it had ends; refuses an email another account holds or an invitation is waiting for.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  accountSignOut: declareRoute({
+    id: "accountSignOut",
+    method: "POST",
+    path: "/api/v1/accounts/sign-out",
+    input: accountSignOutInput,
+    reply: accountEntry,
+    summary: "Ends every session of an account, for a signed-in administrator and the account the page shows.",
     class: "administratorOnly",
     bindsAccount: true,
     countsAsUse: true,

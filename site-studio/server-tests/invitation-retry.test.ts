@@ -49,14 +49,14 @@ async function quietly<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-async function adminFor(name: string, operation: string): Promise<{ installed: Installed; cookies: Record<string, string> }> {
+async function adminFor(name: string, operation: string): Promise<{ installed: Installed; accountId: string; cookies: Record<string, string> }> {
   const installed = installationFor(`inv-retry-${name}`, resetOnce(operation));
-  await seedAccount(installed.stub, { email: ADMIN_EMAIL, hash });
-  return { installed, cookies: await signedIn(installed.env, ADMIN_EMAIL, ADMIN_PASSWORD) };
+  const accountId = await seedAccount(installed.stub, { email: ADMIN_EMAIL, hash });
+  return { installed, accountId, cookies: await signedIn(installed.env, ADMIN_EMAIL, ADMIN_PASSWORD) };
 }
 
-async function invite(installed: Installed, cookies: Record<string, string>): Promise<string> {
-  const response = await post(installed.env, ROUTES.invite.path, { email: INVITEE, name: "Robin New", role: "standard" }, { cookies });
+async function invite(installed: Installed, cookies: Record<string, string>, accountId: string): Promise<string> {
+  const response = await post(installed.env, ROUTES.invite.path, { accountId, email: INVITEE, name: "Robin New", role: "standard" }, { cookies });
   expect(response.status, await response.clone().text()).toBe(200);
   const { link } = (await response.json()) as { link: string };
   return link.slice(link.indexOf("#") + 1);
@@ -68,8 +68,8 @@ function count(installed: Installed, table: string): Promise<number> {
 
 describe("a bare reset", { timeout: 60_000 }, () => {
   it("on the invitation read is retried once and the read answers", async () => {
-    const { installed, cookies } = await adminFor("read", "invitationInfo");
-    const secret = await invite(installed, cookies);
+    const { installed, accountId, cookies } = await adminFor("read", "invitationInfo");
+    const secret = await invite(installed, cookies, accountId);
     const response = await post(installed.env, ROUTES.invitationRead.path, { secret });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ email: INVITEE });
@@ -77,8 +77,8 @@ describe("a bare reset", { timeout: 60_000 }, () => {
   });
 
   it("on createInvitation is not retried: one call, and the error reaches the client", async () => {
-    const { installed, cookies } = await adminFor("create", "createInvitation");
-    const response = await quietly(() => post(installed.env, ROUTES.invite.path, { email: INVITEE, name: "Robin New", role: "standard" }, { cookies }));
+    const { installed, accountId, cookies } = await adminFor("create", "createInvitation");
+    const response = await quietly(() => post(installed.env, ROUTES.invite.path, { accountId, email: INVITEE, name: "Robin New", role: "standard" }, { cookies }));
     expect(response.status).toBe(500);
     expect((await refusalOf(response, [INVITEE])).code).toBe("internal_error");
     expect(installed.calls.get("createInvitation")).toBe(1);
@@ -87,8 +87,8 @@ describe("a bare reset", { timeout: 60_000 }, () => {
   });
 
   it("on acceptInvitation is not retried: one call, the error reaches the client and no cookie is set", async () => {
-    const { installed, cookies } = await adminFor("accept", "acceptInvitation");
-    const secret = await invite(installed, cookies);
+    const { installed, accountId, cookies } = await adminFor("accept", "acceptInvitation");
+    const secret = await invite(installed, cookies, accountId);
     const response = await quietly(() =>
       post(installed.env, ROUTES.acceptInvite.path, { secret, name: "Robin New", password: NEW_PASSWORD }),
     );
@@ -106,8 +106,8 @@ describe("a bare reset", { timeout: 60_000 }, () => {
 
   it("on the accept's invitation read is retried once and the accept completes", async () => {
     // The invite step does not call invitationInfo, so the reset lands on the accept's read.
-    const { installed, cookies } = await adminFor("accept-read", "invitationInfo");
-    const secret = await invite(installed, cookies);
+    const { installed, accountId, cookies } = await adminFor("accept-read", "invitationInfo");
+    const secret = await invite(installed, cookies, accountId);
     const response = await post(installed.env, ROUTES.acceptInvite.path, { secret, name: "Robin New", password: NEW_PASSWORD });
     expect(response.status, await response.clone().text()).toBe(200);
     const identifier = await runInDurableObject(installed.stub, (instance: Installation) => instance.signIn.identifier());

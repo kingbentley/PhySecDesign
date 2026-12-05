@@ -284,7 +284,7 @@ function makeWorld({ accounts = [{ name: ACCOUNT_NAME, id: ACCOUNT_ID }], existi
       if (route === "/api/v1/session") {
         const email = sessionFor(inst, headers);
         const account = email ? inst.accounts.get(email) : null;
-        return fakeReply(200, account ? { signedIn: true, name: account.name, role: account.role } : { signedIn: false, installationName: "Acceptance 15a" });
+        return fakeReply(200, account ? { signedIn: true, name: account.name, accountId: `account-${account.email}`, role: account.role } : { signedIn: false, installationName: "Acceptance 15a" });
       }
       return fakeReply(404, undefined);
     }
@@ -378,6 +378,8 @@ function makeWorld({ accounts = [{ name: ACCOUNT_NAME, id: ACCOUNT_ID }], existi
       if (quirks.inviteUnauthorizedFirst && world.inviteRequests === 1) return refusal(401, "not_signed_in");
       const email = sessionFor(inst, headers);
       if (!email) return refusal(401, "not_signed_in");
+      // Bound to the page's account (story 1.10, D-6), as the session read names it.
+      if (body.accountId !== `account-${email}`) return refusal(409, "account_changed");
       const secret = track(randomBytes(32).toString("base64url"));
       inst.invitations.set(secret, { email: body.email, name: body.name });
       return fakeReply(200, { link: `${target.origin}/invite#${secret}`, expiresAt: new Date(clock.now() + 7 * 86_400_000).toISOString() });

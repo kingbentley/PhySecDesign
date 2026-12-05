@@ -1,9 +1,12 @@
-import type { AccountEntry, AccountsReply, InstallationRole } from "../../shared/accounts";
+import { USERS_READ_LIMIT, type AccountDetailReply, type AccountEntry, type AccountsReply, type InstallationRole, type UsersReadEntry } from "../../shared/accounts";
+import type { MembershipRole } from "../../shared/projects";
 import { OperationRefusal } from "../objects/ObjectBase";
-import { NAME_ORDER } from "./projectStore";
-import type { InvitationStore } from "./invitationStore";
+import { PROJECT_MEMBERS_TABLE } from "./membershipStore";
+import { NAME_ORDER, PROJECTS_TABLE, sortProjects } from "./projectStore";
+import { INVITATIONS_TABLE, type InvitationStore } from "./invitationStore";
 import { USERS_TABLE } from "./setupStore";
 import type { SignInStore } from "./signInStore";
+import { TWO_STEP_TABLE } from "./twoStepStore";
 
 // Account administration in the installation object (story 1.9, D-3, D-4, D-5, D-6). It reads and
 // writes the `users` table (setupStore.ts) and keeps no table of its own.
@@ -12,8 +15,18 @@ import type { SignInStore } from "./signInStore";
 //   `transactionSync`, right after the access gate's `decide` admitted the request in the same step
 //   (administrator only, the page binding on a change). The access rules are the gate's; the refusals
 //   here are the account's own, and each writes nothing.
-// - `accounts` answers every account, deactivated included, sorted by name with story 1.7's collator,
-//   then by email.
+// - `accounts` is the Users read (story 1.10, D-2, D-4): the accounts, deactivated included, each
+//   with whether two-step verification is on (a `two_step` row), its last sign-in (D-3) and how many
+//   projects it is a member of with a role; the live invitations (`InvitationStore.liveInvitations`);
+//   how many active administrators there are; and per list whether more than USERS_READ_LIMIT
+//   exist. The accounts are chosen in SQL, `ORDER BY name COLLATE NOCASE, email LIMIT` the limit
+//   plus one, in a subquery, so the cap cuts accounts, never membership rows; the project counts and
+//   the administrators' count are taken outside the limit, the latter over every account. The page
+//   kept is then sorted by name with story 1.7's collator, then by email. A row beyond the limit
+//   only sets its list's flag.
+// - `detail` answers one account (story 1.10, D-2), beyond the cap too: the same entry with each
+//   project it is a member of with a role and that role, sorted as the project list is (story 1.7's
+//   D-2); `account_not_found` for an unknown account.
 // - `changeRole` sets an account's installation role, given the version the page read (standing
 //   rule 1). In this order: `account_not_found` for an unknown account; `user_changed` when the
 //   version differs (a request for the role the account already has included); `last_administrator`
@@ -32,6 +45,24 @@ import type { SignInStore } from "./signInStore";
 //   (`SignInStore.clearDeactivated`), creates no session and revives no invitation; a reactivated
 //   administrator counts again. The state the account already has, at the current version, succeeds
 //   and writes nothing. An administrator may deactivate themself while another is active (D-6).
+// - Story 1.10 (D-10, D-11, D-12, D-16) adds three changes, each allowed on oneself and on a
+//   deactivated account, each answering the bare entry:
+//   - `rename` sets an account's name, given the version the page read: `account_not_found`, then
+//     `user_changed`, then the write raising the version; the name the account already has, at the
+//     current version, writes nothing and keeps the version.
+//   - `changeEmail` sets an account's email (normalised by the route), given the version the page
+//     read: `account_not_found`; `user_changed`; the email the account already has succeeds and
+//     writes nothing; `account_email_taken` when another account holds it, active or deactivated;
+//     `account_email_invited` when a live invitation (not expired at the deciding time, not
+//     cancelled) is waiting for it; both name the field `email`. Then the email is written with the
+//     version raised (D-12) and the new address's failure count cleared (its key made before the
+//     step); for an active account `SignInStore.endAllSessions` ends everything it had in flight,
+//     keeping no hash. A deactivated account's kept hashes stay, so its old cookies still answer
+//     `access_changed`. Two-step, recovery codes, the password, memberships, the invitations the
+//     account sent and markers are unchanged (D-14), and nothing is logged (D-13).
+//   - `signOut` ends everything an active account has in flight (`endAllSessions`), taking no version
+//     and leaving it; `account_not_found` for an unknown account; a deactivated account succeeds,
+//     ending nothing.
 // - The last-administrator rule is SQL (D-5, D-12): whether the target is an active administrator
 //   the change would demote, and how many other active administrators there are, both read in the
 //   deciding step, so of two requests that would together leave none the second reads the first
@@ -57,6 +88,26 @@ function entryOf(row: AccountRow): AccountEntry {
   return { id: row.id, name: row.name, email: row.email, role: row.role as InstallationRole, active: row.active === 1, version: row.version };
 }
 
+type UsersReadRow = AccountRow & { last_signed_in_at: number | null; two_step: number; project_count: number };
+
+/**
+ * The Users read's columns for the accounts aliased `u` (story 1.10, D-2): the bare entry's, the last
+ * sign-in, whether a `two_step` row exists and the memberships with a role, counted per account.
+ */
+const USERS_READ_COLUMNS = `u.id AS id, u.name AS name, u.email AS email, u.role AS role, u.active AS active, u.version AS version,
+       u.last_signed_in_at AS last_signed_in_at,
+       EXISTS (SELECT 1 FROM ${TWO_STEP_TABLE} t WHERE t.account_id = u.id) AS two_step,
+       (SELECT COUNT(*) FROM ${PROJECT_MEMBERS_TABLE} m WHERE m.account_id = u.id AND m.role IS NOT NULL) AS project_count`;
+
+function usersReadEntryOf(row: UsersReadRow): UsersReadEntry {
+  return {
+    ...entryOf(row),
+    twoStep: row.two_step === 1,
+    lastSignedInAt: row.last_signed_in_at === null ? null : new Date(row.last_signed_in_at).toISOString(),
+    projectCount: row.project_count,
+  };
+}
+
 export class AccountAdminStore {
   constructor(
     private readonly storage: DurableObjectStorage,
@@ -68,11 +119,57 @@ export class AccountAdminStore {
     return this.storage.sql;
   }
 
-  /** Every account (D-4), sorted by name with story 1.7's collator, then by email. Synchronous and read-only. */
-  accounts(): AccountsReply {
-    const rows = this.sql.exec<AccountRow>(`SELECT ${ENTRY_COLUMNS} FROM ${USERS_TABLE}`).toArray();
-    rows.sort((a, b) => NAME_ORDER.compare(a.name, b.name) || (a.email < b.email ? -1 : a.email > b.email ? 1 : 0));
-    return { accounts: rows.map(entryOf) };
+  /**
+   * The Users read at `now` (story 1.10, D-2, D-4): at most USERS_READ_LIMIT accounts, chosen by name
+   * and email in SQL and then sorted by name with story 1.7's collator, then by email; at most
+   * USERS_READ_LIMIT live invitations by email; the active administrators among all accounts; and
+   * per list whether more exist. Synchronous and read-only.
+   */
+  accounts(now: number): AccountsReply {
+    const rows = this.sql
+      .exec<UsersReadRow>(
+        `SELECT ${USERS_READ_COLUMNS}
+           FROM (SELECT ${ENTRY_COLUMNS}, last_signed_in_at FROM ${USERS_TABLE} ORDER BY name COLLATE NOCASE, email LIMIT ?) u
+           ORDER BY u.name COLLATE NOCASE, u.email`,
+        USERS_READ_LIMIT + 1,
+      )
+      .toArray();
+    // The SQL order decides which accounts are kept (the outer ORDER BY makes the row beyond the
+    // limit the last one, since SQLite does not promise to keep a subquery's order); that row only
+    // sets the flag. NOCASE folds ASCII only, so near the cut it can differ from the collator's order.
+    const accountsTruncated = rows.length > USERS_READ_LIMIT;
+    const kept = rows.slice(0, USERS_READ_LIMIT);
+    kept.sort((a, b) => NAME_ORDER.compare(a.name, b.name) || (a.email < b.email ? -1 : a.email > b.email ? 1 : 0));
+    const invitations = this.invitations.liveInvitations(now, USERS_READ_LIMIT + 1);
+    const { administrators } = this.sql
+      .exec<{ administrators: number }>(`SELECT COUNT(*) AS administrators FROM ${USERS_TABLE} WHERE role = 'administrator' AND active = 1`)
+      .one();
+    return {
+      accounts: kept.map(usersReadEntryOf),
+      invitations: invitations.slice(0, USERS_READ_LIMIT),
+      activeAdministrators: administrators,
+      accountsTruncated,
+      invitationsTruncated: invitations.length > USERS_READ_LIMIT,
+    };
+  }
+
+  /**
+   * One account as the Users read gives it, with each project it is a member of with a role and that
+   * role, sorted as the project list is (story 1.10, D-2). Refuses `account_not_found` for an unknown
+   * account. Synchronous and read-only.
+   */
+  detail(userId: string): AccountDetailReply {
+    const row = this.sql.exec<UsersReadRow>(`SELECT ${USERS_READ_COLUMNS} FROM ${USERS_TABLE} u WHERE u.id = ?`, userId).toArray()[0];
+    if (!row) throw new OperationRefusal("account_not_found");
+    const projects = this.sql
+      .exec<{ id: string; name: string; created_at: number; role: MembershipRole }>(
+        `SELECT p.id AS id, p.name AS name, p.created_at AS created_at, m.role AS role
+           FROM ${PROJECT_MEMBERS_TABLE} m JOIN ${PROJECTS_TABLE} p ON p.id = m.project_id
+           WHERE m.account_id = ? AND m.role IS NOT NULL`,
+        userId,
+      )
+      .toArray();
+    return { ...usersReadEntryOf(row), projects: sortProjects(projects).map((project) => ({ id: project.id, name: project.name, role: project.role })) };
   }
 
   /**
@@ -155,6 +252,53 @@ export class AccountAdminStore {
     this.sql.exec(`UPDATE ${USERS_TABLE} SET active = 1, version = version + 1 WHERE id = ? AND active = 0`, userId);
     this.signIn.clearDeactivated(userId);
     return this.stored(userId);
+  }
+
+  /**
+   * Sets `userId`'s name to `name` (already trimmed by the route's field), given `baseVersion`, the
+   * version the page read (story 1.10, D-10); answers the account as stored. Refuses, writing
+   * nothing, `account_not_found`, then `user_changed`. The name it already has writes nothing and
+   * keeps the version. Synchronous: call it in the operation's deciding step, after the gate admitted it.
+   */
+  rename(userId: string, name: string, baseVersion: number): AccountEntry {
+    const current = this.checked(userId, baseVersion);
+    if (current.name === name) return entryOf(current);
+    this.sql.exec(`UPDATE ${USERS_TABLE} SET name = ?, version = version + 1 WHERE id = ? AND name != ?`, name, userId, name);
+    return this.stored(userId);
+  }
+
+  /**
+   * Sets `userId`'s email to `email` (already normalised by the route's field), given `baseVersion`
+   * (story 1.10, D-11, D-12); answers the account as stored. `emailKey` is the new address's failure
+   * key, made before the deciding step; `now` the deciding time, for whether an invitation is live.
+   * Refuses, writing nothing, in the order at the top of this file. Synchronous: call it in the
+   * operation's deciding step, after the gate admitted it.
+   */
+  changeEmail(userId: string, email: string, emailKey: string, baseVersion: number, now: number): AccountEntry {
+    const current = this.checked(userId, baseVersion);
+    if (current.email === email) return entryOf(current);
+    const taken = this.sql.exec(`SELECT 1 FROM ${USERS_TABLE} WHERE email = ? AND id != ? LIMIT 1`, email, userId).toArray().length > 0;
+    if (taken) throw new OperationRefusal("account_email_taken", "email");
+    const invited =
+      this.sql.exec(`SELECT 1 FROM ${INVITATIONS_TABLE} WHERE email = ? AND expires_at > ? AND cancelled_at IS NULL LIMIT 1`, email, now).toArray().length > 0;
+    if (invited) throw new OperationRefusal("account_email_invited", "email");
+    this.sql.exec(`UPDATE ${USERS_TABLE} SET email = ?, version = version + 1 WHERE id = ?`, email, userId);
+    this.signIn.clearEmailCount(emailKey);
+    if (current.active === 1) this.signIn.endAllSessions(userId);
+    return this.stored(userId);
+  }
+
+  /**
+   * Ends everything `userId` has in flight (story 1.10, D-16), taking no version; answers the account
+   * as stored, its version unchanged. Refuses `account_not_found` for an unknown account. A
+   * deactivated account succeeds and nothing is ended (its kept hashes stay). Synchronous: call it
+   * in the operation's deciding step, after the gate admitted it.
+   */
+  signOut(userId: string): AccountEntry {
+    const current = this.row(userId);
+    if (!current) throw new OperationRefusal("account_not_found");
+    if (current.active === 1) this.signIn.endAllSessions(userId);
+    return entryOf(current);
   }
 
   /** The account, refused `account_not_found` when unknown and `user_changed` at another version. */

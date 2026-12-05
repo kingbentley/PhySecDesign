@@ -4,7 +4,7 @@ import type { RouteId } from "../../shared/routes";
 import { TEST_ROUTES_ON, type TestRouteId } from "../../shared/testRoutes";
 import type { Env } from "../env";
 import { ObjectBase } from "../objects/ObjectBase";
-import type { SetupState } from "../../shared/setup";
+import { emailField, personNameField, type SetupState } from "../../shared/setup";
 import {
   createFirstAdministratorInput,
   parseOperationInput,
@@ -49,7 +49,7 @@ import {
 } from "./accountStore";
 import { deploymentKeyStateInput, KeyGuard, type DeploymentKeyState } from "./keyGuard";
 import { AccountAdminStore } from "./accountAdminStore";
-import { accountVersionField, installationRole, type AccountEntry, type AccountsReply } from "../../shared/accounts";
+import { accountVersionField, installationRole, type AccountDetailReply, type AccountEntry, type AccountsReply } from "../../shared/accounts";
 import { Gate, gateField, type Admitted, type GateInput } from "./gate";
 import { MembershipStore } from "./membershipStore";
 import { ProjectStore, type ProjectCreated, type ProjectsListed } from "./projectStore";
@@ -87,7 +87,9 @@ import {
 // from story 1.6 the person's own name and password change (accountStore.ts), with marker floors;
 // from story 1.7 the project catalogue (projectStore.ts); from story 1.8 project membership
 // (membershipStore.ts) and the access gate's object half (gate.ts); from story 1.9 account
-// administration (accountAdminStore.ts) and each account's version.
+// administration (accountAdminStore.ts) and each account's version; from story 1.10 each account's
+// last sign-in, the Users read, the detail read, and the administrator's rename, email change and
+// sign out everywhere.
 
 /**
  * The routes `admit` serves (story 1.8, D-2): the gate's test routes (D-6). Story 2.1's project-room
@@ -141,15 +143,27 @@ export const PROJECT_ROUTES = {
  */
 export const ACCOUNT_ADMIN_ROUTES = {
   listAccounts: ["accounts"],
+  accountDetail: ["accountDetail"],
   changeAccountRole: ["accountRole"],
   deactivateAccount: ["accountDeactivate"],
   reactivateAccount: ["accountReactivate"],
+  renameAccount: ["accountRename"],
+  changeAccountEmail: ["accountEmail"],
+  signAccountOut: ["accountSignOut"],
 } as const satisfies Record<string, readonly RouteId[]>;
 
 export const listAccountsInput = z.object({ gate: gateField }).strict();
+/** The detail read (story 1.10, D-2): the person. */
+export const accountDetailOperationInput = z.object({ gate: gateField, userId: accountIdField }).strict();
 export const changeAccountRoleInput = z.object({ gate: gateField, userId: accountIdField, role: installationRole, version: accountVersionField }).strict();
 /** A deactivation or reactivation (story 1.9, D-4): the person and the base version. */
 export const accountStateOperationInput = z.object({ gate: gateField, userId: accountIdField, version: accountVersionField }).strict();
+/** The administrator's rename (story 1.10, D-10): the person, the new name and the base version. */
+export const renameAccountInput = z.object({ gate: gateField, userId: accountIdField, name: personNameField, version: accountVersionField }).strict();
+/** The administrator's email change (story 1.10, D-11): the person, the new email (normalised) and the base version. */
+export const changeAccountEmailInput = z.object({ gate: gateField, userId: accountIdField, email: emailField, version: accountVersionField }).strict();
+/** The administrator's sign out everywhere (story 1.10, D-16): the person; no version. */
+export const signAccountOutInput = z.object({ gate: gateField, userId: accountIdField }).strict();
 
 export const listProjectsInput = z.object({ gate: gateField }).strict();
 export const createProjectInput = z.object({ gate: gateField, name: projectNameField }).strict();
@@ -237,8 +251,9 @@ export class Installation extends ObjectBase<Env> {
     this.memberships = new MembershipStore(ctx.storage);
     this.gate = new Gate(ctx.storage, this.signIn, this.memberships);
     // After both: invitations read users, settings and sessions, and start sessions (story 1.4); the
-    // gate decides who may invite (story 1.8).
-    this.invitations = new InvitationStore(ctx.storage, this.signIn, this.gate);
+    // gate decides who may invite (story 1.8); accepting adds the invited projects' memberships
+    // (story 1.10, D-6).
+    this.invitations = new InvitationStore(ctx.storage, this.signIn, this.gate, this.memberships);
     // After the sign-in store, whose sessions and counting it uses, and the key guard.
     // The gate decides its account checks (story 1.8, spec 5).
     this.twoStep = new TwoStepStore(ctx.storage, this.signIn, this.keyGuard, this.gate);
@@ -492,10 +507,19 @@ export class Installation extends ObjectBase<Env> {
     // retried once after a bare reset; the role change, deactivation and reactivation are writes,
     // never retried (deferred-intake rows B1 and B2). A deactivation ends the account's sessions and
     // cancels its invitations in the same step (D-1, D-8); a demotion cancels the invitations it sent too.
+    // Story 1.10 (D-2, D-4): the read is the Users read, its live invitations those at the deciding
+    // time; the detail read is a read too, so may be retried once.
     this.ops.set("listAccounts", {
       run: (raw): Promise<AccountsReply> => {
         const input = parseOperationInput(listAccountsInput, raw);
-        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.listAccounts, () => this.accountAdmin.accounts());
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.listAccounts, (_admitted, decideAt) => this.accountAdmin.accounts(decideAt));
+      },
+    });
+
+    this.ops.set("accountDetail", {
+      run: (raw): Promise<AccountDetailReply> => {
+        const input = parseOperationInput(accountDetailOperationInput, raw);
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.accountDetail, () => this.accountAdmin.detail(input.userId));
       },
     });
 
@@ -526,6 +550,35 @@ export class Installation extends ObjectBase<Env> {
       },
     });
 
+    // Story 1.10 (D-10, D-11, D-12, D-16): the administrator's rename, email change and sign out
+    // everywhere, each a write, never retried after a bare reset. The email change makes the new
+    // address's failure key in the gate's one await (it depends on the input only), then decides,
+    // checks the version and writes in the one step; for an active account it ends everything the
+    // account had in flight in that step, as sign out everywhere does.
+    this.ops.set("renameAccount", {
+      run: (raw): Promise<AccountEntry> => {
+        const input = parseOperationInput(renameAccountInput, raw);
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.renameAccount, () => this.accountAdmin.rename(input.userId, input.name, input.version));
+      },
+    });
+
+    this.ops.set("changeAccountEmail", {
+      run: (raw): Promise<AccountEntry> => {
+        const input = parseOperationInput(changeAccountEmailInput, raw);
+        const newEmailKey = () => this.signIn.emailKey(input.email);
+        const change = (_admitted: Admitted, decideAt: number, emailKey: string) =>
+          this.accountAdmin.changeEmail(input.userId, input.email, emailKey, input.version, decideAt);
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.changeAccountEmail, change, newEmailKey);
+      },
+    });
+
+    this.ops.set("signAccountOut", {
+      run: (raw): Promise<AccountEntry> => {
+        const input = parseOperationInput(signAccountOutInput, raw);
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.signAccountOut, () => this.accountAdmin.signOut(input.userId));
+      },
+    });
+
     // The access gate on its own (story 1.8, D-2): decides a request for one of `ADMIT_ROUTES` (the
     // test routes) or `ADMIT_PRODUCTION_ROUTES` (the use ping, spec 5) and answers `Admitted`. Writes nothing, so it may be retried once after a bare reset (deferred
     // intake rows 1 and 11). The deciding clock is read once, after the cookie's hash (story 1.6's
@@ -547,7 +600,8 @@ export class Installation extends ObjectBase<Env> {
 
     // Invitations (story 1.4). Creates one for the administrator the gate admits for the invite route
     // (story 1.8, D-2), deciding in the same step as the write (story 1.4's D-6), and records the
-    // inviter's name at the time (D-8); answers the secret once. A write: never retried after a bare
+    // inviter's name at the time (D-8), with the projects it names (story 1.10, D-6), the route bound
+    // to the page's account through the gate input; answers the secret once. A write: never retried after a bare
     // reset. The deciding clock is read after the hashing (story 1.6's D-15; pull request 14, review
     // round 1).
     this.ops.set("createInvitation", {
@@ -648,14 +702,24 @@ export class Installation extends ObjectBase<Env> {
    * so nothing another request does comes between the decision and the read or write it guards. The
    * gate refuses `internal_error` for a route that declares a project. A refusal from the gate or
    * from `work` rolls back whatever `work` wrote.
+   *
+   * `prepare`, when given (story 1.10's email change: the new address's failure key), is cryptography
+   * that depends on the input only; it runs in the same await as `identify`, and `work` receives its
+   * result, so the operation still has one await before its one synchronous step. It runs whatever
+   * the gate then decides, for a refused caller too, so it must write nothing and cost little.
    */
-  private async gatedWithoutProject<T>(gate: GateInput | null | undefined, accepts: readonly string[], work: (admitted: Admitted, decideAt: number) => T): Promise<T> {
-    const caller = await this.gate.identify(gate);
+  private async gatedWithoutProject<T, P = undefined>(
+    gate: GateInput | null | undefined,
+    accepts: readonly string[],
+    work: (admitted: Admitted, decideAt: number, prepared: P) => T,
+    prepare?: () => Promise<P>,
+  ): Promise<T> {
+    const [caller, prepared] = await Promise.all([this.gate.identify(gate), prepare ? prepare() : Promise.resolve(undefined as P)]);
     // From here to the return there is no await: the decision and the work are one step.
     const decideAt = Date.now();
     return this.ctx.storage.transactionSync(() => {
       const admitted = this.gate.decide(caller, decideAt, accepts);
-      return work(admitted, decideAt);
+      return work(admitted, decideAt, prepared);
     });
   }
 

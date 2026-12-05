@@ -815,6 +815,19 @@ export async function runAcceptance(effects, { signal } = {}) {
     const read = await page.get("/api/v1/session");
     return read.status === 200 && read.body?.signedIn === true;
   };
+  // The account the cookie jar `page` is signed in as, from the session read, or null when it is
+  // not: the invite is bound to the page's account (story 1.10, D-6), as the app sends it.
+  const pageAccountId = async (page) => {
+    const read = await page.get("/api/v1/session");
+    return read.status === 200 && read.body?.signedIn === true && typeof read.body.accountId === "string" ? read.body.accountId : null;
+  };
+  // Invites the phone check's person as `page`'s account; null when the session read does not find
+  // `page` signed in, so no invite is sent.
+  const invitePhonePerson = async (page) => {
+    const accountId = await pageAccountId(page);
+    if (accountId === null) return null;
+    return page.post("/api/v1/invitations", { accountId, email: PHONE.email, name: PHONE.name, role: "standard" });
+  };
   const waitForLaterStep = async (account) => {
     const last = state.lastStep.get(account) ?? -1;
     while (stepAt(now()) <= last) {
@@ -1362,11 +1375,12 @@ export async function runAcceptance(effects, { signal } = {}) {
     checkAbort();
     if ([...password].length < 12) return { phoneCheck: "declined (no usable password)" };
     let admin = state.adminPage;
-    let invite = await admin.post("/api/v1/invitations", { email: PHONE.email, name: PHONE.name, role: "standard" });
-    if (invite.status === 401) {
+    let invite = await invitePhonePerson(admin);
+    if (invite === null || invite.status === 401) {
       const again = await signInWithCode(ADMIN.email, state.secret, state.password);
       admin = again.page;
-      invite = await admin.post("/api/v1/invitations", { email: PHONE.email, name: PHONE.name, role: "standard" });
+      // Still not signed in by the session read: no invite was sent, recorded as status 0.
+      invite = (await invitePhonePerson(admin)) ?? { status: 0, body: null, refusal: null };
     }
     let secret = null;
     try {

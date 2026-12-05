@@ -50,7 +50,7 @@ describe("records a deactivated administrator made (story 1.9, criterion 7; D-7,
     const cora = await gateAccountOn(installed, { email: "cora@acme.test", name: "Cora Creator", role: "administrator" });
     const pat = await gateAccountOn(installed, { email: "pat@acme.test", name: "Pat Person" });
 
-    const invited = await post(installed.env, ROUTES.invite.path, { email: "ivy@acme.test", name: "Ivy Invited", role: "standard" }, { cookies: cora.cookies });
+    const invited = await post(installed.env, ROUTES.invite.path, { accountId: cora.accountId, email: "ivy@acme.test", name: "Ivy Invited", role: "standard" }, { cookies: cora.cookies });
     expect(invited.status, await invited.clone().text()).toBe(200);
     const p = await projectCreatedBy(cora, "Cora's site");
     const added = await post(installed.env, ROUTES.projectMemberAdd.path, { accountId: cora.accountId, projectId: p, memberId: pat.accountId, role: "viewer" }, { cookies: cora.cookies });

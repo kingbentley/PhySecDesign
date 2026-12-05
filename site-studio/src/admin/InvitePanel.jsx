@@ -1,26 +1,91 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from '@phosphor-icons/react';
 import { openLayer } from '../modalLayer.js';
-import { INVITE_FIELDS, submitInvite } from './invitationClient.js';
+import { readProjects } from '../projects/projectsClient.js';
+import { INVITATION_MESSAGES as TEXT, INVITATION_PROJECT_ROLES, INVITE_FIELDS, submitInvite } from './invitationClient.js';
 import { INVITE_FIELD_MESSAGES, checkInviteFields, expirySentence } from './invitationRules.js';
 import './invitation.css';
 
-// The invite panel (S-30 without its projects list, story 1.4, CAP-1, D-9, D-11). Opened from an
-// administrator's account menu and loaded only then. A labelled dialog: focus moves into it, Tab
-// stays inside, and Escape or Close returns focus to the menu trigger (`onClose`). The link is
-// shown once; closing the panel discards it (D-9).
+// The invite panel (S-30, story 1.4, CAP-1, D-9, D-11). Since story 1.10 (spec 5, D-8) it is opened
+// from Users' "Invite a person" and loaded only then. A labelled dialog: focus moves into it, Tab
+// stays inside, and Escape or Close returns focus to that button (`onClose`). The link is shown
+// once; closing the panel discards it (D-9). Story 1.10: each invite names the account the page
+// shows (`accountId`, the page binding, D-6), so the server refuses it if another account has signed
+// in since; the projects section (D-6) offers each project of the projects read with Not added,
+// Editor or Viewer, and the chosen ones are sent as `projects`. Every refusal keeps what was entered
+// and sends nothing again (D-18).
 
 const EMPTY = { email: '', name: '', role: 'standard' };
 const COPY_FAILED = 'Select the link and copy it.';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), [tabindex]:not([tabindex="-1"])';
 
-function InviteForm({ onInvited, onSessionLost, onAccountChanged }) {
+/**
+ * The projects section (D-6): the projects read's list (an administrator's: every project), each with
+ * Not added (the default), Editor and Viewer. `projects` is `{ state: 'loading' }`, `{ state:
+ * 'failed' }` or `{ state: 'loaded', list }`; `choices` maps a project's id to `editor` or `viewer`;
+ * `line` is a refusal's line (D-18), which the section shows and is described by. While it is shown,
+ * each chosen project's choice (Editor or Viewer), a radio group (a role that supports
+ * `aria-invalid`, which the section's plain group does not), is marked invalid and described by it
+ * too; a project left at Not added was not part of what was refused (pull request 21, round 1,
+ * finding 4).
+ */
+function ProjectsSection({ projects, choices, onChoose, line, sectionRef }) {
+  const hintId = useId();
+  const lineId = useId();
+  const groupName = useId();
+  return (
+    <fieldset
+      ref={sectionRef} tabIndex={-1} className="invite-projects"
+      aria-describedby={line ? `${hintId} ${lineId}` : hintId}
+    >
+      <legend>{TEXT.projectsHeading}</legend>
+      <p id={hintId} className="invite-hint">{TEXT.projectsHint}</p>
+      {line && <p id={lineId} className="invite-field-error">{line}</p>}
+      {projects.state === 'failed' && <p role="status" className="invite-projects-note">{TEXT.projectsNotLoaded}</p>}
+      {projects.state === 'loaded' && projects.list.length === 0 && <p className="invite-projects-note">{TEXT.noProjects}</p>}
+      {projects.state === 'loaded' && projects.list.length > 0 && (
+        <ul className="invite-project-list">
+          {projects.list.map((project) => (
+            <li key={project.id}>
+              <fieldset
+                className="invite-project" role="radiogroup" aria-labelledby={`${groupName}-${project.id}-name`}
+                aria-invalid={line && choices[project.id] ? true : undefined}
+                aria-describedby={line && choices[project.id] ? lineId : undefined}
+              >
+                <legend id={`${groupName}-${project.id}-name`}>{project.name}</legend>
+                <div className="invite-project-roles">
+                  {INVITATION_PROJECT_ROLES.map(([value, label]) => (
+                    <label key={value} className="invite-radio">
+                      <input
+                        type="radio" name={`${groupName}-${project.id}`} value={value}
+                        checked={(choices[project.id] ?? 'none') === value} onChange={() => onChoose(project.id, value)}
+                      />
+                      <span>{label}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            </li>
+          ))}
+        </ul>
+      )}
+    </fieldset>
+  );
+}
+
+function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountChanged, loadProjects }) {
   const [values, setValues] = useState(EMPTY);
   const [errors, setErrors] = useState({});
   const [general, setGeneral] = useState({ message: '' });
   const [sending, setSending] = useState(false);
+  // The projects read and the choices made in it (D-6), and a refusal's line for the section (D-18).
+  const [projects, setProjects] = useState({ state: 'loading' });
+  const [choices, setChoices] = useState({});
+  const [projectsLine, setProjectsLine] = useState({ message: '' });
+  const projectsRef = useRef(null);
+  const projectsRead = useRef(0);
   const inFlight = useRef(false);
   const refs = useRef({});
   const generalRef = useRef(null);
@@ -33,6 +98,38 @@ function InviteForm({ onInvited, onSessionLost, onAccountChanged }) {
   // panel appears once its code has loaded, and the alert once a reply has come.
   useLayoutEffect(() => { refs.current.email?.focus(); }, []);
   useLayoutEffect(() => { if (general.message) generalRef.current?.focus(); }, [general]);
+  useLayoutEffect(() => { if (projectsLine.message) projectsRef.current?.focus(); }, [projectsLine]);
+
+  // Reads the projects; the list shown stays until the answer, so a read again keeps the choices on
+  // screen. Any answer but a list, on the first read, is the failure line: inviting without projects
+  // stays possible.
+  const readProjectList = useCallback(async () => {
+    const mine = ++projectsRead.current;
+    let outcome;
+    try {
+      outcome = await loadProjects();
+    } catch {
+      outcome = { kind: 'failed' };
+    }
+    if (!live.current || mine !== projectsRead.current) return;
+    // A read again that fails (after a chosen project was gone) keeps the list already shown, so the
+    // choices made there stay on screen and are sent (D-18: every refusal keeps what was entered).
+    setProjects((current) => {
+      if (outcome?.kind === 'list') return { state: 'loaded', list: outcome.projects };
+      return current.state === 'loaded' ? current : { state: 'failed' };
+    });
+  }, [loadProjects]);
+  useEffect(() => { readProjectList(); }, [readProjectList]);
+
+  function choose(projectId, role) {
+    setChoices((current) => {
+      const next = { ...current };
+      if (role === 'none') delete next[projectId];
+      else next[projectId] = role;
+      return next;
+    });
+    setProjectsLine((current) => (current.message ? { message: '' } : current));
+  }
 
   const change = (field) => (event) => {
     const value = event.target.value;
@@ -49,16 +146,21 @@ function InviteForm({ onInvited, onSessionLost, onAccountChanged }) {
     event.preventDefault();
     if (inFlight.current) return;
     setGeneral({ message: '' });
+    setProjectsLine({ message: '' });
     const { errors: found, input } = checkInviteFields(values);
     setErrors(found);
     const first = INVITE_FIELDS.find((field) => found[field]);
     if (first) { refs.current[first]?.focus(); return; }
+    // The chosen projects of the list as shown, in its order (D-6); none when it was not read.
+    const chosen = projects.state === 'loaded'
+      ? projects.list.filter((project) => choices[project.id]).map((project) => ({ projectId: project.id, role: choices[project.id] }))
+      : [];
     inFlight.current = true;
     setSending(true);
     let result;
     let lost = null;
     try {
-      result = await submitInvite(input);
+      result = await submitInvite({ accountId, ...input, projects: chosen });
       // Not signed in: nothing is shown until the session read answers (E1); the form stays busy.
       // The read is the page's, so it runs even when the panel has closed meanwhile.
       if (result.kind === 'signedOut') lost = (await onSessionLost?.(result.message)) ?? null;
@@ -66,15 +168,16 @@ function InviteForm({ onInvited, onSessionLost, onAccountChanged }) {
       inFlight.current = false;
       if (live.current) setSending(false);
     }
-    // A demoted administrator's invite (story 1.9's D-10, review finding E11): the session is read,
-    // so the page learns the new role at once; the account menu then closes the panel. The read is
-    // the page's, so it runs even when the panel has closed meanwhile (pull request 20, review round
-    // 1, finding 1).
-    if (result.kind === 'adminOnly') onAccountChanged?.();
-    // Otherwise a reply arriving after the panel closed (the role dropped meanwhile, say) is ignored
-    // (story 1.9's D-10, review finding E13). An invitation the server made is then live without its
-    // link being shown (the ruled limit of E13), unless a demotion closed the panel, which cancels
-    // it (D-8).
+    // A demoted administrator's invite (story 1.9's D-10, review finding E11; story 1.10's D-17), or
+    // one refused `account_changed` (D-18): the session is read, so the page learns the new role or
+    // account at once; the panel stays with what was entered. The read is the page's, so it runs even
+    // when the panel has closed meanwhile (pull request 20, review round 1, finding 1).
+    if (result.kind === 'adminOnly' || result.kind === 'accountChanged') onAccountChanged?.();
+    // A new invitation: the page reads Users again, whether or not the panel is still open (D-8).
+    if (result.kind === 'invited') onCreated?.();
+    // Otherwise a reply arriving after the panel closed is ignored (story 1.9's D-10, review finding
+    // E13). An invitation the server made is then live without its link being shown (the ruled limit
+    // of E13).
     if (!live.current) return;
     if (result.kind === 'invited') return onInvited({ name: input.name.trim(), link: result.link, expiresAt: result.expiresAt });
     if (result.kind === 'signedOut') {
@@ -84,6 +187,17 @@ function InviteForm({ onInvited, onSessionLost, onAccountChanged }) {
     if (result.kind === 'field') {
       setErrors({ [result.field]: result.message ?? INVITE_FIELD_MESSAGES[result.field] });
       refs.current[result.field]?.focus();
+      return;
+    }
+    // A chosen project is gone (D-18): the section's line, focus there, and the list read again; the
+    // other choices stay.
+    if (result.kind === 'projectGone') {
+      setProjectsLine({ message: result.message });
+      readProjectList();
+      return;
+    }
+    if (result.kind === 'projects') {
+      setProjectsLine({ message: result.message });
       return;
     }
     setGeneral({ message: result.message });
@@ -128,6 +242,7 @@ function InviteForm({ onInvited, onSessionLost, onAccountChanged }) {
         ))}
         {fieldError('role')}
       </fieldset>
+      <ProjectsSection projects={projects} choices={choices} onChoose={choose} line={projectsLine.message} sectionRef={projectsRef}/>
       <div ref={generalRef} tabIndex={-1} role="alert" className={general.message ? 'invite-alert' : 'invite-alert invite-alert-empty'}>
         {general.message}
       </div>
@@ -182,19 +297,27 @@ function InviteResult({ result, onAnother }) {
 }
 
 /**
- * The panel. `onClose` closes it and returns focus to the menu trigger; `onSessionLost` takes an
- * invite refused as not signed in: it reads the session first and resolves to the line the form
- * shows, or null (story 1.6, spec 7a2, E1). `onAccountChanged` reads the session after an invite
- * refused `administrator_only`, whether or not the panel is still open. The account menu closes the
- * panel when the role drops, even with a just-made link shown, as the demotion cancelled it (story
- * 1.9's D-10 and D-8; pull request 20, review round 1, finding 2).
+ * The panel. `onClose` closes it and returns focus to Users' "Invite a person"; `onSessionLost`
+ * takes an invite refused as not signed in: it reads the session first and resolves to the line the
+ * form shows, or null (story 1.6, spec 7a2, E1). `onAccountChanged` reads the session after an
+ * invite refused `administrator_only` or `account_changed`, whether or not the panel is still open.
+ * `onInviteCreated` is told of each invitation made (Users is read again, D-8). `accountId` is the
+ * account the page shows, sent with each invite (story 1.10, D-6). `administrator` is the role as the
+ * session now shows it: when it drops, a panel showing a just-made link closes, as the demotion
+ * cancelled that invitation (story 1.9's D-8 as extended; D-17 (a)), while a panel with unsaved
+ * fields stays. `loadProjects` reads the projects (`readProjects` unless given).
  */
-export default function InvitePanel({ onClose, onSessionLost, onAccountChanged }) {
+export default function InvitePanel({ accountId, administrator = true, onClose, onSessionLost, onAccountChanged, onInviteCreated, loadProjects = readProjects }) {
   const headingId = useId();
   const dialog = useRef(null);
   // The link lives only in this state: closing the panel unmounts it and discards the link (D-9).
   const [result, setResult] = useState(null);
   const [form, setForm] = useState(0);
+
+  // The role dropped with a link shown (D-17 (a)): closed before the browser paints that render.
+  useLayoutEffect(() => {
+    if (result && !administrator) onClose();
+  }, [result, administrator, onClose]);
 
   // A layout effect, so Escape and the Tab trap work from the moment the panel can be seen (it
   // appears once its code has loaded; a passive effect could run after a first key press).
@@ -242,7 +365,12 @@ export default function InvitePanel({ onClose, onSessionLost, onAccountChanged }
         </div>
         {result
           ? <InviteResult result={result} onAnother={() => { setResult(null); setForm((count) => count + 1); }}/>
-          : <InviteForm key={form} onInvited={setResult} onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}/>}
+          : (
+            <InviteForm
+              key={form} accountId={accountId} onInvited={setResult} onCreated={onInviteCreated}
+              onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} loadProjects={loadProjects}
+            />
+          )}
       </div>
     </div>,
     document.body,

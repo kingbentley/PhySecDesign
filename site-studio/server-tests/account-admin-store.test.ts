@@ -53,18 +53,28 @@ describe("the account administration operations (story 1.9, D-4)", { timeout: 12
   it("each accepts only its own route, and refuses another route's gate input or none internal_error, writing nothing", async () => {
     expect(ACCOUNT_ADMIN_ROUTES).toEqual({
       listAccounts: ["accounts"],
+      // Story 1.10, spec 1 (D-2).
+      accountDetail: ["accountDetail"],
       changeAccountRole: ["accountRole"],
       deactivateAccount: ["accountDeactivate"],
       reactivateAccount: ["accountReactivate"],
+      // Story 1.10, spec 2 (D-10, D-11, D-16).
+      renameAccount: ["accountRename"],
+      changeAccountEmail: ["accountEmail"],
+      signAccountOut: ["accountSignOut"],
     });
     const admin = await gateAdministrator("account-admin-store-routes");
     const person = await gateAccountOn(admin.installed, { email: "pat@acme.test", name: "Pat Person" });
     const gateFor = (route: string) => gateInputFor(route, admin.cookies, { account: ROUTES[route as keyof typeof ROUTES]?.bindsAccount ? admin.accountId : null });
     const extras: Record<keyof typeof ACCOUNT_ADMIN_ROUTES, Record<string, unknown>> = {
       listAccounts: {},
+      accountDetail: { userId: person.accountId },
       changeAccountRole: { userId: person.accountId, role: "administrator", version: 1 },
       deactivateAccount: { userId: person.accountId, version: 1 },
       reactivateAccount: { userId: person.accountId, version: 1 },
+      renameAccount: { userId: person.accountId, name: "Pat Renamed", version: 1 },
+      changeAccountEmail: { userId: person.accountId, email: "pat.new@acme.test", version: 1 },
+      signAccountOut: { userId: person.accountId },
     };
     const before = await userRows(admin.installed);
     // Each other's route, project-less gated routes of other operations, a route that declares a
@@ -88,6 +98,20 @@ describe("the account administration operations (story 1.9, D-4)", { timeout: 12
       value: { id: person.accountId, role: "administrator", version: 2 },
     });
     expect(await call(admin, "listAccounts", { gate: gateFor("accounts") })).toMatchObject({ ok: true });
+    expect(await call(admin, "accountDetail", { gate: gateFor("accountDetail"), ...extras.accountDetail })).toMatchObject({ ok: true, value: { id: person.accountId } });
+    // Story 1.10, spec 2: the three changes, each through its own route, at the version the role change left.
+    expect(await call(admin, "renameAccount", { gate: gateFor("accountRename"), ...extras.renameAccount, version: 2 })).toMatchObject({
+      ok: true,
+      value: { id: person.accountId, name: "Pat Renamed", version: 3 },
+    });
+    expect(await call(admin, "changeAccountEmail", { gate: gateFor("accountEmail"), ...extras.changeAccountEmail, version: 3 })).toMatchObject({
+      ok: true,
+      value: { id: person.accountId, email: "pat.new@acme.test", version: 4 },
+    });
+    expect(await call(admin, "signAccountOut", { gate: gateFor("accountSignOut"), ...extras.signAccountOut })).toMatchObject({
+      ok: true,
+      value: { id: person.accountId, version: 4 },
+    });
   });
 
   it("users.version is created with the users table, NOT NULL with 1 for a new account (deferred row B4)", async () => {
@@ -105,7 +129,7 @@ describe("the last-administrator rule in the store (story 1.9, D-5; CA-23)", { t
     const admin = await gateAdministrator("account-admin-store-ca23");
     const dee = await gateAccountOn(admin.installed, { email: "dee@acme.test", name: "Dee Inactive", role: "administrator" });
     await setInactive(admin.installed, dee.accountId);
-    const invited = await call(admin, "createInvitation", { email: "ivy@acme.test", name: "Ivy Invited", role: "administrator", gate: gateInputFor("invite", admin.cookies) });
+    const invited = await call(admin, "createInvitation", { email: "ivy@acme.test", name: "Ivy Invited", role: "administrator", gate: gateInputFor("invite", admin.cookies, { account: admin.accountId }) });
     expect(invited.ok).toBe(true);
     const invitations = () => runInDurableObject(admin.installed.stub, (_instance, state) => JSON.stringify(state.storage.sql.exec(`SELECT * FROM ${INVITATIONS_TABLE}`).toArray()));
     const before = { users: await userRows(admin.installed), invitations: await invitations() };

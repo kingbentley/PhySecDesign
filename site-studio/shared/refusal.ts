@@ -46,6 +46,9 @@ export const REFUSALS = {
   // Invitations (story 1.4, D-3, D-6, D-11). One refusal for a link that is used, replaced,
   // expired, unknown or malformed.
   invitation_email_taken: { status: 409, message: "That email already has an account." },
+  // Inviting the email of a deactivated account (story 1.10, D-9; CA-10; wording.md): names the field
+  // `email` and writes nothing. An active account's email keeps `invitation_email_taken`.
+  invitation_account_deactivated: { status: 409, message: "That email belongs to a deactivated account. Reactivate it in Users instead." },
   invitation_unusable: {
     status: 410,
     message:
@@ -109,6 +112,11 @@ export const REFUSALS = {
     status: 409,
     message: "This is the only active administrator. Make another person an administrator first. Nothing was changed.",
   },
+  // The administrator's email change (story 1.10, D-11; wording.md): an email another account holds,
+  // active or deactivated, and an email a live invitation is waiting for. Each names the field
+  // `email` and writes nothing.
+  account_email_taken: { status: 409, message: "Another account already uses that email. Nothing was changed." },
+  account_email_invited: { status: 409, message: "An invitation is waiting for that email. Nothing was changed." },
   // A password change whose current password was wrong, or whose ticket is missing, used, expired,
   // of another purpose or of another account (story 1.6, D-5); the counts are left raised.
   account_password_wrong: { status: 403, message: "That password is not correct." },

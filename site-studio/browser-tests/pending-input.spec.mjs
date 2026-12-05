@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import { PROTOTYPE_PATH, answerPrototypeProject } from "./project-test-helpers.mjs";
+import { openInvitePanel } from "./invite-helpers.mjs";
 import {
   SIGN_IN_ADMIN,
   accountThroughApi,
@@ -778,14 +779,6 @@ test("Header stacking: the header is raised only while the account menu is open;
   expect(await headerLayer(page)).toBe("600");
   expect(await drawnOverTrigger(page)).toMatchObject({ inHeader: false, layer: "my-account-backdrop" });
   await closeMyAccount(page);
-  // The invite panel: the same.
-  await page.locator(".account-trigger").click();
-  await page.getByRole("button", { name: "Invite a person" }).click();
-  await expect(page.getByRole("dialog", { name: "Invite a person" })).toBeVisible();
-  expect(await headerLayer(page)).toBe("600");
-  expect(await drawnOverTrigger(page)).toMatchObject({ inHeader: false, layer: "invite-backdrop" });
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog", { name: "Invite a person" })).toHaveCount(0);
   // The app's own modal (a native modal dialog, in the top layer): drawn over the header, and the
   // menu cannot be opened beneath it.
   await page.locator(".account-trigger").click();
@@ -794,6 +787,13 @@ test("Header stacking: the header is raised only while the account menu is open;
   await expect(page.getByRole("dialog", { name: "Export design" })).toBeVisible();
   expect(await headerLayer(page)).toBe("600");
   expect(await drawnOverTrigger(page)).toMatchObject({ inHeader: false, layer: "DIALOG" });
+  // The invite panel, opened from Users (story 1.10, D-8), whose header is the same app header: the
+  // same as My account.
+  await openInvitePanel(page);
+  expect(await headerLayer(page)).toBe("600");
+  expect(await drawnOverTrigger(page)).toMatchObject({ inHeader: false, layer: "invite-backdrop" });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Invite a person" })).toHaveCount(0);
 });
 
 // Pull request 14, review round 1.

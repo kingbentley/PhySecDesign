@@ -220,12 +220,12 @@ describe("the idle limit (D-2; criteria 8, 18)", () => {
 
   it("is inherited by the operations that find the account by its session (two-step state, an invitation)", async () => {
     const name = "idle-inherited";
-    await seedUser(name);
+    const accountId = await seedUser(name);
     const { cookies } = await signInAt(name, T0);
     const key = newDeploymentKey();
     const state = (now: number) => inObject(name, (i) => i.twoStep.twoStepState(twoStepStateInput.parse({ gate: gateInputFor("twoStepState", cookies), deploymentKey: key }), TWO_STEP_ROUTES.twoStepState, now));
     const invite = (now: number) =>
-      inObject(name, (i) => i.invitations.createInvitation({ email: `p${now}@acme.test`, name: "Pat Person", role: "standard", gate: gateInputFor("invite", cookies) }, INVITATION_ROUTES.createInvitation, now));
+      inObject(name, (i) => i.invitations.createInvitation({ email: `p${now}@acme.test`, name: "Pat Person", role: "standard", gate: gateInputFor("invite", cookies, { account: accountId }) }, INVITATION_ROUTES.createInvitation, now));
     expect((await state(T0 + IDLE_LIMIT_MS - 1)).ok).toBe(true);
     expect((await invite(T0 + IDLE_LIMIT_MS - 1)).ok).toBe(true);
     expect(await state(T0 + IDLE_LIMIT_MS)).toEqual({ ok: false, code: "not_signed_in" });
@@ -234,7 +234,7 @@ describe("the idle limit (D-2; criteria 8, 18)", () => {
 
   it("the session read and an invitation decide with the deciding clock, read once after their cryptography (review round 1)", async () => {
     const name = "idle-deciding-clock";
-    await seedUser(name);
+    const accountId = await seedUser(name);
     const { cookies } = await signInAt(name, T0);
     let readings = 0;
     const atLimit = () => (readings += 1, T0 + IDLE_LIMIT_MS);
@@ -243,7 +243,7 @@ describe("the idle limit (D-2; criteria 8, 18)", () => {
     expect(info).toMatchObject({ signedIn: false, clearSession: true });
     expect(readings).toBe(1);
     const invited = await inObject(name, (i) =>
-      i.invitations.createInvitation({ email: "pat.clock@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", cookies) }, INVITATION_ROUTES.createInvitation, T0 + IDLE_LIMIT_MS - 1, atLimit),
+      i.invitations.createInvitation({ email: "pat.clock@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", cookies, { account: accountId }) }, INVITATION_ROUTES.createInvitation, T0 + IDLE_LIMIT_MS - 1, atLimit),
     );
     expect(invited).toEqual({ ok: false, code: "not_signed_in" });
     expect(readings).toBe(2);
@@ -253,7 +253,7 @@ describe("the idle limit (D-2; criteria 8, 18)", () => {
       signedIn: false,
     });
     expect(
-      await inObject(name, (i) => i.invitations.createInvitation({ email: "pat.early@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", cookies) }, INVITATION_ROUTES.createInvitation, T0 + IDLE_LIMIT_MS, () => T0)),
+      await inObject(name, (i) => i.invitations.createInvitation({ email: "pat.early@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", cookies, { account: accountId }) }, INVITATION_ROUTES.createInvitation, T0 + IDLE_LIMIT_MS, () => T0)),
     ).toEqual({ ok: false, code: "not_signed_in" });
     // A session still live at the deciding time succeeds.
     const fresh = await signInAt(name, T0 + 2 * DAY);
@@ -261,7 +261,7 @@ describe("the idle limit (D-2; criteria 8, 18)", () => {
       signedIn: true,
     });
     expect(
-      (await inObject(name, (i) => i.invitations.createInvitation({ email: "pat.live@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", fresh.cookies) }, INVITATION_ROUTES.createInvitation, T0 + 2 * DAY, () => T0 + 2 * DAY + MINUTE))).ok,
+      (await inObject(name, (i) => i.invitations.createInvitation({ email: "pat.live@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", fresh.cookies, { account: accountId }) }, INVITATION_ROUTES.createInvitation, T0 + 2 * DAY, () => T0 + 2 * DAY + MINUTE))).ok,
     ).toBe(true);
   });
 });
@@ -425,7 +425,7 @@ describe("session details (D-3, D-4)", () => {
 
   it("the operations that write a session take the client in their input: completeSignIn and acceptInvitation", async () => {
     const name = "details-operations";
-    await seedUser(name);
+    const accountId = await seedUser(name);
     const call = (operation: string, input: unknown) => callObject(env.INSTALLATION, idFor(name), operation, input);
     const attempt = await call("signInAttempt", { email: EMAIL, address: ADDRESS, cookies: {} });
     if (!attempt.ok) throw new Error(attempt.body.error.code);
@@ -435,7 +435,7 @@ describe("session details (D-3, D-4)", () => {
     expect(await detailsOf(name, await sessionTokenHash(signedIn.sessionToken))).toEqual(CLIENT);
 
     const cookies = { [sessionCookieName(signedIn.identifier)]: signedIn.sessionToken };
-    const created = await call("createInvitation", { email: "pat@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", cookies) });
+    const created = await call("createInvitation", { email: "pat@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", cookies, { account: accountId }) });
     if (!created.ok) throw new Error(created.body.error.code);
     const passwordHash = { algorithm: "scrypt", n: 131_072, r: 8, p: 1, keyLength: 32, salt: randomBase64(16), hash: randomBase64(32) };
     const accepted = await call("acceptInvitation", {
@@ -556,9 +556,9 @@ describe("no details row without its session (D-3)", () => {
 
   it("an accepted invitation that presents a session removes that session's details", async () => {
     const name = "orphan-accept";
-    await seedUser(name);
+    const accountId = await seedUser(name);
     const first = await signInAt(name, T0, { client: CLIENT });
-    const created = valueOf(await inObject(name, (i) => i.invitations.createInvitation({ email: "pat@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", first.cookies) }, INVITATION_ROUTES.createInvitation, T0 + SECOND)));
+    const created = valueOf(await inObject(name, (i) => i.invitations.createInvitation({ email: "pat@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", first.cookies, { account: accountId }) }, INVITATION_ROUTES.createInvitation, T0 + SECOND)));
     const passwordHash = { algorithm: "scrypt", n: 131_072, r: 8, p: 1, keyLength: 32, salt: randomBase64(16), hash: randomBase64(32) };
     const input = acceptInvitationInput.parse({ secretHash: await invitationSecretHash(created.secret), name: "Pat Person", passwordHash, cookies: first.cookies, client: CLIENT });
     valueOf(await inObject(name, (i) => i.invitations.acceptInvitation(input, T0 + 2 * SECOND)));
@@ -769,10 +769,10 @@ describe("the deciding clock through the installation object's operations (pull 
 
   it("sessionInfo and createInvitation read it after hashing: a session that goes idle meanwhile is signed out and invites nobody", async () => {
     const name = "operation-clock-read";
-    await seedUser(name);
+    const accountId = await seedUser(name);
     const { cookies } = await signInAt(name, Date.now());
     expect(await runWithJump(name, "sessionInfo", { cookies }, IDLE_LIMIT_MS + MINUTE)).toMatchObject({ ok: true, value: { signedIn: false } });
-    expect(await runWithJump(name, "createInvitation", { email: "pat.op@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", cookies) }, IDLE_LIMIT_MS + MINUTE)).toEqual({
+    expect(await runWithJump(name, "createInvitation", { email: "pat.op@acme.test", name: "Pat Person", role: "standard", gate: gateInputFor("invite", cookies, { account: accountId }) }, IDLE_LIMIT_MS + MINUTE)).toEqual({
       ok: false,
       code: "not_signed_in",
     });

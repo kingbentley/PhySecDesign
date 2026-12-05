@@ -1,0 +1,353 @@
+import { expect, test } from "@playwright/test";
+import { signInServers } from "./playwright.config.mjs";
+import { SECOND, secondServerProjects, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
+import { USERS_PATH, inviteButton, invitePanel, openInvitePanel } from "./invite-helpers.mjs";
+import { emailFor as emailForSpec, expectAccessible, focusedOnAppear, watchFocusOnAppear } from "./two-step-helpers.mjs";
+
+// The invite panel in Users (story 1.10, spec 5; D-6, D-8, D-9, D-17, D-18; criterion 3, supporting
+// 4, 9, 12 and 13; deferred row A6) against the real built Worker, on each project's second sign-in
+// server (`signInServers(project)[1]`), where real accounts may be made (story 1.7's D-11). Accounts,
+// projects, role changes and deactivations are made through the routes from separate request
+// contexts, as SECOND; the browser keeps its own cookie. Each test makes its own accounts with emails
+// no other spec uses. The two rows of a role dropped under the panel ("Demoted, sends" and
+// "Demoted, link shown") are account-state.spec.mjs's, which already held them for the menu's panel.
+// No test here makes a refused sign-in. Every password here is made up for the test; none is printed.
+
+// One at a time (the config's single worker); every test makes its own accounts. Each sign-in runs
+// a slow scrypt hash.
+test.describe.configure({ timeout: 180_000 });
+
+const APP = { "x-site-survey-design": "1" };
+const PASSWORD = "a users-invite tester's long passphrase";
+const SESSION_PATH = "/api/v1/session";
+const INVITE_PATH = "/api/v1/invitations";
+const PROJECTS_PATH = "/api/v1/projects";
+const ENDED_HEADING = "Your session has ended";
+const ACCESS_CHANGED = "Your access does not allow this, or it has changed. Nothing was changed.";
+const DEACTIVATED_EMAIL = "That email belongs to a deactivated account. Reactivate it in Users instead.";
+const PROJECT_GONE = "Not saved: one of the chosen projects is no longer on this installation. The list was read again.";
+const NO_PROJECTS = "There are no projects yet.";
+const PROJECTS_NOT_LOADED = "Projects could not be loaded. You can invite without them, or close and try again.";
+const HINT = "They are added to these projects when they accept the invitation.";
+const ACCOUNT_CHANGED = "This page was showing a different account from the one now signed in. Nothing was changed.";
+const INVITE_NOT_LOADED = "The invite panel could not be loaded. Check the connection and try again.";
+
+const server = (testInfo) => signInServers(testInfo.project.name)[1];
+const emailFor = (label, testInfo) => emailForSpec(label, testInfo, "usersinvite");
+const menuButton = (page) => page.locator(".account-trigger");
+const endedDialog = (page) => page.getByRole("dialog", { name: ENDED_HEADING });
+const usersTable = (page) => page.getByRole("table", { name: "People on this installation" });
+const rowFor = (page, email) => usersTable(page).getByRole("row").filter({ has: page.getByRole("cell", { name: email, exact: true }) });
+const projectsSection = (page) => invitePanel(page).getByRole("group", { name: "Projects (optional)" });
+const projectChoice = (page, name) => projectsSection(page).getByRole("radiogroup", { name, exact: true });
+const matchers = new Map();
+/** One matcher per path, so `page.unroute` removes what `page.route` added. */
+const pathIs = (path) => {
+  if (!matchers.has(path)) matchers.set(path, (url) => new URL(url).pathname === path);
+  return matchers.get(path);
+};
+
+/** Every request the page sends with `method` to `path`, from now on. */
+function watch(page, method, path) {
+  const seen = [];
+  page.on("request", (request) => { if (request.method() === method && new URL(request.url()).pathname === path) seen.push(request); });
+  return seen;
+}
+
+/** An administrator's API as SECOND, from a request context of its own. */
+async function administratorApi(playwright, origin) {
+  const api = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  await signInThroughApi({ request: api }, origin, SECOND);
+  const { accountId } = await (await api.get(`${origin}${SESSION_PATH}`, { headers: APP })).json();
+  const headers = { origin, ...APP };
+  async function entry(email) {
+    const reply = await api.get(`${origin}/api/v1/accounts`, { headers: APP });
+    expect(reply.status(), "the accounts read").toBe(200);
+    const found = (await reply.json()).accounts.find((account) => account.email === email);
+    expect(found, `an account for ${email}`).toBeTruthy();
+    return found;
+  }
+  return {
+    async deactivate(email) {
+      const { id, version } = await entry(email);
+      const reply = await api.post(`${origin}/api/v1/accounts/deactivate`, { headers, data: { accountId, userId: id, version } });
+      expect(reply.status(), "deactivating through the API").toBe(200);
+    },
+    async invite({ email, name, role }) {
+      const reply = await api.post(`${origin}${INVITE_PATH}`, { headers, data: { accountId, email, name, role } });
+      expect(reply.status(), "inviting through the API").toBe(200);
+      return (await reply.json()).link;
+    },
+    dispose: () => api.dispose(),
+  };
+}
+
+/** Runs `act` with SECOND's API, from a request context used once. */
+async function asSecond(playwright, origin, act) {
+  const api = await administratorApi(playwright, origin);
+  try {
+    return await act(api);
+  } finally {
+    await api.dispose();
+  }
+}
+
+/** Accepts the invitation `link` from a request context of its own; answers that context, signed in as the new account. */
+async function acceptThroughApi(playwright, origin, link, name) {
+  const person = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  const accept = await person.post(`${origin}/api/v1/invitations/accept`, {
+    headers: { origin, ...APP },
+    data: { secret: new URL(link).hash.slice(1), name, password: PASSWORD },
+  });
+  expect(accept.status(), "accepting through the API").toBe(200);
+  return person;
+}
+
+/** Makes an account with `role` through an invitation from SECOND. Answers `{ email, name, password }`. */
+async function accountThroughApi(playwright, origin, { email, name, role }) {
+  const link = await asSecond(playwright, origin, (api) => api.invite({ email, name, role }));
+  const person = await acceptThroughApi(playwright, origin, link, name);
+  await person.dispose();
+  return { email, name, password: PASSWORD };
+}
+
+/** Signs the browser in through the API as `person` (SECOND unless given) and opens Users. */
+async function openUsers(page, origin, person = SECOND) {
+  await signInThroughApi(page.context(), origin, person);
+  await page.goto(`${origin}${USERS_PATH}`);
+  await expect(page.getByTestId("account-name")).toHaveText(person.name);
+  await expect(inviteButton(page)).toBeVisible();
+}
+
+async function fillInvite(page, { email, name }) {
+  await invitePanel(page).getByLabel("Email").fill(email);
+  await invitePanel(page).getByLabel("Name").fill(name);
+}
+
+test.beforeEach(async ({ request }, testInfo) => {
+  await setUpSecondServer(request, server(testInfo));
+});
+
+test("Menu, Open, Escape: the account menu has no Invite a person; Users' Invite a person opens the panel with focus on Email, the projects section and axe; Escape and Close return focus to it (criterion 3; D-6, D-8)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  await secondServerProjects(playwright, origin, [`Menu one ${testInfo.project.name}`, `Menu two ${testInfo.project.name}`]);
+  await openUsers(page, origin);
+  // Menu: no invite item; Projects, Administration, My account (and Sign out).
+  await menuButton(page).click();
+  await expect(page.locator(".account-panel .account-item")).toHaveText(["Projects", "Administration", "My account"]);
+  await expect(page.locator(".account-panel").getByRole("button", { name: "Invite a person" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  // Open: the panel appears once its code has loaded, with focus on Email as it appears.
+  await watchFocusOnAppear(page, "field", "Email");
+  await inviteButton(page).click();
+  const panel = invitePanel(page);
+  await expect(panel).toBeVisible();
+  await expect(panel).toHaveAttribute("aria-modal", "true");
+  await expect(panel.getByLabel("Email")).toBeFocused();
+  expect(await focusedOnAppear(page, "Email"), "the Email field has focus as it appears").toBe(true);
+  await expect(panel.getByLabel("Name")).toBeVisible();
+  await expect(panel.getByRole("radio", { name: "Standard user" })).toBeChecked();
+  // The projects section: each project with Not added (chosen), Editor, Viewer.
+  await expect(projectsSection(page)).toHaveAccessibleDescription(HINT);
+  const first = projectChoice(page, `Menu one ${testInfo.project.name}`);
+  await expect(first.getByRole("radio")).toHaveCount(3);
+  await expect(first.getByRole("radio", { name: "Not added" })).toBeChecked();
+  await expect(first.getByRole("radio", { name: "Editor" })).not.toBeChecked();
+  await expect(first.getByRole("radio", { name: "Viewer" })).not.toBeChecked();
+  await expectAccessible(page, ".invite-panel");
+  // Tab stays inside the panel.
+  for (let index = 0; index < 4; index += 1) {
+    await page.keyboard.press("Shift+Tab");
+    expect(await panel.evaluate((element) => element.contains(document.activeElement)), "focus stays in the panel").toBe(true);
+  }
+  // Escape: the panel closes, focus on Users' Invite a person (moved there by script).
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(inviteButton(page)).toBeFocused();
+  await openInvitePanel(page);
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(inviteButton(page)).toBeFocused();
+});
+
+test("Projects: P1 chosen as Editor is sent; the link is shown, Users is read again with an Invited row of 1 project, and the accepted invitee has P1 as Editor (criterion 3, supporting 4; D-6)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  // Two, never one: a sign-in landing with exactly one project opens it (story 1.7's D-5).
+  const [p1] = await secondServerProjects(playwright, origin, [`Invite P1 ${testInfo.project.name}`, `Invite P2 ${testInfo.project.name}`]);
+  const invitee = { email: emailFor("projects", testInfo), name: "Pia Projects" };
+  await openUsers(page, origin);
+  await openInvitePanel(page);
+  await fillInvite(page, invitee);
+  await projectChoice(page, p1.name).getByRole("radio", { name: "Editor" }).check();
+  const invites = watch(page, "POST", INVITE_PATH);
+  const usersReads = watch(page, "GET", "/api/v1/accounts");
+  await invitePanel(page).getByRole("button", { name: "Create invitation" }).click();
+  const link = invitePanel(page).getByLabel(`Invitation link for ${invitee.name}`);
+  await expect(link).toBeVisible();
+  expect(invites.length, "one invite").toBe(1);
+  expect(invites[0].postDataJSON().projects, "the chosen project is sent").toEqual([{ projectId: p1.id, role: "editor" }]);
+  await expect.poll(() => usersReads.length, { message: "Users is read again" }).toBeGreaterThan(0);
+  await expect(rowFor(page, invitee.email).locator("td").nth(4)).toHaveText("1 project");
+  const made = await link.inputValue();
+  const person = await acceptThroughApi(playwright, origin, made, invitee.name);
+  try {
+    const list = await (await person.get(`${origin}${PROJECTS_PATH}`, { headers: APP })).json();
+    expect(list.projects.map(({ id, role }) => ({ id, role })), "the invitee's projects").toEqual([{ id: p1.id, role: "editor" }]);
+  } finally {
+    await person.dispose();
+  }
+});
+
+test("No projects; projects fail: an empty list and a failed read each show their line, and inviting without projects works (D-6)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  await openUsers(page, origin);
+  const invites = watch(page, "POST", INVITE_PATH);
+  // None: the read answers an empty list.
+  await page.route(pathIs(PROJECTS_PATH), (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ canCreate: true, projects: [] }) }));
+  await openInvitePanel(page);
+  await expect(projectsSection(page)).toContainText(NO_PROJECTS);
+  await expect(projectsSection(page).getByRole("radio")).toHaveCount(0);
+  await fillInvite(page, { email: emailFor("noprojects", testInfo), name: "Noa Noprojects" });
+  await invitePanel(page).getByRole("button", { name: "Create invitation" }).click();
+  await expect(invitePanel(page).getByLabel("Invitation link for Noa Noprojects")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.unroute(pathIs(PROJECTS_PATH));
+  // Fails: the read is aborted.
+  await page.route(pathIs(PROJECTS_PATH), (route) => route.abort("failed"));
+  await openInvitePanel(page);
+  await expect(projectsSection(page)).toContainText(PROJECTS_NOT_LOADED);
+  await expect(projectsSection(page)).not.toContainText(NO_PROJECTS);
+  await fillInvite(page, { email: emailFor("projectsfail", testInfo), name: "Fay Projectsfail" });
+  await invitePanel(page).getByRole("button", { name: "Create invitation" }).click();
+  await expect(invitePanel(page).getByLabel("Invitation link for Fay Projectsfail")).toBeVisible();
+  expect(invites.map((request) => request.postDataJSON().projects ?? []), "no projects sent").toEqual([[], []]);
+  await page.unroute(pathIs(PROJECTS_PATH));
+});
+
+test("Project gone: an invite answered project_not_found on projects shows wording.md's line, focus on the section, the list read again without the gone project, every other field and choice kept, nothing sent again (D-18)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const [p1, p2] = await secondServerProjects(playwright, origin, [`Gone P1 ${testInfo.project.name}`, `Gone P2 ${testInfo.project.name}`]);
+  const invitee = { email: emailFor("gone", testInfo), name: "Gus Gone" };
+  await openUsers(page, origin);
+  await openInvitePanel(page);
+  await fillInvite(page, invitee);
+  await invitePanel(page).getByRole("radio", { name: "Administrator" }).check();
+  await projectChoice(page, p1.name).getByRole("radio", { name: "Viewer" }).check();
+  await projectChoice(page, p2.name).getByRole("radio", { name: "Editor" }).check();
+  await page.route(pathIs(INVITE_PATH), (route) => route.fulfill({
+    status: 404, contentType: "application/json",
+    body: JSON.stringify({ error: { code: "project_not_found", message: "This project is not on this installation, or you do not have access to it.", field: "projects" } }),
+  }));
+  // The read again answers the list without P1, as if it had been removed meanwhile.
+  await page.route(pathIs(PROJECTS_PATH), async (route) => {
+    const reply = await route.fetch();
+    const body = await reply.json();
+    await route.fulfill({ response: reply, json: { ...body, projects: body.projects.filter((project) => project.id !== p1.id) } });
+  });
+  const projectReads = watch(page, "GET", PROJECTS_PATH);
+  const invites = watch(page, "POST", INVITE_PATH);
+  await invitePanel(page).getByRole("button", { name: "Create invitation" }).click();
+  await expect(projectsSection(page)).toContainText(PROJECT_GONE);
+  await expect(projectsSection(page)).toBeFocused();
+  await expect.poll(() => projectReads.length, { message: "the projects are read again" }).toBe(1);
+  await expect(projectChoice(page, p1.name)).toHaveCount(0);
+  await expect(projectChoice(page, p2.name).getByRole("radio", { name: "Editor" })).toBeChecked();
+  await expect(invitePanel(page).getByLabel("Email")).toHaveValue(invitee.email);
+  await expect(invitePanel(page).getByLabel("Name")).toHaveValue(invitee.name);
+  await expect(invitePanel(page).getByRole("radio", { name: "Administrator" })).toBeChecked();
+  await expect(invitePanel(page).getByRole("textbox", { name: /Invitation link/ })).toHaveCount(0);
+  expect(invites.length, "one invite request, nothing sent again").toBe(1);
+  // Sent in the list's order (by name: P1, then P2).
+  expect(invites[0].postDataJSON().projects).toEqual([{ projectId: p1.id, role: "viewer" }, { projectId: p2.id, role: "editor" }]);
+  await expectAccessible(page, ".invite-panel");
+  await page.unroute(pathIs(INVITE_PATH));
+  await page.unroute(pathIs(PROJECTS_PATH));
+});
+
+test("Other refusals: account_changed shows \"Not saved: \" and its message and brings the session read; invalid_input naming a project's role is the section's \"Not saved:\" line with focus there, each chosen project's choice marked invalid until a new choice; every field kept (D-18; pull request 21, round 1, finding 4)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const [p1] = await secondServerProjects(playwright, origin, [`Refused P1 ${testInfo.project.name}`, `Refused P2 ${testInfo.project.name}`]);
+  await openUsers(page, origin);
+  await openInvitePanel(page);
+  await fillInvite(page, { email: emailFor("refused", testInfo), name: "Rex Refused" });
+  await projectChoice(page, p1.name).getByRole("radio", { name: "Editor" }).check();
+  let reply = { status: 409, error: { code: "account_changed", message: ACCOUNT_CHANGED } };
+  await page.route(pathIs(INVITE_PATH), (route) => route.fulfill({ status: reply.status, contentType: "application/json", body: JSON.stringify({ error: reply.error }) }));
+  const sessionReads = watch(page, "GET", SESSION_PATH);
+  await invitePanel(page).getByRole("button", { name: "Create invitation" }).click();
+  await expect(invitePanel(page).getByRole("alert")).toHaveText(`Not saved: ${ACCOUNT_CHANGED}`);
+  await expect.poll(() => sessionReads.length, { message: "the refusal brought a session read" }).toBeGreaterThan(0);
+  await expect(invitePanel(page).getByLabel("Name")).toHaveValue("Rex Refused");
+  await expect(projectChoice(page, p1.name).getByRole("radio", { name: "Editor" })).toBeChecked();
+  // invalid_input naming a path inside `projects`.
+  reply = { status: 400, error: { code: "invalid_input", message: "The request is not valid.", field: "projects.0.role" } };
+  await invitePanel(page).getByRole("button", { name: "Create invitation" }).click();
+  await expect(projectsSection(page)).toContainText("Not saved: The request is not valid.");
+  await expect(projectsSection(page)).toBeFocused();
+  await expect(invitePanel(page).getByRole("alert")).toHaveCount(0);
+  await expect(invitePanel(page).getByLabel("Name")).toHaveValue("Rex Refused");
+  await expect(projectChoice(page, p1.name).getByRole("radio", { name: "Editor" })).toBeChecked();
+  // The refusal is exposed on each project's choice, a radio group, described by the line; the
+  // section keeps its description (pull request 21, round 1, finding 4).
+  await expect(projectChoice(page, p1.name)).toHaveAttribute("aria-invalid", "true");
+  await expect(projectChoice(page, p1.name)).toHaveAccessibleDescription("Not saved: The request is not valid.");
+  // A project left at Not added was not refused.
+  await expect(projectChoice(page, `Refused P2 ${testInfo.project.name}`)).not.toHaveAttribute("aria-invalid", /.*/);
+  await expect(projectsSection(page)).toHaveAccessibleDescription(`${HINT} Not saved: The request is not valid.`);
+  await expectAccessible(page, ".invite-panel");
+  // A new choice clears the line and the mark.
+  await projectChoice(page, p1.name).getByRole("radio", { name: "Viewer" }).check();
+  await expect(projectChoice(page, p1.name)).not.toHaveAttribute("aria-invalid", /.*/);
+  await expect(projectsSection(page)).not.toContainText("Not saved:");
+  await page.unroute(pathIs(INVITE_PATH));
+});
+
+test("Load fails: when the panel's code cannot be loaded, Users says so beside Invite a person, and no panel opens (D-8)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  await openUsers(page, origin);
+  const chunk = /\/assets\/InvitePanel-[^/]*\.js$/;
+  await page.route(chunk, (route) => route.abort("failed"));
+  await inviteButton(page).click();
+  await expect(page.locator(".administration-main").getByRole("alert")).toHaveText(INVITE_NOT_LOADED);
+  await expect(invitePanel(page)).toHaveCount(0);
+  await page.unroute(chunk);
+});
+
+test("Deactivated email: inviting a deactivated account's email shows its message by the Email field, with focus there, and no \"Not saved:\" (D-9, D-18)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const gone = await accountThroughApi(playwright, origin, { email: emailFor("deactivated", testInfo), name: "Dee Deactivated", role: "standard" });
+  await asSecond(playwright, origin, (api) => api.deactivate(gone.email));
+  await openUsers(page, origin);
+  await openInvitePanel(page);
+  await fillInvite(page, { email: gone.email, name: "Dee Again" });
+  await invitePanel(page).getByRole("button", { name: "Create invitation" }).click();
+  const email = invitePanel(page).getByLabel("Email");
+  await expect(email).toHaveAttribute("aria-invalid", "true");
+  await expect(email).toHaveAccessibleDescription(DEACTIVATED_EMAIL);
+  await expect(email).toBeFocused();
+  await expect(email).toHaveValue(gone.email);
+  await expect(invitePanel(page)).not.toContainText("Not saved:");
+  await expect(invitePanel(page).getByRole("textbox", { name: /Invitation link/ })).toHaveCount(0);
+});
+
+test("Unchecked read: a deactivated administrator's invite whose session read fails shows access_changed's own message, not the session-ended dialog (deferred row A6; story 1.9's D-10)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("unchecked", testInfo), name: "Uri Unchecked", role: "administrator" });
+  await openUsers(page, origin, person);
+  await openInvitePanel(page);
+  await fillInvite(page, { email: emailFor("uncheckedinvitee", testInfo), name: "Una Invitee" });
+  await asSecond(playwright, origin, (api) => api.deactivate(person.email));
+  // Every session read fails from now on: the page cannot tell whether the session is live.
+  let sessionReads = 0;
+  await page.route(pathIs(SESSION_PATH), (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    sessionReads += 1;
+    return route.abort("failed");
+  });
+  await invitePanel(page).getByRole("button", { name: "Create invitation" }).click();
+  await expect(invitePanel(page).getByRole("alert")).toHaveText(ACCESS_CHANGED);
+  expect(sessionReads, "the refusal brought a session read, which failed").toBeGreaterThan(0);
+  await expect(endedDialog(page)).toHaveCount(0);
+  await expect(invitePanel(page).getByLabel("Name")).toHaveValue("Una Invitee");
+  await page.unroute(pathIs(SESSION_PATH));
+});

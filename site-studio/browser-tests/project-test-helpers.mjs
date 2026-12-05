@@ -89,7 +89,9 @@ export async function secondServerAdministrator(playwright, origin, { email, nam
   let link;
   try {
     await signInThroughApi({ request: admin }, origin, SECOND);
-    const invite = await admin.post(`${origin}/api/v1/invitations`, { headers: { origin, ...APP }, data: { email, name, role: "administrator" } });
+    // The invite is bound to the page's account (story 1.10, D-6): the session read names it.
+    const { accountId } = await (await admin.get(`${origin}/api/v1/session`, { headers: APP })).json();
+    const invite = await admin.post(`${origin}/api/v1/invitations`, { headers: { origin, ...APP }, data: { accountId, email, name, role: "administrator" } });
     if (invite.status() !== 200) throw new Error(`Inviting through the API answered ${invite.status()}.`);
     ({ link } = await invite.json());
   } finally {

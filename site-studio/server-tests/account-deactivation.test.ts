@@ -160,7 +160,7 @@ async function scene(name: string): Promise<Scene> {
       Date.now() + 5 * 60_000,
     ),
   );
-  const invited = await post(installed.env, ROUTES.invite.path, { email: "ivy@acme.test", name: "Ivy Invited", role: "administrator" }, { cookies: eve.cookies });
+  const invited = await post(installed.env, ROUTES.invite.path, { accountId: eve.accountId, email: "ivy@acme.test", name: "Ivy Invited", role: "administrator" }, { cookies: eve.cookies });
   expect(invited.status, await invited.clone().text()).toBe(200);
   const { link } = (await invited.json()) as { link: string };
 

@@ -46,7 +46,7 @@ import {
 import type { FirstAdministratorCreated, SetupAttemptCounted } from "../installation/setupStore";
 import type { ProjectCreated, ProjectsListed } from "../installation/projectStore";
 import type { ProjectMember, ProjectMembersReply, ProjectReply } from "../../shared/projects";
-import type { AccountEntry, AccountsReply } from "../../shared/accounts";
+import type { AccountDetailReply, AccountEntry, AccountsReply, UsersReadEntry, UsersReadInvitation } from "../../shared/accounts";
 import type {
   AccountSessionsListed,
   OtherSessionsEnded,
@@ -152,6 +152,23 @@ function memberReply(member: ProjectMember): ProjectMember {
 /** One account as the account administration routes answer it (story 1.9, D-4), field by field. */
 function accountEntryReply(account: AccountEntry): AccountEntry {
   return { id: account.id, name: account.name, email: account.email, role: account.role, active: account.active, version: account.version };
+}
+
+/** The Users read's entry (story 1.10, D-2), copied field by field. */
+function usersReadEntryReply(account: UsersReadEntry): UsersReadEntry {
+  return { ...accountEntryReply(account), twoStep: account.twoStep, lastSignedInAt: account.lastSignedInAt, projectCount: account.projectCount };
+}
+
+/** A live invitation as the Users read answers it (story 1.10, D-2), copied field by field: never its secret or hash. */
+function usersReadInvitationReply(invitation: UsersReadInvitation): UsersReadInvitation {
+  return {
+    email: invitation.email,
+    name: invitation.name,
+    role: invitation.role,
+    expiresAt: invitation.expiresAt,
+    invitedBy: invitation.invitedBy,
+    projectCount: invitation.projectCount,
+  };
 }
 
 /** What `recordUse` answers: the installation's identifier and whether the session was live. */
@@ -504,6 +521,9 @@ export const HANDLERS: RouteHandlers = {
       email: input.email,
       name: input.name,
       role: input.role,
+      // Story 1.10 (D-6): the projects it adds on acceptance. The page's account travels only in the
+      // gate input: the operation's input omits `accountId`.
+      ...(input.projects === undefined ? {} : { projects: input.projects }),
       gate: context.gate,
     });
     if (!created.ok) return created;
@@ -861,12 +881,34 @@ export const HANDLERS: RouteHandlers = {
   // has already checked the input and, for the role change, the origin rule and recorded the use, so
   // a change the object refuses still counts (story 1.6's D-1).
 
-  // The accounts read: read-only, so retried once after a bare reset; a GET, so no use is recorded.
+  // The accounts read, the Users read from story 1.10 (D-2, D-4): read-only, so retried once after a
+  // bare reset; a GET, so no use is recorded.
   async accounts(_input, env, context) {
     const { namespace, id } = installation(env);
     const listed = await callObject<AccountsReply>(namespace, id, "listAccounts", { gate: context.gate }, { idempotent: true });
     if (!listed.ok) return listed;
-    return { ok: true, value: { accounts: listed.value.accounts.map(accountEntryReply) } };
+    return {
+      ok: true,
+      value: {
+        accounts: listed.value.accounts.map(usersReadEntryReply),
+        invitations: listed.value.invitations.map(usersReadInvitationReply),
+        activeAdministrators: listed.value.activeAdministrators,
+        accountsTruncated: listed.value.accountsTruncated,
+        invitationsTruncated: listed.value.invitationsTruncated,
+      },
+    };
+  },
+
+  // One account with its memberships (story 1.10, D-2): read-only, so retried once after a bare
+  // reset; a GET, so no use is recorded.
+  async accountDetail(input, env, context) {
+    const { namespace, id } = installation(env);
+    const read = await callObject<AccountDetailReply>(namespace, id, "accountDetail", { gate: context.gate, userId: input.userId }, { idempotent: true });
+    if (!read.ok) return read;
+    return {
+      ok: true,
+      value: { ...usersReadEntryReply(read.value), projects: read.value.projects.map((project) => ({ id: project.id, name: project.name, role: project.role })) },
+    };
   },
 
   // Changing an account's installation role: a write, never retried after a bare reset (a retry
@@ -896,6 +938,33 @@ export const HANDLERS: RouteHandlers = {
   async accountReactivate(input, env, context) {
     const { namespace, id } = installation(env);
     const changed = await callObject<AccountEntry>(namespace, id, "reactivateAccount", { gate: context.gate, userId: input.userId, version: input.version });
+    if (!changed.ok) return changed;
+    return { ok: true, value: accountEntryReply(changed.value) };
+  },
+
+  // The administrator's rename (story 1.10, D-10): a write, never retried after a bare reset (a
+  // retry would be refused user_changed for a change that was made).
+  async accountRename(input, env, context) {
+    const { namespace, id } = installation(env);
+    const changed = await callObject<AccountEntry>(namespace, id, "renameAccount", { gate: context.gate, userId: input.userId, name: input.name, version: input.version });
+    if (!changed.ok) return changed;
+    return { ok: true, value: accountEntryReply(changed.value) };
+  },
+
+  // The administrator's email change (story 1.10, D-11, D-12): a write, never retried after a bare
+  // reset (a retry would be refused user_changed, or not_signed_in for one's own email).
+  async accountEmail(input, env, context) {
+    const { namespace, id } = installation(env);
+    const changed = await callObject<AccountEntry>(namespace, id, "changeAccountEmail", { gate: context.gate, userId: input.userId, email: input.email, version: input.version });
+    if (!changed.ok) return changed;
+    return { ok: true, value: accountEntryReply(changed.value) };
+  },
+
+  // The administrator's sign out everywhere (story 1.10, D-16): a write, never retried after a bare
+  // reset (a retry of one's own sign-out would be refused not_signed_in for a change that was made).
+  async accountSignOut(input, env, context) {
+    const { namespace, id } = installation(env);
+    const changed = await callObject<AccountEntry>(namespace, id, "signAccountOut", { gate: context.gate, userId: input.userId });
     if (!changed.ok) return changed;
     return { ok: true, value: accountEntryReply(changed.value) };
   },

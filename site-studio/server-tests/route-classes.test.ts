@@ -70,6 +70,12 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   // Story 1.9, spec 2 (D-4): deactivation and reactivation.
   accountDeactivate: "administratorOnly",
   accountReactivate: "administratorOnly",
+  // Story 1.10, spec 1 (D-2): the detail read.
+  accountDetail: "administratorOnly",
+  // Story 1.10, spec 2 (D-10, D-11, D-16): the rename, the email change and sign out everywhere.
+  accountRename: "administratorOnly",
+  accountEmail: "administratorOnly",
+  accountSignOut: "administratorOnly",
 };
 
 /** The input keys that would name an actor (criterion 17): the actor comes only from the gate (D-8). */
@@ -172,10 +178,15 @@ describe("the route classes (story 1.8, D-3)", () => {
         .sort(),
     ).toEqual([
       "accountDeactivate",
+      "accountEmail",
       "accountName",
       "accountPassword",
       "accountReactivate",
+      "accountRename",
       "accountRole",
+      "accountSignOut",
+      // Story 1.10 (D-6): the invite is bound to the page's account.
+      "invite",
       "projectCreate",
       "projectMemberAdd",
       "projectMemberRemove",

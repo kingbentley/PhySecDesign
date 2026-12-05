@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { accountIdField } from "./accounts";
+import { memberRole, projectIdField } from "./projects";
 import {
   characterCount,
   emailField,
@@ -21,6 +23,11 @@ import {
 // The invited email is compared as `normaliseEmail` gives it (trimmed, lower case, no Unicode
 // normalisation; story 1.3's D-15), and the name passes `personNameField`. The password follows
 // story 1.2's two rules, which `passwordRules` lists for the invitation page.
+//
+// Story 1.10 (D-6): the invite request names the page's account (`accountId`, the page binding of
+// story 1.8's D-9) and may name projects, each once with Editor or Viewer, at most
+// INVITE_PROJECTS_LIMIT; they are added to the account when the invitation is accepted. An empty
+// list, or none, means no project.
 
 /** An invitation lasts 7 days from its issue (CA-09). */
 export const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -39,12 +46,30 @@ export function isWellFormedInvitationSecret(value: string): boolean {
   return SECRET_PATTERN.test(value);
 }
 
-/** The invite request's input: email, name and role. A refusal names the field at fault. */
+/** The most projects one invitation may name (story 1.10, D-6). */
+export const INVITE_PROJECTS_LIMIT = 200;
+
+/** One project an invitation adds on acceptance, with the role there (story 1.10, D-6). */
+export const invitedProject = z.object({ projectId: projectIdField, role: memberRole }).strict();
+export type InvitedProject = z.infer<typeof invitedProject>;
+
+/** At most INVITE_PROJECTS_LIMIT projects, each named once; a refusal names the field `projects`. */
+export const invitedProjectsField = z
+  .array(invitedProject)
+  .max(INVITE_PROJECTS_LIMIT)
+  .refine((projects) => new Set(projects.map((project) => project.projectId)).size === projects.length);
+
+/**
+ * The invite request's input: the page's account, email, name, role and optional projects. A
+ * refusal names the field at fault.
+ */
 export const inviteInput = z
   .object({
+    accountId: accountIdField,
     email: emailField,
     name: personNameField,
     role: z.enum(INVITATION_ROLES),
+    projects: invitedProjectsField.optional(),
   })
   .strict();
 

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { REFUSALS } from "../shared/refusal.ts";
-import { INVITATION_MESSAGES, acceptOutcome, inviteOutcome, readOutcome } from "../src/admin/invitationClient.js";
+import { INVITATION_MESSAGES, INVITATION_PROJECT_ROLES, acceptOutcome, inviteOutcome, readOutcome, submitInvite } from "../src/admin/invitationClient.js";
 
 const refusal = (code, extra = {}) => ({ error: { code, message: REFUSALS[code]?.message ?? "x", ...extra } });
 const LINK = `https://ssd.example/invite#${"A".repeat(43)}`;
@@ -29,16 +29,75 @@ describe("invite", () => {
     assert.deepEqual(inviteOutcome(401, refusal("not_signed_in")), { kind: "signedOut", message: REFUSALS.not_signed_in.message });
   });
 
-  test("access_changed is the session's (story 1.9's D-10); administrator_only is shown and then the session is read", () => {
+  test("access_changed is the session's (story 1.9's D-10)", () => {
     assert.deepEqual(inviteOutcome(403, refusal("access_changed")), { kind: "signedOut", message: REFUSALS.access_changed.message });
-    assert.deepEqual(inviteOutcome(403, refusal("administrator_only")), { kind: "adminOnly", message: REFUSALS.administrator_only.message });
   });
 
   test("refusals that name no field show their server message; failures to answer the network message", () => {
-    assert.equal(inviteOutcome(403, refusal("administrator_only")).message, "Only an administrator can do this.");
     assert.equal(inviteOutcome(500, refusal("internal_error")).message, REFUSALS.internal_error.message);
     assert.equal(inviteOutcome(503, refusal("updating")).message, "Site Survey Design is updating. Try again in a moment.");
     assert.equal(inviteOutcome(502, null).message, "The server could not be reached. Check the connection and try again.");
+  });
+
+  test("sends the account the page shows with the panel's fields, as one JSON body to the invite route (story 1.10, D-6)", async () => {
+    const sent = [];
+    const fetcher = async (url, init) => {
+      sent.push({ url, method: init.method, body: JSON.parse(init.body) });
+      return new Response(JSON.stringify({ link: LINK, expiresAt: "2026-11-28T22:00:00.000Z" }), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const input = { accountId: "page-account", email: "sam@harbourside.example", name: "Sam", role: "standard" };
+    const outcome = await submitInvite(input, fetcher, { loadHeaders: async () => ({ "content-type": "application/json" }) });
+    assert.deepEqual(outcome, { kind: "invited", link: LINK, expiresAt: "2026-11-28T22:00:00.000Z" });
+    assert.deepEqual(sent, [{ url: "/api/v1/invitations", method: "POST", body: input }]);
+  });
+
+  // Story 1.10, spec 5 (D-6, D-9, D-17, D-18): the panel in Users.
+  test("the chosen projects travel in the invite's body as `projects` (D-6)", async () => {
+    const sent = [];
+    const fetcher = async (url, init) => {
+      sent.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ link: LINK, expiresAt: "2026-11-28T22:00:00.000Z" }), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const projects = [{ projectId: "p-1", role: "editor" }, { projectId: "p-2", role: "viewer" }];
+    const input = { accountId: "page-account", email: "sam@harbourside.example", name: "Sam", role: "standard", projects };
+    await submitInvite(input, fetcher, { loadHeaders: async () => ({ "content-type": "application/json" }) });
+    assert.deepEqual(sent, [input]);
+  });
+
+  test("a deactivated account's email is a field error on Email with its message, in story 1.4's form, without \"Not saved:\" (D-9, D-18)", () => {
+    assert.deepEqual(inviteOutcome(409, refusal("invitation_account_deactivated", { field: "email" })),
+      { kind: "field", field: "email", message: "That email belongs to a deactivated account. Reactivate it in Users instead." });
+  });
+
+  test("a chosen project that is gone has wording.md's line, for the projects section (D-18)", () => {
+    const gone = "Not saved: one of the chosen projects is no longer on this installation. The list was read again.";
+    assert.deepEqual(inviteOutcome(404, refusal("project_not_found", { field: "projects" })), { kind: "projectGone", message: gone });
+    assert.equal(INVITATION_MESSAGES.projectGone, gone);
+  });
+
+  test("invalid_input naming projects, or a nested projects path, is \"Not saved: \" and its message, for the projects section (D-18)", () => {
+    const expected = { kind: "projects", message: "Not saved: The request is not valid." };
+    for (const field of ["projects", "projects.0", "projects.3.role", "projects.199.projectId"]) {
+      assert.deepEqual(inviteOutcome(400, refusal("invalid_input", { field })), expected, field);
+    }
+    // A field whose name only begins with the word is not the section's.
+    assert.deepEqual(inviteOutcome(400, refusal("invalid_input", { field: "projectsx" })), { kind: "refused", message: INVITATION_MESSAGES.invalidInput });
+  });
+
+  test("account_changed shows \"Not saved: \" and its message, as a user's detail does, and brings the session read (D-18; whole-story review, ruling 2)", () => {
+    assert.deepEqual(inviteOutcome(409, refusal("account_changed")), { kind: "accountChanged", message: `Not saved: ${REFUSALS.account_changed.message}` });
+  });
+
+  test("administrator_only says \"Not saved: access changed.\" and brings the session read (D-17)", () => {
+    assert.deepEqual(inviteOutcome(403, refusal("administrator_only")), { kind: "adminOnly", message: "Not saved: access changed." });
+  });
+
+  test("the projects section's text is wording.md's (D-6)", () => {
+    assert.equal(INVITATION_MESSAGES.projectsHeading, "Projects (optional)");
+    assert.equal(INVITATION_MESSAGES.projectsHint, "They are added to these projects when they accept the invitation.");
+    assert.equal(INVITATION_MESSAGES.noProjects, "There are no projects yet.");
+    assert.equal(INVITATION_MESSAGES.projectsNotLoaded, "Projects could not be loaded. You can invite without them, or close and try again.");
+    assert.deepEqual(INVITATION_PROJECT_ROLES.map(([, label]) => label), ["Not added", "Editor", "Viewer"]);
   });
 
 });

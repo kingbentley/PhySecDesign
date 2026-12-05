@@ -3,6 +3,7 @@ import {
   acceptInput,
   INVITATION_SECRET_LENGTH,
   INVITATION_TTL_MS,
+  INVITE_PROJECTS_LIMIT,
   invitationSecretField,
   inviteInput,
   isWellFormedInvitationSecret,
@@ -41,13 +42,31 @@ describe("the invitation period and secret", () => {
   });
 });
 
+// Story 1.10 (D-6): the page's account is part of every invite input.
+const ACCOUNT = "page-account";
+
 describe("the invite input", () => {
-  it("takes an email, a name and a role, normalising the email and the name", () => {
-    expect(checkInput(inviteInput, { email: "  Sam@Acme.TEST ", name: "  Sam Person ", role: "standard" })).toEqual({
+  it("takes the page's account, an email, a name and a role, normalising the email and the name", () => {
+    expect(checkInput(inviteInput, { accountId: ACCOUNT, email: "  Sam@Acme.TEST ", name: "  Sam Person ", role: "standard" })).toEqual({
       ok: true,
-      value: { email: "sam@acme.test", name: "Sam Person", role: "standard" },
+      value: { accountId: ACCOUNT, email: "sam@acme.test", name: "Sam Person", role: "standard" },
     });
-    expect(checkInput(inviteInput, { email: "sam@intranet", name: "Sam", role: "administrator" }).ok).toBe(true);
+    expect(checkInput(inviteInput, { accountId: ACCOUNT, email: "sam@intranet", name: "Sam", role: "administrator" }).ok).toBe(true);
+  });
+
+  it("takes optional projects (story 1.10, D-6): each once, Editor or Viewer, at most 200; an empty list is none", () => {
+    const valid = { accountId: ACCOUNT, email: "sam@acme.test", name: "Sam", role: "standard" };
+    const id = () => crypto.randomUUID();
+    const two = [{ projectId: id(), role: "editor" }, { projectId: id(), role: "viewer" }];
+    expect(checkInput(inviteInput, { ...valid, projects: two })).toEqual({ ok: true, value: { ...valid, projects: two } });
+    expect(checkInput(inviteInput, { ...valid, projects: [] })).toEqual({ ok: true, value: { ...valid, projects: [] } });
+    expect(INVITE_PROJECTS_LIMIT).toBe(200);
+    const atLimit = Array.from({ length: INVITE_PROJECTS_LIMIT }, () => ({ projectId: id(), role: "viewer" }));
+    expect(checkInput(inviteInput, { ...valid, projects: atLimit }).ok).toBe(true);
+    const repeated = two[0]!.projectId;
+    for (const projects of [[...atLimit, { projectId: id(), role: "viewer" }], [{ projectId: repeated, role: "editor" }, { projectId: repeated, role: "viewer" }]]) {
+      expect(checkInput(inviteInput, { ...valid, projects })).toEqual({ ok: false, field: "projects" });
+    }
   });
 
   it("does not normalise the email's Unicode form (story 1.3's D-15)", () => {
@@ -55,7 +74,7 @@ describe("the invite input", () => {
     const nfd = "jose\u0301@acme.test";
     expect(nfc).not.toBe(nfd);
     const value = (email: string) => {
-      const checked = checkInput(inviteInput, { email, name: "José", role: "standard" });
+      const checked = checkInput(inviteInput, { accountId: ACCOUNT, email, name: "José", role: "standard" });
       return checked.ok ? checked.value.email : null;
     };
     expect(value(nfc)).toBe(nfc);
@@ -64,14 +83,16 @@ describe("the invite input", () => {
   });
 
   it("names the field at fault and refuses extra fields", () => {
-    const valid = { email: "sam@acme.test", name: "Sam", role: "standard" };
+    const valid = { accountId: ACCOUNT, email: "sam@acme.test", name: "Sam", role: "standard" };
     const cases: [Record<string, unknown>, string | undefined][] = [
+      [{ email: "sam@acme.test", name: "Sam", role: "standard" }, "accountId"],
+      [{ ...valid, accountId: "" }, "accountId"],
       [{ ...valid, email: "not an email" }, "email"],
       [{ ...valid, email: `${"a".repeat(250)}@acme.test` }, "email"],
       [{ ...valid, name: "   " }, "name"],
       [{ ...valid, name: "n".repeat(81) }, "name"],
       [{ ...valid, role: "owner" }, "role"],
-      [{ email: "sam@acme.test", name: "Sam" }, "role"],
+      [{ accountId: ACCOUNT, email: "sam@acme.test", name: "Sam" }, "role"],
       [{ ...valid, inviterId: "someone" }, undefined],
     ];
     for (const [input, field] of cases) {

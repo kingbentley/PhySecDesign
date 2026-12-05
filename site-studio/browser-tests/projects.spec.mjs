@@ -97,7 +97,9 @@ async function standardThroughApi(playwright, origin, { email, name }) {
   let link;
   try {
     await signInContext({ request: admin }, origin, SECOND);
-    const invite = await admin.post(`${origin}/api/v1/invitations`, { headers: { origin, ...APP }, data: { email, name, role: "standard" } });
+    // The invite is bound to the page's account (story 1.10, D-6): the session read names it.
+    const { accountId } = await (await admin.get(`${origin}/api/v1/session`, { headers: APP })).json();
+    const invite = await admin.post(`${origin}/api/v1/invitations`, { headers: { origin, ...APP }, data: { accountId, email, name, role: "standard" } });
     expect(invite.status(), "invite through the API").toBe(200);
     ({ link } = await invite.json());
   } finally {
@@ -319,7 +321,7 @@ test("Session ends, Dialog return: a list read refused not_signed_in after the s
   await expect(page).toHaveURL(`${first.origin}/projects`);
 });
 
-test("Menu: the account menu holds Projects first, a link to /projects marked as the current page on the list, then My account (axe)", async ({ page }, testInfo) => {
+test("Menu: the account menu holds Projects first, a link to /projects marked as the current page on the list, then, for an administrator, Administration (story 1.10, D-1), then My account (axe)", async ({ page }, testInfo) => {
   const [first] = servers(testInfo);
   await signInContext(page.context(), first.origin, SIGN_IN_ADMIN);
   await answerList(page, []);
@@ -329,7 +331,8 @@ test("Menu: the account menu holds Projects first, a link to /projects marked as
   await expect(panel).toBeVisible();
   const items = panel.locator("a, button");
   await expect(items.nth(0)).toHaveText("Projects");
-  await expect(items.nth(1)).toHaveText("My account");
+  await expect(items.nth(1)).toHaveText("Administration");
+  await expect(items.nth(2)).toHaveText("My account");
   const link = panel.getByRole("link", { name: "Projects" });
   await expect(link).toHaveAttribute("href", "/projects");
   await expect(link).toHaveAttribute("aria-current", "page");

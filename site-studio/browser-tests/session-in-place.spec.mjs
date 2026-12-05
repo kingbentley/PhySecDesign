@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import { PROTOTYPE_PATH, answerPrototypeProject } from "./project-test-helpers.mjs";
+import { openInvitePanel } from "./invite-helpers.mjs";
 import { useOwnAddress } from "./test-addresses.mjs";
 import {
   SIGN_IN_ADMIN,
@@ -642,11 +643,10 @@ test("Dialog's Sign out, not confirmed: the dialog stays and says 'You are still
   await page.unroute(pathIs("/api/v1/session/sign-out"), refused);
 });
 
-test("Focus and stack, the invite panel: over Invite a person, Tab stays in the dialog and Escape leaves the panel; after a same-account sign-in the panel's own Escape works (review)", async ({ page, playwright }, testInfo) => {
+test("Focus and stack, the invite panel (opened from Users, story 1.10's D-8): over Invite a person, Tab stays in the dialog and Escape leaves the panel; after a same-account sign-in the panel's own Escape works (review)", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   await signIn(page, server.origin, SIGN_IN_ADMIN);
-  await page.locator(".account-trigger").click();
-  await page.getByRole("button", { name: "Invite a person" }).click();
+  await openInvitePanel(page);
   const panel = page.getByRole("dialog", { name: "Invite a person" });
   await expect(panel).toBeVisible();
   await panel.getByLabel("Email").fill("invited.inplace@harbourside.example");
@@ -681,7 +681,9 @@ test("At /invite nothing changes: a session found signed out there shows no dial
   try {
     const signedIn = await admin.post(`${origin}${SIGN_IN_PATH}`, { headers: { origin, ...APP }, data: { email: SIGN_IN_ADMIN.email, password: SIGN_IN_ADMIN.password } });
     expect(signedIn.status()).toBe(200);
-    const invite = await admin.post(`${origin}/api/v1/invitations`, { headers: { origin, ...APP }, data: { email: emailFor("invite", testInfo), name: "Ivo Invite", role: "standard" } });
+    // The invite is bound to the page's account (story 1.10, D-6): the session read names it.
+    const { accountId } = await (await admin.get(`${origin}/api/v1/session`, { headers: APP })).json();
+    const invite = await admin.post(`${origin}/api/v1/invitations`, { headers: { origin, ...APP }, data: { accountId, email: emailFor("invite", testInfo), name: "Ivo Invite", role: "standard" } });
     expect(invite.status()).toBe(200);
     ({ link } = await invite.json());
   } finally {
@@ -1060,8 +1062,7 @@ test("Per form, two-step set-up's Continue: refused as not signed in, a live ses
 test("Per form, the invite form: refused as not signed in, a live session shows the renewed-meanwhile line; an ended one opens the dialog over the invite panel, what was typed kept (E1)", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   await signIn(page, server.origin, SIGN_IN_ADMIN);
-  await page.locator(".account-trigger").click();
-  await page.getByRole("button", { name: "Invite a person" }).click();
+  await openInvitePanel(page);
   const panel = () => page.getByRole("dialog", { name: "Invite a person" });
   await expect(panel()).toBeVisible();
   const email = emailFor("form-invite", testInfo);

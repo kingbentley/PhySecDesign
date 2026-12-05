@@ -82,8 +82,9 @@ async function signedInAdmin(name: string, wrap?: Parameters<typeof installation
   return { installed, adminId, cookies };
 }
 
-function invite(admin: Admin, body: unknown = { email: INVITEE, name: INVITEE_NAME, role: "standard" }, cookies = admin.cookies) {
-  return post(admin.installed.env, INVITE_PATH, body, { cookies });
+/** Posts an invite bound to the administrator's account (story 1.10, D-6), as the page sends it. */
+function invite(admin: Admin, body: Record<string, unknown> = { email: INVITEE, name: INVITEE_NAME, role: "standard" }, cookies = admin.cookies) {
+  return post(admin.installed.env, INVITE_PATH, { accountId: admin.adminId, ...body }, { cookies });
 }
 
 /** Invites and answers the link's secret, failing the test unless the reply is 200. */
@@ -206,7 +207,7 @@ describe("POST /api/v1/invitations", { timeout: 60_000 }, () => {
       new Request(other + INVITE_PATH, {
         method: "POST",
         headers: { "content-type": "application/json", origin: other, [APP_HEADER]: APP_HEADER_VALUE, cookie },
-        body: JSON.stringify({ email: INVITEE, name: INVITEE_NAME, role: "standard" }),
+        body: JSON.stringify({ accountId: admin.adminId, email: INVITEE, name: INVITEE_NAME, role: "standard" }),
       }),
       admin.installed.env,
     );
@@ -275,7 +276,7 @@ describe("POST /api/v1/invitations", { timeout: 60_000 }, () => {
 
   it("with bad input is refused 400 invalid_input naming the field", async () => {
     const admin = await signedInAdmin("invite-bad-input");
-    const cases: [unknown, string, string[]][] = [
+    const cases: [Record<string, unknown>, string, string[]][] = [
       [{ email: "not-an-email", name: INVITEE_NAME, role: "standard" }, "email", ["not-an-email"]],
       [{ email: INVITEE, name: "", role: "standard" }, "name", [INVITEE]],
       [{ email: INVITEE, name: INVITEE_NAME, role: "owner" }, "role", [INVITEE, "owner"]],
@@ -614,6 +615,15 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       // (a success that writes nothing).
       accountDeactivate: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, userId: await standardCopy(admin) }),
       accountReactivate: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
+      // Story 1.10, spec 1: the detail read of the administrator.
+      accountDetail: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
+      // Story 1.10, spec 2: the rename, the email change and sign out everywhere, each of another
+      // account (the standard copy, with no session), at its first version where one is carried.
+      accountRename: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, userId: await standardCopy(admin) }),
+      accountEmail: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, userId: await standardCopy(admin) }),
+      accountSignOut: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, userId: await standardCopy(admin) }),
+      // Story 1.10, spec 3: the invite, bound to the administrator's account.
+      invite: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
     };
     /** Another account: the administrator's row copied with a new id and email, standard; answers its id. */
     async function standardCopy(admin: Admin): Promise<string> {
@@ -659,7 +669,7 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       session: () => ({}),
       signIn: () => ({ email: ADMIN_EMAIL, password: ADMIN_PASSWORD }),
       signOut: () => ({}),
-      invite: () => ({ email: "sweep-new@acme.test", name: INVITEE_NAME, role: "standard" }),
+      invite: (_secret, _installed, two) => ({ accountId: two.accountId, email: "sweep-new@acme.test", name: INVITEE_NAME, role: "standard" }),
       invitationRead: (secret) => ({ secret }),
       acceptInvite: (secret) => ({ secret, name: INVITEE_NAME, password: NEW_PASSWORD }),
       secondStep: (_secret, _installed, two) => ({ method: "code", code: two.code }),
@@ -692,6 +702,12 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       // Story 1.9, spec 2: deactivation and reactivation.
       accountDeactivate: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.userId, version: 1 }),
       accountReactivate: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.accountId, version: 1 }),
+      // Story 1.10, spec 1: the detail read (its person in the query string), of the administrator.
+      accountDetail: (_secret, _installed, two) => ({ userId: two.accountId }),
+      // Story 1.10, spec 2: the rename, the email change and sign out everywhere, of the standard copy.
+      accountRename: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.userId, name: "Copy Renamed", version: 1 }),
+      accountEmail: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.userId, email: "copy.new@acme.test", version: 1 }),
+      accountSignOut: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.userId }),
     };
 
     const reached: Record<string, string[]> = {};
@@ -748,6 +764,12 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
     expect(reaching("changeAccountRole")).toEqual(["accountRole"]);
     expect(reaching("deactivateAccount")).toEqual(["accountDeactivate"]);
     expect(reaching("reactivateAccount")).toEqual(["accountReactivate"]);
+    // Story 1.10, spec 1: the detail read reaches its own operation only.
+    expect(reaching("accountDetail")).toEqual(["accountDetail"]);
+    // Story 1.10, spec 2: each change reaches its own operation only.
+    expect(reaching("renameAccount")).toEqual(["accountRename"]);
+    expect(reaching("changeAccountEmail")).toEqual(["accountEmail"]);
+    expect(reaching("signAccountOut")).toEqual(["accountSignOut"]);
     expect(Object.keys(usersAdded).filter((id) => usersAdded[id] !== 0).sort()).toEqual(["acceptInvite", "setup"]);
     expect(Object.keys(reached).sort()).toEqual(Object.keys(ROUTES).sort());
   });

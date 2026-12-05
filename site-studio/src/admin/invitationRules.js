@@ -36,13 +36,16 @@ export function ruleItems(password, email) {
   }));
 }
 
+/** `inviteInput`'s rules for the panel's own fields, without the page's account or the projects (story 1.10). */
+const inviteFieldsInput = inviteInput.pick({ email: true, name: true, role: true });
+
 /**
- * Checks the invite panel's values (`{ email, name, role }`) with `inviteInput`. Returns
- * `{ errors, input }`: `errors` maps each field at fault to its message.
+ * Checks the invite panel's values (`{ email, name, role }`) with `inviteInput`'s rules for those
+ * fields. Returns `{ errors, input }`: `errors` maps each field at fault to its message.
  */
 export function checkInviteFields(values) {
   const input = { email: values.email, name: values.name, role: values.role };
-  const parsed = inviteInput.safeParse(input);
+  const parsed = inviteFieldsInput.safeParse(input);
   const errors = {};
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {

@@ -19,10 +19,17 @@ import { OperationRefusal } from "../objects/ObjectBase";
 // writes this object (standing rule 9, CAP-11).
 //
 // An account's `version` (story 1.9, D-3) is 1 when the account is made and is raised by one by every
-// change of its name, installation role or active state, in the same write; an administrator's change
-// carries the version its page read (standing rule 1). Password, two-step and session changes leave
-// it. The column was added before the first release with no conversion (standing rule 8): a
-// development or test installation made earlier is set up again.
+// change of its name, email (story 1.10, D-12), installation role or active state, in the same write;
+// an administrator's change carries the version its page read (standing rule 1). Password, two-step
+// and session changes leave it. The column was added before the first release with no conversion
+// (standing rule 8): a development or test installation made earlier is set up again.
+//
+// An account's `last_signed_in_at` (story 1.10, D-3; UTC milliseconds) is null until its first
+// session and is written only by `SignInStore.writeSession`, in the step that stores a new session
+// (a completed sign-in, with or without the second step, and an accepted invitation); set-up starts
+// no session, and a session rotation does not write it. It never raises `version`. It was added
+// with the table under data format 1 and no conversion (standing rule 8): an installation made
+// earlier has no such column and stops signing people in until it is set up again.
 //
 // Wrong-code limits (CA-05, CA-43, CA-45, D-3):
 // - Counts are raised before the code is checked: every attempt that is let through counts.
@@ -79,6 +86,7 @@ const SCHEMA = [
      role TEXT NOT NULL CHECK (role IN ('administrator', 'standard')),
      active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
      version INTEGER NOT NULL DEFAULT 1,
+     last_signed_in_at INTEGER,
      password_algorithm TEXT NOT NULL,
      password_n INTEGER NOT NULL,
      password_r INTEGER NOT NULL,

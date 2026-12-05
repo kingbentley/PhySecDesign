@@ -1,7 +1,10 @@
 import { viaText, type Actor } from "../../shared/actor";
 import type { MembershipRole, ProjectMember, ProjectMembersReply } from "../../shared/projects";
 import { OperationRefusal } from "../objects/ObjectBase";
-import { NAME_ORDER } from "./projectStore";
+// A value import closing a cycle (invitationStore -> gate -> projectStore -> here): safe only because
+// the constant is read when `addFromInvitation` runs, never while the modules load.
+import { INVITATION_PROJECTS_TABLE } from "./invitationStore";
+import { NAME_ORDER, PROJECTS_TABLE } from "./projectStore";
 import { USERS_TABLE } from "./setupStore";
 
 // Project membership in the installation object (story 1.8, D-1; AD-17). The table is created if
@@ -25,6 +28,8 @@ import { USERS_TABLE } from "./setupStore";
 // - A deactivated account (story 1.9, D-7) keeps its rows, so reactivation restores the same projects
 //   and roles; the read lists it with `active: false`, an add of it is refused `account_deactivated`,
 //   and a role change or removal of it works as for an active account.
+// - Story 1.10 (D-6, D-7): accepting an invitation that names projects adds the new account to each
+//   one that still exists (`addFromInvitation`), in the accepting step, recorded as the inviter's.
 // - Members live only here: no operation of this object is on the revision restore path, so a
 //   restore leaves members and roles unchanged (standing rule 9, D-12). No revision restore exists
 //   yet; the story that builds one tests that it leaves them unchanged.
@@ -149,6 +154,28 @@ export class MembershipStore {
       decideAt,
     );
     return { accountId: memberId, name: account.name, email: account.email, role, version };
+  }
+
+  /**
+   * Makes a just-accepted invitation's account a member of each project the invitation names that
+   * still exists (story 1.10, D-6), with the role it names, version 1, at `at`, recorded as added by
+   * `adder`: the inviter by the name stored when the invitation was sent (D-7, Kevin's, 2026-12-03).
+   * A project gone since the invite adds nothing. The account is new, so no row exists for it.
+   * Synchronous: call it in the accepting step, after the account is inserted.
+   */
+  addFromInvitation(invitationHash: string, accountId: string, adder: { accountId: string; name: string; via: string | null }, at: number): void {
+    this.sql.exec(
+      `INSERT INTO ${PROJECT_MEMBERS_TABLE} (project_id, account_id, role, version, added_by, added_by_name, added_via, added_at)
+         SELECT ip.project_id, ?, ip.role, 1, ?, ?, ?, ?
+           FROM ${INVITATION_PROJECTS_TABLE} ip
+           WHERE ip.invitation_hash = ? AND EXISTS (SELECT 1 FROM ${PROJECTS_TABLE} p WHERE p.id = ip.project_id)`,
+      accountId,
+      adder.accountId,
+      adder.name,
+      adder.via,
+      at,
+      invitationHash,
+    );
   }
 
   /**

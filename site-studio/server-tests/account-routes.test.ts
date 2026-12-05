@@ -155,7 +155,7 @@ describe("GET /api/v1/account when the object is updating (review round 1)", { t
 
 describe("the session details every session-making route passes (story 1.6, D-4)", { timeout: 180_000 }, () => {
   it("details on every route: a password sign-in, a second step and an accepted invitation each list the exact label, canonical address and place", async () => {
-    const { installed, identifier } = await seeded("every-route");
+    const { installed, accountId, identifier } = await seeded("every-route");
 
     // A password sign-in.
     const password = await signedIn(installed.env, EMAIL, PASSWORD, {
@@ -186,7 +186,7 @@ describe("the session details every session-making route passes (story 1.6, D-4)
     });
 
     // An accepted invitation, from a third browser.
-    const invited = await post(installed.env, INVITE_PATH, { email: INVITEE, name: INVITEE_NAME, role: "standard" }, { cookies: password });
+    const invited = await post(installed.env, INVITE_PATH, { accountId, email: INVITEE, name: INVITEE_NAME, role: "standard" }, { cookies: password });
     expect(invited.status, await invited.clone().text()).toBe(200);
     const { link } = (await invited.json()) as { link: string };
     const accepted = await post(
@@ -206,7 +206,7 @@ describe("the session details every session-making route passes (story 1.6, D-4)
   });
 
   it("details on use: a counted request from another address and place updates both on that session, and keeps its device", async () => {
-    const { installed } = await seeded("on-use");
+    const { installed, accountId } = await seeded("on-use");
     const cookies = await signedIn(installed.env, EMAIL, PASSWORD, { userAgent: FIREFOX_LINUX, address: "192.0.2.50", cf: { city: "Leeds", country: "GB" } });
     const used = await post(installed.env, USE_PATH, {}, { cookies, userAgent: SAFARI_IPHONE, address: "198.51.100.60", cf: { city: "Porto", country: "PT" } });
     expect(used.status).toBe(200);
@@ -218,7 +218,7 @@ describe("the session details every session-making route passes (story 1.6, D-4)
     });
 
     // A counted route other than the use route: an invitation.
-    const invited = await post(installed.env, INVITE_PATH, { email: INVITEE, name: INVITEE_NAME, role: "standard" }, {
+    const invited = await post(installed.env, INVITE_PATH, { accountId, email: INVITEE, name: INVITEE_NAME, role: "standard" }, {
       cookies,
       address: "2001:db8:0:0:1:0:0:1",
       cf: { country: "DE" },

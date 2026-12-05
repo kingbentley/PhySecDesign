@@ -288,7 +288,7 @@ describe("the router's use recording (story 1.6, D-1)", { timeout: 120_000 }, ()
     const browser: Browser = { installed: admin.installed, cookies: standard.cookies, identifier, tokenHash };
     const before = await aged(browser);
     admin.installed.calls.clear();
-    const response = await post(admin.installed.env, INVITE_PATH, { email: "robin@acme.test", name: "Robin", role: "standard" }, { cookies: standard.cookies });
+    const response = await post(admin.installed.env, INVITE_PATH, { accountId: standard.accountId, email: "robin@acme.test", name: "Robin", role: "standard" }, { cookies: standard.cookies });
     expect(response.status).toBe(403);
     expect((await refusalOf(response, [])).code).toBe("administrator_only");
     expect(admin.installed.calls.get("recordUse")).toBe(1);
@@ -300,12 +300,12 @@ describe("the router's use recording (story 1.6, D-1)", { timeout: 120_000 }, ()
   it("a counted route records nothing when the origin check or the input check refuses it", async () => {
     const browser = await signedInBrowser("counted-refused");
     const before = await aged(browser);
-    const origin = await post(browser.installed.env, INVITE_PATH, { email: "robin@acme.test", name: "Robin", role: "standard" }, {
+    const origin = await post(browser.installed.env, INVITE_PATH, { accountId: "page-account", email: "robin@acme.test", name: "Robin", role: "standard" }, {
       cookies: browser.cookies,
       origin: null,
     });
     expect((await refusalOf(origin, [])).code).toBe("origin_refused");
-    const input = await post(browser.installed.env, INVITE_PATH, { email: "robin@acme.test" }, { cookies: browser.cookies });
+    const input = await post(browser.installed.env, INVITE_PATH, { accountId: "page-account", email: "robin@acme.test" }, { cookies: browser.cookies });
     expect((await refusalOf(input, [])).code).toBe("invalid_input");
     expect(await lastUsed(browser)).toBe(before);
     expect(browser.installed.calls.get("recordUse")).toBeUndefined();

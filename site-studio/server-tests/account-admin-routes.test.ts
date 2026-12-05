@@ -85,7 +85,7 @@ function rename(who: GateBrowser, name: string) {
 }
 
 function invite(who: GateBrowser, email: string) {
-  return post(who.installed.env, ROUTES.invite.path, { email, name: "Invited Person", role: "standard" }, { cookies: who.cookies });
+  return post(who.installed.env, ROUTES.invite.path, { accountId: who.accountId, email, name: "Invited Person", role: "standard" }, { cookies: who.cookies });
 }
 
 function projects(who: GateBrowser) {
@@ -143,6 +143,7 @@ describe("the accounts read (story 1.9, D-4)", { timeout: 120_000 }, () => {
       ["Eve Stone", "eve@acme.test"],
       ["Zoë Zed", "zoe@acme.test"],
     ]);
+    // Story 1.10 (D-2) adds two-step, last sign-in and the project count; account-users-read.test.ts tests them.
     expect(listed.find((entry) => entry.email === "dana@acme.test")).toEqual({
       id: admin.accountId,
       name: "Dana Admin",
@@ -150,11 +151,16 @@ describe("the accounts read (story 1.9, D-4)", { timeout: 120_000 }, () => {
       role: "administrator",
       active: true,
       version: 1,
+      twoStep: false,
+      lastSignedInAt: expect.any(String),
+      projectCount: 0,
     });
     expect(listed.find((entry) => entry.email === "eve@acme.test")).toMatchObject({ id: made[1]!.accountId, role: "standard", active: false, version: 1 });
     // Zoe's rename raised the version (D-3).
     expect(listed.find((entry) => entry.email === "zoe@acme.test")).toMatchObject({ version: 2 });
-    for (const entry of listed) expect(Object.keys(entry).sort()).toEqual(["active", "email", "id", "name", "role", "version"]);
+    for (const entry of listed) {
+      expect(Object.keys(entry).sort()).toEqual(["active", "email", "id", "lastSignedInAt", "name", "projectCount", "role", "twoStep", "version"]);
+    }
   });
 });
 
@@ -585,7 +591,7 @@ describe("the last administrator and deactivation (story 1.9, criteria 11 and 12
       const a = await gateAdministrator(`account-admin-ca23-${ending}`, undefined, { name: "Ann Admin", email: "ann@acme.test" });
       const dee = await gateAccountOn(a.installed, { email: "dee@acme.test", name: "Dee Admin", role: "administrator" });
       expect((await setActive(a, DEACTIVATE_PATH, dee.accountId, 1)).status).toBe(200);
-      expect((await post(a.installed.env, ROUTES.invite.path, { email: "ivy@acme.test", name: "Ivy Invited", role: "administrator" }, { cookies: a.cookies })).status).toBe(200);
+      expect((await post(a.installed.env, ROUTES.invite.path, { accountId: a.accountId, email: "ivy@acme.test", name: "Ivy Invited", role: "administrator" }, { cookies: a.cookies })).status).toBe(200);
       const before = await userRows(a.installed);
       expect(await answer(await setRole(a, a.accountId, "standard", 1))).toEqual({ status: 409, code: "last_administrator" });
       expect(await answer(await setActive(a, DEACTIVATE_PATH, a.accountId, 1))).toEqual({ status: 409, code: "last_administrator" });

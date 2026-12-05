@@ -412,7 +412,7 @@ describe("POST /api/v1/session/second-step", { timeout: 120_000 }, () => {
       expect(state.status).toBe(401);
       expect((await refusalOf(state, [token])).code).toBe("not_signed_in");
       for (const [path, body] of [
-        [ROUTES.invite.path, { email: "robin@acme.test", name: "Robin", role: "standard" }],
+        [ROUTES.invite.path, { accountId: "pending-account", email: "robin@acme.test", name: "Robin", role: "standard" }],
         [TWO_STEP_START_PATH, { password: PASSWORD }],
         [TWO_STEP_CONFIRM_PATH, { setupId: "0".repeat(32), code: "123456" }],
         [TWO_STEP_TURN_OFF_PATH, { password: PASSWORD }],

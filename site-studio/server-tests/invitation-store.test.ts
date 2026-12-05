@@ -125,10 +125,27 @@ async function refusedOr<T>(run: () => Promise<T> | T): Promise<Outcome<T>> {
   }
 }
 
-/** Creates through the store with a gate input built as the router builds it for the invite route (story 1.8, spec 4). */
-function createAt(name: string, raw: { email: string; name?: string; role?: string; cookies: Record<string, string> }, now: number) {
-  const { cookies, ...fields } = raw;
-  const input = createInvitationInput.parse({ name: "Sam Person", role: "standard", ...fields, gate: gateInputFor("invite", cookies) });
+/**
+ * The account a cookie set's session belongs to, as the page signed in with it shows (story 1.10,
+ * D-6: invite is bound to the page's account); a made-up id when the cookies hold no stored session,
+ * whose request the gate refuses before it compares the binding.
+ */
+function pageAccountOf(name: string, cookies: Record<string, string>): Promise<string> {
+  return runInDurableObject(stubFor(name), async (instance: Installation, state) => {
+    const { tokenHash } = await instance.gate.identify(gateInputFor("testPersonOnly", cookies));
+    const row = tokenHash ? state.storage.sql.exec<{ user_id: string }>(`SELECT user_id FROM ${SESSIONS_TABLE} WHERE token_hash = ?`, tokenHash).toArray()[0] : undefined;
+    return row?.user_id ?? "no-stored-session";
+  });
+}
+
+/**
+ * Creates through the store with a gate input built as the router builds it for the invite route
+ * (story 1.8, spec 4), bound to the cookies' account unless `account` names another (story 1.10, D-6).
+ */
+async function createAt(name: string, raw: { email: string; name?: string; role?: string; projects?: { projectId: string; role: string }[]; account?: string; cookies: Record<string, string> }, now: number) {
+  const { cookies, account, ...fields } = raw;
+  const gate = gateInputFor("invite", cookies, { account: account ?? (await pageAccountOf(name, cookies)) });
+  const input = createInvitationInput.parse({ name: "Sam Person", role: "standard", ...fields, gate });
   return runInDurableObject(stubFor(name), (instance: Installation) => refusedOr(() => instance.invitations.createInvitation(input, INVITATION_ROUTES.createInvitation, now)));
 }
 
@@ -275,13 +292,17 @@ describe("creating an invitation", () => {
     expect((await createAt(name, { email: "new@acme.test", cookies }, T0 + SECOND)).ok).toBe(true);
   });
 
-  it("for an email with an account, after trim and lower case, is refused invitation_email_taken naming the field, writing nothing (CA-10)", async () => {
+  it("for an email with an account, after trim and lower case, is refused invitation_email_taken naming the field, writing nothing (CA-10); a deactivated account's invitation_account_deactivated (story 1.10, D-9)", async () => {
     const name = "create-email-taken";
     const { adminId, cookies } = await withAdministrator(name);
     await seedUser(name, "gone@acme.test", { userName: "Gone Person", role: "standard", active: 0 });
     const before = await snapshot(name);
-    for (const email of ["  DANA@acme.TEST ", ADMIN_EMAIL, "gone@acme.test"]) {
+    for (const email of ["  DANA@acme.TEST ", ADMIN_EMAIL]) {
       expect(await createAt(name, { email, cookies }, T0 + SECOND), email).toEqual({ ok: false, code: "invitation_email_taken", field: "email" });
+    }
+    // Story 1.10 (D-9): a deactivated account's email has its own refusal, also after trim and lower case.
+    for (const email of ["gone@acme.test", " GONE@Acme.test "]) {
+      expect(await createAt(name, { email, cookies }, T0 + SECOND), email).toEqual({ ok: false, code: "invitation_account_deactivated", field: "email" });
     }
     expect(await snapshot(name)).toEqual(before);
 
@@ -292,7 +313,7 @@ describe("creating an invitation", () => {
       email: ADMIN_EMAIL,
       name: "Dana Again",
       role: "standard",
-      gate: gateInputFor("invite", liveCookies),
+      gate: gateInputFor("invite", liveCookies, { account: adminId }),
     });
     expect(refused.ok ? null : { status: refused.status, body: refused.body }).toEqual({
       status: 409,
@@ -431,6 +452,8 @@ describe("accepting an invitation", () => {
       active: 1,
       // Story 1.9 (D-3): a new account's version is 1.
       version: 1,
+      // Story 1.10 (D-3): the accepting step's session is the account's last sign-in.
+      last_signed_in_at: now,
       password_algorithm: "scrypt",
       password_n: 131_072,
       password_r: 8,
@@ -696,7 +719,8 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       return (result.value as { ticket: string }).ticket;
     };
     const liveHash = async (email: string) => {
-      const result = await call("createInvitation", { email, name: "Fixture Person", role: "standard", gate: gateInputFor("invite", sessionCookies()) });
+      const accountId = value<SignInCompleted>("completeSignIn").account.id;
+      const result = await call("createInvitation", { email, name: "Fixture Person", role: "standard", gate: gateInputFor("invite", sessionCookies(), { account: accountId }) });
       if (!result.ok) throw new Error(result.body.error.code);
       return invitationSecretHash((result.value as InvitationCreated).secret);
     };
@@ -743,7 +767,15 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
         async () => ({ ticket: (await call("signInAttempt", { email: ADMIN_EMAIL, address: "198.51.100.4", cookies: {} }).then((r) => (r.ok ? (r.value as SignInAttemptCounted).ticket : ""))), outcome: "success" }),
       ],
       ["sessionInfo", async () => ({ cookies: sessionCookies() })],
-      ["createInvitation", async () => ({ email: "invited@acme.test", name: "Invited Person", role: "standard", gate: gateInputFor("invite", sessionCookies()) })],
+      [
+        "createInvitation",
+        async () => ({
+          email: "invited@acme.test",
+          name: "Invited Person",
+          role: "standard",
+          gate: gateInputFor("invite", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }),
+        }),
+      ],
       ["invitationInfo", async () => ({ secretHash: await liveHash("read@acme.test") })],
       ["deploymentKeyState", async () => ({})],
       ["acceptInvitation", async () => ({ secretHash: await liveHash("accept@acme.test"), name: "Accepting Person", passwordHash: madeUpHash(), cookies: {} })],
@@ -819,6 +851,8 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       // Account administration (story 1.9, spec 1): the read, and the sweep's administrator promoting
       // the account acceptInvitation made (standard, version 1), so the change is seen to write users.
       ["listAccounts", async () => ({ gate: gateInputFor("accounts", sessionCookies()) })],
+      // Story 1.10, spec 1: the detail read of the account acceptInvitation made; it writes nothing.
+      ["accountDetail", async () => ({ gate: gateInputFor("accountDetail", sessionCookies()), userId: value<InvitationAccepted>("acceptInvitation").account.id })],
       [
         "changeAccountRole",
         async () => ({
@@ -855,6 +889,34 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
           gate: gateInputFor("accountReactivate", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }),
           userId: value<InvitationAccepted>("acceptInvitation").account.id,
           version: 3,
+        }),
+      ],
+      // Story 1.10, spec 2: the account acceptInvitation made is renamed and given a new email (each
+      // writes users with its version), then signed out everywhere (no users or invitation row
+      // written; the invitation it sent is left as it was, D-14).
+      [
+        "renameAccount",
+        async () => ({
+          gate: gateInputFor("accountRename", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }),
+          userId: value<InvitationAccepted>("acceptInvitation").account.id,
+          name: "Accepted Renamed",
+          version: 4,
+        }),
+      ],
+      [
+        "changeAccountEmail",
+        async () => ({
+          gate: gateInputFor("accountEmail", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }),
+          userId: value<InvitationAccepted>("acceptInvitation").account.id,
+          email: "accepted.new@acme.test",
+          version: 5,
+        }),
+      ],
+      [
+        "signAccountOut",
+        async () => ({
+          gate: gateInputFor("accountSignOut", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }),
+          userId: value<InvitationAccepted>("acceptInvitation").account.id,
         }),
       ],
       ["endSession", async () => ({ cookies: sessionCookies() })],
@@ -895,15 +957,21 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
     expect(changedInvitations.sort()).toEqual(["acceptInvitation", "createInvitation", "deactivateAccount"]);
     expect(insertedUsers.sort()).toEqual(["acceptInvitation", "createFirstAdministrator"]);
     // The inserts, the name change (with its version, D-3), the password change, the role change,
-    // deactivation and reactivation.
+    // deactivation and reactivation; and (story 1.10, D-3) every operation that starts a session,
+    // which records the account's last sign-in; and (story 1.10, spec 2) the administrator's rename
+    // and email change.
     expect(changedUsers.sort()).toEqual([
       "acceptInvitation",
+      "changeAccountEmail",
       "changeAccountRole",
       "changeName",
       "changePassword",
+      "completeSignIn",
       "createFirstAdministrator",
       "deactivateAccount",
       "reactivateAccount",
+      "renameAccount",
+      "secondStep",
     ]);
     // The project catalogue (story 1.7, spec 1): only createProject writes it.
     expect(changedProjects).toEqual(["createProject"]);
