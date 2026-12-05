@@ -19,7 +19,7 @@ Exact text for everything new the person sees, and every refusal this story adds
 
 | Code | New message | Decision |
 |---|---|---|
-| `account_email_invited` | An invitation is waiting for that email. Cancel it in Users first. Nothing was changed. | D-21 |
+| `account_email_invited` | An invitation is waiting for that email. Cancel it in Users first. Nothing was changed. | D-21 (ruled 2026-12-04, Claude, accepted on Kevin's instruction; **Claude's wording, not yet seen by Kevin**) |
 
 ## Reused (text unchanged)
 

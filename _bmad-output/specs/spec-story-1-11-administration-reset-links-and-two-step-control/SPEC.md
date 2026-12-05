@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-11-administration-reset-links-and-two-step-control
-status: draft, awaiting rulings (D-1 to D-28 open; Kevin's: D-3, D-6, D-9, D-22, D-27; Flags: D-8, D-11, D-16, D-21, D-28; the rest Claude's; spec review applied 2026-12-04)
+status: draft, partly ruled (2026-12-04: the 23 Claude items ruled (a), Claude, accepted on Kevin's instruction; Kevin's D-3, D-6, D-9, D-22, D-27 open; spec review applied; not frozen)
 companions:
   - acceptance-trace.md
   - brownfield.md
@@ -31,7 +31,7 @@ sources: []
 
 The acceptance contract is story 1.11 of epics draft 0.7 (`epics.md`, "### Story 1.11: Administration: reset links and two-step control"), read with standing rules 1–15, the definition of done, CA-24, CA-25, CA-26, CA-28, CA-44, CA-54 and CA-55, and UX sections 17.3 (S-27), 17.4 (S-30) and 17.5. Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers its 21 criteria and maps each to a capability and the one build spec that owns it. The decisions of stories 1.2 to 1.10 hold; "story 1.n's D-n" names one of them, a bare "D-n" one of this story's. Jira: SCRUM-100 (label `1-11-administration-reset-links-and-two-step-control`).
 
-**Status: draft, awaiting rulings.** `decisions.md` holds D-1 to D-28, each with options and a recommendation, none ruled. Kevin's (they touch his earlier rulings, a standing rule or a reading of a ruled choice): D-3, D-6, D-9, D-22, D-27. Flags for the orchestrator (they change another story's ruling, reply shape or scope): D-8, D-11, D-16, D-21, D-28. The rest are Claude's to rule. The spec review (`review-spec.md`: three lenses, 63 findings) is applied as its verdicts say. Build specs are drafts, not to be built until the rulings freeze the spec. Nothing is built.
+**Status: draft, partly ruled.** `decisions.md` holds D-1 to D-28, each with options and a recommendation. On 2026-12-04 the orchestrator ruled the 23 Claude items as their option (a) ("Claude, accepted on Kevin's instruction"; Kevin may overrule any), with notes beside the five Flags. Kevin's five stay open, and the spec is not frozen until they are ruled. Kevin's (they touch his earlier rulings, a standing rule or a reading of a ruled choice): D-3, D-6, D-9, D-22, D-27. Flags for the orchestrator (they change another story's ruling, reply shape or scope): D-8, D-11, D-16, D-21, D-28. The rest are Claude's to rule. The spec review (`review-spec.md`: three lenses, 63 findings) is applied as its verdicts say. Build specs are drafts, not to be built until the rulings freeze the spec. Nothing is built.
 
 ## Why
 
@@ -82,7 +82,7 @@ FR-70 lists, for Users, "require or reset two-step verification; issue a passwor
 ### Always
 
 - Build to the decisions in `decisions.md` as ruled; a change to a ruling is recorded in `.memlog.md` first.
-- One `bmad-build` session per spec file, strictly in the order of `stories.yaml` (1 → 7). Files shared between specs (each spec edits only its part, as its file list says): `shared/routes.ts`, `shared/refusal.ts`, `server/api/handlers.ts`, `server/installation/Installation.ts`, `server-tests/route-classes.test.ts`, `server-tests/signin-declarations.test.ts` (1, 2, 3); `shared/resetLink.ts`, `resetLinkStore.ts` (1, 2); `shared/accounts.ts`, `accountAdminStore.ts` (1, 3); `setupStore.ts`, `signInStore.ts` (2, 3); `accountStore.ts` (2 only); `src/admin/signInClient.js` (2, 4, 7); `src/admin/SignInPage.jsx`, `src/main.jsx` (4, 7); `src/admin/invitationClient.js`, `InvitationPage.jsx` (1, 6, 7); `src/admin/usersClient.js`, `administration.css`, `tests/users-client.test.mjs` (5, 6); `browser-tests/user-detail.spec.mjs` (1, 5); `browser-tests/test-addresses.mjs` (4–7). `brownfield.md`'s table is the full list.
+- One `bmad-build` session per spec file, strictly in the order of `stories.yaml` (1 → 7). Files shared between specs (each spec edits only its part, as its file list says): `shared/routes.ts`, `shared/refusal.ts`, `server/api/handlers.ts`, `server/installation/Installation.ts`, `server-tests/route-classes.test.ts`, `server-tests/signin-declarations.test.ts` (1, 2, 3); `shared/resetLink.ts`, `resetLinkStore.ts` (1, 2); `shared/accounts.ts`, `accountAdminStore.ts` (1, 3); `setupStore.ts`, `signInStore.ts` (2, 3); `accountStore.ts` (2 only); `src/admin/signInClient.js` (2, 4, 7); `src/admin/SignInPage.jsx`, `src/main.jsx` (4, 7); `src/admin/invitationClient.js`, `InvitationPage.jsx` (1, 6, 7); `src/admin/usersClient.js`, `tests/users-client.test.mjs` (5, 6, 7); `administration.css` (5, 6); `src/admin/postJson.js`, `src/projects/projectsClient.js`, `src/account/accountClient.js` (7 only, one call each); `browser-tests/user-detail.spec.mjs` (1, 5); `browser-tests/test-addresses.mjs` (4–7). `brownfield.md`'s table is the full list.
 - Local checks are targeted (Kevin's standing rule, 2026-11-29): `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`, plus each page spec's browser files in both projects. The whole browser suite runs in CI on the story's pull request.
 
 ### Ask First

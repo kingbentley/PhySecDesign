@@ -72,5 +72,6 @@
   done_checkpoint: true
   invoke_dev_with: >-
     Draft. Builds to D-6 (order), D-14, D-16 (page), D-17, D-18 (page). Kevin's: D-6. Needs spec 6. Files as the story
-    file lists (postJson.js and the reads' fetch helper for the event; new TwoStepOffer.jsx); deferred row R19 in part.
+    file lists (new twoStepRequired.js called from postJson.js, usersClient.js getJson, projectsClient.js and
+    accountClient.js; new TwoStepOffer.jsx); deferred row R19 in part.
     Browser files in both projects, alone on the machine.
