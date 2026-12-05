@@ -119,8 +119,15 @@ export function SignInUnknown({ onRetry, variant = 'page' }) {
   );
 }
 
+/** What `onSignedIn` is told of a completed sign-in: the name and, when there is one, the notice (D-6). */
+function signedInInfo(result) {
+  return result.passwordReset ? { name: result.name, passwordReset: result.passwordReset } : { name: result.name };
+}
+
 /**
- * The sign-in page. `onSignedIn({ name })` opens the app once the server has signed the person in;
+ * The sign-in page. `onSignedIn({ name, passwordReset? })` opens the app once the server has signed
+ * the person in, with the once-only password-reset notice when the reply carried one (story 1.11,
+ * spec 4, D-6), on the page and in the session-ended dialog alike;
  * `onSessionEnded()` is told when `endAbandonedSession` or `endLeftSession` confirms a sign-out
  * (review round 5; story 1.6, D-13); `onSessionChanging()` is told when a sign-in, a second step or
  * a sign-out is sent, and again when a sign-in's or a second step's reply is applied, so a session
@@ -269,7 +276,7 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
     if (result.kind === 'signedIn') {
       // This tab's own sign-in: the other tabs are told, so each runs one read (story 1.6, spec 7b).
       postSessionChange('session-changed');
-      return onSignedIn({ name: result.name });
+      return onSignedIn(signedInInfo(result));
     }
     if (result.kind === 'field') {
       setErrors({ [result.field]: FIELD_MESSAGES[result.field] });
@@ -519,7 +526,7 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
     if (result.kind === 'signedIn') {
       // As for the password sign-in: this tab's own sign-in is told to the other tabs (spec 7b).
       postSessionChange('session-changed');
-      return onSignedIn({ name: result.name });
+      return onSignedIn(signedInInfo(result));
     }
     switch (result.kind) {
       case 'restart':
