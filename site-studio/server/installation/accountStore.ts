@@ -4,7 +4,8 @@ import { newMarkerId } from "../auth/marker";
 import { OperationRefusal } from "../objects/ObjectBase";
 import { gateField, type Gate } from "./gate";
 import { passwordHashInput, USERS_TABLE } from "./setupStore";
-import type { SignInStore } from "./signInStore";
+import type { ResetLinkStore } from "./resetLinkStore";
+import { hashIdentity, type SignInStore } from "./signInStore";
 import { ticketField, type TwoStepStore } from "./twoStepStore";
 
 // The person's own account in the installation object (story 1.6, spec 3: D-5, D-6, D-7 and D-8
@@ -38,6 +39,10 @@ import { ticketField, type TwoStepStore } from "./twoStepStore";
 //   marker is signed with the floor as stored (the deciding time, or a higher floor an earlier change
 //   left when the two decided out of order), so it is never below its floor (pull request 14, review
 //   round 1).
+//   Story 1.11, spec 2: the ticket's `hash_identity` is compared with the stored hash's in the step,
+//   a difference refused `account_password_wrong` with the counts left as they are (D-23; deferred
+//   row R3), so a later writer of hashes that leaves tickets alive cannot have them complete; and a
+//   successful change cancels the account's live reset links in the same step (D-22).
 //
 // No refusal carries a value; nothing here logs.
 
@@ -93,14 +98,22 @@ export class AccountStore {
     private readonly signIn: SignInStore,
     private readonly twoStep: TwoStepStore,
     private readonly gate: Gate,
+    private readonly resetLinks: ResetLinkStore,
   ) {}
 
   private get sql(): SqlStorage {
     return this.storage.sql;
   }
 
-  private accountRow(accountId: string): { name: string; email: string } | null {
-    return this.sql.exec<{ name: string; email: string }>(`SELECT name, email FROM ${USERS_TABLE} WHERE id = ?`, accountId).toArray()[0] ?? null;
+  private accountRow(accountId: string): { name: string; email: string; password_salt: string; password_hash: string } | null {
+    return (
+      this.sql
+        .exec<{ name: string; email: string; password_salt: string; password_hash: string }>(
+          `SELECT name, email, password_salt, password_hash FROM ${USERS_TABLE} WHERE id = ?`,
+          accountId,
+        )
+        .toArray()[0] ?? null
+    );
   }
 
   /**
@@ -152,7 +165,9 @@ export class AccountStore {
    * 2. a missing, used or expired ticket, one for another account than the session's, or a failure
    *    outcome: `account_password_wrong`, the counts left raised;
    * 3. a live session that is not the ticket's: `not_signed_in` (an integrity check of the ticket);
-   * 4. the account's email not the one the Worker checked: `not_signed_in` (finding 6).
+   * 4. the account's email not the one the Worker checked: `not_signed_in` (finding 6);
+   * 5. the ticket's `hash_identity` not the stored hash's: `account_password_wrong`, the counts left
+   *    raised (story 1.11, D-23).
    * Story 1.8 moves the page binding into the gate's decision (D-2, D-9), so `account_changed` now
    * comes before the ticket's checks rather than after them (story 1.6's order had it fourth): a page
    * showing another account with a bad ticket answers `account_changed`. The ticket is consumed
@@ -163,8 +178,9 @@ export class AccountStore {
    * of the account and its details deleted, its pending sign-ins, sign-in tickets and unused
    * account-check and password tickets deleted, the current session rotated to the new token with its
    * times kept and the old hash kept 60 seconds as a tombstone (spec 2b's `endOthersAndRotate`), and
-   * the marker floor set to the deciding time (D-6). No refusal for a hash changed since the check: a
-   * second change in flight meets a rotated-away session first.
+   * the marker floor set to the deciding time (D-6), and the account's live reset links cancelled
+   * (story 1.11, D-22). A second change in flight meets a rotated-away session first; a hash changed
+   * since the check otherwise is refused by step 5.
    *
    * `decidingClock` is read once, after the cryptography, for the ticket's consumption and the
    * deciding step (never earlier than `now`; D-15). It defaults to `now`; the installation object
@@ -194,7 +210,11 @@ export class AccountStore {
       // Integrity checks, not access: the ticket is bound to its session, and the email the Worker
       // checked the new password against must still be the account's.
       if (ticket.session_hash !== tokenHash) throw new OperationRefusal("not_signed_in");
-      if (this.accountRow(accountId)?.email !== input.email) throw new OperationRefusal("not_signed_in");
+      const account = this.accountRow(accountId);
+      if (account?.email !== input.email) throw new OperationRefusal("not_signed_in");
+      // Story 1.11 (D-23): the password checked must still be the stored one; a hash written since
+      // the check (a reset, or a later writer of hashes) makes the ticket's outcome stale.
+      if (ticket.hash_identity !== hashIdentity(account)) throw new OperationRefusal("account_password_wrong");
 
       const hash = input.newPasswordHash;
       this.sql.exec(
@@ -212,6 +232,8 @@ export class AccountStore {
       this.signIn.clearCounts({ emailKey: ticket.email_key, markerId: ticket.marker_id, addressFailureId: ticket.address_failure_id });
       const sessionsEnded = this.signIn.endOthersAndRotate(accountId, tokenHash, session.tokenHash, decideAt);
       const floor = this.signIn.setMarkerFloor(accountId, decideAt);
+      // Story 1.11 (D-22): the person's own new password cancels the account's live reset links.
+      this.resetLinks.cancelForAccount(accountId, decideAt);
       return { sessionsEnded, accountId, markerId: ticket.marker_id ?? freshMarkerId, floor };
     });
 

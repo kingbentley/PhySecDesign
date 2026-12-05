@@ -2,8 +2,11 @@ import type { AccountResetLinkEntry, UsersReadResetLink } from "../../shared/acc
 import { type Actor, viaText } from "../../shared/actor";
 import { LINK_ID_LENGTH, RESET_LINK_TTL_MS } from "../../shared/resetLink";
 import { sha256Hex, toBase64Url } from "../auth/session";
+import { z } from "zod";
 import { OperationRefusal } from "../objects/ObjectBase";
-import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
+import { passwordHashInput, SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
+import type { SignInStore } from "./signInStore";
+import { TWO_STEP_TABLE } from "./twoStepStore";
 
 // Password reset links in the installation object (story 1.11, spec 1; D-1, D-2, D-10, D-22, D-24).
 // The table is created if absent under data format 1 (standing rule 8): a new table, so every
@@ -38,7 +41,25 @@ import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 // - Restore (standing rule 9, D-25): reset links are installation records; a revision restore leaves
 //   them unchanged. No revision restore exists yet; the story that builds one tests it.
 //
-// Spec 2 adds the read and the use. No refusal carries a value; nothing here logs.
+// Spec 2 adds the read and the use. They take the hash of the secret the Worker computed from the
+// request body (D-4, D-5, D-6, D-8, D-14, D-22, D-24):
+// - One rule decides both, in D-8's order, so they never drift apart: no row (unknown) ->
+//   `reset_link_unusable`; cancelled, or the account inactive (D-22, whatever the row says) ->
+//   `reset_link_cancelled`; used -> `reset_link_unusable`; expired (`expires_at <= now`) ->
+//   `reset_link_unusable`. A malformed secret never reaches here: the Worker answers it.
+// - The read writes nothing and never prunes.
+// - The use is a public operation, so no gate: it reads the link (refusals pass through), makes the
+//   account's email key in its one await (the same HMAC the email change prepares), then in one
+//   `transactionSync`, reading the clock again (so a link that expired during the Worker's hash is
+//   refused), decides the link again and writes: the Worker's new hash, `used_at`, the account's
+//   other live links cancelled, every session, pending second step, ticket, account check and
+//   set-up ended (`SignInStore.endAllSessions`), the email's failure count cleared, the marker floor
+//   set to the deciding time (D-5), the notice stored on `users` (D-6), the offer flagged when
+//   two-step verification is off (D-14; spec 3 adds "and not required"), and at most
+//   RESET_LINK_PRUNE_BATCH expired rows pruned. It creates no session. Two-step, recovery codes,
+//   memberships, role, version and address counts are untouched.
+//
+// No refusal carries a value; nothing here logs.
 
 export const PASSWORD_RESETS_TABLE = "password_resets";
 /** The most expired reset link rows one issue (or, from spec 2, one use) deletes (D-24). */
@@ -106,8 +127,36 @@ export interface ResetLinkIssued {
   publicAddress: string;
 }
 
+/** The read operation's input: the SHA-256 of the secret, as the Worker computed it (spec 2). */
+export const resetLinkInfoInput = z.object({ secretHash: z.string().regex(/^[0-9a-f]{64}$/) }).strict();
+
+/** The use operation's input: the secret's hash and the new password's hash, made by the Worker through the one queue. No password. */
+export const useResetLinkInput = z.object({ secretHash: z.string().regex(/^[0-9a-f]{64}$/), passwordHash: passwordHashInput }).strict();
+
+export type UseResetLinkInput = z.output<typeof useResetLinkInput>;
+
+/** What the read answers (D-4): never the hash, the link id or the account's id. */
+export interface ResetLinkInfo {
+  issuerName: string;
+  installationName: string;
+  email: string;
+  name: string;
+}
+
+/** A live link and its account, as the one rule answers it. */
+interface DecidedLink {
+  linkId: string;
+  accountId: string;
+  issuerName: string;
+  email: string;
+  name: string;
+}
+
 export class ResetLinkStore {
-  constructor(private readonly storage: DurableObjectStorage) {
+  constructor(
+    private readonly storage: DurableObjectStorage,
+    private readonly signIn: SignInStore,
+  ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }
 
@@ -210,6 +259,96 @@ export class ResetLinkStore {
       )
       .toArray()[0];
     return row ? { linkId: row.link_id, expiresAt: new Date(row.expires_at).toISOString() } : null;
+  }
+
+  /**
+   * The one rule the read and the use decide by (D-8, D-22), at `now`: answers the live link and its
+   * account, or refuses in D-8's order. Read-only.
+   */
+  private decided(secretHash: string, now: number): DecidedLink {
+    const row = this.sql
+      .exec<{
+        link_id: string;
+        account_id: string;
+        issuer_name: string;
+        expires_at: number;
+        used_at: number | null;
+        cancelled_at: number | null;
+        active: number | null;
+        email: string | null;
+        name: string | null;
+      }>(
+        `SELECT r.link_id AS link_id, r.account_id AS account_id, r.issuer_name AS issuer_name, r.expires_at AS expires_at,
+                r.used_at AS used_at, r.cancelled_at AS cancelled_at, u.active AS active, u.email AS email, u.name AS name
+           FROM ${PASSWORD_RESETS_TABLE} r LEFT JOIN ${USERS_TABLE} u ON u.id = r.account_id
+           WHERE r.secret_hash = ?`,
+        secretHash,
+      )
+      .toArray()[0];
+    if (!row) throw new OperationRefusal("reset_link_unusable");
+    if (row.cancelled_at !== null || row.active !== 1 || row.email === null || row.name === null) throw new OperationRefusal("reset_link_cancelled");
+    if (row.used_at !== null) throw new OperationRefusal("reset_link_unusable");
+    if (row.expires_at <= now) throw new OperationRefusal("reset_link_unusable");
+    return { linkId: row.link_id, accountId: row.account_id, issuerName: row.issuer_name, email: row.email, name: row.name };
+  }
+
+  /**
+   * Reads a live reset link by its secret's hash at `now` (D-4): the issuer's name at issue, the
+   * installation's name, and the account's current email and name; refuses as `decided` does.
+   * Writes nothing and never prunes.
+   */
+  info(secretHash: string, now: number): ResetLinkInfo {
+    const link = this.decided(secretHash, now);
+    const settings = this.sql.exec<{ installation_name: string }>(`SELECT installation_name FROM ${SETTINGS_TABLE} WHERE id = 1`).toArray()[0];
+    if (!settings) throw new Error("The installation has an account but no settings row.");
+    return { issuerName: link.issuerName, installationName: settings.installation_name, email: link.email, name: link.name };
+  }
+
+  /**
+   * Uses a reset link (D-4, D-5, D-6, D-14, D-24); see the header. `now` is the request's time, for
+   * the first read; `decidingClock` is read once, inside the step, after the only await (the email
+   * key), and every decision and write uses that reading (never earlier than `now`). It defaults to
+   * `now`; the installation object passes the real clock. Answers nothing and creates no session.
+   */
+  async use(input: UseResetLinkInput, now: number, decidingClock: () => number = () => now): Promise<Record<string, never>> {
+    // The installation object parsed the input (`useResetLinkInput`); a test calls this with a parsed input too.
+    const parsed = input;
+    // The read's refusals pass through before any await.
+    const before = this.decided(parsed.secretHash, now);
+    const emailKey = await this.signIn.emailKey(before.email);
+    // From here to the return there is no await: the decision and the writes are one step.
+    return this.storage.transactionSync(() => {
+      const decideAt = Math.max(now, decidingClock());
+      const link = this.decided(parsed.secretHash, decideAt);
+      // An email change cancels the account's links (D-21), so a key made for another email cannot
+      // meet a live link here; were it to, it is a fault, never a silent wrong clear.
+      if (link.accountId !== before.accountId || link.email !== before.email) throw new OperationRefusal("internal_error");
+      const hash = parsed.passwordHash;
+      this.sql.exec(
+        `UPDATE ${USERS_TABLE} SET password_algorithm = ?, password_n = ?, password_r = ?, password_p = ?, password_key_length = ?,
+           password_salt = ?, password_hash = ?, reset_notice_by = ?, reset_notice_at = ?,
+           two_step_offer = CASE WHEN EXISTS (SELECT 1 FROM ${TWO_STEP_TABLE} WHERE account_id = ?) THEN two_step_offer ELSE 1 END
+         WHERE id = ?`,
+        hash.algorithm,
+        hash.n,
+        hash.r,
+        hash.p,
+        hash.keyLength,
+        hash.salt,
+        hash.hash,
+        link.issuerName,
+        decideAt,
+        link.accountId,
+        link.accountId,
+      );
+      this.sql.exec(`UPDATE ${PASSWORD_RESETS_TABLE} SET used_at = ? WHERE link_id = ?`, decideAt, link.linkId);
+      this.cancelForAccount(link.accountId, decideAt);
+      this.signIn.endAllSessions(link.accountId);
+      this.signIn.clearEmailCount(emailKey);
+      this.signIn.setMarkerFloor(link.accountId, decideAt);
+      this.prune(decideAt);
+      return {};
+    });
   }
 
   /** Deletes rows whose expiry has passed, used, cancelled or not, at most RESET_LINK_PRUNE_BATCH, oldest expiry first (D-24). */

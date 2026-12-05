@@ -2,7 +2,8 @@ import type { z } from "zod";
 import { RELEASE } from "../../shared/release";
 import { refusalBody, type RefusalBody, type RefusalCode, REFUSALS } from "../../shared/refusal";
 import { ROUTES } from "../../shared/routes";
-import { isWellFormedInvitationSecret } from "../../shared/invitation";
+import { isWellFormedInvitationSecret, passwordRules } from "../../shared/invitation";
+import { isWellFormedResetLinkSecret } from "../../shared/resetLink";
 import { normaliseSetupCode, passwordEqualsEmail, type SetupState } from "../../shared/setup";
 import { markerCookieLine } from "../auth/marker";
 import {
@@ -20,6 +21,7 @@ import {
   pendingCookieLine,
   pendingCookieName,
   sessionCookieLine,
+  sha256Hex,
 } from "../auth/session";
 import { deviceLabel } from "../auth/device";
 import { setupCodeFingerprint, setupCodesMatch } from "../auth/setupCode";
@@ -47,7 +49,7 @@ import type { FirstAdministratorCreated, SetupAttemptCounted } from "../installa
 import type { ProjectCreated, ProjectsListed } from "../installation/projectStore";
 import type { ProjectMember, ProjectMembersReply, ProjectReply } from "../../shared/projects";
 import type { AccountDetailReply, AccountEntry, AccountsReply, UsersReadEntry, UsersReadInvitation, UsersReadResetLink } from "../../shared/accounts";
-import type { ResetLinkIssued } from "../installation/resetLinkStore";
+import type { ResetLinkInfo, ResetLinkIssued } from "../installation/resetLinkStore";
 import type {
   AccountSessionsListed,
   OtherSessionsEnded,
@@ -171,6 +173,18 @@ function usersReadInvitationReply(invitation: UsersReadInvitation): UsersReadInv
     expiresAt: invitation.expiresAt,
     invitedBy: invitation.invitedBy,
     projectCount: invitation.projectCount,
+  };
+}
+
+/**
+ * A completed sign-in's page reply (story 1.11, D-6, D-14): the account's name, and the notice and
+ * the offer only when the completing step answered them, so a reply without either is unchanged.
+ */
+function signedInValue(done: SignInCompleted): { name: string; passwordReset?: { by: string; at: string }; offerTwoStep?: true } {
+  return {
+    name: done.account.name,
+    ...(done.passwordReset === undefined ? {} : { passwordReset: { by: done.passwordReset.by, at: done.passwordReset.at } }),
+    ...(done.offerTwoStep === true ? { offerTwoStep: true as const } : {}),
   };
 }
 
@@ -443,7 +457,7 @@ export const HANDLERS: RouteHandlers = {
     }
     return {
       ok: true,
-      value: { name: done.account.name },
+      value: signedInValue(done),
       cookies: [
         sessionCookieLine(done.identifier, done.sessionToken),
         markerCookieLine(done.identifier, done.marker),
@@ -478,7 +492,7 @@ export const HANDLERS: RouteHandlers = {
     const done = result.value;
     return {
       ok: true,
-      value: { name: done.account.name },
+      value: signedInValue(done),
       cookies: [
         sessionCookieLine(done.identifier, done.sessionToken),
         markerCookieLine(done.identifier, done.marker),
@@ -593,6 +607,49 @@ export const HANDLERS: RouteHandlers = {
       value: { name: done.account.name },
       cookies: [sessionCookieLine(done.identifier, done.sessionToken), markerCookieLine(done.identifier, done.marker)],
     };
+  },
+
+  // The reset read (story 1.11, spec 2; D-4). A secret not shaped as the server issues them is
+  // unusable without asking the object (D-8); otherwise only its SHA-256 is passed on. Read-only, so
+  // retried once after a bare reset. Answers only the four fields the page shows.
+  async resetLinkRead(input, env) {
+    if (!isWellFormedResetLinkSecret(input.secret)) return refused("reset_link_unusable");
+    const { namespace, id } = installation(env);
+    const info = await callObject<ResetLinkInfo>(namespace, id, "resetLinkInfo", { secretHash: await sha256Hex(input.secret) }, { idempotent: true });
+    if (!info.ok) return info;
+    const { issuerName, installationName, email, name } = info.value;
+    return { ok: true, value: { issuerName, installationName, email, name } };
+  },
+
+  // Using a reset link (story 1.11, spec 2; D-4, D-5). The router has already checked the origin and
+  // the app's header, then the input (the password's length, NFKC-normalised by its schema). Order: a
+  // full hash queue is refused as busy before anything else (deferred row R7); a malformed secret is
+  // unusable without asking the object; the link is read (retried once after a bare reset; its
+  // refusals pass through); the password must meet story 1.2's rules for the account's email
+  // (`invalid_input`, field `password`); the password is hashed through the one queue; the object
+  // uses the link in one step, never retried after a bare reset. It signs nobody in and sets no cookie.
+  async resetLinkUse(input, env, context) {
+    if (!hashQueue.hasRoom()) return refused("signin_busy");
+    if (!isWellFormedResetLinkSecret(input.secret)) return refused("reset_link_unusable");
+    const { namespace, id } = installation(env);
+    const secretHash = await sha256Hex(input.secret);
+    const info = await callObject<ResetLinkInfo>(namespace, id, "resetLinkInfo", { secretHash }, { idempotent: true });
+    if (!info.ok) return info;
+    if (!passwordRules(input.password, info.value.email).every((rule) => rule.met)) {
+      return { ok: false, status: REFUSALS.invalid_input.status, body: refusalBody("invalid_input", { field: "password" }) };
+    }
+
+    let passwordHash: CurrentPasswordHash;
+    try {
+      passwordHash = await hashPassword(input.password, context.request.signal);
+    } catch (error) {
+      if (error instanceof HashQueueBusy || context.request.signal.aborted) return busyOrGone();
+      throw error;
+    }
+
+    const usedLink = await callObject<Record<string, never>>(namespace, id, "useResetLink", { secretHash, passwordHash });
+    if (!usedLink.ok) return usedLink;
+    return { ok: true, value: {} };
   },
 
   // My account's read (story 1.6, D-4, D-8): the account's identifier, name and email, then its live

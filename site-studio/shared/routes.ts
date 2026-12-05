@@ -12,7 +12,16 @@ import {
   accountStateInput,
 } from "./accounts";
 import { acceptInput, INVITATION_ROLES, invitationCancelInput, invitationSecretField, inviteInput } from "./invitation";
-import { accountResetLinkInput, accountResetLinkReply, linkCancelReply, resetLinkCancelInput } from "./resetLink";
+import {
+  accountResetLinkInput,
+  accountResetLinkReply,
+  linkCancelReply,
+  resetLinkCancelInput,
+  resetLinkReadInput,
+  resetLinkReadReply,
+  resetLinkUseInput,
+  resetLinkUseReply,
+} from "./resetLink";
 import {
   projectCreateReply,
   projectIdField,
@@ -278,14 +287,32 @@ export const sessionReply = z.discriminatedUnion("signedIn", [
 export type SessionReply = z.infer<typeof sessionReply>;
 
 /**
+ * What a completed sign-in confirms, on either path (story 1.11, spec 2; D-6, D-14): the account's
+ * name and, once each, the notice that an administrator's reset link set the password (who issued
+ * it, by their name at issue, and when it was used, UTC, ISO 8601) and the offer to set up two-step
+ * verification. Each is omitted when there is none; the completing step clears both.
+ */
+const signedInReply = z
+  .object({
+    name: z.string(),
+    passwordReset: z.object({ by: z.string(), at: z.iso.datetime() }).strict().optional(),
+    offerTwoStep: z.literal(true).optional(),
+  })
+  .strict();
+
+/**
  * What a sign-in confirms (story 1.5, D-12): the account's name, or, for an account with two-step
  * verification on, that a second step is needed. The token, the marker and the pending token
- * travel only as cookies.
+ * travel only as cookies. Story 1.11 (D-6, D-14): a completed sign-in may add the notice and the
+ * offer; a pending first step answers neither.
  */
-export const signInReply = z.union([z.object({ name: z.string() }).strict(), z.object({ secondStep: z.literal(true) }).strict()]);
+export const signInReply = z.union([signedInReply, z.object({ secondStep: z.literal(true) }).strict()]);
 
-/** What a completed second step confirms: the account's name. The token and marker travel only as cookies. */
-export const secondStepReply = z.object({ name: z.string() }).strict();
+/**
+ * What a completed second step confirms: the account's name, with the notice and the offer as a
+ * completed sign-in answers them (story 1.11, D-6, D-14). The token and marker travel only as cookies.
+ */
+export const secondStepReply = signedInReply;
 
 /** The signed-in account's two-step state (story 1.5, D-12). Never the secret or a code. */
 export const twoStepStateReply = z
@@ -472,7 +499,8 @@ export const ROUTES = {
     reply: signInReply,
     summary:
       "Signs in with an email and password, setting the session cookie and the browser marker; for an account with " +
-      "two-step verification on, answers that a second step is needed and sets only the pending sign-in cookie.",
+      "two-step verification on, answers that a second step is needed and sets only the pending sign-in cookie. " +
+      "A completed sign-in also answers, once, the password-reset notice and the two-step offer.",
     class: "public",
     appOriginOnly: true,
     readsSessionCookie: true,
@@ -487,7 +515,7 @@ export const ROUTES = {
     reply: secondStepReply,
     summary:
       "Completes a pending sign-in with a code from the authenticator app or a recovery code, setting a new session cookie " +
-      "and the browser marker and clearing the pending sign-in cookie.",
+      "and the browser marker and clearing the pending sign-in cookie. Also answers, once, the password-reset notice and the two-step offer.",
     class: "public",
     appOriginOnly: true,
     readsSessionCookie: true,
@@ -556,6 +584,32 @@ export const ROUTES = {
     appOriginOnly: true,
     readsSessionCookie: true,
     countsAsUse: false,
+  }),
+  // Story 1.11, spec 2 (D-4, standing rule 13): reading and using a password reset link. Public and
+  // app-origin-only, the secret only in the body; neither gets the session cookie, so neither records
+  // a use or reads a session (orchestrator ruling of 2026-12-05 on the spec's `countsAsUse: false`).
+  // The read is retried once after a bare reset; the use never is.
+  resetLinkRead: declareRoute({
+    id: "resetLinkRead",
+    method: "POST",
+    path: "/api/v1/reset-links/read",
+    input: resetLinkReadInput,
+    reply: resetLinkReadReply,
+    summary: "Reads a password reset link by its secret, for the reset page: who issued it, the installation's name, the account's email and name. Writes nothing.",
+    class: "public",
+    appOriginOnly: true,
+  }),
+  resetLinkUse: declareRoute({
+    id: "resetLinkUse",
+    method: "POST",
+    path: "/api/v1/reset-links/use",
+    input: resetLinkUseInput,
+    reply: resetLinkUseReply,
+    summary:
+      "Sets a new password with a password reset link, once: ends every session of the account, clears its sign-in wait and leaves " +
+      "two-step verification as it was. Signs nobody in.",
+    class: "public",
+    appOriginOnly: true,
   }),
   // My account (story 1.6, D-8): the account's name and email and its live sessions. A GET, so it
   // records no use.

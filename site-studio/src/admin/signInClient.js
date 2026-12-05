@@ -51,6 +51,19 @@ function refusalMessage(error, code) {
 }
 
 /**
+ * The keys a completed sign-in's reply may carry beside `name` (story 1.11, spec 2; review A3): the
+ * once-only password-reset notice and two-step offer. Accepted and, until specs 4 and 7 show them,
+ * ignored, so sign-in keeps working between the specs.
+ */
+const SIGNED_IN_EXTRAS = ['passwordReset', 'offerTwoStep'];
+
+/** Whether a 2xx body is a completed sign-in: a name, with nothing else but the optional extras. */
+function isSignedInBody(body) {
+  if (!body || typeof body !== 'object' || typeof body.name !== 'string') return false;
+  return Object.keys(body).every((key) => key === 'name' || SIGNED_IN_EXTRAS.includes(key));
+}
+
+/**
  * Maps a sign-in reply to what the page shows. `body` is the parsed JSON or `null`;
  * `retryAfter` is the `Retry-After` header or `null`. Returns one of
  * `{ kind: 'signedIn', name }`, `{ kind: 'secondStep' }` (story 1.5, D-12: the account has two-step
@@ -60,7 +73,7 @@ function refusalMessage(error, code) {
 export function signInOutcome(status, body, retryAfter = null) {
   if (status >= 200 && status < 300) {
     const keys = body && typeof body === 'object' ? Object.keys(body) : [];
-    if (keys.length === 1 && typeof body.name === 'string') return { kind: 'signedIn', name: body.name };
+    if (isSignedInBody(body)) return { kind: 'signedIn', name: body.name };
     if (keys.length === 1 && body.secondStep === true) return { kind: 'secondStep' };
     return { kind: 'refused', message: SIGN_IN_MESSAGES.other };
   }
@@ -106,8 +119,7 @@ export function signInOutcome(status, body, retryAfter = null) {
  */
 export function secondStepOutcome(status, body, retryAfter = null) {
   if (status >= 200 && status < 300) {
-    const keys = body && typeof body === 'object' ? Object.keys(body) : [];
-    if (keys.length === 1 && typeof body.name === 'string') return { kind: 'signedIn', name: body.name };
+    if (isSignedInBody(body)) return { kind: 'signedIn', name: body.name };
     return { kind: 'refused', message: SIGN_IN_MESSAGES.other };
   }
   const error = body?.error ?? {};

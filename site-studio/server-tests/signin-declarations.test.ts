@@ -160,6 +160,8 @@ describe("the route declarations", () => {
       "projectMemberAdd",
       "projectMemberRemove",
       "projectMemberRole",
+      "resetLinkRead",
+      "resetLinkUse",
       "secondStep",
       "sessionUse",
       "setup",
@@ -255,7 +257,7 @@ describe("the request context", () => {
 
   it("passes no cookies to a route that does not get them", () => {
     const without = ROUTE_LIST.filter((candidate) => !getsSessionCookie(candidate));
-    expect(without.map((route) => route.id).sort()).toEqual(["deploymentKeyState", "invitationRead", "setup", "setupState", "status"]);
+    expect(without.map((route) => route.id).sort()).toEqual(["deploymentKeyState", "invitationRead", "resetLinkRead", "resetLinkUse", "setup", "setupState", "status"]);
     for (const route of without) {
       expect(requestContext(request, url, route).cookies, route.id).toEqual({});
     }

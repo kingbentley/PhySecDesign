@@ -1313,6 +1313,34 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
           return { gate: gateInputFor("invitationCancel", sessionCookies(), { account: done!.account.id }), linkId };
         },
       ],
+      // Story 1.11, spec 2: a reset link read (nothing written); another used for an account of its
+      // own with an unconfirmed set-up, written before the snapshot, which the use ends.
+      [
+        "resetLinkInfo",
+        async () => {
+          const other = await seedUser(name, "ria@acme.test");
+          const issued = await call("issueResetLink", { gate: gateInputFor("accountResetLink", sessionCookies(), { account: done!.account.id }), userId: other.id });
+          if (!issued.ok) throw new Error(`resetLinkInfo fixture: ${issued.body.error.code}`);
+          return { secretHash: await sha256Hex((issued.value as { secret: string }).secret) };
+        },
+      ],
+      [
+        "useResetLink",
+        async () => {
+          const other = await seedUser(name, "uma@acme.test");
+          await runInDurableObject(stubFor(name), (_instance, state) =>
+            void state.storage.sql.exec(
+              `INSERT INTO ${TWO_STEP_SETUPS_TABLE} (account_id, setup_id, secret_ciphertext, expires_at) VALUES (?, ?, 'v1.made-up', ?)`,
+              other.id,
+              "a".repeat(32),
+              Date.now() + TWO_STEP_SETUP_TTL_MS,
+            ),
+          );
+          const issued = await call("issueResetLink", { gate: gateInputFor("accountResetLink", sessionCookies(), { account: done!.account.id }), userId: other.id });
+          if (!issued.ok) throw new Error(`useResetLink fixture: ${issued.body.error.code}`);
+          return { secretHash: await sha256Hex((issued.value as { secret: string }).secret), passwordHash: passwordHash() };
+        },
+      ],
       ["endSession", async () => ({ cookies: sessionCookies() })],
     ];
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
@@ -1355,6 +1383,7 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       "signAccountOut",
       "startTwoStep",
       "turnOffTwoStep",
+      "useResetLink",
     ]);
     // The project catalogue (story 1.7, spec 1): only createProject writes it.
     expect(changedProjects).toEqual(["createProject"]);
