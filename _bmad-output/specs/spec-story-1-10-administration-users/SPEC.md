@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-10-administration-users
-status: frozen 2026-12-03, on the rulings of D-1 to D-22 (all option (a)): D-7, D-12, D-13, D-14, D-16 and D-17 Kevin's ("(a) for all six"), the rest Claude, accepted on Kevin's instruction, 2026-12-03; nothing built
+status: done (built in specs 1 to 7, merged into develop by pull request 21 on 2026-12-04 after a whole-story review and three pull request review rounds; frozen 2026-12-03, on the rulings of D-1 to D-22 (all option (a)): D-7, D-12, D-13, D-14, D-16 and D-17 Kevin's ("(a) for all six"), the rest Claude, accepted on Kevin's instruction, 2026-12-03; later rulings are in decisions.md)
 companions:
   - acceptance-trace.md
   - brownfield.md
