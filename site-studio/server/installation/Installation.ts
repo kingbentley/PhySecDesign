@@ -47,7 +47,7 @@ import {
   type NameChanged,
   type PasswordChanged,
 } from "./accountStore";
-import { deploymentKeyStateInput, KeyGuard, type DeploymentKeyState } from "./keyGuard";
+import { deploymentKeyField, deploymentKeyStateInput, KeyGuard, type DeploymentKeyState, type KeyStatus } from "./keyGuard";
 import { AccountAdminStore } from "./accountAdminStore";
 import {
   prepareResetLink,
@@ -100,7 +100,7 @@ import {
 // administration (accountAdminStore.ts) and each account's version; from story 1.10 each account's
 // last sign-in, the Users read, the detail read, and the administrator's rename, email change and
 // sign out everywhere; from story 1.11 password reset links (resetLinkStore.ts) and cancelling one
-// invitation or reset link by its link id.
+// invitation or reset link by its link id, and an administrator's two-step reset and requirement.
 
 /**
  * The routes `admit` serves (story 1.8, D-2): the gate's test routes (D-6). Story 2.1's project-room
@@ -164,6 +164,9 @@ export const ACCOUNT_ADMIN_ROUTES = {
   // Story 1.11, spec 1 (D-2, D-10): issuing a reset link and cancelling one.
   issueResetLink: ["accountResetLink"],
   cancelResetLink: ["accountResetLinkCancel"],
+  // Story 1.11, spec 3 (D-13, D-15): resetting an account's two-step verification and requiring it.
+  resetAccountTwoStep: ["accountTwoStepReset"],
+  requireAccountTwoStep: ["accountTwoStepRequire"],
 } as const satisfies Record<string, readonly RouteId[]>;
 
 export const listAccountsInput = z.object({ gate: gateField }).strict();
@@ -182,6 +185,16 @@ export const signAccountOutInput = z.object({ gate: gateField, userId: accountId
 export const issueResetLinkInput = z.object({ gate: gateField, userId: accountIdField }).strict();
 /** Cancelling a reset link or an invitation (story 1.11, D-10): its link id. */
 export const cancelLinkInput = z.object({ gate: gateField, linkId: linkIdField }).strict();
+/** Resetting an account's two-step verification (story 1.11, D-13): the person; no version (D-3). */
+export const resetAccountTwoStepInput = z.object({ gate: gateField, userId: accountIdField }).strict();
+/**
+ * Requiring two-step verification or removing the requirement (story 1.11, D-15): the person, the
+ * value and the base version, and the Worker's key (story 1.5, D-22), whose state decides whether a
+ * requirement can be set up.
+ */
+export const requireAccountTwoStepInput = z
+  .object({ gate: gateField, userId: accountIdField, required: z.boolean(), version: accountVersionField, deploymentKey: deploymentKeyField })
+  .strict();
 
 export const listProjectsInput = z.object({ gate: gateField }).strict();
 export const createProjectInput = z.object({ gate: gateField, name: projectNameField }).strict();
@@ -295,7 +308,8 @@ export class Installation extends ObjectBase<Env> {
     // After the set-up store, whose `users` table it reads and writes, and after the sign-in and
     // invitation stores, whose sessions a deactivation ends and whose invitations it cancels (story 1.9),
     // and the reset link store, whose links it issues and cancels (story 1.11).
-    this.accountAdmin = new AccountAdminStore(ctx.storage, this.signIn, this.invitations, this.resetLinks);
+    // The two-step store, whose rows a two-step reset deletes (story 1.11, D-13).
+    this.accountAdmin = new AccountAdminStore(ctx.storage, this.signIn, this.invitations, this.resetLinks, this.twoStep);
 
     this.ops.set("status", {
       run: (): InstallationStatus => {
@@ -630,6 +644,29 @@ export class Installation extends ObjectBase<Env> {
       run: (raw): Promise<{ cancelledAt: string }> => {
         const input = parseOperationInput(cancelLinkInput, raw);
         return this.gatedWithoutProject(input.gate, INVITATION_ROUTES.cancelInvitation, (_admitted, decideAt) => this.invitations.cancelOne(input.linkId, decideAt));
+      },
+    });
+
+    // Story 1.11, spec 3 (D-3, D-13, D-15, D-28): an administrator's two-step reset and requirement,
+    // each a write, never retried after a bare reset, answering the detail entry. The requirement reads
+    // the deployment key's state in the gate's one await (it writes nothing), then decides, checks the
+    // version and writes in the one step.
+    this.ops.set("resetAccountTwoStep", {
+      run: (raw): Promise<AccountDetailReply> => {
+        const input = parseOperationInput(resetAccountTwoStepInput, raw);
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.resetAccountTwoStep, (admitted, decideAt) =>
+          this.accountAdmin.resetTwoStep(input.userId, admitted.actor, decideAt),
+        );
+      },
+    });
+
+    this.ops.set("requireAccountTwoStep", {
+      run: (raw): Promise<AccountDetailReply> => {
+        const input = parseOperationInput(requireAccountTwoStepInput, raw);
+        const keyStatus = () => this.keyGuard.keyStatus(input.deploymentKey);
+        const change = (admitted: Admitted, decideAt: number, status: KeyStatus) =>
+          this.accountAdmin.setTwoStepRequired(input.userId, admitted.actor, input.required, input.version, status, decideAt);
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.requireAccountTwoStep, change, keyStatus);
       },
     });
 

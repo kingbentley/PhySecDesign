@@ -10,6 +10,8 @@ import {
   accountSignOutInput,
   accountsReply,
   accountStateInput,
+  accountTwoStepRequireInput,
+  accountTwoStepResetInput,
 } from "./accounts";
 import { acceptInput, INVITATION_ROLES, invitationCancelInput, invitationSecretField, inviteInput } from "./invitation";
 import {
@@ -269,7 +271,9 @@ export const setupReply = z.object({ installationName: z.string(), email: z.stri
 /**
  * The public session read (story 1.3, CAP-1, E-11): whether the caller is signed in, the account's
  * name, random identifier and installation role if so (story 1.4, D-5), and the installation's
- * name, `null` while set-up is open. Never the token.
+ * name, `null` while set-up is open. Never the token. Story 1.11, spec 3 (D-16): a signed-in reply
+ * also says whether the account must set up two-step verification before anything else (an
+ * administrator requires it and it is off), when every gated route but set-up's refuses it.
  */
 export const sessionReply = z.discriminatedUnion("signedIn", [
   z.object({ signedIn: z.literal(false), installationName: z.string().nullable() }).strict(),
@@ -280,6 +284,7 @@ export const sessionReply = z.discriminatedUnion("signedIn", [
       accountId: z.string(),
       role: z.enum(INVITATION_ROLES),
       installationName: z.string().nullable(),
+      twoStepSetupRequired: z.boolean(),
     })
     .strict(),
 ]);
@@ -314,13 +319,17 @@ export const signInReply = z.union([signedInReply, z.object({ secondStep: z.lite
  */
 export const secondStepReply = signedInReply;
 
-/** The signed-in account's two-step state (story 1.5, D-12). Never the secret or a code. */
+/**
+ * The signed-in account's two-step state (story 1.5, D-12). Never the secret or a code. Story 1.11,
+ * spec 3 (D-18): whether an administrator requires two-step verification for the account.
+ */
 export const twoStepStateReply = z
   .object({
     enabled: z.boolean(),
     recoveryCodesRemaining: z.number().int().min(0).max(RECOVERY_CODE_COUNT),
     availability: z.enum(["available", "no_key", "key_mismatch"]),
     email: z.string(),
+    required: z.boolean(),
   })
   .strict();
 
@@ -487,7 +496,8 @@ export const ROUTES = {
     reply: sessionReply,
     summary:
       "Whether the caller is signed in, the account's name if so, and the installation's name. Public and read-only; " +
-      "clears this installation's session cookie when it names no live session.",
+      "clears this installation's session cookie when it names no live session. Also answers whether the signed-in account " +
+      "must set up two-step verification before anything else.",
     class: "public",
     readsSessionCookie: true,
   }),
@@ -670,7 +680,7 @@ export const ROUTES = {
     reply: twoStepStateReply,
     summary:
       "The signed-in account's two-step verification: whether it is on, the recovery codes left, whether it is available " +
-      "on this installation, and the account's email.",
+      "on this installation, and the account's email; also whether an administrator requires two-step verification for the account.",
     class: "personOnly",
   }),
   twoStepStart: declareRoute({
@@ -828,7 +838,7 @@ export const ROUTES = {
     summary:
       "The installation's accounts, live invitations and unused password reset links, for a signed-in administrator: each " +
       "account's identifier, name, email, installation role, whether it is active, version, whether two-step verification " +
-      "is on, last sign-in and number of projects; each invitation's link identifier, email, name, role, expiry, inviter and " +
+      "is on, its two-step requirement, last sign-in and number of projects; each invitation's link identifier, email, name, role, expiry, inviter and " +
       "number of projects; each reset link's link identifier, account, issuer and expiry; how many active administrators " +
       "there are; at most 2,000 of each list, saying when more exist.",
     class: "administratorOnly",
@@ -841,7 +851,7 @@ export const ROUTES = {
     reply: accountDetailReply,
     summary:
       "One account, for a signed-in administrator: as in the accounts read, with each project it is a member of and its role there, " +
-      "and the account's unused password reset link.",
+      "the two-step requirement and the account's unused password reset link.",
     class: "administratorOnly",
   }),
   accountRole: declareRoute({
@@ -959,6 +969,36 @@ export const ROUTES = {
     input: invitationCancelInput,
     reply: linkCancelReply,
     summary: "Cancels an unused invitation by its link identifier, for a signed-in administrator and the account the page shows.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  // Story 1.11, spec 3 (D-3, D-13, D-15, D-28): resetting an account's two-step verification and
+  // requiring it or removing the requirement. Each is administrator only, binds the page's account,
+  // counts as use, is never retried after a bare reset and answers the detail entry. Only the
+  // requirement carries the version the page read, which it raises (D-3).
+  accountTwoStepReset: declareRoute({
+    id: "accountTwoStepReset",
+    method: "POST",
+    path: "/api/v1/accounts/two-step/reset",
+    input: accountTwoStepResetInput,
+    reply: accountDetailReply,
+    summary:
+      "Resets an account's two-step verification, for a signed-in administrator and the account the page shows: its authenticator " +
+      "and recovery codes stop working.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  accountTwoStepRequire: declareRoute({
+    id: "accountTwoStepRequire",
+    method: "POST",
+    path: "/api/v1/accounts/two-step/require",
+    input: accountTwoStepRequireInput,
+    reply: accountDetailReply,
+    summary:
+      "Requires two-step verification for an account, or removes the requirement, given the version the page read, for a signed-in " +
+      "administrator and the account the page shows.",
     class: "administratorOnly",
     bindsAccount: true,
     countsAsUse: true,

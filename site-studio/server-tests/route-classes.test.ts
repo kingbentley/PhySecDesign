@@ -82,6 +82,9 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   accountResetLink: "administratorOnly",
   accountResetLinkCancel: "administratorOnly",
   invitationCancel: "administratorOnly",
+  // Story 1.11, spec 3 (D-13, D-15): the two-step reset and the requirement.
+  accountTwoStepReset: "administratorOnly",
+  accountTwoStepRequire: "administratorOnly",
 };
 
 /** The input keys that would name an actor (criterion 17): the actor comes only from the gate (D-8). */
@@ -193,6 +196,9 @@ describe("the route classes (story 1.8, D-3)", () => {
       "accountResetLinkCancel",
       "accountRole",
       "accountSignOut",
+      // Story 1.11, spec 3 (D-13, D-15): the two-step reset and the requirement.
+      "accountTwoStepRequire",
+      "accountTwoStepReset",
       // Story 1.11 (D-10): cancelling an invitation is bound to the page's account.
       "invitationCancel",
       // Story 1.10 (D-6): the invite is bound to the page's account.

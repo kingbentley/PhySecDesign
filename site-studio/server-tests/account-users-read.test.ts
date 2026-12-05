@@ -77,7 +77,7 @@ interface Detail extends Entry {
   projects: { id: string; name: string; role: "editor" | "viewer" }[];
 }
 
-const ENTRY_KEYS = ["active", "email", "id", "lastSignedInAt", "name", "projectCount", "role", "twoStep", "version"];
+const ENTRY_KEYS = ["active", "email", "id", "lastSignedInAt", "name", "projectCount", "role", "twoStep", "twoStepRequired", "version"];
 
 /** The status and refusal code (and field) of a reply, or its status and body when it answered. */
 async function answer(response: Response): Promise<{ status: number; code?: string; field?: string; body?: unknown }> {
@@ -182,6 +182,7 @@ describe("last sign-in (story 1.10, D-3)", { timeout: 300_000 }, () => {
       active: true,
       version: 1,
       twoStep: false,
+      twoStepRequired: false,
       lastSignedInAt: null,
       projectCount: 0,
     });
@@ -255,6 +256,7 @@ describe("last sign-in (story 1.10, D-3)", { timeout: 300_000 }, () => {
       active: true,
       version: 1,
       twoStep: false,
+      twoStepRequired: false,
       lastSignedInAt: new Date(stored.last_signed_in_at!).toISOString(),
       projectCount: 0,
     });
@@ -579,15 +581,16 @@ describe("who may read (story 1.10, supporting criterion 8)", { timeout: 300_000
     expect(route).toBeDefined();
     expect({ method: route!.method, path: route!.path, class: route!.class }).toEqual({ method: "GET", path: DETAIL_PATH, class: "administratorOnly" });
     for (const flag of ["bindsAccount", "projectField", "countsAsUse", "appOriginOnly", "readsSessionCookie"]) expect(Object.hasOwn(route!, flag), flag).toBe(false);
-    // Story 1.11 (D-11, D-19; wording.md's amended summaries): the link ids, the reset links and the detail's reset link.
+    // Story 1.11 (D-11, D-19; wording.md's amended summaries): the link ids, the reset links and the detail's reset link;
+    // spec 3 adds the two-step requirement to both.
     expect(route!.summary).toBe(
       "One account, for a signed-in administrator: as in the accounts read, with each project it is a member of and its role there, " +
-        "and the account's unused password reset link.",
+        "the two-step requirement and the account's unused password reset link.",
     );
     expect(ROUTES.accounts.summary).toBe(
       "The installation's accounts, live invitations and unused password reset links, for a signed-in administrator: each " +
         "account's identifier, name, email, installation role, whether it is active, version, whether two-step verification " +
-        "is on, last sign-in and number of projects; each invitation's link identifier, email, name, role, expiry, inviter and " +
+        "is on, its two-step requirement, last sign-in and number of projects; each invitation's link identifier, email, name, role, expiry, inviter and " +
         "number of projects; each reset link's link identifier, account, issuer and expiry; how many active administrators " +
         "there are; at most 2,000 of each list, saying when more exist.",
     );

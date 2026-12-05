@@ -157,9 +157,25 @@ function accountEntryReply(account: AccountEntry): AccountEntry {
   return { id: account.id, name: account.name, email: account.email, role: account.role, active: account.active, version: account.version };
 }
 
-/** The Users read's entry (story 1.10, D-2), copied field by field. */
+/** The Users read's entry (story 1.10, D-2; story 1.11's `twoStepRequired`, D-19), copied field by field. */
 function usersReadEntryReply(account: UsersReadEntry): UsersReadEntry {
-  return { ...accountEntryReply(account), twoStep: account.twoStep, lastSignedInAt: account.lastSignedInAt, projectCount: account.projectCount };
+  return {
+    ...accountEntryReply(account),
+    twoStep: account.twoStep,
+    twoStepRequired: account.twoStepRequired,
+    lastSignedInAt: account.lastSignedInAt,
+    projectCount: account.projectCount,
+  };
+}
+
+/** The detail entry (story 1.10, D-2; story 1.11, D-19), copied field by field: never a link's secret or hash. */
+function accountDetailValue(read: AccountDetailReply): AccountDetailReply {
+  return {
+    ...usersReadEntryReply(read),
+    projects: read.projects.map((project) => ({ id: project.id, name: project.name, role: project.role })),
+    // Story 1.11 (D-19): the account's unused reset link, its link id and expiry only.
+    resetLink: read.resetLink === null ? null : { linkId: read.resetLink.linkId, expiresAt: read.resetLink.expiresAt },
+  };
 }
 
 /** A live invitation as the Users read answers it (story 1.10, D-2), copied field by field: never its secret or hash. */
@@ -396,6 +412,8 @@ export const HANDLERS: RouteHandlers = {
           accountId: info.account.id,
           role: info.role,
           installationName: info.installationName,
+          // Story 1.11 (D-16): whether the gate confines this session to two-step set-up.
+          twoStepSetupRequired: info.twoStepSetupRequired,
         },
       };
     }
@@ -791,8 +809,8 @@ export const HANDLERS: RouteHandlers = {
       { idempotent: true },
     );
     if (!result.ok) return result;
-    const { enabled, recoveryCodesRemaining, availability, email } = result.value;
-    return { ok: true, value: { enabled, recoveryCodesRemaining, availability, email } };
+    const { enabled, recoveryCodesRemaining, availability, email, required } = result.value;
+    return { ok: true, value: { enabled, recoveryCodesRemaining, availability, email, required } };
   },
 
   // Turning on, first part: the password (D-5, D-10), then a new set-up. The only reply holding the
@@ -972,15 +990,7 @@ export const HANDLERS: RouteHandlers = {
     const { namespace, id } = installation(env);
     const read = await callObject<AccountDetailReply>(namespace, id, "accountDetail", { gate: context.gate, userId: input.userId }, { idempotent: true });
     if (!read.ok) return read;
-    return {
-      ok: true,
-      value: {
-        ...usersReadEntryReply(read.value),
-        projects: read.value.projects.map((project) => ({ id: project.id, name: project.name, role: project.role })),
-        // Story 1.11 (D-19): the account's unused reset link, its link id and expiry only.
-        resetLink: read.value.resetLink === null ? null : { linkId: read.value.resetLink.linkId, expiresAt: read.value.resetLink.expiresAt },
-      },
-    };
+    return { ok: true, value: accountDetailValue(read.value) };
   },
 
   // Changing an account's installation role: a write, never retried after a bare reset (a retry
@@ -1071,6 +1081,32 @@ export const HANDLERS: RouteHandlers = {
     const cancelled = await callObject<{ cancelledAt: string }>(namespace, id, "cancelInvitation", { gate: context.gate, linkId: input.linkId });
     if (!cancelled.ok) return cancelled;
     return { ok: true, value: { cancelledAt: cancelled.value.cancelledAt } };
+  },
+
+  // Resetting an account's two-step verification (story 1.11, D-13): a write, never retried after a
+  // bare reset (a retry would be refused two_step_off for a reset that was made). Answers the detail entry.
+  async accountTwoStepReset(input, env, context) {
+    const { namespace, id } = installation(env);
+    const reset = await callObject<AccountDetailReply>(namespace, id, "resetAccountTwoStep", { gate: context.gate, userId: input.userId });
+    if (!reset.ok) return reset;
+    return { ok: true, value: accountDetailValue(reset.value) };
+  },
+
+  // Requiring two-step verification or removing the requirement (story 1.11, D-15): a write, never
+  // retried after a bare reset (a retry would be refused user_changed for a change that was made). The
+  // Worker's key goes only in the input (story 1.5, D-22), and only for a requirement, whose refusal
+  // depends on whether set-up is available; removing it never needs the key. Answers the detail entry.
+  async accountTwoStepRequire(input, env, context) {
+    const { namespace, id } = installation(env);
+    const changed = await callObject<AccountDetailReply>(namespace, id, "requireAccountTwoStep", {
+      gate: context.gate,
+      userId: input.userId,
+      required: input.required,
+      version: input.version,
+      ...(input.required ? deploymentKeyInput(env) : {}),
+    });
+    if (!changed.ok) return changed;
+    return { ok: true, value: accountDetailValue(changed.value) };
   },
 
   // The public key-state read (D-18 as ruled): read-only, so retried once after a bare reset.

@@ -641,6 +641,8 @@ describe("accounts and the installation's name are outside project revisions (CA
       "removeProjectMember",
       "renameAccount",
       "renewRecoveryCodes",
+      "requireAccountTwoStep",
+      "resetAccountTwoStep",
       "resetLinkInfo",
       "secondStep",
       "sessionInfo",
