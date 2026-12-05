@@ -449,6 +449,24 @@ describe("POST /api/v1/invitations/accept", { timeout: 120_000 }, () => {
     expect(await userRow(admin.installed, INVITEE)).toBeUndefined();
   });
 
+  it("refuses a password equal to the invitation's email once spaces around it are ignored, with field password; a spaced password that is not the email is kept as typed (SCRUM-312)", async () => {
+    const admin = await signedInAdmin("accept-spaced-email");
+    const secret = await invited(admin);
+    for (const password of [`  ${INVITEE}  `, ` ${INVITEE.toUpperCase()}`, `Robin.New@Acme.Test\t `]) {
+      const response = await accept(admin.installed.env, { secret, password });
+      expect(response.status, JSON.stringify(password)).toBe(400);
+      expect(await refusalOf(response, [password, secret, INVITEE]), JSON.stringify(password)).toMatchObject({ code: "invalid_input", field: "password" });
+    }
+    expect(admin.installed.calls.get("acceptInvitation")).toBeUndefined();
+    expect(await isLive(admin.installed.env, secret)).toBe(true);
+    expect(await userRow(admin.installed, INVITEE)).toBeUndefined();
+    // Spaces around a password that is not the email stay part of it.
+    const spaced = `  ${NEW_PASSWORD}  `;
+    expect((await accept(admin.installed.env, { secret, password: spaced })).status).toBe(200);
+    expect((await signIn(admin.installed.env, INVITEE, NEW_PASSWORD)).status).toBe(401);
+    expect((await signIn(admin.installed.env, INVITEE, spaced)).status).toBe(200);
+  });
+
   for (const [what, options] of [
     ["another Origin", { origin: "https://evil.example.test" }],
     ["no app header", { header: null }],

@@ -4,7 +4,8 @@ import { z } from "zod";
 // rule 6). CA-03: a password has 12 to 128 characters and does not equal the account's email,
 // with no other composition rule. CA-04: an installation's name has 1 to 80 characters. D-4: a
 // person's name has 1 to 80 characters; the email passes a light format check, has at most 254
-// characters and is stored lower-cased; "not equal to the email" ignores letter case.
+// characters and is stored lower-cased; "not equal to the email" ignores letter case, and spaces
+// around the password (SCRUM-312, 2026-12-04).
 //
 // Lengths count characters as people see them in the simplest sense, Unicode code points, so an
 // emoji counts once. Names and the email are trimmed of surrounding spaces before they are
@@ -95,9 +96,14 @@ export const passwordField = z
     return count >= PASSWORD_MIN && count <= PASSWORD_MAX;
   });
 
-/** True when the password equals the email, ignoring letter case (CA-03, D-4), after NFKC (D-9). */
+/**
+ * True when the password equals the email, ignoring letter case (CA-03, D-4), after NFKC (D-9),
+ * and ignoring spaces around either (SCRUM-312, ruling of 2026-12-04), so " name@example.com " is
+ * refused like the bare email. Only this comparison trims: the password is still measured, stored
+ * and checked exactly as typed.
+ */
 export function passwordEqualsEmail(password: string, email: string): boolean {
-  return normalisePassword(password).toLowerCase() === normaliseEmail(email);
+  return normalisePassword(password).trim().toLowerCase() === normaliseEmail(email);
 }
 
 /** The set-up code as sent: present and bounded. Its value is checked by the server, never here. */

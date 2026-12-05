@@ -403,6 +403,31 @@ describe("POST /api/v1/account/password (story 1.6, D-5, criterion 3)", { timeou
     expect(await signInStatus(account.installed, PASSWORD)).toBe(200);
   });
 
+  it("refuses a new password equal to the email once spaces around it are ignored, naming newPassword before anything is counted; a spaced new password that is not the email is kept as typed (SCRUM-312)", async () => {
+    const account = await signedInAccount("rules-spaced");
+    const countsBefore = await countsOf(account.installed);
+    const tries = [`  ${EMAIL}  `, ` ${EMAIL.toUpperCase()}`, "Dana@Acme.Test\t ", ` ${EMAIL}　`];
+    account.installed.calls.clear();
+    for (const newPassword of tries) {
+      const response = await changePassword(account, { newPassword });
+      expect(response.status, JSON.stringify(newPassword)).toBe(400);
+      expect(await refusalOf(response, [PASSWORD, newPassword]), JSON.stringify(newPassword)).toEqual({
+        code: "invalid_input",
+        message: REFUSALS.invalid_input.message,
+        field: "newPassword",
+      });
+    }
+    expect(account.installed.calls.get("accountProfile")).toBe(tries.length);
+    expect(account.installed.calls.get("accountCheck")).toBeUndefined();
+    expect(account.installed.calls.get("changePassword")).toBeUndefined();
+    expect(await countsOf(account.installed)).toEqual(countsBefore);
+    // Spaces around a new password that is not the email stay part of it.
+    const spaced = `  ${NEW_PASSWORD}  `;
+    expect((await changePassword(account, { newPassword: spaced })).status).toBe(200);
+    expect(await signInStatus(account.installed, NEW_PASSWORD)).toBe(401);
+    expect(await signInStatus(account.installed, spaced)).toBe(200);
+  });
+
   it("refuses a current password that is empty or over 1024 units as invalid_input naming currentPassword, counting nothing", async () => {
     const account = await signedInAccount("current-rules");
     const countsBefore = await countsOf(account.installed);

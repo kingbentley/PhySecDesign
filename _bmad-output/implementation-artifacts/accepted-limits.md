@@ -32,21 +32,21 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 - "DW" is the `deferred-work.md` line of the entry's summary, or "not tracked".
 - "Conf." is how confident we are that the item is truly an accepted limit and still open.
 
-**How the file was made.** Six read-only research passes were run: one each for stories 1.2+1.3, 1.4+1.5, 1.6, 1.7+1.8 and 1.9+1.10, and one for `deferred-work.md`, story 1.1's spec and the `site-studio` documents. The passes were merged here. A restatement in a later story is cross-referenced ("see …") instead of repeated. Every row cites a line that one of the passes read. Story 1.10's "Limits recorded" (`S10\decisions.md` L165–174) and its build note on accented names (L181) were checked again directly. Since then the file has been edited by hand: rows closed in place and counts corrected in pull request 21's review rounds 1 and 2 (`S10\decisions.md`).
+**How the file was made.** Six read-only research passes were run: one each for stories 1.2+1.3, 1.4+1.5, 1.6, 1.7+1.8 and 1.9+1.10, and one for `deferred-work.md`, story 1.1's spec and the `site-studio` documents. The passes were merged here. A restatement in a later story is cross-referenced ("see …") instead of repeated. Every row cites a line that one of the passes read. Story 1.10's "Limits recorded" (`S10\decisions.md` L165–174) and its build note on accented names (L181) were checked again directly. Since then the file has been edited by hand: rows closed in place and counts corrected in pull request 21's review rounds 1 and 2 (`S10\decisions.md`), and story 1.2 row 10 and story 1.9 row 18 closed by SCRUM-312 (`IA\spec-scrum-312-small-fixes.md`).
 
-**Counts.** Every count in this file is of open rows only: a row marked **Closed** is not counted, and one marked **Partly closed** is, as part of it is still open; so is a row ruled for a fix not yet made (story 1.2 row 10), until the fix lands. Grouped rows are counted once.
+**Counts.** Every count in this file is of open rows only: a row marked **Closed** is not counted, and one marked **Partly closed** is, as part of it is still open; so is a row ruled for a fix not yet made, until the fix lands. Grouped rows are counted once.
 
 | Group | Open rows |
 |---|---|
 | Story 1.1 | 13 |
-| Story 1.2 | 22 |
+| Story 1.2 | 21 |
 | Story 1.3 | 28 |
 | Story 1.4 | 12 |
 | Story 1.5 | 36, numbered 13 to 48 (plus a group of minor items) |
 | Story 1.6 | 64 |
 | Story 1.7 | 25 |
 | Story 1.8 | 25 |
-| Story 1.9 | 20 |
+| Story 1.9 | 19 |
 | Story 1.10 | 29 |
 | CI, Codacy and housekeeping | 12 |
 | Prototype documents | 3 grouped rows |
@@ -77,7 +77,7 @@ Each is "Claude, accepted on Kevin's instruction, 2026-12-04" ("Recommend ruling
 1. **Story 1.2 row 10: a password with spaces around it passes the "not the same as the email" check** (`deferred-work.md` L52–53).
    - (a) Leave it: the password is taken as typed and only letter case is ignored. Pro: no change. Con: " name@example.com " is accepted as a password for that email, which is the guess the rule exists to stop.
    - (b) **Ruled.** The comparison also ignores spaces around the password; the password itself is still stored and checked exactly as typed. Pro: closes the gap without changing what a password may be. Con: one shared rule to change and its tests, used by set-up, accepting an invitation and changing a password.
-   - Not a limit any more: a small fix, to be made after story 1.10 is merged, not in its pull request (Jira SCRUM-312).
+   - Not a limit any more: a small fix, to be made after story 1.10 is merged, not in its pull request (Jira SCRUM-312). Made 2026-12-04 (`IA\spec-scrum-312-small-fixes.md`); the row is closed.
 2. **Story 1.3 row 18: the `__Host-` session cookie was never checked in Kevin's own Chrome on `http://localhost`** (story 1.3 spec 3).
    - **Ruled: accepted, no action.** Every browser-test run signs in with that cookie in Chromium on `http://127.0.0.1`, and Chromium treats `localhost` the same way. Check by hand only if a sign-in under `npm run dev` ever fails to stick.
 3. **Story 1.6 row 2: two departures from CA-19's plain wording on page-open pings** (story 1.6 `decisions.md` L11, L23).
@@ -86,7 +86,7 @@ Each is "Claude, accepted on Kevin's instruction, 2026-12-04" ("Recommend ruling
    - **Ruled: accepted.** It follows from the gate deciding first (D-2, D-9), which is the rule for every route. It happens only when the page shows a different account from the one signed in; the ticket is used up either way, nothing is changed, and a test pins the order.
 5. **Story 1.9 row 18: "the account's unused invitations" could be read as invitations to the account** (`spec-pr-20-review-round-1.md` L50).
    - (a) Leave the wording. Con: an administrator confirming a deactivation or demotion may misread what is cancelled.
-   - (b) **Ruled.** Reword to say the invitations this person sent that have not been used yet, in the deactivation and the demotion confirmations alike. Made with ruling 1's fix (Jira SCRUM-312), since both touch story 1.9's wording outside story 1.10's review round.
+   - (b) **Ruled.** Reword to say the invitations this person sent that have not been used yet, in the deactivation and the demotion confirmations alike. Made with ruling 1's fix (Jira SCRUM-312), since both touch story 1.9's wording outside story 1.10's review round. Made 2026-12-04 (`IA\spec-scrum-312-small-fixes.md`): the phrase was only in the two route summaries and code comments, not in the confirmations on screen, which already said "invitations they sent stop working"; the row is closed.
 
 ---
 
@@ -121,7 +121,7 @@ Each is "Claude, accepted on Kevin's instruction, 2026-12-04" ("Recommend ruling
 | 7 | The public address is taken from the request's own origin | Finding B4 ("may be `http:`") was rejected. Story 1.4 later found invitation links starting with `http://` (see story 1.4 row 2). | B4 | S12 st 1 L126 | Triager | Unclear | DW 278 | medium |
 | 8 | Without a client address, every request shares one wrong-code bucket | This was an assumption for local runs. DW 413 later found that Miniflare sets 127.0.0.1. | Assumption | S12 `SPEC.md` L115 | Unstated | None | DW 413 (related) | medium |
 | 9 | Tables are created before the data-format check | Harmless before the first release (standing rule 8). Every later story adds tables the same way. | Spec 1 | S12 st 1 L84 | Unstated | Epic 9 | DW 38 (also DW 784) | high |
-| 10 | **Ruled 2026-12-04, fix planned.** A password with spaces around it passes the "not equal to the email" check | Ruled on 2026-12-04 (section "Rulings of 2026-12-04 on five rows that had none", ruling 1): the comparison will also ignore spaces around the password, the password itself still stored and checked as typed. A small fix after story 1.10 is merged, not in its pull request (Jira SCRUM-312). | Spec 1 | DW 52–53 | Claude/K (2026-12-04) | SCRUM-312, after story 1.10 | DW 52 | medium |
+| 10 | **Closed 2026-12-04.** A password with spaces around it passed the "not equal to the email" check | Fixed by SCRUM-312 (`IA\spec-scrum-312-small-fixes.md`), as ruled on 2026-12-04 (section "Rulings of 2026-12-04 on five rows that had none", ruling 1): `passwordEqualsEmail` in `shared/setup.ts` also ignores spaces around the password, so set-up, accepting an invitation and changing a password, on the page and on the server, all refuse it; the password itself is still stored and checked as typed. Checked in `setup-rules.test.ts`, `setup-routes.test.ts`, `invitation-routes.test.ts` and `account-change-routes.test.ts`. | Spec 1 | DW 52–53 | Claude/K (2026-12-04) | SCRUM-312, after story 1.10 | DW 52 | medium |
 | 11 | Names accept control and bidirectional characters; Turkish dotless i and combining marks are counted imperfectly | A character rule is a product choice. | B7, B11 | S12 st 1 L129, 133 | Triager | None | Not tracked | medium |
 | 12 | Set-up tickets are stored as they are and matched by SQL equality, not in constant time | Only the Worker can reach them, and each is 256 bits. | B13 | S12 st 1 L144 | Triager | None | Not tracked (similar to DW 669) | medium |
 | 13 | The `setup_code_replaced` table is never pruned | It gains one row per redeploy before set-up. | Spec 5 #1 | S12 st 5 L94 | Triager | None | Not tracked | high (low impact) |
@@ -431,7 +431,7 @@ D-n are Claude/K except D-8, which is Kevin's (`S8\decisions.md` L3).
 | 15 | Extra, harmless session or list reads | | B5; PR 20 | S9 st 4 L161; `decisions.md` L192 | Claude/K | None | Not tracked | medium |
 | 16 | Invitations left live by demotions made before the fix are not swept, and accept does not check that the sender is still an administrator | | Demotion fix 7, 8 | `IA\spec-1-9-demotion-cancels-invitations.md` L30–31, 45–46 | Claude/K; one point left for Kevin | None | Not tracked | medium |
 | 17 | On WebKit, focus does not move to the menu button after a role drop | | Whole-story fix | `IA\spec-1-9-whole-story-review-1.md` L28 | Claude/K | None | Not tracked | medium |
-| 18 | The wording "the account's unused invitations" is ambiguous | | PR 20 triage 12 | `IA\spec-pr-20-review-round-1.md` L50 | Left for Kevin | None | Not tracked | medium |
+| 18 | **Closed 2026-12-04.** The wording "the account's unused invitations" is ambiguous | Reworded by SCRUM-312 (`IA\spec-scrum-312-small-fixes.md`), as ruled on 2026-12-04 (ruling 5): the `accountRole` and `accountDeactivate` route summaries now say "the invitations the account sent that have not been accepted" (story 1.9 `wording.md`, pinned in `account-demotion-invitations.test.ts`). The on-screen confirmations already said "invitations they sent stop working" (story 1.10 `wording.md`) and are unchanged. | PR 20 triage 12 | `IA\spec-pr-20-review-round-1.md` L50 | Claude/K (2026-12-04) | None | Not tracked | high |
 | 19 | The frozen spec 4 story file describes removed behaviour | | PR 20 triage 2 | `IA\spec-pr-20-review-round-1.md` L32, 40 | Claude/K | Orchestrator | Not tracked | medium |
 | 20 | Process gaps, such as tests not written first | | Specs 2, 3 | S9 `decisions.md` L155, 157; st 2 L151, 168 | Claude/K | None | Not tracked | high (minor) |
 
@@ -518,7 +518,6 @@ These name no story, no ruler and no owner. Confidence that each is still a curr
 
 ## Other DW entries still open but not counted as accepted limits
 
-- **DW 52:** the password with spaces around it. Ruled on 2026-12-04, fix planned after story 1.10 is merged (Jira SCRUM-312); listed above as story 1.2 row 10.
 - **DW 247:** a possible flaky timing test.
 - **DW 790:** the source map. Listed above as story 1.8 row 12.
 - **DW 806:** a deactivated account added as a member. It is shown done in story 1.9 spec 3, but the DW status line is stale.
