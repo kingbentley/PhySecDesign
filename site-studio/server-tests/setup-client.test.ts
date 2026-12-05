@@ -117,6 +117,9 @@ describe("checkSetupFields", () => {
     const isEmail = checkSetupFields({ ...VALUES, password: "dana@acme.test", passwordAgain: "other" });
     expect(isEmail.errors.password).toBe(FIELD_MESSAGES.passwordIsEmail);
     expect(isEmail.errors.passwordAgain).toBe(FIELD_MESSAGES.passwordAgain);
+    // Spaces around the password do not get round the rule (SCRUM-312).
+    const spaced = checkSetupFields({ ...VALUES, password: "  dana@acme.test ", passwordAgain: "  dana@acme.test " });
+    expect(spaced.errors).toEqual({ password: FIELD_MESSAGES.passwordIsEmail });
   });
 
   it("measures the password after NFKC, as the server does (D-9), and matches either spelling", () => {

@@ -218,3 +218,18 @@ describe("a demotion cancels the invitations the account sent (Kevin, 2026-12-03
     await live(installed, sam);
   });
 });
+
+describe("the role and deactivation summaries (story 1.9 wording.md, reworded for SCRUM-312)", () => {
+  it("say the invitations cancelled are the ones the account sent that have not been accepted", () => {
+    expect(ROUTES.accountRole.summary).toBe(
+      "Changes an account's installation role, given the version the page read, for a signed-in administrator and the " +
+        "account the page shows; a demotion cancels the invitations the account sent that have not been accepted; refuses " +
+        "to demote the last active administrator.",
+    );
+    expect(ROUTES.accountDeactivate.summary).toBe(
+      "Deactivates an account, given the version the page read, for a signed-in administrator and the account the page " +
+        "shows: it cannot sign in, every session it had ends, and the invitations it sent that have not been accepted are " +
+        "cancelled; refuses the last active administrator.",
+    );
+  });
+});

@@ -65,6 +65,22 @@ describe("set-up input: password (CA-03)", () => {
     expect(passwordEqualsEmail("dana@example.com!", "dana@example.com")).toBe(false);
   });
 
+  it("ignores spaces around the password when comparing it with the email, and nothing else (SCRUM-312)", () => {
+    const email = "dana@example.com";
+    for (const password of [" dana@example.com", "dana@example.com  ", "  DANA@Example.com\t", "\n dana@example.com \r\n", " dana@example.com　"]) {
+      expect(passwordEqualsEmail(password, email), JSON.stringify(password)).toBe(true);
+      expect(passwordEqualsEmail(password, `  ${email.toUpperCase()} `), JSON.stringify(password)).toBe(true);
+    }
+    // Spaces inside, or other characters around, still make a different password.
+    for (const password of ["dana @example.com", " dana@example.com x", "_dana@example.com_", ".dana@example.com"]) {
+      expect(passwordEqualsEmail(password, email), JSON.stringify(password)).toBe(false);
+    }
+    expect(refusedField({ email, password: `  ${email}  ` })).toBe("password");
+    // A password with spaces around it that is not the email is accepted and kept exactly as typed.
+    const result = check({ email, password: "  dana@example.com is not it  " });
+    expect(result.ok && result.value.password).toBe("  dana@example.com is not it  ");
+  });
+
   it("counts characters, not UTF-16 units, and keeps the password exactly as typed", () => {
     // Twelve emoji are 24 UTF-16 units but 12 characters.
     const emoji = "\u{1F512}".repeat(12);

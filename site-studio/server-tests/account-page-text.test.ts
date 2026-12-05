@@ -132,6 +132,10 @@ describe("the field checks", () => {
     expect(checkPasswordFields({ currentPassword: "x", newPassword: EMAIL, newPasswordAgain: EMAIL }, EMAIL)).toEqual({
       newPassword: "The password must not be the same as your email.",
     });
+    // Spaces around the new password do not get round the rule (SCRUM-312).
+    expect(checkPasswordFields({ currentPassword: "x", newPassword: ` ${EMAIL}  `, newPasswordAgain: ` ${EMAIL}  ` }, EMAIL)).toEqual({
+      newPassword: "The password must not be the same as your email.",
+    });
   });
 });
 

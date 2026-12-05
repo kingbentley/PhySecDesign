@@ -34,14 +34,14 @@ import { TWO_STEP_TABLE } from "./twoStepStore";
 //   already has, at the current version, succeeds and writes nothing. A role change of an inactive
 //   account is allowed and raises the version; while inactive the account does not count. An
 //   administrator may change their own role (D-6). A demotion (an administrator given the standard
-//   role, active or not) cancels the account's unused invitations in the same step, as a
-//   deactivation does (`InvitationStore.cancelSentBy`, D-8 as extended by Kevin,
-//   2026-12-03); a promotion revives none, and a refused change or the role already held cancels none.
+//   role, active or not) cancels the invitations the account sent that have not been accepted, in
+//   the same step, as a deactivation does (`InvitationStore.cancelSentBy`, D-8 as extended by
+//   Kevin, 2026-12-03); a promotion revives none, and a refused change or the role already held cancels none.
 // - `deactivate` and `reactivate` set the account's active state, given the version the page read,
 //   with the same order of refusals (`last_administrator` only for a deactivation). Deactivating ends
 //   everything the account had in flight and keeps its live cookies' hashes
-//   (`SignInStore.endSessionsForDeactivation`, D-1), and cancels its unused invitations
-//   (`InvitationStore.cancelSentBy`, D-8). Reactivating deletes the kept hashes
+//   (`SignInStore.endSessionsForDeactivation`, D-1), and cancels the invitations it sent that have
+//   not been accepted (`InvitationStore.cancelSentBy`, D-8). Reactivating deletes the kept hashes
 //   (`SignInStore.clearDeactivated`), creates no session and revives no invitation; a reactivated
 //   administrator counts again. The state the account already has, at the current version, succeeds
 //   and writes nothing. An administrator may deactivate themself while another is active (D-6).
@@ -175,8 +175,8 @@ export class AccountAdminStore {
   /**
    * Sets `userId`'s installation role to `role`, given `baseVersion`, the version the page read;
    * answers the account as stored. Refuses, writing nothing, in the order at the top of this file.
-   * A demotion cancels the account's unused invitations at `now`. Synchronous: call it in the
-   * operation's deciding step, after the gate admitted it.
+   * A demotion cancels the invitations the account sent that have not been accepted, at `now`.
+   * Synchronous: call it in the operation's deciding step, after the gate admitted it.
    */
   changeRole(userId: string, role: InstallationRole, baseVersion: number, now: number): AccountEntry {
     const current = this.row(userId);
@@ -215,8 +215,8 @@ export class AccountAdminStore {
    * Deactivates `userId` at `now`, given `baseVersion`, the version the page read; answers the account
    * as stored. Refuses, writing nothing, `account_not_found`, then `user_changed`, then
    * `last_administrator` when it is the only active administrator (D-5). Ends its sessions and
-   * everything in flight, keeping the live cookies' hashes (D-1), and cancels its unused invitations
-   * (D-8). An account already inactive, at the current version, writes nothing. Synchronous: call it
+   * everything in flight, keeping the live cookies' hashes (D-1), and cancels the invitations it
+   * sent that have not been accepted (D-8). An account already inactive, at the current version, writes nothing. Synchronous: call it
    * in the operation's deciding step, after the gate admitted it.
    */
   deactivate(userId: string, baseVersion: number, now: number): AccountEntry {

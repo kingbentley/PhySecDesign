@@ -157,6 +157,8 @@ describe("the password rule list (CAP-4)", () => {
     expect(state("sam@acme.test")[1]).toEqual(["notEmail", false]);
     expect(state("SAM@ACME.TEST")[1]).toEqual(["notEmail", false]);
     expect(state("sam@acme.test", "  Sam@Acme.test ")[1]).toEqual(["notEmail", false]);
+    // Spaces around the password are ignored by this comparison too (SCRUM-312).
+    expect(state("  sam@acme.test ")[1]).toEqual(["notEmail", false]);
     expect(state("sam@acme.test!")[1]).toEqual(["notEmail", true]);
     expect(state("x")[1]).toEqual(["notEmail", true]);
   });
