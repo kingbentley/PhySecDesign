@@ -46,7 +46,8 @@ import {
 import type { FirstAdministratorCreated, SetupAttemptCounted } from "../installation/setupStore";
 import type { ProjectCreated, ProjectsListed } from "../installation/projectStore";
 import type { ProjectMember, ProjectMembersReply, ProjectReply } from "../../shared/projects";
-import type { AccountDetailReply, AccountEntry, AccountsReply, UsersReadEntry, UsersReadInvitation } from "../../shared/accounts";
+import type { AccountDetailReply, AccountEntry, AccountsReply, UsersReadEntry, UsersReadInvitation, UsersReadResetLink } from "../../shared/accounts";
+import type { ResetLinkIssued } from "../installation/resetLinkStore";
 import type {
   AccountSessionsListed,
   OtherSessionsEnded,
@@ -162,6 +163,8 @@ function usersReadEntryReply(account: UsersReadEntry): UsersReadEntry {
 /** A live invitation as the Users read answers it (story 1.10, D-2), copied field by field: never its secret or hash. */
 function usersReadInvitationReply(invitation: UsersReadInvitation): UsersReadInvitation {
   return {
+    // Story 1.11 (D-10): the public link id, never derived from the secret.
+    linkId: invitation.linkId,
     email: invitation.email,
     name: invitation.name,
     role: invitation.role,
@@ -169,6 +172,11 @@ function usersReadInvitationReply(invitation: UsersReadInvitation): UsersReadInv
     invitedBy: invitation.invitedBy,
     projectCount: invitation.projectCount,
   };
+}
+
+/** An unused reset link as the Users read answers it (story 1.11, D-11), copied field by field: never its secret or hash. */
+function usersReadResetLinkReply(link: UsersReadResetLink): UsersReadResetLink {
+  return { linkId: link.linkId, userId: link.userId, name: link.name, email: link.email, issuedBy: link.issuedBy, expiresAt: link.expiresAt };
 }
 
 /** What `recordUse` answers: the installation's identifier and whether the session was live. */
@@ -892,9 +900,11 @@ export const HANDLERS: RouteHandlers = {
       value: {
         accounts: listed.value.accounts.map(usersReadEntryReply),
         invitations: listed.value.invitations.map(usersReadInvitationReply),
+        resetLinks: listed.value.resetLinks.map(usersReadResetLinkReply),
         activeAdministrators: listed.value.activeAdministrators,
         accountsTruncated: listed.value.accountsTruncated,
         invitationsTruncated: listed.value.invitationsTruncated,
+        resetLinksTruncated: listed.value.resetLinksTruncated,
       },
     };
   },
@@ -907,7 +917,12 @@ export const HANDLERS: RouteHandlers = {
     if (!read.ok) return read;
     return {
       ok: true,
-      value: { ...usersReadEntryReply(read.value), projects: read.value.projects.map((project) => ({ id: project.id, name: project.name, role: project.role })) },
+      value: {
+        ...usersReadEntryReply(read.value),
+        projects: read.value.projects.map((project) => ({ id: project.id, name: project.name, role: project.role })),
+        // Story 1.11 (D-19): the account's unused reset link, its link id and expiry only.
+        resetLink: read.value.resetLink === null ? null : { linkId: read.value.resetLink.linkId, expiresAt: read.value.resetLink.expiresAt },
+      },
     };
   },
 
@@ -967,6 +982,38 @@ export const HANDLERS: RouteHandlers = {
     const changed = await callObject<AccountEntry>(namespace, id, "signAccountOut", { gate: context.gate, userId: input.userId });
     if (!changed.ok) return changed;
     return { ok: true, value: accountEntryReply(changed.value) };
+  },
+
+  // Issuing a password reset link (story 1.11, D-2): a write, never retried after a bare reset (a
+  // retry would issue a second link and cancel the first, whose secret nobody received). The object
+  // decides, checks the account and answers the secret once with the recorded public address, on
+  // which the Worker builds the link, never on a request header (CA-57), as the invite does. The
+  // secret is never logged.
+  async accountResetLink(input, env, context) {
+    const { namespace, id } = installation(env);
+    const issued = await callObject<ResetLinkIssued>(namespace, id, "issueResetLink", { gate: context.gate, userId: input.userId });
+    if (!issued.ok) return issued;
+    const address = issued.value.publicAddress.replace(/\/+$/, "");
+    return {
+      ok: true,
+      value: { link: `${address}/reset#${issued.value.secret}`, expiresAt: issued.value.expiresAt, linkId: issued.value.linkId, replaced: issued.value.replaced },
+    };
+  },
+
+  // Cancelling a reset link or an invitation by its link id (story 1.11, D-10): writes, never retried
+  // after a bare reset (a retry would be refused link_gone for a cancel that was made).
+  async accountResetLinkCancel(input, env, context) {
+    const { namespace, id } = installation(env);
+    const cancelled = await callObject<{ cancelledAt: string }>(namespace, id, "cancelResetLink", { gate: context.gate, linkId: input.linkId });
+    if (!cancelled.ok) return cancelled;
+    return { ok: true, value: { cancelledAt: cancelled.value.cancelledAt } };
+  },
+
+  async invitationCancel(input, env, context) {
+    const { namespace, id } = installation(env);
+    const cancelled = await callObject<{ cancelledAt: string }>(namespace, id, "cancelInvitation", { gate: context.gate, linkId: input.linkId });
+    if (!cancelled.ok) return cancelled;
+    return { ok: true, value: { cancelledAt: cancelled.value.cancelledAt } };
   },
 
   // The public key-state read (D-18 as ruled): read-only, so retried once after a bare reset.

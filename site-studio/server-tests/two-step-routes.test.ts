@@ -743,6 +743,11 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       accountEmail: () =>
         post(installed.env, ROUTES.accountEmail.path, { accountId: "another-account", userId: "another-account", email: "x@acme.test", version: 1 }, { cookies }),
       accountSignOut: () => post(installed.env, ROUTES.accountSignOut.path, { accountId: "another-account", userId: "another-account" }, { cookies }),
+      // Story 1.11, spec 1: issuing a reset link and the two cancels, each refused account_changed
+      // (nothing written); none holds a secret or a code.
+      accountResetLink: () => post(installed.env, ROUTES.accountResetLink.path, { accountId: "another-account", userId: "another-account" }, { cookies }),
+      accountResetLinkCancel: () => post(installed.env, ROUTES.accountResetLinkCancel.path, { accountId: "another-account", linkId: "A".repeat(22) }, { cookies }),
+      invitationCancel: () => post(installed.env, ROUTES.invitationCancel.path, { accountId: "another-account", linkId: "A".repeat(22) }, { cookies }),
     };
     for (const route of ROUTE_LIST) {
       const id = route.id as RouteId;

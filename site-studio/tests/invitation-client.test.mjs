@@ -114,6 +114,12 @@ describe("invitation read", () => {
     assert.deepEqual(readOutcome(400, refusal("invalid_input", { field: "secret" })), { kind: "unusable" });
   });
 
+  test("a cancelled invitation is the unusable view with invitation_cancelled's message, never \"cannot be checked\" (story 1.11, D-8)", () => {
+    assert.deepEqual(readOutcome(410, refusal("invitation_cancelled")), { kind: "unusable", message: INVITATION_MESSAGES.cancelled });
+    assert.equal(INVITATION_MESSAGES.cancelled, "This invitation was cancelled and is no longer valid. Ask an administrator for a new one.");
+    assert.equal(INVITATION_MESSAGES.cancelled, REFUSALS.invitation_cancelled.message);
+  });
+
   test("an update in progress is told apart from a read that cannot be checked (Kevin, 2026-11-21)", () => {
     assert.deepEqual(readOutcome(503, refusal("updating")), { kind: "updating" });
   });
@@ -139,6 +145,10 @@ describe("accept", () => {
     assert.deepEqual(acceptOutcome(503, refusal("signin_busy")), { kind: "busy" });
     assert.deepEqual(acceptOutcome(400, refusal("invalid_input", { field: "password" })), { kind: "field", field: "password" });
     assert.deepEqual(acceptOutcome(400, refusal("invalid_input", { field: "name" })), { kind: "field", field: "name" });
+  });
+
+  test("a cancelled invitation is the unusable view with invitation_cancelled's message (story 1.11, D-8)", () => {
+    assert.deepEqual(acceptOutcome(410, refusal("invitation_cancelled")), { kind: "unusable", message: INVITATION_MESSAGES.cancelled });
   });
 
   test("any other failure says the password may have been set (review finding 7)", () => {

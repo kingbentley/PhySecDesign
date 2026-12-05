@@ -971,3 +971,11 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.11 refuses an administrator's reset link and two-step reset on their own account (`account_is_yours`). An administrator who has lost their authenticator and recovery codes while still signed in therefore needs another administrator; the only administrator needs story 1.13's recovery command, which resets the account's two-step verification (CA-29). Story 1.13 confirms its recovery covers this case.
   owner: story 1.13.
   Status: open, deferred (2026-12-04; D-28 ruled Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.11 spec 1, build review (2026-12-04)
+
+- source_spec: `_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/stories/1-reset-links-and-cancelling-in-the-store.md`
+  summary: The invitation page's accept path for a cancelled invitation (the accept answers 410 `invitation_cancelled`, `AcceptForm` passes the message to the unusable view) has no page-level test; only the client mapping (`tests/invitation-client.test.mjs`) and the read path (`account-state.spec.mjs` "Demoted with link shown") are tested, so reverting `onUnusable(result.message)` in `InvitationPage.jsx` would show story 1.4's generic text unseen by any test.
+  evidence: review findings V2 and B2 of spec 1's build (verdict medium, regression gap); the fix is one test beside `browser-tests/invitation.spec.mjs`'s "an accept refused as unusable" mocking the accept as 410 `invitation_cancelled`, a file spec 1 may not change. Spec 6 owns criterion 16's browser part and is the natural place.
+  owner: story 1.11 spec 6.
+  Status: open, deferred (2026-12-04).

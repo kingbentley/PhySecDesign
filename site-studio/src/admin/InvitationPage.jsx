@@ -16,8 +16,11 @@ import '../account/account.css';
 // CAP-8, D-11); skipping, finishing, or no offer loads the app in a fresh document (D-2), signed in
 // as the new account.
 
-const [UNUSABLE_TITLE, ...UNUSABLE_REST] = INVITATION_MESSAGES.unusable.split('. ');
-const UNUSABLE_DETAIL = UNUSABLE_REST.join('. ');
+/** A refusal's message as the unusable view shows it: its first sentence as the heading, the rest below. */
+function headingAndDetail(message) {
+  const [title, ...rest] = message.split('. ');
+  return { title: `${title}.`, detail: rest.join('. ') };
+}
 
 function useDocumentTitle() {
   useEffect(() => {
@@ -67,12 +70,15 @@ function Reopen() {
   );
 }
 
-function Unusable() {
+// Story 1.11 (D-8; wording.md): a cancelled invitation shows `invitation_cancelled`'s message in the
+// same view, passed by the client's outcome; every other unusable link keeps story 1.4's.
+function Unusable({ message = INVITATION_MESSAGES.unusable }) {
   const heading = useFocusOnMount();
+  const { title, detail } = headingAndDetail(message);
   return (
     <Frame>
-      <h1 ref={heading} tabIndex={-1} data-testid="invitation-unusable-title">{`${UNUSABLE_TITLE}.`}</h1>
-      <p className="invitation-lead" data-testid="invitation-unusable-detail">{UNUSABLE_DETAIL}</p>
+      <h1 ref={heading} tabIndex={-1} data-testid="invitation-unusable-title">{title}</h1>
+      <p className="invitation-lead" data-testid="invitation-unusable-detail">{detail}</p>
     </Frame>
   );
 }
@@ -205,7 +211,7 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
       await onAccepted();
       return;
     }
-    if (result.kind === 'unusable') return onUnusable();
+    if (result.kind === 'unusable') return onUnusable(result.message);
     if (result.kind === 'field') {
       setErrors({ [result.field]: result.field === 'password' ? ACCEPT_FIELD_MESSAGES.passwordServer : ACCEPT_FIELD_MESSAGES.name });
       refs.current[result.field]?.focus();
@@ -300,7 +306,7 @@ export default function InvitationPage({ secret, session }) {
     const result = await readInvitation(secret);
     if (!live.current) return;
     if (result.kind === 'invitation') setView({ kind: 'form', invitation: result.invitation });
-    else if (result.kind === 'unusable') setView({ kind: 'unusable' });
+    else if (result.kind === 'unusable') setView({ kind: 'unusable', message: result.message });
     else setView((current) => ({ kind: result.kind === 'updating' ? 'updating' : 'unknown', attempt: (current.attempt ?? 0) + 1 }));
   }
 
@@ -323,7 +329,7 @@ export default function InvitationPage({ secret, session }) {
   }
 
   if (view.kind === 'reopen') return <Reopen/>;
-  if (view.kind === 'unusable') return <Unusable/>;
+  if (view.kind === 'unusable') return <Unusable message={view.message}/>;
   if (view.kind === 'unknown') return <CannotCheck key={view.attempt} onRetry={read}/>;
   // An update in progress: the sign-in page's updating wording, with Try again (Kevin, 2026-11-21).
   if (view.kind === 'updating') return <CannotCheck key={view.attempt} onRetry={read} heading="Invitation" message={INVITATION_MESSAGES.updating}/>;
@@ -339,7 +345,7 @@ export default function InvitationPage({ secret, session }) {
   return (
     <AcceptForm
       secret={secret} invitation={view.invitation} session={session}
-      onUnusable={() => setView({ kind: 'unusable' })} onAccepted={accepted}
+      onUnusable={(message) => setView({ kind: 'unusable', message })} onAccepted={accepted}
     />
   );
 }

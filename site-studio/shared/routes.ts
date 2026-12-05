@@ -11,7 +11,8 @@ import {
   accountsReply,
   accountStateInput,
 } from "./accounts";
-import { acceptInput, INVITATION_ROLES, invitationSecretField, inviteInput } from "./invitation";
+import { acceptInput, INVITATION_ROLES, invitationCancelInput, invitationSecretField, inviteInput } from "./invitation";
+import { accountResetLinkInput, accountResetLinkReply, linkCancelReply, resetLinkCancelInput } from "./resetLink";
 import {
   projectCreateReply,
   projectIdField,
@@ -771,10 +772,11 @@ export const ROUTES = {
     input: z.object({}).strict(),
     reply: accountsReply,
     summary:
-      "The installation's accounts and live invitations, for a signed-in administrator: each account's identifier, name, " +
-      "email, installation role, whether it is active, version, whether two-step verification is on, last sign-in and " +
-      "number of projects; each invitation's email, name, role, expiry, inviter and number of projects; how many active " +
-      "administrators there are; at most 2,000 of each list, saying when more exist.",
+      "The installation's accounts, live invitations and unused password reset links, for a signed-in administrator: each " +
+      "account's identifier, name, email, installation role, whether it is active, version, whether two-step verification " +
+      "is on, last sign-in and number of projects; each invitation's link identifier, email, name, role, expiry, inviter and " +
+      "number of projects; each reset link's link identifier, account, issuer and expiry; how many active administrators " +
+      "there are; at most 2,000 of each list, saying when more exist.",
     class: "administratorOnly",
   }),
   accountDetail: declareRoute({
@@ -783,7 +785,9 @@ export const ROUTES = {
     path: "/api/v1/accounts/detail",
     input: accountDetailInput,
     reply: accountDetailReply,
-    summary: "One account, for a signed-in administrator: as in the accounts read, with each project it is a member of and its role there.",
+    summary:
+      "One account, for a signed-in administrator: as in the accounts read, with each project it is a member of and its role there, " +
+      "and the account's unused password reset link.",
     class: "administratorOnly",
   }),
   accountRole: declareRoute({
@@ -861,6 +865,46 @@ export const ROUTES = {
     input: accountSignOutInput,
     reply: accountEntry,
     summary: "Ends every session of an account, for a signed-in administrator and the account the page shows.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  // Story 1.11, spec 1 (D-2, D-3, D-10, D-28): issuing a password reset link and cancelling either kind
+  // of link by its link identifier. Each is administrator only, binds the page's account, counts as
+  // use, takes no version and is never retried after a bare reset. The reset link's secret is answered
+  // once, in the issuing reply; a cancel takes only the public link identifier.
+  accountResetLink: declareRoute({
+    id: "accountResetLink",
+    method: "POST",
+    path: "/api/v1/accounts/reset-link",
+    input: accountResetLinkInput,
+    reply: accountResetLinkReply,
+    summary:
+      "Issues a single-use password reset link for another, active account, for a signed-in administrator and the account " +
+      "the page shows; answers the link once with its expiry, 24 hours later, and whether an earlier link was replaced. " +
+      "Cancels any earlier unused reset link of the account; the current password keeps working until the link is used.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  accountResetLinkCancel: declareRoute({
+    id: "accountResetLinkCancel",
+    method: "POST",
+    path: "/api/v1/accounts/reset-link/cancel",
+    input: resetLinkCancelInput,
+    reply: linkCancelReply,
+    summary: "Cancels an unused password reset link by its link identifier, for a signed-in administrator and the account the page shows.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  invitationCancel: declareRoute({
+    id: "invitationCancel",
+    method: "POST",
+    path: "/api/v1/invitations/cancel",
+    input: invitationCancelInput,
+    reply: linkCancelReply,
+    summary: "Cancels an unused invitation by its link identifier, for a signed-in administrator and the account the page shows.",
     class: "administratorOnly",
     bindsAccount: true,
     countsAsUse: true,

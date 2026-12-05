@@ -43,7 +43,7 @@ const ENDED_HEADING = "Your session has ended";
 const EMAIL_CHANGED = "Email changed. Their sessions have ended.";
 const EMAIL_UNCHANGED = "That is already their email. Nothing was sent.";
 const EMAIL_TAKEN = "Not saved: Another account already uses that email. Nothing was changed.";
-const EMAIL_INVITED = "Not saved: An invitation is waiting for that email. Nothing was changed.";
+const EMAIL_INVITED = "Not saved: An invitation is waiting for that email. Cancel it in Users first. Nothing was changed.";
 const SIGNED_OUT = "Signed out everywhere.";
 const SELF_SIGNED_OUT = "This is your account: this browser is signed out too.";
 

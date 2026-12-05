@@ -10,6 +10,7 @@ import { insertUser, passwordHashInput, SETTINGS_TABLE, USERS_TABLE } from "./se
 import { gateField, type Gate } from "./gate";
 import type { MembershipStore } from "./membershipStore";
 import { PROJECTS_TABLE } from "./projectStore";
+import { newLinkId } from "./resetLinkStore";
 import { cookiesField, sessionClientField, type AccountRole, type SignInStore } from "./signInStore";
 
 // Invitation storage in the installation object (story 1.4, spec 1). The table is created if
@@ -61,8 +62,18 @@ import { cookiesField, sessionClientField, type AccountRole, type SignInStore } 
 //   (`inviter_id`, `inviter_name`, `inviter_via`; D-7, Kevin's, 2026-12-03). They are installation
 //   records: a revision restore leaves them unchanged (D-21); no revision restore exists yet, and the
 //   story that builds one tests that it leaves them unchanged.
-// - A used, replaced, expired, cancelled or unknown hash is `invitation_unusable`, one refusal for
-//   all (D-3; story 1.11 gives cancelled links their own wording).
+// - Story 1.11 (D-8, D-9, D-10): each row has a public link id (`link_id`, unique, 16 random bytes as
+//   base64url, never derived from the secret), set when it is created; the Users read answers it and
+//   `cancelOne` cancels by it, marking only a live row cancelled (row and project rows kept), so an
+//   invitation that replaced the one the page showed is never cancelled unseen. The column came with
+//   story 1.11: a changed table shape re-creates every installation (standing rule 8), so no
+//   conversion is written, and no invitation from before story 1.9's cancellation of a deactivated
+//   or demoted sender's invitations can exist (D-9).
+// - The read and the accept refuse in one order (D-8): an unknown hash (malformed ones never reach
+//   the object; a used or replaced row is deleted, so it is unknown too) is `invitation_unusable`; a
+//   row with `cancelled_at`, whether cancelled from Users or by its sender's deactivation or demotion,
+//   is `invitation_cancelled`, even once expired, until it is pruned; an expired row
+//   (`expires_at <= now`) is `invitation_unusable`.
 // - Expired rows are deleted at most INVITATION_PRUNE_BATCH per call, by a successful create or
 //   accept only; the read never prunes. A refused call writes nothing: its transaction is undone.
 //
@@ -79,6 +90,7 @@ const SECRET_BYTES = 32;
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS ${INVITATIONS_TABLE} (
      secret_hash TEXT PRIMARY KEY,
+     link_id TEXT NOT NULL UNIQUE,
      email TEXT NOT NULL UNIQUE,
      name TEXT NOT NULL,
      role TEXT NOT NULL CHECK (role IN ('administrator', 'standard')),
@@ -216,17 +228,30 @@ export class InvitationStore {
     return this.sql.exec(`SELECT 1 FROM ${PROJECTS_TABLE} WHERE id = ? LIMIT 1`, projectId).toArray().length > 0;
   }
 
-  private liveInvitation(secretHash: string, now: number): InvitationRow | null {
-    return (
-      this.sql
-        .exec<InvitationRow>(
-          `SELECT email, name, role, inviter_id, inviter_name, inviter_via FROM ${INVITATIONS_TABLE}
-             WHERE secret_hash = ? AND expires_at > ? AND cancelled_at IS NULL`,
-          secretHash,
-          now,
-        )
-        .toArray()[0] ?? null
-    );
+  /**
+   * The live invitation for `secretHash` at `now`, or the refusal D-8's order gives: unknown (used and
+   * replaced rows are deleted) `invitation_unusable`; cancelled `invitation_cancelled`, expired or
+   * not; expired (`expires_at <= now`) `invitation_unusable`. Read-only.
+   */
+  private liveInvitation(secretHash: string, now: number): InvitationRow {
+    const row = this.sql
+      .exec<InvitationRow & { expires_at: number; cancelled_at: number | null }>(
+        `SELECT email, name, role, inviter_id, inviter_name, inviter_via, expires_at, cancelled_at FROM ${INVITATIONS_TABLE}
+           WHERE secret_hash = ?`,
+        secretHash,
+      )
+      .toArray()[0];
+    if (!row) throw new OperationRefusal("invitation_unusable");
+    if (row.cancelled_at !== null) throw new OperationRefusal("invitation_cancelled");
+    if (row.expires_at <= now) throw new OperationRefusal("invitation_unusable");
+    return {
+      email: row.email,
+      name: row.name,
+      role: row.role,
+      inviter_id: row.inviter_id,
+      inviter_name: row.inviter_name,
+      inviter_via: row.inviter_via,
+    };
   }
 
   private settings(): { installationName: string; publicAddress: string } | null {
@@ -279,9 +304,11 @@ export class InvitationStore {
       const earlier = this.sql.exec<{ secret_hash: string }>(`SELECT secret_hash FROM ${INVITATIONS_TABLE} WHERE email = ?`, email).toArray();
       for (const { secret_hash } of earlier) this.deleteInvitation(secret_hash);
       this.sql.exec(
-        `INSERT INTO ${INVITATIONS_TABLE} (secret_hash, email, name, role, inviter_id, inviter_name, inviter_via, issued_at, expires_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO ${INVITATIONS_TABLE} (secret_hash, link_id, email, name, role, inviter_id, inviter_name, inviter_via, issued_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         secretHash,
+        // Story 1.11 (D-10): the public link id, never derived from the secret.
+        newLinkId(),
         email,
         input.name,
         input.role,
@@ -314,8 +341,28 @@ export class InvitationStore {
   }
 
   /**
+   * Cancels the live invitation `linkId` at `now` (story 1.11, D-10): marks it cancelled, keeping the
+   * row and its project rows, so its link answers `invitation_cancelled`; answers when. Refuses
+   * `link_gone`, writing nothing, for an invitation accepted, replaced (both deleted, so unknown),
+   * already cancelled, expired (`expires_at <= now`) or unknown. Synchronous: call it in the
+   * operation's deciding step, after the gate admitted it.
+   */
+  cancelOne(linkId: string, now: number): { cancelledAt: string } {
+    const cancelled = this.sql
+      .exec(
+        `UPDATE ${INVITATIONS_TABLE} SET cancelled_at = ? WHERE link_id = ? AND cancelled_at IS NULL AND expires_at > ? RETURNING link_id`,
+        now,
+        linkId,
+        now,
+      )
+      .toArray();
+    if (cancelled.length === 0) throw new OperationRefusal("link_gone");
+    return { cancelledAt: new Date(now).toISOString() };
+  }
+
+  /**
    * The live invitations at `now` (story 1.10, D-2, D-4): not expired and not cancelled, by email,
-   * at most `limit`, each with its email, name, role, expiry, the inviter's name stored when it was
+   * at most `limit`, each with its link id (story 1.11, D-10), email, name, role, expiry, the inviter's name stored when it was
    * sent (story 1.8's D-8) and the number of projects it adds on acceptance (its rows whose project
    * still exists, as acceptance counts them; story 1.10's D-6).
    * Never the secret's hash. Synchronous and read-only: the caller passes `limit + 1` to learn
@@ -323,8 +370,8 @@ export class InvitationStore {
    */
   liveInvitations(now: number, limit: number): UsersReadInvitation[] {
     return this.sql
-      .exec<{ email: string; name: string; role: string; expires_at: number; inviter_name: string; project_count: number }>(
-        `SELECT i.email AS email, i.name AS name, i.role AS role, i.expires_at AS expires_at, i.inviter_name AS inviter_name,
+      .exec<{ link_id: string; email: string; name: string; role: string; expires_at: number; inviter_name: string; project_count: number }>(
+        `SELECT i.link_id AS link_id, i.email AS email, i.name AS name, i.role AS role, i.expires_at AS expires_at, i.inviter_name AS inviter_name,
                 (SELECT COUNT(*) FROM ${INVITATION_PROJECTS_TABLE} ip
                    WHERE ip.invitation_hash = i.secret_hash
                      AND EXISTS (SELECT 1 FROM ${PROJECTS_TABLE} p WHERE p.id = ip.project_id)) AS project_count
@@ -335,6 +382,7 @@ export class InvitationStore {
       )
       .toArray()
       .map((row) => ({
+        linkId: row.link_id,
         email: row.email,
         name: row.name,
         role: row.role as InvitationRole,
@@ -344,10 +392,9 @@ export class InvitationStore {
       }));
   }
 
-  /** Reads a live invitation by its secret's hash, writing nothing; refuses `invitation_unusable`. */
+  /** Reads a live invitation by its secret's hash, writing nothing; refuses `invitation_unusable` or `invitation_cancelled` (D-8's order). */
   invitationInfo(secretHash: string, now: number): InvitationInfo {
     const row = this.liveInvitation(secretHash, now);
-    if (!row) throw new OperationRefusal("invitation_unusable");
     const settings = this.settings();
     // An invitation is made only after set-up, so the settings row always exists.
     if (!settings) throw new Error("A live invitation has no settings row.");
@@ -366,8 +413,8 @@ export class InvitationStore {
    * given name and password hash, consumes the invitation, ends the presented session and starts a
    * new one, all in one synchronous transaction. After the account is inserted, it becomes a member
    * of each project the invitation names that still exists, recorded as the inviter's (story 1.10,
-   * D-6, D-7), and the invitation's project rows are deleted with it. Refuses `invitation_unusable`
-   * or `invitation_email_taken` (field `email`), writing nothing.
+   * D-6, D-7), and the invitation's project rows are deleted with it. Refuses `invitation_unusable`,
+   * `invitation_cancelled` (story 1.11, D-8) or `invitation_email_taken` (field `email`), writing nothing.
    */
   async acceptInvitation(input: z.output<typeof acceptInvitationInput>, now: number): Promise<InvitationAccepted> {
     const { tokenHash: presentedHash } = await this.signIn.presentedSession(input.cookies);
@@ -378,7 +425,6 @@ export class InvitationStore {
     // first finds the invitation.
     const account = this.storage.transactionSync(() => {
       const invitation = this.liveInvitation(input.secretHash, now);
-      if (!invitation) throw new OperationRefusal("invitation_unusable");
       if (this.emailHasAccount(invitation.email)) throw new OperationRefusal("invitation_email_taken", "email");
       const role = invitation.role as AccountRole;
       const userId = insertUser(this.sql, { email: invitation.email, name: input.name, role, passwordHash: input.passwordHash }, now);

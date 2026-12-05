@@ -52,6 +52,8 @@ interface Entry {
 }
 
 interface Invitation {
+  /** Story 1.11 (D-10): the public link id. */
+  linkId: string;
   email: string;
   name: string;
   role: "administrator" | "standard";
@@ -63,9 +65,12 @@ interface Invitation {
 interface UsersRead {
   accounts: Entry[];
   invitations: Invitation[];
+  /** Story 1.11 (D-11): the unused reset links, tested in reset-links.test.ts. */
+  resetLinks: unknown[];
   activeAdministrators: number;
   accountsTruncated: boolean;
   invitationsTruncated: boolean;
+  resetLinksTruncated: boolean;
 }
 
 interface Detail extends Entry {
@@ -316,7 +321,8 @@ describe("the Users read (story 1.10, D-2, D-5)", { timeout: 300_000 }, () => {
     expect(deactivated.status, await deactivated.clone().text()).toBe(200);
 
     const read = await usersRead(admin);
-    expect(Object.keys(read).sort()).toEqual(["accounts", "accountsTruncated", "activeAdministrators", "invitations", "invitationsTruncated"]);
+    // Story 1.11 (D-11) adds the reset links and their flag.
+    expect(Object.keys(read).sort()).toEqual(["accounts", "accountsTruncated", "activeAdministrators", "invitations", "invitationsTruncated", "resetLinks", "resetLinksTruncated"]);
     for (const entry of read.accounts) expect(Object.keys(entry).sort()).toEqual(ENTRY_KEYS);
     expect(read.accounts.map((entry) => entry.name)).toEqual(["Ada Admin", "Dana Admin", "Dee Deactivated"]);
     expect(read.accounts.find((entry) => entry.id === dee.accountId)).toMatchObject({ active: false, role: "administrator", version: 2 });
@@ -325,6 +331,8 @@ describe("the Users read (story 1.10, D-2, D-5)", { timeout: 300_000 }, () => {
     expect(read.invitations).toEqual([]);
     expect(read.accountsTruncated).toBe(false);
     expect(read.invitationsTruncated).toBe(false);
+    expect(read.resetLinks).toEqual([]);
+    expect(read.resetLinksTruncated).toBe(false);
     expect(read.accounts.find((entry) => entry.id === ada.accountId)).toMatchObject({ role: "administrator", active: true, version: 1, twoStep: false, projectCount: 0 });
   });
 
@@ -356,7 +364,8 @@ describe("the Users read (story 1.10, D-2, D-5)", { timeout: 300_000 }, () => {
     expect((await entryOf(admin, admin.accountId))!.projectCount).toBe(0);
 
     const read = await answer(await detail(admin, mo.accountId));
-    expect(read).toEqual({ status: 200, body: { ...entry, projects: [{ id: south, name: "South yard", role: "viewer" }] } });
+    // Story 1.11 (D-19): no reset link waits for Mo.
+    expect(read).toEqual({ status: 200, body: { ...entry, projects: [{ id: south, name: "South yard", role: "viewer" }], resetLink: null } });
   });
 
   it("lists only live invitations, by email, each with the name stored when it was sent as invitedBy and no secret or hash; expired, cancelled and used ones are left out", async () => {
@@ -386,12 +395,13 @@ describe("the Users read (story 1.10, D-2, D-5)", { timeout: 300_000 }, () => {
 
     const stored = await runInDurableObject(admin.installed.stub, (_instance, state) =>
       state.storage.sql
-        .exec<{ email: string; secret_hash: string; expires_at: number }>(`SELECT email, secret_hash, expires_at FROM ${INVITATIONS_TABLE} ORDER BY email`)
+        .exec<{ email: string; secret_hash: string; expires_at: number; link_id: string }>(`SELECT email, secret_hash, expires_at, link_id FROM ${INVITATIONS_TABLE} ORDER BY email`)
         .toArray(),
     );
     // Expired and cancelled rows are still stored; the read leaves them out.
     expect(stored.map((row) => row.email)).toEqual(["a-live@acme.test", "b-live@acme.test", "cancelled@acme.test", "expired@acme.test"]);
     const expiryOf = (email: string) => new Date(stored.find((row) => row.email === email)!.expires_at).toISOString();
+    const linkIdOf = (email: string) => stored.find((row) => row.email === email)!.link_id;
 
     const response = await accounts(admin);
     const text = await response.clone().text();
@@ -399,8 +409,9 @@ describe("the Users read (story 1.10, D-2, D-5)", { timeout: 300_000 }, () => {
     for (const secret of [liveB, expired, cancelled, used]) expect(text).not.toContain(secret);
     const read = (await answer(response)).body as UsersRead;
     expect(read.invitations).toEqual([
-      { email: "a-live@acme.test", name: "Alma Live", role: "administrator", expiresAt: expiryOf("a-live@acme.test"), invitedBy: "Dana Admin", projectCount: 0 },
-      { email: "b-live@acme.test", name: "Invited Person", role: "standard", expiresAt: expiryOf("b-live@acme.test"), invitedBy: "Ivy Inviter", projectCount: 0 },
+      // Story 1.11 (D-10): each with its link id.
+      { linkId: linkIdOf("a-live@acme.test"), email: "a-live@acme.test", name: "Alma Live", role: "administrator", expiresAt: expiryOf("a-live@acme.test"), invitedBy: "Dana Admin", projectCount: 0 },
+      { linkId: linkIdOf("b-live@acme.test"), email: "b-live@acme.test", name: "Invited Person", role: "standard", expiresAt: expiryOf("b-live@acme.test"), invitedBy: "Ivy Inviter", projectCount: 0 },
     ]);
     expect(read.invitationsTruncated).toBe(false);
   });
@@ -470,9 +481,11 @@ describe("the caps (story 1.10, D-4; deferred row A3)", { timeout: 600_000 }, ()
         for (const row of rows) {
           const hash = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
           state.storage.sql.exec(
-            `INSERT INTO ${INVITATIONS_TABLE} (secret_hash, email, name, role, inviter_id, inviter_name, inviter_via, issued_at, expires_at, cancelled_at)
-               VALUES (?, ?, 'Invited Person', 'standard', ?, 'Dana Admin', NULL, ?, ?, ?)`,
+            `INSERT INTO ${INVITATIONS_TABLE} (secret_hash, link_id, email, name, role, inviter_id, inviter_name, inviter_via, issued_at, expires_at, cancelled_at)
+               VALUES (?, ?, ?, 'Invited Person', 'standard', ?, 'Dana Admin', NULL, ?, ?, ?)`,
             hash,
+            // Story 1.11 (D-10): every invitation row has a unique link id.
+            hash.slice(0, 22),
             row.email,
             admin.accountId,
             Date.now(),
@@ -517,7 +530,9 @@ describe("the detail read (story 1.10, D-2)", { timeout: 300_000 }, () => {
     const read = await answer(await detail(admin, pia.accountId));
     expect(read.status).toBe(200);
     const body = read.body as Detail;
-    expect(Object.keys(body).sort()).toEqual([...ENTRY_KEYS, "projects"].sort());
+    // Story 1.11 (D-19) adds the account's unused reset link, none here.
+    expect(Object.keys(body).sort()).toEqual([...ENTRY_KEYS, "projects", "resetLink"].sort());
+    expect((body as unknown as { resetLink: unknown }).resetLink).toBeNull();
     expect(body).toMatchObject({ id: pia.accountId, name: "Pia Projects", email: "pia@acme.test", role: "standard", active: true, version: 1, twoStep: false, projectCount: 4 });
     expect(body.lastSignedInAt).toBe((await entryOf(admin, pia.accountId))!.lastSignedInAt);
     expect(body.projects).toEqual([
@@ -564,12 +579,17 @@ describe("who may read (story 1.10, supporting criterion 8)", { timeout: 300_000
     expect(route).toBeDefined();
     expect({ method: route!.method, path: route!.path, class: route!.class }).toEqual({ method: "GET", path: DETAIL_PATH, class: "administratorOnly" });
     for (const flag of ["bindsAccount", "projectField", "countsAsUse", "appOriginOnly", "readsSessionCookie"]) expect(Object.hasOwn(route!, flag), flag).toBe(false);
-    expect(route!.summary).toBe("One account, for a signed-in administrator: as in the accounts read, with each project it is a member of and its role there.");
+    // Story 1.11 (D-11, D-19; wording.md's amended summaries): the link ids, the reset links and the detail's reset link.
+    expect(route!.summary).toBe(
+      "One account, for a signed-in administrator: as in the accounts read, with each project it is a member of and its role there, " +
+        "and the account's unused password reset link.",
+    );
     expect(ROUTES.accounts.summary).toBe(
-      "The installation's accounts and live invitations, for a signed-in administrator: each account's identifier, name, " +
-        "email, installation role, whether it is active, version, whether two-step verification is on, last sign-in and " +
-        "number of projects; each invitation's email, name, role, expiry, inviter and number of projects; how many active " +
-        "administrators there are; at most 2,000 of each list, saying when more exist.",
+      "The installation's accounts, live invitations and unused password reset links, for a signed-in administrator: each " +
+        "account's identifier, name, email, installation role, whether it is active, version, whether two-step verification " +
+        "is on, last sign-in and number of projects; each invitation's link identifier, email, name, role, expiry, inviter and " +
+        "number of projects; each reset link's link identifier, account, issuer and expiry; how many active administrators " +
+        "there are; at most 2,000 of each list, saying when more exist.",
     );
   });
 });

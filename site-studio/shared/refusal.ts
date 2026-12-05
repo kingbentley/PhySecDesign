@@ -44,7 +44,7 @@ export const REFUSALS = {
   signin_wait: { status: 429, message: "Too many attempts. Wait before trying again." },
   signin_busy: { status: 503, message: "Site Survey Design is busy. Try again shortly." },
   // Invitations (story 1.4, D-3, D-6, D-11). One refusal for a link that is used, replaced,
-  // expired, unknown or malformed.
+  // expired, unknown or malformed; a cancelled one has its own (story 1.11, D-8).
   invitation_email_taken: { status: 409, message: "That email already has an account." },
   // Inviting the email of a deactivated account (story 1.10, D-9; CA-10; wording.md): names the field
   // `email` and writes nothing. An active account's email keeps `invitation_email_taken`.
@@ -53,6 +53,29 @@ export const REFUSALS = {
     status: 410,
     message:
       "This invitation link no longer works. It may have been used, replaced by a newer invitation, or expired. Ask an administrator for a new one.",
+  },
+  // A cancelled invitation (story 1.11, D-8, D-9; wording.md): a row with `cancelled_at`, whether
+  // cancelled from Users or by its sender's deactivation or demotion, on the read and the accept. It
+  // comes after an unknown or malformed link and before an expired one, so a cancelled link explains
+  // itself until its row is pruned. `invitation_unusable` keeps used, replaced, expired and unknown.
+  invitation_cancelled: {
+    status: 410,
+    message: "This invitation was cancelled and is no longer valid. Ask an administrator for a new one.",
+  },
+  // Password reset links (story 1.11, D-8, D-22; wording.md): a reset link cancelled by a newer link,
+  // from Users, or by the account's deactivation or email change, or one whose account is deactivated.
+  reset_link_cancelled: {
+    status: 410,
+    message: "This reset link was cancelled and is no longer valid. Ask an administrator for a new one.",
+  },
+  // Cancelling a link, either kind, that is no longer live (story 1.11, D-10; wording.md): used,
+  // cancelled, replaced, expired or unknown. Writes nothing.
+  link_gone: { status: 409, message: "This link was already used, cancelled or replaced, or it expired. Nothing was changed." },
+  // Issuing a reset link on one's own account (story 1.11, D-28; wording.md): My account instead.
+  // Writes nothing.
+  account_is_yours: {
+    status: 403,
+    message: "This is your account: change your password or two-step verification in My account. Nothing was changed.",
   },
   // `not_signed_in` and `administrator_only` are decided by the access gate (story 1.8).
   not_signed_in: { status: 401, message: "Sign in to do this." },
@@ -114,9 +137,10 @@ export const REFUSALS = {
   },
   // The administrator's email change (story 1.10, D-11; wording.md): an email another account holds,
   // active or deactivated, and an email a live invitation is waiting for. Each names the field
-  // `email` and writes nothing.
+  // `email` and writes nothing. Story 1.11 (D-21) rewords the second now that Users can cancel the
+  // invitation.
   account_email_taken: { status: 409, message: "Another account already uses that email. Nothing was changed." },
-  account_email_invited: { status: 409, message: "An invitation is waiting for that email. Nothing was changed." },
+  account_email_invited: { status: 409, message: "An invitation is waiting for that email. Cancel it in Users first. Nothing was changed." },
   // A password change whose current password was wrong, or whose ticket is missing, used, expired,
   // of another purpose or of another account (story 1.6, D-5); the counts are left raised.
   account_password_wrong: { status: 403, message: "That password is not correct." },

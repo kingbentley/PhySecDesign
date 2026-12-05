@@ -1,9 +1,11 @@
 import { USERS_READ_LIMIT, type AccountDetailReply, type AccountEntry, type AccountsReply, type InstallationRole, type UsersReadEntry } from "../../shared/accounts";
+import type { Actor } from "../../shared/actor";
 import type { MembershipRole } from "../../shared/projects";
 import { OperationRefusal } from "../objects/ObjectBase";
 import { PROJECT_MEMBERS_TABLE } from "./membershipStore";
 import { NAME_ORDER, PROJECTS_TABLE, sortProjects } from "./projectStore";
 import { INVITATIONS_TABLE, type InvitationStore } from "./invitationStore";
+import type { PreparedResetLink, ResetLinkIssued, ResetLinkStore } from "./resetLinkStore";
 import { USERS_TABLE } from "./setupStore";
 import type { SignInStore } from "./signInStore";
 import { TWO_STEP_TABLE } from "./twoStepStore";
@@ -63,6 +65,17 @@ import { TWO_STEP_TABLE } from "./twoStepStore";
 //   - `signOut` ends everything an active account has in flight (`endAllSessions`), taking no version
 //     and leaving it; `account_not_found` for an unknown account; a deactivated account succeeds,
 //     ending nothing.
+// - Story 1.11 (D-2, D-11, D-19, D-21, D-22, D-28): password reset links (`ResetLinkStore`).
+//   - `issueResetLink` issues one for another, active account, taking no version (D-3):
+//     `account_not_found`, then `account_is_yours` for the administrator's own account (D-28), then
+//     `account_deactivated`; then any live link of the account is cancelled and the new one answered
+//     once. Password, sessions, two-step and markers are unchanged.
+//   - The Users read adds the live reset links of active accounts, by expiry, capped as the other
+//     lists, and each invitation's link id; the detail adds the account's own live reset link.
+//   - A deactivation cancels the account's live reset links after its sessions end, and, where it
+//     cancels the invitations the account sent, the reset links it issued; a demotion cancels the
+//     reset links it issued with its invitations. An email change cancels the account's live reset
+//     links in its step, active or deactivated. Reactivation and promotion revive none.
 // - The last-administrator rule is SQL (D-5, D-12): whether the target is an active administrator
 //   the change would demote, and how many other active administrators there are, both read in the
 //   deciding step, so of two requests that would together leave none the second reads the first
@@ -113,6 +126,7 @@ export class AccountAdminStore {
     private readonly storage: DurableObjectStorage,
     private readonly signIn: SignInStore,
     private readonly invitations: InvitationStore,
+    private readonly resetLinks: ResetLinkStore,
   ) {}
 
   private get sql(): SqlStorage {
@@ -122,8 +136,9 @@ export class AccountAdminStore {
   /**
    * The Users read at `now` (story 1.10, D-2, D-4): at most USERS_READ_LIMIT accounts, chosen by name
    * and email in SQL and then sorted by name with story 1.7's collator, then by email; at most
-   * USERS_READ_LIMIT live invitations by email; the active administrators among all accounts; and
-   * per list whether more exist. Synchronous and read-only.
+   * USERS_READ_LIMIT live invitations by email; at most USERS_READ_LIMIT live reset links of active
+   * accounts by expiry (story 1.11, D-11); the active administrators among all accounts; and per list
+   * whether more exist. Synchronous and read-only.
    */
   accounts(now: number): AccountsReply {
     const rows = this.sql
@@ -141,24 +156,27 @@ export class AccountAdminStore {
     const kept = rows.slice(0, USERS_READ_LIMIT);
     kept.sort((a, b) => NAME_ORDER.compare(a.name, b.name) || (a.email < b.email ? -1 : a.email > b.email ? 1 : 0));
     const invitations = this.invitations.liveInvitations(now, USERS_READ_LIMIT + 1);
+    const resetLinks = this.resetLinks.liveLinks(now, USERS_READ_LIMIT + 1);
     const { administrators } = this.sql
       .exec<{ administrators: number }>(`SELECT COUNT(*) AS administrators FROM ${USERS_TABLE} WHERE role = 'administrator' AND active = 1`)
       .one();
     return {
       accounts: kept.map(usersReadEntryOf),
       invitations: invitations.slice(0, USERS_READ_LIMIT),
+      resetLinks: resetLinks.slice(0, USERS_READ_LIMIT),
       activeAdministrators: administrators,
       accountsTruncated,
       invitationsTruncated: invitations.length > USERS_READ_LIMIT,
+      resetLinksTruncated: resetLinks.length > USERS_READ_LIMIT,
     };
   }
 
   /**
    * One account as the Users read gives it, with each project it is a member of with a role and that
-   * role, sorted as the project list is (story 1.10, D-2). Refuses `account_not_found` for an unknown
-   * account. Synchronous and read-only.
+   * role, sorted as the project list is (story 1.10, D-2), and its live reset link at `now`, or null
+   * (story 1.11, D-19). Refuses `account_not_found` for an unknown account. Synchronous and read-only.
    */
-  detail(userId: string): AccountDetailReply {
+  detail(userId: string, now: number): AccountDetailReply {
     const row = this.sql.exec<UsersReadRow>(`SELECT ${USERS_READ_COLUMNS} FROM ${USERS_TABLE} u WHERE u.id = ?`, userId).toArray()[0];
     if (!row) throw new OperationRefusal("account_not_found");
     const projects = this.sql
@@ -169,13 +187,18 @@ export class AccountAdminStore {
         userId,
       )
       .toArray();
-    return { ...usersReadEntryOf(row), projects: sortProjects(projects).map((project) => ({ id: project.id, name: project.name, role: project.role })) };
+    return {
+      ...usersReadEntryOf(row),
+      projects: sortProjects(projects).map((project) => ({ id: project.id, name: project.name, role: project.role })),
+      resetLink: this.resetLinks.liveLinkOf(userId, now),
+    };
   }
 
   /**
    * Sets `userId`'s installation role to `role`, given `baseVersion`, the version the page read;
    * answers the account as stored. Refuses, writing nothing, in the order at the top of this file.
-   * A demotion cancels the invitations the account sent that have not been accepted, at `now`.
+   * A demotion cancels the invitations the account sent that have not been accepted, and the reset
+   * links it issued that are live (story 1.11, D-22), at `now`.
    * Synchronous: call it in the operation's deciding step, after the gate admitted it.
    */
   changeRole(userId: string, role: InstallationRole, baseVersion: number, now: number): AccountEntry {
@@ -204,7 +227,12 @@ export class AccountAdminStore {
     // A demotion cancels every unused invitation the account sent, in this step, as a deactivation
     // does (D-8, extended by Kevin on 2026-12-03 after the whole-story review's finding 1): a demoted person
     // can no longer accept an administrator invitation they sent and so become one again.
-    if (demotesAny === 1) this.invitations.cancelSentBy(userId, now);
+    // Story 1.11 (D-22, Kevin's): the reset links the demoted administrator issued are cancelled with
+    // them, so no link outlives its issuer's authority.
+    if (demotesAny === 1) {
+      this.invitations.cancelSentBy(userId, now);
+      this.resetLinks.cancelIssuedBy(userId, now);
+    }
     const stored = this.row(userId);
     // Accounts are never deleted, and this step holds no await, so the row read above is still there.
     if (!stored) throw new OperationRefusal("internal_error");
@@ -215,8 +243,9 @@ export class AccountAdminStore {
    * Deactivates `userId` at `now`, given `baseVersion`, the version the page read; answers the account
    * as stored. Refuses, writing nothing, `account_not_found`, then `user_changed`, then
    * `last_administrator` when it is the only active administrator (D-5). Ends its sessions and
-   * everything in flight, keeping the live cookies' hashes (D-1), and cancels the invitations it
-   * sent that have not been accepted (D-8). An account already inactive, at the current version, writes nothing. Synchronous: call it
+   * everything in flight, keeping the live cookies' hashes (D-1), cancels its live reset links and
+   * the invitations it sent that have not been accepted (D-8) and the reset links it issued that are
+   * live (story 1.11, D-22). An account already inactive, at the current version, writes nothing. Synchronous: call it
    * in the operation's deciding step, after the gate admitted it.
    */
   deactivate(userId: string, baseVersion: number, now: number): AccountEntry {
@@ -235,7 +264,11 @@ export class AccountAdminStore {
     if (administrator === 1 && others === 0) throw new OperationRefusal("last_administrator");
     this.sql.exec(`UPDATE ${USERS_TABLE} SET active = 0, version = version + 1 WHERE id = ? AND active = 1`, userId);
     this.signIn.endSessionsForDeactivation(userId, now);
+    // Story 1.11 (D-22, Kevin's): after the sessions end, the account's own live reset links; where its
+    // sent invitations are cancelled, the reset links it issued.
+    this.resetLinks.cancelForAccount(userId, now);
     this.invitations.cancelSentBy(userId, now);
+    this.resetLinks.cancelIssuedBy(userId, now);
     return this.stored(userId);
   }
 
@@ -285,6 +318,8 @@ export class AccountAdminStore {
     this.sql.exec(`UPDATE ${USERS_TABLE} SET email = ?, version = version + 1 WHERE id = ?`, email, userId);
     this.signIn.clearEmailCount(emailKey);
     if (current.active === 1) this.signIn.endAllSessions(userId);
+    // Story 1.11 (D-21, deferred row R2): the account's live reset links, active or deactivated.
+    this.resetLinks.cancelForAccount(userId, now);
     return this.stored(userId);
   }
 
@@ -299,6 +334,22 @@ export class AccountAdminStore {
     if (!current) throw new OperationRefusal("account_not_found");
     if (current.active === 1) this.signIn.endAllSessions(userId);
     return entryOf(current);
+  }
+
+  /**
+   * Issues a password reset link for `userId` by `issuer`, the gate's actor, at `now` (story 1.11,
+   * D-2), from `link`, made before the step; takes no version (D-3). Refuses, writing nothing,
+   * `account_not_found`, then `account_is_yours` for the issuer's own account (D-28), then
+   * `account_deactivated`; then cancels any live link of the account and answers the new one once
+   * (`ResetLinkStore.issue`). Synchronous: call it in the operation's deciding step, after the gate
+   * admitted it.
+   */
+  issueResetLink(userId: string, issuer: Actor, now: number, link: PreparedResetLink): ResetLinkIssued {
+    const current = this.row(userId);
+    if (!current) throw new OperationRefusal("account_not_found");
+    if (current.id === issuer.accountId) throw new OperationRefusal("account_is_yours");
+    if (current.active !== 1) throw new OperationRefusal("account_deactivated");
+    return this.resetLinks.issue(userId, issuer, now, link);
   }
 
   /** The account, refused `account_not_found` when unknown and `user_changed` at another version. */

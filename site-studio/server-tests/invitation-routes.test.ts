@@ -546,7 +546,7 @@ describe("POST /api/v1/invitations/accept", { timeout: 120_000 }, () => {
 });
 
 describe("an invitation whose sender was deactivated (story 1.9, D-8)", { timeout: 120_000 }, () => {
-  it("is refused invitation_unusable on the read and the accept, the row kept with its sender's name; a new invitation for the email replaces it and works", async () => {
+  it("is refused invitation_cancelled (story 1.11, D-8, D-9) on the read and the accept, the row kept with its sender's name; a new invitation for the email replaces it and works", async () => {
     const admin = await signedInAdmin("sender-deactivated");
     const sender = await gateAccountOn(admin.installed, { email: "sid@acme.test", name: "Sid Sender", role: "administrator" });
     const secret = await invited({ installed: admin.installed, adminId: sender.accountId, cookies: sender.cookies }, INVITEE, "administrator");
@@ -555,7 +555,7 @@ describe("an invitation whose sender was deactivated (story 1.9, D-8)", { timeou
     expect(deactivated.status).toBe(200);
 
     for (const response of [await readInvitation(admin.installed.env, secret), await accept(admin.installed.env, { secret })]) {
-      expect(await refusalOf(response, [secret]), "read and accept").toEqual({ code: "invitation_unusable", message: REFUSALS.invitation_unusable.message });
+      expect(await refusalOf(response, [secret]), "read and accept").toEqual({ code: "invitation_cancelled", message: REFUSALS.invitation_cancelled.message });
     }
     const [row] = await runInDurableObject(admin.installed.stub, (_instance, state) => state.storage.sql.exec(`SELECT inviter_name, role, cancelled_at FROM ${INVITATIONS_TABLE}`).toArray());
     expect(row).toMatchObject({ inviter_name: "Sid Sender", role: "administrator" });
@@ -587,6 +587,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       projectId?: string;
       /** Another account, for story 1.9's deactivation. */
       userId?: string;
+      /** A link id, for story 1.11's cancels. */
+      linkId?: string;
     }
     const prepare: Partial<Record<RouteId, (admin: Admin) => Promise<TwoStepPrepared>>> = {
       twoStepConfirm: async (admin) => {
@@ -642,6 +644,21 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       accountSignOut: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, userId: await standardCopy(admin) }),
       // Story 1.10, spec 3: the invite, bound to the administrator's account.
       invite: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
+      // Story 1.11, spec 1: a reset link issued for the standard copy, then cancelled by its link id;
+      // the invitation made for the sweep cancelled by its link id, read from the Users read.
+      accountResetLink: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, userId: await standardCopy(admin) }),
+      accountResetLinkCancel: async (admin) => {
+        const userId = await standardCopy(admin);
+        const issued = await post(admin.installed.env, ROUTES.accountResetLink.path, { accountId: admin.adminId, userId }, { cookies: admin.cookies });
+        expect(issued.status, await issued.clone().text()).toBe(200);
+        return { setupId: "", code: "", accountId: admin.adminId, linkId: ((await issued.json()) as { linkId: string }).linkId };
+      },
+      invitationCancel: async (admin) => {
+        const read = await get(admin.installed.env, ROUTES.accounts.path, { cookies: admin.cookies });
+        expect(read.status, await read.clone().text()).toBe(200);
+        const { invitations } = (await read.json()) as { invitations: { linkId: string }[] };
+        return { setupId: "", code: "", accountId: admin.adminId, linkId: invitations[0]!.linkId };
+      },
     };
     /** Another account: the administrator's row copied with a new id and email, standard; answers its id. */
     async function standardCopy(admin: Admin): Promise<string> {
@@ -726,6 +743,10 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       accountRename: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.userId, name: "Copy Renamed", version: 1 }),
       accountEmail: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.userId, email: "copy.new@acme.test", version: 1 }),
       accountSignOut: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.userId }),
+      // Story 1.11, spec 1: issuing a reset link for the standard copy, and the two cancels by link id.
+      accountResetLink: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.userId }),
+      accountResetLinkCancel: (_secret, _installed, two) => ({ accountId: two.accountId, linkId: two.linkId }),
+      invitationCancel: (_secret, _installed, two) => ({ accountId: two.accountId, linkId: two.linkId }),
     };
 
     const reached: Record<string, string[]> = {};
@@ -788,6 +809,11 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
     expect(reaching("renameAccount")).toEqual(["accountRename"]);
     expect(reaching("changeAccountEmail")).toEqual(["accountEmail"]);
     expect(reaching("signAccountOut")).toEqual(["accountSignOut"]);
+    // Story 1.11, spec 1: issuing and each cancel reach their own operation only (the cancels'
+    // preparing issue and read run before the calls are counted).
+    expect(reaching("issueResetLink")).toEqual(["accountResetLink"]);
+    expect(reaching("cancelResetLink")).toEqual(["accountResetLinkCancel"]);
+    expect(reaching("cancelInvitation")).toEqual(["invitationCancel"]);
     expect(Object.keys(usersAdded).filter((id) => usersAdded[id] !== 0).sort()).toEqual(["acceptInvite", "setup"]);
     expect(Object.keys(reached).sort()).toEqual(Object.keys(ROUTES).sort());
   });

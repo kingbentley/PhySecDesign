@@ -247,7 +247,8 @@ describe("the three routes' declarations (story 1.10, D-10, D-11, D-16; wording.
   it("adds the two email refusals as wording.md gives them", () => {
     const refusals = REFUSALS as Record<string, { status: number; message: string }>;
     expect(refusals.account_email_taken).toEqual({ status: 409, message: "Another account already uses that email. Nothing was changed." });
-    expect(refusals.account_email_invited).toEqual({ status: 409, message: "An invitation is waiting for that email. Nothing was changed." });
+    // Story 1.11 (D-21) rewords it now that Users can cancel the invitation.
+    expect(refusals.account_email_invited).toEqual({ status: 409, message: "An invitation is waiting for that email. Cancel it in Users first. Nothing was changed." });
   });
 });
 
@@ -431,7 +432,7 @@ describe("the administrator's email change (D-11, D-12, D-14; criteria 6 and 10;
     expect(response.status).toBe(409);
     expect(await refusalOf(response, ["ivy@acme.test", "Ivy@acme.test"])).toEqual({
       code: "account_email_invited",
-      message: "An invitation is waiting for that email. Nothing was changed.",
+      message: "An invitation is waiting for that email. Cancel it in Users first. Nothing was changed.",
       field: "email",
     });
     expect(await snapshot(installed)).toBe(before);
