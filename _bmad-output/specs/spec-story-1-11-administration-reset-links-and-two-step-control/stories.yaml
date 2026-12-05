@@ -7,7 +7,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft: build only after the rulings freeze the spec. Builds to D-1, D-2, D-3, D-8, D-9, D-10, D-11 (data), D-12,
+    Ruled 2026-12-04; build only after the orchestrator freezes the spec. Builds to D-1, D-2, D-3, D-8, D-9, D-10, D-11 (data), D-12,
     D-19 (data), D-21, D-22, D-24, D-25, D-28. Kevin's: D-3, D-9, D-22. Files as the story file lists (server, plus
     invitationClient.js and two browser expectations); deferred rows R1 (text), R2, R4, R10, R11. Re-create every local
     installation afterwards.
@@ -19,7 +19,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft. Builds to D-1, D-4, D-5, D-6, D-7 (referrer paths), D-8, D-14 (flag), D-22, D-23, D-24. Kevin's: D-6,
+    Ruled. Builds to D-1, D-4, D-5, D-6, D-7 (referrer paths), D-8, D-14 (flag), D-22, D-23, D-24. Kevin's: D-6,
     D-22. Needs spec 1. Files as the story file lists, signInClient.js's parsers included; deferred rows R3, R6, R7,
     R8. Never retried after a bare reset. Re-create every local installation.
 - id: "3"
@@ -30,7 +30,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft. Builds to D-3, D-13, D-14 (data), D-15, D-16, D-18, D-19 (data), D-25, D-27, D-28. Kevin's: D-3, D-27.
+    Ruled. Builds to D-3, D-13, D-14 (data), D-15, D-16, D-18, D-19 (data), D-25, D-27, D-28. Kevin's: D-3, D-27.
     Needs spec 2. Files as the story file lists; stop and report if it proves too large (review A11). Re-create
     every local installation.
 - id: "4"
@@ -41,7 +41,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft. Builds to D-6 (page), D-7, D-8 (page). Kevin's: D-6. Needs spec 3. Files as the story file lists. Browser
+    Ruled. Builds to D-6 (page), D-7, D-8 (page). Kevin's: D-6. Needs spec 3. Files as the story file lists. Browser
     files in both projects, alone on the machine.
 - id: "5"
   title: Password and two-step in a user's detail
@@ -51,7 +51,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft. Builds to D-2, D-3, D-10, D-11, D-12, D-13, D-15, D-19, D-20, D-28 (page), with story 1.10's D-17 and D-18.
+    Ruled. Builds to D-2, D-3, D-10, D-11, D-12, D-13, D-15, D-19, D-20, D-28 (page), with story 1.10's D-17 and D-18.
     Kevin's: D-3. Needs spec 4. Files as the story file lists; deferred rows R12, R13, R14. Browser files in both
     projects, alone on the machine.
 - id: "6"
@@ -61,7 +61,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft. Builds to D-10, D-11, D-12. Kevin's: D-9 (checked in the browser). Needs spec 5. Files as the story file
+    Ruled. Builds to D-10, D-11, D-12. Kevin's: D-9 (checked in the browser). Needs spec 5. Files as the story file
     lists; deferred rows R1 (cancel), R4 (page check), R9, R10. Browser files in both projects, alone on the machine.
 - id: "7"
   title: Set-up-only sessions and the offer
@@ -71,7 +71,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft. Builds to D-6 (order), D-14, D-16 (page), D-17, D-18 (page). Kevin's: D-6. Needs spec 6. Files as the story
+    Ruled. Builds to D-6 (order), D-14, D-16 (page), D-17, D-18 (page). Kevin's: D-6. Needs spec 6. Files as the story
     file lists (new twoStepRequired.js called from postJson.js, usersClient.js getJson, projectsClient.js and
     accountClient.js; new TwoStepOffer.jsx); deferred row R19 in part.
     Browser files in both projects, alone on the machine.

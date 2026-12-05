@@ -1,20 +1,20 @@
-# Story 1.11: decisions (draft, awaiting rulings)
+# Story 1.11: decisions (ruled 2026-12-04)
 
-**Partly ruled (2026-12-04).** The orchestrator ruled the 23 Claude items as their option (a), as recommended: D-1, D-2, D-4, D-5, D-7, D-8, D-10 to D-21, D-23 to D-26 and D-28, each "Claude, accepted on Kevin's instruction, 2026-12-04" (not Kevin's own rulings; Kevin may overrule any), with notes beside the five Flags. **Kevin's five stay open: D-3, D-6, D-9, D-22, D-27.** The spec is not frozen. The spec review's accepted findings are applied (`review-spec.md`). Each item gives options with pros and cons and marks one **Recommended**. Each says whose ruling it is: **Kevin's** (it touches one of Kevin's own rulings, a standing rule, or a reading of a ruled choice) or **Claude** (the orchestrator rules it as "Claude, accepted on Kevin's instruction"). **Flag** marks a Claude item that changes another story's ruling, reply shape or scope, so the orchestrator reads it before ruling. Earlier stories' decisions are "story 1.n's D-n"; a bare "D-n" is this story's. Code references are to `site-studio/` at `ab71555` (`develop`), as read on 2026-12-04 (`brownfield.md`).
+**Decided (2026-12-04).** Every item is ruled as its option (a), as recommended. D-3, D-6, D-9, D-22 and D-27 are Kevin's own rulings ("Accept all five", 2026-12-04, given to the orchestrator after it showed him each item's recommendation, cost and alternative): D-6 with its second sentence "If you did not ask for this, tell an administrator.", D-22 with both extensions (links an administrator issued are cancelled on their deactivation or demotion; a person's own password change cancels their reset links). The other 23 (D-1, D-2, D-4, D-5, D-7, D-8, D-10 to D-21, D-23 to D-26, D-28) are "Claude, accepted on Kevin's instruction, 2026-12-04": the orchestrator's rulings, not Kevin's item by item, and Kevin may overrule any; notes sit beside the five Flags. The spec is not frozen: the orchestrator freezes it after checking the build specs. The spec review's accepted findings are applied (`review-spec.md`). Rejected options are kept for the record. Each item gives options with pros and cons; the ruled one is marked **Ruled**. Each says whose ruling it is: **Kevin's** (it touches one of Kevin's own rulings, a standing rule, or a reading of a ruled choice) or **Claude** (the orchestrator rules it as "Claude, accepted on Kevin's instruction"). **Flag** marks a Claude item that changes another story's ruling, reply shape or scope, so the orchestrator reads it before ruling. Earlier stories' decisions are "story 1.n's D-n"; a bare "D-n" is this story's. Code references are to `site-studio/` at `ab71555` (`develop`), as read on 2026-12-04 (`brownfield.md`).
 
 ## All decisions at a glance
 
-| D | Question | Recommended (ruled as (a) where marked) | Whose | Touches |
+| D | Question | Ruled (option (a)) | Whose | Touches |
 |---|---|---|---|---|
 | D-1 | How a reset link is stored | New table `password_resets`, one live link per account, rows kept (cancelled or used) until pruned | Claude (ruled (a), 2026-12-04) | standing rules 8, 14 |
 | D-2 | Issuing a reset link | `accountResetLink`, administratorOnly, answers the link once with its expiry; earlier live link cancelled and `replaced` answered; refused for a deactivated account and on oneself | Claude (ruled (a), 2026-12-04) | CA-54 |
-| D-3 | Which new changes carry `users.version` | Only the requirement (it changes an account field two administrators can edit); issuing, two-step reset and cancelling take none | **Kevin's** | standing rule 1; story 1.9's D-3; story 1.10's D-12, D-16 |
+| D-3 | Which new changes carry `users.version` | Only the requirement (it changes an account field two administrators can edit); issuing, two-step reset and cancelling take none | **Kevin's** (Kevin, 2026-12-04, (a)) | standing rule 1; story 1.9's D-3; story 1.10's D-12, D-16 |
 | D-4 | Reading and using the link | Two public `appOriginOnly` routes; the use sets the hash, marks the link used, ends every session and ticket, creates no session (the person then signs in), and flags the set-up offer when two-step is off | Claude (ruled (a), 2026-12-04) | CA-25, CA-44; standing rule 13 |
 | D-5 | "Clears the account's sign-in wait"; markers | Clear the email's count; set the marker floor so markers made before stop counting; address counts untouched | Claude (ruled (a), 2026-12-04) | CA-44; story 1.6's D-6; deferred rows R6, R8 |
-| D-6 | The notice "Your password was reset by ‹administrator› on ‹date›" | The issuer's name stored at issue, the date of use; answered by the next completed sign-in on either path and cleared in that step; shown after any offer or set-up | **Kevin's** | CA-54 reading |
+| D-6 | The notice "Your password was reset by ‹administrator› on ‹date›" | The issuer's name stored at issue, the date of use; answered by the next completed sign-in on either path and cleared in that step; shown after any offer or set-up | **Kevin's** (Kevin, 2026-12-04, (a)) | CA-54 reading |
 | D-7 | The reset page | `/reset#‹secret›`, its own page beside the invitation page, sharing its address clearing, referrer policy and password rules | Claude (ruled (a), 2026-12-04) | S-27; standing rule 14 |
 | D-8 | Refusals for links | `reset_link_unusable` and `reset_link_cancelled`; `invitation_cancelled` split from `invitation_unusable`; a fixed order of refusals | Claude, **Flag** (ruled (a), 2026-12-04) | story 1.4's D-3; story 1.9's D-8 |
-| D-9 | An invitation "opened for an account that has since been deactivated" | Met by story 1.9's cancellation of a deactivated or demoted sender's invitations, now shown as cancelled; no extra check at read and accept | **Kevin's** | CA-28 reading; story 1.9's D-8 and its leftover point |
+| D-9 | An invitation "opened for an account that has since been deactivated" | Met by story 1.9's cancellation of a deactivated or demoted sender's invitations, now shown as cancelled; no extra check at read and accept | **Kevin's** (Kevin, 2026-12-04, (a)) | CA-28 reading; story 1.9's D-8 and its leftover point |
 | D-10 | Cancelling a link | `invitationCancel` and `accountResetLinkCancel` by a public link id, never the secret's hash | Claude (ruled (a), 2026-12-04) | |
 | D-11 | Where Users lists the links | An "Unused links" section under the people table; the Users read gains reset links and link ids | Claude, **Flag** (ruled (a), 2026-12-04) | story 1.10's D-2 reply |
 | D-12 | Can a listed link be copied again? | No: only the hash is kept; issue a new one | Claude (ruled (a), 2026-12-04) | AD-12 "always available to copy" |
@@ -27,15 +27,15 @@
 | D-19 | What Users and the detail show | Two-step chip On / Off / Required but not set up; the detail gains Password and Two-step verification sections | Claude (ruled (a), 2026-12-04) | UX 17.5 |
 | D-20 | Which new actions confirm | Two-step reset and Require confirm; issuing, removing the requirement and Cancel act at once | Claude (ruled (a), 2026-12-04) | story 1.10's D-15 |
 | D-21 | Email change and links; the invited-email refusal | An email change cancels the account's unused reset links; `account_email_invited` gains "Cancel it in Users first." | Claude, **Flag** (ruled (a), 2026-12-04) | story 1.10's D-11, D-14; deferred rows R1, R2 |
-| D-22 | Deactivation and "its unused invitation" | Deactivation cancels the account's unused reset links; "its unused invitation" read as the invitations it sent (story 1.9); also cancels links the account issued (on deactivation or demotion) and the account's links on its own password change | **Kevin's** | CA-28 reading; story 1.9's D-8 |
+| D-22 | Deactivation and "its unused invitation" | Deactivation cancels the account's unused reset links; "its unused invitation" read as the invitations it sent (story 1.9); also cancels links the account issued (on deactivation or demotion) and the account's links on its own password change | **Kevin's** (Kevin, 2026-12-04, (a)) | CA-28 reading; story 1.9's D-8 |
 | D-23 | `hash_identity` on the password ticket | Compared in `changePassword` | Claude (ruled (a), 2026-12-04) | deferred row R3 |
 | D-24 | Expiry and pruning | 24 hours (CA-24); expired, used and cancelled rows deleted at most 20 per issue or use, once expired | Claude (ruled (a), 2026-12-04) | CA-24 |
 | D-25 | Restore statement (standing rule 9) | Every new record is an installation record, unchanged by a revision restore | Claude (ruled (a), 2026-12-04) | |
 | D-26 | Hand-offs | Dated lines for story 1.14 (log entries) and story 1.19 (tokens) | Claude (ruled (a), 2026-12-04) | |
-| D-27 | Criterion 9's "After a reset" | The two-step reset only | **Kevin's** | CA-26 reading |
+| D-27 | Criterion 9's "After a reset" | The two-step reset only | **Kevin's** (Kevin, 2026-12-04, (a)) | CA-26 reading |
 | D-28 | Reset link or two-step reset on one's own account | Refused `account_is_yours`; My account instead | Claude, **Flag** (ruled (a), 2026-12-04) | standing rule 2; story 1.5's CA-13 |
 
-## Kevin's items
+## Kevin's rulings (Kevin, 2026-12-04, "Accept all five"; each option (a))
 
 - **D-3** reads standing rule 1 for five new routes (issue, two cancels, two-step reset, require); story 1.9's D-3 and story 1.10's D-12 and D-16 were Kevin's.
 - **D-6** reads CA-54's "who reset the password and when".
@@ -43,7 +43,7 @@
 - **D-22** reads CA-28's "its unused invitation" and extends story 1.9's D-8 (Kevin's) to reset links an administrator issued.
 - **D-27** reads CA-26's "After a reset".
 
-## Flags (for the orchestrator before ruling)
+## Flags (read by the orchestrator before ruling; ruled (a), Claude, accepted on Kevin's instruction, 2026-12-04)
 
 - **D-8** replaces story 1.4's single `invitation_unusable` for cancelled rows.
 - **D-11** extends story 1.10's Users read, which its tests pin.
@@ -66,8 +66,8 @@
      - Cons: a lost reply leaves a live link nobody holds; issuing again cancels it.
    - (b) Allow it for a deactivated account. Cons: the link would be cancelled on use by D-22's rule or refused; it gives a way back in that CA-28 shuts.
 
-3. **D-3 Which new changes carry `users.version`** — **Kevin's** (standing rule 1: "No story adds a way to edit a record without a base version"; story 1.9's D-3 lists name, role and state; story 1.10's D-12 added email and D-16 left sign out everywhere without one).
-   - (a) **Recommended.** The requirement change (`accountTwoStepRequire`) takes and raises `users.version`, like role and state: it is an account field two administrators can set. Issuing a reset link, resetting two-step and cancelling a link take none: each adds or ends something rather than editing a field, as `invite` and `accountSignOut` do. Two-step reset is refused `two_step_off` when nothing is on; the person's own turn-on does not raise the version (story 1.5), so a version would not catch a set-up made since the page read either.
+3. **D-3 Which new changes carry `users.version`** — **Kevin's** (standing rule 1: "No story adds a way to edit a record without a base version"; story 1.9's D-3 lists name, role and state; story 1.10's D-12 added email and D-16 left sign out everywhere without one). (Kevin, 2026-12-04, "Accept all five"; option (a)).
+   - (a) **Ruled.** The requirement change (`accountTwoStepRequire`) takes and raises `users.version`, like role and state: it is an account field two administrators can set. Issuing a reset link, resetting two-step and cancelling a link take none: each adds or ends something rather than editing a field, as `invite` and `accountSignOut` do. Two-step reset is refused `two_step_off` when nothing is on; the person's own turn-on does not raise the version (story 1.5), so a version would not catch a set-up made since the page read either.
      - Cons: an administrator who read the page before the person set up two-step again resets the new set-up; the confirmation (D-20) says what will be removed.
    - (b) Every new change takes the version. Cons: issuing a link would be refused after the person renamed themselves, for no reason the person can see; two-step changes would still not raise it unless story 1.5's routes are changed too.
    - (c) None, the requirement included. Cons: two administrators flipping the requirement from older reads silently overwrite each other.
@@ -86,8 +86,8 @@
    - (b) Clear the email count only. Cons: leaves old markers counting; story 1.3's open point for resets unsettled.
    - (c) Also clear the address count. Cons: an address is shared; clearing it helps a guesser on it.
 
-6. **D-6 The notice** — **Kevin's** (a reading of CA-54, "the next sign-in shows who reset the password and when").
-   - (a) **Recommended.** The use stores on `users` the issuer's name as stored at issue and the time of use (`reset_notice_by`, `reset_notice_at`). The next sign-in that completes (password alone in `complete`, or the second step) answers `passwordReset: { by, at }` in `signInReply` / `secondStepReply` and clears both columns in the same step. The page shows "Your password was reset by ‹administrator› on ‹date›." once, with a second sentence "If you did not ask for this, tell an administrator." (ruled with this item), and Dismiss. The date is when the password changed. A second reset before any sign-in replaces it. Both sign-in paths carry it: the sign-in page and the session-ended dialog's sign-in in place (`signedInAgain`, review E2). Order when several arrive together (reviews A7, E3): the set-up-only dialog (D-17) or the offer (D-14) comes first; the notice is kept in memory meanwhile and shows on the page reached once the offer is skipped or set-up is done; signing out from the dialog drops it (a limit).
+6. **D-6 The notice** — **Kevin's** (a reading of CA-54, "the next sign-in shows who reset the password and when"). (Kevin, 2026-12-04, "Accept all five"; option (a)).
+   - (a) **Ruled.** The use stores on `users` the issuer's name as stored at issue and the time of use (`reset_notice_by`, `reset_notice_at`). The next sign-in that completes (password alone in `complete`, or the second step) answers `passwordReset: { by, at }` in `signInReply` / `secondStepReply` and clears both columns in the same step. The page shows "Your password was reset by ‹administrator› on ‹date›." once, with a second sentence "If you did not ask for this, tell an administrator." (ruled with this item), and Dismiss. The date is when the password changed. A second reset before any sign-in replaces it. Both sign-in paths carry it: the sign-in page and the session-ended dialog's sign-in in place (`signedInAgain`, review E2). Order when several arrive together (reviews A7, E3): the set-up-only dialog (D-17) or the offer (D-14) comes first; the notice is kept in memory meanwhile and shows on the page reached once the offer is skipped or set-up is done; signing out from the dialog drops it (a limit).
      - Pros: "once" is exact; nothing to write later; the person learns when the change took effect.
      - Cons: a reply lost after the server completed loses the notice; the notice goes to whoever signs in first, who may be the link's holder rather than the owner (review A16; both limits).
    - (b) The date of issue, not of use. Cons: the password did not change then.
@@ -106,8 +106,8 @@
    - (b) Keep one refusal per kind, reworded to mention cancelling. Cons: criterion 16 asks that a cancelled link say so, not that it may have been.
    - Orchestrator's note: accepted; story 1.9's D-8 already said story 1.11 would give cancelled links their own wording, so story 1.4's single refusal is narrowed, not overturned.
 
-9. **D-9 An invitation "opened for an account that has since been deactivated"** — **Kevin's** (CA-28 reading; story 1.9's demotion record left "a check at accept … for Kevin").
-   - (a) **Recommended.** Read as an invitation whose sender has since been deactivated (an invitation is for an email with no account, and an email change to an invited email is refused). Story 1.9 already marks such invitations cancelled in the deactivating step, and a demotion's too; with D-8 they say so. No check is added at read or accept; invitations from before story 1.9's fix cannot exist, as this story's new shapes re-create every installation (standing rule 8).
+9. **D-9 An invitation "opened for an account that has since been deactivated"** — **Kevin's** (CA-28 reading; story 1.9's demotion record left "a check at accept … for Kevin"). (Kevin, 2026-12-04, "Accept all five"; option (a)).
+   - (a) **Ruled.** Read as an invitation whose sender has since been deactivated (an invitation is for an email with no account, and an email change to an invited email is refused). Story 1.9 already marks such invitations cancelled in the deactivating step, and a demotion's too; with D-8 they say so. No check is added at read or accept; invitations from before story 1.9's fix cannot exist, as this story's new shapes re-create every installation (standing rule 8).
      - Cons: a future way of losing the role must cancel too, as story 1.9's comment says.
    - (b) Also refuse at read and accept when the inviter is no longer an active administrator, with `invitation_cancelled`. Pros: covers any future path. Cons: a refused row shows no cancellation, and would work again if the sender were promoted; one more rule on the accept path.
 
@@ -184,8 +184,8 @@
     - (b) Cancel the waiting invitation automatically. Cons: a link someone holds stops working unannounced (story 1.10's D-11 (b), rejected).
    - Orchestrator's note: accepted; the new text of `account_email_invited` is Claude's wording that Kevin has not seen (marked so in `wording.md`).
 
-22. **D-22 Deactivation and "its unused invitation"** — **Kevin's** (CA-28 reading; story 1.9's D-8).
-    - (a) **Recommended.** `AccountAdminStore.deactivate` marks the account's live reset links cancelled in its step, after the sessions end; reactivation revives none. An account's own invitation is always used (an account exists only after acceptance), so "its unused invitation" is read as the invitations it sent, already cancelled by story 1.9's D-8. The use and read also refuse a link whose account is inactive (`reset_link_cancelled`), so no path of a later story revives one. Extended as story 1.9's D-8 was for invitations (reviews A2, E6): deactivating or demoting an administrator also cancels the live reset links they **issued** (`ResetLinkStore.cancelIssuedBy`, index on `issuer_id`, called where `cancelSentBy` is), so a departing administrator cannot keep a way into other accounts; and a person's own password change in My account cancels the account's live reset links in its step.
+22. **D-22 Deactivation and "its unused invitation"** — **Kevin's** (CA-28 reading; story 1.9's D-8). (Kevin, 2026-12-04, "Accept all five"; option (a)).
+    - (a) **Ruled.** `AccountAdminStore.deactivate` marks the account's live reset links cancelled in its step, after the sessions end; reactivation revives none. An account's own invitation is always used (an account exists only after acceptance), so "its unused invitation" is read as the invitations it sent, already cancelled by story 1.9's D-8. The use and read also refuse a link whose account is inactive (`reset_link_cancelled`), so no path of a later story revives one. Extended as story 1.9's D-8 was for invitations (reviews A2, E6): deactivating or demoting an administrator also cancels the live reset links they **issued** (`ResetLinkStore.cancelIssuedBy`, index on `issuer_id`, called where `cancelSentBy` is), so a departing administrator cannot keep a way into other accounts; and a person's own password change in My account cancels the account's live reset links in its step.
       - Pros: no reset link outlives the issuer's authority or the owner's own new password.
       - Cons: a legitimate departing administrator's links must be issued again by another.
     - (b) Read "its unused invitation" as something new to cancel. Cons: no such row can exist.
@@ -207,8 +207,8 @@
 26. **D-26 Hand-offs** (Claude). (Claude, accepted on Kevin's instruction, 2026-12-04; option (a)).
     - (a) **Ruled.** With the rulings, dated lines in `deferred-work.md`: for story 1.14, the entries for a reset link issued, used and cancelled, an invitation cancelled, two-step reset, required and no longer required (its criteria list them); for story 1.19, the new administrator routes (`accountResetLink`, `accountResetLinkCancel`, `invitationCancel`, `accountTwoStepReset`, `accountTwoStepRequire`) tested with tokens, and whether a set-up-only account's tokens are refused; for Epic 9, `password_resets` added to the tables created before the data-format check (entry 781).
 
-27. **D-27 Criterion 9's "After a reset"** — **Kevin's** (a reading of CA-26, marked "reading" in the story; review S8).
-    - (a) **Recommended.** The administrator's two-step reset (criterion 8, CA-26's own words): every old recovery code is refused after it. A password reset leaves the codes as they are, with two-step (criterion 7, CA-25).
+27. **D-27 Criterion 9's "After a reset"** — **Kevin's** (a reading of CA-26, marked "reading" in the story; review S8). (Kevin, 2026-12-04, "Accept all five"; option (a)).
+    - (a) **Ruled.** The administrator's two-step reset (criterion 8, CA-26's own words): every old recovery code is refused after it. A password reset leaves the codes as they are, with two-step (criterion 7, CA-25).
     - (b) Also after a password reset. Cons: contradicts CA-25's "leaves two-step verification on", of which the codes are part.
 
 28. **D-28 An administrator's reset link or two-step reset on their own account** — **Flag** (Claude; standing rule 2 makes every change to one's own account person-only, and story 1.5's CA-13 and story 1.6 ask for the password there; review A5). (Claude, accepted on Kevin's instruction, 2026-12-04; option (a)).
@@ -219,7 +219,7 @@
    - Orchestrator's note: accepted; standing rule 2 supports it. Recorded as a limit: an administrator who has lost their authenticator and recovery codes while still signed in needs another administrator, or story 1.13's recovery.
 
 
-## Limits recorded (accepted only with the rulings)
+## Limits recorded (accepted with the rulings)
 
 Each limit says whether a later proof-of-concept story fixes it (then, when the spec is frozen, it goes into `deferred-work.md` against that story) or whether nothing later does (a post-proof-of-concept limit, for `accepted-limits.md` and Jira's Epic 12). Nothing is written to either file yet.
 
@@ -229,10 +229,10 @@ Each limit says whether a later proof-of-concept story fixes it (then, when the 
 | 2 | A notice or offer whose sign-in reply is lost is not shown | D-6, D-14 | Nothing later: post-proof-of-concept limit |
 | 3 | After a two-step reset, the person's sessions stay open until signed out | D-13 | Nothing later: post-proof-of-concept limit (by design; Sign out everywhere is beside it) |
 | 4 | A link cannot be copied again after it is issued | D-12 | Nothing later: post-proof-of-concept limit (standing rule 14 forbids keeping the secret; story 1.17 emails links but adds no copy-again) |
-| 5 | An administrator's stale page can reset a two-step set-up made after it read | D-3 (Kevin's, open) | Nothing later: post-proof-of-concept limit, if D-3 is ruled (a) |
+| 5 | An administrator's stale page can reset a two-step set-up made after it read | D-3 (Kevin's) | Nothing later: post-proof-of-concept limit |
 | 6 | The new administrator routes are untested with tokens | D-26 | Story 1.19 (already handed on by D-26's dated line) |
 | 7 | A reset, cancellation or two-step change before story 1.14 leaves no log entry | D-26 | Story 1.14 (its criteria list these events; D-26's dated line) |
-| 8 | The notice goes to whoever completes the next sign-in, and is lost if the person signs out from the set-up-only dialog before reaching a page | D-6 (Kevin's, open) | Nothing later: post-proof-of-concept limit (story 1.17 emails the owner only when email is set up, which covers part of it there) |
+| 8 | The notice goes to whoever completes the next sign-in, and is lost if the person signs out from the set-up-only dialog before reaching a page | D-6 (Kevin's) | Nothing later: post-proof-of-concept limit (story 1.17 emails the owner only when email is set up, which covers part of it there) |
 | 9 | A person who keeps an open session after a two-step reset is offered set-up only at their next sign-in | D-14 | Nothing later: post-proof-of-concept limit |
 | 10 | A deployment key lost after accounts were required confines them until another administrator removes the requirement or the key is restored | D-15 | Nothing later: post-proof-of-concept limit (story 1.13 restores an administrator's password and resets two-step, but a required account still cannot set up without the key) |
 | 11 | Users shows "required" only for an account not yet set up; a required account that is set up shows On, and only its detail says it is required | D-19 | Nothing later: post-proof-of-concept limit (story 1.16 shows the same three values) |

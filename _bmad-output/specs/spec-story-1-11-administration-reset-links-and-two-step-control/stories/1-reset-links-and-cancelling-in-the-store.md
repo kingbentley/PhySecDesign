@@ -15,7 +15,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/deferred-intake.md'
 ---
 
-> Builds to D-1, D-2, D-3 (no version on these routes), D-8 (cancelled codes), D-9, D-10, D-11 (data), D-12, D-19 (the detail's `resetLink`), D-21, D-22, D-24, D-25 and D-28 as ruled. Owns criteria 4, 17 and 20; supports 1, 2, 3, 13, 16, 18 and 21. Takes deferred rows R1 (text), R2, R4, R10, R11. **Draft: not to be built until the rulings freeze the spec.** Kevin's decisions built here: D-3, D-9, D-22.
+> Builds to D-1, D-2, D-3 (no version on these routes), D-8 (cancelled codes), D-9, D-10, D-11 (data), D-12, D-19 (the detail's `resetLink`), D-21, D-22, D-24, D-25 and D-28 as ruled. Owns criteria 4, 17 and 20; supports 1, 2, 3, 13, 16, 18 and 21. Takes deferred rows R1 (text), R2, R4, R10, R11. **Every decision ruled 2026-12-04; not to be built until the orchestrator freezes the spec.** Kevin's decisions built here: D-3, D-9, D-22.
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 

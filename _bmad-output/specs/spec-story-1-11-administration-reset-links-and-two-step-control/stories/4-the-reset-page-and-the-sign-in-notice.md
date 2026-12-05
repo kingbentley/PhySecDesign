@@ -14,7 +14,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/wording.md'
 ---
 
-> Builds to D-6 (page), D-7 and D-8 (page) as ruled. Needs spec 3. Owns criteria 2 and 6; supports 5, 14 and 16. **Draft: not to be built until the rulings freeze the spec.** Kevin's decisions built here: D-6.
+> Builds to D-6 (page), D-7 and D-8 (page) as ruled. Needs spec 3. Owns criteria 2 and 6; supports 5, 14 and 16. **Every decision ruled 2026-12-04; not to be built until the orchestrator freezes the spec.** Kevin's decisions built here: D-6.
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 

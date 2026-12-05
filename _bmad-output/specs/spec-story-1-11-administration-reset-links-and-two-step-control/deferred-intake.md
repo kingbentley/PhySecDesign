@@ -1,6 +1,6 @@
-# Story 1.11: deferred-work intake (draft, awaiting rulings)
+# Story 1.11: deferred-work intake (ruled 2026-12-04, not frozen)
 
-Every piece of deferred work found for story 1.11, with a verdict. Kevin's rule (2026-12-04) applies: deferred work due during the proof of concept is completed in the story that owns it, not left as a known limit; only limits no later story will fix go to Jira's Epic 12. Line numbers are each entry's line in `_bmad-output/implementation-artifacts/deferred-work.md` (DW) or its row in `accepted-limits.md` (AL), as read on 2026-12-04 at `ab71555` (`develop`). Verdicts that cite a decision hold only as it is ruled. No line is written to `deferred-work.md` or `accepted-limits.md` by this draft; the dated lines listed last are written with the rulings.
+Every piece of deferred work found for story 1.11, with a verdict. Kevin's rule (2026-12-04) applies: deferred work due during the proof of concept is completed in the story that owns it, not left as a known limit; only limits no later story will fix go to Jira's Epic 12. Line numbers are each entry's line in `_bmad-output/implementation-artifacts/deferred-work.md` (DW) or its row in `accepted-limits.md` (AL), as read on 2026-12-04 at `ab71555` (`develop`). Every decision cited was ruled on 2026-12-04 as its option (a), so each verdict holds as written. No line is written to `deferred-work.md` or `accepted-limits.md` yet; the dated lines listed last are written when the orchestrator freezes the spec.
 
 ## What was searched
 
@@ -9,7 +9,7 @@ Every piece of deferred work found for story 1.11, with a verdict. Kevin's rule 
 - Every earlier spec folder under `_bmad-output/specs/` for `1.11`: 47 lines in 22 files; each is a row below or listed under "Checked, not applicable".
 - `_bmad-output/implementation-artifacts/spec-1-9-demotion-cancels-invitations.md` (AL 1.9 row 16's source).
 
-Counts: **24 items**. **Taken: 12** (R1–R3, R6–R9, R12–R14, R23, R24), **taken in part: 4** (R4, R10, R11, R19), **not needed or Kevin's ruling: 1** (R5: (a) not needed, (b) D-9), **not this story's or left with owners: 6** (R15–R18, R21, R22), **already done: 1** (R20).
+Counts: **24 items**. **Taken: 12** (R1–R3, R6–R9, R12–R14, R23, R24), **taken in part: 4** (R4, R10, R11, R19), **not needed: 1** (R5: (a) not needed, (b) not taken under D-9 as ruled), **not this story's or left with owners: 6** (R15–R18, R21, R22), **already done: 1** (R20).
 
 ## The five rows named by the orchestrator
 
@@ -19,7 +19,7 @@ Counts: **24 items**. **Taken: 12** (R1–R3, R6–R9, R12–R14, R23, R24), **t
 | R2 | DW 888; AL 1.10 row 10 | An email change cancels the account's unused reset links (story 1.10's D-14, Kevin's) | story 1.11 | **Taken** (D-21): `changeEmail` marks them cancelled in its step, active or deactivated; the person's own password change does too (D-22). Closes the entry | 1, 2 |
 | R3 | DW 541; AL 1.6 row 30 | `changePassword` stores the ticket's `hash_identity` but never compares it; reachable once a second writer of hashes exists | story 1.11 | **Taken** (D-23): compared, refused `account_password_wrong`; tested by a direct write. The reset itself ends every ticket in its step, so the case stays unreachable from it. Closes the entry | 2 |
 | R4 | AL 1.9 row 6 (story 1.9's D-8; not in DW) | Invitees of a deactivated or demoted administrator must be invited again, and see the general "no longer works" | story 1.11 (wording) | **Taken in part** (D-8): their links now show `invitation_cancelled`'s "was cancelled and is no longer valid". Being invited again stays: it is Kevin's D-8 ruling, not this story's to change | 1, 6 |
-| R5 | AL 1.9 row 16 (demotion fix record, notes 7 and 8) | (a) invitations left live by demotions before the fix are not swept; (b) accept does not check the sender is still an administrator, "left for Kevin" | none ("one point left for Kevin") | (a) **Not needed**: this story's new shapes re-create every installation (standing rule 8), so no row from before the fix can exist; recorded in D-9. (b) **Kevin's ruling: D-9** (recommended: no check; story 1.9's cancellations cover it) | 1 if D-9 is ruled (b) |
+| R5 | AL 1.9 row 16 (demotion fix record, notes 7 and 8) | (a) invitations left live by demotions before the fix are not swept; (b) accept does not check the sender is still an administrator, "left for Kevin" | none ("one point left for Kevin") | (a) **Not needed**: this story's new shapes re-create every installation (standing rule 8), so no row from before the fix can exist; recorded in D-9. (b) **Not taken: D-9 ruled (a)** (Kevin, 2026-12-04): no check; story 1.9's cancellations cover it | |
 
 ## Other entries in `deferred-work.md` and `accepted-limits.md`
 
@@ -52,7 +52,7 @@ Counts: **24 items**. **Taken: 12** (R1–R3, R6–R9, R12–R14, R23, R24), **t
 - **DW 531–534** (a lost reply to a rotation): the reset rotates nothing.
 - **AL 1.10 rows 14 and 28** (own email change answers without clearing the cookie; wording self-variants): no owner named and nothing this story touches.
 
-## Dated lines to write with the rulings
+## Dated lines to write when the spec is frozen
 
 - DW 888: closed by spec 1 (an email change cancels the account's unused reset links).
 - DW 541: closed by spec 2 (`hash_identity` compared).

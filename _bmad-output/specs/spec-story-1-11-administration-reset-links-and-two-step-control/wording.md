@@ -1,4 +1,4 @@
-# Story 1.11: wording (draft, awaiting rulings; Claude's text, ruled with the decisions it cites)
+# Story 1.11: wording (ruled 2026-12-04 with the decisions it cites; Claude's text, D-3, D-6, D-9, D-22 and D-27 ruled by Kevin, the rest Claude, accepted on Kevin's instruction; not frozen)
 
 Exact text for everything new the person sees, and every refusal this story adds or reuses. ‹…› marks a value filled in. A builder adds no other text; anything missing is raised, not invented. No message repeats an entered value (AD-22). Style follows `shared/refusal.ts` and stories 1.5, 1.6 and 1.10's wording files: a plain sentence on what happened, "Nothing was changed." where a change was refused, and the next step where there is one. A refused Administration change shows "Not saved: " followed by its reason (standing rule 11; story 1.10's D-17, D-18). Dates are written as story 1.10's wording file says (`en-GB`, the viewer's time zone): a link's expiry as day, month name, year and 24-hour time; the notice's date as day, month name and year.
 
