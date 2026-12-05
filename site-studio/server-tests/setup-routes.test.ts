@@ -104,6 +104,27 @@ function readStored(stub: DurableObjectStub<Installation>) {
   }));
 }
 
+/** The one administrator's stored name and password hash. */
+async function storedUser(stub: DurableObjectStub<Installation>): Promise<{ name: string; hash: PasswordHash }> {
+  const stored = await runInDurableObject(stub, (_instance: Installation, state) =>
+    state.storage.sql
+      .exec<{ name: string; password_algorithm: string; password_n: number; password_r: number; password_p: number; password_key_length: number; password_salt: string; password_hash: string }>(
+        `SELECT * FROM ${USERS_TABLE}`,
+      )
+      .one(),
+  );
+  const hash = {
+    algorithm: stored.password_algorithm,
+    n: stored.password_n,
+    r: stored.password_r,
+    p: stored.password_p,
+    keyLength: stored.password_key_length,
+    salt: stored.password_salt,
+    hash: stored.password_hash,
+  } as PasswordHash;
+  return { name: stored.name, hash };
+}
+
 describe("GET /api/v1/setup/state", () => {
   it("answers only open or closed: the reply schema and the reply have no other field", async () => {
     expect(Object.keys(setupStateReply.shape)).toEqual(["state"]);
@@ -298,29 +319,35 @@ describe("POST /api/v1/setup", () => {
     expect(decomposed).not.toBe(composed);
     const { env: target, stub } = installation("nfkc", code);
     expect((await postSetup(target, validInput(code, { password: decomposed, name: "Zo\u0065\u0301 Admin" }))).status).toBe(200);
-    const stored = await runInDurableObject(stub, (_instance: Installation, state) =>
-      state.storage.sql
-        .exec<{ name: string; password_algorithm: string; password_n: number; password_r: number; password_p: number; password_key_length: number; password_salt: string; password_hash: string }>(
-          `SELECT * FROM ${USERS_TABLE}`,
-        )
-        .one(),
-    );
-    const hash: PasswordHash = {
-      algorithm: stored.password_algorithm,
-      n: stored.password_n,
-      r: stored.password_r,
-      p: stored.password_p,
-      keyLength: stored.password_key_length,
-      salt: stored.password_salt,
-      hash: stored.password_hash,
-    } as PasswordHash;
+    const { name: storedName, hash } = await storedUser(stub);
     // Story 1.3 checks sign-in the same way: the NFKC form of what was typed, either spelling.
     expect(await verifyPassword(normalisePassword(composed), hash)).toBe(true);
     expect(await verifyPassword(normalisePassword(decomposed), hash)).toBe(true);
     // The hash is of the NFKC form, not of the code points as sent.
     expect(await verifyPassword(decomposed, hash)).toBe(false);
     // The name is stored in NFC.
-    expect(stored.name).toBe("Zo\u00e9 Admin");
+    expect(storedName).toBe("Zo\u00e9 Admin");
+  });
+
+  it("refuses a password equal to the email once spaces around it are ignored, naming the password and counting nothing; a spaced password that is not the email is stored as typed (SCRUM-312)", async () => {
+    const code = randomCode();
+    const { env: target, stub } = installation("spaced-email-password", code);
+    for (const password of ["  dana@acme.test  ", " Dana@Acme.test", "DANA@ACME.TEST \t", "\u00a0dana@acme.test\u3000"]) {
+      const response = await postSetup(target, validInput(code, { password }));
+      expect(response.status, JSON.stringify(password)).toBe(400);
+      expect(await refusalOf(response, [code, "dana@acme.test"]), JSON.stringify(password)).toEqual({
+        code: "invalid_input",
+        message: REFUSALS.invalid_input.message,
+        field: "password",
+      });
+    }
+    expect(await readStored(stub)).toMatchObject({ users: [], counts: { fingerprint: null, byAddress: [], recent: [] } });
+    // Spaces around a password that is not the email stay part of it.
+    const spaced = "  correct horse battery  ";
+    expect((await postSetup(target, validInput(code, { password: spaced }))).status).toBe(200);
+    const { hash } = await storedUser(stub);
+    expect(await verifyPassword(normalisePassword(spaced), hash)).toBe(true);
+    expect(await verifyPassword(normalisePassword(spaced.trim()), hash)).toBe(false);
   });
 
   it("counts IPv6 addresses by their /64", async () => {

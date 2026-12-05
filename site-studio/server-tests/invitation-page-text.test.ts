@@ -52,6 +52,8 @@ describe("the invitation page's checks", () => {
   it("refuses a password breaking a rule, differing passwords and an empty name, without repeating them", () => {
     expect(checkAcceptFields({ ...valid, password: "short", passwordAgain: "short" }, EMAIL)).toEqual({ password: ACCEPT_FIELD_MESSAGES.password });
     expect(checkAcceptFields({ ...valid, password: EMAIL, passwordAgain: EMAIL }, EMAIL)).toEqual({ password: ACCEPT_FIELD_MESSAGES.passwordIsEmail });
+    // Spaces around the password do not get round the rule (SCRUM-312).
+    expect(checkAcceptFields({ ...valid, password: `  ${EMAIL} `, passwordAgain: `  ${EMAIL} ` }, EMAIL)).toEqual({ password: ACCEPT_FIELD_MESSAGES.passwordIsEmail });
     expect(checkAcceptFields({ ...valid, passwordAgain: "something else entirely" }, EMAIL)).toEqual({ passwordAgain: "The two passwords do not match." });
     const errors = checkAcceptFields({ ...valid, name: "" }, EMAIL);
     expect(Object.keys(errors)).toEqual(["name"]);
