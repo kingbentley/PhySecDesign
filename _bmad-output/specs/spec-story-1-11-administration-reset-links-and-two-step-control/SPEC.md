@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-11-administration-reset-links-and-two-step-control
-status: draft, ruled (2026-12-04: D-1 to D-28 all option (a); D-3, D-6, D-9, D-22, D-27 Kevin's, "Accept all five"; the other 23 Claude, accepted on Kevin's instruction; spec review applied; not frozen: the orchestrator freezes it after checking the build specs)
+status: frozen 2026-12-04, on the rulings of D-1 to D-28 (all option (a)): D-3, D-6, D-9, D-22 and D-27 Kevin's ("Accept all five", 2026-12-04), the rest Claude, accepted on Kevin's instruction, 2026-12-04; build specs ready-for-dev
 companions:
   - acceptance-trace.md
   - brownfield.md
@@ -31,7 +31,7 @@ sources: []
 
 The acceptance contract is story 1.11 of epics draft 0.7 (`epics.md`, "### Story 1.11: Administration: reset links and two-step control"), read with standing rules 1–15, the definition of done, CA-24, CA-25, CA-26, CA-28, CA-44, CA-54 and CA-55, and UX sections 17.3 (S-27), 17.4 (S-30) and 17.5. Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers its 21 criteria and maps each to a capability and the one build spec that owns it. The decisions of stories 1.2 to 1.10 hold; "story 1.n's D-n" names one of them, a bare "D-n" one of this story's. Jira: SCRUM-100 (label `1-11-administration-reset-links-and-two-step-control`).
 
-**Status: ruled, not frozen.** Every D-n in `decisions.md` (D-1 to D-28) was ruled on 2026-12-04 as its option (a): D-3, D-6, D-9, D-22 and D-27 by Kevin ("Accept all five"), the other 23 by the orchestrator session (Claude, accepted on Kevin's instruction; Kevin may overrule any), which read the five Flags (D-8, D-11, D-16, D-21, D-28) first and noted each. The spec is frozen by the orchestrator, by message, after it checks the build specs. The spec review (`review-spec.md`: three lenses, 63 findings) is applied as its verdicts say. Build specs are not to be built until the orchestrator freezes the spec. Nothing is built.
+**Status: frozen 2026-12-04.** Every D-n in `decisions.md` (D-1 to D-28) was ruled on 2026-12-04 as its option (a): D-3, D-6, D-9, D-22 and D-27 by Kevin ("Accept all five"), the other 23 by the orchestrator session (Claude, accepted on Kevin's instruction; Kevin may overrule any), which read the five Flags (D-8, D-11, D-16, D-21, D-28) first and noted each. The orchestrator checked the spec and froze it the same day. The spec review (`review-spec.md`: three lenses, 63 findings) is applied as its verdicts say. `deferred-intake.md` gives every deferred entry found a verdict, and the dated lines it promises are in `deferred-work.md`, dated 2026-12-04. Nothing is built.
 
 ## Why
 

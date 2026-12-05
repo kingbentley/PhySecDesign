@@ -2,7 +2,7 @@
 title: "Story 1.11, spec 3: Two-step reset and requirement in the store"
 type: 'feature'
 created: '2026-12-04'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: 'ab71555'
 story_key: '1-11-administration-reset-links-and-two-step-control'
@@ -14,7 +14,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/wording.md'
 ---
 
-> Builds to D-3 (the requirement's version), D-13, D-14 (data), D-15, D-16, D-18, D-19 (data), D-25, D-27 and D-28 (two-step reset on oneself) as ruled. Needs spec 2. Owns criteria 9 and 19; supports 8, 10, 11, 12 and 21. **Every decision ruled 2026-12-04; not to be built until the orchestrator freezes the spec.** Kevin's decisions built here: D-3, D-27.
+> Builds to D-3 (the requirement's version), D-13, D-14 (data), D-15, D-16, D-18, D-19 (data), D-25, D-27 and D-28 (two-step reset on oneself) as ruled. Needs spec 2. Owns criteria 9 and 19; supports 8, 10, 11, 12 and 21. **Frozen 2026-12-04 on the rulings (all option (a)); ready for `bmad-build`.** Kevin's decisions built here: D-3, D-27.
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 

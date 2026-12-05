@@ -2,7 +2,7 @@
 title: "Story 1.11, spec 2: Using a reset link"
 type: 'feature'
 created: '2026-12-04'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: 'ab71555'
 story_key: '1-11-administration-reset-links-and-two-step-control'
@@ -15,7 +15,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/deferred-intake.md'
 ---
 
-> Builds to D-1 (read and use), D-4, D-5, D-6, D-7 (the referrer paths), D-8 (`reset_link_unusable`), D-14 (the offer flag on use), D-22 (refusal at use; own password change cancels), D-23 and D-24 (prune on use) as ruled. Needs spec 1. Owns criteria 3, 5, 7, 14, 15 and 18; supports 2 and 6. Takes deferred rows R3, R6, R7, R8. **Every decision ruled 2026-12-04; not to be built until the orchestrator freezes the spec.** Kevin's decisions built here: D-6, D-22.
+> Builds to D-1 (read and use), D-4, D-5, D-6, D-7 (the referrer paths), D-8 (`reset_link_unusable`), D-14 (the offer flag on use), D-22 (refusal at use; own password change cancels), D-23 and D-24 (prune on use) as ruled. Needs spec 1. Owns criteria 3, 5, 7, 14, 15 and 18; supports 2 and 6. Takes deferred rows R3, R6, R7, R8. **Frozen 2026-12-04 on the rulings (all option (a)); ready for `bmad-build`.** Kevin's decisions built here: D-6, D-22.
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 

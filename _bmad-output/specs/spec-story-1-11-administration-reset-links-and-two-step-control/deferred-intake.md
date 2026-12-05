@@ -1,6 +1,6 @@
-# Story 1.11: deferred-work intake (ruled 2026-12-04, not frozen)
+# Story 1.11: deferred-work intake (frozen 2026-12-04)
 
-Every piece of deferred work found for story 1.11, with a verdict. Kevin's rule (2026-12-04) applies: deferred work due during the proof of concept is completed in the story that owns it, not left as a known limit; only limits no later story will fix go to Jira's Epic 12. Line numbers are each entry's line in `_bmad-output/implementation-artifacts/deferred-work.md` (DW) or its row in `accepted-limits.md` (AL), as read on 2026-12-04 at `ab71555` (`develop`). Every decision cited was ruled on 2026-12-04 as its option (a), so each verdict holds as written. No line is written to `deferred-work.md` or `accepted-limits.md` yet; the dated lines listed last are written when the orchestrator freezes the spec.
+Every piece of deferred work found for story 1.11, with a verdict. Kevin's rule (2026-12-04) applies: deferred work due during the proof of concept is completed in the story that owns it, not left as a known limit; only limits no later story will fix go to Jira's Epic 12. Line numbers are each entry's line in `_bmad-output/implementation-artifacts/deferred-work.md` (DW) or its row in `accepted-limits.md` (AL), as read on 2026-12-04 at `ab71555` (`develop`). Every decision cited was ruled on 2026-12-04 as its option (a), so each verdict holds as written. The dated lines listed last were written to `deferred-work.md` with the freeze, dated 2026-12-04; nothing is written to `accepted-limits.md` until the story is finished.
 
 ## What was searched
 
@@ -38,12 +38,12 @@ Counts: **24 items**. **Taken: 12** (R1–R3, R6–R9, R12–R14, R23, R24), **t
 | R16 | DW 911–915 (finding 16) | More than 200 projects refused without a reason | story 1.10's owner, wording for Kevin | **Not this story's**: the invite panel is untouched; still waiting for Kevin's wording | |
 | R17 | DW 917–921 (finding 13) | Dates in `en-GB` for every viewer | Kevin (product) | **Not this story's**: new dates follow the current rule | |
 | R18 | DW 923–927 (finding 12) | An administrator's explicit memberships hidden behind All projects | Kevin (product) | **Not this story's** | |
-| R19 | DW 857–862 area (story 1.9 V2, narrowed by story 1.10) | After `access_changed` with an unchecked session read, most forms' fallback is untested, two-step set-up among them | "a later story touching those forms" | **Taken in part**: spec 7 reuses two-step set-up in the dialog and adds its browser test; My account's other forms, Create project and the project reads stay with the same owner | 7 |
+| R19 | DW 860 (story 1.9 V2, narrowed by story 1.10) | After `access_changed` with an unchecked session read, most forms' fallback is untested, two-step set-up among them | "a later story touching those forms" | **Taken in part**: spec 7 reuses two-step set-up in the dialog and adds its browser test; My account's other forms, Create project and the project reads stay with the same owner | 7 |
 | R20 | AL 1.10 row 26 | Untested browser paths of story 1.10's specs 6 and 7 | whole-story review | **Already done** by story 1.10's whole-story review (ruling 6), except 6e, which is R13 | |
 | R21 | AL 1.10 row 24 | The last administrator's controls are enabled while Users loads | none | **Not this story's** (accepted limit; the server guards) | |
-| R22 | DW 863 (story 1.9 whole-story review, (a), (c), (d)) | No index on `inviter_id`; pruning of `sessions_deactivated`; deactivating an inactive account sweeps nothing | Epic 8, story 1.19 | **Left with their owners**: for (d), a reset link of an inactive account is refused at read and use (D-22) and cannot be issued (D-2), so a deactivation that sweeps nothing leaves no usable reset link | |
+| R22 | DW 867 (story 1.9 whole-story review, (a), (c), (d)) | No index on `inviter_id`; pruning of `sessions_deactivated`; deactivating an inactive account sweeps nothing | Epic 8, story 1.19 | **Left with their owners**: for (d), a reset link of an inactive account is refused at read and use (D-22) and cannot be issued (D-2), so a deactivation that sweeps nothing leaves no usable reset link | |
 | R23 | DW 892–895 | Story 1.10's administrator routes untested with tokens | story 1.19 | **Taken** as a hand-off: this story's new routes join the same line (D-26) | rulings (dated line) |
-| R24 | DW 781 (tables created before the data-format check) | Each new table is added to Epic 9's list | Epic 9 | **Taken** as a hand-off: `password_resets` joins the list (D-26) | rulings (dated line) |
+| R24 | DW 786 (tables created before the data-format check) | Each new table is added to Epic 9's list | Epic 9 | **Taken** as a hand-off: `password_resets` joins the list (D-26) | rulings (dated line) |
 
 ## Checked, not applicable
 
@@ -52,14 +52,14 @@ Counts: **24 items**. **Taken: 12** (R1–R3, R6–R9, R12–R14, R23, R24), **t
 - **DW 531–534** (a lost reply to a rotation): the reset rotates nothing.
 - **AL 1.10 rows 14 and 28** (own email change answers without clearing the cookie; wording self-variants): no owner named and nothing this story touches.
 
-## Dated lines to write when the spec is frozen
+## Dated lines written with the freeze (2026-12-04)
 
 - DW 888: closed by spec 1 (an email change cancels the account's unused reset links).
 - DW 541: closed by spec 2 (`hash_identity` compared).
 - DW 171 and 208: met for story 1.11 by spec 2 (marker floor; the queue).
 - DW 905, 929, 941: closed by spec 5.
-- DW 857 area: two-step set-up's part taken by spec 7; the rest unchanged.
-- DW 781: `password_resets` added.
+- DW 860: two-step set-up's part taken by spec 7; the rest unchanged.
+- DW 786: `password_resets` added.
 - AL 1.10 rows 9, 10, 31; AL 1.6 row 30; AL 1.9 rows 6 and 16: closed or narrowed as above.
 - New, for story 1.14: reset link issued, used and cancelled; invitation cancelled; two-step reset, required and no longer required (D-26).
 - New, for story 1.19: `accountResetLink`, `accountResetLinkCancel`, `invitationCancel`, `accountTwoStepReset`, `accountTwoStepRequire` tested with tokens; whether a set-up-only account's tokens are refused (D-26).

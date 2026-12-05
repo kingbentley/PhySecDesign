@@ -2,7 +2,7 @@
 title: "Story 1.11, spec 7: Set-up-only sessions and the offer"
 type: 'feature'
 created: '2026-12-04'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: 'ab71555'
 story_key: '1-11-administration-reset-links-and-two-step-control'
@@ -15,7 +15,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/deferred-intake.md'
 ---
 
-> Builds to D-14 (page), D-16 (page), D-17 and D-18 (page) as ruled. Needs spec 6. Owns criteria 8 and 11; supports 19. Takes deferred row R19 in part. **Every decision ruled 2026-12-04; not to be built until the orchestrator freezes the spec.** Kevin's decision built here: D-6 (the order with the notice).
+> Builds to D-14 (page), D-16 (page), D-17 and D-18 (page) as ruled. Needs spec 6. Owns criteria 8 and 11; supports 19. Takes deferred row R19 in part. **Frozen 2026-12-04 on the rulings (all option (a)); ready for `bmad-build`.** Kevin's decision built here: D-6 (the order with the notice).
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 

@@ -2,7 +2,7 @@
 title: "Story 1.11, spec 5: Password and two-step in a user's detail"
 type: 'feature'
 created: '2026-12-04'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: 'ab71555'
 story_key: '1-11-administration-reset-links-and-two-step-control'
@@ -15,7 +15,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/deferred-intake.md'
 ---
 
-> Builds to D-2 (page), D-3 (the version sent), D-10, D-11 (the detail's link), D-12, D-13, D-15, D-19, D-20 and D-28 (page) as ruled, with story 1.10's D-17 and D-18 for every outcome. Needs spec 4. Owns criteria 1, 10 and 12; supports 8 and 20. Takes deferred rows R12, R13, R14. **Every decision ruled 2026-12-04; not to be built until the orchestrator freezes the spec.** Kevin's decision built here: D-3.
+> Builds to D-2 (page), D-3 (the version sent), D-10, D-11 (the detail's link), D-12, D-13, D-15, D-19, D-20 and D-28 (page) as ruled, with story 1.10's D-17 and D-18 for every outcome. Needs spec 4. Owns criteria 1, 10 and 12; supports 8 and 20. Takes deferred rows R12, R13, R14. **Frozen 2026-12-04 on the rulings (all option (a)); ready for `bmad-build`.** Kevin's decision built here: D-3.
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 
