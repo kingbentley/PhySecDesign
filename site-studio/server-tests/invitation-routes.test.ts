@@ -589,6 +589,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       userId?: string;
       /** A link id, for story 1.11's cancels. */
       linkId?: string;
+      /** A reset link's secret, for story 1.11's reset read and use (spec 2). Made by the issue route; never written down. */
+      resetSecret?: string;
     }
     const prepare: Partial<Record<RouteId, (admin: Admin) => Promise<TwoStepPrepared>>> = {
       twoStepConfirm: async (admin) => {
@@ -653,6 +655,9 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
         expect(issued.status, await issued.clone().text()).toBe(200);
         return { setupId: "", code: "", accountId: admin.adminId, linkId: ((await issued.json()) as { linkId: string }).linkId };
       },
+      // Story 1.11, spec 2: a reset link issued for the standard copy, then read or used by its secret.
+      resetLinkRead: async (admin) => ({ setupId: "", code: "", resetSecret: await sweepResetSecret(admin) }),
+      resetLinkUse: async (admin) => ({ setupId: "", code: "", resetSecret: await sweepResetSecret(admin) }),
       invitationCancel: async (admin) => {
         const read = await get(admin.installed.env, ROUTES.accounts.path, { cookies: admin.cookies });
         expect(read.status, await read.clone().text()).toBe(200);
@@ -674,6 +679,14 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
         ),
       );
       return id;
+    }
+    /** A reset link issued through the issue route for a standard copy; answers its secret (story 1.11, spec 2). */
+    async function sweepResetSecret(admin: Admin): Promise<string> {
+      const userId = await standardCopy(admin);
+      const issued = await post(admin.installed.env, ROUTES.accountResetLink.path, { accountId: admin.adminId, userId }, { cookies: admin.cookies });
+      expect(issued.status, await issued.clone().text()).toBe(200);
+      const { link } = (await issued.json()) as { link: string };
+      return link.slice(link.indexOf("#") + 1);
     }
     /** A project made through the create route; answers its id. */
     async function sweepProject(admin: Admin): Promise<string> {
@@ -747,6 +760,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       accountResetLink: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.userId }),
       accountResetLinkCancel: (_secret, _installed, two) => ({ accountId: two.accountId, linkId: two.linkId }),
       invitationCancel: (_secret, _installed, two) => ({ accountId: two.accountId, linkId: two.linkId }),
+      resetLinkRead: (_secret, _installed, two) => ({ secret: two.resetSecret }),
+      resetLinkUse: (_secret, _installed, two) => ({ secret: two.resetSecret, password: NEW_PASSWORD }),
     };
 
     const reached: Record<string, string[]> = {};
@@ -814,6 +829,9 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
     expect(reaching("issueResetLink")).toEqual(["accountResetLink"]);
     expect(reaching("cancelResetLink")).toEqual(["accountResetLinkCancel"]);
     expect(reaching("cancelInvitation")).toEqual(["invitationCancel"]);
+    // Story 1.11, spec 2: the read reaches only the link's read; the use reads it and then uses it.
+    expect(reaching("resetLinkInfo")).toEqual(["resetLinkRead", "resetLinkUse"]);
+    expect(reaching("useResetLink")).toEqual(["resetLinkUse"]);
     expect(Object.keys(usersAdded).filter((id) => usersAdded[id] !== 0).sort()).toEqual(["acceptInvite", "setup"]);
     expect(Object.keys(reached).sort()).toEqual(Object.keys(ROUTES).sort());
   });

@@ -62,6 +62,14 @@ export const REFUSALS = {
     status: 410,
     message: "This invitation was cancelled and is no longer valid. Ask an administrator for a new one.",
   },
+  // A reset link that is used, expired, unknown or malformed, on the read and the use (story 1.11,
+  // spec 2, D-8; wording.md). A malformed secret (1 to 256 characters, not 43 base64url ones) is
+  // answered without asking the installation object; an empty or longer one is `invalid_input`
+  // (field `secret`) at the input check, as an invitation's is.
+  reset_link_unusable: {
+    status: 410,
+    message: "This reset link no longer works. It may have been used, or it expired. Ask an administrator for a new one.",
+  },
   // Password reset links (story 1.11, D-8, D-22; wording.md): a reset link cancelled by a newer link,
   // from Users, or by the account's deactivation or email change, or one whose account is deactivated.
   reset_link_cancelled: {

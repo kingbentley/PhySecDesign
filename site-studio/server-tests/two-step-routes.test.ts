@@ -748,6 +748,9 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       accountResetLink: () => post(installed.env, ROUTES.accountResetLink.path, { accountId: "another-account", userId: "another-account" }, { cookies }),
       accountResetLinkCancel: () => post(installed.env, ROUTES.accountResetLinkCancel.path, { accountId: "another-account", linkId: "A".repeat(22) }, { cookies }),
       invitationCancel: () => post(installed.env, ROUTES.invitationCancel.path, { accountId: "another-account", linkId: "A".repeat(22) }, { cookies }),
+      // Story 1.11, spec 2: an unknown, well-formed reset link, refused by both.
+      resetLinkRead: () => post(installed.env, ROUTES.resetLinkRead.path, { secret: "a".repeat(43) }),
+      resetLinkUse: () => post(installed.env, ROUTES.resetLinkUse.path, { secret: "a".repeat(43), password: `pw-${crypto.randomUUID()}` }),
     };
     for (const route of ROUTE_LIST) {
       const id = route.id as RouteId;

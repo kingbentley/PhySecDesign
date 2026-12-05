@@ -49,7 +49,15 @@ import {
 } from "./accountStore";
 import { deploymentKeyStateInput, KeyGuard, type DeploymentKeyState } from "./keyGuard";
 import { AccountAdminStore } from "./accountAdminStore";
-import { prepareResetLink, ResetLinkStore, type PreparedResetLink, type ResetLinkIssued } from "./resetLinkStore";
+import {
+  prepareResetLink,
+  resetLinkInfoInput,
+  ResetLinkStore,
+  useResetLinkInput,
+  type PreparedResetLink,
+  type ResetLinkInfo,
+  type ResetLinkIssued,
+} from "./resetLinkStore";
 import { linkIdField } from "../../shared/resetLink";
 import { accountVersionField, installationRole, type AccountDetailReply, type AccountEntry, type AccountsReply } from "../../shared/accounts";
 import { Gate, gateField, type Admitted, type GateInput } from "./gate";
@@ -261,7 +269,7 @@ export class Installation extends ObjectBase<Env> {
     this.signIn = new SignInStore(ctx.storage);
     // Password reset links (story 1.11, D-1), after the sign-in store; they read `users` and
     // `settings` only when an operation runs.
-    this.resetLinks = new ResetLinkStore(ctx.storage);
+    this.resetLinks = new ResetLinkStore(ctx.storage, this.signIn);
     // Project membership, beside the projects table (story 1.8, D-1), and the access gate after the
     // sign-in store, whose session cookie hash it uses (D-2). The gate reads `users`, `sessions`,
     // `projects` and `project_members` only when an operation decides, after every table exists.
@@ -280,7 +288,8 @@ export class Installation extends ObjectBase<Env> {
     this.signIn.attachGate(this.gate);
     // After both: the password change completes the two-step store's counted check (story 1.6); the
     // gate decides each account operation (story 1.8, spec 5).
-    this.account = new AccountStore(ctx.storage, this.signIn, this.twoStep, this.gate);
+    // The password change cancels the account's reset links (story 1.11, D-22).
+    this.account = new AccountStore(ctx.storage, this.signIn, this.twoStep, this.gate, this.resetLinks);
     // After the gate, which decides who may list, create and read (story 1.8, D-2).
     this.projects = new ProjectStore(ctx.storage, this.gate);
     // After the set-up store, whose `users` table it reads and writes, and after the sign-in and
@@ -621,6 +630,24 @@ export class Installation extends ObjectBase<Env> {
       run: (raw): Promise<{ cancelledAt: string }> => {
         const input = parseOperationInput(cancelLinkInput, raw);
         return this.gatedWithoutProject(input.gate, INVITATION_ROUTES.cancelInvitation, (_admitted, decideAt) => this.invitations.cancelOne(input.linkId, decideAt));
+      },
+    });
+
+    // Story 1.11, spec 2 (D-4): reading and using a reset link, public operations with no gate. The
+    // read writes nothing, so it may be retried. The use writes, and is never retried after a bare
+    // reset: it reads the link, makes the email key in its one await and decides and writes in one
+    // step with the real clock as its deciding clock (resetLinkStore.ts).
+    this.ops.set("resetLinkInfo", {
+      run: (raw): ResetLinkInfo => {
+        const input = parseOperationInput(resetLinkInfoInput, raw);
+        return this.resetLinks.info(input.secretHash, Date.now());
+      },
+    });
+
+    this.ops.set("useResetLink", {
+      run: (raw): Promise<Record<string, never>> => {
+        const input = parseOperationInput(useResetLinkInput, raw);
+        return this.resetLinks.use(input, Date.now(), () => Date.now());
       },
     });
 

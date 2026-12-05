@@ -456,6 +456,10 @@ describe("accepting an invitation", () => {
       version: 1,
       // Story 1.10 (D-3): the accepting step's session is the account's last sign-in.
       last_signed_in_at: now,
+      // Story 1.11, spec 2 (D-6, D-14): no reset notice and no two-step offer.
+      reset_notice_by: null,
+      reset_notice_at: null,
+      two_step_offer: 0,
       password_algorithm: "scrypt",
       password_n: 131_072,
       password_r: 8,
@@ -954,6 +958,30 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
           return { gate: gateInputFor("invitationCancel", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }), linkId };
         },
       ],
+      // Story 1.11, spec 2: a reset link issued for the account acceptInvitation made, read by its
+      // secret's hash (nothing written); another issued and used, which writes the account's row.
+      [
+        "resetLinkInfo",
+        async () => {
+          const issued = await call("issueResetLink", {
+            gate: gateInputFor("accountResetLink", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }),
+            userId: value<InvitationAccepted>("acceptInvitation").account.id,
+          });
+          if (!issued.ok) throw new Error(`resetLinkInfo fixture: ${issued.body.error.code}`);
+          return { secretHash: await sha256Hex((issued.value as { secret: string }).secret) };
+        },
+      ],
+      [
+        "useResetLink",
+        async () => {
+          const issued = await call("issueResetLink", {
+            gate: gateInputFor("accountResetLink", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }),
+            userId: value<InvitationAccepted>("acceptInvitation").account.id,
+          });
+          if (!issued.ok) throw new Error(`useResetLink fixture: ${issued.body.error.code}`);
+          return { secretHash: await sha256Hex((issued.value as { secret: string }).secret), passwordHash: madeUpHash() };
+        },
+      ],
       ["endSession", async () => ({ cookies: sessionCookies() })],
     ];
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
@@ -1008,6 +1036,7 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       "reactivateAccount",
       "renameAccount",
       "secondStep",
+      "useResetLink",
     ]);
     // The project catalogue (story 1.7, spec 1): only createProject writes it.
     expect(changedProjects).toEqual(["createProject"]);

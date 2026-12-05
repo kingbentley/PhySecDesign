@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { accountIdField } from "./accounts";
+import { passwordField } from "./setup";
 
 // Password reset links (story 1.11), written once for the browser and the server (standing rule 6).
 //
@@ -13,7 +14,8 @@ import { accountIdField } from "./accounts";
 // base64url, 22 characters, never derived from the secret. The Users read lists links by it, and a
 // link is cancelled by it, never by its secret or its hash.
 //
-// Spec 1 declares the issue and the two cancels; spec 2 adds the reset read and use.
+// Spec 1 declares the issue and the two cancels; spec 2 adds the reset read and use (D-4): the
+// secret only in a JSON body, never in a path or query.
 
 /** A reset link lasts 24 hours from its issue (CA-24, D-24). */
 export const RESET_LINK_TTL_MS = 24 * 60 * 60 * 1000;
@@ -29,6 +31,12 @@ const LINK_ID_PATTERN = new RegExp(`^[A-Za-z0-9_-]{${LINK_ID_LENGTH}}$`);
 export function isWellFormedResetLinkSecret(value: string): boolean {
   return SECRET_PATTERN.test(value);
 }
+
+/** The most characters a request's secret may have before it is refused as not valid (as an invitation's). */
+export const RESET_LINK_SECRET_INPUT_MAX = 256;
+
+/** The secret as a request carries it: present and bounded; its shape is checked separately, without the object. */
+export const resetLinkSecretField = z.string().min(1).max(RESET_LINK_SECRET_INPUT_MAX);
 
 /** A link id as a request carries it: exactly 22 base64url characters, else `invalid_input` (field `linkId`). */
 export const linkIdField = z.string().regex(LINK_ID_PATTERN);
@@ -54,3 +62,24 @@ export const linkCancelReply = z.object({ cancelledAt: z.iso.datetime() }).stric
 
 export type AccountResetLinkReply = z.infer<typeof accountResetLinkReply>;
 export type LinkCancelReply = z.infer<typeof linkCancelReply>;
+
+/** The reset read's input (D-4): the secret, only in a JSON body. */
+export const resetLinkReadInput = z.object({ secret: resetLinkSecretField }).strict();
+
+/**
+ * What the reset page shows (D-4, D-7): the issuer's name as stored at issue (FR-69), the
+ * installation's name, and the account's email and name. Never the secret, its hash or a link id.
+ */
+export const resetLinkReadReply = z.object({ issuerName: z.string(), installationName: z.string(), email: z.string(), name: z.string() }).strict();
+
+/**
+ * The reset use's input (D-4): the secret and the new password (story 1.2's length rules, NFKC by its
+ * schema). Its inequality with the account's email is checked once the link is read, since the email
+ * is not part of the request. The page checks the repeated field itself.
+ */
+export const resetLinkUseInput = z.object({ secret: resetLinkSecretField, password: passwordField }).strict();
+
+/** What a use confirms: nothing (D-4). It signs nobody in and sets no cookie; the page sends the person to sign in. */
+export const resetLinkUseReply = z.object({}).strict();
+
+export type ResetLinkReadReply = z.infer<typeof resetLinkReadReply>;

@@ -641,6 +641,7 @@ describe("accounts and the installation's name are outside project revisions (CA
       "removeProjectMember",
       "renameAccount",
       "renewRecoveryCodes",
+      "resetLinkInfo",
       "secondStep",
       "sessionInfo",
       "setupAttempt",
@@ -651,6 +652,7 @@ describe("accounts and the installation's name are outside project revisions (CA
       "status",
       "turnOffTwoStep",
       "twoStepState",
+      "useResetLink",
     ]);
     expect(operations.some((operation) => /restore|revision/i.test(operation))).toBe(false);
 

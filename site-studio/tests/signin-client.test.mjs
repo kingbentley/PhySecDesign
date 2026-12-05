@@ -82,6 +82,24 @@ describe("the second step (story 1.5, spec 8, D-12, D-13)", () => {
     assert.deepEqual(secondStepOutcome(200, null), { kind: "refused", message: SIGN_IN_MESSAGES.other });
   });
 
+  // Story 1.11, spec 2 (review A3): the replies' optional notice and offer are accepted, and ignored
+  // until spec 4 and spec 7 show them, so sign-in keeps working between the specs.
+  test("Page parser: a sign-in or second-step reply with passwordReset or offerTwoStep still signs in with the name", () => {
+    const passwordReset = { by: "Ann Admin", at: "2026-12-05T10:00:00.000Z" };
+    for (const body of [
+      { name: "Robin", passwordReset },
+      { name: "Robin", offerTwoStep: true },
+      { name: "Robin", passwordReset, offerTwoStep: true },
+    ]) {
+      assert.deepEqual(signInOutcome(200, body), { kind: "signedIn", name: "Robin" });
+      assert.deepEqual(secondStepOutcome(200, body), { kind: "signedIn", name: "Robin" });
+    }
+    // Anything else beside the name is still refused, and the second step keeps its own shape.
+    assert.equal(signInOutcome(200, { name: "Robin", passwordReset, token: "x" }).kind, "refused");
+    assert.equal(secondStepOutcome(200, { name: "Robin", offerTwoStep: true, token: "x" }).kind, "refused");
+    assert.equal(signInOutcome(200, { secondStep: true, passwordReset }).kind, "refused");
+  });
+
   test("a wrong code and a wrong recovery code stay on the second step with the server's message", () => {
     assert.deepEqual(secondStepOutcome(401, refusal("second_step_code_wrong")),
       { kind: "refused", message: "That code does not match or was already used. Wait for the next code in your authenticator app and try again." });

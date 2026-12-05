@@ -386,6 +386,19 @@ export interface SignInCompleted {
   account: { id: string; name: string };
   /** UTC, ISO 8601. */
   signedInAt: string;
+  /**
+   * Story 1.11 (D-6): who reset the password with a reset link (the issuer's name at issue) and when
+   * it was used (UTC, ISO 8601), answered once by the completion that follows the use; absent when none.
+   */
+  passwordReset?: { by: string; at: string };
+  /** Story 1.11 (D-14): present, and true, once, when the account is to be offered two-step set-up. */
+  offerTwoStep?: true;
+}
+
+/** What a completion reads and clears from the account's row (story 1.11, D-6, D-14). */
+export interface SignInNotices {
+  passwordReset?: { by: string; at: string };
+  offerTwoStep?: true;
 }
 
 /**
@@ -1001,9 +1014,11 @@ export class SignInStore {
     }
 
     const markerId = row.marker_id ?? freshMarkerId;
-    this.storage.transactionSync(() => {
+    const notices = this.storage.transactionSync(() => {
       this.clearCounts({ emailKey: row.email_key, markerId: row.marker_id, addressFailureId: row.address_failure_id });
       this.writeSession(user.id, row.presented_session_hash, session.tokenHash, decideAt, client);
+      // Story 1.11 (D-6, D-14): the notice and the offer, read and cleared in the step that writes the session.
+      return this.takeNotices(user.id);
     });
 
     return {
@@ -1013,7 +1028,29 @@ export class SignInStore {
       marker: await this.sessionMarker(session, user.id, markerId, decideAt),
       account: { id: user.id, name: user.name },
       signedInAt: new Date(decideAt).toISOString(),
+      ...notices,
     };
+  }
+
+  /**
+   * Reads and clears the account's password-reset notice and two-step offer (story 1.11, D-6, D-14):
+   * answers them for the completed sign-in's reply, each omitted when there is none. Synchronous:
+   * call it inside the step that writes the session, and only there, so a pending first step neither
+   * answers nor clears them and a later completion never answers them again.
+   */
+  takeNotices(userId: string): SignInNotices {
+    const row = this.exec<{ reset_notice_by: string | null; reset_notice_at: number | null; two_step_offer: number }>(
+      `SELECT reset_notice_by, reset_notice_at, two_step_offer FROM ${USERS_TABLE} WHERE id = ?`,
+      userId,
+    )[0];
+    if (!row) return {};
+    const notices: SignInNotices = {};
+    if (row.reset_notice_by !== null && row.reset_notice_at !== null) notices.passwordReset = { by: row.reset_notice_by, at: new Date(row.reset_notice_at).toISOString() };
+    if (row.two_step_offer === 1) notices.offerTwoStep = true;
+    if (row.reset_notice_by !== null || row.reset_notice_at !== null || row.two_step_offer !== 0) {
+      this.exec(`UPDATE ${USERS_TABLE} SET reset_notice_by = NULL, reset_notice_at = NULL, two_step_offer = 0 WHERE id = ?`, userId);
+    }
+    return notices;
   }
 
   /**
@@ -1100,7 +1137,7 @@ export class SignInStore {
     // re-checked at the time they are decided, so requests deciding out of order never move a
     // failure's time backward. `now`, the request's time, is kept for matching the code.
     let decideAt = now;
-    const decided = this.storage.transactionSync((): { refusal: SecondStepRefusal } | { userId: string; name: string; markerId: string } => {
+    const decided = this.storage.transactionSync((): { refusal: SecondStepRefusal } | { userId: string; name: string; markerId: string; notices: SignInNotices } => {
       decideAt = Math.max(now, decidingClock());
       this.prune(decideAt);
       const row = pendingHash !== null ? this.livePending(pendingHash, decideAt) : null;
@@ -1154,7 +1191,8 @@ export class SignInStore {
       this.clearCounts({ emailKey: row.email_key, markerId: row.marker_id, addressFailureId: row.address_failure_id });
       if (presentedNow !== null && presentedNow !== row.presented_session_hash) this.replaceSession(presentedNow, decideAt, session.tokenHash);
       this.writeSession(row.user_id, row.presented_session_hash, session.tokenHash, decideAt, input.client ?? null);
-      return { userId: user.id, name: user.name, markerId: row.marker_id ?? freshMarkerId };
+      // Story 1.11 (D-6, D-14): the notice and the offer, read and cleared in the step that writes the session.
+      return { userId: user.id, name: user.name, markerId: row.marker_id ?? freshMarkerId, notices: this.takeNotices(user.id) };
     });
 
     if ("refusal" in decided) {
@@ -1168,6 +1206,7 @@ export class SignInStore {
       marker: await this.sessionMarker(session, decided.userId, decided.markerId, decideAt),
       account: { id: decided.userId, name: decided.name },
       signedInAt: new Date(decideAt).toISOString(),
+      ...decided.notices,
     };
   }
 

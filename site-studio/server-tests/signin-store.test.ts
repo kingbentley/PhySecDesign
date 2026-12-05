@@ -3,7 +3,7 @@ import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { markerCookieName } from "../server/auth/marker";
 import { toBase64 } from "../server/auth/password";
-import { newSessionToken, sessionCookieName, sessionTokenHash } from "../server/auth/session";
+import { newSessionToken, sessionCookieName, sessionTokenHash, sha256Hex } from "../server/auth/session";
 import { setupCodeFingerprint } from "../server/auth/setupCode";
 import { ACCOUNT_ADMIN_ROUTES, MEMBERSHIP_ROUTES, type Installation } from "../server/installation/Installation";
 import {
@@ -867,6 +867,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "removeProjectMember",
       "renameAccount",
       "renewRecoveryCodes",
+      "resetLinkInfo",
       "secondStep",
       "sessionInfo",
       "setupAttempt",
@@ -877,6 +878,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "status",
       "turnOffTwoStep",
       "twoStepState",
+      "useResetLink",
     ]);
 
     const call = (operation: string, input: unknown) => callObject(env.INSTALLATION, idFor(name), operation, input);
@@ -1058,6 +1060,22 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         if (!issued.ok) throw new Error(issued.body.error.code);
         return { gate: gateInputFor("accountResetLinkCancel", live.cookies, { account: live.done.account.id }), linkId: (issued.value as { linkId: string }).linkId };
       },
+      // Story 1.11, spec 2: a reset link of an account of its own read by its secret's hash (nothing
+      // written); another, for an account signed in before the snapshot, used, which ends its session.
+      resetLinkInfo: async () => {
+        const otherId = await seedUser(name, "ria@acme.test", { userName: "Ria Other" });
+        const issued = await call("issueResetLink", { gate: gateInputFor("accountResetLink", live.cookies, { account: live.done.account.id }), userId: otherId });
+        if (!issued.ok) throw new Error(issued.body.error.code);
+        return { secretHash: await sha256Hex((issued.value as { secret: string }).secret) };
+      },
+      useResetLink: async () => {
+        const otherId = await seedUser(name, "uma@acme.test", { userName: "Uma Other" });
+        await signInAt(name, "uma@acme.test", Date.now());
+        const issued = await call("issueResetLink", { gate: gateInputFor("accountResetLink", live.cookies, { account: live.done.account.id }), userId: otherId });
+        if (!issued.ok) throw new Error(issued.body.error.code);
+        const passwordHash = { algorithm: "scrypt", n: 131_072, r: 8, p: 1, keyLength: 32, salt: randomBase64(16), hash: randomBase64(32) };
+        return { secretHash: await sha256Hex((issued.value as { secret: string }).secret), passwordHash };
+      },
       cancelInvitation: async () => {
         const created = await call("createInvitation", { email: "cancelled@acme.test", name: "Cancelled Person", role: "standard", gate: gateInputFor("invite", live.cookies, { account: live.done.account.id }) });
         if (!created.ok) throw new Error(created.body.error.code);
@@ -1091,6 +1109,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       const membersBefore = await members();
       const result = await call(operation, input);
       if ((await members()) !== membersBefore) changedMembers.push(operation);
+      if (operation === "resetLinkInfo" || operation === "useResetLink") expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       if (operation === "admit" || Object.hasOwn(MEMBERSHIP_ROUTES, operation) || Object.hasOwn(ACCOUNT_ADMIN_ROUTES, operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       // Each project operation must succeed, so its success is what the tables are compared against.
       if (["createProject", "listProjects", "projectRecord"].includes(operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
@@ -1120,6 +1139,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "recordUse",
       "secondStep",
       "signAccountOut",
+      "useResetLink",
     ]);
     // No fixture here presents a session to a replacing sign-in, so only the rotations write a tombstone.
     expect(changedRotations).toEqual(["endOtherSessions", "changePassword"]);
