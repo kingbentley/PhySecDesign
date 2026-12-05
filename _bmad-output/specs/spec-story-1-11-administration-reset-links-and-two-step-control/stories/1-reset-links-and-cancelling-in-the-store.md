@@ -2,7 +2,7 @@
 title: "Story 1.11, spec 1: Reset links and cancelling in the store"
 type: 'feature'
 created: '2026-12-04'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: 'ab71555'
 story_key: '1-11-administration-reset-links-and-two-step-control'
@@ -82,8 +82,8 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] Tests first, run failing.
-- [ ] Shapes, store, routes, refusals, cancels in deactivation and email change, read fields, handlers.
+- [ ] Tests first, run failing. (Not met as written: the tests were written after the code; see the Build Record, process gap. Each deliberate breakage was caught.)
+- [x] Shapes, store, routes, refusals, cancels in deactivation and email change, read fields, handlers.
 
 **Acceptance Criteria:**
 - Criterion 4: → "Issue again". Criterion 17: → "Deactivate". Criterion 20: → "Issue", "Expiry".
@@ -99,3 +99,78 @@ context:
 ## Done looks like
 
 The matrix passes; story 1.9's and 1.10's tests pass with only `brownfield.md`'s listed changes.
+
+## Build Record
+
+Built 2026-12-04 on the worktree branch `claude/story-1-11-spec-1-2376a0`, cut from `story/1.11` at `49c3a02582e2e9c2ff08633bb260b7471773a072` (the frozen spec plus `develop` with pull request 22). The frontmatter's `baseline_commit` (`ab71555`, the story's code baseline) is left as written; the review diff was `site-studio/` against `49c3a02`, so the reviewers read only this spec's changes. The orchestrator froze the spec with the rulings, so it was taken as ready and step 2 was skipped (status `ready-for-dev` routes to step 3). `bmad-build` was rendered with the main checkout as its project root (BMAD is gitignored, not in the worktree); every output was written in the worktree. `sprint-status.yaml` was not synced: spec builds do not change it, on the orchestrator's instruction. One implementation subagent (`opus`, default effort) made the implementation and, re-engaged, the review patches; this session checked the diff, ran every check and triaged the review.
+
+- **What was built.**
+  - New `shared/resetLink.ts`: `RESET_LINK_TTL_MS` (24 h), `RESET_LINK_SECRET_LENGTH` (43), `isWellFormedResetLinkSecret`, `LINK_ID_LENGTH` (22), `linkIdField`, `accountResetLinkInput`, `accountResetLinkReply` `{ link, expiresAt, linkId, replaced }`, `resetLinkCancelInput`, `linkCancelReply` `{ cancelledAt }`.
+  - New `server/installation/resetLinkStore.ts`: `password_resets` (D-1's columns; `link_id` primary key, `secret_hash` unique; indexes on `expires_at`, `account_id`, `issuer_id`); `prepareResetLink` (secret, SHA-256 and link id, made in the gate's one await because hashing is async), `newLinkId`, `issue(accountId, issuer, now, link)` (cancels live links of the account, inserts the hash only, prunes at most 20 expired rows, answers the secret once with `replaced`), `cancel`, `cancelForAccount`, `cancelIssuedBy`, `liveLinks(now, limit)` (active accounts only, by expiry, no hash), `liveLinkOf` (the detail's link). The header states standing rule 14, the restore statement (D-25) and that spec 2 adds read and use. `issue` takes a fourth argument, the link prepared before the step, so the check and the write stay in one step.
+  - `invitationStore.ts`: `link_id TEXT NOT NULL UNIQUE` set at create; `liveInvitations` answers it; `cancelOne(linkId, now)` (`link_gone` unless live; rows kept); `liveInvitation` refuses in D-8's order: unknown `invitation_unusable`, cancelled `invitation_cancelled` (expired or not), expired `invitation_unusable`.
+  - `accountAdminStore.ts`: `issueResetLink` (`account_not_found`, `account_is_yours`, `account_deactivated`, then issue); `deactivate` cancels the account's links after the sessions end, and the links it issued beside `cancelSentBy`; a demotion cancels the links it issued; `changeEmail` cancels the account's links, active or not; the Users read gains `resetLinks` and `resetLinksTruncated`; `detail` gains `resetLink`.
+  - `Installation.ts`: `ResetLinkStore` built after `SignInStore`; operations `issueResetLink` and `cancelResetLink` (`ACCOUNT_ADMIN_ROUTES`), `cancelInvitation` (`INVITATION_ROUTES`), each through `gatedWithoutProject`.
+  - `handlers.ts`: `accountResetLink` builds `‹publicAddress›/reset#‹secret›`; the two cancels; the Users read and the detail copy the new fields field by field. None of the three is retried after a bare reset.
+  - `shared/routes.ts`: the three routes (administratorOnly, `bindsAccount`, `countsAsUse`) with `wording.md`'s summaries; the `accounts` and `accountDetail` summaries amended. `wording.md` gives the amended summaries only as "as story 1.10's, adding …", so their text was composed from that line and covers only what spec 1 adds (spec 3 adds the requirement).
+  - `shared/refusal.ts`: `invitation_cancelled`, `reset_link_cancelled`, `link_gone`, `account_is_yours`, and `account_email_invited`'s new text, as `wording.md` gives them.
+  - `shared/accounts.ts`: `usersReadInvitation.linkId`, `usersReadResetLink`, `accountResetLinkEntry`; `accountsReply` and `accountDetailReply` extended. Link ids there are `z.string()`, because `resetLink.ts` imports `accounts.ts`. `shared/invitation.ts`: `invitationCancelInput` (listed for spec 1 in `brownfield.md`).
+  - Page: `src/admin/invitationClient.js` maps `invitation_cancelled` on read and accept to `{ kind: 'unusable', message }`, tested in `tests/invitation-client.test.mjs`.
+- **Spec deviation: `src/admin/InvitationPage.jsx`.** The spec's Never line allows no `src/` file but the four it names, yet its Always line asks that `invitation_cancelled` show "the existing unusable view with its message", and `account-state.spec.mjs` expects the cancelled heading. The unusable view printed a fixed message chosen at module load, so the client alone could not show it. The build stopped and asked. The orchestrator ruled (a) on 2026-12-04 ("Claude, accepted on Kevin's instruction", not Kevin's own): keep the change and record it here. Reason: SPEC.md's shared-files list names `InvitationPage.jsx` for spec 1, and review A4's intent is that no build shows the wrong text for a cancelled invitation; (b) would defer the text, (c) would leave a failing test. The change is only this: `Unusable` takes an optional `message` (story 1.4's text by default), and the view state carries the client's message on the read and the accept path. The two-step offer in that file is untouched. `invitation.spec.mjs` was run unchanged in both browsers and passes.
+- **Process gap: tests were written after the code.** The task list asked for tests first, run failing. The implementation subagent wrote the code first. All four deliberate breakages were then made and each was caught (table below). The orchestrator asked for no rework (2026-12-04).
+- **Deliberate breakages.** Each was made alone by a script, the named test run against it, and the files restored (`git diff --stat` identical before and after).
+
+| Breakage | Seen failing |
+|---|---|
+| Issue not cancelling the earlier link | `reset-links.test.ts` "Issue again and Replaced flag" |
+| Deactivation not cancelling the account's links | `reset-links.test.ts` "Deactivate" |
+| Cancel an invitation by email instead of link id (input, operation and store switched) | 9 tests in `link-cancel.test.ts`, "Replaced invitation" among them |
+| `liveLinks` answering the hash | `reset-links.test.ts` "Read fields" (a store-level check: the handler's field-by-field copy would hide the hash from a route-level one) |
+
+- **Matrix.** Every row is covered by a test in `reset-links.test.ts` or `link-cancel.test.ts` that ran and passed. Three rows involve spec 2's reset read or use (the Expiry boundary's "read", the Order row's "use", and criteria 4's and 20's read and use). Spec 1 has no reset read or use, so here they are tested at the store: cancel is refused `link_gone` at exactly issue + 24 h and works 1 ms before; the earlier link's `cancelled_at` is set; the link leaves the list and the detail. The invitation half is tested through the real read and accept. Spec 2's `reset-link-use.test.ts` owns the reset read and use answers.
+- **Earlier stories' tests changed.**
+  - From `brownfield.md`'s list:
+    - `account-users-read.test.ts`: the new fields and summaries, and `link_id` on directly inserted rows.
+    - `account-admin-changes.test.ts`: `account_email_invited`'s new text.
+    - `account-deactivation.test.ts`, `invitation-projects.test.ts`, `account-demotion-invitations.test.ts`: a cancelled sender's invitation answers `invitation_cancelled`.
+    - `invitation-routes.test.ts`: `invitation_cancelled`, and the three routes in its route sweep.
+    - `invitation-store.test.ts`: `link_id` in the row, and `cancelInvitation` among the operations that write invitations.
+    - `route-classes.test.ts`, `signin-declarations.test.ts`: the new routes.
+    - `tests/invitation-client.test.mjs`: the mapping.
+    - `browser-tests/account-state.spec.mjs` "Demoted with link shown" and `browser-tests/user-detail.spec.mjs` line 46: the new texts, and only those.
+  - Not in that list. Each was forced by a sweep over every operation or route, and none changes what an earlier test asserts:
+    - `account-admin-store.test.ts`: the route map and inputs for the two new operations.
+    - `project-store.test.ts`: its `INVITATION_ROUTES` pin, and `cancelInvitation` in its route-acceptance sweep (review V1).
+    - `two-step-routes.test.ts`: the reply sweep.
+    - `account-store.test.ts`, `setup-store.test.ts`, `signin-store.test.ts`, `two-step-store.test.ts`: the operation lists; the last two also gain fixtures for the new operations.
+- **Checks** (targeted local checks; the whole browser suite runs in CI on the story's pull request). After the review patches, each run alone: `npm run typecheck` clean; `npm test` 556 passed, 0 failed; `npm run test:server` 66 files, 1,096 tests passed; `npm run build` passed. Before the patches the same four passed (556 unit tests; 66 files, 1,096 server tests).
+  - Browser, each project alone on the machine, on the tree before the review patches (the patches touched only three server test files): `account-state.spec.mjs`, `user-detail.spec.mjs`, and `invitation.spec.mjs` (added by the orchestrator's ruling, run unchanged).
+  - Chromium: 79 passed (8.3 min). WebKit iPhone: 79 passed (6.7 min).
+  - Playwright output went to a scratch folder outside the repository.
+- **Not run:** the rest of the browser suite, `npm run smoke:selfhost`, `npm run test:sites`. No Wrangler, Cloudflare, GitHub or Jira call was made. `npm ci` installed `node_modules` from the lockfile; no dependency changed.
+- **Local installations must be re-created.** `password_resets` is a new table and `invitations.link_id` a new `NOT NULL` column, with no conversion (standing rule 8). An installation made before this build has no `link_id`, so every invite fails, and it has no reset link table. Delete `site-studio/.wrangler/` in each checkout and set the installation up again; CI servers are fresh each run. This worktree had no `.wrangler/` state; nothing was deleted.
+- **Leftover notes for the orchestrator:**
+  1. For spec 2: `ResetLinkStore.cancel` uses the live condition without the active-account join that `liveLinks` and `liveLinkOf` use. A link of an inactive account left live by a direct write could therefore be cancelled though no list shows it; the routes cannot reach this, because deactivation cancels such links. Spec 2's read and use refuse an inactive account's link `reset_link_cancelled` (D-22); keep the conditions in step there (review B12).
+  2. For spec 6: the accept path's cancelled view has no page-level test (deferred in `deferred-work.md`, 2026-12-04; review V2/B2).
+  3. `newLinkId` lives in `resetLinkStore.ts`, and `invitationStore.ts` imports it from there. It is harmless; noted for whoever adds a third kind of link (review B6).
+  4. The amended `accounts` and `accountDetail` summaries were composed from `wording.md`'s "as story 1.10's, adding …" lines; Kevin has not seen their exact text.
+
+## Review Triage Log
+
+Three review layers ran, each a fresh subagent on `opus` at **medium** effort (Kevin's explicit instruction): Blind Hunter (13 findings), Edge Case Hunter (2 findings), Verification Gap (2 gaps and 2 other findings). There was one round. The re-engaged implementation subagent applied the four patches; one finding was deferred and the rest rejected. No breakage was in place while the reviewers read.
+
+| # | Layer | Finding | Verdict | Route / evidence |
+|---|---|---|---|---|
+| V1 / V-other-1 / B11 | gap, blind | `cancelInvitation` dropped from `project-store.test.ts`'s route-acceptance sweep; the comment there claimed a sweep elsewhere that does not exist | medium | Patch: `cancelInvitation` back in the sweep with a live invitation's link id, `invitationCancel` and `accountResetLinkCancel` among the other routes; comment corrected |
+| V2 / B2 | gap, blind | The accept path's cancelled view (`onUnusable(result.message)`) has no page-level test | medium | Defer: the fix is a test in `browser-tests/invitation.spec.mjs`, which the frozen Never line excludes from spec 1; `deferred-work.md` entry, owner spec 6 |
+| V-other-2 / B8 | gap, blind | Dangling comment "An invitation's link id is not a reset link's." with no entry after it in `link-cancel.test.ts` | low | Patch: comment deleted (the case is in the own-kind test) |
+| B10 | blind | `link-cancel.test.ts` "Cancel gone" title names a replaced case its loop lacks | low | Patch: the title now points to the separate "Replaced invitation" test |
+| B9 | blind | The boundary test's comment in `reset-links.test.ts` says an issue 1 ms before the boundary replaces a link; the code does not do that | low | Patch: the comment now describes the code (the second issue finds no live link; the third at T + 24 h finds the second expired and prunes) |
+| B1 | blind | `InvitationPage.jsx` changed outside the spec's Never list | false | Ruled (a) by the orchestrator, 2026-12-04; recorded above as a deviation |
+| B3 | blind | The title of `account-state.spec.mjs:443`, "the link then no longer works", is stale | false | A cancelled link does no longer work; the title stays true |
+| B4 / E1 | blind, edge | `headingAndDetail` splits refusal prose on ". "; a one-sentence message would show ".." and an empty detail | low | Rejected: both messages passed (`invitation_unusable`, `invitation_cancelled`) have two sentences; story 1.4's code split the same way; a guard adds a branch for a case nothing reaches |
+| B5 | blind | Reply schemas type link ids as `z.string()` rather than `linkIdField` | low | Rejected: every id comes from `newLinkId`, which checks its length; the import would be circular (`resetLink.ts` imports `accounts.ts`) |
+| B6 | blind | `invitationStore.ts` imports `newLinkId` from `resetLinkStore.ts` | low | Rejected: no caller diverges; leftover note 3 |
+| B7 | blind | Duplicated cancel input schemas and test helpers | low | Rejected: two identical one-line schemas for D-10's two routes; no named drift |
+| B12 | blind | `cancel` uses "live" without the active-account join of the lists | low | Rejected: the routes cannot reach it (deactivation cancels the links); leftover note 1 for spec 2 |
+| B13 | blind | `cancelResetLink` filed under `ACCOUNT_ADMIN_ROUTES` but calls the store directly; `cancelInvitation` under `INVITATION_ROUTES` | low | Rejected: each sits with its kind's routes; the sweep gap this made easy to miss (V1) is patched |
+| E2 | edge | The sweep in `invitation-routes.test.ts` would throw a TypeError, not an assertion, if no invitation existed | low | Rejected: test ergonomics only; the fixture always creates one |

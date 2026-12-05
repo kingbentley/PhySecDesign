@@ -459,12 +459,12 @@ test("Demoted with link shown: a panel showing a just-made link closes on the de
   await expect(inviteButton(page)).toBeFocused();
   await menuOffersAdministration(page, false, "a standard user is not offered Administration");
   expect(await documentMarked(page), "the page did not reload").toBe(true);
-  // The demotion cancelled the invitation (D-8 as extended on 2026-12-03). The link names the
-  // server's http:// origin; its path and fragment are opened on the https:// origin, as
-  // invitation.spec.mjs does.
+  // The demotion cancelled the invitation (D-8 as extended on 2026-12-03), so its page says so (story
+  // 1.11, D-8: invitation_cancelled's text). The link names the server's http:// origin; its path and
+  // fragment are opened on the https:// origin, as invitation.spec.mjs does.
   const address = new URL(made);
   await page.goto(`${origin}${address.pathname}${address.hash}`);
-  await expect(page.getByRole("heading", { name: "This invitation link no longer works." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "This invitation was cancelled and is no longer valid." })).toBeVisible();
   await expectAccessible(page);
 });
 

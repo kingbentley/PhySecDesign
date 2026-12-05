@@ -76,6 +76,10 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   accountRename: "administratorOnly",
   accountEmail: "administratorOnly",
   accountSignOut: "administratorOnly",
+  // Story 1.11, spec 1 (D-2, D-10): issuing a reset link and cancelling either kind of link.
+  accountResetLink: "administratorOnly",
+  accountResetLinkCancel: "administratorOnly",
+  invitationCancel: "administratorOnly",
 };
 
 /** The input keys that would name an actor (criterion 17): the actor comes only from the gate (D-8). */
@@ -183,8 +187,12 @@ describe("the route classes (story 1.8, D-3)", () => {
       "accountPassword",
       "accountReactivate",
       "accountRename",
+      "accountResetLink",
+      "accountResetLinkCancel",
       "accountRole",
       "accountSignOut",
+      // Story 1.11 (D-10): cancelling an invitation is bound to the page's account.
+      "invitationCancel",
       // Story 1.10 (D-6): the invite is bound to the page's account.
       "invite",
       "projectCreate",

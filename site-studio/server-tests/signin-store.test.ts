@@ -839,6 +839,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "accountSessions",
       "addProjectMember",
       "admit",
+      "cancelInvitation",
+      "cancelResetLink",
       "changeAccountEmail",
       "changeAccountRole",
       "changeName",
@@ -855,6 +857,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "endOtherSessions",
       "endSession",
       "invitationInfo",
+      "issueResetLink",
       "listAccounts",
       "listProjects",
       "projectMembers",
@@ -1039,6 +1042,29 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         const otherId = await seedUser(name, "sol@acme.test", { userName: "Sol Other" });
         await signInAt(name, "sol@acme.test", Date.now());
         return { gate: gateInputFor("accountSignOut", live.cookies, { account: live.done.account.id }), userId: otherId };
+      },
+      // Story 1.11, spec 1: a reset link issued for an account of its own, signed in before the
+      // snapshot, whose session it leaves (criterion 3); a reset link and an invitation of their own,
+      // made before the snapshot, each cancelled by its link id. None changes the sessions table.
+      issueResetLink: async () => {
+        const otherId = await seedUser(name, "rex@acme.test", { userName: "Rex Other" });
+        await signInAt(name, "rex@acme.test", Date.now());
+        return { gate: gateInputFor("accountResetLink", live.cookies, { account: live.done.account.id }), userId: otherId };
+      },
+      cancelResetLink: async () => {
+        const otherId = await seedUser(name, "cat@acme.test", { userName: "Cat Other" });
+        const gate = gateInputFor("accountResetLink", live.cookies, { account: live.done.account.id });
+        const issued = await call("issueResetLink", { gate, userId: otherId });
+        if (!issued.ok) throw new Error(issued.body.error.code);
+        return { gate: gateInputFor("accountResetLinkCancel", live.cookies, { account: live.done.account.id }), linkId: (issued.value as { linkId: string }).linkId };
+      },
+      cancelInvitation: async () => {
+        const created = await call("createInvitation", { email: "cancelled@acme.test", name: "Cancelled Person", role: "standard", gate: gateInputFor("invite", live.cookies, { account: live.done.account.id }) });
+        if (!created.ok) throw new Error(created.body.error.code);
+        const { link_id: linkId } = await runInDurableObject(stubFor(name), (_instance, state) =>
+          state.storage.sql.exec<{ link_id: string }>(`SELECT link_id FROM invitations WHERE email = 'cancelled@acme.test'`).one(),
+        );
+        return { gate: gateInputFor("invitationCancel", live.cookies, { account: live.done.account.id }), linkId };
       },
     };
     const changed: string[] = [];

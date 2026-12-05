@@ -1275,6 +1275,44 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
           return { gate: gateInputFor("accountSignOut", sessionCookies(), { account: done!.account.id }), userId: other.id };
         },
       ],
+      // Story 1.11, spec 1: a reset link issued for an account of its own with an unconfirmed set-up,
+      // written before the snapshot, which it leaves (two-step unchanged, criterion 3); a reset link
+      // and an invitation of their own, each cancelled by its link id. None changes a two-step table.
+      [
+        "issueResetLink",
+        async () => {
+          const other = await seedUser(name, "rex@acme.test");
+          await runInDurableObject(stubFor(name), (_instance, state) =>
+            void state.storage.sql.exec(
+              `INSERT INTO ${TWO_STEP_SETUPS_TABLE} (account_id, setup_id, secret_ciphertext, expires_at) VALUES (?, ?, 'v1.made-up', ?)`,
+              other.id,
+              "9".repeat(32),
+              Date.now() + TWO_STEP_SETUP_TTL_MS,
+            ),
+          );
+          return { gate: gateInputFor("accountResetLink", sessionCookies(), { account: done!.account.id }), userId: other.id };
+        },
+      ],
+      [
+        "cancelResetLink",
+        async () => {
+          const other = await seedUser(name, "cat@acme.test");
+          const issued = await call("issueResetLink", { gate: gateInputFor("accountResetLink", sessionCookies(), { account: done!.account.id }), userId: other.id });
+          if (!issued.ok) throw new Error(`cancelResetLink fixture: ${issued.body.error.code}`);
+          return { gate: gateInputFor("accountResetLinkCancel", sessionCookies(), { account: done!.account.id }), linkId: (issued.value as { linkId: string }).linkId };
+        },
+      ],
+      [
+        "cancelInvitation",
+        async () => {
+          const created = await call("createInvitation", { email: "cancelled@acme.test", name: "Cancelled Person", role: "standard", gate: gateInputFor("invite", sessionCookies(), { account: done!.account.id }) });
+          if (!created.ok) throw new Error(`cancelInvitation fixture: ${created.body.error.code}`);
+          const { link_id: linkId } = await runInDurableObject(stubFor(name), (_instance, state) =>
+            state.storage.sql.exec<{ link_id: string }>(`SELECT link_id FROM invitations WHERE email = 'cancelled@acme.test'`).one(),
+          );
+          return { gate: gateInputFor("invitationCancel", sessionCookies(), { account: done!.account.id }), linkId };
+        },
+      ],
       ["endSession", async () => ({ cookies: sessionCookies() })],
     ];
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());

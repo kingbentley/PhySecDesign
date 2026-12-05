@@ -300,15 +300,15 @@ describe("deactivation ends everything in flight (story 1.9, criteria 3 and 10; 
     expect(await read.json()).toEqual({ signedIn: false, installationName: "Acme Security" });
   });
 
-  it("refuses the cancelled invitation's read and accept invitation_unusable, before and after the sender's reactivation", async () => {
+  it("refuses the cancelled invitation's read and accept invitation_cancelled (story 1.11, D-8, D-9), before and after the sender's reactivation", async () => {
     const { admin, eve, invitationSecret } = await scene("invitation");
     const { installed } = admin;
     expect((await deactivate(admin, eve.accountId, 1)).status).toBe(200);
     const tryLink = async () => {
       const read = await post(installed.env, ROUTES.invitationRead.path, { secret: invitationSecret });
-      expect((await refusalOf(read, [invitationSecret])).code).toBe("invitation_unusable");
+      expect((await refusalOf(read, [invitationSecret])).code).toBe("invitation_cancelled");
       const accepted = await post(installed.env, ROUTES.acceptInvite.path, { secret: invitationSecret, name: "Ivy Invited", password: "another made-up passphrase" });
-      expect((await refusalOf(accepted, [invitationSecret])).code).toBe("invitation_unusable");
+      expect((await refusalOf(accepted, [invitationSecret])).code).toBe("invitation_cancelled");
     };
     await tryLink();
     expect((await reactivate(admin, eve.accountId, 2)).status).toBe(200);
