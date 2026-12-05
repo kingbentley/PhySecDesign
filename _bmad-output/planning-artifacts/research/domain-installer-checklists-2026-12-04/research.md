@@ -1456,28 +1456,3 @@ Every inline [n] resolves here. "Kind" is the researcher's primary or secondary 
 | [191] | Bosch B9512G manual (p.15); Honeywell MPA2 manual (p.13); DSC battery replacement: Bosch control panel manual and DSC support advise replacing standby batteries every 3 to 5 years; Honeywell MPA2 access control manual... | [Bosch; Honeywell; Alert360 (dealer)](https://www.manualslib.com/manual/1777753/Bosch-B9512g.html?page=15) | n.d. | 2026-12-04 | primary (manufacturer manuals via mirror) | medium |
 | [192] | FG-1625R install guide; Alarm Grid FAQ: Honeywell advises testing the FG-1625R/RT glassbreak at least once a year. A dealer adds retesting whenever the room's acoustics change,... | [Honeywell; Alarm Grid](https://www.alarmgrid.com/documents/honeywell-fg1625r-install-guide) | n.d. | 2026-12-04 | primary/secondary | medium |
 | [193] | Manage template and inspection access rules (help article; help.safetyculture.com now redirects to help.mitti.com): SafetyCulture controls templates per user or group with three access levels: Conduct; Conduct and edit (content and access rules); and... | [SafetyCulture](https://help.mitti.com/000137) | updated 2026-11-23 | 2026-12-04 | primary | high |
-
-
-## 3. The starter library
-
-### How to read it
-
-- Each checklist names what it **applies to** (a device type, a door, a bus, a closet, a system or a task), who **ticks** it, and which items a **designer reviews**.
-- Each item is phrased as something observable, with the expected result where one exists. Its **phase** is Inst (Installation), Conf (Configuration) or Test (Testing), matching the plan's three groups.
-- **Conf.** is the confidence mark (H, M, L, U; see section 1). **Varies by** names what changes the item or its value (country, code edition, manufacturer, project). A dash means no variation was found.
-- **Src** cites the source appendix. "(derived)" means arithmetic from a cited rule, not a quoted figure.
-- Manufacturer figures in an item (for example "VISTA example: 2 kΩ") are hints for whoever defines the project's check, not values the application should supply (see insight 4).
-- Items marked **U** are kept because installers commonly do them, but no source was found this run. They should ship as "define for your project", or be dropped.
-
-
-
-Packs that should ship off by default: **US egress locking** (D2), **UK fire release** (D6 items 8 and 9), **CP-01** (I6), **UK and EU intrusion** (the grade, transmission-category, confirmation and bell cut-off items in I1, I3, I4, I5 and I7), and **US federal buyer** (X5 item 17).
-
-What this adds beyond the examples Kevin gave (OSDP keys, install mode, re-testing, camera and network configuration, panels, 120 Ω termination):
-
-- **Door and egress safety:** the door as a test unit (D4), egress-code locking (D2), fire release (D6) and lock suppression (D1).
-- **Hardening and credential risk:** device and switch hardening as one baseline (X5, N2), legacy credential risk (D7) and Wiegand risk (A2).
-- **Video quality:** image verification on recordings by day and night (V3) and retention proved after the period (V7).
-- **Intrusion process:** monitoring-centre test etiquette (I5) and false-alarm settings (I6).
-- **Cabling and premises:** cable certification and fibre inspection (N4, N5) and closet readiness (X4).
-- **Lifecycle tasks:** bench staging (T1), decommissioning and reader re-keying on swap (T2), integration tests (T3), the handover account and credential steps (T4) and maintenance against the commissioning baseline (T5).
