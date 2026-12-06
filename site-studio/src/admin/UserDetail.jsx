@@ -747,7 +747,9 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         {person.active
           ? <StateChip kind="active">{USERS_MESSAGES.active}</StateChip>
           : <StateChip kind="deactivated">{USERS_MESSAGES.deactivated}</StateChip>}
-        <TwoStepChip state={twoStepState(person)}/>
+        {/* Read as "Two-step verification: On": the header has no heading or column to name it
+            (Claude, accepted on Kevin's instruction, 2026-12-05). */}
+        <TwoStepChip state={twoStepState(person)} prefix={`${SEC.sections.twoStep}: `}/>
       </div>
       <Memberships person={person}/>
       <p ref={statusRef} role="status" tabIndex={-1} className="user-detail-status">{status}</p>

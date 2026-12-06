@@ -48,6 +48,8 @@ const RESET_DETAIL = "Their authenticator app and recovery codes stop working. T
 const RESET_DETAIL_REQUIRED = "Their authenticator app and recovery codes stop working. Two-step verification is required for them, so they must set it up again before doing anything else, from their next request.";
 const REQUIRE_DETAIL = "If they have not set it up, they must do so before anything else, from their next request.";
 const REQUIRED_CHIP = "Required but not set up";
+/** The header chip's visually hidden prefix: the section heading's own text. */
+const HEADER_PREFIX = { prefix: "Two-step verification: " };
 const NO_ANSWER = "Not saved: there was no answer from the server. Read this person again before trying once more.";
 const READ_FIRST = "Not saved: this person was read again first. Check what is shown, then try once more.";
 const RENAME_PATH = "/api/v1/accounts/name";
@@ -106,9 +108,14 @@ function watchPosts(page, path) {
   return bodies;
 }
 
-/** The chip shows `label` and exactly one icon of its own kind (`on`, `off` or `required`). */
-async function expectChip(chip, label, kind) {
-  await expect(chip).toHaveText(label);
+/**
+ * The chip shows `label` and exactly one icon of its own kind (`on`, `off` or `required`). With
+ * `prefix` (the detail's header), the prefix is read before the label and visually hidden.
+ */
+async function expectChip(chip, label, kind, { prefix = null } = {}) {
+  await expect(chip).toHaveText(`${prefix ?? ""}${label}`);
+  if (prefix) await expect(chip.locator(".sr-only")).toHaveText(prefix);
+  else await expect(chip.locator(".sr-only")).toHaveCount(0);
   await expect(chip).toHaveClass(new RegExp(`\\busers-twostep-${kind}\\b`));
   await expect(chip.locator("svg")).toHaveCount(1);
   await expect(chip.locator("svg")).toHaveAttribute("aria-hidden", "true");
@@ -408,7 +415,7 @@ test("Reset two-step: on an account with two-step on, Reset asks first (focus on
   const admin = await accountThroughApi(playwright, origin, { email: emailFor("resets", testInfo), name: "Rex Resets", role: "administrator" });
   const person = await accountThroughApi(playwright, origin, { email: emailFor("resettarget", testInfo), name: "Ria Reset", role: "standard", twoStep: true });
   await openDetail(page, origin, admin, person);
-  await expectChip(chipIn(summary(page)), "On", "on");
+  await expectChip(chipIn(summary(page)), "On", "on", HEADER_PREFIX);
   await expectChip(chipIn(twoStepSection(page)), "On", "on");
   await expect(twoStepSection(page)).not.toContainText(REQUIRED_LINE);
   const question = "Reset Ria Reset's two-step verification?";
@@ -427,7 +434,7 @@ test("Reset two-step: on an account with two-step on, Reset asks first (focus on
   await step(page, question).getByRole("button", { name: "Reset two-step verification", exact: true }).click();
   await expect(statusLine(page)).toHaveText(RESET_DONE);
   expect(await focusedOnAppear(page, RESET_DONE), "focus on the status as it appears").toBe(true);
-  await expectChip(chipIn(summary(page)), "Off", "off");
+  await expectChip(chipIn(summary(page)), "Off", "off", HEADER_PREFIX);
   await expectChip(chipIn(twoStepSection(page)), "Off", "off");
   await expect(resetButton(page)).toHaveCount(0);
   expect(posts, "one reset, no version (D-3)").toEqual([{ accountId: expect.any(String), userId: person.id }]);
@@ -476,7 +483,7 @@ test("Require: on a person without two-step, Require asks first; Confirm says \"
   await expect(statusLine(page)).toHaveText(REQUIRED_DONE);
   expect(await focusedOnAppear(page, REQUIRED_DONE), "focus on the status as it appears").toBe(true);
   expect(posts, "one requirement with the version read (D-3)").toEqual([{ accountId: expect.any(String), userId: person.id, required: true, version: expect.any(Number) }]);
-  await expectChip(chipIn(summary(page)), REQUIRED_CHIP, "required");
+  await expectChip(chipIn(summary(page)), REQUIRED_CHIP, "required", HEADER_PREFIX);
   await expectChip(chipIn(twoStepSection(page)), REQUIRED_CHIP, "required");
   await expect(twoStepSection(page)).toContainText(REQUIRED_LINE);
   await expect(removeButton(page)).toBeVisible();

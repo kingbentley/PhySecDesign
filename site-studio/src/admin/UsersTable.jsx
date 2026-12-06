@@ -33,13 +33,17 @@ const TWO_STEP_ICONS = new Map([
   ['required', { Icon: Warning, weight: 'fill', shape: 'warning' }],
 ]);
 
-/** The two-step chip: `state` is 'on', 'off' or 'required' (`twoStepState`). The user's detail reuses it. */
-export function TwoStepChip({ state }) {
+/**
+ * The two-step chip: `state` is 'on', 'off' or 'required' (`twoStepState`). The user's detail reuses
+ * it; where nothing beside it names it (the detail's header), `prefix` is read to assistive
+ * technology before the label and not shown.
+ */
+export function TwoStepChip({ state, prefix = null }) {
   const { Icon, weight, shape } = TWO_STEP_ICONS.get(state) ?? TWO_STEP_ICONS.get('off');
   const kind = TWO_STEP_ICONS.has(state) ? state : 'off';
   return (
     <span className={`users-chip users-twostep users-twostep-${kind}`}>
-      <Icon size={16} weight={weight} aria-hidden="true" data-shape={shape}/>{twoStepLabel(kind)}
+      <Icon size={16} weight={weight} aria-hidden="true" data-shape={shape}/>{prefix && <span className="sr-only">{prefix}</span>}{twoStepLabel(kind)}
     </span>
   );
 }
