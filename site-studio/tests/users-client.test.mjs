@@ -702,3 +702,28 @@ describe("spec 6: Unused links", () => {
     assert.equal(sent, 1);
   });
 });
+
+// Story 1.11, spec 7 (D-17): the reads that fetch outside `postJson` raise the set-up-only event
+// once for a `two_step_setup_required` refusal; their outcomes are unchanged.
+describe("the set-up-only event (story 1.11, spec 7)", () => {
+  test("readUsers and readDetail raise it once for two_step_setup_required, and not for other replies", async () => {
+    const { TWO_STEP_SETUP_REQUIRED_EVENT } = await import("../src/twoStepRequired.js");
+    const target = new EventTarget();
+    let raised = 0;
+    target.addEventListener(TWO_STEP_SETUP_REQUIRED_EVENT, () => { raised += 1; });
+    globalThis.window = target;
+    try {
+      const refused = async () => reply(403, refusal("two_step_setup_required"));
+      const before = usersOutcome(403, refusal("two_step_setup_required"), USERS);
+      assert.deepEqual(await readUsers({ fetcher: refused, loadRules }), before);
+      assert.equal(raised, 1);
+      await readDetail("u1", { fetcher: refused, loadRules: async () => ({ accountDetailReply: USERS }) });
+      assert.equal(raised, 2);
+      await readUsers({ fetcher: async () => reply(200, BODY), loadRules });
+      await readUsers({ fetcher: async () => reply(401, refusal("not_signed_in")), loadRules });
+      assert.equal(raised, 2);
+    } finally {
+      delete globalThis.window;
+    }
+  });
+});

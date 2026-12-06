@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X } from '@phosphor-icons/react';
+import { Warning, X } from '@phosphor-icons/react';
 import { normaliseCode } from '../../shared/twoStep.ts';
 import { readSession } from '../admin/setupState.js';
 import { openLayer } from '../modalLayer.js';
+import { TWO_STEP_DIALOG_OPENED_EVENT } from '../twoStepRequired.js';
 import { ruleItems } from '../admin/invitationRules.js';
 import TwoStepSetup, { Alert, CodeField, Heading, PasswordField, RecoveryCodes } from './TwoStepSetup.jsx';
 import { TWO_STEP_MESSAGES, freshRecoveryCodes, readTwoStepState, recoveryCodesLeftLine, turnOffTwoStep } from './twoStepClient.js';
@@ -41,16 +42,28 @@ const KEPT_VIEWS = new Set(['setup', 'fresh', 'codes', 'off']);
 // The unsaved name's state beside the field (story 1.6, spec 8; D-14).
 const NOT_SAVED = 'Not saved yet.';
 
-/** The On or Off chip: a label and a shape, never colour alone (standing rule 3). */
-function StateChip({ on }) {
+// Story 1.11 (spec 7, D-18; wording.md): the two-step section's line while an administrator requires
+// it, and the chip's third value, as in Users (D-19).
+const REQUIRED_LINE = 'Required by an administrator.';
+const REQUIRED_CHIP = 'Required but not set up';
+// Read to assistive technology just before the chip, whose label alone does not say what it is about
+// (the section's heading, wording.md; as the user's detail names its chip, spec 5). Outside the chip,
+// so the chip's own text stays its label.
+const CHIP_PREFIX = 'Two-step verification: ';
+
+/**
+ * The two-step chip: On, Off, or (story 1.11, D-18) Required but not set up while required and off;
+ * a label and a shape, never colour alone (standing rule 3). The warning triangle is Users' shape.
+ */
+function StateChip({ on, required = false }) {
+  const kind = on ? 'on' : required ? 'required' : 'off';
+  let shape;
+  if (kind === 'on') shape = <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M4.5 8.2l2.3 2.3 4.7-4.8" fill="none" stroke="#fff" strokeWidth="2"/></svg>;
+  else if (kind === 'required') shape = <Warning size={16} weight="fill" aria-hidden="true" data-shape="warning"/>;
+  else shape = <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="2"/></svg>;
   return (
-    <span className={on ? 'two-step-chip two-step-chip-on' : 'two-step-chip two-step-chip-off'} data-testid="two-step-chip" data-state={on ? 'on' : 'off'}>
-      {on ? (
-        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M4.5 8.2l2.3 2.3 4.7-4.8" fill="none" stroke="#fff" strokeWidth="2"/></svg>
-      ) : (
-        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="2"/></svg>
-      )}
-      {on ? 'On' : 'Off'}
+    <span className={`two-step-chip two-step-chip-${kind}`} data-testid="two-step-chip" data-state={kind}>
+      {shape}{kind === 'on' ? 'On' : kind === 'required' ? REQUIRED_CHIP : 'Off'}
     </span>
   );
 }
@@ -604,10 +617,11 @@ function TurnOffForm({ email, onOff, onCancel, onSessionLost, onBusy }) {
 
 /** The two-step section's resting view: the chip and what can be done, by the state read (D-21). */
 function Overview({ state, notice, onTurnOn, onFresh, onTurnOff }) {
-  const { enabled, recoveryCodesRemaining, availability } = state;
+  const { enabled, recoveryCodesRemaining, availability, required = false } = state;
   return (
     <div className="two-step-overview">
-      <StateChip on={enabled}/>
+      <p className="two-step-chip-line"><span className="sr-only">{CHIP_PREFIX}</span><StateChip on={enabled} required={required}/></p>
+      {required && <p className="two-step-text" data-testid="two-step-required">{REQUIRED_LINE}</p>}
       {notice && <p className="two-step-notice" role="status">{notice}</p>}
       {availability === 'no_key' && <p className="two-step-text" data-testid="two-step-availability">{TWO_STEP_MESSAGES.noKey}</p>}
       {availability === 'key_mismatch' && (
@@ -689,6 +703,16 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
     if (live.current) setBusy(busyCount.current > 0);
   }, []);
   const close = useCallback(() => { if (busyCount.current === 0) onClose(); }, [onClose]);
+  // Story 1.11, spec 7 (D-17): the set-up-only dialog opened over the page; My account closes at
+  // once, whatever is in flight (only set-up's own requests are let through for such a session, and
+  // the dialog holds set-up), so the dialog is the only one open.
+  const onCloseNow = useRef(onClose);
+  onCloseNow.current = onClose;
+  useEffect(() => {
+    const closeNow = () => onCloseNow.current();
+    window.addEventListener(TWO_STEP_DIALOG_OPENED_EVENT, closeNow);
+    return () => window.removeEventListener(TWO_STEP_DIALOG_OPENED_EVENT, closeNow);
+  }, []);
   const live = useRef(true);
   const generation = useRef(0);
   const accountGeneration = useRef(0);

@@ -53,7 +53,7 @@ function refusalMessage(error, code) {
 /**
  * The keys a completed sign-in's reply may carry beside `name` (story 1.11, spec 2; review A3): the
  * once-only password-reset notice and two-step offer. The notice is returned with the name (spec 4,
- * D-6); the offer is accepted and ignored until spec 7 shows it.
+ * D-6), and so is the offer when it is true (spec 7, D-14).
  */
 const SIGNED_IN_EXTRAS = ['passwordReset', 'offerTwoStep'];
 
@@ -66,15 +66,18 @@ function isSignedInBody(body) {
 /**
  * The completed sign-in for a body `isSignedInBody` accepted: `{ kind: 'signedIn', name }`, with
  * `passwordReset: { by, at }` (who issued the reset link, by their name at issue, and when it was
- * used) when the reply carries a notice of that shape (D-6). A notice of any other shape is dropped:
- * the sign-in itself completed.
+ * used) when the reply carries a notice of that shape (D-6), and `offerTwoStep: true` when the reply
+ * offers two-step set-up (story 1.11, spec 7; D-14). A notice of any other shape, or an offer other
+ * than `true`, is dropped: the sign-in itself completed.
  */
 function signedIn(body) {
+  const result = { kind: 'signedIn', name: body.name };
   const notice = body.passwordReset;
   if (notice && typeof notice === 'object' && typeof notice.by === 'string' && typeof notice.at === 'string' && !Number.isNaN(Date.parse(notice.at))) {
-    return { kind: 'signedIn', name: body.name, passwordReset: { by: notice.by, at: notice.at } };
+    result.passwordReset = { by: notice.by, at: notice.at };
   }
-  return { kind: 'signedIn', name: body.name };
+  if (body.offerTwoStep === true) result.offerTwoStep = true;
+  return result;
 }
 
 /**

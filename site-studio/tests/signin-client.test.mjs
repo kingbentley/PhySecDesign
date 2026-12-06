@@ -82,14 +82,18 @@ describe("the second step (story 1.5, spec 8, D-12, D-13)", () => {
     assert.deepEqual(secondStepOutcome(200, null), { kind: "refused", message: SIGN_IN_MESSAGES.other });
   });
 
-  // Story 1.11, spec 2 (review A3) and spec 4 (D-6): the replies' optional notice and offer are
-  // accepted; spec 4 returns the notice with the name, and the offer stays ignored until spec 7.
-  test("Page parser: a sign-in or second-step reply with passwordReset returns the notice with the name; offerTwoStep is still ignored", () => {
+  // Story 1.11, spec 2 (review A3), spec 4 (D-6) and spec 7 (D-14): the replies' optional notice and
+  // offer are accepted; the notice is returned with the name, and so is the offer when it is true.
+  test("Page parser: a sign-in or second-step reply with passwordReset returns the notice with the name; offerTwoStep: true is returned too", () => {
     const passwordReset = { by: "Ann Admin", at: "2026-12-05T10:00:00.000Z" };
     for (const outcome of [signInOutcome, secondStepOutcome]) {
       assert.deepEqual(outcome(200, { name: "Robin", passwordReset }), { kind: "signedIn", name: "Robin", passwordReset });
-      assert.deepEqual(outcome(200, { name: "Robin", passwordReset, offerTwoStep: true }), { kind: "signedIn", name: "Robin", passwordReset });
-      assert.deepEqual(outcome(200, { name: "Robin", offerTwoStep: true }), { kind: "signedIn", name: "Robin" });
+      assert.deepEqual(outcome(200, { name: "Robin", passwordReset, offerTwoStep: true }), { kind: "signedIn", name: "Robin", passwordReset, offerTwoStep: true });
+      assert.deepEqual(outcome(200, { name: "Robin", offerTwoStep: true }), { kind: "signedIn", name: "Robin", offerTwoStep: true });
+      // Spec 7: anything but `true` is no offer, and there is then no `offerTwoStep` key at all.
+      for (const odd of [false, "true", 1, null]) {
+        assert.deepEqual(outcome(200, { name: "Robin", offerTwoStep: odd }), { kind: "signedIn", name: "Robin" });
+      }
       // Without a notice there is no `passwordReset` key at all.
       assert.equal(Object.hasOwn(outcome(200, { name: "Robin" }), "passwordReset"), false);
       // A notice of another shape is dropped: the sign-in itself completed.
@@ -355,6 +359,14 @@ describe("start-up reads", () => {
     // A field a later story adds is ignored.
     assert.deepEqual(await readSession(reply(200, { signedIn: true, name: "Robin", accountId: "acc-1", role: "administrator", installationName: "Harbourside", team: "x" })),
       { kind: "signedIn", name: "Robin", accountId: "acc-1", role: "administrator", installationName: "Harbourside" });
+    // Story 1.11, spec 7 (D-16, D-17): a session that must set up two-step verification first says so;
+    // any other value is no requirement, and there is then no key at all.
+    assert.deepEqual(await readSession(reply(200, { signedIn: true, name: "Robin", accountId: "acc-1", role: "standard", installationName: "Harbourside", twoStepSetupRequired: true })),
+      { kind: "signedIn", name: "Robin", accountId: "acc-1", role: "standard", installationName: "Harbourside", twoStepSetupRequired: true });
+    for (const odd of [false, "true", 1, null]) {
+      assert.deepEqual(await readSession(reply(200, { signedIn: true, name: "Robin", accountId: "acc-1", role: "standard", installationName: "Harbourside", twoStepSetupRequired: odd })),
+        { kind: "signedIn", name: "Robin", accountId: "acc-1", role: "standard", installationName: "Harbourside" });
+    }
     // A signed-in reply without the identifier or a known role cannot be checked (review finding 2).
     assert.deepEqual(await readSession(reply(200, { signedIn: true, name: "Robin", installationName: "Harbourside" })), { kind: "unknown" });
     assert.deepEqual(await readSession(reply(200, { signedIn: true, name: "Robin", accountId: "acc-1", installationName: "Harbourside" })), { kind: "unknown" });

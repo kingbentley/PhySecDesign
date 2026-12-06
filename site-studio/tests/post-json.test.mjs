@@ -66,3 +66,26 @@ test("a body cut off before its end is marked unreadable, unlike one that is rea
     status: 200, body: null, bodyUnreadable: true, retryAfter: null,
   });
 });
+
+// Story 1.11, spec 7 (D-17): a refusal `two_step_setup_required` raises the page's event once, after
+// the reply is parsed; the reply itself is returned unchanged, so no caller's outcome changes.
+test("a two_step_setup_required refusal raises the set-up-only event once and is returned as it came", async () => {
+  const { TWO_STEP_SETUP_REQUIRED_EVENT } = await import("../src/twoStepRequired.js");
+  const target = new EventTarget();
+  let raised = 0;
+  target.addEventListener(TWO_STEP_SETUP_REQUIRED_EVENT, () => { raised += 1; });
+  globalThis.window = target;
+  try {
+    const body = { error: { code: "two_step_setup_required", message: "Set up two-step verification to continue." } };
+    const refused = async () => new Response(JSON.stringify(body), { status: 403 });
+    assert.deepEqual(await postJson(refused, URL, BODY, { timeoutMs: 1000, loadHeaders }), { status: 403, body, retryAfter: null });
+    assert.equal(raised, 1);
+    const other = async () => new Response('{"error":{"code":"not_signed_in"}}', { status: 401 });
+    await postJson(other, URL, BODY, { timeoutMs: 1000, loadHeaders });
+    const ok = async () => new Response('{"name":"Robin"}', { status: 200 });
+    await postJson(ok, URL, BODY, { timeoutMs: 1000, loadHeaders });
+    assert.equal(raised, 1);
+  } finally {
+    delete globalThis.window;
+  }
+});
