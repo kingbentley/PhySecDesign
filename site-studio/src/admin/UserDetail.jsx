@@ -476,8 +476,14 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         // A deactivation cancels the person's reset links (story 1.11, D-22), and so does a promotion
         // (D-22 extended, 2026-12-06): the panel goes, and the waiting link with it, which the bare
         // entry merged above would otherwise keep, also after a Reactivate (whole-story review,
-        // finding 2).
-        if (change === 'deactivate' || (change === 'role' && result.entry.role === 'administrator' && person.role !== 'administrator')) {
+        // finding 2). An email change that changed the address cancels them too (D-21), so the
+        // panel and the waiting link go at once, even if the read below fails (pull request 23,
+        // review round 1).
+        if (
+          change === 'deactivate'
+          || (change === 'role' && result.entry.role === 'administrator' && person.role !== 'administrator')
+          || (change === 'email' && result.entry.email !== person.email)
+        ) {
           setLinkResult(null);
           personNow.current = { ...personNow.current, resetLink: null };
           setPerson(personNow.current);
@@ -606,8 +612,13 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         return;
       case 'cancelled':
         generation.current += 1;
-        // The panel goes with the link it shows.
+        // The panel goes with the link it shows, and the waiting line with the link cancelled, even
+        // if the read below fails; the read still finds a newer link (pull request 23, review round 1).
         setLinkResult((shown) => (shown && shown.linkId === extra.linkId ? null : shown));
+        if (personNow.current?.resetLink?.linkId === extra.linkId) {
+          personNow.current = { ...personNow.current, resetLink: null };
+          setPerson(personNow.current);
+        }
         setStatus(SEC.status.cancelled);
         requestFocus('status');
         await readHeld();
@@ -622,6 +633,12 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         return;
       case 'gone':
         setLinkResult((shown) => (shown && shown.linkId === extra.linkId ? null : shown));
+        // The link no longer works: its waiting line goes too, even if the read below fails (pull
+        // request 23, review round 1, as for a cancel).
+        if (extra.linkId && personNow.current?.resetLink?.linkId === extra.linkId) {
+          personNow.current = { ...personNow.current, resetLink: null };
+          setPerson(personNow.current);
+        }
         showLine(section, { message: result.message }, { focus: focusLine });
         await readHeld();
         return;

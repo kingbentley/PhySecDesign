@@ -732,3 +732,43 @@ test("Promoted: after Issue, making the person an administrator (which cancels t
   await expect(waitingLine(page)).toHaveCount(0);
   expect(await readLink(playwright, origin, link)).toEqual({ status: 410, code: "reset_link_cancelled" });
 });
+
+test("Email changed, read failed: after Issue, an email change (which cancels the person's reset links, D-21) takes the panel and the waiting line away at once, even when the read after it fails (pull request 23, review round 1)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("emailcancels", testInfo), name: "Ema Cancels", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("emailcancelstarget", testInfo), name: "Eli Target", role: "standard" });
+  await openDetail(page, origin, admin, person);
+  await issueButton(page).click();
+  await expect(statusLine(page)).toHaveText(ISSUED);
+  const link = await linkField(page).inputValue();
+  await expect(waitingLine(page)).toBeVisible();
+  await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
+  await page.route(detailReadMatcher, (route) => route.abort("failed"));
+  await section(page, "Email").getByRole("textbox", { name: "Email", exact: true }).fill(emailFor("emailcancelsnew", testInfo));
+  await section(page, "Email").getByRole("button", { name: "Change email", exact: true }).click();
+  await step(page, "Change Eli Target's email?").getByRole("button", { name: "Change email", exact: true }).click();
+  await expect(statusLine(page)).toHaveText("Email changed. Their sessions have ended.");
+  await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
+  await expect(linkField(page)).toHaveCount(0);
+  await expect(waitingLine(page)).toHaveCount(0);
+  await page.unroute(detailReadMatcher);
+  expect(await readLink(playwright, origin, link)).toEqual({ status: 410, code: "reset_link_cancelled" });
+});
+
+test("Cancelled, read failed: the waiting line's Cancel, confirmed by the server, takes the waiting line away even when the read after it fails (pull request 23, review round 1)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("cancelreadfails", testInfo), name: "Cal Fails", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("cancelreadfailstarget", testInfo), name: "Coe Target", role: "standard" });
+  await openDetail(page, origin, admin, person);
+  await issueButton(page).click();
+  await expect(statusLine(page)).toHaveText(ISSUED);
+  await expect(waitingLine(page)).toBeVisible();
+  await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
+  await page.route(detailReadMatcher, (route) => route.abort("failed"));
+  await cancelLinkButton(page).click();
+  await expect(statusLine(page)).toHaveText(CANCELLED);
+  await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
+  await expect(waitingLine(page)).toHaveCount(0);
+  await expect(cancelLinkButton(page)).toHaveCount(0);
+  await page.unroute(detailReadMatcher);
+});

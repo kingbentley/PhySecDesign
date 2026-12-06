@@ -111,10 +111,20 @@ function everything(installed: Installed): Promise<string> {
   });
 }
 
-/** As `everything`, without the sessions' use rows, which every counted route moves (story 1.6, D-1). */
+/**
+ * As `everything`, without the fields every counted route moves (story 1.6, D-1): a session's
+ * `last_used_at`, and its details row's address and place. Each session's identity and lifetime, and
+ * its details row's device, stay, so a refusal that ended a session is caught (pull request 23, review
+ * round 1).
+ */
 async function stable(installed: Installed): Promise<string> {
-  const tables = JSON.parse(await everything(installed)) as [string, unknown[]][];
-  return JSON.stringify(tables.filter(([name]) => name !== SESSIONS_TABLE && name !== "session_details"));
+  const tables = JSON.parse(await everything(installed)) as [string, Record<string, unknown>[]][];
+  const kept: Record<string, string[]> = { [SESSIONS_TABLE]: ["last_used_at"], session_details: ["address", "city", "country"] };
+  return JSON.stringify(tables.map(([name, rowsOf]) => {
+    const moved = kept[name];
+    if (!moved) return [name, rowsOf];
+    return [name, rowsOf.map((row) => Object.fromEntries(Object.entries(row).filter(([column]) => !moved.includes(column))))];
+  }));
 }
 
 /** The account's rows in each table a two-step reset deletes, counted. */

@@ -513,6 +513,48 @@ test("Elsewhere, Removed: set-up completed in another tab closes the dialog when
   await expect(dialog).toHaveCount(0);
 });
 
+test("Codes kept: once the dialog's own set-up shows the recovery codes, a session read on focus or on the page becoming visible, which answers set-up no longer required, leaves the dialog and its codes on screen until I have saved my codes is pressed (pull request 23, review round 1)", async ({ page, playwright }, testInfo) => {
+  const server = servers(testInfo)[1];
+  const account = await newAccount(playwright, server.origin, testInfo, "codeskept", "Cody Codeskept");
+  await asAdministrator(playwright, server.origin, (admin) => admin.require(account.email, true));
+
+  await signInOnPage(page, server.origin, account.email, PASSWORD);
+  const dialog = setupDialog(page);
+  await expect(dialog.getByRole("heading", { name: "Confirm it is you" })).toBeVisible();
+  await dialog.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  const key = await dialog.getByTestId("two-step-key").textContent();
+  await dialog.getByLabel("Code from the app").fill(currentCode(key).code);
+  await dialog.getByRole("button", { name: "Turn on" }).click();
+  const codes = dialog.getByTestId("two-step-codes");
+  await expect(codes).toBeVisible();
+
+  // The window regains focus: the read answers that set-up is no longer required.
+  const focusRead = page.waitForResponse((response) => new URL(response.url()).pathname === SESSION_PATH);
+  await focusWindow(page);
+  const focused = await (await focusRead).json();
+  expect(focused.twoStepSetupRequired, "the focus read no longer requires set-up").not.toBe(true);
+  await page.waitForTimeout(500);
+  await expect(dialog).toBeVisible();
+  await expect(codes).toBeVisible();
+
+  // So does the page becoming visible again.
+  await setVisibility(page, "hidden");
+  const visibleRead = page.waitForResponse((response) => new URL(response.url()).pathname === SESSION_PATH);
+  await setVisibility(page, "visible");
+  await visibleRead;
+  await page.waitForTimeout(500);
+  await expect(dialog).toBeVisible();
+  await expect(codes).toBeVisible();
+  // The page beneath stays inert under the dialog.
+  await expect(page.locator("#root")).toHaveAttribute("inert", "");
+
+  await dialog.getByRole("button", { name: "I have saved my codes" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(projectsHeading(page)).toBeFocused();
+  await expect(page.getByText(STANDARD_EMPTY, { exact: true })).toBeVisible();
+});
+
 test("Reset mid-set-up: a set-up whose row is replaced while the dialog is at step 2 (as another tab's start or a reset does) is refused two_step_setup_expired and restarts at step 1 with its text", async ({ page, playwright }, testInfo) => {
   const server = servers(testInfo)[1];
   const account = await newAccount(playwright, server.origin, testInfo, "midsetup", "Mia Midsetup");

@@ -200,13 +200,15 @@ function ResetForm({ secret, link, onRefused, onDone }) {
       <div ref={generalRef} tabIndex={-1} role="alert" className={general ? 'invitation-alert' : 'invitation-alert invitation-alert-empty'}>
         {general && <span>{general}</span>}
       </div>
+      {/* Both password fields are marked required for assistive technology; `noValidate` keeps the
+          page's own checks and messages, with no browser bubble (pull request 23, review round 1). */}
       <form className="invitation-form" noValidate onSubmit={submit}>
         {/* The email beside the new password, so a password manager saves the pair. */}
         <input type="email" name="username" autoComplete="username" value={link.email} readOnly hidden/>
         <div className="invitation-field">
           <label htmlFor="reset-password">New password</label>
           <input
-            id="reset-password" type="password" autoComplete="new-password"
+            id="reset-password" type="password" autoComplete="new-password" required
             ref={(element) => { refs.current.password = element; }}
             value={values.password} onChange={change('password')}
             aria-invalid={errors.password ? true : undefined}
@@ -228,7 +230,7 @@ function ResetForm({ secret, link, onRefused, onDone }) {
         <div className="invitation-field">
           <label htmlFor="reset-password-again">New password again</label>
           <input
-            id="reset-password-again" type="password" autoComplete="new-password"
+            id="reset-password-again" type="password" autoComplete="new-password" required
             ref={(element) => { refs.current.passwordAgain = element; }}
             value={values.passwordAgain} onChange={change('passwordAgain')}
             aria-invalid={errors.passwordAgain ? true : undefined}

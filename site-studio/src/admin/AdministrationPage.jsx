@@ -221,10 +221,16 @@ export default function AdministrationPage({
     wasHeld.current = held;
   }, [held, asAdministrator, replacing, read]);
 
-  // Focus after a reply (deferred row A7: a layout effect, as the element appears).
+  // Focus after a reply (deferred row A7: a layout effect, as the element appears). Never behind an
+  // open dialog (the invite panel, My account, or a dialog over the page): the request is dropped, and
+  // the dialog sets focus when it closes (pull request 23, review round 1).
   useLayoutEffect(() => {
     const target = focusAfter.current;
     if (!target) return;
+    if (document.querySelector('[aria-modal="true"]')) {
+      focusAfter.current = null;
+      return;
+    }
     const element = target.retry ? retryButton.current : target.linksStatus ? linksStatus.current : usersHeading.current;
     if (!element) return;
     focusAfter.current = null;
@@ -271,6 +277,10 @@ export default function AdministrationPage({
       // (the orchestrator's ruling of 2026-12-05, as spec 5's R12). If the row is still there, or the
       // read did not answer, the line stays.
       if (result.kind === 'noAnswer' && kind === 'users' && !listsHold(loadedNow.current, row.linkId)) {
+        // A focused line about to empty gives focus to the Users heading first, so focus is never left
+        // on a line clipped from view (pull request 23, review round 1).
+        const status = linksStatus.current;
+        if (status && document.activeElement === status && status.textContent === UNUSED_LINKS_MESSAGES.noAnswer) usersHeading.current?.focus();
         setLinksMessage((shown) => (shown === UNUSED_LINKS_MESSAGES.noAnswer ? '' : shown));
       }
     } finally {

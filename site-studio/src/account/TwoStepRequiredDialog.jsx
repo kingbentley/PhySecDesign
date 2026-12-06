@@ -16,7 +16,8 @@ import './twoStepRequired.css';
 // requires to use two-step verification and that has not set it up. It holds story 1.5's set-up
 // steps, unchanged, and Sign out; nothing else closes it. The page underneath, with anything typed
 // in it, stays mounted and inert; the page (main.jsx) closes the dialog when a session read answers
-// that set-up is no longer required.
+// that set-up is no longer required, except while the dialog's own set-up holds its recovery codes
+// (`onHold`), which stay on screen until "I have saved my codes" (pull request 23, review round 1).
 //
 // Also exported: `AccountModal`, the modal shell it draws in, which the two-step offer after a
 // sign-in reuses (spec 7; D-14).
@@ -154,12 +155,14 @@ export function TwoStepOfferDialog({ state, onContinue, onSessionLost, closingDo
  * when that state says two-step verification is already on. `onCheck()` has the page read the session
  * (after the recovery codes are saved, and on `two_step_already_on`), which closes the dialog when
  * set-up is no longer required, and resolves to the session read it applied or looked at, or null
- * when none could decide;
+ * when none could decide; `onHold(true)` as the set-up sends its code (the reply may carry the
+ * recovery codes) and `onHold(false)` when that reply carries none, or once the codes are saved: the
+ * page keeps the dialog open while held, whatever the session read says of the requirement;
  * `onSessionLost`, `onSessionChanging`, `onSignedOut` and `pendingSignOut` are the page's (story
  * 1.6: E1, the sign-out flow and its pending-input warning); `closingDone()` answers whether the
  * dialog is closing because set-up is done (focus then goes to the page's heading).
  */
-export default function TwoStepRequiredDialog({ onCheck, onSessionLost, onSessionChanging, onSignedOut, pendingSignOut, closingDone }) {
+export default function TwoStepRequiredDialog({ onCheck, onHold, onSessionLost, onSessionChanging, onSignedOut, pendingSignOut, closingDone }) {
   const headingId = useId();
   const [email, setEmail] = useState('');
   const heading = useRef(null);
@@ -187,6 +190,8 @@ export default function TwoStepRequiredDialog({ onCheck, onSessionLost, onSessio
   }, []);
 
   function done() {
+    // The codes are saved: the dialog may close, at once if a read has already found set-up done.
+    onHold?.(false);
     Promise.resolve(onCheck()).then((read) => {
       // Still open, and a read says set-up is required again (reset meanwhile): it starts afresh. A
       // read that could not decide leaves the codes on screen, and their button reads again.
@@ -240,7 +245,7 @@ export default function TwoStepRequiredDialog({ onCheck, onSessionLost, onSessio
       <div className="two-step-modal-steps">
         <TwoStepSetup
           key={attempt} email={email} headingLevel={3} doneLabel="I have saved my codes"
-          onDone={done} onCancel={() => setAttempt((count) => count + 1)} onSessionLost={onSessionLost} onRefused={refused}
+          onDone={done} onCancel={() => setAttempt((count) => count + 1)} onSessionLost={onSessionLost} onRefused={refused} onHold={onHold}
         />
       </div>
       <div className="two-step-modal-signout">

@@ -482,7 +482,37 @@ test("No answer, landed: a Cancel whose answer is lost after it landed clears th
   expect(landed, "the cancel reached the server").toBe(true);
   await expect(linkRowsFor(page, person.email)).toHaveCount(0);
   await expect(statusLine(page)).toHaveText("");
+  // The line had focus: focus went to the Users heading before it emptied (pull request 23, review
+  // round 1).
+  await expect(page.getByRole("heading", { name: "Users", level: 2 })).toBeFocused();
   expect(await readResetLink(playwright, origin, reset.link), "the link answers the cancelled refusal").toEqual({ status: 410, code: "reset_link_cancelled" });
+});
+
+test("Cancel under the invite panel: a Cancel whose reply comes while Invite a person's panel is open leaves focus in the panel (pull request 23, review round 1)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const { admin, person } = await adminWithTwoLinks(playwright, origin, testInfo, "underpanel");
+  await openUsers(page, origin, admin);
+  // The cancel's reply is held until the panel is open.
+  let release;
+  const released = new Promise((resolve) => { release = resolve; });
+  await page.route(cancelMatcher, async (route) => {
+    const reply = await route.fetch();
+    await released;
+    await route.fulfill({ response: reply });
+  });
+  await cancelFor(page, "password reset", person.name).click();
+  await page.getByRole("button", { name: "Invite a person", exact: true }).click();
+  const panel = page.locator(".invite-panel");
+  await expect(panel).toBeVisible();
+  await expect(panel.getByLabel("Email")).toBeFocused();
+  const read = page.waitForResponse((response) => usersReadMatcher(response.url()) && response.request().method() === "GET");
+  release();
+  await read;
+  await expect(statusLine(page)).toHaveText(CANCELLED);
+  await expect(linkRowsFor(page, person.email)).toHaveCount(0);
+  await page.waitForTimeout(300);
+  await expect(panel.getByLabel("Email")).toBeFocused();
+  await page.unroute(cancelMatcher);
 });
 
 test("Email then: an email change to an invited address is refused until the invitation is cancelled in Unused links; then the person's detail changes the email (deferred row R1; D-21)", async ({ page, playwright }, testInfo) => {

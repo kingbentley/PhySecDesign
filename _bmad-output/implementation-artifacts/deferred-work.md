@@ -992,3 +992,15 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: the browser test "No answer on Issue, landed" ends with no link panel and no line; the Blind Hunter layer of the review fix raised it.
   owner: Kevin, for a later wording revision.
   Status: open (2026-12-06).
+
+## Deferred from: story 1.11, pull request 23, CodeRabbit round 1 fix (2026-12-06)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-11-pr-23-round-1.md`
+  summary: Recovery codes shown by the set-up-only dialog or by the offer after a sign-in are lost when the session itself ends while they are on screen (the set-up-only dialog is drawn only while signed in, and the offer is dropped on leaving signed in); after a sign-in in place the person must issue fresh codes from My account.
+  evidence: `main.jsx` `setupShown` needs `session.kind === "signedIn"`, and `applySession` clears `setupHeld` and the offer on leaving signed in. Keeping them would mean drawing a native modal dialog beneath the session-ended dialog (a div, not in the top layer), which the round's fix did not attempt.
+  Status: open (2026-12-06).
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-11-pr-23-round-1.md`
+  summary: `UserDetail.jsx`'s focus layout effect still moves focus when a change's reply arrives while My account, the session-ended dialog or a two-step dialog is open; round 1 added the open-modal guard to `AdministrationPage.jsx` only, where the thread was raised.
+  evidence: the round's Blind Hunter review; `UserDetail`'s effect focuses the status line, link field or step heading with no modal check. Older than this round.
+  Status: open (2026-12-06).

@@ -559,6 +559,17 @@ function Start() {
   // and never shown while the session must set up two-step verification first (the dialog instead).
   const [twoStepOffer, setTwoStepOffer] = useState(null);
   const twoStepOfferRead = useRef(0);
+  // Whom the notice and the offer belong to (pull request 23, review round 1): `{ accountId,
+  // messages }` or null. The sign-in reply names no account, so the full page's sign-in leaves
+  // `accountId` null until a session read answers signed in, which binds it, unless another tab's
+  // session message came since the sign-in (`messages`, the count then): that session may be another
+  // account's, so the notice and the offer go. Bound, a session of any other account drops them.
+  const signInInfo = useRef(null);
+  // Story 1.11 (pull request 23, review round 1): the set-up-only dialog's own set-up holds its
+  // recovery codes (the account's identifier, from the code's sending until "I have saved my codes"),
+  // or null. Held, the dialog stays over the page while a session read says set-up is no longer
+  // required, so the codes stay on screen.
+  const [setupHeld, setSetupHeld] = useState(null);
   const installationName = useRef(null);
   // The visibility check's generation (D-16, below): each check takes the next one, and a read whose
   // generation is no longer the latest is ignored. Kept here, not in the effect, so a sign-out the
@@ -719,13 +730,13 @@ function Start() {
     const before = sessionNow.current?.kind;
     if (next.kind === "signedIn" && before !== "signedIn" && before !== "ended") deliberate.current = false;
     // Story 1.11 (D-6): the reset notice belongs to the session it came with. Leaving signed in in
-    // any way (a sign-out here or elsewhere, a session found ended) drops it, so a session picked up
-    // later from another tab never shows it again; a sign-in here sets it afresh.
-    if (before === "signedIn" && next.kind !== "signedIn") {
-      setResetNotice(null);
-      // Spec 7 (D-14): so is the two-step offer.
-      setTwoStepOffer(null);
-    }
+    // any way (a sign-out here or elsewhere, a session found ended) drops it, and so does any session
+    // found signed out (pull request 23, review round 1), so a session picked up later from another
+    // tab never shows it again; a sign-in here sets it afresh. Spec 7 (D-14): so is the two-step offer.
+    if (next.kind === "signedOut" || (before === "signedIn" && next.kind !== "signedIn")) dropSignInInfo();
+    else if (next.kind === "signedIn") keepSignInInfoFor(next.accountId);
+    // The held recovery codes go with the signed-in page they were shown on.
+    if (next.kind !== "signedIn") setSetupHeld(null);
     // Spec 7b: a page loaded hidden that leaves the app before its first show has no page-open ping
     // left to send; a later visibility change must not send one.
     if (next.kind !== "signedIn" && next.kind !== "ended" && pageOpen.current) pageOpen.current.loadedHidden = false;
@@ -751,6 +762,7 @@ function Start() {
     if (!shows || pendingNow.current?.accountId !== next.accountId) holdPending(null);
     if (!shows || offerNow.current?.accountId !== next.accountId) holdOffer(null);
     if (next.kind === "signedIn" && before !== "signedIn") offerPending(next.accountId, next.name);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- dropSignInInfo and keepSignInInfoFor read refs and set state only
   }, [claimFor, forgetClaim, holdPending, holdOffer, offerPending]);
 
   // The `ended` kind for the account the page showed (spec 7a1), when a read finds the session
@@ -770,6 +782,32 @@ function Start() {
   const lastChangedAt = useRef(null);
   // The `signed-out` messages from other tabs, counted (`signedInAgain`; review round 1).
   const signedOutMessages = useRef(0);
+  // The session messages from other tabs counted so far (`signInInfo`).
+  function messagesSeen() {
+    return changedMessages.current + signedOutMessages.current;
+  }
+
+  /** A sign-in here completed: its notice and offer, for `accountId` (null when not yet known). */
+  function holdSignInInfo(info, accountId) {
+    setResetNotice(info?.passwordReset ?? null);
+    setTwoStepOffer(info?.offerTwoStep === true ? "wanted" : null);
+    signInInfo.current = { accountId, messages: messagesSeen() };
+  }
+
+  /** The notice and the offer go (pull request 23, review round 1). */
+  function dropSignInInfo() {
+    setResetNotice(null);
+    setTwoStepOffer(null);
+    signInInfo.current = null;
+  }
+
+  /** A session read answered signed in as `accountId`: binds the notice and the offer, or drops them. */
+  function keepSignInInfoFor(accountId) {
+    const held = signInInfo.current;
+    if (!held) return;
+    if (held.accountId === null && held.messages === messagesSeen()) held.accountId = accountId;
+    else if (held.accountId !== accountId) dropSignInInfo();
+  }
 
   /**
    * A session read under the generation rule (it takes the next `sessionCheck`; null when a newer
@@ -1148,6 +1186,9 @@ function Start() {
         if (signedOutWaited) checkSessionNow.current?.("signed-out");
         return;
       }
+      // A conclusive signed-out answer drops the dialog's sign-in's notice and offer (pull request 23,
+      // review round 1).
+      if (next.kind === "signedOut") dropSignInInfo();
       setEndedCheckFailed(next.kind !== "signedOut");
     } finally {
       endedReading.current = false;
@@ -1208,16 +1249,18 @@ function Start() {
     applySession(withLanding(next, landing));
   }, [applySession, sessionChanging]);
   const signedInFromPage = useCallback((info) => {
-    setResetNotice(info?.passwordReset ?? null);
-    setTwoStepOffer(info?.offerTwoStep === true ? "wanted" : null);
+    // The account is not known until the session read answers (`signInInfo`).
+    holdSignInInfo(info, null);
     return readFromPage(!isProjectPath(location.pathname));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- holdSignInInfo reads refs and sets state only
   }, [readFromPage]);
   // The session-ended dialog's sign-in in place (review E2): its notice and (spec 7) its offer are
-  // kept like the page's, then the session is read as for the dialog's Try again.
+  // kept like the page's, then the session is read as for the dialog's Try again. They belong to the
+  // account the dialog is for: another account's sign-in reloads the page.
   const signedInAgainFromDialog = useCallback((info) => {
-    setResetNotice(info?.passwordReset ?? null);
-    setTwoStepOffer(info?.offerTwoStep === true ? "wanted" : null);
+    holdSignInInfo(info, sessionNow.current?.accountId ?? null);
     return signedInAgain();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- holdSignInInfo reads refs and sets state only
   }, [signedInAgain]);
   const dismissResetNotice = useCallback(() => setResetNotice(null), []);
   // The projects list's first read has used the landing mark: it is dropped from the session, so the
@@ -1244,6 +1287,15 @@ function Start() {
   // page of the app is shown; in `ended` the session-ended dialog takes precedence).
   const confined = session?.kind === "signedIn" && session.twoStepSetupRequired === true && !isLinkPath(location.pathname);
   const signedInNow = session?.kind === "signedIn";
+  // The dialog is drawn while confined, and while its own set-up holds the recovery codes it shows
+  // (`setupHeld`): a session read on focus or visibility then answers that set-up is no longer
+  // required, yet the codes stay until "I have saved my codes" (pull request 23, review round 1).
+  // The page beneath, its reads and the reset notice wait for it as they wait while confined.
+  const setupShown = confined || (signedInNow && setupHeld !== null && setupHeld === session.accountId && !isLinkPath(location.pathname));
+  const holdSetup = useCallback((held) => {
+    const now = sessionNow.current;
+    setSetupHeld(held && now?.kind === "signedIn" ? now.accountId : null);
+  }, []);
   const offerWanted = twoStepOffer === "wanted";
 
   // A request refused `two_step_setup_required` (`twoStepRequired.js`): one session read, shared by
@@ -1295,7 +1347,7 @@ function Start() {
   useEffect(() => {
     if (confined && twoStepOffer !== null) setTwoStepOffer(null);
   }, [confined, twoStepOffer]);
-  const offerShown = signedInNow && !confined && twoStepOffer !== null && typeof twoStepOffer === "object";
+  const offerShown = signedInNow && !setupShown && twoStepOffer !== null && typeof twoStepOffer === "object";
   const continueFromOffer = useCallback(() => setTwoStepOffer(null), []);
   // A dialog of spec 7 closing because its work is done: the page is shown again, so focus goes to
   // its main heading (D-17, review E9).
@@ -1446,6 +1498,9 @@ function Start() {
     const previous = sessionNow.current;
     const sameAccount = next.kind === "signedIn" && previous?.accountId === next.accountId;
     const unchanged = previous?.kind === next.kind && previous?.accountId === next.accountId && !sessionShownDiffers(previous, next);
+    // A conclusive signed-out answer drops the last sign-in's notice and offer, whether or not it
+    // changes what is shown (pull request 23, review round 1).
+    if (next.kind === "signedOut") dropSignInInfo();
     if (source === "signed-out" && (kind === "signedIn" || kind === "ended")) {
       if (next.kind === "signedIn" && !sameAccount && !isLinkPath(location.pathname)) { location.reload(); return; }
       if (!unchanged) applySession(next);
@@ -1527,7 +1582,7 @@ function Start() {
     <>
     <Signed
       session={session}
-      confined={confined}
+      confined={setupShown}
       claim={claim}
       onRetryClaim={claimFor}
       onLandingUsed={landingUsed}
@@ -1572,10 +1627,10 @@ function Start() {
       }}
     />
     {/* Story 1.11, spec 7 (D-17): over the page, keyed by the account, so another account starts afresh. */}
-    {confined && (
+    {setupShown && (
       <QuietBoundary>
         <TwoStepRequiredDialog
-          key={session.accountId} onCheck={setupCheck} onSessionLost={sessionLost} onSessionChanging={sessionChanging}
+          key={session.accountId} onCheck={setupCheck} onHold={holdSetup} onSessionLost={sessionLost} onSessionChanging={sessionChanging}
           onSignedOut={signedOut} pendingSignOut={signOutPending.current} closingDone={closingToPage}
         />
       </QuietBoundary>
@@ -1588,7 +1643,7 @@ function Start() {
     )}
     {/* After the page, so its Dismiss comes after the page's own controls in focus order. Spec 7
         (D-6): only once neither the offer nor the set-up-only dialog is due. */}
-    <ResetNotice notice={session.kind === "signedIn" && !confined && twoStepOffer === null ? resetNotice : null} onDismiss={dismissResetNotice}/>
+    <ResetNotice notice={session.kind === "signedIn" && !setupShown && twoStepOffer === null ? resetNotice : null} onDismiss={dismissResetNotice}/>
     </>
   );
 }
