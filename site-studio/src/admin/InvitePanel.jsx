@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { X } from '@phosphor-icons/react';
 import { openLayer } from '../modalLayer.js';
 import { readProjects } from '../projects/projectsClient.js';
+import { TWO_STEP_DIALOG_OPENED_EVENT } from '../twoStepRequired.js';
 import { INVITATION_MESSAGES as TEXT, INVITATION_PROJECT_ROLES, INVITE_FIELDS, submitInvite } from './invitationClient.js';
 import { INVITE_FIELD_MESSAGES, checkInviteFields, expirySentence } from './invitationRules.js';
 import './invitation.css';
@@ -318,6 +319,17 @@ export default function InvitePanel({ accountId, administrator = true, onClose, 
   useLayoutEffect(() => {
     if (result && !administrator) onClose();
   }, [result, administrator, onClose]);
+
+  // Story 1.11 (D-17): the set-up-only dialog opened over the page; the panel closes at once, as My
+  // account does, so that dialog is the only one open (whole-story review, finding 3). What was
+  // entered, and a link shown, go with it, as on Close.
+  const onCloseNow = useRef(onClose);
+  onCloseNow.current = onClose;
+  useEffect(() => {
+    const closeNow = () => onCloseNow.current();
+    window.addEventListener(TWO_STEP_DIALOG_OPENED_EVENT, closeNow);
+    return () => window.removeEventListener(TWO_STEP_DIALOG_OPENED_EVENT, closeNow);
+  }, []);
 
   // A layout effect, so Escape and the Tab trap work from the moment the panel can be seen (it
   // appears once its code has loaded; a passive effect could run after a first key press).

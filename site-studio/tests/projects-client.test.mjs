@@ -41,6 +41,10 @@ describe("the list read", () => {
     assert.deepEqual(listOutcome(503, null, LIST), { kind: "failed" });
   });
 
+  test("two_step_setup_required fails, marked so a landing can be made again after set-up (story 1.11; whole-story review, finding 1)", () => {
+    assert.deepEqual(listOutcome(403, refusal("two_step_setup_required"), LIST), { kind: "failed", setupRequired: true });
+  });
+
   test("not_signed_in is the session's (story 1.6's E1)", () => {
     assert.deepEqual(listOutcome(401, refusal("not_signed_in"), LIST), { kind: "signedOut", message: REFUSALS.not_signed_in.message });
   });

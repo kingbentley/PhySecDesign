@@ -57,11 +57,12 @@ export const ADMINISTRATION_TITLE = 'Administration · Site Survey Design';
 
 /**
  * `path` is the address; `account` is `{ name, role, accountId }` as the session shows it; `ended`
- * whether the session-ended dialog is drawn over the page. The menu's props and `pendingOffer` are
- * those the projects list is given (main.jsx's `Signed`).
+ * whether the session-ended dialog is drawn over the page, `confined` whether the set-up-only dialog
+ * is (story 1.11, D-17). The menu's props and `pendingOffer` are those the projects list is given
+ * (main.jsx's `Signed`).
  */
 export default function AdministrationPage({
-  path, account, ended = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated,
+  path, account, ended = false, confined = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated,
   pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut,
 }) {
   const view = administrationView(path);
@@ -207,16 +208,18 @@ export default function AdministrationPage({
 
   // The session-ended dialog closed over this page as the same account (another account reloads):
   // the table is read again, as the projects list reads its list again.
-  // A detail reads its person again then too (`detailRefresh`).
-  const wasEnded = useRef(ended);
+  // A detail reads its person again then too (`detailRefresh`). So it is when the set-up-only dialog
+  // closes (story 1.11; whole-story review, finding 1).
+  const held = ended || confined;
+  const wasHeld = useRef(held);
   const [detailRefresh, setDetailRefresh] = useState(0);
   useEffect(() => {
-    if (wasEnded.current && !ended && asAdministrator && !replacing) {
+    if (wasHeld.current && !held && asAdministrator && !replacing) {
       read();
       setDetailRefresh((count) => count + 1);
     }
-    wasEnded.current = ended;
-  }, [ended, asAdministrator, replacing, read]);
+    wasHeld.current = held;
+  }, [held, asAdministrator, replacing, read]);
 
   // Focus after a reply (deferred row A7: a layout effect, as the element appears).
   useLayoutEffect(() => {
@@ -235,8 +238,8 @@ export default function AdministrationPage({
 
   async function cancelLink(row) {
     if (cancellingNow.current) return;
-    // Every Cancel stays disabled until the read after the reply settles, so a row already cancelled
-    // cannot be pressed again before it goes (review, edge case 1).
+    // Every Cancel stays held (aria-disabled) until the read after the reply settles, so a row already
+    // cancelled cannot be pressed again before it goes (review, edge case 1).
     cancellingNow.current = true;
     setCancelling(row.linkId);
     setLinksMessage('');
@@ -252,7 +255,9 @@ export default function AdministrationPage({
       else if (result.kind === 'noAnswer') message = UNUSED_LINKS_MESSAGES.noAnswer;
       else message = result.message;
       setLinksMessage(message);
-      if (message) requestFocus({ linksStatus: true });
+      // With no message (a refusal whose session read set none), focus goes to the Users heading, so
+      // it is never left on nothing (whole-story review, finding 8).
+      requestFocus(message ? { linksStatus: true } : { heading: true });
       // Each of these may have changed the list: the row goes, or a newer state shows.
       if (result.kind !== 'cancelled' && result.kind !== 'gone' && result.kind !== 'noAnswer') return;
       const kind = await read();

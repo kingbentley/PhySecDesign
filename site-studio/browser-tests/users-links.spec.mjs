@@ -331,14 +331,23 @@ test("Cancel reset: Cancel sends the reset link's link id once, says it is cance
     await route.continue();
   });
   await watchFocusOnAppear(page, "status", CANCELLED);
-  await cancelFor(page, "password reset", person.name).click();
-  await expect(linksSection(page).locator(".users-links-cancel:enabled")).toHaveCount(0);
+  // The empty status line is hidden visually, never with display:none, so what is put in it is
+  // announced (whole-story review, finding 8).
+  await expect(statusLine(page)).toBeEmpty();
+  expect(await statusLine(page).evaluate((element) => getComputedStyle(element).display), "the empty status line is rendered").not.toBe("none");
+  // Pressed from the keyboard, so it has focus in WebKit too (which does not focus a clicked button).
+  await cancelFor(page, "password reset", person.name).focus();
+  await page.keyboard.press("Enter");
+  // Held with aria-disabled, not disabled, so the pressed button keeps focus (finding 8).
+  await expect(linksSection(page).locator('.users-links-cancel:not([aria-disabled="true"])')).toHaveCount(0);
+  await expect(linksSection(page).locator(".users-links-cancel:disabled")).toHaveCount(0);
+  await expect(cancelFor(page, "password reset", person.name)).toBeFocused();
   await cancelFor(page, "invitation", invitee.name).click({ force: true }).catch(() => {});
   release();
   await expect(statusLine(page)).toHaveText(CANCELLED);
   await page.unroute(cancelMatcher);
-  // Enabled again once the read after it has settled.
-  await expect(cancelFor(page, "invitation", invitee.name)).toBeEnabled();
+  // Pressable again once the read after it has settled.
+  await expect(cancelFor(page, "invitation", invitee.name)).not.toHaveAttribute("aria-disabled", "true");
   expect(await focusedOnAppear(page, CANCELLED), "focus on the status as it appears").toBe(true);
   await expect(linkRowsFor(page, person.email)).toHaveCount(0);
   // The other link stays.

@@ -76,6 +76,22 @@ function readAgainFocus(section) {
 }
 
 /**
+ * For a change that raises no version (Issue, Cancel, two-step Reset; D-3), a check of whether a
+ * person read shows the state the change asked for: a waiting link other than the one `person` had
+ * (Issue), no waiting link with the cancelled id (Cancel), two-step off (Reset). Null for the other
+ * changes, whose version tells (whole-story review, finding 15).
+ */
+function landedCheck(change, person, extra) {
+  if (change === 'resetLink') {
+    const before = person.resetLink?.linkId ?? null;
+    return (read) => Boolean(read.resetLink) && read.resetLink.linkId !== before;
+  }
+  if (change === 'resetLinkCancel') return (read) => read.resetLink?.linkId !== extra.linkId;
+  if (change === 'twoStepReset') return (read) => !read.twoStep;
+  return null;
+}
+
+/**
  * A section's line (`{ message, readAgain, field, notice }`), beside its control; Read again after
  * `user_changed`; `notice` for a line that refuses nothing (the unchanged email). `id` lets a field
  * it names be described by it.
@@ -126,8 +142,9 @@ function Memberships({ person }) {
  * `userId` is the address's id; `account` the session's `{ accountId, name, role }`;
  * `activeAdministrators` the Users read's count, or null while the page has none; `onCountMayChange`
  * reads Users again after a change of role or state; `refresh` rises when the session-ended dialog
- * closes as the same account, to read the person again; `standardOnly` is the standard user's text;
- * `usersEntry` is the Users read's entry for this person, or null (not read, or beyond its cap).
+ * closes as the same account, or the set-up-only dialog closes (story 1.11), to read the person
+ * again; `standardOnly` is the standard user's text; `usersEntry` is the Users read's entry for this
+ * person, or null (not read, or beyond its cap).
  */
 export function UserDetail({ userId, account, activeAdministrators, usersEntry = null, onCountMayChange, onSessionLost, onAccountChanged, refresh = 0, standardOnly }) {
   // { state: 'loading' } | { state: 'failed', message } | { state: 'notFound', message } | { state: 'adminOnly' } | { state: 'loaded' }
@@ -150,9 +167,11 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
   // After no answer, true until a read of the person has answered (D-18).
   const mustRead = useRef(false);
   // Deferred row R12 (story 1.11, spec 5; read as the orchestrator ruled, Claude, accepted on Kevin's
-  // instruction, 2026-12-05): the no-answer line shown, `{ section, version }` with the version the
-  // change was sent with. A read that answers with another version shows the change landed, so the
-  // line, no longer true, is cleared; with the same version it stays.
+  // instruction, 2026-12-05): the no-answer line shown, `{ section, version, landed }` with the
+  // version the change was sent with. A read that answers with another version shows the change
+  // landed, so the line, no longer true, is cleared; with the same version it stays. Issue, Cancel
+  // and two-step Reset raise no version (D-3): for them `landed(person)` says whether the read shows
+  // the state the change asked for, which clears the line too (whole-story review, finding 15).
   const noAnswerLine = useRef(null);
   const live = useRef(true);
   const generation = useRef(0);
@@ -167,7 +186,6 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
   const signOutButton = useRef(null);
   const accountButton = useRef(null);
   const retryButton = useRef(null);
-  const issueButton = useRef(null);
   const resetButton = useRef(null);
   const requireButton = useRef(null);
   const linkFieldRef = useRef(null);
@@ -187,6 +205,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
   const passwordHeadingId = useId();
   const twoStepHeadingId = useId();
   const issueHintId = useId();
+  const waitingId = useId();
 
   // Where focus goes once the next view is drawn (deferred row A7: a layout effect, as it appears).
   const focusAfter = useRef(null);
@@ -293,7 +312,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
       mustRead.current = false;
       install(outcome.person, inPlace, stepFocus);
       const pending = noAnswerLine.current;
-      if (pending && pending.version !== outcome.person.version) {
+      if (pending && (pending.version !== outcome.person.version || pending.landed?.(outcome.person) === true)) {
         noAnswerLine.current = null;
         // Focus on the line moves as Read again moves it.
         const focused = Boolean(document.activeElement) && lineRefs[pending.section].current === document.activeElement;
@@ -454,8 +473,15 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         // sent takes the server's normalised value (pull request 21, round 1, finding 3).
         if (change === 'rename') setNameValue((value) => (value === extra.name ? result.entry.name : value));
         if (change === 'email') setEmailValue((value) => (value === extra.email ? result.entry.email : value));
-        // A deactivation cancels the person's reset links (story 1.11, D-22): the panel goes too.
-        if (change === 'deactivate') setLinkResult(null);
+        // A deactivation cancels the person's reset links (story 1.11, D-22), and so does a promotion
+        // (D-22 extended, 2026-12-06): the panel goes, and the waiting link with it, which the bare
+        // entry merged above would otherwise keep, also after a Reactivate (whole-story review,
+        // finding 2).
+        if (change === 'deactivate' || (change === 'role' && result.entry.role === 'administrator' && person.role !== 'administrator')) {
+          setLinkResult(null);
+          personNow.current = { ...personNow.current, resetLink: null };
+          setPerson(personNow.current);
+        }
         if (change === 'email') setStatus(result.entry.active ? TEXT.status.email : TEXT.status.emailDeactivated);
         else setStatus(TEXT.status[change]);
         requestFocus('status');
@@ -609,7 +635,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         // The change may have landed: as `send`, the person is read again before anything else is
         // sent, and Users is read again.
         mustRead.current = true;
-        noAnswerLine.current = { section, version: person.version };
+        noAnswerLine.current = { section, version: person.version, landed: landedCheck(change, person, extra) };
         showLine(section, { message: result.message, noAnswer: true }, { focus: focusLine });
         onCountMayChange?.();
         inFlight.current = true;
@@ -822,15 +848,16 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         {person.active && isSelf && <p className="user-detail-note">{SEC.ownAccount}</p>}
         {person.active && !isSelf && (
           <div className="user-detail-issue">
-            <button ref={issueButton} type="button" className="users-button secondary" onClick={issueLink} aria-describedby={issueHintId}>{SEC.issue}</button>
+            <button type="button" className="users-button secondary" onClick={issueLink} aria-describedby={issueHintId}>{SEC.issue}</button>
             <p id={issueHintId} className="user-detail-hint">{SEC.issueHint}</p>
           </div>
         )}
         {person.active && linkResult && <ResetLinkPanel key={linkResult.linkId} result={linkResult} linkRef={linkFieldRef}/>}
         {person.active && person.resetLink && (
           <div className="user-detail-row">
-            <p className="user-detail-waiting">{SEC.waiting(linkExpiryText(person.resetLink.expiresAt))}</p>
-            <button type="button" className="users-button secondary" onClick={cancelLink}>{SEC.cancelLink}</button>
+            <p id={waitingId} className="user-detail-waiting">{SEC.waiting(linkExpiryText(person.resetLink.expiresAt))}</p>
+            {/* Described by the waiting line, so it is told from a step's Cancel (whole-story review, finding 18). */}
+            <button type="button" className="users-button secondary" onClick={cancelLink} aria-describedby={waitingId}>{SEC.cancelLink}</button>
           </div>
         )}
         <Line line={lines.password} lineRef={lineRefs.password} onReadAgain={() => readAgain('password')}/>

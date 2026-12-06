@@ -6,6 +6,7 @@ import { accountDetailReply } from "../shared/accounts";
 import { normaliseRecoveryCode } from "../shared/twoStep";
 import { sha256Hex } from "../server/auth/session";
 import type { Env } from "../server/env";
+import type { Installation } from "../server/installation/Installation";
 import { GATE_TWO_STEP_TABLE, SETUP_ONLY_ROUTES } from "../server/installation/gate";
 import { USERS_TABLE } from "../server/installation/setupStore";
 import { EMAIL_FAILURES_TABLE, ADDRESS_FAILURES_TABLE, MARKER_FAILURES_TABLE, PENDING_TABLE, SESSIONS_TABLE } from "../server/installation/signInStore";
@@ -151,6 +152,35 @@ async function failureState(installed: Installed): Promise<string> {
     await rows(installed, `SELECT * FROM ${MARKER_FAILURES_TABLE} ORDER BY marker_id`),
     await rows(installed, `SELECT * FROM ${ADDRESS_FAILURES_TABLE}`),
   ]);
+}
+
+/** Every console line written while `work` runs (the installation object shares this isolate). */
+async function logged<T>(work: () => Promise<T>): Promise<{ value: T; lines: string[] }> {
+  const lines: string[] = [];
+  const methods = ["log", "info", "warn", "error", "debug"] as const;
+  const saved = methods.map((method) => console[method]);
+  for (const method of methods) {
+    console[method] = (...args: unknown[]) => {
+      lines.push(args.map((arg) => (typeof arg === "string" ? arg : (JSON.stringify(arg) ?? String(arg)))).join(" "));
+    };
+  }
+  try {
+    return { value: await work(), lines };
+  } finally {
+    methods.forEach((method, index) => (console[method] = saved[index]!));
+  }
+}
+
+/** The deployment key's log lines among `lines`, parsed. */
+function keyEvents(lines: string[]): Record<string, unknown>[] {
+  return lines.flatMap((line) => {
+    try {
+      const parsed = JSON.parse(line) as Record<string, unknown>;
+      return typeof parsed.event === "string" && parsed.event.startsWith("deployment_key") ? [parsed] : [];
+    } catch {
+      return [];
+    }
+  });
 }
 
 /** Administrator Ann and standard Tess, both signed in. */
@@ -483,6 +513,33 @@ describe("the requirement (D-3, D-15; criterion 10)", { timeout: 600_000 }, () =
     expect(await answer(await requireFor(ann, pat.accountId, true, 1, { env: noKey }))).toEqual({ status: 409, code: "user_changed" });
     expect(await answer(await requireFor(ann, pat.accountId, true, 2, { env: otherKey }))).toEqual({ status: 409, code: "user_changed" });
     expect(await answer(await requireFor(ann, pat.accountId, false, 2, { env: noKey }))).toMatchObject({ status: 200, body: { twoStepRequired: false, version: 3 } });
+  });
+
+  it("Remove, no key line: removing a requirement once a fingerprint is stored logs no deployment_key line and leaves the once-only line for a real fault (whole-story review, finding 4)", async () => {
+    const { ann, tess, installed } = await cast("remove-no-log");
+    const pat = await gateAccountOn(installed, { email: "pat@acme.test", name: "Pat Person" });
+    // Tess turns on with the Worker's key, so a fingerprint is stored; Pat is required with the key.
+    await turnedOnByRoutes(installed.env, tess.cookies, GATE_PASSWORD);
+    expect((await answer(await requireFor(ann, pat.accountId, true, 1))).status).toBe(200);
+    const { value: removed, lines } = await logged(async () => answer(await requireFor(ann, pat.accountId, false, 2)));
+    expect(removed).toMatchObject({ status: 200, body: { twoStepRequired: false, version: 3 } });
+    expect(keyEvents(lines), "removing the requirement logs no key line").toEqual([]);
+    // The once-only line is still there for a real fault.
+    const fault = await logged(() => runInDurableObject(installed.stub, (instance: Installation) => instance.keyGuard.keyStatus(undefined)));
+    expect(fault.value).toBe("missing");
+    expect(keyEvents(fault.lines)).toEqual([{ event: "deployment_key_missing", object: "installation" }]);
+  });
+
+  it("Offer, required: after a two-step reset of a required account, the sign-in answers no offerTwoStep and clears the flag (whole-story review, finding 16; D-14)", async () => {
+    const { ann, tess, installed } = await cast("offer-required");
+    await turnedOnByRoutes(installed.env, tess.cookies, GATE_PASSWORD);
+    expect((await answer(await requireFor(ann, tess.accountId, true, 1))).status).toBe(200);
+    expect((await answer(await reset(ann, tess.accountId))).status).toBe(200);
+    const signedIn = await signIn(installed.env, tess.email, GATE_PASSWORD);
+    expect(signedIn.status).toBe(200);
+    expect(await signedIn.json()).toEqual({ name: "Tess Standard" });
+    expect((await flags(installed, tess.accountId)).two_step_offer).toBe(0);
+    expect(await sessionOf({ ...tess, cookies: jarFrom(signedIn) })).toMatchObject({ twoStepSetupRequired: true });
   });
 
   it("Require self: on one's own account with two-step off two_step_self_required, writing nothing; with it on, allowed and nothing confined; a deactivated account is allowed", async () => {

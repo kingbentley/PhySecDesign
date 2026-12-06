@@ -29,6 +29,9 @@ const projectLink = (page, id) => page.locator(`a[href="/projects/${id}"]`);
 const projectRow = (page, id) => page.locator(".projects-list li", { has: projectLink(page, id) });
 const roleOf = (page, id) => projectRow(page, id).locator(".projects-role");
 const signInHeading = (page) => page.getByRole("heading", { name: `Sign in to ${SECOND.installationName}` });
+// The projects page's own status line: the page also has the reset notice's live region, always
+// rendered (story 1.11), so a bare status role matches two elements.
+const projectsStatus = (page) => page.getByRole("status").and(page.locator(".projects-status"));
 
 /** A request context signed in as SECOND, with its account id (the page binding a change carries, D-9). */
 async function administratorApi(playwright, origin) {
@@ -211,7 +214,7 @@ test("Administrator, created from the reply: when the list read after a create f
   const reply = page.waitForResponse((response) => response.request().method() === "POST" && isList(response.url()));
   await page.getByRole("button", { name: "Create", exact: true }).click();
   const { project } = await (await reply).json();
-  await expect(page.getByRole("status")).toHaveText("Project created.");
+  await expect(projectsStatus(page)).toHaveText("Project created.");
   await expectRole(page, project, "Editor");
   await page.unroute(isList);
 });

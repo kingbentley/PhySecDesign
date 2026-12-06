@@ -429,7 +429,11 @@ function wellFormedReviewLink(hash) {
 // Administration page, keyed by the address, so a move to another Administration address (a
 // replacement of an odd one included) mounts it afresh and it decides again whether it was opened by
 // an administrator (D-17). Signed out, such an address shows the sign-in page, then this page.
-function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onRetry, onDeliberateOpening, onSessionRotated, ended, pending }) {
+//
+// Story 1.11 (whole-story review, finding 1): `confined` is whether the set-up-only dialog is drawn
+// over the page. Each page reads again when it goes from true to false, as when `ended` does, since
+// its reads were refused `two_step_setup_required` while it was true.
+function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onRetry, onDeliberateOpening, onSessionRotated, ended, pending, confined = false }) {
   const hash = useSyncExternalStore(observeHash, currentHash);
   const path = useSyncExternalStore(observeAddress, currentPath);
   if (session.kind === "signedIn" || session.kind === "ended" || session.kind === "none") {
@@ -452,7 +456,7 @@ function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSig
           <ProjectPage
             key={`account:${session.accountId}:${path}`} path={path} account={account}
             claim={claim?.accountId === session.accountId ? claim.status : "pending"} onRetryClaim={() => onRetryClaim(session.accountId)}
-            ended={session.kind === "ended"}
+            ended={session.kind === "ended"} confined={confined}
             pendingInput={pending?.input} pendingOffer={pending?.offer ?? null} myAccountRequest={pending?.myAccountRequest ?? 0}
             pendingSignOut={pending?.signOut}
             onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging} onSessionLost={onSessionLost}
@@ -464,7 +468,7 @@ function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSig
       page = (
         <Lazy page="administration">
           <AdministrationPage
-            key={`account:${session.accountId}:${path}`} path={path} account={account} ended={session.kind === "ended"}
+            key={`account:${session.accountId}:${path}`} path={path} account={account} ended={session.kind === "ended"} confined={confined}
             pendingOffer={pending?.offer ?? null} {...menu}
           />
         </Lazy>
@@ -474,7 +478,7 @@ function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSig
         <Lazy page="projects">
           <ProjectsPage
             key={`account:${session.accountId}`} account={account} landing={session.landing === true} onLandingUsed={onLandingUsed}
-            ended={session.kind === "ended"}
+            ended={session.kind === "ended"} confined={confined}
             pendingOffer={pending?.offer ?? null} {...menu}
           />
         </Lazy>
@@ -1325,9 +1329,10 @@ function Start() {
   // D-16: when the tab becomes visible again, read the session again. Signed out shows the sign-in
   // page; another account reloads the app as that account; signed in from another tab opens the
   // app. A read that fails leaves the page as it is. At /invite and /reset (with or without a
-  // trailing slash) another account is
-  // applied without a reload, which would lose the secret (already gone from the address) and what
-  // was typed; the page's "You are signed in as" notice follows it (pull request 12, round 1).
+  // trailing slash) another account is applied without a reload, which would lose the secret
+  // (already gone from the address) and what was typed; at /invite the page's "You are signed in as"
+  // notice follows it (pull request 12, round 1). The reset page takes no session and shows no such
+  // notice (D-7: shown whatever the session).
   //
   // Story 1.6, spec 7a1 (E3; D-10): signed in, a read that finds the session signed out after the
   // person did something in the app moves the page to `ended`: the app stays mounted under the
@@ -1522,6 +1527,7 @@ function Start() {
     <>
     <Signed
       session={session}
+      confined={confined}
       claim={claim}
       onRetryClaim={claimFor}
       onLandingUsed={landingUsed}

@@ -131,6 +131,11 @@ function ResetForm({ secret, link, onRefused, onDone }) {
   // Bumped on each new message, so the same message again moves focus again.
   const [generalShown, setGeneralShown] = useState(0);
   useLayoutEffect(() => { if (general) generalRef.current?.focus(); }, [general, generalShown]);
+  // A field to focus once its error is drawn, `{ field }` (a new object each time, so the same field
+  // again moves focus again): a layout effect, so the error its aria-describedby names exists when
+  // focus arrives (SPEC Constraints; whole-story review, finding 7).
+  const [fieldFocus, setFieldFocus] = useState(null);
+  useLayoutEffect(() => { if (fieldFocus) refs.current[fieldFocus.field]?.focus(); }, [fieldFocus]);
 
   const rules = ruleItems(values.password, link.email);
 
@@ -156,7 +161,7 @@ function ResetForm({ secret, link, onRefused, onDone }) {
     const found = checkFields(values, link.email);
     setErrors(found);
     const first = RESET_FIELDS.find((field) => found[field]);
-    if (first) { refs.current[first]?.focus(); return; }
+    if (first) { setFieldFocus({ field: first }); return; }
     inFlight.current = true;
     setSending(true);
     let result;
@@ -171,7 +176,7 @@ function ResetForm({ secret, link, onRefused, onDone }) {
     if (result.kind === 'refused') return onRefused(result.message);
     if (result.kind === 'field') {
       setErrors({ password: ACCEPT_FIELD_MESSAGES.passwordServer });
-      refs.current.password?.focus();
+      setFieldFocus({ field: 'password' });
       return;
     }
     if (result.kind === 'busy') return showGeneral(RESET_MESSAGES.busy);

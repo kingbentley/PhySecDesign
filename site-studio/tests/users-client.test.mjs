@@ -31,7 +31,6 @@ import {
   sendSecurityChange,
   twoStepLabel,
   twoStepState,
-  twoStepText,
   UNUSED_LINKS_MESSAGES,
   cancelChangeFor,
   cancelLabel,
@@ -82,11 +81,6 @@ describe("the wording", () => {
   test("the role as its chip says it", () => {
     assert.equal(roleText("administrator"), "Administrator");
     assert.equal(roleText("standard"), "Standard user");
-  });
-
-  test("two-step: On or Off", () => {
-    assert.equal(twoStepText(true), "On");
-    assert.equal(twoStepText(false), "Off");
   });
 
   test("projects: All projects for an administrator, whatever the count; otherwise the count (D-5)", () => {

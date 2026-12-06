@@ -663,7 +663,10 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("requireAccountTwoStep", {
       run: (raw): Promise<AccountDetailReply> => {
         const input = parseOperationInput(requireAccountTwoStepInput, raw);
-        const keyStatus = () => this.keyGuard.keyStatus(input.deploymentKey);
+        // Only a requirement depends on the key; a removal is sent without one (handlers.ts) and the
+        // store never reads the status for it. So a removal reads no status, logs no false fault and
+        // leaves the once-only line for a real one (whole-story review, finding 4).
+        const keyStatus = (): Promise<KeyStatus> => (input.required ? this.keyGuard.keyStatus(input.deploymentKey) : Promise.resolve("ready"));
         const change = (admitted: Admitted, decideAt: number, status: KeyStatus) =>
           this.accountAdmin.setTwoStepRequired(input.userId, admitted.actor, input.required, input.version, status, decideAt);
         return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.requireAccountTwoStep, change, keyStatus);

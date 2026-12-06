@@ -83,7 +83,7 @@ function signedIn(body) {
 /**
  * Maps a sign-in reply to what the page shows. `body` is the parsed JSON or `null`;
  * `retryAfter` is the `Retry-After` header or `null`. Returns one of
- * `{ kind: 'signedIn', name, passwordReset? }` (the notice, D-6), `{ kind: 'secondStep' }` (story 1.5, D-12: the account has two-step
+ * `{ kind: 'signedIn', name, passwordReset?, offerTwoStep? }` (the notice, D-6; the offer, D-14), `{ kind: 'secondStep' }` (story 1.5, D-12: the account has two-step
  * verification on, and the page asks for a code), `{ kind: 'field', field }` (the page words the
  * field's message) or `{ kind: 'refused', message }`.
  */
@@ -124,8 +124,8 @@ export function signInOutcome(status, body, retryAfter = null) {
 /**
  * Maps a second-step reply (story 1.5, D-13) to what the page shows, as `signInOutcome` does.
  * Returns one of
- * - `{ kind: 'signedIn', name, passwordReset? }`: the code was right, a session is set (with the
- *   notice when the reply carries one, D-6);
+ * - `{ kind: 'signedIn', name, passwordReset?, offerTwoStep? }`: the code was right, a session is set
+ *   (with the notice and the offer when the reply carries them, D-6, D-14);
  * - `{ kind: 'refused', message }`: a wrong or used code or recovery code, or any other failure;
  *   the page stays on the second step and keeps the field's value;
  * - `{ kind: 'restart', message }`: the pending sign-in has ended (`second_step_expired`, or a wait
