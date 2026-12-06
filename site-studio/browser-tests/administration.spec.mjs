@@ -304,13 +304,19 @@ test("Columns, edge: an account that has never signed in shows Never, and each l
   await openAt(page, origin, admin);
   await expect(cellsOf(rowFor(page, admin.email)).nth(6)).toHaveText("Never");
   await expect(page.getByText("Only the first 2,000 people, by name, are shown.", { exact: true })).toBeVisible();
-  await expect(page.getByText("Only the first 2,000 invitations, by email, are shown.", { exact: true })).toBeVisible();
+  // Under the people table; story 1.11's Unused links (spec 6, D-11) repeats the line under its own section.
+  await expect(peopleCapped(page, "Only the first 2,000 invitations, by email, are shown.")).toBeVisible();
   await page.unroute(usersReadMatcher);
   await page.reload();
   await expect(usersTable(page)).toBeVisible();
   await expect(page.getByText("Only the first 2,000 people, by name, are shown.", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Only the first 2,000 invitations, by email, are shown.", { exact: true })).toHaveCount(0);
 });
+
+/** A cap line directly under the people table (not Unused links' copy, story 1.11, spec 6). */
+function peopleCapped(page, text) {
+  return page.locator(".administration-section > .users-capped").filter({ hasText: text });
+}
 
 test("Standard user: no Administration in the menu; /administration/users and a detail address show the standard user's page with Go to Projects, and no request goes to /api/v1/accounts (criterion 8; D-1; axe)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);

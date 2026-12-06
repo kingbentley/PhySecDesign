@@ -32,6 +32,10 @@ import {
   twoStepLabel,
   twoStepState,
   twoStepText,
+  UNUSED_LINKS_MESSAGES,
+  cancelChangeFor,
+  cancelLabel,
+  unusedLinks,
   usersOutcome,
 } from "../src/admin/usersClient.js";
 
@@ -47,8 +51,12 @@ const ACCOUNT = {
   id: "u1", name: "Ada Admin", email: "ada@example.test", role: "administrator", active: true, version: 3,
   twoStep: true, lastSignedInAt: "2026-12-03T09:05:00.000Z", projectCount: 0,
 };
-const INVITATION = { email: "ivy@example.test", name: "Ivy Invitee", role: "standard", expiresAt: "2026-12-10T09:05:00.000Z", invitedBy: "Ada Admin", projectCount: 1 };
-const BODY = { accounts: [ACCOUNT], invitations: [INVITATION], activeAdministrators: 1, accountsTruncated: false, invitationsTruncated: true };
+const INVITATION = { linkId: "I".repeat(22), email: "ivy@example.test", name: "Ivy Invitee", role: "standard", expiresAt: "2026-12-10T09:05:00.000Z", invitedBy: "Ada Admin", projectCount: 1 };
+const RESET_LINK = { linkId: "R".repeat(22), userId: "u1", name: "Ada Admin", email: "ada@example.test", issuedBy: "Bo Boss", expiresAt: "2026-12-06T09:05:00.000Z" };
+const BODY = {
+  accounts: [ACCOUNT], invitations: [INVITATION], resetLinks: [RESET_LINK], activeAdministrators: 1,
+  accountsTruncated: false, invitationsTruncated: true, resetLinksTruncated: false,
+};
 
 const reply = (status, body) => ({ status, text: async () => JSON.stringify(body) });
 
@@ -113,10 +121,12 @@ describe("the wording", () => {
 });
 
 describe("the Users read's reply", () => {
-  test("a declared reply answers both lists, the administrators' count and both caps", () => {
+  test("a declared reply answers the three lists, the administrators' count and the three caps (story 1.11, D-11)", () => {
     assert.deepEqual(usersOutcome(200, BODY, USERS), {
-      kind: "users", accounts: [ACCOUNT], invitations: [INVITATION], activeAdministrators: 1, accountsTruncated: false, invitationsTruncated: true,
+      kind: "users", accounts: [ACCOUNT], invitations: [INVITATION], resetLinks: [RESET_LINK], activeAdministrators: 1,
+      accountsTruncated: false, invitationsTruncated: true, resetLinksTruncated: false,
     });
+    assert.equal(usersOutcome(200, { ...BODY, resetLinksTruncated: true }, USERS).resetLinksTruncated, true);
   });
 
   test("a reply that is not the declared one is a failure", () => {
@@ -539,6 +549,8 @@ describe("spec 5: the detail's link and two-step changes", () => {
       resetLinkCancel: "/api/v1/accounts/reset-link/cancel",
       twoStepReset: "/api/v1/accounts/two-step/reset",
       twoStepRequire: "/api/v1/accounts/two-step/require",
+      // Spec 6 (D-10): Unused links cancels an invitation by its link id.
+      invitationCancel: "/api/v1/invitations/cancel",
     });
     assert.deepEqual(securityChangeInput("resetLink", ALL_INPUT), { accountId: "me", userId: "u1" });
     assert.deepEqual(securityChangeInput("resetLinkCancel", ALL_INPUT), { accountId: "me", linkId: "L".repeat(22) });
@@ -548,7 +560,7 @@ describe("spec 5: the detail's link and two-step changes", () => {
   });
 
   test("each posts JSON once to its route with the app's header and answers its success", async () => {
-    const replies = { resetLink: LINK_REPLY, resetLinkCancel: CANCEL_REPLY, twoStepReset: TWO_STEP_DETAIL, twoStepRequire: TWO_STEP_DETAIL };
+    const replies = { resetLink: LINK_REPLY, resetLinkCancel: CANCEL_REPLY, invitationCancel: CANCEL_REPLY, twoStepReset: TWO_STEP_DETAIL, twoStepRequire: TWO_STEP_DETAIL };
     for (const change of Object.keys(SECURITY_CHANGE_URLS)) {
       const calls = [];
       const fetcher = async (url, init) => { calls.push({ url, init }); return { status: 200, text: async () => JSON.stringify(replies[change]), headers: new Map() }; };
@@ -563,7 +575,7 @@ describe("spec 5: the detail's link and two-step changes", () => {
         assert.equal(outcome.kind, "issued");
         assert.ok(outcome.link === LINK_REPLY.link, "the link answered");
         assert.deepEqual({ expiresAt: outcome.expiresAt, linkId: outcome.linkId, replaced: outcome.replaced }, { expiresAt: LINK_REPLY.expiresAt, linkId: LINK_REPLY.linkId, replaced: false });
-      } else if (change === "resetLinkCancel") {
+      } else if (change === "resetLinkCancel" || change === "invitationCancel") {
         assert.deepEqual(outcome, { kind: "cancelled", cancelledAt: CANCEL_REPLY.cancelledAt });
       } else {
         assert.deepEqual(outcome, { kind: "changed", entry: TWO_STEP_DETAIL }, change);
@@ -609,5 +621,84 @@ describe("spec 5: the detail's link and two-step changes", () => {
     const stall = () => new Promise(() => {});
     assert.deepEqual(await sendSecurityChange("twoStepReset", ALL_INPUT, { fetcher: stall, loadHeaders: headers, loadRules: loadSecurityRules, timeoutMs: 20 }), { kind: "noAnswer", message: DETAIL_MESSAGES.noAnswer });
     assert.deepEqual(await sendSecurityChange("twoStepReset", ALL_INPUT, { fetcher: answer(200, TWO_STEP_DETAIL), loadHeaders: headers, loadRules: async () => { throw new Error("chunk"); } }), { kind: "noAnswer", message: DETAIL_MESSAGES.noAnswer });
+  });
+});
+
+// Story 1.11, spec 6 (D-10, D-11, D-12; wording.md "Users"): the Unused links section under the
+// people table. Both kinds merged and sorted by expiry on the page; each cancelled by its link id,
+// never by its email (D-10 (b), rejected). Every link id here is made up.
+const INVITE_ROW = { linkId: "I".repeat(22), email: "ivy@example.test", name: "Ivy Invitee", role: "standard", expiresAt: "2026-12-10T09:05:00.000Z", invitedBy: "Ada Admin", projectCount: 1 };
+const RESET_ROW = { linkId: "R".repeat(22), userId: "u2", name: "Bo Reset", email: "bo@example.test", issuedBy: "Cy Admin", expiresAt: "2026-12-06T09:05:00.000Z" };
+
+describe("spec 6: Unused links", () => {
+  test("the wording is wording.md's, word for word", () => {
+    const T = UNUSED_LINKS_MESSAGES;
+    assert.equal(T.heading, "Unused links");
+    assert.equal(T.caption, "Invitations and reset links not yet used");
+    assert.deepEqual(T.columns, ["Link", "For", "Issued by", "Expires"]);
+    assert.equal(T.actions, "Actions");
+    assert.deepEqual(T.kinds, { invitation: "Invitation", resetLink: "Password reset" });
+    assert.equal(T.forText("Ivy Invitee", "ivy@example.test"), "Ivy Invitee (ivy@example.test)");
+    assert.equal(T.cancel, "Cancel");
+    assert.equal(T.none, "No unused links.");
+    assert.equal(T.resetLinksCapped, "Only the first 2,000 reset links, by expiry, are shown.");
+    assert.equal(T.invitationsCapped, "Only the first 2,000 invitations, by email, are shown.");
+    assert.equal(T.invitationsCapped, USERS_MESSAGES.invitationsCapped);
+    assert.equal(T.cancelled, "Cancelled. The link no longer works.");
+    assert.equal(T.cancelled, SECURITY_MESSAGES.status.cancelled);
+    // The orchestrator's ruling of 2026-12-05 (not in wording.md).
+    assert.equal(T.noAnswer, "Not saved: there was no answer from the server. Check the list before trying once more.");
+  });
+
+  test("each Cancel button's accessible name says which link and whose (D-10)", () => {
+    assert.equal(cancelLabel({ kind: "invitation", name: "Ivy Invitee" }), "Cancel the invitation for Ivy Invitee");
+    assert.equal(cancelLabel({ kind: "resetLink", name: "Bo Reset" }), "Cancel the password reset for Bo Reset");
+  });
+
+  test("both kinds merged into one list, sorted by expiry, the earliest first (D-11)", () => {
+    const later = { ...RESET_ROW, linkId: "S".repeat(22), name: "Di Later", expiresAt: "2026-12-11T09:05:00.000Z" };
+    const rows = unusedLinks([INVITE_ROW], [later, RESET_ROW]);
+    assert.deepEqual(rows.map((row) => row.linkId), [RESET_ROW.linkId, INVITE_ROW.linkId, later.linkId]);
+    assert.deepEqual(rows[0], { kind: "resetLink", linkId: RESET_ROW.linkId, name: "Bo Reset", email: "bo@example.test", issuedBy: "Cy Admin", expiresAt: RESET_ROW.expiresAt });
+    assert.deepEqual(rows[1], { kind: "invitation", linkId: INVITE_ROW.linkId, name: "Ivy Invitee", email: "ivy@example.test", issuedBy: "Ada Admin", expiresAt: INVITE_ROW.expiresAt });
+  });
+
+  test("an invitation's expiry earlier than a reset link's comes first, whatever order the read gave", () => {
+    const early = { ...INVITE_ROW, expiresAt: "2026-12-05T10:00:00.000Z" };
+    assert.deepEqual(unusedLinks([early], [RESET_ROW]).map((row) => row.kind), ["invitation", "resetLink"]);
+    assert.deepEqual(unusedLinks([], []), []);
+  });
+
+  test("the same expiry keeps a stable order: invitations first, then by link id", () => {
+    const at = "2026-12-07T09:05:00.000Z";
+    const rows = unusedLinks([{ ...INVITE_ROW, expiresAt: at }], [{ ...RESET_ROW, linkId: "B".repeat(22), expiresAt: at }, { ...RESET_ROW, linkId: "A".repeat(22), expiresAt: at }]);
+    assert.deepEqual(rows.map((row) => row.linkId), [INVITE_ROW.linkId, "A".repeat(22), "B".repeat(22)]);
+  });
+
+  test("never shows a link or a hash: a row holds only what wording.md lists and the link id (D-12)", () => {
+    const [row] = unusedLinks([{ ...INVITE_ROW, link: "https://example.test/invite#made-up" }], []);
+    assert.deepEqual(Object.keys(row).sort(), ["email", "expiresAt", "issuedBy", "kind", "linkId", "name"]);
+  });
+
+  test("each kind's cancel change; each sends the page's account and the link id, never an email (D-10)", () => {
+    assert.equal(cancelChangeFor("invitation"), "invitationCancel");
+    assert.equal(cancelChangeFor("resetLink"), "resetLinkCancel");
+    const input = { accountId: "me", linkId: INVITE_ROW.linkId, email: INVITE_ROW.email, userId: "u2" };
+    assert.deepEqual(securityChangeInput("invitationCancel", input), { accountId: "me", linkId: INVITE_ROW.linkId });
+    assert.deepEqual(securityChangeInput("resetLinkCancel", input), { accountId: "me", linkId: INVITE_ROW.linkId });
+  });
+
+  test("an invitation's cancel: cancelled, link_gone its own outcome, refusals as story 1.10's, sent once", async () => {
+    const send = (status, body) => sendSecurityChange("invitationCancel", ALL_INPUT, { fetcher: answer(status, body), loadHeaders: headers, loadRules: loadSecurityRules });
+    assert.deepEqual(await send(200, CANCEL_REPLY), { kind: "cancelled", cancelledAt: CANCEL_REPLY.cancelledAt });
+    assert.deepEqual(await send(409, refusal("link_gone")), { kind: "gone", message: `Not saved: ${REFUSALS.link_gone.message}` });
+    assert.deepEqual(await send(403, refusal("administrator_only")), { kind: "adminOnly", message: "Not saved: access changed." });
+    assert.deepEqual(await send(401, refusal("not_signed_in")), { kind: "signedOut", message: REFUSALS.not_signed_in.message });
+    assert.deepEqual(await send(409, refusal("account_changed")), { kind: "accountChanged", message: `Not saved: ${REFUSALS.account_changed.message}` });
+    let sent = 0;
+    const hangUp = async () => { sent += 1; throw new TypeError("reset"); };
+    const outcome = await sendSecurityChange("invitationCancel", ALL_INPUT, { fetcher: hangUp, loadHeaders: headers, loadRules: loadSecurityRules });
+    assert.equal(outcome.kind, "noAnswer");
+    assert.equal(sent, 1);
   });
 });
