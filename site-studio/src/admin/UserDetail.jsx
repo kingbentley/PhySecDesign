@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { USERS_PATH } from './administrationAddress.js';
 import { REFUSALS } from '../../shared/refusal.ts';
-import { DETAIL_MESSAGES as TEXT, USERS_MESSAGES, emailUnchanged, mergeEntry, notSaved, readDetail, sendAccountChange } from './usersClient.js';
-import { RoleChip, StateChip } from './UsersTable.jsx';
+import {
+  DETAIL_MESSAGES as TEXT, SECURITY_MESSAGES as SEC, USERS_MESSAGES, emailUnchanged, linkExpiryText, mergeEntry, notSaved, readDetail,
+  sendAccountChange, sendSecurityChange, twoStepState,
+} from './usersClient.js';
+import { RoleChip, StateChip, TwoStepChip } from './UsersTable.jsx';
+import { ResetLinkPanel } from './ResetLinkPanel.jsx';
 
 // A user's detail (S-30; story 1.10, spec 6; CAP-4, CAP-6; D-1, D-5, D-10, D-15, D-17 to D-20), at
 // /administration/users/<id>, drawn by AdministrationPage in place of the table. It reads the person
@@ -40,11 +44,36 @@ import { RoleChip, StateChip } from './UsersTable.jsx';
 // finding 1). A refused name marks the Name field invalid as a refused email marks Email (finding 9).
 // A read in place refreshes a field the person has not edited, a step that no longer fits the person
 // read closes, and a success leaves a field edited meanwhile as it is (pull request 21, round 1).
+//
+// Story 1.11, spec 5 (D-2, D-3, D-10 to D-13, D-15, D-19, D-20, D-28): the header adds the two-step
+// chip, and two sections sit between Sessions and Account. Password: Issue a reset link (with its
+// hint) acts at once and shows the link panel (`ResetLinkPanel.jsx`), with focus on the link; the
+// link is held only in this component, so leaving the page drops it (D-12); while the person read
+// knows a live link, "A reset link is waiting, expires ‹date›." with Cancel, which acts at once; a
+// deactivated person shows only the reactivate line; on one's own account the My account line takes
+// Issue's place (D-28). Two-step verification: the chip, "Required by an administrator." while
+// required, Reset two-step verification (two-step on; on one's own account the My account line
+// instead) and Require two-step verification (confirmed in a step; on one's own account offered only
+// with two-step on, D-15) or Remove the requirement (at once). Each sends as the other changes do,
+// with story 1.10's outcomes; after a success the status line takes focus (Issue: the link field)
+// and the person and Users are read again, held like a change; `link_gone` on Cancel reads them again
+// too (review E23). The single status line under the header is "the section's status line".
+//
+// Deferred row R14: when a read installs a person whose role or active state differs from the Users
+// read's entry for them (`usersEntry`), Users is read again, and until the two agree the last
+// administrator's check is not applied, so an older count never disables the controls.
 
-const NO_LINES = { name: null, email: null, role: null, sessions: null, account: null };
+const NO_LINES = { name: null, email: null, role: null, sessions: null, password: null, twoStep: null, account: null };
 
 /** The section each confirmation step belongs to, where its lines are shown. */
-const STEP_SECTIONS = { role: 'role', deactivate: 'account', email: 'email', signOut: 'sessions' };
+const STEP_SECTIONS = { role: 'role', deactivate: 'account', email: 'email', signOut: 'sessions', twoStepReset: 'twoStep', require: 'twoStep' };
+
+/** Where focus goes once a section's line goes after a read: its field (Name, Email) or the heading. */
+function readAgainFocus(section) {
+  if (section === 'name') return 'nameField';
+  if (section === 'email') return 'emailField';
+  return 'heading';
+}
 
 /**
  * A section's line (`{ message, readAgain, field, notice }`), beside its control; Read again after
@@ -97,9 +126,10 @@ function Memberships({ person }) {
  * `userId` is the address's id; `account` the session's `{ accountId, name, role }`;
  * `activeAdministrators` the Users read's count, or null while the page has none; `onCountMayChange`
  * reads Users again after a change of role or state; `refresh` rises when the session-ended dialog
- * closes as the same account, to read the person again; `standardOnly` is the standard user's text.
+ * closes as the same account, to read the person again; `standardOnly` is the standard user's text;
+ * `usersEntry` is the Users read's entry for this person, or null (not read, or beyond its cap).
  */
-export function UserDetail({ userId, account, activeAdministrators, onCountMayChange, onSessionLost, onAccountChanged, refresh = 0, standardOnly }) {
+export function UserDetail({ userId, account, activeAdministrators, usersEntry = null, onCountMayChange, onSessionLost, onAccountChanged, refresh = 0, standardOnly }) {
   // { state: 'loading' } | { state: 'failed', message } | { state: 'notFound', message } | { state: 'adminOnly' } | { state: 'loaded' }
   const [view, setView] = useState({ state: 'loading' });
   const [person, setPerson] = useState(null);
@@ -107,8 +137,10 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
   const [emailValue, setEmailValue] = useState('');
   const [status, setStatus] = useState('');
   const [lines, setLines] = useState(NO_LINES);
-  const [confirm, setConfirm] = useState(null); // null | 'role' | 'deactivate' | 'email' | 'signOut'
+  const [confirm, setConfirm] = useState(null); // null | 'role' | 'deactivate' | 'email' | 'signOut' | 'twoStepReset' | 'require'
   const [sending, setSending] = useState(false);
+  // The reset link just issued, `{ link, expiresAt, linkId, name }`, held only here (D-12).
+  const [linkResult, setLinkResult] = useState(null);
   // The person as last installed and the open step (with the role it was opened on), kept as refs
   // so a read can compare against them as it answers (pull request 21, round 1, findings 1 and 2).
   const personNow = useRef(null);
@@ -117,6 +149,11 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
   const inFlight = useRef(false);
   // After no answer, true until a read of the person has answered (D-18).
   const mustRead = useRef(false);
+  // Deferred row R12 (story 1.11, spec 5; read as the orchestrator ruled, Claude, accepted on Kevin's
+  // instruction, 2026-12-05): the no-answer line shown, `{ section, version }` with the version the
+  // change was sent with. A read that answers with another version shows the change landed, so the
+  // line, no longer true, is cleared; with the same version it stays.
+  const noAnswerLine = useRef(null);
   const live = useRef(true);
   const generation = useRef(0);
 
@@ -130,7 +167,13 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
   const signOutButton = useRef(null);
   const accountButton = useRef(null);
   const retryButton = useRef(null);
-  const lineRefs = { name: useRef(null), email: useRef(null), role: useRef(null), sessions: useRef(null), account: useRef(null) };
+  const issueButton = useRef(null);
+  const resetButton = useRef(null);
+  const requireButton = useRef(null);
+  const linkFieldRef = useRef(null);
+  const lineRefs = {
+    name: useRef(null), email: useRef(null), role: useRef(null), sessions: useRef(null), password: useRef(null), twoStep: useRef(null), account: useRef(null),
+  };
   const headingId = useId();
   const nameHeadingId = useId();
   const emailHeadingId = useId();
@@ -141,6 +184,9 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
   const accountHeadingId = useId();
   const roleReasonId = useId();
   const accountReasonId = useId();
+  const passwordHeadingId = useId();
+  const twoStepHeadingId = useId();
+  const issueHintId = useId();
 
   // Where focus goes once the next view is drawn (deferred row A7: a layout effect, as it appears).
   const focusAfter = useRef(null);
@@ -154,6 +200,12 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
   sessionLostNow.current = onSessionLost;
   const accountChangedNow = useRef(onAccountChanged);
   accountChangedNow.current = onAccountChanged;
+  const countMayChangeNow = useRef(onCountMayChange);
+  countMayChangeNow.current = onCountMayChange;
+  const usersEntryNow = useRef(usersEntry);
+  usersEntryNow.current = usersEntry;
+  // The person (id and version) a Users read was last asked for by R14, so each is asked once.
+  const usersAskedFor = useRef(null);
 
   useEffect(() => {
     live.current = true;
@@ -188,16 +240,36 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
       setNameValue(next.name);
       setEmailValue(next.email);
     }
+    // Deferred row R14: a person whose role or active state differs from the Users read's entry has
+    // the Users read run again (once per version installed), so the last administrator's check uses
+    // a count that knows of them.
+    const entry = usersEntryNow.current;
+    const asked = `${next.id}:${next.version}`;
+    if (entry && entry.id === next.id && (entry.role !== next.role || entry.active !== next.active) && usersAskedFor.current !== asked) {
+      usersAskedFor.current = asked;
+      countMayChangeNow.current?.();
+    }
+    // The link panel goes once a read no longer finds its link waiting (used, cancelled, replaced,
+    // or dropped by a deactivation), so it never offers a link that no longer works.
+    setLinkResult((shown) => (shown && next.resetLink?.linkId !== shown.linkId ? null : shown));
     const open = stepNow.current;
     const fits = open === null
       || (open === 'role' && next.role === stepRole.current)
       || ((open === 'deactivate' || open === 'signOut') && next.active)
-      || open === 'email';
+      || open === 'email'
+      // A two-step reset needs two-step on; a Require step closes once the person is required.
+      || (open === 'twoStepReset' && next.twoStep)
+      || (open === 'require' && !next.twoStepRequired && (next.id !== account.accountId || next.twoStep));
     if (fits) return;
     const focusWasInStep = Boolean(stepHeadingRef.current?.parentElement?.contains(document.activeElement));
     setStep(null);
-    if (focusWasInStep && stepFocus) requestFocus({ control: open === 'role' ? 'role' : 'account' });
-  }, [requestFocus, setStep]);
+    if (focusWasInStep && stepFocus) {
+      let control = 'account';
+      if (open === 'role') control = 'role';
+      else if (open === 'twoStepReset' || open === 'require') control = 'twoStep';
+      requestFocus({ control });
+    }
+  }, [requestFocus, setStep, account.accountId]);
 
   /**
    * Reads the person. The first read (and Try again) replaces the view with its outcome; a read again
@@ -220,6 +292,14 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
       if (!current()) return null;
       mustRead.current = false;
       install(outcome.person, inPlace, stepFocus);
+      const pending = noAnswerLine.current;
+      if (pending && pending.version !== outcome.person.version) {
+        noAnswerLine.current = null;
+        // Focus on the line moves as Read again moves it.
+        const focused = Boolean(document.activeElement) && lineRefs[pending.section].current === document.activeElement;
+        setLines((lines) => (lines[pending.section]?.noAnswer ? { ...lines, [pending.section]: null } : lines));
+        if (focused) requestFocus(readAgainFocus(pending.section));
+      }
       if (!inPlace) setView({ state: 'loaded' });
       return outcome.person;
     }
@@ -245,7 +325,7 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
     else if (outcome.kind === 'adminOnly') setView({ state: 'adminOnly' });
     else setView({ state: 'failed', message: lost ?? TEXT.loadFailed });
     return null;
-  }, [userId, install]);
+  }, [userId, install, requestFocus]);
 
   useEffect(() => { read(); }, [read]);
 
@@ -269,12 +349,16 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
     else if (target === 'step') element = stepHeadingRef.current;
     else if (target === 'nameField') element = nameFieldRef.current;
     else if (target === 'emailField') element = emailFieldRef.current;
+    else if (target === 'linkField') element = linkFieldRef.current;
     else if (target.line) element = lineRefs[target.line].current;
+    else if (target.control === 'twoStep') element = requireButton.current ?? resetButton.current;
     else if (target.control) element = (target.control === 'role' ? roleButton : accountButton).current;
     // A request whose element this view does not have (Try again ending in the unknown person) is
     // dropped, so it cannot fire on a later view.
     focusAfter.current = null;
     element?.focus();
+    // A field already focused (Issue again, in WebKit) gets no focus event: the new link is selected here.
+    if (target === 'linkField') linkFieldRef.current?.select();
   });
 
   async function retry() {
@@ -284,7 +368,11 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
   }
 
   const isSelf = person !== null && person.id === account.accountId;
-  const lastAdministrator = person !== null && person.active && person.role === 'administrator' && activeAdministrators === 1;
+  // Deferred row R14: while the Users read's entry disagrees with the person on role or state, its
+  // count is not applied (it is being read again; the server's last_administrator stays the guard).
+  const usersAgree = person === null || usersEntry === null || usersEntry.id !== person.id
+    || (usersEntry.role === person.role && usersEntry.active === person.active);
+  const lastAdministrator = person !== null && person.active && person.role === 'administrator' && activeAdministrators === 1 && usersAgree;
 
   function showLine(section, line, { focus = false } = {}) {
     setLines((current) => ({ ...current, [section]: line }));
@@ -306,7 +394,11 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
       inFlight.current = false;
       if (live.current) setSending(false);
     }
-    if (found && live.current) setLines((current) => ({ ...current, [section]: { message: TEXT.readFirst } }));
+    if (found && live.current) {
+      // The read-first line replaces any no-answer line (R12).
+      noAnswerLine.current = null;
+      setLines((current) => ({ ...current, [section]: { message: TEXT.readFirst } }));
+    }
     return found;
   }
 
@@ -322,6 +414,7 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
       return;
     }
     setLines(NO_LINES);
+    noAnswerLine.current = null;
     inFlight.current = true;
     setSending(true);
     let result;
@@ -361,6 +454,8 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
         // sent takes the server's normalised value (pull request 21, round 1, finding 3).
         if (change === 'rename') setNameValue((value) => (value === extra.name ? result.entry.name : value));
         if (change === 'email') setEmailValue((value) => (value === extra.email ? result.entry.email : value));
+        // A deactivation cancels the person's reset links (story 1.11, D-22): the panel goes too.
+        if (change === 'deactivate') setLinkResult(null);
         if (change === 'email') setStatus(result.entry.active ? TEXT.status.email : TEXT.status.emailDeactivated);
         else setStatus(TEXT.status[change]);
         requestFocus('status');
@@ -389,7 +484,8 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
         // no-answer line kept whatever that read answers; and, as after a success, the Users count
         // and (for one's own account) the session are read again.
         mustRead.current = true;
-        showLine(section, { message: result.message }, { focus: focusLine });
+        noAnswerLine.current = { section, version: person.version };
+        showLine(section, { message: result.message, noAnswer: true }, { focus: focusLine });
         if (person.id === account.accountId) accountChangedNow.current?.();
         // On one's own account an email change, a sign out everywhere or a deactivation that landed
         // has ended this session: only the session read; the next press reads the person first.
@@ -424,8 +520,125 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
     }
     if (found && live.current) {
       setLines((current) => ({ ...current, [section]: null }));
-      requestFocus(section === 'name' ? 'nameField' : section === 'email' ? 'emailField' : 'heading');
+      requestFocus(readAgainFocus(section));
     }
+  }
+
+  /** Reads the person again in place, held like a change so a press meanwhile waits for it. */
+  async function readHeld() {
+    inFlight.current = true;
+    setSending(true);
+    try {
+      await read({ inPlace: true });
+    } finally {
+      inFlight.current = false;
+      if (live.current) setSending(false);
+    }
+  }
+
+  /**
+   * Sends one link or two-step change (spec 5) for `section` ('password' or 'twoStep'), as `send`
+   * sends the others: never twice at once, never again after a refusal, and after no answer only once
+   * a read of the person has answered. A success shows its status (focus there, or on the link field
+   * after Issue), and the Users read and the person are read again, held; `link_gone` shows its line
+   * and reads both again (review E23).
+   */
+  async function sendSecurity(change, section, extra = {}, { focusLine = false } = {}) {
+    if (inFlight.current || !person) return;
+    setStatus('');
+    if (mustRead.current) {
+      await readFirst(section);
+      return;
+    }
+    setLines(NO_LINES);
+    noAnswerLine.current = null;
+    inFlight.current = true;
+    setSending(true);
+    let result;
+    let lost = null;
+    try {
+      result = await sendSecurityChange(change, { accountId: account.accountId, userId: person.id, version: person.version, ...extra });
+      if (result.kind === 'signedOut') lost = (await sessionLostNow.current?.(result.message)) ?? null;
+    } finally {
+      inFlight.current = false;
+      if (live.current) setSending(false);
+    }
+    if (result.kind === 'adminOnly' || result.kind === 'accountChanged') accountChangedNow.current?.();
+    if (result.kind === 'issued' || result.kind === 'cancelled' || result.kind === 'changed' || result.kind === 'gone') onCountMayChange?.();
+    if (!live.current) return;
+    switch (result.kind) {
+      case 'issued':
+        // A read started before this reply is out of date: it installs nothing (as `send`).
+        generation.current += 1;
+        setLinkResult({ link: result.link, expiresAt: result.expiresAt, linkId: result.linkId, name: person.name });
+        // The waiting line follows the new link even if the read below fails.
+        personNow.current = { ...personNow.current, resetLink: { linkId: result.linkId, expiresAt: result.expiresAt } };
+        setPerson(personNow.current);
+        setStatus(result.replaced ? SEC.status.issuedReplaced : SEC.status.issued);
+        requestFocus('linkField');
+        await readHeld();
+        return;
+      case 'cancelled':
+        generation.current += 1;
+        // The panel goes with the link it shows.
+        setLinkResult((shown) => (shown && shown.linkId === extra.linkId ? null : shown));
+        setStatus(SEC.status.cancelled);
+        requestFocus('status');
+        await readHeld();
+        return;
+      case 'changed':
+        generation.current += 1;
+        install(result.entry, true, false);
+        if (change === 'twoStepReset') setStatus(SEC.status.twoStepReset);
+        else setStatus(extra.required ? SEC.status.required : SEC.status.removed);
+        requestFocus('status');
+        await readHeld();
+        return;
+      case 'gone':
+        setLinkResult((shown) => (shown && shown.linkId === extra.linkId ? null : shown));
+        showLine(section, { message: result.message }, { focus: focusLine });
+        await readHeld();
+        return;
+      case 'stale':
+        showLine(section, { message: result.message, readAgain: true }, { focus: focusLine });
+        return;
+      case 'signedOut':
+        if (lost) showLine(section, { message: lost }, { focus: focusLine });
+        return;
+      case 'noAnswer':
+        // The change may have landed: as `send`, the person is read again before anything else is
+        // sent, and Users is read again.
+        mustRead.current = true;
+        noAnswerLine.current = { section, version: person.version };
+        showLine(section, { message: result.message, noAnswer: true }, { focus: focusLine });
+        onCountMayChange?.();
+        inFlight.current = true;
+        setSending(true);
+        try {
+          await read({ inPlace: true, section, keepLine: true });
+        } finally {
+          inFlight.current = false;
+          if (live.current) setSending(false);
+        }
+        return;
+      default:
+        showLine(section, { message: result.message }, { focus: focusLine });
+    }
+  }
+
+  function issueLink() {
+    sendSecurity('resetLink', 'password');
+  }
+
+  function cancelLink() {
+    if (!person?.resetLink) return;
+    // Cancel's button goes with the waiting line, so a refusal's line takes focus.
+    sendSecurity('resetLinkCancel', 'password', { linkId: person.resetLink.linkId }, { focusLine: true });
+  }
+
+  function removeRequirement() {
+    if (sending) return;
+    sendSecurity('twoStepRequire', 'twoStep', { required: false });
   }
 
   function rename(event) {
@@ -490,6 +703,8 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
       if (emailUnchanged(emailValue, person.email)) showLine('email', { message: TEXT.emailUnchanged, notice: true }, { focus: true });
       else await send('email', 'email', { email: emailValue }, { focusLine: true });
     } else if (kind === 'signOut') await send('signOut', 'sessions', {}, { focusLine: true });
+    else if (kind === 'twoStepReset') await sendSecurity('twoStepReset', 'twoStep', {}, { focusLine: true });
+    else if (kind === 'require') await sendSecurity('twoStepRequire', 'twoStep', { required: true }, { focusLine: true });
   }
 
   const back = <p className="user-detail-back"><a href={USERS_PATH}>{TEXT.backToUsers}</a></p>;
@@ -532,6 +747,9 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
         {person.active
           ? <StateChip kind="active">{USERS_MESSAGES.active}</StateChip>
           : <StateChip kind="deactivated">{USERS_MESSAGES.deactivated}</StateChip>}
+        {/* Read as "Two-step verification: On": the header has no heading or column to name it
+            (Claude, accepted on Kevin's instruction, 2026-12-05). */}
+        <TwoStepChip state={twoStepState(person)} prefix={`${SEC.sections.twoStep}: `}/>
       </div>
       <Memberships person={person}/>
       <p ref={statusRef} role="status" tabIndex={-1} className="user-detail-status">{status}</p>
@@ -597,6 +815,55 @@ export function UserDetail({ userId, account, activeAdministrators, onCountMayCh
           <Line line={lines.sessions} lineRef={lineRefs.sessions} onReadAgain={() => readAgain('sessions')}/>
         </section>
       )}
+
+      <section className="user-detail-section" aria-labelledby={passwordHeadingId}>
+        <h3 id={passwordHeadingId}>{SEC.sections.password}</h3>
+        {!person.active && <p className="user-detail-note">{SEC.reactivateFirst}</p>}
+        {person.active && isSelf && <p className="user-detail-note">{SEC.ownAccount}</p>}
+        {person.active && !isSelf && (
+          <div className="user-detail-issue">
+            <button ref={issueButton} type="button" className="users-button secondary" onClick={issueLink} aria-describedby={issueHintId}>{SEC.issue}</button>
+            <p id={issueHintId} className="user-detail-hint">{SEC.issueHint}</p>
+          </div>
+        )}
+        {person.active && linkResult && <ResetLinkPanel key={linkResult.linkId} result={linkResult} linkRef={linkFieldRef}/>}
+        {person.active && person.resetLink && (
+          <div className="user-detail-row">
+            <p className="user-detail-waiting">{SEC.waiting(linkExpiryText(person.resetLink.expiresAt))}</p>
+            <button type="button" className="users-button secondary" onClick={cancelLink}>{SEC.cancelLink}</button>
+          </div>
+        )}
+        <Line line={lines.password} lineRef={lineRefs.password} onReadAgain={() => readAgain('password')}/>
+      </section>
+
+      <section className="user-detail-section" aria-labelledby={twoStepHeadingId}>
+        <h3 id={twoStepHeadingId}>{SEC.sections.twoStep}</h3>
+        <TwoStepChip state={twoStepState(person)}/>
+        {person.twoStepRequired && <p className="user-detail-note">{SEC.required}</p>}
+        {person.twoStep && isSelf && <p className="user-detail-note">{SEC.ownAccount}</p>}
+        <div className="user-detail-actions">
+          {person.twoStep && !isSelf && (
+            <button ref={resetButton} type="button" className="users-button secondary" onClick={() => openStep('twoStepReset')}>{SEC.resetTwoStep}</button>
+          )}
+          {person.twoStepRequired && (
+            <button ref={requireButton} type="button" className="users-button secondary" onClick={removeRequirement}>{SEC.removeRequirement}</button>
+          )}
+          {/* On one's own account Require is offered only with two-step on (D-15). */}
+          {!person.twoStepRequired && (!isSelf || person.twoStep) && (
+            <button ref={requireButton} type="button" className="users-button secondary" onClick={() => openStep('require')}>{SEC.requireTwoStep}</button>
+          )}
+        </div>
+        {confirm === 'twoStepReset' && (
+          <Step
+            text={SEC.confirmTwoStepReset(person.name, person.twoStepRequired)}
+            headingRef={stepHeadingRef} onConfirm={confirmStep} onCancel={() => cancelStep(resetButton)}
+          />
+        )}
+        {confirm === 'require' && (
+          <Step text={SEC.confirmRequire(person.name)} headingRef={stepHeadingRef} onConfirm={confirmStep} onCancel={() => cancelStep(requireButton)}/>
+        )}
+        <Line line={lines.twoStep} lineRef={lineRefs.twoStep} onReadAgain={() => readAgain('twoStep')}/>
+      </section>
 
       <section className="user-detail-section" aria-labelledby={accountHeadingId}>
         <h3 id={accountHeadingId}>{TEXT.sections.account}</h3>
