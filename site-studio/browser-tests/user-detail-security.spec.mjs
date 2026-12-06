@@ -356,6 +356,9 @@ test("Cancel waiting: the waiting line's Cancel acts at once, says \"Cancelled. 
   await expect(statusLine(page)).toHaveText(ISSUED);
   const link = await linkField(page).inputValue();
   await expect(waitingLine(page)).toBeVisible();
+  // Its Cancel is described by the waiting line, so it is told from a step's Cancel (whole-story
+  // review, finding 18); the visible text stays "Cancel".
+  await expect(cancelLinkButton(page)).toHaveAccessibleDescription(/^A reset link is waiting, expires /);
   await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
   await expectAccessible(page);
   const posts = watchPosts(page, RESET_CANCEL_PATH);
@@ -627,6 +630,38 @@ test("No answer on Issue: an issue whose answer hangs up shows the no-answer lin
   expect(posts, "the first issue and the last").toHaveLength(2);
 });
 
+test("No answer on Issue, landed: an issue whose answer is lost after it landed clears the no-answer line once the read again shows a new waiting link; so does a lost Cancel once the read shows the link gone (whole-story review, finding 15)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("landedissue", testInfo), name: "Lan Landed", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("landedissuetarget", testInfo), name: "Lex Target", role: "standard" });
+  await openDetail(page, origin, admin, person);
+  // The issue reaches the server, then its answer is lost.
+  await page.route(resetLinkMatcher, async (route) => {
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  const line = passwordSection(page).getByRole("alert");
+  await issueButton(page).click();
+  // The read after no answer finds the link waiting: the line, no longer true, goes.
+  await expect(waitingLine(page)).toBeVisible();
+  await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
+  await expect(line).toHaveCount(0);
+  await page.unroute(resetLinkMatcher);
+  await expect(linkField(page)).toHaveCount(0);
+
+  // A Cancel that lands and loses its answer: the read shows no waiting link, and the line goes.
+  const cancelMatcher = (url) => new URL(url).pathname === RESET_CANCEL_PATH;
+  await page.route(cancelMatcher, async (route) => {
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  await cancelLinkButton(page).click();
+  await expect(waitingLine(page)).toHaveCount(0);
+  await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
+  await expect(line).toHaveCount(0);
+  await page.unroute(cancelMatcher);
+});
+
 test("A Require step closes on a read that finds the person required: after a rename with no answer, Require's Confirm reads first, the step closes and the line shows under Two-step verification with focus there; nothing is sent (D-15; story 1.10's D-18)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await accountThroughApi(playwright, origin, { email: emailFor("stepcloses", testInfo), name: "Ste Closes", role: "administrator" });
@@ -671,7 +706,29 @@ test("The panel goes with its link: after Issue, deactivating the person (which 
   await expect(statusLine(page)).toHaveText("Reactivated. They can sign in with their password.");
   await expect(issueButton(page)).toBeVisible();
   await expect(linkField(page)).toHaveCount(0);
+  // No waiting line for the link the deactivation cancelled, without a reload (whole-story review,
+  // finding 2).
+  await expect(waitingLine(page)).toHaveCount(0);
+  await expect(cancelLinkButton(page)).toHaveCount(0);
   await page.reload();
   await expect(detailHeading(page, person.name)).toBeVisible();
   await expect(waitingLine(page)).toHaveCount(0);
+});
+
+test("Promoted: after Issue, making the person an administrator (which cancels their own links, D-22 extended on the orchestrator's ruling of 2026-12-06) shows no panel and no waiting line, and the link answers the cancelled refusal (whole-story review, finding 12)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("promotes", testInfo), name: "Pro Motes", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("promoted", testInfo), name: "Pia Promoted", role: "standard" });
+  await openDetail(page, origin, admin, person);
+  await issueButton(page).click();
+  await expect(statusLine(page)).toHaveText(ISSUED);
+  const link = await linkField(page).inputValue();
+  await expect(waitingLine(page)).toBeVisible();
+  await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
+  await section(page, "Installation role").getByRole("button", { name: "Change role", exact: true }).click();
+  await step(page, "Make Pia Promoted an administrator?").getByRole("button", { name: "Make administrator", exact: true }).click();
+  await expect(statusLine(page)).toHaveText("Role changed.");
+  await expect(linkField(page)).toHaveCount(0);
+  await expect(waitingLine(page)).toHaveCount(0);
+  expect(await readLink(playwright, origin, link)).toEqual({ status: 410, code: "reset_link_cancelled" });
 });

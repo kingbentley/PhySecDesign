@@ -71,7 +71,8 @@ export function createdLine(createdAt, timeZone) {
 /**
  * Maps the list read's reply, checked against `schema` (`projectsReply`): `{ kind: 'list', canCreate,
  * projects }`, `{ kind: 'signedOut', message }` (`not_signed_in`, story 1.6's E1, or `access_changed`,
- * story 1.9's D-10) or `{ kind: 'failed' }`.
+ * story 1.9's D-10) or `{ kind: 'failed' }`, with `setupRequired: true` when the refusal was
+ * `two_step_setup_required` (story 1.11, D-16), so a landing can be made again once set-up is done.
  */
 export function listOutcome(status, body, schema) {
   if (status >= 200 && status < 300) {
@@ -79,7 +80,8 @@ export function listOutcome(status, body, schema) {
     if (!parsed.success) return { kind: 'failed' };
     return { kind: 'list', canCreate: parsed.data.canCreate, projects: parsed.data.projects };
   }
-  return signedOutOutcome(errorOf(body)) ?? { kind: 'failed' };
+  const error = errorOf(body);
+  return signedOutOutcome(error) ?? (error.code === 'two_step_setup_required' ? { kind: 'failed', setupRequired: true } : { kind: 'failed' });
 }
 
 const NO_ANSWER_OUTCOME = Object.freeze({ kind: 'noAnswer', message: PROJECTS_MESSAGES.noAnswer });

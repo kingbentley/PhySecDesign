@@ -78,7 +78,7 @@ body.administration-open{min-width:0;background:#fafbf9}
 .users-links{align-self:stretch;display:flex;flex-direction:column;align-items:flex-start;gap:12px;min-width:0;margin-top:18px}
 .users-links h3{font-size:18px;font-weight:700;line-height:1.3}
 .users-links-status{font-weight:600;color:#17231f}
-.users-links-status:empty{display:none}
+.users-links-status:empty{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .users-links-status:focus{outline:none}
 .users-links-status:focus-visible{outline:2px solid #007e73;outline-offset:4px}
 .users-links-none{color:#36413d}
@@ -86,7 +86,7 @@ body.administration-open{min-width:0;background:#fafbf9}
 .users-links-table tbody th{color:#17231f;background:none;font-size:14px;position:static}
 .users-links-table td:nth-child(3){white-space:normal;overflow-wrap:anywhere;min-width:140px}
 .users-links-cancel{min-height:36px;padding:0 14px}
-.users-links-cancel:disabled{opacity:.6;cursor:default}
+.users-links-cancel[aria-disabled=true]{opacity:.6;cursor:default}
 @media (max-width:720px){.users-links-cancel{min-height:44px}}
 
 /* A user's detail (spec 6; D-1, D-5, D-15, D-19, D-20): the name as its heading, the chips, the

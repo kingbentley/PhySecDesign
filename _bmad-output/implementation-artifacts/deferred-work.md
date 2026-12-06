@@ -979,3 +979,16 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: review findings V2 and B2 of spec 1's build (verdict medium, regression gap); the fix is one test beside `browser-tests/invitation.spec.mjs`'s "an accept refused as unusable" mocking the accept as 410 `invitation_cancelled`, a file spec 1 may not change. Spec 6 owns criterion 16's browser part and is the natural place.
   owner: story 1.11 spec 6.
   Status: open, deferred (2026-12-04).
+
+## Deferred from: story 1.11 whole-story review fix (2026-12-06)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-11-whole-story-review-1.md`
+  summary: A promotion to administrator now cancels the promoted account's own live reset links in the same step (`AccountAdminStore.changeRole`), and the link then answers `reset_link_cancelled`. This extends D-22, which is Kevin's own ruling; the extension is the orchestrator's ruling of 2026-12-06 on the whole-story review's finding 12, not Kevin's. The frozen `decisions.md` is not changed. If Kevin rules against it, revert the `promotes` branch in `changeRole`, the matching branch in `UserDetail.jsx`'s `send` (role change), the server test "Promotion" in `server-tests/reset-links.test.ts` and the browser test "Promoted" in `browser-tests/user-detail-security.spec.mjs`.
+  owner: Kevin, to confirm or overrule.
+  Status: open, awaiting confirmation (2026-12-06).
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-11-whole-story-review-1.md`
+  summary: After a lost reply to Issue that turns out to have landed, the read clears the no-answer line (finding 15 as ruled) and shows the waiting link, but the administrator never received that link's address and nothing says so; they must issue again to get one. Showing a cue would need a new text, which the ruling did not allow.
+  evidence: the browser test "No answer on Issue, landed" ends with no link panel and no line; the Blind Hunter layer of the review fix raised it.
+  owner: Kevin, for a later wording revision.
+  Status: open (2026-12-06).

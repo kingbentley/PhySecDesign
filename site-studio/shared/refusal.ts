@@ -62,16 +62,18 @@ export const REFUSALS = {
     status: 410,
     message: "This invitation was cancelled and is no longer valid. Ask an administrator for a new one.",
   },
-  // A reset link that is used, expired, unknown or malformed, on the read and the use (story 1.11,
-  // spec 2, D-8; wording.md). A malformed secret (1 to 256 characters, not 43 base64url ones) is
-  // answered without asking the installation object; an empty or longer one is `invalid_input`
-  // (field `secret`) at the input check, as an invitation's is.
+  // Password reset links (story 1.11, D-8, D-22; wording.md), on the read and the use. First, a reset
+  // link that is used, expired, unknown or malformed (spec 2). A malformed secret (1 to 256
+  // characters, not 43 base64url ones) is answered without asking the installation object; an empty
+  // or longer one is `invalid_input` (field `secret`) at the input check, as an invitation's is.
   reset_link_unusable: {
     status: 410,
     message: "This reset link no longer works. It may have been used, or it expired. Ask an administrator for a new one.",
   },
-  // Password reset links (story 1.11, D-8, D-22; wording.md): a reset link cancelled by a newer link,
-  // from Users, or by the account's deactivation or email change, or one whose account is deactivated.
+  // A reset link cancelled by a newer link, from Users, by the account's deactivation, email change
+  // or promotion (D-22 extended, 2026-12-06), or by its issuer's deactivation or demotion, or one
+  // whose account is deactivated. It comes before used and expired, so a cancelled link explains
+  // itself until its row is pruned (D-8).
   reset_link_cancelled: {
     status: 410,
     message: "This reset link was cancelled and is no longer valid. Ask an administrator for a new one.",
@@ -79,8 +81,8 @@ export const REFUSALS = {
   // Cancelling a link, either kind, that is no longer live (story 1.11, D-10; wording.md): used,
   // cancelled, replaced, expired or unknown. Writes nothing.
   link_gone: { status: 409, message: "This link was already used, cancelled or replaced, or it expired. Nothing was changed." },
-  // Issuing a reset link on one's own account (story 1.11, D-28; wording.md): My account instead.
-  // Writes nothing.
+  // Issuing a reset link or resetting two-step verification on one's own account (story 1.11, D-28;
+  // wording.md): My account instead. Writes nothing.
   account_is_yours: {
     status: 403,
     message: "This is your account: change your password or two-step verification in My account. Nothing was changed.",

@@ -43,11 +43,6 @@ export function roleText(role) {
   return USERS_MESSAGES.roles[role] ?? USERS_MESSAGES.roles.standard;
 }
 
-/** Two-step verification: On or Off (an Invited row: Off, D-20). */
-export function twoStepText(on) {
-  return on ? USERS_MESSAGES.twoStep.on : USERS_MESSAGES.twoStep.off;
-}
-
 /**
  * The two-step chip's state (story 1.11, D-19): 'on' when two-step verification is on (required or
  * not: only the detail says it is required, limit 11), 'required' when required and not set up,
@@ -418,12 +413,13 @@ export async function sendAccountChange(change, input, {
 }
 
 // Story 1.11, spec 5 (D-2, D-3, D-10, D-13, D-15, D-19, D-20, D-28; wording.md "A user's detail"):
-// the detail's Password and Two-step verification sections. Four changes, each sent once and never
-// again, with story 1.10's outcomes (D-17, D-18): issuing a reset link (answers the link once, its
-// expiry, its link id and whether an earlier link was replaced), cancelling the account's waiting
-// link by its link id (`link_gone` its own outcome, so the detail reads the person and Users again),
-// resetting two-step verification, and requiring it or removing the requirement (the only one with
-// the version read, D-3). The two-step changes answer the detail entry. The link is never logged.
+// the detail's Password and Two-step verification sections, and spec 6's Unused links. Five changes,
+// each sent once and never again, with story 1.10's outcomes (D-17, D-18): issuing a reset link
+// (answers the link once, its expiry, its link id and whether an earlier link was replaced),
+// cancelling a reset link by its link id (`link_gone` its own outcome, so the detail reads the person
+// and Users again), resetting two-step verification, requiring it or removing the requirement (the
+// only one with the version read, D-3), and cancelling an invitation by its link id (spec 6). The
+// two-step changes answer the detail entry. The link is never logged.
 
 /**
  * Each change's route (shared/routes.ts: accountResetLink, accountResetLinkCancel,
@@ -446,7 +442,7 @@ const SECURITY_REPLIES = {
   twoStepRequire: 'accountDetailReply',
 };
 
-/** The rules the four changes' replies are checked against, loaded when a request is sent. */
+/** The rules the five changes' replies are checked against, loaded when a request is sent. */
 const loadSecurityRules = async () => {
   const [accounts, resetLink] = await Promise.all([import('../../shared/accounts.ts'), import('../../shared/resetLink.ts')]);
   return { ...accounts, ...resetLink };

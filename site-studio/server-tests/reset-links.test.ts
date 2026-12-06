@@ -327,13 +327,33 @@ describe("deactivation, demotion and an email change cancel reset links (D-21, D
     }
   });
 
-  it("a refused demotion or deactivation (the last administrator) and a promotion cancel nothing", async () => {
+  it("a refused demotion or deactivation (the last administrator) cancels nothing", async () => {
     const { ann, tess, installed } = await cast("issuer-refused");
     const link = await issued(ann, tess.accountId);
     expect(await answer(await setRole(ann, ann.accountId, "standard", 1))).toEqual({ status: 409, code: "last_administrator" });
     expect(await answer(await deactivate(ann, ann.accountId, 1))).toEqual({ status: 409, code: "last_administrator" });
-    expect(await answer(await setRole(ann, tess.accountId, "administrator", 1))).toMatchObject({ status: 200 });
     expect((await resetRows(installed)).map((row) => [row.link_id, row.cancelled_at])).toEqual([[link.linkId, null]]);
+  });
+
+  it("Promotion: promoting an account to administrator cancels its own live reset link in the promoting step, which then answers reset_link_cancelled; another account's link and a same-role change cancel nothing (D-22 extended: the orchestrator's ruling of 2026-12-06 on the whole-story review's finding 12)", async () => {
+    const { ann, tess, installed } = await cast("promotion");
+    const otto = await gateAccountOn(installed, { email: "otto@acme.test", name: "Otto Other" });
+    const tessLink = await issued(ann, tess.accountId);
+    const ottoLink = await issued(ann, otto.accountId);
+    // The same role writes nothing and cancels nothing.
+    expect(await answer(await setRole(ann, tess.accountId, "standard", 1))).toMatchObject({ status: 200 });
+    expect((await resetRows(installed)).every((row) => row.cancelled_at === null)).toBe(true);
+    const before = Date.now();
+    expect(await answer(await setRole(ann, tess.accountId, "administrator", 1))).toMatchObject({ status: 200, body: { role: "administrator" } });
+    const after = Date.now();
+    const stored = new Map((await resetRows(installed)).map((row) => [row.link_id, row.cancelled_at]));
+    expect(Number(stored.get(tessLink.linkId))).toBeGreaterThanOrEqual(before);
+    expect(Number(stored.get(tessLink.linkId))).toBeLessThanOrEqual(after);
+    expect(stored.get(ottoLink.linkId)).toBeNull();
+    expect((await liveLinks(ann)).resetLinks.map((link) => link.linkId)).toEqual([ottoLink.linkId]);
+    expect(await answer(await detail(ann, tess.accountId))).toMatchObject({ status: 200, body: { resetLink: null } });
+    const read = await post(installed.env, ROUTES.resetLinkRead.path, { secret: tessLink.secret });
+    expect(await answer(read)).toEqual({ status: 410, code: "reset_link_cancelled" });
   });
 
   it("Email change: the account's live link is cancelled in the step, for an active and for a deactivated account; the same email cancels nothing", async () => {

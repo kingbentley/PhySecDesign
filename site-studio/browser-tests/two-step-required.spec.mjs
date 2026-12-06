@@ -43,6 +43,9 @@ const emailFor = (label, testInfo) => emailForSpec(label, testInfo, "required");
 const signInHeading = (page) => page.getByRole("heading", { name: `Sign in to ${SECOND.installationName}` });
 const setupDialog = (page) => page.getByRole("dialog", { name: DIALOG });
 const projectsHeading = (page) => page.getByRole("heading", { name: "Projects", level: 1 });
+// projectsClient.js's texts: a standard user's empty list, and the list's load failure.
+const STANDARD_EMPTY = "You have not been added to a project yet. Ask an administrator.";
+const PROJECTS_LOAD_FAILED = "The projects could not be loaded. Check the connection and try again.";
 const notice = (page) => page.getByRole("status").filter({ hasText: "Your password was reset by" });
 
 /** The administrator's API, from a request context of its own (SECOND). */
@@ -61,10 +64,16 @@ async function administratorApi(playwright, origin) {
   }
   return {
     entry,
-    async invite(email, name, role) {
-      const reply = await api.post(`${origin}/api/v1/invitations`, { headers, data: { accountId, email, name, role } });
+    async invite(email, name, role, projects = undefined) {
+      const reply = await api.post(`${origin}/api/v1/invitations`, { headers, data: { accountId, email, name, role, ...(projects ? { projects } : {}) } });
       expect(reply.status(), "inviting through the API").toBe(200);
       return (await reply.json()).link;
+    },
+    /** Creates a project; answers its id. */
+    async createProject(name) {
+      const reply = await api.post(`${origin}/api/v1/projects`, { headers, data: { accountId, name } });
+      expect(reply.status(), "creating a project through the API").toBe(200);
+      return (await reply.json()).project.id;
     },
     async require(email, required) {
       const { id, version } = await entry(email);
@@ -99,11 +108,11 @@ async function administratorApi(playwright, origin) {
  * holds nothing of it; with `twoStep`, turns two-step verification on through the API. Answers
  * `{ email, name, password }` and, with `twoStep`, `secret` and `step`.
  */
-async function newAccount(playwright, origin, testInfo, label, name, { role = "standard", twoStep = false } = {}) {
+async function newAccount(playwright, origin, testInfo, label, name, { role = "standard", twoStep = false, projects = undefined } = {}) {
   const email = emailFor(label, testInfo);
   const admin = await administratorApi(playwright, origin);
   let link;
-  try { link = await admin.invite(email, name, role); } finally { await admin.dispose(); }
+  try { link = await admin.invite(email, name, role, projects); } finally { await admin.dispose(); }
   const person = await playwright.request.newContext({ ignoreHTTPSErrors: true });
   try {
     const accept = await person.post(`${origin}/api/v1/invitations/accept`, { headers: { origin, ...APP }, data: { secret: new URL(link).hash.slice(1), name, password: PASSWORD } });
@@ -235,6 +244,10 @@ test("Required at sign-in, Set up (criterion 11): signing in lands on the dialog
   await expect(dialog).toHaveCount(0);
   await expect(projectsHeading(page)).toBeFocused();
   await expect(page.locator("#root")).not.toHaveAttribute("inert", "");
+  // The list beneath is read again once set-up is done: it shows, not the load failure of the read
+  // the confined session was refused (whole-story review, finding 1).
+  await expect(page.getByText(STANDARD_EMPTY, { exact: true })).toBeVisible();
+  await expect(page.getByText(PROJECTS_LOAD_FAILED, { exact: true })).toHaveCount(0);
   // The next request works.
   const read = await page.request.get(`${server.origin}/api/v1/projects`, { headers: APP });
   expect(read.status(), "the projects read after set-up").toBe(200);
@@ -298,6 +311,46 @@ test("Required while open, Over My account, Sign out: a request refused while Cr
   expect(session.signedIn).toBe(false);
 });
 
+test("Landing after set-up: a confined account in exactly one project, signed in at /, reaches that project once set-up is done, as a landing does (whole-story review, finding 1)", async ({ page, playwright }, testInfo) => {
+  const server = servers(testInfo)[1];
+  const projectId = await asAdministrator(playwright, server.origin, (admin) => admin.createProject(`Landing ${testInfo.project.name}`));
+  const account = await newAccount(playwright, server.origin, testInfo, "landing", "Lan Landing", { projects: [{ projectId, role: "editor" }] });
+  await asAdministrator(playwright, server.origin, (admin) => admin.require(account.email, true));
+
+  await signInOnPage(page, server.origin, account.email, PASSWORD);
+  const dialog = setupDialog(page);
+  await expect(dialog).toBeVisible();
+  await completeSetup(page, PASSWORD);
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => new URL(page.url()).pathname, { message: "the landing goes to the only project" }).toBe(`/projects/${projectId}`);
+});
+
+test("Over the invite panel: a refusal while Invite a person is open closes the panel as the set-up-only dialog opens; once set-up is done, focus goes to the page's heading and the panel stays closed (whole-story review, finding 3; D-17)", async ({ page, playwright }, testInfo) => {
+  const server = servers(testInfo)[1];
+  const account = await newAccount(playwright, server.origin, testInfo, "overinvite", "Ove Overinvite", { role: "administrator" });
+  await signInThroughApi(page, server.origin, account);
+  await page.goto(`${server.origin}/administration/users`);
+  await page.getByRole("button", { name: "Invite a person" }).click();
+  const panel = page.getByRole("dialog", { name: "Invite a person" });
+  await expect(panel.getByLabel("Email")).toBeFocused();
+  await panel.getByLabel("Email").fill(emailFor("overinvitee", testInfo));
+  await panel.getByLabel("Name").fill("Ivy Invitee");
+
+  await asAdministrator(playwright, server.origin, (admin) => admin.require(account.email, true));
+  await panel.getByRole("button", { name: "Create invitation" }).click();
+  const dialog = setupDialog(page);
+  await expect(dialog).toBeVisible();
+  // The panel element itself, not by role: under the modal dialog it would be hidden from the
+  // accessibility tree even if still open.
+  const panelElement = page.locator(".invite-panel");
+  await expect(panelElement).toHaveCount(0);
+  await expect(dialog.getByRole("heading", { name: DIALOG })).toBeFocused();
+  await completeSetup(page, PASSWORD);
+  await expect(dialog).toHaveCount(0);
+  await expect(panelElement).toHaveCount(0);
+  await expect(page.locator("#root h1")).toBeFocused();
+});
+
 test("Offer (criterion 8): after a two-step reset the next sign-in shows story 1.5's offer first; Skip reaches the projects page; the sign-in after that offers nothing (axe on the offer)", async ({ page, playwright }, testInfo) => {
   const server = servers(testInfo)[1];
   const account = await newAccount(playwright, server.origin, testInfo, "offer", "Ola Offer", { twoStep: true });
@@ -337,8 +390,9 @@ test("Offer, required: a two-step reset of a required account shows the set-up-o
     await admin.require(account.email, true);
     await admin.resetTwoStep(account.email);
   });
+  // The server answers no offer for a required account (whole-story review, finding 16).
   const body = await signInOnPage(page, server.origin, account.email, PASSWORD);
-  expect(body.offerTwoStep).toBe(true);
+  expect(body.offerTwoStep).toBeUndefined();
   await expect(setupDialog(page)).toBeVisible();
   await expect(page.getByRole("heading", { name: OFFER })).toHaveCount(0);
 });
@@ -358,6 +412,28 @@ test("Notice and offer (D-6): a password reset and then a two-step reset; the si
   await page.getByRole("button", { name: "Skip for now" }).click();
   await expect(projectsHeading(page)).toBeVisible();
   await expect(notice(page)).toContainText(`Your password was reset by ${SECOND.name} on `);
+});
+
+test("Dialogs not loaded (D-6): when the two-step dialogs' code fails to load, and fails again on the retry, a sign-in due an offer shows none, reaches the projects page and shows the reset notice (whole-story review, finding 5)", async ({ page, playwright }, testInfo) => {
+  const server = servers(testInfo)[1];
+  const account = await newAccount(playwright, server.origin, testInfo, "noload", "Nol Noload", { twoStep: true });
+  await asAdministrator(playwright, server.origin, async (admin) => {
+    await admin.resetPassword(account.email);
+    await admin.resetTwoStep(account.email);
+  });
+  // The dialogs' chunk, and its retry (the same address with a query), never load.
+  const chunkLoads = [];
+  await page.route(/\/assets\/TwoStepRequiredDialog-[^/?]*\.js(\?.*)?$/, (route) => {
+    chunkLoads.push(new URL(route.request().url()).search);
+    return route.abort("connectionrefused");
+  });
+  const body = await signInOnPage(page, server.origin, account.email, NEW_PASSWORD);
+  expect(body.offerTwoStep).toBe(true);
+  await expect(projectsHeading(page)).toBeVisible();
+  await expect(notice(page)).toContainText(`Your password was reset by ${SECOND.name} on `);
+  expect(chunkLoads.length, "the load and its one retry").toBe(2);
+  await expect(page.getByTestId("two-step-offer")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: OFFER })).toHaveCount(0);
 });
 
 test("Turn off required (supporting 19): My account says the requirement and shows two_step_required by the Turn off form; the chip is named for assistive technology (axe on the section)", async ({ page, playwright }, testInfo) => {

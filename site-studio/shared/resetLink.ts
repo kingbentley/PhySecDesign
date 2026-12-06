@@ -60,9 +60,6 @@ export const resetLinkCancelInput = z.object({ accountId: accountIdField, linkId
 /** What a cancel answers, for either kind of link (D-10): the time it was cancelled, UTC, ISO 8601. */
 export const linkCancelReply = z.object({ cancelledAt: z.iso.datetime() }).strict();
 
-export type AccountResetLinkReply = z.infer<typeof accountResetLinkReply>;
-export type LinkCancelReply = z.infer<typeof linkCancelReply>;
-
 /** The reset read's input (D-4): the secret, only in a JSON body. */
 export const resetLinkReadInput = z.object({ secret: resetLinkSecretField }).strict();
 
@@ -81,5 +78,3 @@ export const resetLinkUseInput = z.object({ secret: resetLinkSecretField, passwo
 
 /** What a use confirms: nothing (D-4). It signs nobody in and sets no cookie; the page sends the person to sign in. */
 export const resetLinkUseReply = z.object({}).strict();
-
-export type ResetLinkReadReply = z.infer<typeof resetLinkReadReply>;

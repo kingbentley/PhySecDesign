@@ -513,6 +513,24 @@ test("No reload at /reset: another account signing in in another tab while the f
   expect(kept, "both typed passwords are kept").toBe(true);
 });
 
+test("Signed in at /reset: a browser signed in as another account opens a reset link, and the page sends no page-open use ping (whole-story review, finding 19)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "noping", "Noa Noping");
+  const link = await issueResetLink(playwright, server.origin, account.email);
+  const reply = await page.request.post(`${server.origin}/api/v1/session/sign-in`, {
+    headers: { origin: server.origin, ...APP },
+    data: { email: SIGN_IN_ADMIN.email, password: SIGN_IN_ADMIN.password },
+  });
+  expect(reply.status(), "the browser is signed in as the administrator").toBe(200);
+  const pings = countRequests(page, "/api/v1/session/use");
+  const read = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session");
+  await openForm(page, link.url);
+  await read;
+  // A ping, were one coming, follows the session read at once: give it the time to start.
+  await page.waitForTimeout(1000);
+  expect(pings, "no page-open use ping at /reset").toEqual([]);
+});
+
 test("A malformed fragment says the link no longer works without asking the server", async ({ page }, testInfo) => {
   const [server] = servers(testInfo);
   const reads = countRequests(page, READ_PATH);
@@ -542,9 +560,21 @@ test("Use answered updating, a refused password, then a cancelled link: the upda
   await setButton(page).click();
   await expect(page.getByRole("alert")).toHaveText(UPDATING);
   await expect(page.getByRole("alert")).toBeFocused();
+  // What the field is described by at the moment it takes focus: its error must already be drawn,
+  // so a screen reader announces it with the field (whole-story review, finding 7).
+  await page.evaluate(() => {
+    window.__describedOnFocus = null;
+    document.addEventListener("focusin", (event) => {
+      const field = event.target;
+      if (!(field instanceof HTMLInputElement) || field.autocomplete !== "new-password" || window.__describedOnFocus !== null) return;
+      const ids = (field.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
+      window.__describedOnFocus = ids.map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+    });
+  });
   await setButton(page).click();
   await expect(page.getByText(PASSWORD_SERVER)).toBeVisible();
   await expect(newPassword(page)).toBeFocused();
+  expect(await page.evaluate(() => window.__describedOnFocus), "the field's error is drawn when focus arrives").toContain(PASSWORD_SERVER);
   await setButton(page).click();
   await expect(page.getByRole("heading", { name: CANCELLED_TITLE })).toBeVisible();
   await expect(page.getByRole("heading", { name: CANCELLED_TITLE })).toBeFocused();

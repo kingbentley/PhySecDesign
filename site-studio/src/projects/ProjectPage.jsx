@@ -24,11 +24,12 @@ import './project-page.css';
 /**
  * The page. `path` is the address it was opened at; `account` is `{ name, role, accountId }`; `claim`
  * is the claim's status for this account: 'pending', 'done', 'blocked' or 'failed', and
- * `onRetryClaim` runs it again. `ended` is whether the session-ended dialog is drawn over the page.
+ * `onRetryClaim` runs it again. `ended` is whether the session-ended dialog is drawn over the page,
+ * `confined` whether the set-up-only dialog is (story 1.11, D-17).
  * The rest are the props `App` and the account menu are given (main.jsx's `Signed`).
  */
 export default function ProjectPage({
-  path, account, claim, onRetryClaim, ended = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost,
+  path, account, claim, onRetryClaim, ended = false, confined = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost,
   onDeliberateOpening, onSessionRotated, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut,
 }) {
   const canonical = canonicalProjectPath(path, PROJECT_ID_PATTERN);
@@ -91,11 +92,13 @@ export default function ProjectPage({
 
   // The session-ended dialog closed over this page as the same account (another account reloads):
   // the record is read again, as the list and My account read theirs again (D-8, review finding E11).
-  const wasEnded = useRef(ended);
+  // So it is when the set-up-only dialog closes (story 1.11; whole-story review, finding 1).
+  const held = ended || confined;
+  const wasHeld = useRef(held);
   useEffect(() => {
-    if (wasEnded.current && !ended && id !== null && !replacing) read({ keepFound: true });
-    wasEnded.current = ended;
-  }, [ended, id, replacing, read]);
+    if (wasHeld.current && !held && id !== null && !replacing) read({ keepFound: true });
+    wasHeld.current = held;
+  }, [held, id, replacing, read]);
 
   const open = record.state === 'found' && (claim === 'done' || (claim === 'pending' && wasOpen.current));
   // Recorded once the render is committed, so a render React discards never counts as mounted.

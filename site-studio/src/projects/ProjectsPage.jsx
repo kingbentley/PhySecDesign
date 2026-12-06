@@ -122,11 +122,12 @@ function CreateForm({ accountId, onCancel, onCreated, onUnsettled, onLateSuccess
 
 /**
  * The page. `account` is `{ name, role, accountId }` as the session shows it; `landing` whether this
- * page opened on a landing (D-5); `ended` whether the session-ended dialog is drawn over it. The
- * menu's props and `pendingOffer` are those `App` is given (main.jsx's `Signed`).
+ * page opened on a landing (D-5); `ended` whether the session-ended dialog is drawn over it, and
+ * `confined` whether the set-up-only dialog is (story 1.11, D-17). The menu's props and
+ * `pendingOffer` are those `App` is given (main.jsx's `Signed`).
  */
 export default function ProjectsPage({
-  account, landing = false, onLandingUsed, ended = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening,
+  account, landing = false, onLandingUsed, ended = false, confined = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening,
   onSessionRotated, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut,
 }) {
   // Whether the first read is a landing's: decided once, as the page opens.
@@ -220,12 +221,19 @@ export default function ProjectsPage({
     return outcome;
   }, [sessionLost]);
 
+  // A landing whose first read was refused because set-up is required: the read made once set-up is
+  // done decides where the page goes instead (whole-story review, finding 1). Told by the refusal
+  // itself, as the session read that confines the page may not have been applied yet.
+  const landingOwed = useRef(false);
+
   // The first read, and the address (D-5, D-6).
   useEffect(() => {
     if (!landed && currentPath() !== LIST_PATH) replaceAddress(LIST_PATH);
     // The landing mark is used once: a later mount of this page (after a reviewer link and Back, say)
     // is not a landing.
-    read({ landing: landed }).finally(() => { if (landed) landingUsedNow.current?.(); });
+    read({ landing: landed }).then((outcome) => {
+      if (landed && outcome?.setupRequired === true) landingOwed.current = true;
+    }).finally(() => { if (landed) landingUsedNow.current?.(); });
   }, [landed, read]);
 
   // The role changed (a session read applied it; story 1.9's D-10, deferred row A5): Create project
@@ -251,12 +259,19 @@ export default function ProjectsPage({
   }, [canCreate, formOpen, requestFocus]);
 
   // The session-ended dialog closed over this page as the same account (another account reloads):
-  // the list is read again, as My account reads its data again (story 1.6, E11).
-  const wasEnded = useRef(ended);
+  // the list is read again, as My account reads its data again (story 1.6, E11). So it is when the
+  // set-up-only dialog closes (`confined` goes false), redoing a landing its refusal left owed
+  // (whole-story review, finding 1).
+  const held = ended || confined;
+  const wasHeld = useRef(held);
   useEffect(() => {
-    if (wasEnded.current && !ended) read();
-    wasEnded.current = ended;
-  }, [ended, read]);
+    if (wasHeld.current && !held) {
+      const owed = landingOwed.current;
+      landingOwed.current = false;
+      read({ landing: owed });
+    }
+    wasHeld.current = held;
+  }, [held, read]);
 
   // Focus after a change of view: the new project's link, the Create project button, or the heading.
   useLayoutEffect(() => {

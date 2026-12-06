@@ -11,8 +11,8 @@
 export const TWO_STEP_SETUP_REQUIRED_EVENT = 'site-survey-design:two-step-setup-required';
 
 /**
- * The window event raised as the set-up-only dialog opens: My account (and any other dialog of the
- * page that listens) closes, so the dialog is the only one open (D-17).
+ * The window event raised as the set-up-only dialog opens: My account and the invite panel listen
+ * and close, so the dialog is the only one open (D-17).
  */
 export const TWO_STEP_DIALOG_OPENED_EVENT = 'site-survey-design:two-step-dialog-opened';
 

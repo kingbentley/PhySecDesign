@@ -24,7 +24,8 @@ export function UnusedLinks({ users, status, statusRef, sending, onCancel }) {
   return (
     <section className="users-links" aria-labelledby={headingId}>
       <h3 id={headingId}>{TEXT.heading}</h3>
-      {/* Always present, so a message put in it is announced; focused after a Cancel (the row is gone). */}
+      {/* Always present, and when empty hidden only visually (never display:none), so a message put in
+          it is announced; focused after a Cancel (the row is gone). */}
       <p ref={statusRef} role="status" tabIndex={-1} className="users-links-status">{status}</p>
       {rows.length === 0 ? (
         <p className="users-links-none">{TEXT.none}</p>
@@ -46,9 +47,11 @@ export function UnusedLinks({ users, status, statusRef, sending, onCancel }) {
                   <td>{row.issuedBy}</td>
                   <td>{linkExpiryText(row.expiresAt)}</td>
                   <td>
+                    {/* Held with aria-disabled while a cancel is out, never disabled, so the pressed
+                        button keeps focus; a press meanwhile does nothing (whole-story review, finding 8). */}
                     <button
                       type="button" className="users-button secondary users-links-cancel" aria-label={cancelLabel(row)}
-                      disabled={sending !== null} onClick={() => onCancel(row)}
+                      aria-disabled={sending !== null || undefined} onClick={() => { if (sending === null) onCancel(row); }}
                     >
                       {TEXT.cancel}
                     </button>

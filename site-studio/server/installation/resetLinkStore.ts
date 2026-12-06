@@ -205,8 +205,8 @@ export class ResetLinkStore {
 
   /**
    * Marks every live reset link of `accountId` cancelled at `now` (D-2, D-21, D-22); answers how many.
-   * A link already used, cancelled or expired keeps its state. Called by an issue, a deactivation and
-   * an email change, in their step.
+   * A link already used, cancelled or expired keeps its state. Called by an issue, a deactivation, an
+   * email change and a promotion (D-22 extended, 2026-12-06), in their step.
    */
   cancelForAccount(accountId: string, now: number): number {
     return this.sql.exec(`UPDATE ${PASSWORD_RESETS_TABLE} SET cancelled_at = ? WHERE account_id = ? AND ${LIVE} RETURNING link_id`, now, accountId, now).toArray().length;

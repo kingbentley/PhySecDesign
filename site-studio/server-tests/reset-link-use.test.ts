@@ -476,6 +476,19 @@ describe("using a reset link (D-4, D-5, D-24; criteria 3, 5, 14)", { timeout: 60
     expect(await everything(installed)).toBe(before);
   });
 
+  it("Order: a link cancelled and then past its expiry still answers reset_link_cancelled on read and use, until its row is pruned, writing nothing (D-8; whole-story review, finding 6)", async () => {
+    const { ann, tess, installed } = await cast("cancelled-expired");
+    const link = await issued(ann, tess.accountId);
+    const cancelled = await post(installed.env, ROUTES.accountResetLinkCancel.path, { accountId: ann.accountId, linkId: link.linkId }, { cookies: ann.cookies });
+    expect(cancelled.status, await cancelled.clone().text()).toBe(200);
+    await rows(installed, `UPDATE ${PASSWORD_RESETS_TABLE} SET expires_at = ? WHERE link_id = ?`, Date.now() - 1, link.linkId);
+    const before = await everything(installed);
+    const password = newPassword();
+    expect(await answer(await readLink(installed.env, link.secret), [link.secret])).toEqual({ status: 410, code: "reset_link_cancelled" });
+    expect(await answer(await useLink(installed.env, link.secret, password), [link.secret, password])).toEqual({ status: 410, code: "reset_link_cancelled" });
+    expect(await everything(installed)).toBe(before);
+  });
+
   it("Deactivated: a deactivated account's link answers reset_link_cancelled on read and use, and so does a row left live by a direct write, writing nothing (criterion 18)", async () => {
     const { ann, tess, installed } = await cast("deactivated");
     const { secret, linkId } = await issued(ann, tess.accountId);

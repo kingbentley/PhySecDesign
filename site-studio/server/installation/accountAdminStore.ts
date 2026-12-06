@@ -217,7 +217,9 @@ export class AccountAdminStore {
    * Sets `userId`'s installation role to `role`, given `baseVersion`, the version the page read;
    * answers the account as stored. Refuses, writing nothing, in the order at the top of this file.
    * A demotion cancels the invitations the account sent that have not been accepted, and the reset
-   * links it issued that are live (story 1.11, D-22), at `now`.
+   * links it issued that are live (story 1.11, D-22), at `now`. A promotion cancels the account's own
+   * live reset links (D-22 extended, the orchestrator's ruling of 2026-12-06 on the whole-story
+   * review's finding 12), so a link issued for a standard user cannot set an administrator's password.
    * Synchronous: call it in the operation's deciding step, after the gate admitted it.
    */
   changeRole(userId: string, role: InstallationRole, baseVersion: number, now: number): AccountEntry {
@@ -227,13 +229,17 @@ export class AccountAdminStore {
     // D-5: the change demotes an active administrator when the target is one and the role asked for
     // is another; it is refused when no other active administrator exists. `demotesAny` is any
     // administrator, active or not, given another role (with two roles, the standard role): it
-    // cancels the invitations they sent.
-    const { demotes, demotesAny, others } = this.sql
-      .exec<{ demotes: number; demotesAny: number; others: number }>(
+    // cancels the invitations they sent. `promotes` is an account given the administrator role it did
+    // not hold: it cancels the account's own live reset links (D-22 extended, 2026-12-06).
+    const { demotes, demotesAny, promotes, others } = this.sql
+      .exec<{ demotes: number; demotesAny: number; promotes: number; others: number }>(
         `SELECT (role = 'administrator' AND active = 1 AND role != ?) AS demotes,
                 (role = 'administrator' AND role != ?) AS demotesAny,
+                (role != ? AND ? = 'administrator') AS promotes,
                 (SELECT COUNT(*) FROM ${USERS_TABLE} WHERE role = 'administrator' AND active = 1 AND id != ?) AS others
            FROM ${USERS_TABLE} WHERE id = ?`,
+        role,
+        role,
         role,
         role,
         userId,
@@ -252,6 +258,9 @@ export class AccountAdminStore {
       this.invitations.cancelSentBy(userId, now);
       this.resetLinks.cancelIssuedBy(userId, now);
     }
+    // A promotion cancels the account's own live reset links in this step (D-22 extended, the
+    // orchestrator's ruling of 2026-12-06): each then answers reset_link_cancelled.
+    if (promotes === 1) this.resetLinks.cancelForAccount(userId, now);
     const stored = this.row(userId);
     // Accounts are never deleted, and this step holds no await, so the row read above is still there.
     if (!stored) throw new OperationRefusal("internal_error");

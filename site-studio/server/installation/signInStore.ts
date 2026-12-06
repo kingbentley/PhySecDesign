@@ -1044,16 +1044,18 @@ export class SignInStore {
    * answers nor clears them and a later completion never answers them again.
    */
   takeNotices(userId: string): SignInNotices {
-    const row = this.exec<{ reset_notice_by: string | null; reset_notice_at: number | null; two_step_offer: number }>(
-      `SELECT reset_notice_by, reset_notice_at, two_step_offer FROM ${USERS_TABLE} WHERE id = ?`,
+    const row = this.exec<{ reset_notice_by: string | null; reset_notice_at: number | null; two_step_offer: number; two_step_required: number }>(
+      `SELECT reset_notice_by, reset_notice_at, two_step_offer, two_step_required FROM ${USERS_TABLE} WHERE id = ?`,
       userId,
     )[0];
     if (!row) return {};
     const notices: SignInNotices = {};
     if (row.reset_notice_by !== null && row.reset_notice_at !== null) notices.passwordReset = { by: row.reset_notice_by, at: new Date(row.reset_notice_at).toISOString() };
     // Story 1.11, spec 3 (D-14): the offer only while two-step verification is off (always so when a
-    // password alone completes; a second step clears it without answering it).
-    if (row.two_step_offer === 1 && !this.twoStep?.secretRow(userId)) notices.offerTwoStep = true;
+    // password alone completes; a second step clears it without answering it), and never for an
+    // account that is required, which gets the set-up-only dialog instead (D-16): one rule for every
+    // way the flag was set (whole-story review, finding 16). The flag is cleared either way.
+    if (row.two_step_offer === 1 && row.two_step_required !== 1 && !this.twoStep?.secretRow(userId)) notices.offerTwoStep = true;
     if (row.reset_notice_by !== null || row.reset_notice_at !== null || row.two_step_offer !== 0) {
       this.exec(`UPDATE ${USERS_TABLE} SET reset_notice_by = NULL, reset_notice_at = NULL, two_step_offer = 0 WHERE id = ?`, userId);
     }

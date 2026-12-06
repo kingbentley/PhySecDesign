@@ -32,7 +32,7 @@ const LEAD = 'An administrator requires two-step verification for your account. 
  * or, when another of the page's dialogs is still open beneath (My account under an offer shown after
  * a sign-in in place), that dialog's heading.
  */
-export function focusPageHeading() {
+function focusPageHeading() {
   const beneath = [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].pop();
   const heading = beneath ? beneath.querySelector('h1, h2, h3') : document.querySelector('#root h1');
   if (!(heading instanceof HTMLElement)) return;
@@ -47,9 +47,9 @@ export function focusPageHeading() {
  * and Shift+Tab stay inside; Escape does nothing, and so does a close request the browser lets
  * through (the dialog opens again at once). Focus moves to `headingRef` as it opens, in the same task
  * (a layout effect). With `closesOthers`, as it opens it raises `TWO_STEP_DIALOG_OPENED_EVENT`, so My
- * account closes (the set-up-only dialog, D-17; the offer leaves it open beneath, inert). When
- * it unmounts, focus goes to the page's main heading if `closingDone()` answers true (its work is
- * done and the page is shown again); otherwise the next view decides focus.
+ * account and the invite panel close (the set-up-only dialog, D-17; the offer leaves them open
+ * beneath, inert). When it unmounts, focus goes to the page's main heading if `closingDone()`
+ * answers true (its work is done and the page is shown again); otherwise the next view decides focus.
  */
 export function AccountModal({ testId, labelledBy, label, headingRef, closingDone, closesOthers = false, children }) {
   const element = useRef(null);
