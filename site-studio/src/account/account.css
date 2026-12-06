@@ -85,3 +85,6 @@
   .two-step-codes{grid-template-columns:minmax(0,1fr)}
   .two-step-button,.two-step-secondary{flex:1 1 auto}
 }
+/* Story 1.11, spec 7 (D-18): required and not set up, in Users' colours and shape (warning triangle). */
+.two-step-chip-required{border:1px solid #6a4a00;background:#fff8eb;color:#5c4000}
+.two-step-chip-line{margin:0}

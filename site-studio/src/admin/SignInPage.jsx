@@ -119,15 +119,22 @@ export function SignInUnknown({ onRetry, variant = 'page' }) {
   );
 }
 
-/** What `onSignedIn` is told of a completed sign-in: the name and, when there is one, the notice (D-6). */
+/**
+ * What `onSignedIn` is told of a completed sign-in: the name and, when the reply carried them, the
+ * notice (D-6) and the two-step offer (story 1.11, spec 7; D-14).
+ */
 function signedInInfo(result) {
-  return result.passwordReset ? { name: result.name, passwordReset: result.passwordReset } : { name: result.name };
+  const info = { name: result.name };
+  if (result.passwordReset) info.passwordReset = result.passwordReset;
+  if (result.offerTwoStep === true) info.offerTwoStep = true;
+  return info;
 }
 
 /**
- * The sign-in page. `onSignedIn({ name, passwordReset? })` opens the app once the server has signed
- * the person in, with the once-only password-reset notice when the reply carried one (story 1.11,
- * spec 4, D-6), on the page and in the session-ended dialog alike;
+ * The sign-in page. `onSignedIn({ name, passwordReset?, offerTwoStep? })` opens the app once the
+ * server has signed the person in, with the once-only password-reset notice and two-step offer when
+ * the reply carried them (story 1.11, spec 4, D-6; spec 7, D-14), on the page and in the
+ * session-ended dialog alike;
  * `onSessionEnded()` is told when `endAbandonedSession` or `endLeftSession` confirms a sign-out
  * (review round 5; story 1.6, D-13); `onSessionChanging()` is told when a sign-in, a second step or
  * a sign-out is sent, and again when a sign-in's or a second step's reply is applied, so a session

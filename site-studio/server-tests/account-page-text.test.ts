@@ -223,3 +223,29 @@ describe("the requests", () => {
     expect(await readAccount(never, { timeoutMs: 20 })).toEqual({ kind: "failed" });
   });
 });
+
+// Story 1.11, spec 7 (D-17): the account read fetches outside `postJson`, so it raises the
+// set-up-only event once for a `two_step_setup_required` refusal; its outcome is unchanged.
+describe("the set-up-only event (story 1.11, spec 7)", () => {
+  it("raises it once when the account read is refused two_step_setup_required, and not for other replies", async () => {
+    const { TWO_STEP_SETUP_REQUIRED_EVENT } = await import("../src/twoStepRequired.js");
+    const target = new EventTarget();
+    let raised = 0;
+    target.addEventListener(TWO_STEP_SETUP_REQUIRED_EVENT, () => { raised += 1; });
+    const scope = globalThis as { window?: EventTarget };
+    const before = scope.window;
+    scope.window = target;
+    try {
+      const body = { error: { code: "two_step_setup_required", message: REFUSALS.two_step_setup_required.message } };
+      const refused = (async () => new Response(JSON.stringify(body), { status: 403 })) as typeof fetch;
+      expect(await readAccount(refused)).toEqual({ kind: "failed" });
+      expect(raised).toBe(1);
+      const other = (async () => new Response(JSON.stringify({ error: { code: "not_signed_in" } }), { status: 401 })) as typeof fetch;
+      await readAccount(other);
+      expect(raised).toBe(1);
+    } finally {
+      if (before === undefined) delete scope.window;
+      else scope.window = before;
+    }
+  });
+});

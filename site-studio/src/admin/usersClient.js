@@ -7,6 +7,7 @@
 // `projectsClient.js` loads its own), so `tests/` loads this module under `node --test`.
 import { REFUSALS } from '../../shared/refusal.ts';
 import { NO_ANSWER as POST_NO_ANSWER, appHeaders, postJson } from './postJson.js';
+import { noteTwoStepSetupRequired } from '../twoStepRequired.js';
 
 export const USERS_URL = '/api/v1/accounts';
 
@@ -195,6 +196,8 @@ async function getJson(url, map, { fetcher, timeoutMs, loadRules }) {
     ]);
     const body = await readJson(response);
     if (body === NO_ANSWER) return NO_ANSWER;
+    // Story 1.11, spec 7 (D-17): a session that must set up two-step verification first.
+    noteTwoStepSetupRequired(body);
     return map(response.status, body, rules);
   })().catch(() => NO_ANSWER);
   try {

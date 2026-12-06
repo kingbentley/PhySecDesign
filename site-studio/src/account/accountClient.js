@@ -11,6 +11,7 @@ import { REFUSALS } from '../../shared/refusal.ts';
 import { normalisePassword, personNameField } from '../../shared/setup.ts';
 import { passwordRules } from '../../shared/invitation.ts';
 import { NO_ANSWER, appHeaders, postJson } from '../admin/postJson.js';
+import { noteTwoStepSetupRequired } from '../twoStepRequired.js';
 import { SIGN_IN_MESSAGES, waitMessage } from '../admin/signInClient.js';
 import { ACCEPT_FIELD_MESSAGES, expiryWording } from '../admin/invitationRules.js';
 
@@ -264,6 +265,8 @@ export async function readAccount(fetcher = fetch, { timeoutMs = ACCOUNT_READ_TI
     });
     let body = null;
     try { body = await response.json(); } catch { body = null; }
+    // Story 1.11, spec 7 (D-17): a session that must set up two-step verification first.
+    noteTwoStepSetupRequired(body);
     return { status: response.status, body };
   })().catch(() => NO_ANSWER);
   try {

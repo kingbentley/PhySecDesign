@@ -206,9 +206,11 @@ const QUIET = { message: '', at: 0 };
  * `onCancel` leaves steps 1 and 2; `onSignedOut` when the server answers that the session ended (the
  * invitation page's offer); `onSessionLost`, when given (My account, story 1.6, spec 7a2, E1), takes
  * that answer instead: it reads the session first and resolves to the line the step shows, or null;
- * `onBusy(true | false)`, if given, as a request starts and settles (My account's Escape and Close).
+ * `onBusy(true | false)`, if given, as a request starts and settles (My account's Escape and Close);
+ * `onRefused(result)`, if given, is told of each refusal shown in the alert, after it is shown (the
+ * set-up-only dialog reads the session on `two_step_already_on`, story 1.11, spec 7, D-17).
  */
-export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, onCancel, onSignedOut, onSessionLost, onBusy }) {
+export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, onCancel, onSignedOut, onSessionLost, onBusy, onRefused }) {
   // 'password', 'scan' or 'codes'.
   const [step, setStep] = useState('password');
   const [password, setPassword] = useState('');
@@ -281,6 +283,7 @@ export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, o
       return;
     }
     say(result.message);
+    onRefused?.(result);
   }
 
   async function submitPassword(event) {

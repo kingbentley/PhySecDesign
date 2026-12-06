@@ -3,7 +3,9 @@
 // as well as the request and its reply: a header load that stalls or fails gives no answer, and one
 // that finishes after the deadline starts no request.
 //
-// No static imports, so `tests/` loads the clients that use it under `node --test`.
+// One static import, of a module with none (story 1.11, spec 7), so `tests/` still loads the
+// clients that use it under `node --test`.
+import { noteTwoStepSetupRequired } from '../twoStepRequired.js';
 
 /** What `postJson` resolves to when there was no answer: a failure, or the deadline passed. */
 export const NO_ANSWER = Symbol('no answer');
@@ -78,6 +80,8 @@ export async function postJson(fetcher, url, body, { timeoutMs, loadHeaders = ap
     // Abandoned while the body was read: the reply is not acted on.
     if (controller.signal.aborted) return NO_ANSWER;
     const reply = { status: response.status, body: read === UNREADABLE ? null : read, retryAfter: response.headers?.get?.('retry-after') ?? null };
+    // Story 1.11, spec 7 (D-17): a session that must set up two-step verification first.
+    noteTwoStepSetupRequired(reply.body);
     if (read === UNREADABLE) reply.bodyUnreadable = true;
     return reply;
   })().catch(() => NO_ANSWER);

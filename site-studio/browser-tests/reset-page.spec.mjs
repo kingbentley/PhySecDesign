@@ -137,6 +137,18 @@ async function passwordStep(page, email, password) {
   return (await reply).json();
 }
 
+/**
+ * Story 1.11, spec 7 (D-6, D-14): a reset link's use while two-step verification is off offers set-up
+ * at the next sign-in, and the offer comes before the notice. Checks the offer shows with no notice,
+ * then presses Skip for now, which goes on to the page.
+ */
+async function skipOffer(page) {
+  await expect(page.getByRole("heading", { name: "Protect your account" })).toBeVisible();
+  await expect(notice(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Skip for now" }).click();
+  await expect(page.getByRole("heading", { name: "Protect your account" })).toHaveCount(0);
+}
+
 /** The notice's date as the page writes it: day, month name and year, en-GB, the browser's time zone. */
 async function noticeDate(page, at) {
   const date = await page.evaluate((value) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" }).format(new Date(value)), at);
@@ -242,6 +254,7 @@ test("Notice (criterion 6): the next sign-in after the use shows the issuer's na
   await page.goto(`${server.origin}/`);
   const body = await passwordStep(page, account.email, NEW_PASSWORD);
   expect(typeof body.passwordReset?.at).toBe("string");
+  await skipOffer(page);
   await expect(page.getByTestId("account-name")).toHaveText(account.name);
   const shown = notice(page);
   await expect(shown).toContainText(noticeText(await noticeDate(page, body.passwordReset.at)));
@@ -269,6 +282,7 @@ test("Notice gone on reload: the notice lives in memory only, so a reload shows 
   await useThroughApi(playwright, server.origin, link.secret);
   await page.goto(`${server.origin}/`);
   await passwordStep(page, account.email, NEW_PASSWORD);
+  await skipOffer(page);
   await expect(notice(page)).toContainText("Your password was reset by");
   await expect(page.getByTestId("reset-notice")).toBeVisible();
   const stored = await page.evaluate(() => JSON.stringify({ ...sessionStorage }) + JSON.stringify({ ...localStorage }));
@@ -340,7 +354,10 @@ test("Notice in place: a link used while another tab is signed in ends its sessi
   await dialog.getByRole("button", { name: "Sign in" }).click();
   const body = await (await reply).json();
   await expect(dialog).toHaveCount(0);
+  await skipOffer(page);
   await expect(myAccount).toBeVisible();
+  // Spec 7: the offer closed over My account, so focus goes back to My account's heading.
+  await expect(myAccount.getByRole("heading", { name: "My account" })).toBeFocused();
   await expect(notice(page)).toContainText(noticeText(await noticeDate(page, body.passwordReset.at)));
 });
 
@@ -439,6 +456,7 @@ test("Notice once across tabs: a notice left showing is dropped when the session
   await useThroughApi(playwright, server.origin, first.secret);
   await page.goto(`${server.origin}/`);
   await passwordStep(page, account.email, NEW_PASSWORD);
+  await skipOffer(page);
   await expect(notice(page)).toContainText("Your password was reset by");
   // A deliberate sign-out, the notice not dismissed; the same account signs in in another tab.
   await page.locator(".account-trigger").click();
@@ -455,6 +473,7 @@ test("Notice once across tabs: a notice left showing is dropped when the session
   await useThroughApi(playwright, server.origin, second.secret, PASSWORD);
   await page.goto(`${server.origin}/`);
   await passwordStep(page, account.email, PASSWORD);
+  await skipOffer(page);
   await expect(notice(page)).toContainText("Your password was reset by");
   const third = await issueResetLink(playwright, server.origin, account.email);
   await setVisibility(page, "hidden");

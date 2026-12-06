@@ -117,7 +117,9 @@ function isStateReply(body) {
 
 /**
  * Maps the state read's reply to what the dialog shows. Returns one of
- * `{ kind: 'state', state: { enabled, recoveryCodesRemaining, availability, email } }`,
+ * `{ kind: 'state', state: { enabled, recoveryCodesRemaining, availability, email, required? } }`
+ * (`required`, whether an administrator requires two-step verification for the account, story 1.11,
+ * spec 7, D-18, when the reply carries it as a boolean),
  * `{ kind: 'signedOut', message }` (`not_signed_in`, or `access_changed` for a session ended by
  * deactivation, story 1.9's D-10; the refusal's own message, which the form shows when the session
  * read cannot be checked) or `{ kind: 'failed' }` ("could not be loaded").
@@ -126,7 +128,9 @@ export function stateOutcome(status, body) {
   if (status >= 200 && status < 300) {
     if (!isStateReply(body)) return { kind: 'failed' };
     const { enabled, recoveryCodesRemaining, availability, email } = body;
-    return { kind: 'state', state: { enabled, recoveryCodesRemaining, availability, email } };
+    const state = { enabled, recoveryCodesRemaining, availability, email };
+    if (typeof body.required === 'boolean') state.required = body.required;
+    return { kind: 'state', state };
   }
   return signedOutOutcome(refusalOf(body).code) ?? { kind: 'failed' };
 }

@@ -4,6 +4,7 @@ import { isWellFormedInvitationSecret } from '../../shared/invitation.ts';
 import { ACCEPT_FIELDS, INVITATION_MESSAGES, readInvitation, submitAccept } from './invitationClient.js';
 import { ACCEPT_FIELD_MESSAGES, checkAcceptFields, invitedAsLine, ruleItems, signedInNotice } from './invitationRules.js';
 import { readTwoStepState } from '../account/twoStepClient.js';
+import TwoStepOffer from '../account/TwoStepOffer.jsx';
 import './invitation.css';
 import '../account/account.css';
 
@@ -117,49 +118,11 @@ function Field({ id, label, error, inputRef, describedBy, ...rest }) {
 /**
  * The offer after a successful accept (S-27, story 1.5, CAP-8, D-11): set up two-step verification
  * here, asking for the password again (CA-13), or skip. Skipping or finishing loads the app in a
- * fresh document (story 1.4's D-2). `state` is the two-step state read just after accepting.
+ * fresh document (story 1.4's D-2). `state` is the two-step state read just after accepting. The
+ * offer itself is `TwoStepOffer`, shared with the sign-in's offer (story 1.11, spec 7; D-14).
  */
 function Offer({ state }) {
-  const heading = useRef(null);
-  const [settingUp, setSettingUp] = useState(false);
-  const [TwoStepSetup, setTwoStepSetup] = useState(null);
-  const openApp = () => location.replace('/');
-  // In a layout effect, so focus has moved by the time the offer can be seen or used.
-  useLayoutEffect(() => { if (!settingUp) heading.current?.focus(); }, [settingUp]);
-
-  async function setUp() {
-    try {
-      const module = await import('../account/TwoStepSetup.jsx');
-      setTwoStepSetup(() => module.default);
-      setSettingUp(true);
-    } catch {
-      // The set-up's code could not be loaded: the app opens, where My account offers it again.
-      openApp();
-    }
-  }
-
-  if (settingUp && TwoStepSetup) {
-    return (
-      <Frame>
-        <TwoStepSetup
-          email={state.email} headingLevel={1} doneLabel="Continue to Site Survey Design"
-          onDone={openApp} onCancel={() => setSettingUp(false)} onSignedOut={openApp}
-        />
-      </Frame>
-    );
-  }
-  return (
-    <Frame>
-      <h1 ref={heading} tabIndex={-1}>Protect your account</h1>
-      <p className="invitation-lead">
-        Turn on two-step verification now? After your password, signing in will also ask for a code from an authenticator app on your phone. You can turn it on later from My account.
-      </p>
-      <div className="two-step-row">
-        <button type="button" className="two-step-button" onClick={setUp}>Set up two-step verification</button>
-        <button type="button" className="two-step-secondary" onClick={openApp}>Skip for now</button>
-      </div>
-    </Frame>
-  );
+  return <TwoStepOffer state={state} Frame={Frame} headingLevel={1} onContinue={() => location.replace('/')}/>;
 }
 
 function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
