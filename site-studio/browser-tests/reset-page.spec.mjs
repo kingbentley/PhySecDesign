@@ -201,6 +201,11 @@ test("Open, Query (criterion 2): a link opened with a query shows the form with 
   await expect(newPassword(page)).toHaveAttribute("autocomplete", "new-password");
   await expect(newPasswordAgain(page)).toHaveAttribute("autocomplete", "new-password");
   await expect(page.locator('input[name="username"]')).toHaveValue(account.email);
+  // Both password fields are required for assistive technology; the form keeps its own checks
+  // (pull request 23, review round 1).
+  await expect(newPassword(page)).toHaveAttribute("required", "");
+  await expect(newPasswordAgain(page)).toHaveAttribute("required", "");
+  await expect(page.locator("form.invitation-form")).toHaveJSProperty("noValidate", true);
   await expectAccessible(page);
 });
 
@@ -210,6 +215,13 @@ test("Field checks, Set (supporting 5): a short password, one equal to the email
   const link = await issueResetLink(playwright, server.origin, account.email);
   const uses = countRequests(page, USE_PATH);
   await openForm(page, link.url);
+
+  // Empty, both required: the page's own line and focus, never the browser's bubble (pull request 23,
+  // review round 1); the browser's check is never run on submit.
+  await setButton(page).click();
+  await expect(page.getByText(SHORT)).toBeVisible();
+  await expect(newPassword(page)).toBeFocused();
+  expect(await newPassword(page).evaluate((input) => input.validity.valueMissing), "the field is required").toBe(true);
 
   await newPassword(page).fill("too short");
   await newPasswordAgain(page).fill("too short");
