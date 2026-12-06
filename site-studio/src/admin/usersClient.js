@@ -132,8 +132,9 @@ const refusalMessage = (error) => (typeof error.message === 'string' && error.me
 
 /**
  * Maps the Users read's reply, checked against `schema` (`accountsReply`), as story 1.9's D-10 maps a
- * read and D-18 rules: `{ kind: 'users', accounts, invitations, activeAdministrators,
- * accountsTruncated, invitationsTruncated }`; `{ kind: 'signedOut', message }` (`not_signed_in`, or
+ * read and D-18 rules: `{ kind: 'users', accounts, invitations, resetLinks, activeAdministrators,
+ * accountsTruncated, invitationsTruncated, resetLinksTruncated }` (story 1.11, D-11, adds the reset
+ * links and their cap); `{ kind: 'signedOut', message }` (`not_signed_in`, or
  * `access_changed`, which the gate answers every request of a session ended by deactivation);
  * `{ kind: 'adminOnly' }` (`administrator_only`: the standard user's text in place of the table, then
  * the session read); `{ kind: 'accountChanged' }` (the session read); `{ kind: 'refused', message }`
@@ -144,8 +145,8 @@ export function usersOutcome(status, body, schema) {
   if (status >= 200 && status < 300) {
     const parsed = schema.safeParse(body);
     if (!parsed.success) return { kind: 'failed' };
-    const { accounts, invitations, activeAdministrators, accountsTruncated, invitationsTruncated } = parsed.data;
-    return { kind: 'users', accounts, invitations, activeAdministrators, accountsTruncated, invitationsTruncated };
+    const { accounts, invitations, resetLinks, activeAdministrators, accountsTruncated, invitationsTruncated, resetLinksTruncated } = parsed.data;
+    return { kind: 'users', accounts, invitations, resetLinks, activeAdministrators, accountsTruncated, invitationsTruncated, resetLinksTruncated };
   }
   const error = errorOf(body);
   if (status >= 500 || !isKnownCode(error.code) || error.code === 'internal_error' || error.code === 'updating') return { kind: 'failed' };
@@ -421,18 +422,23 @@ export async function sendAccountChange(change, input, {
 // resetting two-step verification, and requiring it or removing the requirement (the only one with
 // the version read, D-3). The two-step changes answer the detail entry. The link is never logged.
 
-/** Each change's route (shared/routes.ts: accountResetLink, accountResetLinkCancel, accountTwoStepReset, accountTwoStepRequire). */
+/**
+ * Each change's route (shared/routes.ts: accountResetLink, accountResetLinkCancel,
+ * accountTwoStepReset, accountTwoStepRequire; spec 6's Unused links adds invitationCancel).
+ */
 export const SECURITY_CHANGE_URLS = {
   resetLink: '/api/v1/accounts/reset-link',
   resetLinkCancel: '/api/v1/accounts/reset-link/cancel',
   twoStepReset: '/api/v1/accounts/two-step/reset',
   twoStepRequire: '/api/v1/accounts/two-step/require',
+  invitationCancel: '/api/v1/invitations/cancel',
 };
 
 /** Each change's reply schema, by name in shared/accounts.ts and shared/resetLink.ts. */
 const SECURITY_REPLIES = {
   resetLink: 'accountResetLinkReply',
   resetLinkCancel: 'linkCancelReply',
+  invitationCancel: 'linkCancelReply',
   twoStepReset: 'accountDetailReply',
   twoStepRequire: 'accountDetailReply',
 };
@@ -445,12 +451,13 @@ const loadSecurityRules = async () => {
 
 /**
  * What `change` sends of `input` (`{ accountId, userId, version, linkId, required }`), each input
- * being strict: issuing and the two-step reset the page's account and the person; a cancel the page's
- * account and the link id; the requirement the person, the value and the version read (D-3).
+ * being strict: issuing and the two-step reset the page's account and the person; a cancel (of either
+ * kind) the page's account and the link id, never an email (D-10); the requirement the person, the
+ * value and the version read (D-3).
  */
 export function securityChangeInput(change, input) {
   const { accountId, userId, version, linkId, required } = input;
-  if (change === 'resetLinkCancel') return { accountId, linkId };
+  if (change === 'resetLinkCancel' || change === 'invitationCancel') return { accountId, linkId };
   if (change === 'twoStepRequire') return { accountId, userId, required, version };
   return { accountId, userId };
 }
@@ -501,7 +508,7 @@ export const SECURITY_MESSAGES = {
 /**
  * Maps a link or two-step change's reply, checked against `schema`, as `changeOutcome` maps a change
  * (D-17, D-18), without its Name and Email fields: `{ kind: 'issued', link, expiresAt, linkId,
- * replaced }` (resetLink); `{ kind: 'cancelled', cancelledAt }` (resetLinkCancel); `{ kind:
+ * replaced }` (resetLink); `{ kind: 'cancelled', cancelledAt }` (resetLinkCancel and invitationCancel); `{ kind:
  * 'changed', entry }` (the detail entry, for the two-step changes); `{ kind: 'gone', message }`
  * (`link_gone`: "Not saved: " and its message); otherwise `changeOutcome`'s refusals.
  */
@@ -515,7 +522,7 @@ export function securityOutcome(change, status, body, schema) {
       const { link, expiresAt, linkId, replaced } = outcome.entry;
       return { kind: 'issued', link, expiresAt, linkId, replaced };
     }
-    if (change === 'resetLinkCancel') return { kind: 'cancelled', cancelledAt: outcome.entry.cancelledAt };
+    if (change === 'resetLinkCancel' || change === 'invitationCancel') return { kind: 'cancelled', cancelledAt: outcome.entry.cancelledAt };
     return outcome;
   }
   if (outcome.field) {
@@ -552,4 +559,58 @@ export function mergeEntry(person, entry) {
   if (!person || !entry || person.id !== entry.id) return person;
   const { id, name, email, role, active, version } = entry;
   return { ...person, id, name, email, role, active, version };
+}
+
+// Story 1.11, spec 6 (D-10 to D-12, D-20; wording.md "Users"): the Unused links section under the
+// people table. Its rows come from the Users read's `invitations` and `resetLinks`, merged and sorted
+// by expiry here, on the page; each is cancelled by its link id through `sendSecurityChange`
+// (invitationCancel or resetLinkCancel), with spec 5's outcomes.
+
+/** The section's wording (wording.md, "Users"), word for word; the two caps and the status reused. */
+export const UNUSED_LINKS_MESSAGES = {
+  heading: 'Unused links',
+  caption: 'Invitations and reset links not yet used',
+  columns: ['Link', 'For', 'Issued by', 'Expires'],
+  /** The visually hidden header of the column of Cancel buttons. */
+  actions: 'Actions',
+  kinds: { invitation: 'Invitation', resetLink: 'Password reset' },
+  forText: (name, email) => `${name} (${email})`,
+  cancel: 'Cancel',
+  none: 'No unused links.',
+  resetLinksCapped: 'Only the first 2,000 reset links, by expiry, are shown.',
+  invitationsCapped: USERS_MESSAGES.invitationsCapped,
+  cancelled: SECURITY_MESSAGES.status.cancelled,
+  // Not in wording.md: the orchestrator's ruling of 2026-12-05 ("Claude, accepted on Kevin's
+  // instruction"), story 1.10's no-answer line without "this person".
+  noAnswer: `${NOT_SAVED}there was no answer from the server. Check the list before trying once more.`,
+};
+
+/**
+ * A Cancel button's accessible name (D-10): "Cancel the ‹link kind› for ‹name›", the kind written
+ * as the Link column writes it, in lower case inside the sentence.
+ */
+export function cancelLabel(row) {
+  return `Cancel the ${UNUSED_LINKS_MESSAGES.kinds[row.kind].toLowerCase()} for ${row.name}`;
+}
+
+/** The change that cancels a row of `kind` ('invitation' or 'resetLink'). */
+export function cancelChangeFor(kind) {
+  return kind === 'invitation' ? 'invitationCancel' : 'resetLinkCancel';
+}
+
+const KIND_ORDER = { invitation: 0, resetLink: 1 };
+
+/**
+ * The section's rows: every invitation and reset link of the read, each as `{ kind, linkId, name,
+ * email, issuedBy, expiresAt }` (nothing else: no link is ever shown, D-12), sorted by expiry, the
+ * earliest first; at the same instant invitations first, then by link id, so the order is stable.
+ */
+export function unusedLinks(invitations, resetLinks) {
+  const rows = [
+    ...invitations.map(({ linkId, name, email, invitedBy, expiresAt }) => ({ kind: 'invitation', linkId, name, email, issuedBy: invitedBy, expiresAt })),
+    ...resetLinks.map(({ linkId, name, email, issuedBy, expiresAt }) => ({ kind: 'resetLink', linkId, name, email, issuedBy, expiresAt })),
+  ];
+  return rows.sort((a, b) => (Date.parse(a.expiresAt) - Date.parse(b.expiresAt))
+    || (KIND_ORDER[a.kind] - KIND_ORDER[b.kind])
+    || (a.linkId < b.linkId ? -1 : Number(a.linkId > b.linkId)));
 }

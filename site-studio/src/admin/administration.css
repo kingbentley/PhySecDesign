@@ -72,6 +72,23 @@ body.administration-open{min-width:0;background:#fafbf9}
 
 .users-capped{color:#36413d;font-size:14px;font-weight:600}
 
+/* Unused links under the people table (story 1.11, spec 6; D-11): its own heading, a status line
+   that takes focus after a Cancel, and the people table's look. The issuer's name may be long, so it
+   wraps as the For cell does; the expiry and Cancel stay on one line. */
+.users-links{align-self:stretch;display:flex;flex-direction:column;align-items:flex-start;gap:12px;min-width:0;margin-top:18px}
+.users-links h3{font-size:18px;font-weight:700;line-height:1.3}
+.users-links-status{font-weight:600;color:#17231f}
+.users-links-status:empty{display:none}
+.users-links-status:focus{outline:none}
+.users-links-status:focus-visible{outline:2px solid #007e73;outline-offset:4px}
+.users-links-none{color:#36413d}
+/* The row header (the link's kind) in the table's own text colour, not the prototype's light `th`. */
+.users-links-table tbody th{color:#17231f;background:none;font-size:14px;position:static}
+.users-links-table td:nth-child(3){white-space:normal;overflow-wrap:anywhere;min-width:140px}
+.users-links-cancel{min-height:36px;padding:0 14px}
+.users-links-cancel:disabled{opacity:.6;cursor:default}
+@media (max-width:720px){.users-links-cancel{min-height:44px}}
+
 /* A user's detail (spec 6; D-1, D-5, D-15, D-19, D-20): the name as its heading, the chips, the
    memberships, the status line, then one section per control with its inline confirmation step and
    its refusal line ("Not saved: …"). A disabled control (the last administrator) stays focusable
