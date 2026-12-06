@@ -58,3 +58,13 @@ One Blind Hunter layer, a subagent on `opus` (it reported Opus 5.5) at effort `m
 ## Verification
 
 On the final code, in `site-studio/`: typecheck passed; `npm test` 604 of 604; `npm run test:server` 1,152 of 1,152 (68 files); build passed. Playwright, one project at a time, `two-step-required reset-page user-detail-security user-detail users-links administration invitation`: chromium 148 of 148; webkit-iphone 147 of 148, the one failure the new "keeps focus" check in `users-links` "Cancel reset" (WebKit does not focus a clicked button). That check now presses Cancel from the keyboard; `users-links` then passed in chromium (12 of 12) and, after one rerun lost to the local server dropping connections (`ECONNRESET`, `ECONNREFUSED`), in webkit-iphone (12 of 12).
+
+## Follow-up: whole-suite test faults (2026-12-06)
+
+The orchestrator's whole-suite run on `4c85865` failed in tests outside the seven files run here. Both faults were in the tests, not the app, and are fixed in a second local commit:
+
+- A bare `getByRole("status")` on the projects page now also matched the reset notice's live region, which is always rendered (`src/main.jsx`, story 1.11). `projects.spec.mjs` (four places) and `membership.spec.mjs` (one) now use a `projectsStatus` helper: the status role and `.projects-status` together. Every other bare status locator in `browser-tests/` is already scoped to a panel, dialog or section, or filtered by text. The empty live region is left as it is: a live region present before its text is the usual way to get an announcement, and nothing in the spec contradicts it.
+- `getByLabel("Name")` is a substring match, so inside the invite panel it also matched projects' radiogroups that other files had named "… name". Every `getByLabel("Name")` in `browser-tests/` now passes `exact: true` (`users-invite`, `two-step-required`, `account-state`, `invitation`, `session-in-place`; 24 places).
+- The one Chromium-only failure (`user-detail-security.spec.mjs:665`, "could not be loaded" at `openDetail`) had no test change; see the verification below.
+
+Verification of the follow-up, in `site-studio/`: typecheck passed; `npm test` 604 of 604. The nine files `project-page projects membership users-invite two-step-required user-detail-security account-state invitation session-in-place` run together in one invocation per project (so other files' projects are present): chromium 176 of 176 (18.6 min), webkit-iphone 176 of 176 (15.5 min). `user-detail-security.spec.mjs:665` passed in both, so its earlier Chromium failure did not recur. The build was not rerun: no app source changed since the last build. The whole suite was not run here.

@@ -334,7 +334,7 @@ test("Over the invite panel: a refusal while Invite a person is open closes the 
   const panel = page.getByRole("dialog", { name: "Invite a person" });
   await expect(panel.getByLabel("Email")).toBeFocused();
   await panel.getByLabel("Email").fill(emailFor("overinvitee", testInfo));
-  await panel.getByLabel("Name").fill("Ivy Invitee");
+  await panel.getByLabel("Name", { exact: true }).fill("Ivy Invitee");
 
   await asAdministrator(playwright, server.origin, (admin) => admin.require(account.email, true));
   await panel.getByRole("button", { name: "Create invitation" }).click();

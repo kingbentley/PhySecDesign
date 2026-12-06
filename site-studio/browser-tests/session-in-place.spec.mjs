@@ -1067,7 +1067,7 @@ test("Per form, the invite form: refused as not signed in, a live session shows 
   await expect(panel()).toBeVisible();
   const email = emailFor("form-invite", testInfo);
   await panel().getByLabel("Email").fill(email);
-  await panel().getByLabel("Name").fill("Ines Forminvite");
+  await panel().getByLabel("Name", { exact: true }).fill("Ines Forminvite");
   await panel().getByRole("radio", { name: "Standard user" }).check();
   await refusedFormRow(page, playwright, server.origin, {
     path: INVITE_PATH, container: ".invite-panel",

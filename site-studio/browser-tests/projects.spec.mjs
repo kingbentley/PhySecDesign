@@ -41,6 +41,9 @@ const projectLink = (page, id) => page.locator(`a[href="/projects/${id}"]`);
 const projectsHeading = (page) => page.getByRole("heading", { name: "Projects", exact: true, level: 1 });
 const createButton = (page) => page.getByRole("button", { name: "Create project" });
 const nameField = (page) => page.getByLabel("Project name");
+// The projects page's own status line: the page also has the reset notice's live region, always
+// rendered (story 1.11), so a bare status role matches two elements.
+const projectsStatus = (page) => page.getByRole("status").and(page.locator(".projects-status"));
 const signInHeading = (page, installationName) => page.getByRole("heading", { name: `Sign in to ${installationName}` });
 
 /** Answers every `GET /api/v1/projects` with `projects` (none, one, two); anything else goes to the server. */
@@ -522,7 +525,7 @@ test("Create: a name and Create show Project created., the new row, and focus on
   const reads = countRequests(page, "GET", PROJECTS_PATH);
   await page.getByRole("button", { name: "Create", exact: true }).click();
   const { project } = await (await reply).json();
-  await expect(page.getByRole("status")).toHaveText("Project created.");
+  await expect(projectsStatus(page)).toHaveText("Project created.");
   const link = projectLink(page, project.id);
   await expect(link).toHaveText(name.trim());
   await expect(link).toBeFocused();
@@ -551,7 +554,7 @@ test("Create, list read fails: after a create, a failing list read shows the new
   const reply = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === PROJECTS_PATH);
   await page.getByRole("button", { name: "Create", exact: true }).click();
   const { project } = await (await reply).json();
-  await expect(page.getByRole("status")).toHaveText("Project created.");
+  await expect(projectsStatus(page)).toHaveText("Project created.");
   await expect(projectLink(page, project.id)).toHaveText("Shown From The Reply");
   await expect(projectLink(page, project.id)).toBeFocused();
   await expect(page.getByText(LOAD_FAILED)).toHaveCount(0);
@@ -620,7 +623,7 @@ test("Create, list read held: while the list read after a create is held, Create
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
   expect(creates(), "one create while the list read is held").toBe(1);
   release();
-  await expect(page.getByRole("status")).toHaveText("Project created.");
+  await expect(projectsStatus(page)).toHaveText("Project created.");
   await expect(projectLink(page, project.id)).toBeFocused();
   await expect(nameField(page)).toHaveCount(0);
   expect(creates(), "still one create").toBe(1);
@@ -651,7 +654,7 @@ test("Create, list already failed: a create made while the list shows its load f
   const reply = page.waitForResponse((response) => response.request().method() === "POST" && response.status() === 200 && new URL(response.url()).pathname === PROJECTS_PATH);
   await page.getByRole("button", { name: "Create", exact: true }).click();
   const { project } = await (await reply).json();
-  await expect(page.getByRole("status")).toHaveText("Project created.");
+  await expect(projectsStatus(page)).toHaveText("Project created.");
   await expect(projectLink(page, project.id)).toHaveText("Made While The List Failed");
   await expect(projectLink(page, project.id)).toBeFocused();
   await expect(nameField(page)).toHaveCount(0);
