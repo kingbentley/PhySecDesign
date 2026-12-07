@@ -75,6 +75,8 @@ describe("the wording", () => {
     assert.equal(text.makeEditor, "Make Editor");
     assert.equal(text.remove, "Remove");
     assert.equal(text.removeQuestion("Bea Builder", "Harbour Building"), "Remove Bea Builder from Harbour Building?");
+    // With no project name read (whole-story review, finding 2; orchestrator ruling of 2026-12-07).
+    assert.equal(text.removeQuestionThisProject("Bea Builder"), "Remove Bea Builder from this project?");
     assert.equal(text.removeDetail, "They can no longer open this project. Everything they entered in it stays, with their name on it.");
     assert.equal(text.removeSelf, "This is your account: you still open every project as an administrator.");
     assert.equal(text.removeOtherAdministrator, "They are an administrator, so they can still open this project as an Editor.");

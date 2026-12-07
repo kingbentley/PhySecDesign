@@ -181,3 +181,29 @@ Wording: every user-facing string in the nine changed UI files matches `wording.
 - I did not verify that `accepted-limits.md` 1.8 row 23 exists (#12).
 - I did not verify D1 to D3 beyond reading the code.
 - The review layers' effort (`medium`) was set at launch and cannot be self-reported by the subagents.
+
+## Orchestrator rulings (2026-12-07)
+
+Every ruling below is Claude's, accepted on Kevin's instruction, 2026-12-07. The fixes are in commit `d2c3cc1a2854444ad2c200423150857719ffc6d7` ("Story 1.12 whole-story review, round 1: fix the ruled findings"), built through `bmad-build`'s one-shot route; its record is `_bmad-output/implementation-artifacts/spec-1-12-whole-story-review-1.md`. Each covering test below failed on a build of the unfixed source, except where it says otherwise.
+
+| # | Ruling | What changed | Covering test |
+|---|---|---|---|
+| 1 | Fix: reload every stylesheet that failed to load, keeping the page's own chunks' behaviour | `src/main.jsx`: failed stylesheet links are recorded as they fail, and `retryPage` reloads them with the page's own (another chunk's failing again does not stop the retry) | `projects.spec.mjs` and `admin-projects.spec.mjs` "Shared stylesheet retry: …" |
+| 2 | Fix, with new text: "Remove ‹name› from this project?" when no project name has been read (`wording.md` has none) | `membersClient.js` `removeQuestionThisProject`; `ProjectMembers.jsx` uses it while no name is read | `project-members.spec.mjs` "Remove, project unread: …"; `members-client.test.mjs` "is wording.md's, word for word" |
+| 3 | Fix | new `server-tests/admin-clients-routes.test.ts` (path and method of `MEMBERS_URL`, `MEMBER_CHANGE_URLS`, `ALL_PROJECTS_URL`) | that file; it passed first (the addresses match) and failed with a changed address |
+| 4 | Tests only | no code | `admin-projects.spec.mjs` "List" and "Dialog closes" (no Users read); `project-members.spec.mjs` "Dialog closes" (one read each). They failed with the gate reverted to `!replacing` |
+| 5 | Fix: `TEXT.noAnswerUnread` with Read again when the follow-up read was replaced | `ProjectMembers.jsx` `sendChange` | `project-members.spec.mjs` "No answer, read replaced (mocked): …" |
+| 6 | Fix: the project's not-found answer once the members read failed with anything but `administrator_only` | `ProjectMembers.jsx` `notFoundMessage` | `project-members.spec.mjs` "Unknown project, members read fails: …" |
+| 7 | Fix: the fallback row in the table's order; none added to a table cut at the cap | `projectsAdminClient.js` `withCreatedProject` (also none past a full table), used by `ProjectsAdmin.jsx` | `admin-projects.spec.mjs` "Create, read fails: …" (extended) and "Create, read fails, capped (mocked): …"; `projects-admin-client.test.mjs`; the order and cap pinned to the server in `admin-clients-routes.test.ts` |
+| 8 | No code change: post-proof-of-concept limit; the orchestrator files it in Jira | — | — |
+| 9 | No code change: post-proof-of-concept limit; the orchestrator files it in Jira | — | — |
+| 10 | Fix: remove only `PROJECTS_ADMIN_MESSAGES.backToProjects`; `notFound` and `roles` stay in `membersClient.js`, as the frozen spec has that client hold every text | `projectsAdminClient.js` | `projects-admin-client.test.mjs` "is wording.md's, word for word" (asserts it is gone) |
+| 11 | Tests only | no code | `admin-projects.spec.mjs` "Read fails" (Loading projects…) and "List" (`exact: true`); `project-members.spec.mjs` "Loading lines: …" and "Open, Empty, …" (Add a member, column headers, Choose a person). Passed on the unfixed build, as the code was right |
+| 12 | Fix | `accepted-limits.md`: 1.8 rows 15 and 23 and 1.9 row 9 closed (built 2026-12-06, `da7a823`); 1.8 row 10 partly closed (`da7a823`, `b46a8d4`); 1.7 row 6 owned by story 2.1; open counts corrected. Row 1.8/23 exists ("A role change on the list is not browser-tested", intake row I8) | records only |
+| 13 | Fix | `deferred-work.md`: a dated entry owned by story 2.1 for the test that a removed member's entries stay | records only |
+| 14 | No code change: post-proof-of-concept limit; the orchestrator files it in Jira | — | — |
+| 15 | No code change: "They will keep: … and 2 more." accepted as built | — | — |
+| 16 | No code change: the Remove step under the table accepted as built | — | — |
+| 17 | Fix | `deferred-work.md`: "(2026-12-06)" added to the two undated closures | records only |
+
+Doubts D1 to D3: no action. D4 to D6: the orchestrator's.

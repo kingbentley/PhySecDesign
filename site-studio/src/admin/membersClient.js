@@ -67,6 +67,9 @@ export const MEMBERS_MESSAGES = {
   rowLabel: (label, name, email) => `${label}: ${name} (${email})`,
   // Spec 3b's Remove step (D-8, D-9; criterion 4).
   removeQuestion: (name, project) => `Remove ${name} from ${project}?`,
+  // When no project name has been read (whole-story review, finding 2: orchestrator ruling of
+  // 2026-12-07, Claude, accepted on Kevin's instruction; wording.md has no such form).
+  removeQuestionThisProject: (name) => `Remove ${name} from this project?`,
   removeDetail: 'They can no longer open this project. Everything they entered in it stays, with their name on it.',
   removeSelf: 'This is your account: you still open every project as an administrator.',
   removeOtherAdministrator: 'They are an administrator, so they can still open this project as an Editor.',

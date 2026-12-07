@@ -2,7 +2,9 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { Plus } from '@phosphor-icons/react';
 import { CreateProjectForm } from '../projects/CreateProjectForm.jsx';
 import { projectAdminPath } from './administrationAddress.js';
-import { PROJECTS_ADMIN_MESSAGES as TEXT, createdDate, membersText, readAllProjects } from './projectsAdminClient.js';
+import {
+  PROJECTS_ADMIN_MESSAGES as TEXT, createdDate, membersText, readAllProjects, withCreatedProject,
+} from './projectsAdminClient.js';
 
 // Administration's Projects table (S-31; story 1.12, spec 2; CAP-1, CAP-2; D-1, D-2, D-4; criteria 1
 // and 2). Shown by AdministrationPage at /administration/projects, in place of Users, only for a page
@@ -93,12 +95,15 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
     if (added && outcome.kind !== 'signedOut') {
       // The created project is shown from the create's reply: added to the table shown, or, when it
       // is not shown (its read failed, or one is running), to the last read that answered, so its
-      // link exists and takes focus (as the projects list does, D-4).
+      // link exists and takes focus (as the projects list does, D-4). It goes in the table's order,
+      // and not into a table cut at the cap, where focus goes to the status line instead, as for a
+      // project the read leaves out (whole-story review, finding 7).
       setTable((current) => {
         const base = current.state === 'loaded' ? current : { state: 'loaded', ...lastLoaded.current };
-        if (base.projects.some((project) => project.id === added.id)) return base;
-        lastLoaded.current = { projects: [...base.projects, added], projectsTruncated: base.projectsTruncated };
-        return { state: 'loaded', ...lastLoaded.current };
+        const shown = withCreatedProject(base, added);
+        if (shown === base) return base;
+        lastLoaded.current = shown;
+        return { state: 'loaded', ...shown };
       });
       return outcome;
     }

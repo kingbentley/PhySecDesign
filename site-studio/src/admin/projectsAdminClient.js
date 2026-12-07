@@ -32,8 +32,28 @@ export const PROJECTS_ADMIN_MESSAGES = {
   // Story 1.7's, reused (D-4).
   create: PROJECTS_MESSAGES.create,
   created: PROJECTS_MESSAGES.created,
-  backToProjects: 'Back to Projects',
 };
+
+/** The most rows the read answers (shared/projects.ts `PROJECTS_READ_LIMIT`, pinned by a server test). */
+export const PROJECTS_TABLE_CAP = 2000;
+
+/** The server's name order (server/installation/projectStore.ts `NAME_ORDER`): letter case ignored, accents not. */
+const NAME_ORDER = new Intl.Collator('en', { sensitivity: 'accent' });
+
+/**
+ * The table `shown` (`{ projects, projectsTruncated }`) with `added`, a project just created whose
+ * read failed, shown from the create's reply (D-4) in the read's order (D-2: by name; a new project
+ * is the newest, so it goes after the rows of the same name). A table cut at the cap, or one that
+ * already holds it, is answered unchanged: a project beyond the cap has no row (whole-story review,
+ * finding 7). A table of exactly the cap's size is full too.
+ */
+export function withCreatedProject(shown, added) {
+  if (shown.projectsTruncated || shown.projects.length >= PROJECTS_TABLE_CAP) return shown;
+  if (shown.projects.some((project) => project.id === added.id)) return shown;
+  const at = shown.projects.findIndex((project) => NAME_ORDER.compare(added.name, project.name) < 0);
+  const projects = at === -1 ? [...shown.projects, added] : [...shown.projects.slice(0, at), added, ...shown.projects.slice(at)];
+  return { projects, projectsTruncated: shown.projectsTruncated };
+}
 
 /** The Members cell (D-2): "None", "1 member" or "‹n› members", ‹n› with `en-GB` grouping. */
 export function membersText(count) {
