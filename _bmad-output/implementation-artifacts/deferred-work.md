@@ -912,6 +912,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: the story that first lets a project be removed (or story 1.12 if it gets there first).
   Status: open, deferred (2026-12-04).
   update (2026-12-06, story 1.12 spec, frozen, deferred-intake.md row I2; D-17): taken by story 1.12 spec 1: the `project_count` subquery counts only memberships of projects that exist, tested by deleting a project row directly. Owner: story 1.12.
+  update (2026-12-06, story 1.12 spec 1, built, commit `31f14a7`): done. `USERS_READ_COLUMNS`' `project_count` checks `EXISTS` on `projects`; tested in `server-tests/account-users-read.test.ts` by deleting a project row directly. Status: closed.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-10-whole-story-review-1.md` (story 1.10 whole-story review, 2026-12-04, review finding 10)
   summary: After a change with no answer that did land, a later read of the person shows the new value, but the "Not saved: there was no answer from the server. …" line stays in that section (`src/admin/UserDetail.jsx`, `read` with `keepLine`). Clear the no-answer line once a read answers after it.
