@@ -49,7 +49,8 @@ export const MEMBERS_MESSAGES = {
   notFoundHeading: 'Project not found',
   notFound: REFUSALS.project_not_found.message,
   membersHeading: 'Members',
-  caption: 'People who can open this project',
+  // Pull request 24, review round 1: a deactivated member is listed but cannot open the project.
+  caption: 'Project members',
   columns: ['Name', 'Email', 'Role', 'State', 'Added'],
   /** The visually hidden header of the column of row buttons. */
   actions: 'Actions',
@@ -222,7 +223,7 @@ async function readJson(response) {
  * `usersClient.js`'s `getJson` (copied, not shared: that file is only imported here). The reply is
  * mapped by `map(status, body, rules)`. Resolves to that, or `{ kind: 'noAnswer' }` when it could not
  * be sent, its body was cut off, its rules could not be loaded, or the deadline passed (the request
- * is then abandoned).
+ * is then abandoned, as it is once the read has ended).
  */
 async function getJson(url, map, { fetcher, timeoutMs, loadRules }) {
   const controller = new AbortController();
@@ -249,6 +250,10 @@ async function getJson(url, map, { fetcher, timeoutMs, loadRules }) {
     return outcome === NO_ANSWER ? { kind: 'noAnswer' } : outcome;
   } finally {
     clearTimeout(timer);
+    // A request still out (its rules could not be loaded first) is abandoned, so none is left
+    // running without a deadline; a read that answered has read its body already (pull request 24,
+    // review round 1).
+    controller.abort();
   }
 }
 

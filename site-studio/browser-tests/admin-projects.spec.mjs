@@ -450,6 +450,82 @@ test("Create, read fails, capped (mocked): with the table cut at the cap, a crea
   await page.unroute(pathIs(ALL_PROJECTS));
 });
 
+/** A held request's release: `held` resolves once `release` is called. */
+function gate() {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  return { held, release };
+}
+
+test("Create, first read failed: with the table never read, a create whose read fails shows the new project from the create's reply and keeps the failure line with Try again, which reads the table (D-4; pull request 24, review round 1)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "createfirstfailed", testInfo, "Cff First Failed");
+  // Every table read fails until the test lets them through.
+  let failReads = true;
+  await page.route(pathIs(ALL_PROJECTS), (route) => (failReads
+    ? route.fulfill(jsonReply({ error: { code: "internal_error", message: "x" } }, 500))
+    : route.fallback()));
+  await openAt(page, origin, admin);
+  await expect(page.getByRole("alert").filter({ hasText: LOAD_FAILED })).toBeVisible();
+  await createButton(page).click();
+  const [name] = namesFor(["First Read Failed"], testInfo);
+  await nameField(page).fill(name);
+  const reply = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === CREATE_PATH);
+  await sendButton(page).click();
+  const { project } = await (await reply).json();
+  await expect(adminStatus(page)).toHaveText(CREATED);
+  await expect(projectLink(page, project.id)).toHaveText(name);
+  await expect(projectsTable(page).locator("tbody tr")).toHaveCount(1);
+  // The other projects were never read: the failure line stays, with Try again.
+  const failure = page.getByRole("alert").filter({ hasText: LOAD_FAILED });
+  await expect(failure).toHaveText(`${LOAD_FAILED}Try again`);
+  failReads = false;
+  await failure.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText(LOAD_FAILED)).toHaveCount(0);
+  await expect(projectLink(page, project.id)).toHaveText(name);
+  await expect(projectsHeading(page)).toBeFocused();
+  await page.unroute(pathIs(ALL_PROJECTS));
+});
+
+test("Create, read replaced: with the table failed, Try again pressed while a create's read is out replaces that read; when both fail, the new project is still shown from the create's reply (D-4; pull request 24, review round 1)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "createreadreplaced", testInfo, "Crr Read Replaced");
+  // Every table read fails; the one after the create is held until Try again has replaced it.
+  let posted = false;
+  let held = 0;
+  const followUp = gate();
+  page.on("response", (response) => {
+    if (response.request().method() === "POST" && new URL(response.url()).pathname === CREATE_PATH) posted = true;
+  });
+  await page.route(pathIs(ALL_PROJECTS), async (route) => {
+    if (posted && held === 0) {
+      held += 1;
+      await followUp.held;
+    }
+    try { await route.fulfill(jsonReply({ error: { code: "internal_error", message: "x" } }, 500)); } catch { /* the page has moved on */ }
+    return undefined;
+  });
+  await openAt(page, origin, admin);
+  const failure = page.getByRole("alert").filter({ hasText: LOAD_FAILED });
+  await expect(failure).toBeVisible();
+  await createButton(page).click();
+  const [name] = namesFor(["Read Replaced"], testInfo);
+  await nameField(page).fill(name);
+  const reply = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === CREATE_PATH);
+  await sendButton(page).click();
+  const { project } = await (await reply).json();
+  await expect.poll(() => held, { message: "the read after the create is held" }).toBe(1);
+  const reads = watchRequests(page, ALL_PROJECTS);
+  await failure.getByRole("button", { name: "Try again" }).click();
+  await expect.poll(() => reads.length, { message: "Try again sent its read" }).toBe(1);
+  await expect(page.getByRole("alert").filter({ hasText: LOAD_FAILED })).toBeVisible();
+  followUp.release();
+  await expect(adminStatus(page)).toHaveText(CREATED);
+  await expect(projectLink(page, project.id)).toHaveText(name);
+  await expect(page.getByRole("alert").filter({ hasText: LOAD_FAILED })).toHaveText(`${LOAD_FAILED}Try again`);
+  await page.unroute(pathIs(ALL_PROJECTS));
+});
+
 test("Read signed out: a table read refused not_signed_in shows the session-ended dialog; one refused access_changed whose session read cannot be checked shows access_changed's own message in the failure line (D-1; story 1.9's D-10)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await administratorFor(playwright, origin, "readsignedout", testInfo, "Rso Read Signed Out");
@@ -588,6 +664,82 @@ test("Demoted, Try again: a read answered administrator_only shows the standard 
   await expect(section.getByText(STANDARD_ONLY, { exact: true })).toHaveCount(0);
   await expect(createButton(page)).toBeVisible();
   expect(await documentMarked(page), "the page did not reload").toBe(true);
+});
+
+test("Promoted before a stale refusal: a read sent while the session showed a standard user, answered administrator_only after the session showed the promotion, reads the table again once, and the table returns (D-1; pull request 24, review round 1)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "promotedbefore", testInfo, "Pbr Promoted Before");
+  // The first read fails, so the page offers Try again.
+  await page.route(pathIs(ALL_PROJECTS), (route) => route.abort("failed"));
+  await openAt(page, origin, admin);
+  const failure = page.getByRole("alert").filter({ hasText: LOAD_FAILED });
+  await expect(failure).toBeVisible();
+  await page.unroute(pathIs(ALL_PROJECTS));
+  await markDocument(page);
+  // Demoted, and the session shows it; the page stays (story 1.10's D-17).
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "standard"));
+  await reread(page);
+  await menuOffersAdministration(page, false, "the session shows a standard user");
+  // Try again's read is held; promoted meanwhile, and the session shows it; then the held read is
+  // answered administrator_only, as it was sent before the promotion.
+  const stale = gate();
+  let held = 0;
+  await page.route(pathIs(ALL_PROJECTS), async (route) => {
+    if (held > 0) return route.fallback();
+    held += 1;
+    await stale.held;
+    return route.fulfill(jsonReply({ error: { code: "administrator_only", message: ADMIN_ONLY } }, 403));
+  });
+  const reads = watchRequests(page, ALL_PROJECTS);
+  await failure.getByRole("button", { name: "Try again" }).click();
+  await expect.poll(() => held, { message: "Try again's read is held" }).toBe(1);
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "administrator"));
+  await reread(page);
+  await menuOffersAdministration(page, true, "the session shows the promotion");
+  stale.release();
+  const section = projectsSection(page);
+  await expect(projectsTable(page).or(section.getByText(EMPTY, { exact: true }))).toBeVisible();
+  await expect(section.getByText(STANDARD_ONLY, { exact: true })).toHaveCount(0);
+  await expect(createButton(page)).toBeVisible();
+  expect(reads, "Try again's read, then one more").toEqual([`GET ${ALL_PROJECTS}`, `GET ${ALL_PROJECTS}`]);
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+  await page.unroute(pathIs(ALL_PROJECTS));
+});
+
+test("Promoted before a refusal, refused again (mocked): when the read after a stale administrator_only is refused administrator_only too, the standard user's text stays and no further read is sent (D-1; pull request 24, review round 1)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "refusedagain", testInfo, "Rag Refused Again");
+  await page.route(pathIs(ALL_PROJECTS), (route) => route.abort("failed"));
+  await openAt(page, origin, admin);
+  const failure = page.getByRole("alert").filter({ hasText: LOAD_FAILED });
+  await expect(failure).toBeVisible();
+  await page.unroute(pathIs(ALL_PROJECTS));
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "standard"));
+  await reread(page);
+  await menuOffersAdministration(page, false, "the session shows a standard user");
+  // Every read from now on is answered administrator_only; the first is held until the session
+  // shows the promotion.
+  const stale = gate();
+  let held = 0;
+  await page.route(pathIs(ALL_PROJECTS), async (route) => {
+    held += 1;
+    if (held === 1) await stale.held;
+    return route.fulfill(jsonReply({ error: { code: "administrator_only", message: ADMIN_ONLY } }, 403));
+  });
+  await failure.getByRole("button", { name: "Try again" }).click();
+  await expect.poll(() => held, { message: "Try again's read is held" }).toBe(1);
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "administrator"));
+  await reread(page);
+  await menuOffersAdministration(page, true, "the session shows the promotion");
+  stale.release();
+  const section = projectsSection(page);
+  await expect(section.getByText(STANDARD_ONLY, { exact: true })).toBeVisible();
+  await expect.poll(() => held, { message: "one more read after the stale refusal" }).toBe(2);
+  // A loop of reads would have sent more by now.
+  await page.waitForTimeout(1_500);
+  expect(held, "no further read").toBe(2);
+  await expect(section.getByText(STANDARD_ONLY, { exact: true })).toBeVisible();
+  await page.unroute(pathIs(ALL_PROJECTS));
 });
 
 test("Dialog closes: after the session ends under the table (seen by a refused create), signing in again as the same account in the session-ended dialog reads the table again (D-1; story 1.6's E11)", async ({ page, playwright }, testInfo) => {

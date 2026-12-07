@@ -32,7 +32,7 @@ const PROJECTS_PATH = "/administration/projects";
 const STANDARD_ONLY = "Only an administrator can open Administration.";
 const ADMINISTRATORS_LINE = "Administrators open every project as an Editor, member or not. A role given to an administrator here applies if they become a standard user.";
 const EMPTY = "No one is a member of this project yet. Administrators can still open it.";
-const CAPTION = "People who can open this project";
+const CAPTION = "Project members";
 const MEMBERS_FAILED = "The members could not be loaded. Check the connection and try again.";
 const PEOPLE_FAILED = "People could not be loaded, so no one can be added now.";
 const NO_PERSON = "Choose a person.";
@@ -539,6 +539,49 @@ test("Demoted, Try again: with the members read failed, the page's administrator
   await expect(personField(page)).toBeVisible();
   await expect(page.getByText(STANDARD_ONLY)).toHaveCount(0);
   expect(await page.evaluate(() => window.__notReloaded === true), "the page did not reload").toBe(true);
+});
+
+test("Promoted before a stale refusal: a members read sent while the session showed a standard user, answered administrator_only after the session showed the promotion, reads the page again once, and the members return (D-1; pull request 24, review round 1)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "promotedbefore", testInfo, "Pmb Promoted Before");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Promoted Before"], testInfo));
+  // The first members read fails, so the page offers Try again.
+  await page.route(pathIs(MEMBERS_API), (route) => (route.request().method() === "GET"
+    ? route.fulfill(jsonReply({ error: { code: "internal_error", message: "x" } }, 500))
+    : route.fallback()));
+  await openAt(page, origin, admin, membersPath(project.id));
+  const failure = page.getByRole("alert").filter({ hasText: MEMBERS_FAILED });
+  await expect(failure).toHaveText(`${MEMBERS_FAILED}Try again`);
+  await page.unroute(pathIs(MEMBERS_API));
+  await page.evaluate(() => { window.__notReloaded = true; });
+  // Demoted, and the session shows it; the page stays (story 1.10's D-17).
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "standard"));
+  await reread(page);
+  await menuOffersAdministration(page, false, "the session shows a standard user");
+  // Try again's read is held; promoted meanwhile, and the session shows it; then the held read is
+  // answered administrator_only, as it was sent before the promotion.
+  const stale = gate();
+  let held = 0;
+  await page.route(pathIs(MEMBERS_API), async (route) => {
+    if (route.request().method() !== "GET" || held > 0) return route.fallback();
+    held += 1;
+    await stale.held;
+    return route.fulfill(jsonReply({ error: { code: "administrator_only", message: "Only an administrator can do this." } }, 403));
+  });
+  const reads = watchRequests(page, MEMBERS_API, "GET");
+  await failure.getByRole("button", { name: "Try again" }).click();
+  await expect.poll(() => held, { message: "Try again's read is held" }).toBe(1);
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "administrator"));
+  await reread(page);
+  await menuOffersAdministration(page, true, "the session shows the promotion");
+  stale.release();
+  await expect(projectHeading(page, project.name)).toBeVisible();
+  await expect(page.getByText(EMPTY, { exact: true })).toBeVisible();
+  await expect(personField(page)).toBeVisible();
+  await expect(page.getByText(STANDARD_ONLY)).toHaveCount(0);
+  expect(reads, "Try again's read, then one more").toHaveLength(2);
+  expect(await page.evaluate(() => window.__notReloaded === true), "the page did not reload").toBe(true);
+  await page.unroute(pathIs(MEMBERS_API));
 });
 
 test("People read fails: with /api/v1/accounts answering 500, its line and Try again show, members show no chip and the table still works; Try again brings the form and the chip (D-6, D-9)", async ({ page, playwright }, testInfo) => {
@@ -1228,6 +1271,71 @@ test("No answer, read replaced (mocked): when the read after a change with no an
   await expect(membersHeading(page)).toBeFocused();
   await page.unroute(pathIs(ROLE_API));
   await page.unroute(pathIs(MEMBERS_API));
+});
+
+test("No answer, landed, list replaced: when the read after an Add with no answer has shown the person added, and a dialog's members read answering a different list lands before the people read answers, the success status shows from the first read's list (D-12; pull request 24, review round 1)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "landedreplaced", testInfo, "Lrp Landed Replaced");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Landed Replaced"], testInfo));
+  const person = await standardFor(playwright, origin, "landedreplacedperson", testInfo, "Lrq Person");
+  await openMembers(page, origin, admin, project);
+  // The add reaches the server, but its reply is never given to the page in time.
+  const answer = gate();
+  let landed = false;
+  await page.route(pathIs(MEMBERS_API), async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    const response = await route.fetch();
+    landed = true;
+    await answer.held;
+    try { await route.fulfill({ response }); } catch { /* the page abandoned it at its deadline */ }
+    return undefined;
+  });
+  // The people read after the no-answer is held until the dialog's members read has answered.
+  const people = gate();
+  let holdPeople = false;
+  let heldPeople = 0;
+  await page.route(pathIs(ACCOUNTS_API), async (route) => {
+    if (route.request().method() !== "GET" || !holdPeople || heldPeople > 0) return route.fallback();
+    heldPeople += 1;
+    await people.held;
+    try { await route.abort("failed"); } catch { /* the page has moved on */ }
+    return undefined;
+  });
+  await personField(page).selectOption({ label: optionText(person) });
+  await roleRadio(page, "Editor").check();
+  holdPeople = true;
+  const followUpMembers = page.waitForResponse((response) => response.request().method() === "GET" && new URL(response.url()).pathname === MEMBERS_API);
+  await addButton(page).click();
+  await expect.poll(() => landed, { message: "the add reached the server" }).toBe(true);
+  await expect(membersStatus(page)).toHaveText(NO_ANSWER, { timeout: 25_000 });
+  // The read after the no-answer: its members read answered, showing the person; its people read held.
+  await followUpMembers;
+  await expect.poll(() => heldPeople, { message: "the people read after the no-answer is held" }).toBe(1);
+  await expectRow(page, person, { role: "Editor", state: "Active" });
+  // The dialog's members read answers the list without the person.
+  await page.route(pathIs(MEMBERS_API), async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const body = await response.json();
+    body.members = body.members.filter((member) => member.email !== person.email);
+    return route.fulfill({ response, json: body });
+  });
+  // The session ends under the page; signing in again as the same account raises the page's refresh.
+  await asSecond(playwright, origin, (api) => api.signOutEverywhere(admin.email));
+  await reread(page);
+  const dialog = endedDialog(page);
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("Email").fill(admin.email);
+  await dialog.getByLabel("Password").fill(admin.password);
+  await dialog.getByRole("button", { name: "Sign in" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(rowFor(page, person)).toHaveCount(0);
+  people.release();
+  await expect(membersStatus(page)).toHaveText(`${person.name} was added as an Editor.`);
+  await expect(readAgainButton(page)).toHaveCount(0);
+  answer.release();
+  await page.unroute(pathIs(MEMBERS_API));
+  await page.unroute(pathIs(ACCOUNTS_API));
 });
 
 test("Account changed; signed out (mocked): a change answered account_changed shows its Not saved: line and reads the session; one answered not_signed_in after the session ended brings story 1.6's dialog (D-12)", async ({ page, playwright }, testInfo) => {

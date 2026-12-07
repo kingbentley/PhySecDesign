@@ -86,8 +86,9 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
   // Set when a read closed the step because its row changed or went (D-8), so Read again sends focus
   // to the status line rather than the Members heading.
   const stepClosedByRead = useRef(false);
-  // The members as last read, for the landed check after no answer (D-12).
-  const membersNow = useRef(null);
+  // A promotion the session showed while the page was not the standard user's text: a read sent
+  // before it may still answer `administrator_only` (pull request 24, review round 1).
+  const promotedUnseen = useRef(false);
   // The project's name as last read, for the step's question while the project read is out again;
   // empty until one has answered, when the question says "this project" (whole-story review, finding 2).
   const projectName = useRef('');
@@ -177,14 +178,19 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     return outcome.kind;
   }, [projectId, failureText]);
 
-  /** Reads the members; answers the outcome's kind, or null when a newer read replaced it. */
-  const readMembersPart = useCallback(async () => {
+  /**
+   * Reads the members; answers the outcome's kind, or null when a newer read replaced it.
+   * `onMembers` is given the list this read answered, so a caller checks that list and not one a
+   * later read has shown since (pull request 24, review round 1).
+   */
+  const readMembersPart = useCallback(async ({ onMembers } = {}) => {
     const mine = ++membersGeneration.current;
     const isCurrent = () => mine === membersGeneration.current;
     const outcome = await readMembers(projectId);
     if (!live.current || !isCurrent()) return null;
     if (outcome.kind === 'members') {
-      membersNow.current = outcome.members;
+      promotedUnseen.current = false;
+      onMembers?.(outcome.members);
       setMembers({ state: 'loaded', members: outcome.members });
       // A read that changes the open step's row (another version) or removes it closes the step,
       // focus going to the status line (D-8).
@@ -224,8 +230,8 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     return outcome.kind;
   }, [demoted, failureText]);
 
-  /** Reads the members and the people again, in place (D-11); answers both kinds. */
-  const readLists = useCallback(() => Promise.all([readMembersPart(), readPeoplePart()]), [readMembersPart, readPeoplePart]);
+  /** Reads the members and the people again, in place (D-11); answers both kinds. `options` as `readMembersPart`'s. */
+  const readLists = useCallback((options) => Promise.all([readMembersPart(options), readPeoplePart()]), [readMembersPart, readPeoplePart]);
 
   // The first reads, side by side, as the page mounts (D-5).
   useEffect(() => {
@@ -236,13 +242,21 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
 
   // Promoted again after a read answered `administrator_only`: everything is read again, at once
   // (D-1). Only on the role's rise, so a session read that still shows the old role cannot start a
-  // loop of reads.
+  // loop of reads. A rise seen before a read sent earlier answers `administrator_only` is kept, and
+  // that answer reads everything again, once (pull request 24, review round 1).
   const isAdministrator = account.role === 'administrator';
   const shownRole = useRef(isAdministrator);
   useEffect(() => {
     const rose = isAdministrator && !shownRole.current;
     shownRole.current = isAdministrator;
-    if (!rose || !adminOnly) return;
+    // A demotion seen since makes a later `administrator_only` current, not stale.
+    if (!isAdministrator) promotedUnseen.current = false;
+    if (!adminOnly) {
+      if (rose) promotedUnseen.current = true;
+      return;
+    }
+    if (!rose && !promotedUnseen.current) return;
+    promotedUnseen.current = false;
     setAdminOnly(false);
     setProject({ state: 'loading' });
     setMembers({ state: 'loading' });
@@ -352,7 +366,9 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
           // The change may have landed: the members are read again, and that read decides (D-12).
           show(result.message);
           setSending('read');
-          const [membersKind] = await readLists();
+          // The landed check reads the list this read answered (pull request 24, review round 1).
+          let observed = null;
+          const [membersKind] = await readLists({ onMembers: (list) => { observed = list; } });
           if (!live.current) return;
           // A newer read (a dialog's `refresh`) replaced it: the landed check is not run, so the second
           // line shows, with Read again (whole-story review, finding 5).
@@ -361,7 +377,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
             return;
           }
           if (membersKind === 'members') {
-            const list = membersNow.current ?? [];
+            const list = observed ?? [];
             // Landed: the success status replaces the line. Otherwise the line stays, the choice kept.
             if (landed(change, list, { memberId, role: newRole })) succeeded(list.find((entry) => entry.accountId === memberId));
             return;

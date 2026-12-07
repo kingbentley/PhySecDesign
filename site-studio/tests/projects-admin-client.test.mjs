@@ -160,6 +160,14 @@ describe("the read", () => {
     assert.equal(signal.aborted, true);
   });
 
+  test("rules that cannot be loaded abandon the request still out, so no read is left running without a deadline (pull request 24, review round 1)", async () => {
+    let signal;
+    const fetcher = (url, init) => { signal = init.signal; return new Promise(() => {}); };
+    const outcome = await readAllProjects({ fetcher, loadRules: async () => { throw new Error("chunk"); }, timeoutMs: 60_000 });
+    assert.deepEqual(outcome, { kind: "noAnswer" });
+    assert.equal(signal.aborted, true);
+  });
+
   test("raises the set-up-only event once for two_step_setup_required, and not for other replies (story 1.11, spec 7)", async () => {
     const { TWO_STEP_SETUP_REQUIRED_EVENT } = await import("../src/twoStepRequired.js");
     const target = new EventTarget();
