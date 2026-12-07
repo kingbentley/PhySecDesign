@@ -1,0 +1,49 @@
+- id: "1"
+  title: The Projects read
+  description: >-
+    A new administrator-only read of every project with its member count, capped at 2,000, and a Users-read
+    projectCount that ignores removed projects. Supports criteria 2, 3 and 5.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Draft awaiting rulings: build only after the orchestrator marks it ready-for-dev. Builds to D-2, D-9 (counts
+    include administrators), D-13 (counts include deactivated members), D-15, D-17. Files as the story file lists;
+    deferred row I2, and D-2's own table cap (I3 itself is handed on to story 2.1, D-3). Every test that lists the installation's operations gains the new one. No record
+    shape changes, so no installation is re-created.
+- id: "2"
+  title: Projects in Administration
+  description: >-
+    Projects in the left-hand list, the Projects table at its own address and Create project there, through a form
+    extracted from the projects list. Owns criteria 1 and 2; supports 5.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Draft awaiting rulings: build only after the orchestrator marks it ready-for-dev. Builds to D-1, D-2 (page), D-4, D-14 (the Projects address for a standard user). Needs spec 1. Files as the
+    story file lists; deferred rows I6 (Create project's fallback), I7 (guard on the new page). Browser files
+    admin-projects, administration, projects, membership, users-invite and account-state together in one
+    invocation per browser project, alone on the machine.
+- id: "3"
+  title: A project's members
+  description: >-
+    The members page at a project's address: the members table, add, role change and removal with its explanation,
+    every outcome, administrators among members, and no members control for a standard Editor. Owns criteria 3, 4
+    and 5.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Draft awaiting rulings: build only after the orchestrator marks it ready-for-dev. Builds to D-5 to D-9, D-11 to D-14, D-18 (member names). Kevin's: D-9. Needs spec 2. Files as the story file
+    lists; deferred rows I1, I4, I7 (its new page), I8, I9. Browser files project-members, admin-projects, membership,
+    projects, administration and users-invite together in one invocation per browser project, alone on the machine.
+- id: "4"
+  title: Administrators' memberships in a user's detail
+  description: >-
+    A user's detail names an administrator's memberships, the demotion step says which projects they keep, and each
+    membership links to the project's members; the detail's focus effect gains the open-modal guard. Supports
+    CAP-6.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Draft awaiting rulings: build only after the orchestrator marks it ready-for-dev. Builds to D-10, D-18 (detail links). Kevin's: D-10; if D-10 is ruled (b), build only the links and the guard.
+    Needs spec 3. Files as the story file lists; deferred rows I5, I7. Browser files user-detail,
+    user-detail-security, administration and project-members together in one invocation per browser project, alone
+    on the machine.
