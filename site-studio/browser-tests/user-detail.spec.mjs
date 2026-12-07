@@ -46,6 +46,8 @@ const EMAIL_TAKEN = "Not saved: Another account already uses that email. Nothing
 const EMAIL_INVITED = "Not saved: An invitation is waiting for that email. Cancel it in Users first. Nothing was changed.";
 const SIGNED_OUT = "Signed out everywhere.";
 const SELF_SIGNED_OUT = "This is your account: this browser is signed out too.";
+const ADMIN_PROJECTS = "Projects: All projects, as an administrator.";
+const MEMBER_OF_NONE = "Member of: no project.";
 
 const server = (testInfo) => signInServers(testInfo.project.name)[1];
 const emailFor = (label, testInfo) => emailForSpec(label, testInfo, "userdetail");
@@ -281,9 +283,130 @@ test("Open: a row's name opens the person's detail at its address, with the name
   await backLink(page).click();
   await expect(page).toHaveURL(`${origin}${USERS_PATH}`);
   await expect(usersTable(page)).toBeVisible();
-  // An administrator's detail lists All projects.
+  // An administrator's detail says All projects, as an administrator, and its memberships (story
+  // 1.12, D-10, Kevin's): this fresh administrator has none.
   await page.goto(`${origin}${detailPath(admin)}`);
-  await expect(detail(page).locator(".user-detail-projects")).toHaveText("Projects: All projects");
+  await expect(detail(page).locator(".user-detail-projects").locator(":scope > p")).toHaveText([ADMIN_PROJECTS, MEMBER_OF_NONE]);
+});
+
+// Story 1.12, spec 4 (D-10, Kevin's; D-18; deferred entries 932 (row I5) and 1003 (row I7)): an administrator's memberships in
+// the detail and the demotion step, each membership a link to its project's members page, and the
+// focus effect's open-dialog guard. Every administrator here is a fresh account made by the test.
+
+const membershipNames = (labels, testInfo) => labels.map((label) => `Kept ${label} ${testInfo.project.name} ${testInfo.repeatEachIndex}`);
+const projectsBlock = (page) => detail(page).locator(".user-detail-projects");
+const membersAddress = (id) => `/administration/projects/${encodeURIComponent(id)}`;
+
+test("Administrator with memberships: the detail says All projects, as an administrator, then Member of: with each project and role, each a link to its members page; the demotion step names what they keep; the Users cell stays All projects (story 1.12, D-10, D-18; axe)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("keptviewer", testInfo), name: "Kai Viewer", role: "administrator" });
+  const shown = await accountThroughApi(playwright, origin, { email: emailFor("keptadmin", testInfo), name: "Kit Kept", role: "administrator" });
+  const [alphaName, betaName] = membershipNames(["alpha", "beta"], testInfo);
+  const [beta, alpha] = await secondServerProjects(playwright, origin, [betaName, alphaName]);
+  await asSecond(playwright, origin, async (api) => {
+    await api.addMember(alpha.id, shown.email, "editor");
+    await api.addMember(beta.id, shown.email, "viewer");
+  });
+  const requests = watchAccountRequests(page);
+  await openDetail(page, origin, admin, shown);
+  await expect(projectsBlock(page).locator(":scope > p")).toHaveText([ADMIN_PROJECTS, "Member of:"]);
+  await expect(projectsBlock(page).getByRole("listitem")).toHaveText([`${alphaName} — Editor`, `${betaName} — Viewer`]);
+  await expect(projectsBlock(page).getByRole("link", { name: alphaName, exact: true })).toHaveAttribute("href", membersAddress(alpha.id));
+  await expect(projectsBlock(page).getByRole("link", { name: betaName, exact: true })).toHaveAttribute("href", membersAddress(beta.id));
+  await expectAccessible(page);
+  // The demotion step: its text unchanged, then what they keep, from the detail read.
+  await changeRole(page).click();
+  const demote = step(page, "Make Kit Kept a standard user?");
+  await expect(demote.locator("p").first()).toHaveText("They keep only the projects they are a member of, and invitations they sent stop working.");
+  await expect(demote.locator("p").nth(1)).toHaveText(`They will keep: ${alphaName} (Editor), ${betaName} (Viewer).`);
+  await expectAccessible(page);
+  await demote.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(demote).toHaveCount(0);
+  expect(requests.filter((request) => request.startsWith("POST")), "nothing sent").toEqual([]);
+  // A membership opens its project's members page.
+  await projectsBlock(page).getByRole("link", { name: alphaName, exact: true }).click();
+  await expect(page).toHaveURL(`${origin}${membersAddress(alpha.id)}`);
+  await expect(page.getByRole("heading", { name: alphaName, exact: true })).toBeVisible();
+  // The Users table's Projects cell is unchanged (D-10).
+  await page.goto(`${origin}${USERS_PATH}`);
+  await expect(rowFor(page, shown.email)).toContainText("All projects");
+  await expect(rowFor(page, shown.email)).not.toContainText("Member of");
+});
+
+test("Administrator without memberships: Member of: no project., and the demotion step says they will see none until added (story 1.12, D-10)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("noneviewer", testInfo), name: "Nia Viewer", role: "administrator" });
+  const shown = await accountThroughApi(playwright, origin, { email: emailFor("noneadmin", testInfo), name: "Ned None", role: "administrator" });
+  await openDetail(page, origin, admin, shown);
+  await expect(projectsBlock(page).locator(":scope > p")).toHaveText([ADMIN_PROJECTS, MEMBER_OF_NONE]);
+  await expect(projectsBlock(page).getByRole("link")).toHaveCount(0);
+  await changeRole(page).click();
+  const demote = step(page, "Make Ned None a standard user?");
+  await expect(demote).toContainText("They keep only the projects they are a member of, and invitations they sent stop working.");
+  await expect(demote.locator("p").nth(1)).toHaveText("They are not a member of any project, so they will see none until added.");
+  await expectAccessible(page);
+  await demote.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(changeRole(page)).toBeFocused();
+});
+
+test("Standard user: the memberships' text is unchanged and each project name is a link to its members page (story 1.12, D-18)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("linkviewer", testInfo), name: "Lin Viewer", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("linked", testInfo), name: "Lou Linked", role: "standard" });
+  const [name] = membershipNames(["linked"], testInfo);
+  const [project] = await secondServerProjects(playwright, origin, [name]);
+  await asSecond(playwright, origin, (api) => api.addMember(project.id, person.email, "editor"));
+  await openDetail(page, origin, admin, person);
+  await expect(projectsBlock(page).locator(":scope > p")).toHaveText(["Projects:"]);
+  await expect(projectsBlock(page).getByRole("listitem")).toHaveText([`${name} — Editor`]);
+  const link = projectsBlock(page).getByRole("link", { name, exact: true });
+  await expect(link).toHaveAttribute("href", membersAddress(project.id));
+  await expectAccessible(page);
+  await link.click();
+  await expect(page).toHaveURL(`${origin}${membersAddress(project.id)}`);
+  await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+});
+
+test("Guard: a change's reply arriving while My account is open moves no focus; the dialog keeps it (story 1.12, deferred entry 1003 (row I7))", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("guards", testInfo), name: "Gus Guards", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("guarded", testInfo), name: "Gil Before", role: "standard" });
+  await openDetail(page, origin, admin, person);
+  // The rename's reply is fetched first, then held until My account is open, well inside the
+  // client's limit for a change.
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let answered = false;
+  await page.route(renameMatcher, async (route) => {
+    const response = await route.fetch();
+    await held;
+    answered = true;
+    await route.fulfill({ response });
+  });
+  await nameField(page).fill("Gil After");
+  await saveName(page).click();
+  await openMyAccount(page);
+  const myAccount = page.getByRole("dialog", { name: "My account" });
+  await expect(myAccount).toBeVisible();
+  const focusInDialog = () => page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]')));
+  await expect.poll(focusInDialog, { message: "focus in My account" }).toBe(true);
+  release();
+  await expect.poll(() => answered, { message: "the held reply answered" }).toBe(true);
+  // The reply is drawn beneath the dialog (hidden from assistive technology, so found by its selector).
+  await expect(page.locator(".user-detail-status")).toHaveText("Name saved.");
+  expect(await focusInDialog(), "focus stays in My account").toBe(true);
+  expect(await page.evaluate(() => document.activeElement?.classList.contains("user-detail-status") === true), "not on the status line").toBe(false);
+  await page.unroute(renameMatcher);
+  await page.keyboard.press("Escape");
+  await expect(myAccount).toHaveCount(0);
+  // The request was dropped: a later render of the detail (typing in Name) does not send focus to
+  // the status line.
+  await nameField(page).focus();
+  await page.keyboard.type("!");
+  await expect(nameField(page)).toHaveValue("Gil After!");
+  await expect(nameField(page)).toBeFocused();
+  await expect(page.locator(".user-detail-status")).not.toBeFocused();
+  await expect(detailHeading(page, "Gil After")).toBeVisible();
 });
 
 test("Rename: Save name says \"Name saved.\" with focus on the status, the heading follows, and the table shows the new name (supporting criterion 5; D-10, D-15, D-18)", async ({ page, playwright }, testInfo) => {

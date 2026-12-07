@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { USERS_PATH } from './administrationAddress.js';
+import { USERS_PATH, projectAdminPath } from './administrationAddress.js';
 import { REFUSALS } from '../../shared/refusal.ts';
 import {
   DETAIL_MESSAGES as TEXT, SECURITY_MESSAGES as SEC, USERS_MESSAGES, emailUnchanged, linkExpiryText, mergeEntry, notSaved, readDetail,
@@ -59,6 +59,11 @@ import { ResetLinkPanel } from './ResetLinkPanel.jsx';
 // and the person and Users are read again, held like a change; `link_gone` on Cancel reads them again
 // too (review E23). The single status line under the header is "the section's status line".
 //
+// Story 1.12, spec 4 (D-10, Kevin's; D-18; deferred entries 932 (row I5) and 1003 (row I7)): an administrator's detail
+// says "All projects, as an administrator." and names their memberships; the demotion step adds what
+// they keep, from this detail's read; each membership's project name links to its members page; and
+// the focus effect moves nothing while a dialog is open.
+//
 // Deferred row R14: when a read installs a person whose role or active state differs from the Users
 // read's entry for them (`usersEntry`), Users is read again, and until the two agree the last
 // administrator's check is not applied, so an older count never disables the controls.
@@ -113,6 +118,7 @@ function Step({ text, self, headingRef, onConfirm, onCancel }) {
     <div role="group" aria-labelledby={headingId} className="user-detail-step">
       <h4 id={headingId} ref={headingRef} tabIndex={-1}>{text.question}</h4>
       <p>{text.detail}</p>
+      {text.kept && <p className="user-detail-kept">{text.kept}</p>}
       {self && <p className="user-detail-self">{self}</p>}
       <div className="user-detail-step-actions">
         <button type="button" className="users-button" onClick={onConfirm}>{text.confirm}</button>
@@ -122,18 +128,48 @@ function Step({ text, self, headingRef, onConfirm, onCancel }) {
   );
 }
 
-/** The memberships (D-5): All projects for an administrator; None; or each project with its role. */
+/**
+ * Each membership as "‹project› — ‹role›" (story 1.10's item), the project's name a link to its
+ * members page (story 1.12, D-18); the text is unchanged.
+ */
+function MembershipList({ projects }) {
+  return (
+    <ul>
+      {projects.map((project) => (
+        <li key={project.id}>
+          <a href={projectAdminPath(project.id)}>{project.name}</a>{` — ${TEXT.memberRoles[project.role] ?? project.role}`}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * The memberships (story 1.10's D-5; story 1.12's D-10, Kevin's): for an administrator "Projects: All
+ * projects, as an administrator." and then "Member of:" with each membership, or "Member of: no
+ * project."; for a standard user None, or each project with its role.
+ */
 function Memberships({ person }) {
-  if (person.role === 'administrator') return <p className="user-detail-projects">{TEXT.projects} {USERS_MESSAGES.allProjects}</p>;
+  if (person.role === 'administrator') {
+    return (
+      <div className="user-detail-projects">
+        <p>{TEXT.projects} {TEXT.allProjectsAdministrator}</p>
+        {person.projects.length === 0
+          ? <p>{TEXT.memberOfNone}</p>
+          : (
+            <>
+              <p>{TEXT.memberOf}</p>
+              <MembershipList projects={person.projects}/>
+            </>
+          )}
+      </div>
+    );
+  }
   if (person.projects.length === 0) return <p className="user-detail-projects">{TEXT.projects} {USERS_MESSAGES.noProjects}</p>;
   return (
     <div className="user-detail-projects">
       <p>{TEXT.projects}</p>
-      <ul>
-        {person.projects.map((project) => (
-          <li key={project.id}>{`${project.name} — ${TEXT.memberRoles[project.role] ?? project.role}`}</li>
-        ))}
-      </ul>
+      <MembershipList projects={person.projects}/>
     </div>
   );
 }
@@ -361,6 +397,13 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
   useLayoutEffect(() => {
     const target = focusAfter.current;
     if (!target) return;
+    // Never behind an open dialog (My account, the session-ended dialog, a dialog over the page): the
+    // request is dropped, and the dialog sets focus when it closes, as AdministrationPage's effect
+    // does (story 1.12, spec 4; deferred entry 1003 (row I7)).
+    if (document.querySelector('[aria-modal="true"]')) {
+      focusAfter.current = null;
+      return;
+    }
     let element = null;
     if (target === 'heading') element = headingRef.current;
     else if (target === 'retry') element = retryButton.current;
@@ -838,7 +881,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         {reason(roleReasonId)}
         {confirm === 'role' && (
           <Step
-            text={TEXT.confirmRole(person.name, roleTarget)} self={isSelf && roleTarget === 'standard' ? TEXT.selfDemotion : null}
+            text={TEXT.confirmRole(person.name, roleTarget, person.projects)} self={isSelf && roleTarget === 'standard' ? TEXT.selfDemotion : null}
             headingRef={stepHeadingRef} onConfirm={confirmStep} onCancel={() => cancelStep(roleButton)}
           />
         )}
