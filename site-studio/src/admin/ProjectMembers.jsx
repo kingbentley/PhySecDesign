@@ -46,7 +46,8 @@ import {
 // No answer (spec 3b; D-12): the no-answer line, then the members and people read again; if that read
 // shows the change landed (the person a member with the role sent, or no longer a member after a
 // removal), the success status replaces the line and an add clears the form; otherwise the choice is
-// kept. If that read does not answer, the second no-answer line shows with Read again.
+// kept. If that read does not answer, or a newer read replaced it (whole-story review, finding 5),
+// the second no-answer line shows with Read again.
 //
 // A dialog over the page that closes as the same account raises `refresh` (AdministrationPage's
 // `detailRefresh`, D-1): the project, the members and the people are read again.
@@ -87,7 +88,8 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
   const stepClosedByRead = useRef(false);
   // The members as last read, for the landed check after no answer (D-12).
   const membersNow = useRef(null);
-  // The project's name as last read, for the step's question while the project read is out again.
+  // The project's name as last read, for the step's question while the project read is out again;
+  // empty until one has answered, when the question says "this project" (whole-story review, finding 2).
   const projectName = useRef('');
 
   const live = useRef(true);
@@ -351,7 +353,13 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
           show(result.message);
           setSending('read');
           const [membersKind] = await readLists();
-          if (!live.current || membersKind === null) return;
+          if (!live.current) return;
+          // A newer read (a dialog's `refresh`) replaced it: the landed check is not run, so the second
+          // line shows, with Read again (whole-story review, finding 5).
+          if (membersKind === null) {
+            show(TEXT.noAnswerUnread, true);
+            return;
+          }
           if (membersKind === 'members') {
             const list = membersNow.current ?? [];
             // Landed: the success status replaces the line. Otherwise the line stays, the choice kept.
@@ -465,10 +473,11 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
 
   // Project not found (D-5, D-12): the project read or the members read answered `project_not_found`,
   // or a change did. The project read's answer waits for the members read, which may answer
-  // `administrator_only` instead (D-1).
+  // `administrator_only` instead (D-1); once that read has answered otherwise, or failed, the
+  // project read's answer shows (whole-story review, finding 6).
   const notFoundMessage = gone
     ?? (members.state === 'notFound' ? members.message : null)
-    ?? (project.state === 'notFound' && members.state !== 'loading' && members.state !== 'failed' ? project.message : null);
+    ?? (project.state === 'notFound' && members.state !== 'loading' ? project.message : null);
   if (notFoundMessage !== null) {
     return (
       <section className="administration-section project-members" aria-labelledby={headingId}>
@@ -509,7 +518,9 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
           />
           {removing && (
             <RemoveStep
-              question={TEXT.removeQuestion(removing.name, projectName.current)}
+              question={projectName.current
+                ? TEXT.removeQuestion(removing.name, projectName.current)
+                : TEXT.removeQuestionThisProject(removing.name)}
               extra={stepExtra} headingRef={stepHeading} busy={busy} onConfirm={confirmRemove} onCancel={cancelRemove}
             />
           )}

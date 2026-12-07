@@ -265,6 +265,10 @@ test("Open, Empty, Add Editor; add Viewer: the Projects table's row opens the me
   await expect(roleRadio(page, "Viewer")).toBeChecked();
   await expect(roleRadio(page, "Editor")).not.toBeChecked();
   await expect(membersStatus(page)).toHaveText("");
+  // The add form's heading and its first option, word for word (whole-story review, finding 11).
+  await expect(page.getByRole("heading", { name: "Add a member", exact: true, level: 3 })).toBeVisible();
+  await expect(personField(page).locator("option").first()).toHaveText("Choose a person");
+  await expect(personField(page)).toHaveValue("");
   await expectAccessible(page);
 
   const adds = watchRequests(page, MEMBERS_API, "POST");
@@ -297,6 +301,9 @@ test("Open, Empty, Add Editor; add Viewer: the Projects table's row opens the me
   await expect(roleRadio(page, "Viewer")).toBeChecked();
   await expect(rowButton(page, "Make Viewer", editor)).toHaveText("Make Viewer");
   await expect(rowButton(page, "Make Editor", viewer)).toHaveText("Make Editor");
+  // The members table's column headers, the last one visually hidden (whole-story review, finding 11).
+  await expect(membersTable(page).getByRole("columnheader")).toHaveText(["Name", "Email", "Role", "State", "Added", "Actions"]);
+  await expect(membersTable(page).locator("thead th").last().locator(".sr-only")).toHaveText("Actions");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "no sideways scroll of the page").toBe(true);
   await expectAccessible(page);
 });
@@ -585,6 +592,38 @@ test("Members read pending: with the members read held and the people answered, 
   await page.unroute(pathIs(MEMBERS_API));
 });
 
+test("Loading lines: with the project read and the people read held, Loading the project… and Loading people… show, word for word, until each answers (D-5, D-6; whole-story review, finding 11)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "loading", testInfo, "Loa Loading");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Loading"], testInfo));
+  const projectRead = gate();
+  const peopleRead = gate();
+  await page.route(pathIs("/api/v1/project"), async (route) => {
+    await projectRead.held;
+    return route.fallback();
+  });
+  await page.route(pathIs(ACCOUNTS_API), async (route) => {
+    await peopleRead.held;
+    return route.fallback();
+  });
+  await signInThroughApi(page.context(), origin, admin);
+  await page.goto(`${origin}${membersPath(project.id)}`);
+  await expect(page.locator(".project-members > .projects-admin-quiet")).toHaveText("Loading the project…");
+  await expect(page.getByText("Loading the project…", { exact: true })).toBeVisible();
+  await expect(page.getByText("Loading people…", { exact: true })).toBeVisible();
+  await expect(page.getByText(EMPTY, { exact: true })).toBeVisible();
+  await expect(personField(page)).toHaveCount(0);
+  projectRead.release();
+  await expect(projectHeading(page, project.name)).toBeVisible();
+  await expect(page.getByText("Loading the project…")).toHaveCount(0);
+  await expect(page.getByText("Loading people…", { exact: true })).toBeVisible();
+  peopleRead.release();
+  await expect(personField(page)).toBeVisible();
+  await expect(page.getByText("Loading people…")).toHaveCount(0);
+  await page.unroute(pathIs("/api/v1/project"));
+  await page.unroute(pathIs(ACCOUNTS_API));
+});
+
 test("Same names: two members with one name have row buttons whose accessible names differ by email (D-7)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await administratorFor(playwright, origin, "samenames", testInfo, "San Same Names");
@@ -615,6 +654,23 @@ test("Unknown project: an address with an id no project has shows Project not fo
   await expect(personField(page)).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Open project" })).toHaveCount(0);
   await expectAccessible(page);
+});
+
+test("Unknown project, members read fails: with the members read answered 500, an address with an id no project has still shows Project not found and project_not_found's message (D-5; whole-story review, finding 6)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "unknownfails", testInfo, "Unf Unknown Fails");
+  await page.route(pathIs(MEMBERS_API), (route) => (route.request().method() === "GET"
+    ? route.fulfill(jsonReply({ error: { code: "internal_error", message: "x" } }, 500))
+    : route.fallback()));
+  const memberReads = watchRequests(page, MEMBERS_API, "GET");
+  await openAt(page, origin, admin, membersPath("00000000-0000-4000-8000-00000000beef"));
+  await expect.poll(() => memberReads.length, { message: "the members read was sent" }).toBeGreaterThan(0);
+  await expect(page.getByRole("heading", { name: "Project not found", exact: true, level: 2 })).toBeVisible();
+  await expect(page.getByText(PROJECT_NOT_FOUND, { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to Projects", exact: true })).toHaveAttribute("href", PROJECTS_PATH);
+  await expect(page.getByText(MEMBERS_FAILED)).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Open project" })).toHaveCount(0);
+  await page.unroute(pathIs(MEMBERS_API));
 });
 
 test("Read fails: a members read answered 500 shows its line and Try again; Try again reads again and shows the members, focus on Members (D-5)", async ({ page, playwright }, testInfo) => {
@@ -769,6 +825,30 @@ test("Remove: a row's Remove opens the step with criterion 4's text before any r
   await expect(page.getByText(EMPTY, { exact: true })).toBeVisible();
   // Offered again in the person list.
   await expect(personField(page).locator("option", { hasText: optionText(member) })).toHaveCount(1);
+});
+
+test("Remove, project unread: with the project read failing, a row's Remove opens the step as Remove ‹name› from this project? (criterion 4; D-8; whole-story review, finding 2)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "removeunread", testInfo, "Rmu Remove Unread");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Remove Unread"], testInfo));
+  const member = await standardFor(playwright, origin, "removeunreadmember", testInfo, "Rum Member");
+  await asSecond(playwright, origin, (api) => api.addMember(project.id, member.email, "editor"));
+  await page.route(pathIs("/api/v1/project"), (route) => (route.request().method() === "GET"
+    ? route.fulfill(jsonReply({ error: { code: "internal_error", message: "x" } }, 500))
+    : route.fallback()));
+  await openAt(page, origin, admin, membersPath(project.id));
+  await expect(page.getByRole("alert").filter({ hasText: PROJECT_FAILED })).toBeVisible();
+  await expectRow(page, member, { role: "Editor", state: "Active" });
+  const removes = watchRequests(page, REMOVE_API, "POST");
+  await rowButton(page, "Remove", member).click();
+  const step = page.getByRole("group", { name: `Remove ${member.name} from this project?`, exact: true });
+  await expect(step).toBeVisible();
+  await expect(step.getByRole("heading", { level: 4 })).toHaveText(`Remove ${member.name} from this project?`);
+  await expect(step.getByRole("heading", { level: 4 })).toBeFocused();
+  await expect(step.getByText(REMOVE_DETAIL, { exact: true })).toBeVisible();
+  expect(removes, "nothing sent before confirming").toEqual([]);
+  await stepCancel(step).click();
+  await page.unroute(pathIs("/api/v1/project"));
 });
 
 test("Remove cancelled: Cancel sends nothing, closes the step and returns focus to that row's Remove, by script (criterion 4; D-8)", async ({ page, playwright }, testInfo) => {
@@ -1107,6 +1187,49 @@ test("No answer, read fails: when the read after an Add with no answer does not 
   await page.unroute(pathIs(MEMBERS_API));
 });
 
+test("No answer, read replaced (mocked): when the read after a change with no answer is replaced by the read a closing dialog raises, the second no-answer line shows with Read again (D-12; whole-story review, finding 5)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "readreplaced", testInfo, "Rrp Read Replaced");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Read Replaced"], testInfo));
+  const member = await standardFor(playwright, origin, "readreplacedmember", testInfo, "Rrm Member");
+  await asSecond(playwright, origin, (api) => api.addMember(project.id, member.email, "editor"));
+  await openMembers(page, origin, admin, project);
+  // The role change has no answer; the members read after it is held until the dialog's read has answered.
+  await page.route(pathIs(ROLE_API), (route) => route.abort("failed"));
+  const followUp = gate();
+  let holdNext = true;
+  let held = 0;
+  await page.route(pathIs(MEMBERS_API), async (route) => {
+    if (route.request().method() !== "GET" || !holdNext) return route.fallback();
+    holdNext = false;
+    held += 1;
+    await followUp.held;
+    try { await route.abort("failed"); } catch { /* the page has moved on */ }
+    return undefined;
+  });
+  await rowButton(page, "Make Viewer", member).click();
+  await expect(membersStatus(page)).toHaveText(NO_ANSWER);
+  await expect.poll(() => held, { message: "the read after the no-answer is held" }).toBe(1);
+  // The session ends under the page; signing in again as the same account raises the page's refresh.
+  await asSecond(playwright, origin, (api) => api.signOutEverywhere(admin.email));
+  await reread(page);
+  const dialog = endedDialog(page);
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("Email").fill(admin.email);
+  await dialog.getByLabel("Password").fill(admin.password);
+  await dialog.getByRole("button", { name: "Sign in" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expectRow(page, member, { role: "Editor", state: "Active" });
+  followUp.release();
+  await expect(membersStatus(page)).toHaveText(NO_ANSWER_UNREAD);
+  await expect(readAgainButton(page)).toBeVisible();
+  await readAgainButton(page).click();
+  await expect(membersStatus(page)).toHaveText("");
+  await expect(membersHeading(page)).toBeFocused();
+  await page.unroute(pathIs(ROLE_API));
+  await page.unroute(pathIs(MEMBERS_API));
+});
+
 test("Account changed; signed out (mocked): a change answered account_changed shows its Not saved: line and reads the session; one answered not_signed_in after the session ended brings story 1.6's dialog (D-12)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await administratorFor(playwright, origin, "accountchanged", testInfo, "Acc Account Changed");
@@ -1172,6 +1295,11 @@ test("Dialog closes: after the session ends under the page (seen by a refused ch
   await expect.poll(() => [...new Set(reads)].sort(), { message: "the project, the members and the people read again" })
     .toEqual([ACCOUNTS_API, "/api/v1/project", MEMBERS_API].sort());
   await expectRow(page, member, { role: "Editor", state: "Active" });
+  await page.waitForLoadState("networkidle");
+  // Each read once: the page's own Users read is not sent here as well (D-1; whole-story review, finding 4).
+  expect(reads.filter((path) => path === ACCOUNTS_API), "one accounts read").toHaveLength(1);
+  expect(reads.filter((path) => path === MEMBERS_API), "one members read").toHaveLength(1);
+  expect(reads.filter((path) => path === "/api/v1/project"), "one project read").toHaveLength(1);
   expect(changes, "the refused change was not sent again").toHaveLength(1);
   expect(await page.evaluate(() => window.__notReloaded === true), "the page did not reload").toBe(true);
 });

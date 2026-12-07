@@ -23,6 +23,7 @@ const PASSWORD = "an administration projects tester's long passphrase";
 const SESSION_PATH = "/api/v1/session";
 const ALL_PROJECTS = "/api/v1/projects/all";
 const CREATE_PATH = "/api/v1/projects";
+const ACCOUNTS_PATH = "/api/v1/accounts";
 const USERS_PATH = "/administration/users";
 const PROJECTS_PATH = "/administration/projects";
 const STANDARD_ONLY = "Only an administrator can open Administration.";
@@ -218,6 +219,8 @@ test("List: the left-hand list holds Users then Projects; Projects opens /admini
   const usersItem = leftList(page).getByRole("link", { name: "Users", exact: true });
   await expect(projectsItem).toHaveAttribute("href", PROJECTS_PATH);
   await expect(projectsItem).not.toHaveAttribute("aria-current", /.*/);
+  // The page's own Users read is sent only at the Users and detail views (D-1; whole-story review, finding 4).
+  const accountsReads = watchRequests(page, ACCOUNTS_PATH);
   await projectsItem.click();
   await expect(page).toHaveURL(`${origin}${PROJECTS_PATH}`);
   for (let pass = 0; pass < 2; pass += 1) {
@@ -228,6 +231,8 @@ test("List: the left-hand list holds Users then Projects; Projects opens /admini
     await expect(projectLink(page, project.id)).toBeVisible();
     // The Users table is not drawn, nor read, here (D-1).
     await expect(page.getByRole("table", { name: "People on this installation" })).toHaveCount(0);
+    await page.waitForLoadState("networkidle");
+    expect(accountsReads, "no Users read at /administration/projects (D-1)").toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "no sideways scroll of the page").toBe(true);
     if (pass === 0) {
       await expectAccessible(page);
@@ -240,7 +245,7 @@ test("List: the left-hand list holds Users then Projects; Projects opens /admini
   await expect(page).toHaveURL(`${origin}${membersPath(project.id)}`);
   await expect(projectsItem).toHaveAttribute("aria-current", "true");
   await expect(usersItem).not.toHaveAttribute("aria-current", /.*/);
-  const back = page.getByRole("link", { name: "Back to Projects" });
+  const back = page.getByRole("link", { name: "Back to Projects", exact: true });
   await expect(back).toHaveAttribute("href", PROJECTS_PATH);
   await expectAccessible(page);
   await back.click();
@@ -318,9 +323,14 @@ test("Read fails: a read answered 500 shows the failure text with Try again, whi
   // whatever this server already holds.
   const shown = mockedProject(1, "Mocked After Retry");
   let failing = true;
-  await page.route(pathIs(ALL_PROJECTS), (route) => route.fulfill(failing
-    ? jsonReply({ error: { code: "internal_error", message: "x" } }, 500)
-    : jsonReply({ projects: [shown], projectsTruncated: false })));
+  // The read after Try again is held until its loading line has been seen (whole-story review, finding 11).
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(pathIs(ALL_PROJECTS), async (route) => {
+    if (failing) return route.fulfill(jsonReply({ error: { code: "internal_error", message: "x" } }, 500));
+    await held;
+    return route.fulfill(jsonReply({ projects: [shown], projectsTruncated: false }));
+  });
   const reads = watchRequests(page, ALL_PROJECTS);
   await openAt(page, origin, admin);
   const failure = page.getByRole("alert").filter({ hasText: LOAD_FAILED });
@@ -330,6 +340,9 @@ test("Read fails: a read answered 500 shows the failure text with Try again, whi
   failing = false;
   const before = reads.length;
   await failure.getByRole("button", { name: "Try again" }).click();
+  await expect(page.locator(".projects-admin-body")).toHaveText("Loading projects…");
+  await expect(page.getByText("Loading projects…", { exact: true })).toBeVisible();
+  release();
   await expect(projectsTable(page)).toBeVisible();
   await expect(projectLink(page, shown.id)).toHaveText(shown.name);
   await expect(projectsHeading(page)).toBeFocused();
@@ -371,13 +384,16 @@ test("Create: a name and Create show Project created., the row without a reload 
   await expect(page.locator(`.projects-list a[href="/projects/${project.id}"]`)).toHaveText(name);
 });
 
-test("Create, read fails: after a create, a failing table read shows the new project from the create's reply, focused, with Project created. and no failure line (D-4)", async ({ page, playwright }, testInfo) => {
+test("Create, read fails: after a create, a failing table read shows the new project from the create's reply in the table's order, focused, with Project created. and no failure line (D-2, D-4; whole-story review, finding 7)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await administratorFor(playwright, origin, "createreadfails", testInfo, "Crf Read Fails");
+  // A project whose name sorts after the new one, so the table has a row the new one goes before.
+  await secondServerProjects(playwright, origin, namesFor(["Read Fails Later Row"], testInfo));
   await openAt(page, origin, admin);
-  await expect(projectsTable(page).or(page.getByText(EMPTY, { exact: true }))).toBeVisible();
+  await expect(projectsTable(page)).toBeVisible();
   await createButton(page).click();
-  const [name] = namesFor(["Shown From The Reply"], testInfo);
+  // A digit sorts before every letter.
+  const name = `0 ${namesFor(["Shown From The Reply"], testInfo)[0]}`;
   await nameField(page).fill(name);
   let posted = false;
   page.on("response", (response) => {
@@ -392,6 +408,43 @@ test("Create, read fails: after a create, a failing table read shows the new pro
   const link = projectLink(page, project.id);
   await expect(link).toHaveText(name);
   await expect(link).toBeFocused();
+  await expect(page.getByText(LOAD_FAILED)).toHaveCount(0);
+  await expect(nameField(page)).toHaveCount(0);
+  // In the read's order (D-2), as the server sorts: by name, letter case ignored, accents not.
+  const names = await projectsTable(page).locator("tbody th").allTextContents();
+  const order = new Intl.Collator("en", { sensitivity: "accent" });
+  const at = names.indexOf(name);
+  const before = names.filter((other, index) => index !== at && order.compare(other, name) <= 0).length;
+  expect(at, "the new row in the table's order, not appended last").toBe(before);
+  expect(names.length, "rows after the new one").toBeGreaterThan(before + 1);
+  await page.unroute(pathIs(ALL_PROJECTS));
+});
+
+test("Create, read fails, capped (mocked): with the table cut at the cap, a create whose read fails adds no row; focus goes to the status line with Project created. (D-4; whole-story review, finding 7)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "createreadfailscap", testInfo, "Crc Read Fails Capped");
+  const shown = [mockedProject(1, "Mocked Alpha"), mockedProject(2, "Mocked Beta")];
+  let posted = false;
+  page.on("response", (response) => {
+    if (response.request().method() === "POST" && new URL(response.url()).pathname === CREATE_PATH) posted = true;
+  });
+  // The table read answers a truncated table; once the create has answered, the next read fails.
+  await page.route(pathIs(ALL_PROJECTS), (route) => route.fulfill(posted
+    ? jsonReply({ error: { code: "internal_error", message: "x" } }, 500)
+    : jsonReply({ projects: shown, projectsTruncated: true })));
+  await openAt(page, origin, admin);
+  await expect(page.getByText(CAPPED, { exact: true })).toBeVisible();
+  await createButton(page).click();
+  const [name] = namesFor(["Capped Read Fails"], testInfo);
+  await nameField(page).fill(name);
+  const reply = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === CREATE_PATH);
+  await sendButton(page).click();
+  const { project } = await (await reply).json();
+  await expect(adminStatus(page)).toHaveText(CREATED);
+  await expect(adminStatus(page)).toBeFocused();
+  await expect(projectLink(page, project.id)).toHaveCount(0);
+  await expect(projectsTable(page).locator("tbody tr")).toHaveCount(shown.length);
+  await expect(page.getByText(CAPPED, { exact: true })).toBeVisible();
   await expect(page.getByText(LOAD_FAILED)).toHaveCount(0);
   await expect(nameField(page)).toHaveCount(0);
   await page.unroute(pathIs(ALL_PROJECTS));
@@ -549,6 +602,7 @@ test("Dialog closes: after the session ends under the table (seen by a refused c
   await asSecond(playwright, origin, (api) => api.signOutEverywhere(admin.email));
   const reads = watchRequests(page, ALL_PROJECTS);
   const creates = watchRequests(page, CREATE_PATH);
+  const accountsReads = watchRequests(page, ACCOUNTS_PATH);
   // The page learns of it from its next request: a create refused not_signed_in (story 1.6's E1).
   await sendButton(page).click();
   const dialog = endedDialog(page);
@@ -566,6 +620,8 @@ test("Dialog closes: after the session ends under the table (seen by a refused c
   await expect(nameField(page)).toHaveValue(name);
   expect(creates.filter((entry) => entry.startsWith("POST")), "one refused create, not resent").toHaveLength(1);
   expect(await documentMarked(page), "the page did not reload").toBe(true);
+  await page.waitForLoadState("networkidle");
+  expect(accountsReads, "no Users read at /administration/projects when the dialog closes (D-1; whole-story review, finding 4)").toEqual([]);
 });
 
 test("Not a UUID: /administration/projects/abc and an upper-case identifier are replaced by /administration/projects, with no request for them (D-1)", async ({ page, playwright }, testInfo) => {
@@ -609,6 +665,29 @@ test("Styled on load: a load straight into /administration/projects draws the op
   await expect(nameField(page)).toHaveCSS("font-size", "16px");
   await expect(sendButton(page)).toHaveCSS("background-color", "rgb(0, 126, 115)");
   await expect(page.getByRole("button", { name: "Cancel", exact: true })).toHaveCSS("border-top-color", "rgb(0, 126, 115)");
+});
+
+test("Shared stylesheet retry: the create form's own stylesheet (CreateProjectForm-*.css) failing once to load is asked for again, and the opened form is styled (story 1.12, whole-story review, finding 1)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "sharedcss", testInfo, "Shc Shared Stylesheet");
+  await signInThroughApi(page.context(), origin, admin);
+  // Routing turns the browser's cache off, so the load asks the server for the stylesheet.
+  let failed = 0;
+  const stylesheet = (url) => /\/assets\/CreateProjectForm-[^/]*\.css$/.test(new URL(url).pathname);
+  await page.route(stylesheet, (route) => {
+    if (failed > 0) return route.fallback();
+    failed += 1;
+    return route.abort("failed");
+  });
+  await page.goto(`${origin}${PROJECTS_PATH}`);
+  await expect(projectsHeading(page)).toBeVisible();
+  expect(failed, "the first request for the form's stylesheet failed").toBe(1);
+  await createButton(page).click();
+  await expect(page.locator(".projects-form")).toHaveCSS("border-top-color", "rgb(217, 224, 219)");
+  await expect(nameField(page)).toHaveCSS("border-top-left-radius", "8px");
+  await expect(nameField(page)).toHaveCSS("font-size", "16px");
+  await expect(sendButton(page)).toHaveCSS("background-color", "rgb(0, 126, 115)");
+  await page.unroute(stylesheet);
 });
 
 test("Standard user: an Editor of a project at /administration/projects and at the project's members address sees the standard user's text and Go to Projects, and no request goes to /api/v1/projects/all (supporting 5; D-14; axe)", async ({ page, playwright }, testInfo) => {

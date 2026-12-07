@@ -9,10 +9,12 @@ import { REFUSALS } from "../shared/refusal.ts";
 import {
   ALL_PROJECTS_URL,
   PROJECTS_ADMIN_MESSAGES,
+  PROJECTS_TABLE_CAP,
   allProjectsOutcome,
   createdDate,
   membersText,
   readAllProjects,
+  withCreatedProject,
 } from "../src/admin/projectsAdminClient.js";
 
 const refusal = (code, extra = {}) => ({ error: { code, message: REFUSALS[code].message, ...extra } });
@@ -40,7 +42,8 @@ describe("the wording", () => {
     assert.equal(PROJECTS_ADMIN_MESSAGES.capped, "Only the first 2,000 projects, by name, are shown.");
     assert.equal(PROJECTS_ADMIN_MESSAGES.create, "Create project");
     assert.equal(PROJECTS_ADMIN_MESSAGES.created, "Project created.");
-    assert.equal(PROJECTS_ADMIN_MESSAGES.backToProjects, "Back to Projects");
+    // The members page's own "Back to Projects" is in membersClient.js (whole-story review, finding 10).
+    assert.equal("backToProjects" in PROJECTS_ADMIN_MESSAGES, false);
   });
 
   test("members: None, 1 member, or the count with en-GB grouping (D-2)", () => {
@@ -53,6 +56,32 @@ describe("the wording", () => {
   test("created: the date as the projects list writes it, without the word, in the viewer's time zone (D-2)", () => {
     assert.equal(createdDate("2026-12-03T09:05:00.000Z", "UTC"), "3 December 2026");
     assert.equal(createdDate("2026-12-03T23:30:00.000Z", "Pacific/Auckland"), "4 December 2026");
+  });
+});
+
+describe("a created project shown from the create's reply (whole-story review, finding 7)", () => {
+  const row = (id, name, createdAt = "2026-12-03T09:05:00.000Z") => ({ id, name, createdAt, memberCount: 0 });
+  const added = row("new", "Beta", "2026-12-07T10:00:00.000Z");
+
+  test("goes in the table's order: by name, letter case ignored, after rows of the same name", () => {
+    const rows = [row("a", "alpha"), row("b", "BETA"), row("c", "Gamma")];
+    assert.deepEqual(withCreatedProject({ projects: rows, projectsTruncated: false }, added).projects.map((entry) => entry.id), ["a", "b", "new", "c"]);
+    assert.deepEqual(withCreatedProject({ projects: [], projectsTruncated: false }, added).projects, [added]);
+    assert.deepEqual(withCreatedProject({ projects: [row("z", "Zeta")], projectsTruncated: false }, added).projects.map((entry) => entry.id), ["new", "z"]);
+    // Accents are not ignored, as the server's order (sensitivity "accent").
+    assert.deepEqual(withCreatedProject({ projects: [row("e", "Béta")], projectsTruncated: false }, added).projects.map((entry) => entry.id), ["new", "e"]);
+  });
+
+  test("is not added to a table cut at the cap, nor twice", () => {
+    const capped = { projects: [row("a", "Alpha")], projectsTruncated: true };
+    assert.equal(withCreatedProject(capped, added), capped);
+    const shown = { projects: [row("a", "Alpha"), added], projectsTruncated: false };
+    assert.equal(withCreatedProject(shown, added), shown);
+    // A table of exactly the cap's size, not marked truncated, is full too (review of the fix round).
+    const full = { projects: Array.from({ length: PROJECTS_TABLE_CAP }, (_, n) => row(`r${n}`, `Row ${n}`)), projectsTruncated: false };
+    assert.equal(withCreatedProject(full, added), full);
+    const room = { projects: full.projects.slice(1), projectsTruncated: false };
+    assert.equal(withCreatedProject(room, added).projects.length, PROJECTS_TABLE_CAP);
   });
 });
 

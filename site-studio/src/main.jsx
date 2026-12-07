@@ -118,16 +118,31 @@ const loadTwoStepDialogs = () => importTwoStepDialogs().catch(() => retryPage(im
 const TwoStepRequiredDialog = lazy(loadTwoStepDialogs);
 const TwoStepOfferDialog = lazy(() => loadTwoStepDialogs().then((module) => ({ default: module.TwoStepOfferDialog })));
 
+// Every stylesheet link that has failed to load, seen as it fails: an error event does not bubble,
+// so it is caught on its way down to the link. `retryPage` asks for each again, so a stylesheet of a
+// chunk the page shares with another (`CreateProjectForm-*.css`, story 1.12's spec 2) is retried too
+// (story 1.12, whole-story review, finding 1).
+const failedStylesheets = new Set();
+document.addEventListener("error", (event) => {
+  const link = event.target;
+  if (link instanceof HTMLLinkElement && link.rel === "stylesheet") failedStylesheets.add(link);
+}, true);
+
 /**
  * The one retry of a page's code (`importer`, whose chunk is named `name`). The build's preload asks
- * for each stylesheet once per document, so the page's stylesheets are asked for again here, each
- * with a query added (a failed one is then loaded, a loaded one fetched again harmlessly), and the
- * code is asked for again: when only a stylesheet failed, the code is already loaded. A failed import
- * of the code itself is kept as failed for the life of the document, so if asking again fails, the
- * code is asked for with a query added, which the browser fetches afresh, as `loadSignIn` does.
+ * for each stylesheet once per document, so the page's stylesheets, and every other stylesheet that
+ * failed to load, are asked for again here, each with a query added (a failed one is then loaded, a
+ * loaded one fetched again harmlessly), and the code is asked for again: when only a stylesheet
+ * failed, the code is already loaded. A failed import of the code itself is kept as failed for the
+ * life of the document, so if asking again fails, the code is asked for with a query added, which
+ * the browser fetches afresh, as `loadSignIn` does.
  */
 async function retryPage(importer, name) {
-  await Promise.all([...document.querySelectorAll(`link[rel="stylesheet"][href*="${name}"]`)].map(reloadStylesheet));
+  const own = [...document.querySelectorAll(`link[rel="stylesheet"][href*="${name}"]`)];
+  const others = [...failedStylesheets].filter((link) => link.isConnected && !own.includes(link));
+  // Only the page's own stylesheets must load again for the retry to go on; another that fails
+  // again does not stop it (review of the fix round, finding 1).
+  await Promise.all([...own.map(reloadStylesheet), Promise.allSettled(others.map(reloadStylesheet))]);
   try {
     return await importer();
   } catch (error) {
@@ -145,8 +160,16 @@ function reloadStylesheet(link) {
     const fresh = document.createElement("link");
     fresh.rel = "stylesheet";
     fresh.href = address.href;
-    fresh.addEventListener("load", () => { link.remove(); resolve(); }, { once: true });
-    fresh.addEventListener("error", () => { fresh.remove(); reject(new Error("A page's stylesheet could not be loaded.")); }, { once: true });
+    fresh.addEventListener("load", () => {
+      failedStylesheets.delete(link);
+      link.remove();
+      resolve();
+    }, { once: true });
+    fresh.addEventListener("error", () => {
+      failedStylesheets.delete(fresh);
+      fresh.remove();
+      reject(new Error("A page's stylesheet could not be loaded."));
+    }, { once: true });
     link.after(fresh);
   });
 }
