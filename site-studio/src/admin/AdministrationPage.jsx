@@ -227,9 +227,10 @@ export default function AdministrationPage({
 
   // The session-ended dialog closed over this page as the same account (another account reloads):
   // the table is read again, as the projects list reads its list again.
-  // A detail reads its person again then too (`detailRefresh`), and the Projects table its projects
-  // (the same count, as its `refresh`; story 1.12, D-1). So it is when the set-up-only dialog closes
-  // (story 1.11; whole-story review, finding 1).
+  // A detail reads its person again then too (`detailRefresh`), the Projects table its projects and a
+  // project's members page its project, members and people (the same count, as their `refresh`;
+  // story 1.12, D-1). So it is when the set-up-only dialog closes (story 1.11; whole-story review,
+  // finding 1).
   const held = ended || confined;
   const wasHeld = useRef(held);
   const [detailRefresh, setDetailRefresh] = useState(0);
@@ -355,9 +356,9 @@ export default function AdministrationPage({
             />
           ) : view.view === 'members' ? (
             // A project's members (story 1.12, spec 3a; D-5), keyed by the project, so another project's
-            // address mounts it afresh.
+            // address mounts it afresh; it reads again when a dialog over it closes (spec 3b; D-1).
             <ProjectMembers
-              key={view.projectId} projectId={view.projectId} account={account} standardOnly={standardOnly}
+              key={view.projectId} projectId={view.projectId} account={account} standardOnly={standardOnly} refresh={detailRefresh}
               onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}
             />
           ) : detailId !== null ? (

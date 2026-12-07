@@ -29,8 +29,27 @@ import {
 // refusal ("Not saved: ‹message›") offers Read again, which reads both again, clears the line and
 // gives focus to the Members heading; the choice in the add form is kept until a read shows the
 // chosen person is no longer offered. `administrator_only` is "Not saved: access changed." with the
-// session read, and the page stays (story 1.10's D-17). Spec 3b adds Remove, the no-answer landed
-// check, the `refresh` signal and their tests.
+// session read, and the page stays (story 1.10's D-17).
+//
+// Remove (spec 3b; D-8, D-9; criterion 4): each row's Remove opens a confirmation step under the
+// table, which says the person's earlier entries stay, before anything is sent; focus goes to its
+// heading, and Cancel returns focus to that row's Remove by script (WebKit does not focus a pressed
+// button). The step sends the version the row had when it opened. It closes on every reply to its
+// Remove, and when a read changes that row's version or removes the row, focus going to the status
+// line. It adds the oneself line while the session's role is administrator, or the other
+// administrator line for an active administrator the people read holds.
+//
+// Held controls (spec 3b; D-7): while a change is out, and while the read after it runs, every row's
+// Make and Remove, the step's Remove and the add form's Add are held (`aria-disabled`); a press sends
+// nothing.
+//
+// No answer (spec 3b; D-12): the no-answer line, then the members and people read again; if that read
+// shows the change landed (the person a member with the role sent, or no longer a member after a
+// removal), the success status replaces the line and an add clears the form; otherwise the choice is
+// kept. If that read does not answer, the second no-answer line shows with Read again.
+//
+// A dialog over the page that closes as the same account raises `refresh` (AdministrationPage's
+// `detailRefresh`, D-1): the project, the members and the people are read again.
 //
 // One status line (`role="status"`, class `project-members-status`), always rendered; it takes focus
 // after a reply, except a field check ("Choose a person."), which focuses Person. Focus moves in a
@@ -41,7 +60,7 @@ import {
  * as the session shows it; `standardOnly` the standard user's text and link, shown in place of the
  * page after a read answered `administrator_only`.
  */
-export function ProjectMembers({ projectId, account, standardOnly, onSessionLost, onAccountChanged }) {
+export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, onSessionLost, onAccountChanged }) {
   // { state: 'loading' } | { state: 'failed', message } | { state: 'notFound', message } | { state: 'loaded', name }
   const [project, setProject] = useState({ state: 'loading' });
   // { state: 'loading' } | { state: 'failed', message } | { state: 'notFound', message } | { state: 'loaded', members }
@@ -59,6 +78,17 @@ export function ProjectMembers({ projectId, account, standardOnly, onSessionLost
   // What is out: 'add', 'read', or the account id of the row whose change was sent; null when nothing.
   const [sending, setSending] = useState(null);
   const inFlight = useRef(false);
+  // The open Remove step: `{ accountId, version, name }` as the row was when it opened; null when none.
+  // `removingNow` mirrors it, so a read can compare against it as it answers.
+  const [removing, setRemoving] = useState(null);
+  const removingNow = useRef(null);
+  // Set when a read closed the step because its row changed or went (D-8), so Read again sends focus
+  // to the status line rather than the Members heading.
+  const stepClosedByRead = useRef(false);
+  // The members as last read, for the landed check after no answer (D-12).
+  const membersNow = useRef(null);
+  // The project's name as last read, for the step's question while the project read is out again.
+  const projectName = useRef('');
 
   const live = useRef(true);
   const projectGeneration = useRef(0);
@@ -79,6 +109,9 @@ export function ProjectMembers({ projectId, account, standardOnly, onSessionLost
   const membersRetry = useRef(null);
   const peopleRetry = useRef(null);
   const standardArea = useRef(null);
+  const stepHeading = useRef(null);
+  // Each row's Remove button, by account id, so Cancel can return focus there by script.
+  const removeButtons = useRef(new Map());
   // Where focus goes once the next view is drawn; setting it draws again, so it is never missed.
   const focusAfter = useRef(null);
   const [, setFocusRequest] = useState(0);
@@ -97,12 +130,19 @@ export function ProjectMembers({ projectId, account, standardOnly, onSessionLost
     return () => { live.current = false; };
   }, []);
 
+  /** Closes the Remove step, if one is open. */
+  const closeStep = useCallback(() => {
+    removingNow.current = null;
+    setRemoving(null);
+  }, []);
+
   /** A read answered `administrator_only` (D-1): the standard user's text in place of the page, and the session read. */
   const demoted = useCallback(() => {
     setAdminOnly(true);
     setStatus(null);
+    closeStep();
     accountChangedNow.current?.();
-  }, []);
+  }, [closeStep]);
 
   /**
    * The failure line's text for a read that did not answer as asked: for a lost session, the session
@@ -122,7 +162,10 @@ export function ProjectMembers({ projectId, account, standardOnly, onSessionLost
     const isCurrent = () => mine === projectGeneration.current;
     const outcome = await readProject(projectId);
     if (!live.current || !isCurrent()) return null;
-    if (outcome.kind === 'found') setProject({ state: 'loaded', name: outcome.project.name });
+    if (outcome.kind === 'found') {
+      projectName.current = outcome.project.name;
+      setProject({ state: 'loaded', name: outcome.project.name });
+    }
     else if (outcome.kind === 'notFound') setProject({ state: 'notFound', message: outcome.message });
     else {
       const message = await failureText(outcome, TEXT.projectFailed, isCurrent);
@@ -138,8 +181,22 @@ export function ProjectMembers({ projectId, account, standardOnly, onSessionLost
     const isCurrent = () => mine === membersGeneration.current;
     const outcome = await readMembers(projectId);
     if (!live.current || !isCurrent()) return null;
-    if (outcome.kind === 'members') setMembers({ state: 'loaded', members: outcome.members });
-    else if (outcome.kind === 'adminOnly') demoted();
+    if (outcome.kind === 'members') {
+      membersNow.current = outcome.members;
+      setMembers({ state: 'loaded', members: outcome.members });
+      // A read that changes the open step's row (another version) or removes it closes the step,
+      // focus going to the status line (D-8).
+      const step = removingNow.current;
+      if (step && !outcome.members.some((member) => member.accountId === step.accountId && member.version === step.version)) {
+        closeStep();
+        stepClosedByRead.current = true;
+        requestFocus('status');
+      }
+      return outcome.kind;
+    }
+    // Any other answer hides the table, so the step closes with it (no focus request of its own).
+    closeStep();
+    if (outcome.kind === 'adminOnly') demoted();
     else if (outcome.kind === 'projectGone') setMembers({ state: 'notFound', message: outcome.message });
     else {
       const message = await failureText(outcome, TEXT.membersFailed, isCurrent);
@@ -147,7 +204,7 @@ export function ProjectMembers({ projectId, account, standardOnly, onSessionLost
       setMembers({ state: 'failed', message });
     }
     return outcome.kind;
-  }, [projectId, demoted, failureText]);
+  }, [projectId, demoted, failureText, closeStep, requestFocus]);
 
   /** Reads the people the add form offers (D-6); answers the outcome's kind, or null when a newer read replaced it. */
   const readPeoplePart = useCallback(async () => {
@@ -193,6 +250,17 @@ export function ProjectMembers({ projectId, account, standardOnly, onSessionLost
     readPeoplePart();
   }, [isAdministrator, adminOnly, readProjectPart, readMembersPart, readPeoplePart]);
 
+  // A dialog over the page closed as the same account (D-1): the project, the members and the people
+  // are read again, in place.
+  const shownRefresh = useRef(refresh);
+  useEffect(() => {
+    if (shownRefresh.current === refresh) return;
+    shownRefresh.current = refresh;
+    readProjectPart();
+    readMembersPart();
+    readPeoplePart();
+  }, [refresh, readProjectPart, readMembersPart, readPeoplePart]);
+
   // The people the add form offers, once both lists have answered (D-6).
   const offered = members.state === 'loaded' && people.state === 'loaded' ? offeredPeople(people.accounts, members.members) : null;
   // After any read, a chosen person no longer offered resets the choice; the role is kept (D-6).
@@ -212,14 +280,25 @@ export function ProjectMembers({ projectId, account, standardOnly, onSessionLost
     if (document.querySelector('[aria-modal="true"]')) return;
     const elements = {
       status: statusLine, heading, members: membersHeading, add: addHeading, person: personField,
-      projectRetry, membersRetry, peopleRetry,
+      projectRetry, membersRetry, peopleRetry, step: stepHeading,
     };
     const element = elements[target]?.current ?? standardArea.current ?? heading.current;
     element?.focus();
   });
 
+  /**
+   * Whether the members read `list` shows the change landed (D-12): the person a member with the role
+   * sent, or no longer a member after a removal. It cannot tell this change from another
+   * administrator's identical one (review E13).
+   */
+  function landed(change, list, { memberId, role: newRole }) {
+    const member = list.find((entry) => entry.accountId === memberId);
+    if (change === 'remove') return !member;
+    return Boolean(member) && member.role === newRole;
+  }
+
   /** Sends one change; its outcome on the status line, then, after a success, the lists read again (D-11, D-12). */
-  async function sendChange(change, { memberId, role: newRole, version }) {
+  async function sendChange(change, { memberId, role: newRole, version, name }) {
     if (inFlight.current) return;
     inFlight.current = true;
     setSending(change === 'add' ? 'add' : memberId);
@@ -231,17 +310,27 @@ export function ProjectMembers({ projectId, account, standardOnly, onSessionLost
       if (result.kind === 'signedOut') lost = (await sessionLost(result.message)) ?? null;
       if (result.kind === 'adminOnly' || result.kind === 'accountChanged') accountChangedNow.current?.();
       if (!live.current) return;
+      // The Remove step closes on every reply to its Remove (D-8); focus goes to the status line.
+      if (change === 'remove') closeStep();
       const show = (message, readAgain = false) => {
         setStatus({ message, readAgain, at: Date.now() });
         requestFocus('status');
       };
+      // The success status; after an add the form is cleared (D-12). A removal's reply names no one,
+      // so its status takes the name the row had.
+      const succeeded = (member) => {
+        if (change === 'add') show(TEXT.status.added(member.name, member.role));
+        else if (change === 'role') show(TEXT.status.role(member.name, member.role));
+        else show(TEXT.status.removed(name));
+        if (change === 'add') {
+          setChosen('');
+          setRole('viewer');
+        }
+      };
       switch (result.kind) {
         case 'changed':
-          show(change === 'add' ? TEXT.status.added(result.member.name, result.member.role) : TEXT.status.role(result.member.name, result.member.role));
-          if (change === 'add') {
-            setChosen('');
-            setRole('viewer');
-          }
+        case 'removed':
+          succeeded(result.member);
           setSending('read');
           // The table shows what the read answers, not the reply (D-11); held like the change, so a
           // press meanwhile cannot send a version the read is about to replace.
@@ -257,12 +346,23 @@ export function ProjectMembers({ projectId, account, standardOnly, onSessionLost
         case 'signedOut':
           if (lost) show(lost);
           return;
-        case 'noAnswer':
-          // The change may have landed: the members are read again (spec 3b adds the landed check).
+        case 'noAnswer': {
+          // The change may have landed: the members are read again, and that read decides (D-12).
           show(result.message);
           setSending('read');
-          await readLists();
+          const [membersKind] = await readLists();
+          if (!live.current || membersKind === null) return;
+          if (membersKind === 'members') {
+            const list = membersNow.current ?? [];
+            // Landed: the success status replaces the line. Otherwise the line stays, the choice kept.
+            if (landed(change, list, { memberId, role: newRole })) succeeded(list.find((entry) => entry.accountId === memberId));
+            return;
+          }
+          // The read did not answer: the second line, with Read again. (A read answered
+          // `administrator_only` or `project_not_found` has replaced the page already.)
+          if (membersKind !== 'adminOnly' && membersKind !== 'projectGone') show(TEXT.noAnswerUnread, true);
           return;
+        }
         default:
           // adminOnly ("Not saved: access changed.", the page stays), accountChanged and refused.
           show(result.message);
@@ -290,11 +390,34 @@ export function ProjectMembers({ projectId, account, standardOnly, onSessionLost
     sendChange('role', { memberId: member.accountId, role: otherRole(member.role), version: member.version });
   }
 
+  /** A row's Remove (D-8): opens the step with the row as it is now; nothing is sent. */
+  function openRemove(member) {
+    if (inFlight.current) return;
+    const step = { accountId: member.accountId, version: member.version, name: member.name };
+    removingNow.current = step;
+    setRemoving(step);
+    requestFocus('step');
+  }
+
+  /** The step's Cancel: nothing is sent; focus goes back to that row's Remove, by script. */
+  function cancelRemove() {
+    const button = removing ? removeButtons.current.get(removing.accountId) : null;
+    closeStep();
+    (button ?? membersHeading.current)?.focus();
+  }
+
+  /** The step's Remove: sends the removal with the version the row had when the step opened. */
+  function confirmRemove() {
+    if (!removing) return;
+    sendChange('remove', { memberId: removing.accountId, version: removing.version, name: removing.name });
+  }
+
   /** A stale refusal's Read again (D-12): the members and the people, then the line clears and focus goes to Members. */
   async function readAgain() {
     if (inFlight.current) return;
     inFlight.current = true;
     setSending('read');
+    stepClosedByRead.current = false;
     let membersKind = null;
     try {
       [membersKind] = await readLists();
@@ -305,7 +428,10 @@ export function ProjectMembers({ projectId, account, standardOnly, onSessionLost
     if (!live.current) return;
     setStatus(null);
     const answered = membersKind === 'members' || membersKind === 'projectGone' || membersKind === 'adminOnly';
-    requestFocus(answered ? 'members' : 'membersRetry');
+    // A read that closed the Remove step sends focus to the status line instead (D-8).
+    if (stepClosedByRead.current) requestFocus('status');
+    else requestFocus(answered ? 'members' : 'membersRetry');
+    stepClosedByRead.current = false;
   }
 
   /** A part's Try again: that read again, focus on its heading, or on the failure's own Try again. */
@@ -357,12 +483,38 @@ export function ProjectMembers({ projectId, account, standardOnly, onSessionLost
   const busy = sending !== null;
   const peopleById = new Map(people.state === 'loaded' ? people.accounts.map((entry) => [entry.id, entry]) : []);
   const isAdministratorAccount = (accountId) => peopleById.get(accountId)?.role === 'administrator';
+  const registerRemove = (accountId, element) => {
+    if (element) removeButtons.current.set(accountId, element);
+    else removeButtons.current.delete(accountId);
+  };
+
+  // The Remove step's added line (D-8, D-9): oneself while the session's role is administrator; an
+  // active administrator the people read holds; otherwise none.
+  let stepExtra = null;
+  if (removing) {
+    const entry = peopleById.get(removing.accountId);
+    if (removing.accountId === account.accountId && isAdministrator) stepExtra = TEXT.removeSelf;
+    else if (entry?.role === 'administrator' && entry.active) stepExtra = TEXT.removeOtherAdministrator;
+  }
 
   let membersBody;
   if (members.state === 'loaded') {
     membersBody = members.members.length === 0
       ? <p className="projects-admin-quiet">{TEXT.empty}</p>
-      : <MembersTable members={members.members} isAdministratorAccount={isAdministratorAccount} busy={busy} onChangeRole={changeRole}/>;
+      : (
+        <>
+          <MembersTable
+            members={members.members} isAdministratorAccount={isAdministratorAccount} busy={busy}
+            onChangeRole={changeRole} onRemove={openRemove} registerRemove={registerRemove}
+          />
+          {removing && (
+            <RemoveStep
+              question={TEXT.removeQuestion(removing.name, projectName.current)}
+              extra={stepExtra} headingRef={stepHeading} busy={busy} onConfirm={confirmRemove} onCancel={cancelRemove}
+            />
+          )}
+        </>
+      );
   } else if (members.state === 'failed') {
     membersBody = (
       <div className="users-failure" role="alert">
@@ -454,10 +606,10 @@ export function ProjectMembers({ projectId, account, standardOnly, onSessionLost
 /**
  * The members table (D-5, D-9, D-13): Name (a link to the person's detail, D-18, with the
  * Administrator chip for an administrator the people read holds), Email, Role (text), State (the
- * Active or Deactivated chip), Added, and the row's Make button, whose accessible name begins with its
- * label and names the person by name and email (D-7).
+ * Active or Deactivated chip), Added, and the row's Make and Remove buttons, whose accessible names
+ * begin with their labels and name the person by name and email (D-7, D-8).
  */
-function MembersTable({ members, isAdministratorAccount, busy, onChangeRole }) {
+function MembersTable({ members, isAdministratorAccount, busy, onChangeRole, onRemove, registerRemove }) {
   const captionId = useId();
   return (
     <div className="users-scroll" role="region" aria-labelledby={captionId} tabIndex={0}>
@@ -489,19 +641,49 @@ function MembersTable({ members, isAdministratorAccount, busy, onChangeRole }) {
                 </td>
                 <td>{addedDate(member.addedAt)}</td>
                 <td>
-                  <button
-                    type="button" className="users-button secondary project-members-action"
-                    aria-label={TEXT.rowLabel(label, member.name, member.email)} aria-disabled={busy ? 'true' : undefined}
-                    onClick={() => onChangeRole(member)}
-                  >
-                    {label}
-                  </button>
+                  <span className="project-members-actions">
+                    <button
+                      type="button" className="users-button secondary project-members-action"
+                      aria-label={TEXT.rowLabel(label, member.name, member.email)} aria-disabled={busy ? 'true' : undefined}
+                      onClick={() => onChangeRole(member)}
+                    >
+                      {label}
+                    </button>
+                    <button
+                      ref={(element) => registerRemove(member.accountId, element)}
+                      type="button" className="users-button secondary project-members-action"
+                      aria-label={TEXT.rowLabel(TEXT.remove, member.name, member.email)} aria-disabled={busy ? 'true' : undefined}
+                      onClick={() => onRemove(member)}
+                    >
+                      {TEXT.remove}
+                    </button>
+                  </span>
                 </td>
               </tr>
             );
           })}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/**
+ * The Remove step (D-8; criterion 4; story 1.10's D-15 pattern), under the members table: a group
+ * named by its question, which is its heading; the explanation that earlier entries stay; the added
+ * line for oneself or another administrator (D-9); Remove (held while a change is out) and Cancel.
+ */
+function RemoveStep({ question, extra, headingRef, busy, onConfirm, onCancel }) {
+  const headingId = useId();
+  return (
+    <div role="group" aria-labelledby={headingId} className="user-detail-step project-members-step">
+      <h4 id={headingId} ref={headingRef} tabIndex={-1}>{question}</h4>
+      <p>{TEXT.removeDetail}</p>
+      {extra && <p className="project-members-step-extra">{extra}</p>}
+      <div className="user-detail-step-actions">
+        <button type="button" className="users-button" aria-disabled={busy ? 'true' : undefined} onClick={onConfirm}>{TEXT.remove}</button>
+        <button type="button" className="users-button secondary" onClick={onCancel}>{TEXT.cancel}</button>
+      </div>
     </div>
   );
 }

@@ -13,8 +13,10 @@ import { emailFor as emailForSpec, expectAccessible } from "./two-step-helpers.m
 // SECOND, and the administrators of the D-9 rows are fresh accounts made by the test, so memberships
 // left on the shared server do not change other files' views. Project names and emails carry this
 // file's label, the browser project and the repeat; rows are found by email, never counted across
-// the server. Spec 3b adds Remove, no answer, held controls, refresh, the guard and criterion 5. No
-// test here makes a refused sign-in. Every password here is made up for the test; none is printed.
+// the server. Spec 3b adds Remove (criteria 3's remove and 4), no answer, held controls, the
+// refresh after a dialog, the guard and criterion 5 (D-1, D-7, D-8, D-12, D-14; deferred rows I7 and
+// I9's no-answer part); a no-answer row waits out a change's 15-second limit. No test here makes a
+// refused sign-in. Every password here is made up for the test; none is printed.
 
 // One at a time (the config's single worker). Each sign-in runs a slow scrypt hash.
 test.describe.configure({ timeout: 180_000 });
@@ -24,6 +26,7 @@ const PASSWORD = "a project members tester's long passphrase";
 const SESSION_PATH = "/api/v1/session";
 const MEMBERS_API = "/api/v1/project/members";
 const ROLE_API = "/api/v1/project/members/role";
+const REMOVE_API = "/api/v1/project/members/remove";
 const ACCOUNTS_API = "/api/v1/accounts";
 const PROJECTS_PATH = "/administration/projects";
 const STANDARD_ONLY = "Only an administrator can open Administration.";
@@ -137,6 +140,16 @@ async function secondApi(playwright, origin) {
       const { id } = await entry(email);
       const reply = await api.post(`${origin}${MEMBERS_API}`, { headers, data: { accountId, projectId, memberId: id, role } });
       expect(reply.status(), "adding a member through the API").toBe(200);
+    },
+    async removeMember(projectId, email) {
+      const { accountId: memberId, version } = await member(projectId, email);
+      const reply = await api.post(`${origin}${REMOVE_API}`, { headers, data: { accountId, projectId, memberId, version } });
+      expect(reply.status(), "removing a member through the API").toBe(200);
+    },
+    async signOutEverywhere(email) {
+      const { id } = await entry(email);
+      const reply = await api.post(`${origin}/api/v1/accounts/sign-out`, { headers, data: { accountId, userId: id } });
+      expect(reply.status(), "signing out everywhere through the API").toBe(200);
     },
     async setMemberRole(projectId, email, role) {
       const { accountId: memberId, version } = await member(projectId, email);
@@ -686,4 +699,548 @@ test("Cap and no one left (people read modified): truncated with no one left sho
   await expect(page.getByText(PEOPLE_CAPPED)).toHaveCount(0);
   await expect(personField(page)).toHaveCount(0);
   await page.unroute(pathIs(ACCOUNTS_API));
+});
+
+// Spec 3b: Remove, the remaining outcomes and criterion 5 (D-1, D-7, D-8, D-9, D-12 to D-14;
+// criteria 3's remove, 4 and 5; deferred rows I7, I9's no-answer part).
+
+const REMOVE_DETAIL = "They can no longer open this project. Everything they entered in it stays, with their name on it.";
+const REMOVE_SELF = "This is your account: you still open every project as an administrator.";
+const REMOVE_OTHER_ADMINISTRATOR = "They are an administrator, so they can still open this project as an Editor.";
+const NO_ANSWER = "Not saved: there was no answer from the server. The members were read again: check them before trying once more.";
+const NO_ANSWER_UNREAD = "Not saved: there was no answer from the server. Read the members again before trying once more.";
+const ACCOUNT_CHANGED = "This page was showing a different account from the one now signed in. Nothing was changed.";
+const NOT_SIGNED_IN = "Sign in to do this.";
+const ENDED_HEADING = "Your session has ended";
+const removedLine = (person) => `${person.name} was removed from this project. Their earlier entries stay.`;
+const removeStep = (page, person, project) => page.getByRole("group", { name: `Remove ${person.name} from ${project.name}?`, exact: true });
+const stepRemove = (step) => step.getByRole("button", { name: "Remove", exact: true });
+const stepCancel = (step) => step.getByRole("button", { name: "Cancel", exact: true });
+const endedDialog = (page) => page.getByRole("dialog", { name: ENDED_HEADING });
+const focusInDialog = (page) => page.evaluate(() => Boolean(document.activeElement?.closest('[role="dialog"]')));
+
+/** Every request the page sends to any of `paths` with GET, from now on, as its path. */
+function watchReads(page, paths) {
+  const seen = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (request.method() === "GET" && paths.includes(pathname)) seen.push(pathname);
+  });
+  return seen;
+}
+
+/** A promise and its resolver, for a route held until the test lets it go. */
+function gate() {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  return { held, release };
+}
+
+test("Remove: a row's Remove opens the step with criterion 4's text before any request; its Remove sends the version read, shows ‹name› was removed from this project. Their earlier entries stay., the row goes and focus is on the status line (criteria 3, 4; D-8, D-11; axe)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "remove", testInfo, "Rem Remove");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Remove"], testInfo));
+  const member = await standardFor(playwright, origin, "removemember", testInfo, "Rmm Member");
+  const stored = await asSecond(playwright, origin, async (api) => {
+    await api.addMember(project.id, member.email, "editor");
+    return api.member(project.id, member.email);
+  });
+  await openMembers(page, origin, admin, project);
+  const removes = watchRequests(page, REMOVE_API, "POST");
+  const reads = watchRequests(page, MEMBERS_API, "GET");
+  await expect(rowButton(page, "Remove", member)).toHaveText("Remove");
+  await rowButton(page, "Remove", member).click();
+  const step = removeStep(page, member, project);
+  await expect(step).toBeVisible();
+  await expect(step.getByRole("heading", { level: 4 })).toBeFocused();
+  await expect(step.getByText(REMOVE_DETAIL, { exact: true })).toBeVisible();
+  await expect(step.getByText(REMOVE_SELF)).toHaveCount(0);
+  await expect(step.getByText(REMOVE_OTHER_ADMINISTRATOR)).toHaveCount(0);
+  expect(removes, "nothing sent before confirming (criterion 4)").toEqual([]);
+  await expectAccessible(page);
+
+  await stepRemove(step).click();
+  await expect(membersStatus(page)).toHaveText(removedLine(member));
+  await expect(membersStatus(page)).toBeFocused();
+  await expect(step).toHaveCount(0);
+  await expect(rowFor(page, member)).toHaveCount(0);
+  expect(removes, "one removal, with the version read").toEqual([{ accountId: expect.any(String), projectId: project.id, memberId: stored.accountId, version: stored.version }]);
+  await expect.poll(() => reads.length, { message: "the members read again after the removal (D-11)" }).toBeGreaterThan(0);
+  await expect(page.getByText(EMPTY, { exact: true })).toBeVisible();
+  // Offered again in the person list.
+  await expect(personField(page).locator("option", { hasText: optionText(member) })).toHaveCount(1);
+});
+
+test("Remove cancelled: Cancel sends nothing, closes the step and returns focus to that row's Remove, by script (criterion 4; D-8)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "cancel", testInfo, "Can Cancel");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Cancel"], testInfo));
+  const first = await standardFor(playwright, origin, "cancelfirst", testInfo, "Caf First");
+  const second = await standardFor(playwright, origin, "cancelsecond", testInfo, "Cas Second");
+  await asSecond(playwright, origin, async (api) => {
+    await api.addMember(project.id, first.email, "viewer");
+    await api.addMember(project.id, second.email, "viewer");
+  });
+  await openMembers(page, origin, admin, project);
+  const removes = watchRequests(page, REMOVE_API, "POST");
+  await rowButton(page, "Remove", second).click();
+  const step = removeStep(page, second, project);
+  await expect(step.getByRole("heading", { level: 4 })).toBeFocused();
+  await stepCancel(step).click();
+  await expect(step).toHaveCount(0);
+  await expect(rowButton(page, "Remove", second)).toBeFocused();
+  await expectRow(page, second, { role: "Viewer", state: "Active" });
+  await expectRow(page, first, { role: "Viewer", state: "Active" });
+  expect(removes, "nothing sent").toEqual([]);
+});
+
+test("Remove an administrator: a fresh administrator member's step adds the other-administrator line, a deactivated administrator's adds none; one's own adds the oneself line, and removing oneself works (D-8, D-9, Kevin's)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "removeadmin", testInfo, "Rad Self");
+  const other = await administratorFor(playwright, origin, "removeadminother", testInfo, "Rao Other Administrator");
+  const inactive = await administratorFor(playwright, origin, "removeadmininactive", testInfo, "Rai Deactivated Administrator");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Remove Administrators"], testInfo));
+  await asSecond(playwright, origin, async (api) => {
+    await api.addMember(project.id, other.email, "viewer");
+    await api.addMember(project.id, admin.email, "editor");
+    await api.addMember(project.id, inactive.email, "viewer");
+    await api.deactivate(inactive.email);
+  });
+  await openMembers(page, origin, admin, project);
+  await expect(rowFor(page, other).locator("th .users-role")).toHaveText("Administrator");
+
+  await rowButton(page, "Remove", other).click();
+  const otherStep = removeStep(page, other, project);
+  await expect(otherStep.getByText(REMOVE_DETAIL, { exact: true })).toBeVisible();
+  await expect(otherStep.getByText(REMOVE_OTHER_ADMINISTRATOR, { exact: true })).toBeVisible();
+  await expect(otherStep.getByText(REMOVE_SELF)).toHaveCount(0);
+  await expectAccessible(page);
+  await stepCancel(otherStep).click();
+
+  // A deactivated administrator: the plain text only (review E7).
+  await rowButton(page, "Remove", inactive).click();
+  const inactiveStep = removeStep(page, inactive, project);
+  await expect(inactiveStep.getByText(REMOVE_DETAIL, { exact: true })).toBeVisible();
+  await expect(inactiveStep.getByText(REMOVE_OTHER_ADMINISTRATOR)).toHaveCount(0);
+  await expect(inactiveStep.getByText(REMOVE_SELF)).toHaveCount(0);
+  await stepCancel(inactiveStep).click();
+
+  await rowButton(page, "Remove", admin).click();
+  const selfStep = removeStep(page, admin, project);
+  await expect(selfStep.getByText(REMOVE_SELF, { exact: true })).toBeVisible();
+  await expect(selfStep.getByText(REMOVE_OTHER_ADMINISTRATOR)).toHaveCount(0);
+  await stepRemove(selfStep).click();
+  await expect(membersStatus(page)).toHaveText(removedLine(admin));
+  await expect(rowFor(page, admin)).toHaveCount(0);
+  await expectRow(page, other, { role: "Viewer", state: "Active" });
+});
+
+test("Remove deactivated: a deactivated member can be removed (D-8, D-13)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "removedeactivated", testInfo, "Rdc Remove Deactivated");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Remove Deactivated"], testInfo));
+  const member = await standardFor(playwright, origin, "removedeactivatedmember", testInfo, "Rdm Member");
+  await asSecond(playwright, origin, async (api) => {
+    await api.addMember(project.id, member.email, "editor");
+    await api.deactivate(member.email);
+  });
+  await openMembers(page, origin, admin, project);
+  await expectRow(page, member, { role: "Editor", state: "Deactivated" });
+  await rowButton(page, "Remove", member).click();
+  await stepRemove(removeStep(page, member, project)).click();
+  await expect(membersStatus(page)).toHaveText(removedLine(member));
+  await expect(rowFor(page, member)).toHaveCount(0);
+});
+
+test("Stale Remove: with the step open, the row removed through the API, the step's Remove shows Not saved: ‹membership_changed› with Read again; the step is closed and focus is on the status line (D-8, D-12)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "staleremove", testInfo, "Srv Stale Remove");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Stale Remove"], testInfo));
+  const member = await standardFor(playwright, origin, "staleremovemember", testInfo, "Srr Member");
+  await asSecond(playwright, origin, (api) => api.addMember(project.id, member.email, "editor"));
+  await openMembers(page, origin, admin, project);
+  await rowButton(page, "Remove", member).click();
+  const step = removeStep(page, member, project);
+  await expect(step).toBeVisible();
+  await asSecond(playwright, origin, (api) => api.removeMember(project.id, member.email));
+  const removes = watchRequests(page, REMOVE_API, "POST");
+  await stepRemove(step).click();
+  await expect(membersStatus(page)).toHaveText(`Not saved: ${MEMBERSHIP_CHANGED}`);
+  await expect(membersStatus(page)).toBeFocused();
+  await expect(step).toHaveCount(0);
+  await expect(readAgainButton(page)).toBeVisible();
+  expect(removes, "sent once, never again").toHaveLength(1);
+  await readAgainButton(page).click();
+  await expect(rowFor(page, member)).toHaveCount(0);
+  await expect(membersStatus(page)).toHaveText("");
+});
+
+test("Row changes under the step: with the step open, a Read again that shows the row's new version, or the row gone, closes the step, focus on the status line (D-8)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "underthestep", testInfo, "Uts Under The Step");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Under The Step"], testInfo));
+  const member = await standardFor(playwright, origin, "underthestepmember", testInfo, "Utm Member");
+  const other = await standardFor(playwright, origin, "underthestepother", testInfo, "Uto Other");
+  await asSecond(playwright, origin, async (api) => {
+    await api.addMember(project.id, member.email, "editor");
+    await api.addMember(project.id, other.email, "editor");
+  });
+  await openMembers(page, origin, admin, project);
+  // A stale refusal on the other row brings Read again.
+  await asSecond(playwright, origin, (api) => api.setMemberRole(project.id, other.email, "viewer"));
+  await rowButton(page, "Make Viewer", other).click();
+  await expect(readAgainButton(page)).toBeVisible();
+  await settled(page);
+  // The step opens on the member's row, whose role then changes through the API.
+  await rowButton(page, "Remove", member).click();
+  const step = removeStep(page, member, project);
+  await expect(step).toBeVisible();
+  await asSecond(playwright, origin, (api) => api.setMemberRole(project.id, member.email, "viewer"));
+  const removes = watchRequests(page, REMOVE_API, "POST");
+  await readAgainButton(page).click();
+  await expectRow(page, member, { role: "Viewer", state: "Active" });
+  await expect(step).toHaveCount(0);
+  await expect(membersStatus(page)).toBeFocused();
+  expect(removes, "nothing sent").toEqual([]);
+
+  // Again, with the step's row removed through the API (a Remove step must not survive a read
+  // removing its row).
+  await settled(page);
+  await asSecond(playwright, origin, (api) => api.setMemberRole(project.id, other.email, "editor"));
+  await rowButton(page, "Make Editor", other).click();
+  await expect(readAgainButton(page)).toBeVisible();
+  await settled(page);
+  await rowButton(page, "Remove", member).click();
+  await expect(step).toBeVisible();
+  await asSecond(playwright, origin, (api) => api.removeMember(project.id, member.email));
+  await readAgainButton(page).click();
+  await expect(rowFor(page, member)).toHaveCount(0);
+  await expect(step).toHaveCount(0);
+  await expect(membersStatus(page)).toBeFocused();
+  expect(removes, "nothing sent").toEqual([]);
+});
+
+test("Held: while an Add is out, every row's Make and Remove, the open step's Remove and Add are held, and a press sends nothing (D-7)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "held", testInfo, "Hel Held");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Held"], testInfo));
+  const member = await standardFor(playwright, origin, "heldmember", testInfo, "Hem Member");
+  const person = await standardFor(playwright, origin, "heldperson", testInfo, "Hep Person");
+  await asSecond(playwright, origin, (api) => api.addMember(project.id, member.email, "editor"));
+  await openMembers(page, origin, admin, project);
+  await rowButton(page, "Remove", member).click();
+  const step = removeStep(page, member, project);
+  await expect(step).toBeVisible();
+  const { held, release } = gate();
+  await page.route(pathIs(MEMBERS_API), async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await held;
+    return route.continue();
+  });
+  const removes = watchRequests(page, REMOVE_API, "POST");
+  const changes = watchRequests(page, ROLE_API, "POST");
+  const adds = watchRequests(page, MEMBERS_API, "POST");
+  await personField(page).selectOption({ label: optionText(person) });
+  await addButton(page).click();
+  await expect(page.getByRole("button", { name: "Adding…", exact: true })).toHaveAttribute("aria-disabled", "true");
+  await expect(rowButton(page, "Make Viewer", member)).toHaveAttribute("aria-disabled", "true");
+  await expect(rowButton(page, "Remove", member)).toHaveAttribute("aria-disabled", "true");
+  await expect(stepRemove(step)).toHaveAttribute("aria-disabled", "true");
+  // Held buttons are aria-disabled, which Playwright counts as not enabled: pressed with force.
+  await stepRemove(step).click({ force: true });
+  await rowButton(page, "Make Viewer", member).click({ force: true });
+  await page.getByRole("button", { name: "Adding…", exact: true }).click({ force: true });
+  expect(removes, "the held Remove sends nothing").toEqual([]);
+  expect(changes, "the held Make sends nothing").toEqual([]);
+  expect(adds, "one add").toHaveLength(1);
+  release();
+  await expect(membersStatus(page)).toHaveText(`${person.name} was added as a Viewer.`);
+  await settled(page);
+  await expect(stepRemove(step)).not.toHaveAttribute("aria-disabled", /.*/);
+  expect(adds, "one add").toHaveLength(1);
+  expect(removes, "nothing removed").toEqual([]);
+  await page.unroute(pathIs(MEMBERS_API));
+});
+
+test("No answer, landed: an Add whose reply is held past the limit while it lands shows the no-answer line, reads again, then shows the success status and clears the form (D-12; deferred row I9)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "landed", testInfo, "Lan Landed");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Landed"], testInfo));
+  const person = await standardFor(playwright, origin, "landedperson", testInfo, "Lap Person");
+  await openMembers(page, origin, admin, project);
+  // The add reaches the server (`route.fetch`), but its reply is never given to the page in time;
+  // the members read after the no-answer is held until the test has seen the line.
+  const answer = gate();
+  const reading = gate();
+  let landed = false;
+  let holdReads = false;
+  await page.route(pathIs(MEMBERS_API), async (route) => {
+    if (route.request().method() === "POST") {
+      const response = await route.fetch();
+      landed = true;
+      await answer.held;
+      try { await route.fulfill({ response }); } catch { /* the page abandoned it at its deadline */ }
+      return undefined;
+    }
+    if (holdReads) await reading.held;
+    return route.fallback();
+  });
+  const adds = watchRequests(page, MEMBERS_API, "POST");
+  await personField(page).selectOption({ label: optionText(person) });
+  await roleRadio(page, "Editor").check();
+  holdReads = true;
+  await addButton(page).click();
+  await expect.poll(() => landed, { message: "the add reached the server" }).toBe(true);
+  await expect(membersStatus(page)).toHaveText(NO_ANSWER, { timeout: 25_000 });
+  await expect(membersStatus(page)).toBeFocused();
+  reading.release();
+  await expect(membersStatus(page)).toHaveText(`${person.name} was added as an Editor.`);
+  await expectRow(page, person, { role: "Editor", state: "Active" });
+  await expect(personField(page)).toHaveValue("");
+  await expect(roleRadio(page, "Viewer")).toBeChecked();
+  await expect(readAgainButton(page)).toHaveCount(0);
+  expect(adds, "never resent").toHaveLength(1);
+  answer.release();
+  await page.unroute(pathIs(MEMBERS_API));
+});
+
+test("No answer, landed (Remove): a removal whose reply is held past the limit while it lands shows the no-answer line, reads again, then shows ‹name› was removed from this project. Their earlier entries stay., the row gone (D-12; deferred row I9)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "landedremove", testInfo, "Lar Landed Remove");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Landed Remove"], testInfo));
+  const member = await standardFor(playwright, origin, "landedremovemember", testInfo, "Lrm Member");
+  await asSecond(playwright, origin, (api) => api.addMember(project.id, member.email, "editor"));
+  await openMembers(page, origin, admin, project);
+  // The removal reaches the server (`route.fetch`), but its reply is never given to the page in
+  // time; the members read after the no-answer is held until the test has seen the line.
+  const answer = gate();
+  const reading = gate();
+  let landed = false;
+  let holdReads = false;
+  await page.route(pathIs(REMOVE_API), async (route) => {
+    const response = await route.fetch();
+    landed = true;
+    await answer.held;
+    try { await route.fulfill({ response }); } catch { /* the page abandoned it at its deadline */ }
+    return undefined;
+  });
+  await page.route(pathIs(MEMBERS_API), async (route) => {
+    if (route.request().method() === "GET" && holdReads) await reading.held;
+    return route.fallback();
+  });
+  const removes = watchRequests(page, REMOVE_API, "POST");
+  await rowButton(page, "Remove", member).click();
+  holdReads = true;
+  await stepRemove(removeStep(page, member, project)).click();
+  await expect.poll(() => landed, { message: "the removal reached the server" }).toBe(true);
+  await expect(membersStatus(page)).toHaveText(NO_ANSWER, { timeout: 25_000 });
+  reading.release();
+  await expect(membersStatus(page)).toHaveText(removedLine(member));
+  await expect(rowFor(page, member)).toHaveCount(0);
+  await expect(readAgainButton(page)).toHaveCount(0);
+  expect(removes, "never resent").toHaveLength(1);
+  answer.release();
+  await page.unroute(pathIs(REMOVE_API));
+  await page.unroute(pathIs(MEMBERS_API));
+});
+
+test("No answer, not landed: an Add held past the limit that never reaches the server shows the no-answer line, reads again, and the line stays with the choice kept (D-12)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "notlanded", testInfo, "Nol Not Landed");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Not Landed"], testInfo));
+  const person = await standardFor(playwright, origin, "notlandedperson", testInfo, "Nlp Person");
+  await openMembers(page, origin, admin, project);
+  const answer = gate();
+  await page.route(pathIs(MEMBERS_API), async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await answer.held;
+    try { await route.abort("failed"); } catch { /* already abandoned */ }
+    return undefined;
+  });
+  const adds = watchRequests(page, MEMBERS_API, "POST");
+  const reads = watchRequests(page, MEMBERS_API, "GET");
+  await personField(page).selectOption({ label: optionText(person) });
+  const chosen = await personField(page).inputValue();
+  await roleRadio(page, "Editor").check();
+  await addButton(page).click();
+  await expect(membersStatus(page)).toHaveText(NO_ANSWER, { timeout: 25_000 });
+  await expect.poll(() => reads.length, { message: "the members read again" }).toBeGreaterThan(0);
+  await settled(page);
+  await expect(membersStatus(page)).toHaveText(NO_ANSWER);
+  await expect(readAgainButton(page)).toHaveCount(0);
+  await expect(personField(page)).toHaveValue(chosen);
+  await expect(roleRadio(page, "Editor")).toBeChecked();
+  await expect(rowFor(page, person)).toHaveCount(0);
+  expect(adds, "never resent").toHaveLength(1);
+  answer.release();
+  await page.unroute(pathIs(MEMBERS_API));
+});
+
+test("No answer, read fails: when the read after an Add with no answer does not answer either, the second no-answer line shows with Read again, which reads again and focuses Members (D-12)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "readfailsnoanswer", testInfo, "Rfn Read Fails");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["No Answer Read Fails"], testInfo));
+  const person = await standardFor(playwright, origin, "readfailsnoanswerperson", testInfo, "Rnp Person");
+  await openMembers(page, origin, admin, project);
+  const answer = gate();
+  let failReads = false;
+  await page.route(pathIs(MEMBERS_API), async (route) => {
+    if (route.request().method() === "POST") {
+      failReads = true;
+      await answer.held;
+      try { await route.abort("failed"); } catch { /* already abandoned */ }
+      return undefined;
+    }
+    return failReads ? route.abort("failed") : route.fallback();
+  });
+  await personField(page).selectOption({ label: optionText(person) });
+  await addButton(page).click();
+  await expect(membersStatus(page)).toHaveText(NO_ANSWER_UNREAD, { timeout: 25_000 });
+  await expect(membersStatus(page)).toBeFocused();
+  await expect(readAgainButton(page)).toBeVisible();
+  failReads = false;
+  await readAgainButton(page).click();
+  await expect(membersStatus(page)).toHaveText("");
+  await expect(membersHeading(page)).toBeFocused();
+  await expect(page.getByText(EMPTY, { exact: true })).toBeVisible();
+  answer.release();
+  await page.unroute(pathIs(MEMBERS_API));
+});
+
+test("Account changed; signed out (mocked): a change answered account_changed shows its Not saved: line and reads the session; one answered not_signed_in after the session ended brings story 1.6's dialog (D-12)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "accountchanged", testInfo, "Acc Account Changed");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Account Changed"], testInfo));
+  const member = await standardFor(playwright, origin, "accountchangedmember", testInfo, "Acm Member");
+  await asSecond(playwright, origin, (api) => api.addMember(project.id, member.email, "editor"));
+  await openMembers(page, origin, admin, project);
+  let code = "account_changed";
+  const messages = { account_changed: ACCOUNT_CHANGED, not_signed_in: NOT_SIGNED_IN };
+  await page.route(pathIs(ROLE_API), (route) => route.fulfill(jsonReply({ error: { code, message: messages[code] } }, code === "account_changed" ? 409 : 401)));
+  const sessionReads = watchRequests(page, SESSION_PATH, "GET");
+  await rowButton(page, "Make Viewer", member).click();
+  await expect(membersStatus(page)).toHaveText(`Not saved: ${ACCOUNT_CHANGED}`);
+  await expect(membersStatus(page)).toBeFocused();
+  await expect.poll(() => sessionReads.length, { message: "the refusal brought a session read" }).toBeGreaterThan(0);
+  await expectRow(page, member, { role: "Editor", state: "Active" });
+  await settled(page);
+
+  code = "not_signed_in";
+  await asSecond(playwright, origin, (api) => api.signOutEverywhere(admin.email));
+  await rowButton(page, "Make Viewer", member).click();
+  await expect(endedDialog(page)).toBeVisible();
+  await page.unroute(pathIs(ROLE_API));
+});
+
+test("Project gone (mocked): a change answered project_not_found shows Project not found (D-12)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "gone", testInfo, "Gon Gone");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Gone"], testInfo));
+  const member = await standardFor(playwright, origin, "gonemember", testInfo, "Gom Member");
+  await asSecond(playwright, origin, (api) => api.addMember(project.id, member.email, "editor"));
+  await openMembers(page, origin, admin, project);
+  await page.route(pathIs(ROLE_API), (route) => route.fulfill(jsonReply({ error: { code: "project_not_found", message: PROJECT_NOT_FOUND } }, 404)));
+  await rowButton(page, "Make Viewer", member).click();
+  const heading = page.getByRole("heading", { name: "Project not found", exact: true, level: 2 });
+  await expect(heading).toBeVisible();
+  await expect(heading).toBeFocused();
+  await expect(page.getByText(PROJECT_NOT_FOUND, { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to Projects", exact: true })).toHaveAttribute("href", PROJECTS_PATH);
+  await expect(membersTable(page)).toHaveCount(0);
+  await page.unroute(pathIs(ROLE_API));
+});
+
+test("Dialog closes: after the session ends under the page (seen by a refused change), signing in again as the same account in the session-ended dialog reads the project, the members and the people again (D-1; story 1.6's E11)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "dialog", testInfo, "Dil Dialog");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Dialog"], testInfo));
+  const member = await standardFor(playwright, origin, "dialogmember", testInfo, "Dim Member");
+  await asSecond(playwright, origin, (api) => api.addMember(project.id, member.email, "editor"));
+  await openMembers(page, origin, admin, project);
+  await page.evaluate(() => { window.__notReloaded = true; });
+  await asSecond(playwright, origin, (api) => api.signOutEverywhere(admin.email));
+  const reads = watchReads(page, ["/api/v1/project", MEMBERS_API, ACCOUNTS_API]);
+  const changes = watchRequests(page, ROLE_API, "POST");
+  await rowButton(page, "Make Viewer", member).click();
+  const dialog = endedDialog(page);
+  await expect(dialog).toBeVisible();
+  expect(reads, "no read while the session is ended").toEqual([]);
+  await dialog.getByLabel("Email").fill(admin.email);
+  await dialog.getByLabel("Password").fill(admin.password);
+  await dialog.getByRole("button", { name: "Sign in" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => [...new Set(reads)].sort(), { message: "the project, the members and the people read again" })
+    .toEqual([ACCOUNTS_API, "/api/v1/project", MEMBERS_API].sort());
+  await expectRow(page, member, { role: "Editor", state: "Active" });
+  expect(changes, "the refused change was not sent again").toHaveLength(1);
+  expect(await page.evaluate(() => window.__notReloaded === true), "the page did not reload").toBe(true);
+});
+
+test("Guard: a change's reply arriving while My account is open moves no focus; the dialog keeps it (deferred row I7)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "guard", testInfo, "Gua Guard");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Guard"], testInfo));
+  const member = await standardFor(playwright, origin, "guardmember", testInfo, "Gum Member");
+  await asSecond(playwright, origin, (api) => api.addMember(project.id, member.email, "editor"));
+  await openMembers(page, origin, admin, project);
+  const { held, release } = gate();
+  let answered = false;
+  await page.route(pathIs(ROLE_API), async (route) => {
+    await held;
+    answered = true;
+    return route.continue();
+  });
+  await rowButton(page, "Make Viewer", member).click();
+  await menuButton(page).click();
+  await page.getByRole("button", { name: "My account" }).click();
+  await expect(page.getByRole("dialog", { name: "My account" })).toBeVisible();
+  await expect.poll(() => focusInDialog(page), { message: "focus in My account" }).toBe(true);
+  release();
+  await expect.poll(() => answered, { message: "the held change answered" }).toBe(true);
+  // The reply is drawn beneath the dialog (hidden from assistive technology, so found by its selector).
+  await expect(page.locator(".project-members-status")).toHaveText(`${member.name} is now a Viewer.`);
+  await expect(page.locator(".project-members [aria-disabled=\"true\"]")).toHaveCount(0);
+  expect(await focusInDialog(page), "focus stays in My account").toBe(true);
+  await page.unroute(pathIs(ROLE_API));
+});
+
+test("Standard Editor: a standard user who is a project's Editor sees the standard user's text and Go to Projects at /administration/projects and the members address, with no request to the Projects, members or accounts reads; /projects and the project's page offer no members control (criterion 5; D-14; axe)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Standard Editor"], testInfo));
+  const editor = await standardFor(playwright, origin, "standardeditor", testInfo, "Sed Standard Editor");
+  await asSecond(playwright, origin, (api) => api.addMember(project.id, editor.email, "editor"));
+  const administrationReads = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname === "/api/v1/projects/all" || pathname.startsWith(MEMBERS_API) || pathname.startsWith(ACCOUNTS_API)) administrationReads.push(pathname);
+  });
+  const noMembersControl = async (where) => {
+    await expect(page.getByRole("heading", { name: "Add a member" }), where).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Members", exact: true }), where).toHaveCount(0);
+    await expect(personField(page), where).toHaveCount(0);
+    await expect(membersTable(page), where).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^(Make Editor|Make Viewer|Remove): / }), where).toHaveCount(0);
+  };
+  await openAt(page, origin, editor, "/projects");
+  for (const path of [PROJECTS_PATH, membersPath(project.id)]) {
+    await page.goto(`${origin}${path}`);
+    await expect(page.getByText(STANDARD_ONLY, { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Go to Projects" })).toHaveAttribute("href", "/projects");
+    await expect(page).toHaveURL(`${origin}${path}`);
+    await noMembersControl(path);
+    await expectAccessible(page);
+  }
+  await page.waitForLoadState("networkidle");
+  expect(administrationReads, "no Administration request").toEqual([]);
+
+  await page.goto(`${origin}/projects`);
+  const link = page.locator(`a[href="/projects/${project.id}"]`);
+  await expect(page.locator(".projects-list").locator(link)).toHaveText(project.name);
+  await expect(page.locator(".projects-list li", { has: link }).locator(".projects-role")).toHaveText("Your role: Editor");
+  await noMembersControl("/projects");
+  await page.goto(`${origin}/projects/${project.id}`);
+  await expect(page.locator(".studio-label")).toHaveText("Site Survey Design");
+  await noMembersControl("the project's page");
+  await page.waitForLoadState("networkidle");
+  expect(administrationReads, "no Administration request").toEqual([]);
 });
