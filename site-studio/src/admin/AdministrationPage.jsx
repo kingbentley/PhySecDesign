@@ -2,11 +2,14 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { BrandMark } from '../BrandMark.jsx';
 import { AccountMenu, PendingNotice } from '../AccountMenu.jsx';
 import { LIST_PATH, replaceAddress } from '../projects/projectAddress.js';
-import { USERS_PATH, administrationView } from './administrationAddress.js';
+import { PROJECTS_PATH, USERS_PATH, administrationView } from './administrationAddress.js';
 import { USERS_MESSAGES as TEXT, UNUSED_LINKS_MESSAGES, cancelChangeFor, readUsers, sendSecurityChange } from './usersClient.js';
 import { UsersTable } from './UsersTable.jsx';
 import { UnusedLinks } from './UnusedLinks.jsx';
 import { UserDetail } from './UserDetail.jsx';
+import { ProjectsAdmin } from './ProjectsAdmin.jsx';
+import { ProjectMembers } from './ProjectMembers.jsx';
+import { PROJECTS_ADMIN_MESSAGES } from './projectsAdminClient.js';
 import './administration.css';
 
 // Administration (S-30; story 1.10, spec 4; CAP-1, CAP-2; D-1, D-17, D-18). Shown by main.jsx's
@@ -21,6 +24,16 @@ import './administration.css';
 // Users read still runs: its `activeAdministrators` decides the last administrator's disabled
 // controls (D-19), and it runs again after a change of role or state; its other outcomes do not
 // replace the detail, which reads the person itself.
+//
+// Projects (story 1.12, spec 2; D-1, D-2, D-4): the left-hand list holds Users then Projects, the
+// current one marked `aria-current="page"` on its own table and `"true"` at a detail or a project's
+// members. /administration/projects shows the Projects table (`ProjectsAdmin.jsx`), which reads
+// every project itself; /administration/projects/<id> shows a project's members in its place
+// (`ProjectMembers.jsx`, spec 3a), which reads the project, its members and the people itself, and a
+// segment there that is not a project identifier is replaced by /administration/projects. The
+// page's Users read runs only at the Users and detail views. The latch, the tab's title and the
+// standard user's text apply unchanged at the new addresses, so a standard user there sends no
+// Administration request.
 //
 // The latch (D-17, Kevin's ruling): the page decides whether it was opened by an administrator when
 // it mounts, from the session's role, and keeps that while it stays mounted. A promotion seen on a
@@ -67,11 +80,16 @@ export default function AdministrationPage({
 }) {
   const view = administrationView(path);
   const replacing = view.view === 'replace';
+  const replacement = replacing ? view.path : null;
   const detailId = view.view === 'detail' ? view.userId : null;
+  // The page's own Users read runs only at the Users table and a person's detail (story 1.12, D-1):
+  // the Projects table reads every project itself, and a project's members read people themselves.
+  const readsUsers = view.view === 'users' || view.view === 'detail';
+  const inProjects = view.view === 'projects' || view.view === 'members';
   // Any other address under /administration is replaced before anything is drawn or read.
   useLayoutEffect(() => {
-    if (replacing) replaceAddress(USERS_PATH);
-  }, [replacing]);
+    if (replacement) replaceAddress(replacement);
+  }, [replacement]);
 
   // The latch (D-17): set as the page mounts, raised by a promotion, never lowered while mounted.
   const isAdministrator = account.role === 'administrator';
@@ -190,11 +208,12 @@ export default function AdministrationPage({
   }, []);
 
   // The first read, once the page knows it was opened by an administrator (at mount, or on a
-  // promotion); never for a standard user, never at an address being replaced.
+  // promotion); never for a standard user, never at an address being replaced, and only at the Users
+  // table and a detail (story 1.12, D-1).
   useEffect(() => {
-    if (!asAdministrator || replacing) return;
+    if (!asAdministrator || !readsUsers) return;
     read();
-  }, [asAdministrator, replacing, read]);
+  }, [asAdministrator, readsUsers, read]);
 
   // Promoted again after a read answered `administrator_only` (the latch was already set, so the
   // first read's effect does not run again): the table is read again, at once (D-17). Only on the
@@ -203,23 +222,25 @@ export default function AdministrationPage({
   useEffect(() => {
     const rose = isAdministrator && !shownRole.current;
     shownRole.current = isAdministrator;
-    if (rose && users.state === 'adminOnly' && !replacing) read();
-  }, [isAdministrator, users.state, replacing, read]);
+    if (rose && users.state === 'adminOnly' && readsUsers) read();
+  }, [isAdministrator, users.state, readsUsers, read]);
 
   // The session-ended dialog closed over this page as the same account (another account reloads):
   // the table is read again, as the projects list reads its list again.
-  // A detail reads its person again then too (`detailRefresh`). So it is when the set-up-only dialog
-  // closes (story 1.11; whole-story review, finding 1).
+  // A detail reads its person again then too (`detailRefresh`), the Projects table its projects and a
+  // project's members page its project, members and people (the same count, as their `refresh`;
+  // story 1.12, D-1). So it is when the set-up-only dialog closes (story 1.11; whole-story review,
+  // finding 1).
   const held = ended || confined;
   const wasHeld = useRef(held);
   const [detailRefresh, setDetailRefresh] = useState(0);
   useEffect(() => {
     if (wasHeld.current && !held && asAdministrator && !replacing) {
-      read();
+      if (readsUsers) read();
       setDetailRefresh((count) => count + 1);
     }
     wasHeld.current = held;
-  }, [held, asAdministrator, replacing, read]);
+  }, [held, asAdministrator, replacing, readsUsers, read]);
 
   // Focus after a reply (deferred row A7: a layout effect, as the element appears). Never behind an
   // open dialog (the invite panel, My account, or a dialog over the page): the request is dropped, and
@@ -318,11 +339,29 @@ export default function AdministrationPage({
         <div className="administration-layout">
           <nav className="administration-nav" aria-labelledby={listId}>
             <ul>
-              {/* At a detail the item is the current section, not the current page (finding 7). */}
-              <li><a href={USERS_PATH} aria-current={detailId === null ? 'page' : 'true'}>{TEXT.usersItem}</a></li>
+              {/* At a detail or a project's members the item is the current section, not the current
+                  page (story 1.10's finding 7). */}
+              <li><a href={USERS_PATH} aria-current={readsUsers ? (detailId === null ? 'page' : 'true') : undefined}>{TEXT.usersItem}</a></li>
+              <li>
+                <a href={PROJECTS_PATH} aria-current={inProjects ? (view.view === 'projects' ? 'page' : 'true') : undefined}>
+                  {PROJECTS_ADMIN_MESSAGES.projectsItem}
+                </a>
+              </li>
             </ul>
           </nav>
-          {detailId !== null ? (
+          {view.view === 'projects' ? (
+            <ProjectsAdmin
+              account={account} refresh={detailRefresh} standardOnly={standardOnly}
+              onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}
+            />
+          ) : view.view === 'members' ? (
+            // A project's members (story 1.12, spec 3a; D-5), keyed by the project, so another project's
+            // address mounts it afresh; it reads again when a dialog over it closes (spec 3b; D-1).
+            <ProjectMembers
+              key={view.projectId} projectId={view.projectId} account={account} standardOnly={standardOnly} refresh={detailRefresh}
+              onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}
+            />
+          ) : detailId !== null ? (
             <div className="administration-section">
               <UserDetail
                 key={detailId} userId={detailId} account={account} standardOnly={standardOnly} refresh={detailRefresh}

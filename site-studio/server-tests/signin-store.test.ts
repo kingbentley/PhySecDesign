@@ -861,6 +861,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "invitationInfo",
       "issueResetLink",
       "listAccounts",
+      "listAllProjects",
       "listProjects",
       "projectMembers",
       "projectRecord",
@@ -973,6 +974,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       // sessions table; only createProject changes the projects table. The record read gets a
       // project of its own, made before the snapshot.
       listProjects: async () => ({ gate: gateInputFor("projects", live.cookies) }),
+      // Story 1.12, spec 1: the read of every project, for the live administrator; it writes nothing.
+      listAllProjects: async () => ({ gate: gateInputFor("allProjects", live.cookies) }),
       createProject: async () => ({ gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Head office" }),
       projectRecord: async () => {
         const made = await call("createProject", { gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Record fixture" });
@@ -1135,7 +1138,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       if (operation === "resetLinkInfo" || operation === "useResetLink") expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       if (operation === "admit" || Object.hasOwn(MEMBERSHIP_ROUTES, operation) || Object.hasOwn(ACCOUNT_ADMIN_ROUTES, operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       // Each project operation must succeed, so its success is what the tables are compared against.
-      if (["createProject", "listProjects", "projectRecord"].includes(operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
+      if (["createProject", "listProjects", "projectRecord", "listAllProjects"].includes(operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       if ((await projects()) !== projectsBefore) changedProjects.push(operation);
       // Each two-step operation must succeed, so its success is what the sessions table is compared against.
       if (twoStepOperations.includes(operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);

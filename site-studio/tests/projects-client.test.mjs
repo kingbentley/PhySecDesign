@@ -67,6 +67,14 @@ describe("the list read", () => {
     const broken = await readProjects({ fetcher: async () => { throw new TypeError("offline"); }, loadRules });
     assert.deepEqual(broken, { kind: "failed" });
   });
+
+  test("rules that cannot be loaded abandon the request still out, so no read is left running without a deadline (pull request 24, review round 2)", async () => {
+    let signal;
+    const fetcher = (url, init) => { signal = init.signal; return new Promise(() => {}); };
+    const outcome = await readProjects({ fetcher, loadRules: async () => { throw new Error("chunk"); }, timeoutMs: 60_000 });
+    assert.deepEqual(outcome, { kind: "failed" });
+    assert.equal(signal.aborted, true);
+  });
 });
 
 describe("creating a project", () => {

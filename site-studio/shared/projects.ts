@@ -125,3 +125,25 @@ export const projectCreateReply = z.object({ project: projectReply }).strict();
 
 export type ProjectsReply = z.infer<typeof projectsReply>;
 export type ProjectReply = z.infer<typeof projectReply>;
+
+/** The most projects the administrator's read of every project answers (story 1.12, D-2). */
+export const PROJECTS_READ_LIMIT = 2000;
+
+/**
+ * One project as the administrator's read of every project answers it (story 1.12, D-2): its
+ * identifier, name, creation time (UTC, ISO 8601) and the number of membership rows with a role,
+ * deactivated accounts and administrators included (D-9, D-13).
+ */
+export const allProjectsItem = z
+  .object({ id: projectIdField, name: z.string(), createdAt: z.iso.datetime(), memberCount: z.number().int().min(0) })
+  .strict();
+
+/**
+ * The administrator's read of every project (D-2): at most PROJECTS_READ_LIMIT projects, the first
+ * by story 1.7's order (name by the collator, then creation time, then identifier), cut after the
+ * sort; `projectsTruncated` says when more exist.
+ */
+export const allProjectsReply = z.object({ projects: z.array(allProjectsItem), projectsTruncated: z.boolean() }).strict();
+
+export type AllProjectsItem = z.infer<typeof allProjectsItem>;
+export type AllProjectsReply = z.infer<typeof allProjectsReply>;

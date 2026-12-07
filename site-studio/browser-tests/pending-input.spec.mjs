@@ -762,7 +762,14 @@ async function drawnOverTrigger(page) {
   });
 }
 
-const headerLayer = (page) => page.evaluate(() => getComputedStyle(document.querySelector(".app-header")).zIndex);
+/**
+ * The header's z-index. The locator waits for an `.app-header` to be attached and reads that one
+ * element, but that guard alone is not enough at a project's address: the project page's own
+ * interim header is also an `.app-header`, and between it and the prototype's header the prototype
+ * shows "Opening your workspace" with no header at all. A caller must first wait for the header it
+ * means to check.
+ */
+const headerLayer = (page) => page.locator(".app-header").evaluate((header) => getComputedStyle(header).zIndex);
 
 test("Header stacking: the header is raised only while the account menu is open; My account, the invite panel and the app's own modal are each drawn over it", async ({ page }, testInfo) => {
   const [server] = servers(testInfo);
@@ -770,6 +777,9 @@ test("Header stacking: the header is raised only while the account menu is open;
   // The prototype's header, at a fixed project's address (story 1.7, D-11).
   await answerPrototypeProject(page);
   await openApp(page, server.origin, SIGN_IN_ADMIN, PROTOTYPE_PATH);
+  // `openApp` returns on the project page's interim header; wait for the prototype's own (Export is
+  // only there), past the header-less "Opening your workspace" view between them.
+  await expect(page.getByRole("button", { name: "Export", exact: true })).toBeVisible();
   expect(await headerLayer(page)).toBe("600");
   await page.locator(".account-trigger").click();
   expect(await headerLayer(page)).toBe("800");

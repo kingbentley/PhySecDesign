@@ -67,6 +67,7 @@ import {
   memberRole,
   membershipVersionField,
   projectNameField,
+  type AllProjectsReply,
   type ProjectMember,
   type ProjectMembersReply,
   type ProjectReply,
@@ -145,6 +146,8 @@ export const PROJECT_ROUTES = {
   listProjects: ["projects"],
   createProject: ["projectCreate"],
   projectRecord: ["project"],
+  // Story 1.12, spec 1 (D-2): every project with its member count, for Administration.
+  listAllProjects: ["allProjects"],
 } as const satisfies Record<string, readonly RouteId[]>;
 
 /**
@@ -199,6 +202,8 @@ export const requireAccountTwoStepInput = z
 export const listProjectsInput = z.object({ gate: gateField }).strict();
 export const createProjectInput = z.object({ gate: gateField, name: projectNameField }).strict();
 export const projectRecordInput = z.object({ gate: gateField }).strict();
+/** The administrator's read of every project (story 1.12, D-2): the gate input only. */
+export const listAllProjectsInput = z.object({ gate: gateField }).strict();
 
 /**
  * The account and session operations the gate decides and the routes each accepts (story 1.8, D-2,
@@ -498,6 +503,15 @@ export class Installation extends ObjectBase<Env> {
       run: (raw): Promise<ProjectReply> => {
         const input = parseOperationInput(projectRecordInput, raw);
         return this.projects.projectRecord(input.gate, PROJECT_ROUTES.projectRecord, Date.now(), () => Date.now());
+      },
+    });
+
+    // Every project with its member count (story 1.12, D-2): administrator only by its route's
+    // class; writes nothing, so it may be retried.
+    this.ops.set("listAllProjects", {
+      run: (raw): Promise<AllProjectsReply> => {
+        const input = parseOperationInput(listAllProjectsInput, raw);
+        return this.projects.allProjects(input.gate, PROJECT_ROUTES.listAllProjects, Date.now(), () => Date.now());
       },
     });
 

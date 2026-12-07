@@ -32,7 +32,7 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 - "DW" is the `deferred-work.md` line of the entry's summary, or "not tracked".
 - "Conf." is how confident we are that the item is truly an accepted limit and still open.
 
-**How the file was made.** Six read-only research passes were run: one each for stories 1.2+1.3, 1.4+1.5, 1.6, 1.7+1.8 and 1.9+1.10, and one for `deferred-work.md`, story 1.1's spec and the `site-studio` documents. The passes were merged here. A restatement in a later story is cross-referenced ("see …") instead of repeated. Every row cites a line that one of the passes read. Story 1.10's "Limits recorded" (`S10\decisions.md` L165–174) and its build note on accented names (L181) were checked again directly. Since then the file has been edited by hand: rows closed in place and counts corrected in pull request 21's review rounds 1 and 2 (`S10\decisions.md`), and story 1.2 row 10 and story 1.9 row 18 closed by SCRUM-312 (`IA\spec-scrum-312-small-fixes.md`).
+**How the file was made.** Six read-only research passes were run: one each for stories 1.2+1.3, 1.4+1.5, 1.6, 1.7+1.8 and 1.9+1.10, and one for `deferred-work.md`, story 1.1's spec and the `site-studio` documents. The passes were merged here. A restatement in a later story is cross-referenced ("see …") instead of repeated. Every row cites a line that one of the passes read. Story 1.10's "Limits recorded" (`S10\decisions.md` L165–174) and its build note on accented names (L181) were checked again directly. Since then the file has been edited by hand: rows closed in place and counts corrected in pull request 21's review rounds 1 and 2 (`S10\decisions.md`), and story 1.2 row 10 and story 1.9 row 18 closed by SCRUM-312 (`IA\spec-scrum-312-small-fixes.md`). On 2026-12-07 story 1.12's whole-story review (finding 12) recorded what story 1.12 built or ruled: story 1.8 rows 15 and 23 and story 1.9 row 9 closed (built on 2026-12-06), story 1.8 row 10 partly closed (its page part built by 2026-12-07), and story 1.7 row 6 repointed to story 2.1.
 
 **Counts.** Every count in this file is of open rows only: a row marked **Closed** is not counted, and one marked **Partly closed** is, as part of it is still open; so is a row ruled for a fix not yet made, until the fix lands. Grouped rows are counted once.
 
@@ -45,13 +45,13 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 | Story 1.5 | 36, numbered 13 to 48 (plus a group of minor items) |
 | Story 1.6 | 64 |
 | Story 1.7 | 25 |
-| Story 1.8 | 25 |
-| Story 1.9 | 19 |
+| Story 1.8 | 23 |
+| Story 1.9 | 18 |
 | Story 1.10 | 29 |
 | CI, Codacy and housekeeping | 12 |
 | Prototype documents | 3 grouped rows |
 
-About 290 open rows remain after merging. About 40 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
+About 290 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07). About 40 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
 
 ---
 
@@ -63,7 +63,7 @@ About 290 open rows remain after merging. About 40 of them are already tracked i
 4. **The password-change ticket is stored raw, not hashed** (DW 669). Story 1.2's set-up tickets are compared by SQL equality, with the same pattern. Neither has an owner.
 5. **The 60-second tombstone and late-completion window.** In story 1.6, someone holding an old cookie can sign out the new session within 60 seconds. A sign-in whose ticket was written after a sign-out completes anyway. An invitation accepted with a signed-out cookie still starts a session (DW 643, Kevin 2026-11-29).
 6. **The self-hosted deployment key is a readable environment variable** (story 1.5 D-16, DW 291). Two deploys at the same time can silently replace the key (DW 282). Installations from before story 1.5 have no key, and an update cannot put one (DW 299).
-7. **The Users read is capped at 2,000, and the projects list has no paging.** The accented-name cut-off quirk goes with the cap (story 1.10 D-4, `S10\decisions.md` L167 and L181). The projects list is unpaged (story 1.7 D-13). An invitation carries at most 200 projects (story 1.10 D-6). None of these is tracked in DW.
+7. **The Users read is capped at 2,000, and the projects list has no paging.** The accented-name cut-off quirk goes with the cap (story 1.10 D-4, `S10\decisions.md` L167 and L181). The projects list is unpaged (story 1.7 D-13); story 1.12 handed its paging to story 2.1 with a dated DW line (its D-3). An invitation carries at most 200 projects (story 1.10 D-6). The other two are not tracked in DW.
 8. **Every project address shows the same browser-held drawings, and an edit made less than 350 ms before leaving the page is lost.** This is story 1.7 D-8 and D-4, until story 2.1. Neither is tracked in DW.
 9. **Many paths were never run against a deployed installation, or on a real phone.** These include the access-gate test routes answering 404 (DW 760), restore keeping members (DW 765), the phone keypad and autofill (DW 286), and the two-step and Administration screens on Cloudflare. Story 1.10's untested browser paths are not in DW at all.
 10. **The text sweep for "no access check outside the gate" can be evaded** (story 1.8 D-13). Values built by joining strings, renamed constants and `shared\` are not read. The sweep is the only guard on that rule, and it is not tracked.
@@ -356,7 +356,7 @@ D-n are Claude/K (`S7\decisions.md` L3).
 | 3 | The first sign-in after story 1.7 wiped any draft with no owner | | D-4 | S7 `decisions.md` L53; `SPEC.md` L99 | Claude/K | None | Not tracked | low (already past) |
 | 4 | A review-owner key written by a stale tab survives | Development review server only. | D-4 amended | S7 `decisions.md` L48; `SPEC.md` L100–101 | Claude/K | None | Not tracked | high |
 | 5 | A stale tab's last edits are refused, not kept | | D-4 | S7 `decisions.md` L57 | Claude/K | None | Not tracked | medium |
-| 6 | The projects list is unpaged | | D-13; spec 1 B4 | S7 `decisions.md` L105; `SPEC.md` L102; st 1 L130 | Claude/K | Story 1.12 or 2.1 "if needed" | Not tracked | high |
+| 6 | The projects list is unpaged | Story 1.12 handed the paging to story 2.1 (its D-3, 2026-12-06), which reshapes that list's reply; story 1.12 capped only its own Administration table. | D-13; spec 1 B4; 1.12 D-3 | S7 `decisions.md` L105; `SPEC.md` L102; st 1 L130; `_bmad-output\specs\spec-story-1-12-administration-projects-and-members\decisions.md` (D-3) | Claude/K | Story 2.1 | DW, section "Deferred from: story 1.12 spec, frozen (2026-12-06)" | high |
 | 7 | Project creation has no rate limit beyond the administrator role | | D-13 | S7 `decisions.md` L106 | Claude/K | None | Not tracked | high |
 | 8 | A create that failed says "may have been created", so a retry can make a duplicate | | D-9; B3; B14 | S7 `decisions.md` L87; st 1 L129; st 3 L208 | Claude/K | None | Not tracked | medium |
 | 9 | A user with one project who signs in at `/projects` lands in the project | | D-5 | S7 `decisions.md` L63, 65 | Claude/K | None | Not tracked | medium |
@@ -392,12 +392,12 @@ D-n are Claude/K except D-8, which is Kevin's (`S8\decisions.md` L3).
 | 7 | Creating a project is administrator-only | | D-3 | S8 `decisions.md` L28 | Claude/K | Story 1.15 | DW 777 | high |
 | 8 | The gate's decision and the room's write are one request apart | | D-2 | S8 `decisions.md` L52 | Claude/K | Story 2.1 | Not tracked | medium |
 | 9 | The text sweep for "no access check outside the gate" can be evaded | It misses values built by joining strings, renamed constants, regular expressions, nested templates and `shared\`. | D-13; spec 6 | S8 `decisions.md` L175; st 6 L104, 124–125; st `review-round-1.md` L30, 65 | Claude/K | None | Not tracked | high |
-| 10 | A retried membership change after a reset answers "already a member" or "changed" | | D-10, E14 | S8 `decisions.md` L153; `review-spec.md` L49 | Claude/K | None | Not tracked | high |
+| 10 | **Partly closed 2026-12-07.** A retried membership change after a reset answers "already a member" or "changed" | The page's part was built by story 1.12 (`deferred-intake.md` row I9): spec 3a shows those answers as stale with Read again (`da7a823`), and spec 3b checks a change with no answer by reading again (`b46a8d4`), so the screen shows what had landed when that read answered. A change with no answer may still land after that read, and the screen then shows it not landed until the next read: story 1.12's limit 9 (`_bmad-output\specs\spec-story-1-12-administration-projects-and-members\decisions.md`, "Limits recorded"; D-12), recorded there and not counted here (pull request 24, review round 1). Still open and accepted: the server's answer itself (post-proof-of-concept). | D-10, E14 | S8 `decisions.md` L153; `review-spec.md` L49 | Claude/K | None | DW, story 1.12 entry for rows I4, I8, I9 | high |
 | 11 | A 405 on an update-secret path reveals that the path exists | | Spec 2 E1 | S8 st 2 L146, 154 | Unstated | Epic 9 | DW 809 | high |
 | 12 | The source map and the bundle still hold test-route strings | | Spec 2; spec 7 | S8 st 2 L141, 144; st 7 L97 | Unstated | Named "spec 7" but left as is | DW 790 | high |
 | 13 | A page opened before a release cannot read a strict reply that gained a field until it reloads | | Spec 7 E2 | S8 st 7 L128, 155 | Unstated | Epic 9 | Not tracked | high |
 | 14 | Gated handlers still receive the raw session cookies | | Spec 6, 7 | S8 st 6 L105; st 7 L126 | Unstated | Story 1.19 | DW 833 | high |
-| 15 | The members read shows an administrator's stored role while the gate treats them as Editor, and the removal reply has no version | | Spec 3 | S8 st 3 L136–137 | Claude/K (D-10) | Story 1.12 | Not tracked | medium |
+| 15 | **Closed 2026-12-06.** The members read shows an administrator's stored role while the gate treats them as Editor, and the removal reply has no version | Taken by story 1.12 spec 3a (`da7a823`; `deferred-intake.md` row I4): the members page shows the stored role with the Administrator chip and a line saying what it means (D-9, Kevin's), and reads the members again after every change, so the removal needs no version (D-11). | Spec 3 | S8 st 3 L136–137 | Claude/K (D-10) | Story 1.12 | DW, story 1.12 entry for rows I4, I8, I9 | medium |
 | 16 | The password change answers "account changed" before checking its ticket | Kevin may want to confirm. | Spec 5 | S8 st 5 L94–95 | Builder | None | Not tracked | medium |
 | 17 | WebKit reads "Your role:Editor" | Not checked with a screen reader. | Spec 7 | S8 st 7 L127 | Unstated | None | Not tracked | medium |
 | 18 | **Closed 2026-12-04.** `invite` has no page binding | Fixed by story 1.10 (D-6), checked in the code on 2026-12-04 (pull request 21, review round 1): the `invite` route declares `bindsAccount: true` and takes `accountId` (`site-studio\shared\routes.ts`, `site-studio\shared\invitation.ts`), and the gate refuses `account_changed` when it is not the session's account (`site-studio\server\installation\gate.ts`); the "Binding" test in `site-studio\server-tests\invitation-projects.test.ts` pins it. | D-9 | S8 `decisions.md` L149 | Claude/K | Story 1.10 | Not tracked | medium |
@@ -405,7 +405,7 @@ D-n are Claude/K except D-8, which is Kevin's (`S8\decisions.md` L3).
 | 20 | Builds are about 5 to 8 seconds slower | | D-5 | S8 `decisions.md` L105 | Claude/K | None | Not tracked | low |
 | 21 | Gaps in the declaration checks | | Spec 1 | S8 st 1 L92–93, 108, 129, 141–143 | Unstated | None | Not tracked | low |
 | 22 | Small code leftovers, including an import cycle | | Spec 3, 4, 6 | S8 st 6 L106, 114; st 3 L153; st 4 L146 | Unstated | None | Partly DW 825 | low |
-| 23 | A role change on the list is not browser-tested | | Spec 7 B6 | S8 st 7 L147 | Unstated | None | Not tracked | low |
+| 23 | **Closed 2026-12-06.** A role change on the list is not browser-tested | Taken by story 1.12 spec 3a (`da7a823`; `deferred-intake.md` row I8): `project-members.spec.mjs` "Role change: …" opens the member's projects list in another browser context and finds the new role. | Spec 7 B6 | S8 st 7 L147 | Unstated | Story 1.12 | DW, story 1.12 entry for rows I4, I8, I9 | low |
 | 24 | `stories.yaml` L28 contradicts D-10 | | PR 19 | S8 st `review-round-1.md` L69 | — | Orchestrator | Not tracked | low |
 | 25 | Codacy edge cases, not checked locally | | PR 19 round 2 | S8 st `review-round-2.md` L30–31, 59 | Kevin | Orchestrator | Not tracked | low |
 | 26 | The origin rule behind a proxy that ends TLS | Inherited. | Intake row 9 | S8 `deferred-intake.md` L39 | — | Stories 2.21 and 2.22 | DW 63 | medium |
@@ -422,7 +422,7 @@ D-n are Claude/K except D-8, which is Kevin's (`S8\decisions.md` L3).
 | 6 | Invitees of a deactivated or demoted administrator must be invited again, and see the general "no longer works" | | D-8 | S9 `decisions.md` L107–110, 146 | Kevin | Story 1.11 (wording) | Not tracked | high |
 | 7 | A cookie rotated away twice within 60 seconds answers `not_signed_in` | | Spec 2 B1/E1/E3 | S9 `decisions.md` L153; st 2 L165, 183 | Claude/K | None | Not tracked | high |
 | 8 | Another account's dead cookie can answer `access_changed` for up to 60 seconds | | Spec 2 E2 | S9 `decisions.md` L154; st 2 L166, 185 | Claude/K | None | Not tracked | high |
-| 9 | Replies to a membership add or role change carry no `active` | | D-7; B3 | S9 `decisions.md` L158; st 3 L123, 141 | Claude/K | Story 1.12 | DW 852 | high |
+| 9 | **Closed 2026-12-06.** Replies to a membership add or role change carry no `active` | Taken by story 1.12 spec 3a (`da7a823`; `deferred-intake.md` row I1, D-11): the replies are unchanged, and the members page reads the members again after every change, so each member's `active` comes from the read. | D-7; B3 | S9 `decisions.md` L158; st 3 L123, 141 | Claude/K | Story 1.12 | DW 852 | high |
 | 10 | A demoted person's Create project form closes with no reason shown | Story 1.10 D-17 (c) left this unruled. | Spec 4 B1; 1.10 D-17 | S9 `decisions.md` L163; st 4 L132, 157; S10 `decisions.md` L145 | Kevin (D-17) | None | Not tracked | high |
 | 11 | An invite or create whose reply arrives after its panel closed is ignored, and the link is never shown | | D-10; spec 4 | S9 `decisions.md` L164; st 4 L133, 158–159; `IA\spec-pr-20-review-round-1.md` L43 | Claude/K | None | Not tracked | medium |
 | 12 | Browser tests break if the second server's administrator has exactly one project | | Spec 4 | S9 `decisions.md` L166; st 4 L124 | Claude/K | None | Not tracked | medium |

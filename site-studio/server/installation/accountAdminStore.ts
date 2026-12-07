@@ -123,11 +123,13 @@ type UsersReadRow = AccountRow & { last_signed_in_at: number | null; two_step_re
 /**
  * The Users read's columns for the accounts aliased `u` (story 1.10, D-2): the bare entry's, the last
  * sign-in, whether a `two_step` row exists and the memberships with a role, counted per account.
+ * Story 1.12 (D-17): only memberships of projects that still exist are counted, as the detail's join does.
  */
 const USERS_READ_COLUMNS = `u.id AS id, u.name AS name, u.email AS email, u.role AS role, u.active AS active, u.version AS version,
        u.last_signed_in_at AS last_signed_in_at, u.two_step_required AS two_step_required,
        EXISTS (SELECT 1 FROM ${TWO_STEP_TABLE} t WHERE t.account_id = u.id) AS two_step,
-       (SELECT COUNT(*) FROM ${PROJECT_MEMBERS_TABLE} m WHERE m.account_id = u.id AND m.role IS NOT NULL) AS project_count`;
+       (SELECT COUNT(*) FROM ${PROJECT_MEMBERS_TABLE} m WHERE m.account_id = u.id AND m.role IS NOT NULL
+          AND EXISTS (SELECT 1 FROM ${PROJECTS_TABLE} p WHERE p.id = m.project_id)) AS project_count`;
 
 function usersReadEntryOf(row: UsersReadRow): UsersReadEntry {
   return {

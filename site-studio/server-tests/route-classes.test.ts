@@ -61,6 +61,8 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   projects: "read",
   project: "read",
   projectCreate: "administratorOnly",
+  // Story 1.12, spec 1 (D-2): the administrator's read of every project.
+  allProjects: "administratorOnly",
   // Story 1.8, spec 3 (D-10): the membership functions.
   projectMembers: "administratorOnly",
   projectMemberAdd: "administratorOnly",

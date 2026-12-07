@@ -173,7 +173,7 @@ async function readJson(response) {
  * One GET of `url` under one deadline, without the app's header (a read needs none); the reply is
  * mapped by `map(status, body, rules)`. Resolves to that, or `{ kind: 'noAnswer' }` when it could not
  * be sent, its body was cut off, its rules could not be loaded, or the deadline passed (the request
- * is then abandoned).
+ * is then abandoned, as it is once the read has ended).
  */
 async function getJson(url, map, { fetcher, timeoutMs, loadRules }) {
   const controller = new AbortController();
@@ -200,6 +200,10 @@ async function getJson(url, map, { fetcher, timeoutMs, loadRules }) {
     return outcome === NO_ANSWER ? { kind: 'noAnswer' } : outcome;
   } finally {
     clearTimeout(timer);
+    // A request still out (its rules could not be loaded first) is abandoned, so none is left
+    // running without a deadline; a read that answered has read its body already (pull request 24,
+    // review round 2).
+    controller.abort();
   }
 }
 
@@ -255,6 +259,20 @@ const NOT_SAVED = 'Not saved: ';
 /** A refused change's line: "Not saved: " and the reason (standing rule 11, D-18). */
 export const notSaved = (reason) => `${NOT_SAVED}${reason}`;
 
+/** How many kept projects the demotion step names before "and ‹n› more" (story 1.12, D-10). */
+const KEPT_NAMED = 10;
+
+/**
+ * The demotion step's added paragraph (story 1.12, D-10, Kevin's; its wording.md): each membership
+ * as "‹project› (‹role›)", the first ten, then "and ‹n› more"; or none.
+ */
+function keptText(projects) {
+  if (projects.length === 0) return 'They are not a member of any project, so they will see none until added.';
+  const named = projects.slice(0, KEPT_NAMED).map((project) => `${project.name} (${DETAIL_MESSAGES.memberRoles[project.role] ?? project.role})`).join(', ');
+  const more = projects.length - KEPT_NAMED;
+  return more > 0 ? `They will keep: ${named} and ${more.toLocaleString('en-GB')} more.` : `They will keep: ${named}.`;
+}
+
 /**
  * The detail's wording (story 1.10's `wording.md`, Page), word for word. A confirmation's text is
  * split only between its question, which is the step's heading, and the rest.
@@ -273,6 +291,10 @@ export const DETAIL_MESSAGES = {
   cancel: 'Cancel',
   projects: 'Projects:',
   memberRoles: { editor: 'Editor', viewer: 'Viewer' },
+  // An administrator's projects and memberships (story 1.12, D-10, Kevin's; its wording.md).
+  allProjectsAdministrator: 'All projects, as an administrator.',
+  memberOf: 'Member of:',
+  memberOfNone: 'Member of: no project.',
   status: {
     rename: 'Name saved.',
     role: 'Role changed.',
@@ -283,13 +305,19 @@ export const DETAIL_MESSAGES = {
     signOut: 'Signed out everywhere.',
   },
   emailUnchanged: 'That is already their email. Nothing was sent.',
-  /** The role step for a change to `role` ('administrator' or 'standard'). */
-  confirmRole: (name, role) => (role === 'administrator'
+  /**
+   * The role step for a change to `role` ('administrator' or 'standard'). A demotion given the
+   * person's memberships as the detail read them (`projects`) adds `kept`, its own paragraph after
+   * the detail (story 1.12, D-10, Kevin's): the projects they keep with their roles, at most ten
+   * named, or that they are a member of none.
+   */
+  confirmRole: (name, role, projects) => (role === 'administrator'
     ? { question: `Make ${name} an administrator?`, detail: 'They will be able to open every project and manage every person.', confirm: 'Make administrator' }
     : {
       question: `Make ${name} a standard user?`,
       detail: 'They keep only the projects they are a member of, and invitations they sent stop working.',
       confirm: 'Make standard user',
+      ...(Array.isArray(projects) ? { kept: keptText(projects) } : {}),
     }),
   confirmDeactivate: (name) => ({
     question: `Deactivate ${name}?`,

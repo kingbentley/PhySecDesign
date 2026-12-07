@@ -1,5 +1,5 @@
 import { viaText } from "../../shared/actor";
-import type { MembershipRole, ProjectReply, ProjectsReply } from "../../shared/projects";
+import { PROJECTS_READ_LIMIT, type AllProjectsReply, type MembershipRole, type ProjectReply, type ProjectsReply } from "../../shared/projects";
 import { OperationRefusal } from "../objects/ObjectBase";
 import type { Gate, GateInput } from "./gate";
 // membershipStore.ts imports this file's collator; each reads the other's export only when called.
@@ -120,6 +120,39 @@ export class ProjectStore {
         createdAt: new Date(row.created_at).toISOString(),
         role: row.role,
       })),
+    };
+  }
+
+  /**
+   * Every project of the installation with its member count (story 1.12, D-2), for Administration's
+   * Projects table. The gate decides for `accepts` (the route is administrator only, so the gate
+   * refuses a standard account; nothing here tests a role). Each project's count is its membership
+   * rows with a role, deactivated accounts and administrators included (D-9, D-13); a removed
+   * member's row has no role and is not counted. The rows are sorted with `sortProjects` and only
+   * then cut to PROJECTS_READ_LIMIT, `projectsTruncated` saying when more exist. Writes nothing.
+   * `decidingClock` as for `listProjects`.
+   */
+  async allProjects(gate: GateInput | null | undefined, accepts: readonly string[], now: number, decidingClock: () => number = () => now): Promise<AllProjectsReply> {
+    const caller = await this.gate.identify(gate);
+    // From here to the return there is no await: the decision and the read are one step.
+    const decideAt = Math.max(now, decidingClock());
+    this.gate.decide(caller, decideAt, accepts);
+    const rows = this.sql
+      .exec<ProjectRow & { member_count: number }>(
+        `SELECT p.id AS id, p.name AS name, p.created_at AS created_at,
+                (SELECT COUNT(*) FROM ${PROJECT_MEMBERS_TABLE} m WHERE m.project_id = p.id AND m.role IS NOT NULL) AS member_count
+           FROM ${PROJECTS_TABLE} p`,
+      )
+      .toArray();
+    const sorted = sortProjects(rows);
+    return {
+      projects: sorted.slice(0, PROJECTS_READ_LIMIT).map((row) => ({
+        id: row.id,
+        name: row.name,
+        createdAt: new Date(row.created_at).toISOString(),
+        memberCount: row.member_count,
+      })),
+      projectsTruncated: sorted.length > PROJECTS_READ_LIMIT,
     };
   }
 

@@ -194,6 +194,14 @@ describe("the Users read", () => {
     assert.deepEqual(outcome, { kind: "noAnswer" });
     assert.equal(signal.aborted, true);
   });
+
+  test("rules that cannot be loaded abandon the request still out, so no read is left running without a deadline (pull request 24, review round 2)", async () => {
+    let signal;
+    const fetcher = (url, init) => { signal = init.signal; return new Promise(() => {}); };
+    const outcome = await readUsers({ fetcher, loadRules: async () => { throw new Error("chunk"); }, timeoutMs: 60_000 });
+    assert.deepEqual(outcome, { kind: "noAnswer" });
+    assert.equal(signal.aborted, true);
+  });
 });
 
 // Spec 6: a user's detail (D-2, D-10, D-15, D-18, D-19, D-20; wording.md).
@@ -280,6 +288,47 @@ describe("the detail's wording", () => {
   });
 });
 
+// Story 1.12, spec 4: an administrator's memberships and the demotion step's kept projects (D-10,
+// Kevin's; story 1.12's wording.md, "A user's detail").
+describe("story 1.12: an administrator's memberships in the detail (D-10)", () => {
+  const memberships = (count) => Array.from({ length: count }, (_, index) => ({
+    id: `p${index + 1}`, name: `Project ${String(index + 1).padStart(2, "0")}`, role: index % 2 === 0 ? "editor" : "viewer",
+  }));
+
+  test("the administrator's lines are wording.md's, word for word", () => {
+    assert.equal(`${DETAIL_MESSAGES.projects} ${DETAIL_MESSAGES.allProjectsAdministrator}`, "Projects: All projects, as an administrator.");
+    assert.equal(DETAIL_MESSAGES.memberOf, "Member of:");
+    assert.equal(DETAIL_MESSAGES.memberOfNone, "Member of: no project.");
+  });
+
+  test("the demotion step keeps its text, and adds the kept projects as its own paragraph, each with its role", () => {
+    const step = DETAIL_MESSAGES.confirmRole("Bo", "standard", [
+      { id: "a", name: "Alpha", role: "editor" },
+      { id: "b", name: "Beta", role: "viewer" },
+    ]);
+    assert.equal(`${step.question} ${step.detail}`, "Make Bo a standard user? They keep only the projects they are a member of, and invitations they sent stop working.");
+    assert.equal(step.confirm, "Make standard user");
+    assert.equal(step.kept, "They will keep: Alpha (Editor), Beta (Viewer).");
+  });
+
+  test("with no membership, the step says they will see none until added", () => {
+    assert.equal(DETAIL_MESSAGES.confirmRole("Bo", "standard", []).kept, "They are not a member of any project, so they will see none until added.");
+  });
+
+  test("more than ten: the first ten named, then \"and ‹n› more\"", () => {
+    const kept = DETAIL_MESSAGES.confirmRole("Bo", "standard", memberships(12)).kept;
+    const named = memberships(10).map((project) => `${project.name} (${project.role === "editor" ? "Editor" : "Viewer"})`).join(", ");
+    assert.equal(kept, `They will keep: ${named} and 2 more.`);
+    assert.ok(!kept.includes("Project 11"));
+    assert.equal(DETAIL_MESSAGES.confirmRole("Bo", "standard", memberships(10)).kept, `They will keep: ${named}.`);
+  });
+
+  test("a promotion, or a step built without the memberships, has no kept paragraph", () => {
+    assert.equal(DETAIL_MESSAGES.confirmRole("Bo", "administrator", memberships(2)).kept, undefined);
+    assert.equal(DETAIL_MESSAGES.confirmRole("Bo", "standard").kept, undefined);
+  });
+});
+
 describe("the detail read's reply", () => {
   test("a declared reply is the person, memberships included", () => {
     assert.deepEqual(detailOutcome(200, DETAIL, DETAIL_SCHEMA), { kind: "detail", person: DETAIL });
@@ -328,6 +377,14 @@ describe("the detail read", () => {
     assert.deepEqual(await readDetail("u1", { fetcher: async () => { throw new TypeError("network"); }, loadRules: loadDetailRules }), { kind: "noAnswer" });
     const outcome = await readDetail("u1", { fetcher: () => new Promise(() => {}), loadRules: loadDetailRules, timeoutMs: 20 });
     assert.deepEqual(outcome, { kind: "noAnswer" });
+  });
+
+  test("rules that cannot be loaded abandon the request still out, so no read is left running without a deadline (pull request 24, review round 2)", async () => {
+    let signal;
+    const fetcher = (url, init) => { signal = init.signal; return new Promise(() => {}); };
+    const outcome = await readDetail("u1", { fetcher, loadRules: async () => { throw new Error("chunk"); }, timeoutMs: 60_000 });
+    assert.deepEqual(outcome, { kind: "noAnswer" });
+    assert.equal(signal.aborted, true);
   });
 });
 

@@ -1,0 +1,62 @@
+- id: "1"
+  title: The Projects read
+  description: >-
+    A new administrator-only read of every project with its member count, capped at 2,000, and a Users-read
+    projectCount that ignores removed projects. Supports criteria 2, 3 and 5.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Frozen 2026-12-06 on the rulings; ready-for-dev. Builds to D-2, D-9 (counts include administrators), D-13
+    (counts include deactivated members), D-15, D-17. Files as the story file lists; deferred row I2, and D-2's own
+    table cap (I3 itself is handed on to story 2.1, D-3). Every test that lists the installation's operations gains
+    the new one. No record shape changes, so no installation is re-created.
+- id: "2"
+  title: Projects in Administration
+  description: >-
+    Projects in the left-hand list, the Projects table at its own address and Create project there, through a form
+    extracted from the projects list. Owns criteria 1 and 2; supports 5.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Frozen 2026-12-06 on the rulings; ready-for-dev. Builds to D-1, D-2 (page), D-4, D-14 (the Projects address for
+    a standard user). Needs spec 1. Files as the story file lists; deferred rows I6 (Create project's fallback), I7
+    (guard on the new page). Browser files admin-projects, administration, projects, membership, users-invite and
+    account-state together in one invocation per browser project, alone on the machine.
+- id: "3a"
+  title: The members page, adding and roles
+  description: >-
+    The members page at a project's address with its reads, the members table, Add a member and Make Editor /
+    Make Viewer, administrators among members, and the members client's whole outcome mapping. Owns criterion 3.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Frozen 2026-12-06 on the rulings; ready-for-dev. Builds to D-5, D-6, D-7, D-9, D-11, D-12 (client mapping;
+    stale, demoted and read outcomes), D-13, D-1 (members view reads), D-18 (member names). Kevin's: D-9. Needs
+    spec 2. Split from the former spec 3 (id retired) on 2026-12-06; spec 3b extends the same files. Deferred rows
+    I1, I4, I8, I9 (stale). Browser files project-members, admin-projects, membership, projects, administration and
+    users-invite together in one invocation per browser project, alone on the machine.
+- id: "3b"
+  title: Removing, and the remaining outcomes
+  description: >-
+    Remove with its confirmation that earlier entries stay, no answer with its landed check, held controls, the
+    members view's refresh and focus guard, and the standard Editor test. Owns criteria 4 and 5.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Frozen 2026-12-06 on the rulings; ready-for-dev. Builds to D-8, D-12 (no answer, held controls, mocked
+    outcomes), D-14, D-1 (refresh), D-9 (Remove's lines). Kevin's: D-9. Needs spec 3a, in the same files. Deferred
+    rows I7 (its page), I9 (no answer). Browser files project-members, admin-projects, membership, projects,
+    administration and users-invite together in one invocation per browser project, alone on the machine.
+- id: "4"
+  title: Administrators' memberships in a user's detail
+  description: >-
+    A user's detail names an administrator's memberships, the demotion step says which projects they keep, and each
+    membership links to the project's members; the detail's focus effect gains the open-modal guard. Supports
+    CAP-6.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Frozen 2026-12-06 on the rulings; ready-for-dev. Builds to D-10, D-18 (detail links), in full. Kevin's: D-10.
+    Needs spec 3b. Files as the story file lists; deferred rows I5, I7. Browser files user-detail,
+    user-detail-security, administration and project-members together in one invocation per browser project, alone
+    on the machine.

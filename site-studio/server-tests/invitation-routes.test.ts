@@ -748,6 +748,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       projects: () => ({}),
       projectCreate: (_secret, _installed, two) => ({ accountId: two.accountId, name: "Head office" }),
       project: (_secret, _installed, two) => ({ id: two.projectId }),
+      // Story 1.12, spec 1: the administrator's read of every project.
+      allProjects: () => ({}),
       // Story 1.8, spec 3: the members read (its project in the query string), the add, the role
       // change and the removal, each by and of the administrator.
       projectMembers: (_secret, _installed, two) => ({ projectId: two.projectId }),
@@ -819,6 +821,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
     expect(reaching("createProject")).toEqual(["projectCreate"]);
     expect(reaching("listProjects")).toEqual(["projects"]);
     expect(reaching("projectRecord")).toEqual(["project"]);
+    // Story 1.12, spec 1: the read of every project reaches its own operation only.
+    expect(reaching("listAllProjects")).toEqual(["allProjects"]);
     // Story 1.8, spec 3: each membership route reaches its own operation only (the role change's and
     // the removal's preparing add runs before the calls are counted).
     expect(reaching("projectMembers")).toEqual(["projectMembers"]);

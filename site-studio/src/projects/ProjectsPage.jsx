@@ -2,10 +2,12 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { Plus, WarningCircle } from '@phosphor-icons/react';
 import { BrandMark } from '../BrandMark.jsx';
 import { AccountMenu, PendingNotice } from '../AccountMenu.jsx';
-import { PROJECT_NAME_MAX, projectNameField } from '../../shared/projects.ts';
-import { PROJECTS_MESSAGES as TEXT, createProject, createdLine, readProjects } from './projectsClient.js';
+import { PROJECTS_MESSAGES as TEXT, createdLine, readProjects } from './projectsClient.js';
+import { CreateProjectForm, Line } from './CreateProjectForm.jsx';
 import { LIST_PATH, currentPath, projectPath, replaceAddress } from './projectAddress.js';
-import './projects.css';
+// The list page's own rules; the buttons and the form are styled by projects.css, which
+// CreateProjectForm.jsx imports (story 1.12, D-4).
+import './projectsList.css';
 
 // The projects list (S-28; story 1.7, spec 3; CAP-1, CAP-2, CAP-4; D-5, D-6, D-7, D-9, D-12). Shown
 // for every signed-in address but a project's, /invite and /setup (main.jsx's `Signed`). It carries
@@ -20,105 +22,9 @@ import './projects.css';
 // /projects. Not a landing, any address other than /projects is replaced by /projects at once and
 // the list never redirects. Project links and the menu's Projects are ordinary links: each is a
 // full page load.
-
-/** The field's check, with the shared rule (CA-21, D-13): the message, or ''. */
-function nameFault(value) {
-  if (projectNameField.safeParse(value).success) return '';
-  return [...value.trim().normalize('NFC')].length > PROJECT_NAME_MAX ? TEXT.nameTooLong : TEXT.nameEmpty;
-}
-
-/** A line that is announced each time it is set, even with the same text (the key remounts it). */
-function Line({ line, role, className }) {
-  return (
-    <div className={className} role={role}>
-      {line && <p key={line.at}>{line.message}</p>}
-    </div>
-  );
-}
-
-/**
- * The Create project form (D-9): opened in place at the top of the list, never a dialog. `onCreated`
- * gets the project the reply names; `onUnsettled` is told when the create got no answer (the list
- * is read again); `onLateSuccess` when a create that got no answer later succeeded.
- */
-function CreateForm({ accountId, onCancel, onCreated, onUnsettled, onLateSuccess, onSessionLost, onAccountChanged }) {
-  const fieldId = useId();
-  const field = useRef(null);
-  const [name, setName] = useState('');
-  const [error, setError] = useState('');
-  const [alert, setAlert] = useState(null);
-  const [sending, setSending] = useState(false);
-  const inFlight = useRef(false);
-  const live = useRef(true);
-  useEffect(() => {
-    live.current = true;
-    return () => { live.current = false; };
-  }, []);
-  useLayoutEffect(() => { field.current?.focus(); }, []);
-
-  async function submit(event) {
-    event.preventDefault();
-    if (inFlight.current) return;
-    const fault = nameFault(name);
-    setError(fault);
-    setAlert(null);
-    if (fault) { field.current?.focus(); return; }
-    inFlight.current = true;
-    setSending(true);
-    let result;
-    let lost = null;
-    try {
-      result = await createProject({ accountId, name }, { onLateSuccess });
-      // Nothing is shown until the session read answers (story 1.6's E1).
-      if (result.kind === 'signedOut') lost = await onSessionLost(result.message);
-      // Still sending until the success is handled (the list read again, then the form closed), so a
-      // second press cannot create the project twice (review round 1).
-      if (result.kind === 'created' && live.current) await onCreated(result.project);
-    } finally {
-      inFlight.current = false;
-      if (live.current) setSending(false);
-    }
-    // The session read after `account_changed` (E11) or a demoted administrator's create (story 1.9's
-    // D-10, review finding E11) is the page's: it runs even when the form has closed meanwhile, so the
-    // page learns the new account or role at once (pull request 20, review round 1, finding 1).
-    if (result.kind === 'accountChanged' || result.kind === 'adminOnly') onAccountChanged?.();
-    if (!live.current || result.kind === 'created') return;
-    if (result.kind === 'field') {
-      setError(result.message);
-      field.current?.focus();
-      return;
-    }
-    if (result.kind === 'signedOut') {
-      if (lost) setAlert({ message: lost, at: Date.now() });
-      return;
-    }
-    setAlert({ message: result.message, at: Date.now() });
-    if (result.kind === 'noAnswer') onUnsettled();
-  }
-
-  const hintId = `${fieldId}-hint`;
-  const errorId = `${fieldId}-error`;
-  return (
-    <form className="projects-form" noValidate onSubmit={submit} aria-label={TEXT.create}>
-      <Line line={alert} role="alert" className="projects-form-alert"/>
-      <div className="projects-field">
-        <label htmlFor={fieldId}>{TEXT.nameLabel}</label>
-        <p id={hintId} className="projects-hint">{TEXT.nameHint}</p>
-        {error && <p id={errorId} className="projects-field-error">{error}</p>}
-        <input
-          id={fieldId} ref={field} type="text" autoComplete="off" value={name}
-          onChange={(event) => { setName(event.target.value); setError(''); }}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={[error ? errorId : null, hintId].filter(Boolean).join(' ')}
-        />
-      </div>
-      <div className="projects-form-actions">
-        <button type="submit" className="projects-button" disabled={sending}>{sending ? TEXT.sending : TEXT.send}</button>
-        <button type="button" className="projects-button secondary" disabled={sending} onClick={onCancel}>{TEXT.cancel}</button>
-      </div>
-    </form>
-  );
-}
+//
+// The Create project form and its line are in CreateProjectForm.jsx, shared with Administration's
+// Projects table (story 1.12, D-4).
 
 /**
  * The page. `account` is `{ name, role, accountId }` as the session shows it; `landing` whether this
@@ -369,7 +275,7 @@ export default function ProjectsPage({
           </button>
         )}
         {canCreate && formOpen && (
-          <CreateForm
+          <CreateProjectForm
             accountId={account.accountId} onCancel={closeForm} onCreated={created} onUnsettled={() => read()} onLateSuccess={() => read()}
             onSessionLost={sessionLost} onAccountChanged={onAccountChanged}
           />

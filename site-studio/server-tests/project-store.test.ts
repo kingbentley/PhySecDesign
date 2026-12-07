@@ -414,8 +414,9 @@ describe("a standard member's list and record (story 1.8: criterion 15, supporti
 });
 
 describe("the routes each operation accepts (story 1.8, D-2; spec 4)", { timeout: 120_000 }, () => {
-  it("listProjects, createProject, projectRecord, createInvitation and cancelInvitation each accept only their own route, and refuse another route's gate input, none, or the old cookies input, writing nothing", async () => {
-    expect(PROJECT_ROUTES).toEqual({ listProjects: ["projects"], createProject: ["projectCreate"], projectRecord: ["project"] });
+  it("listProjects, createProject, projectRecord, listAllProjects, createInvitation and cancelInvitation each accept only their own route, and refuse another route's gate input, none, or the old cookies input, writing nothing", async () => {
+    // Story 1.12, spec 1 (D-2) adds the read of every project.
+    expect(PROJECT_ROUTES).toEqual({ listProjects: ["projects"], createProject: ["projectCreate"], projectRecord: ["project"], listAllProjects: ["allProjects"] });
     // Story 1.11 (D-10) adds cancelling one invitation, swept here with the invite.
     expect(INVITATION_ROUTES).toEqual({ createInvitation: ["invite"], cancelInvitation: ["invitationCancel"] });
     const admin = await gateAdministrator("project-store-accepts");
@@ -438,12 +439,13 @@ describe("the routes each operation accepts (story 1.8, D-2; spec 4)", { timeout
       listProjects: {},
       createProject: { name: "Not made" },
       projectRecord: {},
+      listAllProjects: {},
       createInvitation: { email: "not.invited@acme.test", name: "Not Invited", role: "standard" },
       cancelInvitation: { linkId: liveLinkId },
     };
     const accepted: Record<string, readonly string[]> = { ...PROJECT_ROUTES, ...INVITATION_ROUTES };
     // Every gated production route these four serve or sit beside, a membership route, and the gate's own test routes.
-    const others = ["projects", "project", "projectCreate", "invite", "invitationCancel", "accountResetLinkCancel", "projectMembers", "projectMemberAdd", "testProjectRead", "testProjectChange"];
+    const others = ["projects", "project", "projectCreate", "allProjects", "invite", "invitationCancel", "accountResetLinkCancel", "projectMembers", "projectMemberAdd", "testProjectRead", "testProjectChange"];
     const rows = () =>
       runInDurableObject(admin.installed.stub, (_instance, state) =>
         JSON.stringify([PROJECTS_TABLE, INVITATIONS_TABLE].map((table) => state.storage.sql.exec(`SELECT * FROM ${table} ORDER BY 1`).toArray())),
@@ -497,7 +499,7 @@ describe("restore (supporting 13, standing rule 9)", () => {
     await created(name, { cookies, accountId: adminId, name: "Head office" }, T0);
     const before = await rowsOf(name);
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()]);
-    expect(operations).toEqual(expect.arrayContaining(["createProject", "listProjects", "projectRecord"]));
+    expect(operations).toEqual(expect.arrayContaining(["createProject", "listProjects", "projectRecord", "listAllProjects"]));
     expect(operations.some((operation) => /restore|revision/i.test(operation))).toBe(false);
     // Survives the object's restart unchanged.
     await evictDurableObject(stubFor(name));

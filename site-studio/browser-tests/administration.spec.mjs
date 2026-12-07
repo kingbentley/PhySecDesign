@@ -186,14 +186,16 @@ test("Open: an administrator's menu offers Administration above My account; it o
     // The tab's title (wording.md; whole-story review, ruling 4).
     await expect(page).toHaveTitle("Administration · Site Survey Design");
     const list = page.getByRole("navigation", { name: "Administration" });
-    await expect(list.getByRole("link")).toHaveText(["Users"]);
+    // Story 1.12 (D-1) adds Projects after Users.
+    await expect(list.getByRole("link")).toHaveText(["Users", "Projects"]);
     await expect(list.getByRole("link", { name: "Users" })).toHaveAttribute("aria-current", "page");
     await expect(usersHeading(page)).toBeVisible();
     await expect(usersTable(page)).toBeVisible();
     await expect(rowFor(page, admin.email)).toHaveCount(1);
     await menuButton(page).click();
     await expect(administrationItem(page)).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("link", { name: "Projects" })).not.toHaveAttribute("aria-current", "page");
+    // The account menu's Projects, scoped: the left-hand list has a Projects link too (story 1.12, D-1).
+    await expect(page.getByRole("group", { name: "Account" }).getByRole("link", { name: "Projects" })).not.toHaveAttribute("aria-current", "page");
     await page.keyboard.press("Escape");
     // Only the table's own region scrolls sideways, never the page (a phone in webkit-iphone).
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "no sideways scroll of the page").toBe(true);

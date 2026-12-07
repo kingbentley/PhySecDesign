@@ -104,30 +104,61 @@ const ResetPasswordPage = lazy(() => import("./admin/ResetPasswordPage.jsx"));
 // page the same retry), as the sign-in page's is (`loadSignIn`); a second failure shows the page's
 // load failure.
 const importProjectsPage = () => import("./projects/ProjectsPage.jsx");
-const ProjectsPage = lazy(() => importProjectsPage().catch(() => retryPage(importProjectsPage, "ProjectsPage")));
+const ProjectsPage = lazy(() => loadPage(importProjectsPage, "ProjectsPage"));
 const importProjectPage = () => import("./projects/ProjectPage.jsx");
-const ProjectPage = lazy(() => importProjectPage().catch(() => retryPage(importProjectPage, "ProjectPage")));
+const ProjectPage = lazy(() => loadPage(importProjectPage, "ProjectPage"));
 // Administration (story 1.10, spec 4) loads at an address under /administration, with the same retry.
 const importAdministrationPage = () => import("./admin/AdministrationPage.jsx");
-const AdministrationPage = lazy(() => importAdministrationPage().catch(() => retryPage(importAdministrationPage, "AdministrationPage")));
+const AdministrationPage = lazy(() => loadPage(importAdministrationPage, "AdministrationPage"));
 // Story 1.11, spec 7 (D-14, D-17): the set-up-only dialog and the two-step offer after a sign-in load
 // only when one is due, so the prototype's bundle does not carry the set-up's code.
 // A failed load is tried once more, as the pages' are (`retryPage`).
 const importTwoStepDialogs = () => import("./account/TwoStepRequiredDialog.jsx");
-const loadTwoStepDialogs = () => importTwoStepDialogs().catch(() => retryPage(importTwoStepDialogs, "TwoStepRequiredDialog"));
+const loadTwoStepDialogs = () => loadPage(importTwoStepDialogs, "TwoStepRequiredDialog");
 const TwoStepRequiredDialog = lazy(loadTwoStepDialogs);
 const TwoStepOfferDialog = lazy(() => loadTwoStepDialogs().then((module) => ({ default: module.TwoStepOfferDialog })));
 
+// Every stylesheet link that has failed to load, seen as it fails: an error event does not bubble,
+// so it is caught on its way down to the link. `retryPage` asks for each again, so a stylesheet of a
+// chunk the page shares with another (`CreateProjectForm-*.css`, story 1.12's spec 2) is retried too
+// (story 1.12, whole-story review, finding 1).
+const failedStylesheets = new Set();
+document.addEventListener("error", (event) => {
+  const link = event.target;
+  if (link instanceof HTMLLinkElement && link.rel === "stylesheet") failedStylesheets.add(link);
+}, true);
+
+/**
+ * A page's code (`importer`, whose chunk is named `name`), with its one retry (`retryPage`). The
+ * stylesheets that had failed before this load are noted, so those that fail during it (a chunk the
+ * page shares with another, such as `CreateProjectForm-*.css`) count as the page's own on the retry
+ * (pull request 24, review round 1).
+ */
+function loadPage(importer, name) {
+  const failedBefore = new Set(failedStylesheets);
+  return importer().catch(() => retryPage(importer, name, failedBefore));
+}
+
 /**
  * The one retry of a page's code (`importer`, whose chunk is named `name`). The build's preload asks
- * for each stylesheet once per document, so the page's stylesheets are asked for again here, each
- * with a query added (a failed one is then loaded, a loaded one fetched again harmlessly), and the
- * code is asked for again: when only a stylesheet failed, the code is already loaded. A failed import
- * of the code itself is kept as failed for the life of the document, so if asking again fails, the
- * code is asked for with a query added, which the browser fetches afresh, as `loadSignIn` does.
+ * for each stylesheet once per document, so the page's stylesheets, and every other stylesheet that
+ * failed to load, are asked for again here, each with a query added (a failed one is then loaded, a
+ * loaded one fetched again harmlessly), and the code is asked for again: when only a stylesheet
+ * failed, the code is already loaded. A failed import of the code itself is kept as failed for the
+ * life of the document, so if asking again fails, the code is asked for with a query added, which
+ * the browser fetches afresh, as `loadSignIn` does. `failedBefore` holds the stylesheets that had
+ * failed before the page's own load began.
  */
-async function retryPage(importer, name) {
-  await Promise.all([...document.querySelectorAll(`link[rel="stylesheet"][href*="${name}"]`)].map(reloadStylesheet));
+async function retryPage(importer, name, failedBefore) {
+  const own = [...document.querySelectorAll(`link[rel="stylesheet"][href*="${name}"]`)];
+  const failed = [...failedStylesheets].filter((link) => link.isConnected && !own.includes(link));
+  // The page's own stylesheets, and every one that failed during the page's own load (one it needs
+  // from a shared chunk, which the build's preload will not ask for again), must load again for the
+  // retry to go on (pull request 24, review round 1). One that had failed earlier, for another page,
+  // does not stop it (review of the fix round, finding 1).
+  const required = [...own, ...failed.filter((link) => !failedBefore.has(link))];
+  const earlier = failed.filter((link) => failedBefore.has(link));
+  await Promise.all([...required.map(reloadStylesheet), Promise.allSettled(earlier.map(reloadStylesheet))]);
   try {
     return await importer();
   } catch (error) {
@@ -145,8 +176,16 @@ function reloadStylesheet(link) {
     const fresh = document.createElement("link");
     fresh.rel = "stylesheet";
     fresh.href = address.href;
-    fresh.addEventListener("load", () => { link.remove(); resolve(); }, { once: true });
-    fresh.addEventListener("error", () => { fresh.remove(); reject(new Error("A page's stylesheet could not be loaded.")); }, { once: true });
+    fresh.addEventListener("load", () => {
+      failedStylesheets.delete(link);
+      link.remove();
+      resolve();
+    }, { once: true });
+    fresh.addEventListener("error", () => {
+      failedStylesheets.delete(fresh);
+      fresh.remove();
+      reject(new Error("A page's stylesheet could not be loaded."));
+    }, { once: true });
     link.after(fresh);
   });
 }
