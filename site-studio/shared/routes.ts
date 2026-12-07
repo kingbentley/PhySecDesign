@@ -25,6 +25,7 @@ import {
   resetLinkUseReply,
 } from "./resetLink";
 import {
+  allProjectsReply,
   projectCreateReply,
   projectIdField,
   projectMemberAddInput,
@@ -764,6 +765,19 @@ export const ROUTES = {
     summary: "A project's identifier and name, for a signed-in account that may open it.",
     class: "read",
     projectField: "id",
+  }),
+  // Every project with its member count (story 1.12, D-2), for Administration's Projects table:
+  // administrator only, naming no project. A GET, so it records no use and takes no page binding.
+  allProjects: declareRoute({
+    id: "allProjects",
+    method: "GET",
+    path: "/api/v1/projects/all",
+    input: z.object({}).strict(),
+    reply: allProjectsReply,
+    summary:
+      "Every project of this installation, for a signed-in administrator: each project's identifier, name, creation time " +
+      "and number of members, sorted by name, then creation time; at most 2,000, saying when more exist.",
+    class: "administratorOnly",
   }),
   // Project membership (story 1.8, D-10): administrator only, the project in `projectId`, checked by
   // the gate after the role, so a standard user learns nothing about the id (D-3). The read is a GET,

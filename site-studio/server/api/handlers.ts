@@ -47,7 +47,7 @@ import {
 } from "../installation/invitationStore";
 import type { FirstAdministratorCreated, SetupAttemptCounted } from "../installation/setupStore";
 import type { ProjectCreated, ProjectsListed } from "../installation/projectStore";
-import type { ProjectMember, ProjectMembersReply, ProjectReply } from "../../shared/projects";
+import type { AllProjectsReply, ProjectMember, ProjectMembersReply, ProjectReply } from "../../shared/projects";
 import type { AccountDetailReply, AccountEntry, AccountsReply, UsersReadEntry, UsersReadInvitation, UsersReadResetLink } from "../../shared/accounts";
 import type { ResetLinkInfo, ResetLinkIssued } from "../installation/resetLinkStore";
 import type {
@@ -911,6 +911,21 @@ export const HANDLERS: RouteHandlers = {
     const record = await callObject<ProjectReply>(namespace, id, "projectRecord", { gate: context.gate }, { idempotent: true });
     if (!record.ok) return record;
     return { ok: true, value: { id: record.value.id, name: record.value.name } };
+  },
+
+  // Every project with its member count (story 1.12, D-2): read-only, so retried once after a bare
+  // reset; a GET, so no use is recorded. The object's gate refuses a standard account.
+  async allProjects(_input, env, context) {
+    const { namespace, id } = installation(env);
+    const listed = await callObject<AllProjectsReply>(namespace, id, "listAllProjects", { gate: context.gate }, { idempotent: true });
+    if (!listed.ok) return listed;
+    return {
+      ok: true,
+      value: {
+        projects: listed.value.projects.map(({ id: projectId, name, createdAt, memberCount }) => ({ id: projectId, name, createdAt, memberCount })),
+        projectsTruncated: listed.value.projectsTruncated,
+      },
+    };
   },
 
   // Project membership (story 1.8, D-10). Each passes the router's gate input unchanged (the project

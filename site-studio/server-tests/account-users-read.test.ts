@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { USERS_READ_LIMIT } from "../shared/accounts";
 import { ROUTES } from "../shared/routes";
 import { INVITATIONS_TABLE } from "../server/installation/invitationStore";
+import { PROJECTS_TABLE } from "../server/installation/projectStore";
 import { USERS_TABLE } from "../server/installation/setupStore";
 import {
   completeSetup,
@@ -368,6 +369,23 @@ describe("the Users read (story 1.10, D-2, D-5)", { timeout: 300_000 }, () => {
     const read = await answer(await detail(admin, mo.accountId));
     // Story 1.11 (D-19): no reset link waits for Mo.
     expect(read).toEqual({ status: 200, body: { ...entry, projects: [{ id: south, name: "South yard", role: "viewer" }], resetLink: null } });
+  });
+
+  it("counts only memberships of projects that exist: a project row deleted directly takes its membership out of projectCount, as the detail already leaves it out (story 1.12, D-17)", async () => {
+    const admin = await gateAdministrator("users-read:removed-project");
+    const mo = await gateAccountOn(admin.installed, { email: "mo@acme.test", name: "Mo Member" });
+    const kept = await projectCreatedBy(admin, "Kept yard");
+    const gone = await projectCreatedBy(admin, "Gone yard");
+    await insertMembership(admin.installed, { projectId: kept, accountId: mo.accountId, role: "editor" });
+    await insertMembership(admin.installed, { projectId: gone, accountId: mo.accountId, role: "viewer" });
+    expect((await entryOf(admin, mo.accountId))!.projectCount).toBe(2);
+
+    // No route removes a project yet: the row is deleted directly, its membership row left behind.
+    await runInDurableObject(admin.installed.stub, (_instance, state) => void state.storage.sql.exec(`DELETE FROM ${PROJECTS_TABLE} WHERE id = ?`, gone));
+    const entry = (await entryOf(admin, mo.accountId))!;
+    expect(entry.projectCount).toBe(1);
+    const read = await answer(await detail(admin, mo.accountId));
+    expect(read).toMatchObject({ status: 200, body: { projectCount: 1, projects: [{ id: kept, name: "Kept yard", role: "editor" }] } });
   });
 
   it("lists only live invitations, by email, each with the name stored when it was sent as invitedBy and no secret or hash; expired, cancelled and used ones are left out", async () => {

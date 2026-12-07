@@ -1231,6 +1231,7 @@ describe("restore (standing rule 9)", () => {
       "invitationInfo",
       "issueResetLink",
       "listAccounts",
+      "listAllProjects",
       "listProjects",
       "projectMembers",
       "projectRecord",

@@ -719,6 +719,8 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       projects: () => get(installed.env, ROUTES.projects.path, { cookies }),
       projectCreate: () => post(installed.env, ROUTES.projectCreate.path, { accountId: "another-account", name: "Head office" }, { cookies }),
       project: () => get(installed.env, `${ROUTES.project.path}?id=${crypto.randomUUID()}`, { cookies }),
+      // Story 1.12, spec 1: the administrator's read of every project; it holds no secret or code.
+      allProjects: () => get(installed.env, ROUTES.allProjects.path, { cookies }),
       // Story 1.8, spec 3: the members read of an unknown project, and each change refused
       // account_changed (nothing written); none holds a secret or a code.
       projectMembers: () => get(installed.env, `${ROUTES.projectMembers.path}?projectId=${crypto.randomUUID()}`, { cookies }),
