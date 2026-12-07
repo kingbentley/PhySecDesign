@@ -8,6 +8,7 @@ import { UsersTable } from './UsersTable.jsx';
 import { UnusedLinks } from './UnusedLinks.jsx';
 import { UserDetail } from './UserDetail.jsx';
 import { ProjectsAdmin } from './ProjectsAdmin.jsx';
+import { ProjectMembers } from './ProjectMembers.jsx';
 import { PROJECTS_ADMIN_MESSAGES } from './projectsAdminClient.js';
 import './administration.css';
 
@@ -27,11 +28,12 @@ import './administration.css';
 // Projects (story 1.12, spec 2; D-1, D-2, D-4): the left-hand list holds Users then Projects, the
 // current one marked `aria-current="page"` on its own table and `"true"` at a detail or a project's
 // members. /administration/projects shows the Projects table (`ProjectsAdmin.jsx`), which reads
-// every project itself; /administration/projects/<id> names a project's members (spec 3a draws
-// them; until then only Back to Projects shows there), and a segment there that is not a project
-// identifier is replaced by /administration/projects. The page's Users read runs only at the Users
-// and detail views. The latch, the tab's title and the standard user's text apply unchanged at the
-// new addresses, so a standard user there sends no Administration request.
+// every project itself; /administration/projects/<id> shows a project's members in its place
+// (`ProjectMembers.jsx`, spec 3a), which reads the project, its members and the people itself, and a
+// segment there that is not a project identifier is replaced by /administration/projects. The
+// page's Users read runs only at the Users and detail views. The latch, the tab's title and the
+// standard user's text apply unchanged at the new addresses, so a standard user there sends no
+// Administration request.
 //
 // The latch (D-17, Kevin's ruling): the page decides whether it was opened by an administrator when
 // it mounts, from the session's role, and keeps that while it stays mounted. A promotion seen on a
@@ -352,10 +354,12 @@ export default function AdministrationPage({
               onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}
             />
           ) : view.view === 'members' ? (
-            // A project's members (spec 3a replaces this branch): until then only the way back.
-            <div className="administration-section">
-              <p className="projects-admin-back"><a href={PROJECTS_PATH}>{PROJECTS_ADMIN_MESSAGES.backToProjects}</a></p>
-            </div>
+            // A project's members (story 1.12, spec 3a; D-5), keyed by the project, so another project's
+            // address mounts it afresh.
+            <ProjectMembers
+              key={view.projectId} projectId={view.projectId} account={account} standardOnly={standardOnly}
+              onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}
+            />
           ) : detailId !== null ? (
             <div className="administration-section">
               <UserDetail

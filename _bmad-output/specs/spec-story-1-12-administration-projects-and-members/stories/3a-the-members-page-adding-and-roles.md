@@ -2,7 +2,7 @@
 title: "Story 1.12, spec 3a: The members page, adding and roles"
 type: 'feature'
 created: '2026-12-06'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '8ea67c1'
 story_key: '1-12-administration-projects-and-members'
@@ -72,8 +72,8 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] Unit tests and browser tests first.
-- [ ] The client (complete); the page; add and role change.
+- [x] Unit tests and browser tests first.
+- [x] The client (complete); the page; add and role change.
 
 **Acceptance Criteria:**
 - Criterion 3 (add, change): → "Open", "Add Editor; add Viewer", "Role change". (Its remove part is spec 3b's "Remove".)
@@ -88,3 +88,48 @@ context:
 ## Done looks like
 
 The matrix passes in both projects with axe clean, and the six named files pass together.
+
+## Review Triage Log
+
+Review of 2026-12-06: three layers, each a subagent on Opus (`opus`) at medium effort (Kevin's explicit instruction): Blind Hunter (15 findings, floor 10), Edge Case Hunter (4), Verification Gap (3 gaps, 1 other finding). The diff was taken from `ba88b9d` (the tip of `story/1.12` this worktree was cut from), untracked files included, not from the frontmatter's `baseline_commit` `8ea67c1`, which predates spec 1 and was kept as the workflow requires. Every finding has one row. B = Blind Hunter, E = Edge Case Hunter, V = Verification Gap.
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| B1 | With the members read failed and the project read answered `project_not_found`, the page shows "Project not found" with no Try again | medium | True: `notFoundMessage` took the project read's answer once the members read was not loading, a failure included; a transient members failure (or a demoted non-member whose members read did not answer) was a dead end | patch: the project read's answer also waits while the members read is `failed`, so its failure line and Try again show |
+| B2 | The `h2` is empty while the project read is out and after it fails | low | True, and as ruled: D-5 and `wording.md` ("empty until the project read answers"); any other text would be text `wording.md` does not give (Ask First). The failure line and Try again sit under it | rejected (as specified) |
+| B3 | A read answered with another known refusal (`refused`) shows the connection line, not its own message | low | True, and the same as story 1.10's Users read and spec 2's Projects read (spec 2's B3): such refusals meet a GET only in misuse | rejected (matches the reads the page copies) |
+| B4 | The no-answer line ("The members were read again…") shows before the read runs; `noAnswerUnread` is unused | low | True, but the no-answer path (the landed check and the second line) is spec 3b's by the frozen intent ("Remove, no answer … are spec 3b's"); 3a only reads again | rejected (spec 3b's; noted for its builder) |
+| B5 | A change answered `not_signed_in` whose session read resolves null shows no line | false | `onSessionLost` resolves null when story 1.6's dialog opened and the refusal's message when the read cannot be checked; `UserDetail.jsx` (`case 'signedOut'`, line 511) does exactly this | rejected |
+| B6 | Read again clears the line and focuses Members even when its members read failed | low | True: focus landed on a heading above the failure alert. A direct correction | patch: focus the members Try again when that read did not answer |
+| B7 | No browser test of a failed project read, a change answered `project_not_found`, or a no-answer change | low | The first is V2 (patched). `project_not_found` on a change is reachable only by a direct write (SPEC Assumptions) and no answer is spec 3b's; both mappings are unit-tested in `members-client.test.mjs` | patch (as V2); the rest rejected |
+| B8 | The cap line and "Everyone who can be added is already a member." are never browser-tested | medium | Same claim as V1 | patch (as V1) |
+| B9 | The tests do not show that a change reads the people again | low | True: only the members GET was counted. A direct addition | patch: the add test also polls a `GET /api/v1/accounts` after the add |
+| B10 | The set-up-only unit test does not assert the members read's outcome | low | True; a direct addition | patch: assert `refused` with the code's message |
+| B11 | `getJson` and `readJson` are copied from `usersClient.js` | false | `usersClient.js` may only be imported in this spec (Never list) and spec 2 copied the same shape for the same reason (spec 2's B5); sharing it means changing that file, spec 4's | rejected |
+| B12 | `notFound`, `roles` and spec 3b's Remove texts are unused | low | The Always rule makes the client complete with every text of `wording.md` (Remove's included, unit-tested); `notFound` equals the message the page shows | rejected (as specified) |
+| B13 | The demoted view keeps an earlier status line beside the standard user's text | low | True: a change answered "Not saved: access changed.", then a read answered `administrator_only`, kept the line, also after a promotion. One line | patch: `demoted` clears the status line |
+| B14 | The diff has no spec record, `wording.md` or `deferred-work.md` changes | false | The record and the deferred lines are written after review (this log, the Build Record, the dated lines); `wording.md` is frozen and unchanged by design | rejected |
+| B15 | A rewritten comment in `AdministrationPage.jsx` is not rewrapped | low | True; a direct correction | patch |
+| E1 | After a promotion an earlier status line stays over the freshly read page | low | Same root cause as B13 (the line set before the page turned to the standard user's text) | patch (as B13) |
+| E2 | With the members read failed and the people loaded, Add a member shows only its heading | low | True, and as ruled: the form is held until the members read answers (D-6); a line there would be text `wording.md` does not give; the members failure line with Try again is just above | rejected (as specified) |
+| E3 | After a successful add the button keeps saying "Adding…" while the read again runs | low | True; a direct correction (the controls stay held, as the code's comment wants) | patch: `sending` becomes `'read'` before the read again |
+| E4 | A project `notFound` while the members read failed shows "Project not found", not the standard user's text, to a demoted non-member | medium | Same root cause as B1 | patch (as B1) |
+| V1 | Cap line and "no one left" line untested | medium | Gap, pre-verified | patch: a "People capped, no one left" browser test with the accounts reply modified |
+| V2 | The project read's failure line and Try again untested | medium | Gap, pre-verified | patch: a "Project read fails" browser test |
+| V3 | The promotion re-read effect untested | medium | Gap, pre-verified; the sibling pages test theirs | patch: "Demoted, Try again" continues with a promotion |
+| V4 | Empty `h2` while loading or failed (other finding) | low | Same claim as B2 | rejected (as B2) |
+
+No intent_gap, bad_spec or defer entry, so no loopback.
+
+## Build Record
+
+Built 2026-12-06 with `bmad-build` (story 1.12 build spec 3a, Jira subtask SCRUM-325). The implementation was done by an Opus subagent from this spec, and the patch findings above were applied by the same subagent. The orchestrating session corrected one locator in the "Role change" test: its projects-list row filter used a locator rooted at `.projects-list`, which never matches inside a row (the first Chromium run's only failure, reproduced alone, not a flake).
+
+- **Matrix:** every row is covered in `browser-tests/project-members.spec.mjs` (17 tests): "Open", "Empty" and "Add Editor; add Viewer" share one test, as do "Stale add" and "Choice gone"; the others have one each, plus "Project read fails" (V2) and "Cap and no one left" (V1, the Always rule's cap line); "Demoted, Try again" continues with a promotion (V3). The "Role change" test checks the POST carries the version read, that a members read follows, and that the member, signed in in another browser context, sees "Your role: Viewer" on their projects list (I8). Unit tests: the new `tests/members-client.test.mjs` (35 tests: every kind of every change, Remove's included, the inputs each sends, sending once, no answer, the deadlines, the set-up-only event and the wording).
+- **Decision, Claude's:** "the add form is held until the members read has answered" is built as not drawing the form (Person absent) until then, the people read's own loading and failure lines still showing.
+- **Decision, Claude's:** after a successful change every member control stays held (`aria-disabled`) until the read again has answered, so a second press cannot send a version that read is about to replace. This anticipates part of spec 3b's held controls; 3b still owns holding them while a change is out in full, with its tests.
+- **Decision, Claude's:** the no-answer path in 3a shows the first no-answer line and reads again (so a landed change shows in the table); the landed check, the second line ("…Read the members again before trying once more.") and their tests are spec 3b's, as the intent says. `MEMBERS_MESSAGES.noAnswerUnread` and the Remove texts exist in the client already (it is complete in this spec) but the page does not use them yet.
+- **Checks on the final tree (in `site-studio/`, one at a time):** `npm run typecheck` clean; `npm test` 660 of 660 passed; `npm run test:server` 69 files and 1,164 tests passed (run before the review patches, which touched no server or shared file); `npm run build` succeeded (the existing chunk-size warning only). The six files (`project-members`, `admin-projects`, `membership`, `projects`, `administration`, `users-invite`) in one invocation per browser project after the patches: Chromium 86 passed (8.9 min), WebKit iPhone 86 passed (6.9 min), no flaky or retried test. Playwright output went to the session scratchpad, outside the repository.
+- **Deliberate breakages:** not tried by hand. "A role change without the version read" fails "Role change" (it pins the POST body with the stored version). "Reading the reply's member instead of reading again" fails "Role change" and "Open, Empty, Add…" (each polls for a members read after the change, and the add test for a people read).
+- **Deferred rows:** I1 (entry 860, accepted limit 1.9 row 9) and I4 (accepted limit 1.8 row 15) closed; I8 (accepted limit 1.8 row 23) closed; I9 (accepted limit 1.8 row 10) closed for its stale part, the no-answer part being spec 3b's. Dated "built" lines are in `deferred-work.md` (separate commit).
+- **Not done here, by the orchestrator's brief:** `sprint-status.yaml` was not synced (the workflow's in-progress and review syncs were skipped). No server test checks the client's addresses against `shared/routes.ts` (as `users-client-routes.test.ts` does for Users), since that would add a file outside this spec's list; the browser tests reach the real routes.
