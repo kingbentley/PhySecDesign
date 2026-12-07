@@ -1,0 +1,271 @@
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Plus } from '@phosphor-icons/react';
+import { CreateProjectForm } from '../projects/CreateProjectForm.jsx';
+import { projectAdminPath } from './administrationAddress.js';
+import { PROJECTS_ADMIN_MESSAGES as TEXT, createdDate, membersText, readAllProjects } from './projectsAdminClient.js';
+
+// Administration's Projects table (S-31; story 1.12, spec 2; CAP-1, CAP-2; D-1, D-2, D-4; criteria 1
+// and 2). Shown by AdministrationPage at /administration/projects, in place of Users, only for a page
+// opened by an administrator (story 1.10's D-17 latch): a standard user's page never mounts it, so it
+// sends nothing for them.
+//
+// The read (D-2): every project, as `allProjects` answers it, in its order; the Name links to the
+// project's members address (D-5, spec 3a). It runs as the table mounts, again when the
+// session-ended or set-up-only dialog closes over it as the same account (`refresh`, raised by the
+// page), on Try again, after a create, and when a promotion is seen after a read answered
+// `administrator_only` (D-1). A read answered `administrator_only` shows the standard user's text in
+// place of the section's content and brings the session read, as the Users table does (story 1.10's
+// D-18); a lost session goes to story 1.6's dialog, its refusal's message shown should the session
+// read not be checked; any other outcome is the failure line with Try again.
+//
+// Create project (D-4): story 1.7's form, shared with the projects list (CreateProjectForm.jsx), opened
+// in place above the table. Its outcomes and texts are the form's own. On success the table is read
+// again (the row shown from the reply should that read fail), focus goes to the new row's link as it
+// appears, the form closes and "Project created." is announced on the status line; a new project
+// beyond the cap has no row, so focus goes to the status line. Cancel returns focus to Create project
+// by script (WebKit does not focus a pressed button). No answer and a late success each read the
+// table again, with no status.
+//
+// Focus after a reply moves in a layout effect, as the element appears, and never behind an open
+// dialog (`aria-modal`): the request is dropped then, and the dialog sets focus when it closes
+// (story 1.12's I7, as AdministrationPage's guard).
+
+/**
+ * `account` is `{ name, role, accountId }` as the session shows it; `refresh` a count the page raises
+ * when a dialog over it closes as the same account; `standardOnly` the standard user's text and link,
+ * shown in place of the section's content after a read answered `administrator_only`.
+ */
+export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLost, onAccountChanged }) {
+  // { state: 'loading' } | { state: 'failed', message } | { state: 'adminOnly' }
+  // | { state: 'loaded', projects, projectsTruncated }
+  const [table, setTable] = useState({ state: 'loading' });
+  const [formOpen, setFormOpen] = useState(false);
+  const [status, setStatus] = useState(null);
+  const generation = useRef(0);
+  const live = useRef(true);
+  // The last read that answered, kept for a create whose read fails while the table is not shown.
+  const lastLoaded = useRef({ projects: [], projectsTruncated: false });
+  const headingId = useId();
+  const heading = useRef(null);
+  const createButton = useRef(null);
+  const retryButton = useRef(null);
+  const statusLine = useRef(null);
+  const tableArea = useRef(null);
+  // Where focus goes once the next view is drawn; setting it draws again, so it is never missed.
+  const focusAfter = useRef(null);
+  const [, setFocusRequest] = useState(0);
+  const requestFocus = useCallback((target) => {
+    focusAfter.current = target;
+    setFocusRequest((count) => count + 1);
+  }, []);
+  const sessionLostNow = useRef(onSessionLost);
+  sessionLostNow.current = onSessionLost;
+  const accountChangedNow = useRef(onAccountChanged);
+  accountChangedNow.current = onAccountChanged;
+  const sessionLost = useCallback((message) => sessionLostNow.current?.(message) ?? Promise.resolve(null), []);
+
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+
+  /**
+   * Reads the table. `added`, from a create whose read fails, is shown from the create's reply.
+   * Answers the outcome, or null when a newer read replaced it.
+   */
+  const read = useCallback(async ({ added = null } = {}) => {
+    const mine = ++generation.current;
+    const outcome = await readAllProjects();
+    if (!live.current || mine !== generation.current) return null;
+    if (outcome.kind === 'projects') {
+      lastLoaded.current = { projects: outcome.projects, projectsTruncated: outcome.projectsTruncated };
+      setTable({ state: 'loaded', ...lastLoaded.current });
+      return outcome;
+    }
+    if (outcome.kind === 'adminOnly') {
+      // The standard user's text in place of the table, and the session read (D-1), which takes
+      // Administration out of the menu.
+      setTable({ state: 'adminOnly' });
+      accountChangedNow.current?.();
+      return outcome;
+    }
+    if (outcome.kind === 'accountChanged') accountChangedNow.current?.();
+    if (added && outcome.kind !== 'signedOut') {
+      // The created project is shown from the create's reply: added to the table shown, or, when it
+      // is not shown (its read failed, or one is running), to the last read that answered, so its
+      // link exists and takes focus (as the projects list does, D-4).
+      setTable((current) => {
+        const base = current.state === 'loaded' ? current : { state: 'loaded', ...lastLoaded.current };
+        if (base.projects.some((project) => project.id === added.id)) return base;
+        lastLoaded.current = { projects: [...base.projects, added], projectsTruncated: base.projectsTruncated };
+        return { state: 'loaded', ...lastLoaded.current };
+      });
+      return outcome;
+    }
+    let message = TEXT.loadFailed;
+    if (outcome.kind === 'signedOut') {
+      // Story 1.6's E1, as story 1.9's D-10 maps it: the session is read; signed out moves the page to
+      // the session-ended dialog (or the sign-in page), which raises `refresh` after a same-account
+      // sign-in. A read that cannot be checked shows the refusal's own message.
+      const lost = await sessionLost(outcome.message);
+      if (!live.current || mine !== generation.current) return null;
+      if (lost) message = lost;
+    }
+    setTable({ state: 'failed', message });
+    return outcome;
+  }, [sessionLost]);
+
+  // The first read, as the table mounts.
+  useEffect(() => {
+    read();
+  }, [read]);
+
+  // A dialog over the page closed as the same account (D-1): the table is read again.
+  const shownRefresh = useRef(refresh);
+  useEffect(() => {
+    if (shownRefresh.current === refresh) return;
+    shownRefresh.current = refresh;
+    read();
+  }, [refresh, read]);
+
+  // Promoted again after a read answered `administrator_only`: the table is read again, at once
+  // (D-1). Only on the role's rise, so a session read that still shows the old role cannot start a
+  // loop of reads.
+  const isAdministrator = account.role === 'administrator';
+  const shownRole = useRef(isAdministrator);
+  useEffect(() => {
+    const rose = isAdministrator && !shownRole.current;
+    shownRole.current = isAdministrator;
+    if (rose && table.state === 'adminOnly') read();
+  }, [isAdministrator, table.state, read]);
+
+  // Focus after a reply (I7): a layout effect, as the element appears, never behind an open dialog.
+  // A new project's link while its read is out (`waiting`) is waited for; once the read has answered,
+  // a project with no row (beyond the cap) gives focus to the status line instead.
+  useLayoutEffect(() => {
+    const target = focusAfter.current;
+    if (!target) return;
+    if (document.querySelector('[aria-modal="true"]')) {
+      focusAfter.current = null;
+      return;
+    }
+    let element = null;
+    if (target.project) {
+      element = tableArea.current?.querySelector(`a[href="${projectAdminPath(target.project)}"]`) ?? null;
+      if (!element && !target.waiting) element = statusLine.current;
+    } else if (target.create) element = createButton.current;
+    else if (target.retry) element = retryButton.current;
+    else if (target.heading) element = heading.current;
+    if (!element) return;
+    focusAfter.current = null;
+    element.focus();
+  });
+
+  async function retry() {
+    setStatus(null);
+    setTable({ state: 'loading' });
+    const outcome = await read();
+    // Focus goes to the heading over what was read, or to the failure's Try again, which replaced the
+    // one pressed. A read replaced by a newer one (null) gives focus to the heading, as the pressed
+    // Try again is gone.
+    if (!live.current) return;
+    if (!outcome) requestFocus({ heading: true });
+    else requestFocus(outcome.kind === 'projects' || outcome.kind === 'adminOnly' ? { heading: true } : { retry: true });
+  }
+
+  function openForm() {
+    setStatus(null);
+    setFormOpen(true);
+  }
+
+  function closeForm() {
+    setFormOpen(false);
+    requestFocus({ create: true });
+  }
+
+  // The create succeeded (D-4): the table is read again (the project shown from the reply should
+  // that read fail), and focus is set to go to the new project's link as it is drawn; then the form
+  // closes and "Project created." is announced.
+  async function created(project) {
+    const added = { id: project.id, name: project.name, createdAt: new Date().toISOString(), memberCount: 0 };
+    focusAfter.current = { project: project.id, waiting: true };
+    await read({ added });
+    if (!live.current) return;
+    setFormOpen(false);
+    setStatus({ message: TEXT.created, at: Date.now() });
+    if (focusAfter.current) requestFocus({ project: project.id });
+  }
+
+  let body;
+  if (table.state === 'loading') {
+    body = <p className="projects-admin-quiet">{TEXT.loading}</p>;
+  } else if (table.state === 'failed') {
+    body = (
+      <div className="users-failure" role="alert">
+        <p>{table.message}</p>
+        <button ref={retryButton} type="button" className="users-button secondary" onClick={retry}>{TEXT.tryAgain}</button>
+      </div>
+    );
+  } else if (table.state === 'loaded') {
+    body = (
+      <>
+        {table.projects.length === 0
+          ? <p className="projects-admin-quiet">{TEXT.empty}</p>
+          : <ProjectsTable projects={table.projects}/>}
+        {table.projectsTruncated && <p className="users-capped">{TEXT.capped}</p>}
+      </>
+    );
+  }
+
+  return (
+    <section className="administration-section" aria-labelledby={headingId}>
+      <h2 id={headingId} ref={heading} tabIndex={-1}>{TEXT.heading}</h2>
+      {table.state === 'adminOnly'
+        ? <div role="status">{standardOnly}</div>
+        : (
+          <>
+            {!formOpen && (
+              <button ref={createButton} type="button" className="users-button" onClick={openForm}>
+                <Plus size={18} aria-hidden="true"/>{TEXT.create}
+              </button>
+            )}
+            {formOpen && (
+              <CreateProjectForm
+                accountId={account.accountId} onCancel={closeForm} onCreated={created} onUnsettled={() => read()} onLateSuccess={() => read()}
+                onSessionLost={sessionLost} onAccountChanged={onAccountChanged}
+              />
+            )}
+          </>
+        )}
+      {/* One status line, always rendered, scoped by its own class for tests. */}
+      <div ref={statusLine} className="projects-admin-status" role="status" tabIndex={-1}>
+        {status && <p key={status.at}>{status.message}</p>}
+      </div>
+      {table.state !== 'adminOnly' && <div ref={tableArea} className="projects-admin-body">{body}</div>}
+    </section>
+  );
+}
+
+/** The table (D-2): caption, then Name (a link to the project's members), Members and Created. */
+function ProjectsTable({ projects }) {
+  const captionId = useId();
+  return (
+    <div className="users-scroll" role="region" aria-labelledby={captionId} tabIndex={0}>
+      <table className="users-table projects-admin-table">
+        <caption id={captionId}>{TEXT.caption}</caption>
+        <thead>
+          <tr>{TEXT.columns.map((column) => <th key={column} scope="col">{column}</th>)}</tr>
+        </thead>
+        <tbody>
+          {projects.map((project) => (
+            <tr key={project.id}>
+              <th scope="row"><a href={projectAdminPath(project.id)}>{project.name}</a></th>
+              <td>{membersText(project.memberCount)}</td>
+              <td>{createdDate(project.createdAt)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

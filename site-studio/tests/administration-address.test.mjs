@@ -2,15 +2,25 @@
 // /administration/users/<id>, the id decoded once, names a person's detail (spec 6's; until then the
 // table); every other address under /administration, an empty or multi-segment id included, is
 // replaced by /administration/users. Addresses outside /administration are not Administration's.
+//
+// Story 1.12, spec 2 (D-1): /administration/projects shows the Projects table and
+// /administration/projects/<id>, the id decoded once and a project identifier, a project's members;
+// a segment there that is not a project identifier is replaced by /administration/projects.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import {
   ADMINISTRATION_PATH,
+  PROJECTS_PATH,
+  PROJECT_ID_PATTERN,
   USERS_PATH,
   administrationView,
   isAdministrationPath,
+  projectAdminPath,
   userPath,
 } from "../src/admin/administrationAddress.js";
+
+const PROJECT_ID = "0b6f8f1e-3c4d-4e5f-8a9b-0c1d2e3f4a5b";
 
 describe("which addresses are Administration's", () => {
   test("/administration and every address under it", () => {
@@ -52,10 +62,17 @@ describe("what an Administration address shows", () => {
       "/administration/users/a/b",
       "/administration/users//",
       "/administration/users/a/",
-      "/administration/projects",
       "/administration/x/users",
+      // Story 1.12 (D-1): an empty or multi-segment project id, as story 1.10's D-1.
+      "/administration/projects/",
+      "/administration/projects/a/b",
+      `/administration/projects/${PROJECT_ID}/`,
+      "/administration/projects//",
+      "/administration/projectsx",
+      "/administration/Projects",
       // Not decodable: no id can be read from it.
       "/administration/users/%E0%A4%A",
+      "/administration/projects/%E0%A4%A",
     ]) {
       assert.deepEqual(administrationView(path), replaced, path);
     }
@@ -67,6 +84,56 @@ describe("a person's detail address", () => {
     assert.equal(userPath("abc-123"), "/administration/users/abc-123");
     for (const id of ["abc-123", "a b", "a/b", "a%2Fb", "x?y#z"]) {
       assert.deepEqual(administrationView(userPath(id)), { view: "detail", userId: id }, id);
+    }
+  });
+});
+
+describe("the Projects addresses (story 1.12, D-1)", () => {
+  test("/administration/projects is the Projects table", () => {
+    assert.equal(PROJECTS_PATH, "/administration/projects");
+    assert.deepEqual(administrationView("/administration/projects"), { view: "projects" });
+  });
+
+  test("/administration/projects/<id> is a project's members, the id decoded once", () => {
+    assert.deepEqual(administrationView(`/administration/projects/${PROJECT_ID}`), { view: "members", projectId: PROJECT_ID });
+    // Decoded once: an encoded hyphen is still the identifier.
+    assert.deepEqual(administrationView(`/administration/projects/${PROJECT_ID.replaceAll("-", "%2D")}`), { view: "members", projectId: PROJECT_ID });
+  });
+
+  test("a segment that is not a lower-case UUID is replaced by /administration/projects, so nothing is read for it", () => {
+    const replaced = { view: "replace", path: "/administration/projects" };
+    for (const path of [
+      "/administration/projects/abc",
+      `/administration/projects/${PROJECT_ID.toUpperCase()}`,
+      `/administration/projects/${PROJECT_ID}x`,
+      `/administration/projects/${PROJECT_ID.slice(1)}`,
+      // An encoded slash decodes into the one segment, which is then no identifier.
+      "/administration/projects/a%2Fb",
+      // Decoded once only: a doubly encoded identifier stays encoded.
+      `/administration/projects/${PROJECT_ID.replaceAll("-", "%252D")}`,
+    ]) {
+      assert.deepEqual(administrationView(path), replaced, path);
+    }
+  });
+
+  test("the identifier pattern is shared/projects.ts's PROJECT_ID_PATTERN, copied (this module has no imports)", () => {
+    // shared/projects.ts cannot be loaded under `node --test` (its imports have no extensions), so its
+    // declaration is read as text.
+    const source = readFileSync(new URL("../shared/projects.ts", import.meta.url), "utf8");
+    const declared = /^export const PROJECT_ID_PATTERN = \/(.+)\/([a-z]*);$/m.exec(source);
+    assert.ok(declared, "shared/projects.ts declares PROJECT_ID_PATTERN as a regular expression literal");
+    assert.equal(PROJECT_ID_PATTERN.source, declared[1]);
+    assert.equal(PROJECT_ID_PATTERN.flags, declared[2]);
+  });
+
+  test("a project's members address: the id encoded once, so decoding it once gives it back", () => {
+    assert.equal(projectAdminPath(PROJECT_ID), `/administration/projects/${PROJECT_ID}`);
+    assert.deepEqual(administrationView(projectAdminPath(PROJECT_ID)), { view: "members", projectId: PROJECT_ID });
+  });
+
+  test("the Projects addresses are Administration's", () => {
+    for (const path of [PROJECTS_PATH, projectAdminPath(PROJECT_ID), "/administration/projects/"]) {
+      assert.equal(isAdministrationPath(path), true, path);
     }
   });
 });
