@@ -861,6 +861,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The members read answers each member's `active` (story 1.9, D-7), but the add and role-change replies (`projectMember`) do not. A page that changes an inactive member's role learns the account's state from the read, not from the change's reply. Story 1.12, which builds the members page, decides whether the change replies should carry `active` or the page reads again.
   owner: story 1.12.
   Status: open, deferred (2026-12-02).
+  update (2026-12-06, story 1.12 spec, frozen, deferred-intake.md row I1; D-11): taken by story 1.12 spec 3a: the replies stay as they are and the members page reads the members again after every change, so each member's `active` (and version) comes from the read. Closes when spec 3a is built; also closes `accepted-limits.md` story 1.9 row 9. Owner: story 1.12.
 
 - source_spec: `_bmad-output/specs/spec-story-1-9-installation-roles-deactivation-and-the-last-administrator/stories/4-the-page-after-deactivation-or-a-role-change.md` (review finding V2)
   summary: When the session read after an `access_changed` refusal cannot be checked, each form shows that refusal's own message (D-10, review finding E14); only My account's Save name is shown doing so in a browser test. The other callers (My account's other forms and load, two-step set-up, the invite panel, Create project, the projects list read, the project read) each pass `result.message` and are untested in a browser.
@@ -869,6 +870,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   update (2026-12-03, story 1.10 spec, rulings applied, deferred-intake.md row A6; D-8, Claude, accepted on Kevin's instruction): narrowed. The invite panel, which story 1.10 spec 5 moves into Administration's Users, gets one browser test of the unchecked read showing `access_changed`'s message. The other callers (My account's other forms and load, two-step set-up, Create project, the projects list read, the project read) stay open with the same owner.
   update (2026-12-04, story 1.10 spec 5, built; recorded by the whole-story review, finding 5): the invite panel's part is built: `browser-tests/users-invite.spec.mjs` "Unchecked read: a deactivated administrator's invite whose session read fails shows access_changed's own message, …". The other callers stay open with the same owner.
   update (2026-12-04, story 1.11 spec, frozen, deferred-intake.md row R19): narrowed. Story 1.11 spec 7 reuses two-step set-up in the set-up-only dialog and adds one browser test of it showing `access_changed`'s own message when its session read cannot be checked. My account's other forms and load, Create project, the projects list read and the project read stay open with the same owner.
+  update (2026-12-06, story 1.12 spec, frozen, deferred-intake.md row I6): narrowed. Story 1.12 spec 2 moves Create project's form into a shared component (used by the projects list and Administration) and adds one browser test of it showing `access_changed`'s own message when its session read cannot be checked. My account's other forms and load, the projects list read and the project read stay open with the same owner.
 
 - source_spec: `_bmad-output/specs/spec-story-1-9-installation-roles-deactivation-and-the-last-administrator/decisions.md` (whole-story review, findings 4 and 8)
   summary: Hardening left from story 1.9's whole-story review, none giving a wrong result today. (a) `invitations.inviter_id` has no index, so cancelling an account's sent invitations scans the table. (b) The accounts read loads and sorts every account with no cap or paging. (c) Expired `sessions_deactivated` rows are pruned only on the sign-in and accept paths. (d) Deactivating an already inactive account answers success without sweeping sessions, tickets or invitations; it would matter only if a later restore, recovery or token path could leave an inactive account with live ones.
@@ -909,6 +911,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Latent: no project can be removed yet, so no count is wrong today.
   owner: the story that first lets a project be removed (or story 1.12 if it gets there first).
   Status: open, deferred (2026-12-04).
+  update (2026-12-06, story 1.12 spec, frozen, deferred-intake.md row I2; D-17): taken by story 1.12 spec 1: the `project_count` subquery counts only memberships of projects that exist, tested by deleting a project row directly. Owner: story 1.12.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-10-whole-story-review-1.md` (story 1.10 whole-story review, 2026-12-04, review finding 10)
   summary: After a change with no answer that did land, a later read of the person shows the new value, but the "Not saved: there was no answer from the server. …" line stays in that section (`src/admin/UserDetail.jsx`, `read` with `keepLine`). Clear the no-answer line once a read answers after it.
@@ -934,6 +937,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: A product question; no change was made (Claude's ruling: put to Kevin).
   owner: Kevin, for a product ruling.
   Status: open, deferred (2026-12-04).
+  update (2026-12-06, story 1.12 spec, frozen, deferred-intake.md row I5; D-10 ruled by Kevin, "Accept both", 2026-12-06): taken by story 1.12 spec 4: a user's detail for an administrator shows "Projects: All projects, as an administrator." and their memberships ("Member of: …"), and the demotion step names the projects they will keep; the Users table's cell stays "All projects". Story 1.12's D-9 (Kevin's, same day) also lists administrators' memberships on each project's members page. Owner: story 1.12.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-10-whole-story-review-1.md` (story 1.10 whole-story review, 2026-12-04, review finding 6e)
   summary: A sign out everywhere refused by the server (for example `account_not_found`) has no browser test; only its line's place in the Sessions section differs from the other refusals, which are tested.
@@ -1004,9 +1008,31 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: `UserDetail.jsx`'s focus layout effect still moves focus when a change's reply arrives while My account, the session-ended dialog or a two-step dialog is open; round 1 added the open-modal guard to `AdministrationPage.jsx` only, where the thread was raised.
   evidence: the round's Blind Hunter review; `UserDetail`'s effect focuses the status line, link field or step heading with no modal check. Older than this round.
   Status: open (2026-12-06).
+  update (2026-12-06, story 1.12 spec, frozen, deferred-intake.md row I7): taken by story 1.12 spec 4 (it changes `UserDetail.jsx`): the detail's focus layout effect does nothing while a dialog (`[aria-modal="true"]`) is open, as `AdministrationPage.jsx`'s does; the new pages of story 1.12 specs 2 and 3b are built with the same guard. Owner: story 1.12.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-11-pr-23-round-1.md`
   summary: The offer's own set-up can lose recovery codes that are still valid (2026-12-06, review round 3): an administrator requires two-step verification for the account while the person is setting it up from the offer after a sign-in; a visibility or message session read that the server answered before the confirmation turned two-step on comes back after the codes are shown, confines the account, and `main.jsx` clears the offer with its codes. The set-up-only dialog then opens, finds two-step verification already on, and closes. Separate from the session-ending loss above. The person's remedy: fresh recovery codes from My account.
   evidence: traced in `main.jsx`: the confirmation retires no session read (`checkSession`'s generation rule), `applyChecked` applies the differing `twoStepSetupRequired`, and the effect `if (confined && twoStepOffer !== null) setTwoStepOffer(null)` drops the offer. A fix would give the offer's set-up a hold like the set-up-only dialog's (`onHold`, from the sending of the code until its closing button): while held, confinement would not clear the offer and the set-up-only dialog would not be drawn over it, and the read after its closing button would decide. About ten to fifteen lines in `main.jsx` and `TwoStepOffer.jsx`, with a test needing a delayed session read.
   Status: open (2026-12-06).
 
+## Deferred from: story 1.12 spec, frozen (2026-12-06)
+
+- source_spec: `_bmad-output/specs/spec-story-1-12-administration-projects-and-members/decisions.md` (D-3; `accepted-limits.md` story 1.7 row 6)
+  summary: The projects list (S-28) is unpaged. Its row named "Story 1.12 or 2.1 if needed"; story 1.12 caps only its new Administration table (2,000, D-2) and hands the list's paging to story 2.1, which reshapes that list's reply (scope name, scope state, last activity) and is a proof-of-concept story, so the work stays in the proof of concept under Kevin's rule of 2026-12-04.
+  owner: story 2.1.
+  Status: open, deferred (2026-12-06; D-3 ruled Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-12-administration-projects-and-members/decisions.md` (D-16; limit 6)
+  summary: Story 1.12 lets an administrator create a project from Administration and add, change the role of and remove a project's members on its members page. Story 1.14's log records each (its criteria list "role and membership changes" and "project creation"): the time, the administrator, the project's name at the time, the person, and the role before and after. Until story 1.14, none is logged.
+  owner: story 1.14.
+  Status: open, deferred (2026-12-06; D-16 ruled Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-12-administration-projects-and-members/decisions.md` (D-16, D-9; limits 5 and 7)
+  summary: Story 1.12 adds the administrator-only read `allProjects` (GET `/api/v1/projects/all`), untested with tokens. Story 1.19 shows it refuses every token, an administrator's included (standing rule 2). Story 1.19 also rewords the members page's line about administrators ("Administrators open every project as an Editor, member or not. A role given to an administrator here applies if they become a standard user."), since an administrator's stored role then decides what their read-and-draft token may change in that project (CG-10), and reconsiders the default role (Viewer for everyone, D-6, as Kevin accepted with D-9 on 2026-12-06) for an administrator added in Add a member.
+  owner: story 1.19.
+  Status: open, deferred (2026-12-06; D-16 ruled Claude, accepted on Kevin's instruction; D-9 ruled by Kevin).
+
+- source_spec: `_bmad-output/specs/spec-story-1-12-administration-projects-and-members/deferred-intake.md` (rows I4, I8, I9)
+  summary: `accepted-limits.md` rows with no entry here that story 1.12 takes: story 1.8 row 15 (the members read shows an administrator's stored role; the removal reply has no version) by spec 3a (D-9: shown with an Administrator chip and an explaining line; D-11: the page reads again, so no version is needed); story 1.8 row 23 (a role change on the list is not browser-tested) by spec 3a (the member's list then shows the new role); story 1.8 row 10 (a retried change answers "already a member" or "changed") in part by specs 3a and 3b (shown as stale with Read again; no answer checked by reading again), the server's answer staying as accepted.
+  owner: story 1.12.
+  Status: open, taken by story 1.12 (2026-12-06); closes when specs 3a and 3b are built.
