@@ -74,9 +74,14 @@ describe("the route declarations", () => {
       ["accountPassword", "POST"],
       ["accountReactivate", "POST"],
       ["accountRename", "POST"],
+      ["accountResetLink", "POST"],
+      ["accountResetLinkCancel", "POST"],
       ["accountRole", "POST"],
       ["accountSignOut", "POST"],
+      ["accountTwoStepRequire", "POST"],
+      ["accountTwoStepReset", "POST"],
       ["accounts", "GET"],
+      ["invitationCancel", "POST"],
       ["invite", "POST"],
       ["project", "GET"],
       ["projectCreate", "POST"],
@@ -146,14 +151,21 @@ describe("the route declarations", () => {
       "accountPassword",
       "accountReactivate",
       "accountRename",
+      "accountResetLink",
+      "accountResetLinkCancel",
       "accountRole",
       "accountSignOut",
+      "accountTwoStepRequire",
+      "accountTwoStepReset",
+      "invitationCancel",
       "invitationRead",
       "invite",
       "projectCreate",
       "projectMemberAdd",
       "projectMemberRemove",
       "projectMemberRole",
+      "resetLinkRead",
+      "resetLinkUse",
       "secondStep",
       "sessionUse",
       "setup",
@@ -179,8 +191,13 @@ describe("the route declarations", () => {
       "accountPassword",
       "accountReactivate",
       "accountRename",
+      "accountResetLink",
+      "accountResetLinkCancel",
       "accountRole",
       "accountSignOut",
+      "accountTwoStepRequire",
+      "accountTwoStepReset",
+      "invitationCancel",
       "invite",
       "projectCreate",
       "projectMemberAdd",
@@ -246,7 +263,7 @@ describe("the request context", () => {
 
   it("passes no cookies to a route that does not get them", () => {
     const without = ROUTE_LIST.filter((candidate) => !getsSessionCookie(candidate));
-    expect(without.map((route) => route.id).sort()).toEqual(["deploymentKeyState", "invitationRead", "setup", "setupState", "status"]);
+    expect(without.map((route) => route.id).sort()).toEqual(["deploymentKeyState", "invitationRead", "resetLinkRead", "resetLinkUse", "setup", "setupState", "status"]);
     for (const route of without) {
       expect(requestContext(request, url, route).cookies, route.id).toEqual({});
     }

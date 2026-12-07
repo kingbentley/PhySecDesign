@@ -191,7 +191,7 @@ describe("GET /api/v1/account/two-step", { timeout: 60_000 }, () => {
     expect(response.status).toBe(200);
     expect(response.headers.getSetCookie()).toEqual([]);
     const body = await response.json();
-    expect(body).toEqual({ enabled: false, recoveryCodesRemaining: 0, availability: "available", email: EMAIL });
+    expect(body).toEqual({ enabled: false, recoveryCodesRemaining: 0, availability: "available", email: EMAIL, required: false });
     expect(twoStepStateReply.parse(body)).toEqual(body);
   });
 });
@@ -394,7 +394,7 @@ describe("POST /api/v1/account/two-step/start and confirm", { timeout: 120_000 }
     expect(recoveryCodesReply.parse(body)).toEqual(body);
     expect(body.recoveryCodes).toHaveLength(10);
     for (const code of body.recoveryCodes) expect(code).toMatch(/^[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}$/);
-    expect(await stateOf(installed.env, cookies)).toEqual({ enabled: true, recoveryCodesRemaining: 10, availability: "available", email: EMAIL });
+    expect(await stateOf(installed.env, cookies)).toEqual({ enabled: true, recoveryCodesRemaining: 10, availability: "available", email: EMAIL, required: false });
     const stored = JSON.stringify(await rows(installed, RECOVERY_CODES_TABLE));
     for (const code of body.recoveryCodes) {
       expect(stored).not.toContain(code);
@@ -627,7 +627,7 @@ describe("the deployment key (D-18, D-22)", { timeout: 120_000 }, () => {
     const { installed, cookies } = await signedInAccount("mismatch");
     const on = await turnedOnByRoutes(installed.env, cookies, PASSWORD);
     const other = withKey(installed, newDeploymentKey());
-    expect(await stateOf(other, cookies)).toEqual({ enabled: true, recoveryCodesRemaining: 10, availability: "key_mismatch", email: EMAIL });
+    expect(await stateOf(other, cookies)).toEqual({ enabled: true, recoveryCodesRemaining: 10, availability: "key_mismatch", email: EMAIL, required: false });
     const before = await countsOf(installed);
     const fresh = await post(other, TWO_STEP_RECOVERY_CODES_PATH, { password: PASSWORD, code: await on.codes.next() }, { cookies });
     expect(fresh.status).toBe(503);
@@ -743,6 +743,19 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       accountEmail: () =>
         post(installed.env, ROUTES.accountEmail.path, { accountId: "another-account", userId: "another-account", email: "x@acme.test", version: 1 }, { cookies }),
       accountSignOut: () => post(installed.env, ROUTES.accountSignOut.path, { accountId: "another-account", userId: "another-account" }, { cookies }),
+      // Story 1.11, spec 1: issuing a reset link and the two cancels, each refused account_changed
+      // (nothing written); none holds a secret or a code.
+      accountResetLink: () => post(installed.env, ROUTES.accountResetLink.path, { accountId: "another-account", userId: "another-account" }, { cookies }),
+      accountResetLinkCancel: () => post(installed.env, ROUTES.accountResetLinkCancel.path, { accountId: "another-account", linkId: "A".repeat(22) }, { cookies }),
+      invitationCancel: () => post(installed.env, ROUTES.invitationCancel.path, { accountId: "another-account", linkId: "A".repeat(22) }, { cookies }),
+      // Story 1.11, spec 3: the two-step reset and the requirement, each refused account_changed
+      // (nothing written); neither holds a secret or a code.
+      accountTwoStepReset: () => post(installed.env, ROUTES.accountTwoStepReset.path, { accountId: "another-account", userId: "another-account" }, { cookies }),
+      accountTwoStepRequire: () =>
+        post(installed.env, ROUTES.accountTwoStepRequire.path, { accountId: "another-account", userId: "another-account", required: true, version: 1 }, { cookies }),
+      // Story 1.11, spec 2: an unknown, well-formed reset link, refused by both.
+      resetLinkRead: () => post(installed.env, ROUTES.resetLinkRead.path, { secret: "a".repeat(43) }),
+      resetLinkUse: () => post(installed.env, ROUTES.resetLinkUse.path, { secret: "a".repeat(43), password: `pw-${crypto.randomUUID()}` }),
     };
     for (const route of ROUTE_LIST) {
       const id = route.id as RouteId;

@@ -2,7 +2,8 @@ import type { z } from "zod";
 import { RELEASE } from "../../shared/release";
 import { refusalBody, type RefusalBody, type RefusalCode, REFUSALS } from "../../shared/refusal";
 import { ROUTES } from "../../shared/routes";
-import { isWellFormedInvitationSecret } from "../../shared/invitation";
+import { isWellFormedInvitationSecret, passwordRules } from "../../shared/invitation";
+import { isWellFormedResetLinkSecret } from "../../shared/resetLink";
 import { normaliseSetupCode, passwordEqualsEmail, type SetupState } from "../../shared/setup";
 import { markerCookieLine } from "../auth/marker";
 import {
@@ -20,6 +21,7 @@ import {
   pendingCookieLine,
   pendingCookieName,
   sessionCookieLine,
+  sha256Hex,
 } from "../auth/session";
 import { deviceLabel } from "../auth/device";
 import { setupCodeFingerprint, setupCodesMatch } from "../auth/setupCode";
@@ -46,7 +48,8 @@ import {
 import type { FirstAdministratorCreated, SetupAttemptCounted } from "../installation/setupStore";
 import type { ProjectCreated, ProjectsListed } from "../installation/projectStore";
 import type { ProjectMember, ProjectMembersReply, ProjectReply } from "../../shared/projects";
-import type { AccountDetailReply, AccountEntry, AccountsReply, UsersReadEntry, UsersReadInvitation } from "../../shared/accounts";
+import type { AccountDetailReply, AccountEntry, AccountsReply, UsersReadEntry, UsersReadInvitation, UsersReadResetLink } from "../../shared/accounts";
+import type { ResetLinkInfo, ResetLinkIssued } from "../installation/resetLinkStore";
 import type {
   AccountSessionsListed,
   OtherSessionsEnded,
@@ -154,14 +157,32 @@ function accountEntryReply(account: AccountEntry): AccountEntry {
   return { id: account.id, name: account.name, email: account.email, role: account.role, active: account.active, version: account.version };
 }
 
-/** The Users read's entry (story 1.10, D-2), copied field by field. */
+/** The Users read's entry (story 1.10, D-2; story 1.11's `twoStepRequired`, D-19), copied field by field. */
 function usersReadEntryReply(account: UsersReadEntry): UsersReadEntry {
-  return { ...accountEntryReply(account), twoStep: account.twoStep, lastSignedInAt: account.lastSignedInAt, projectCount: account.projectCount };
+  return {
+    ...accountEntryReply(account),
+    twoStep: account.twoStep,
+    twoStepRequired: account.twoStepRequired,
+    lastSignedInAt: account.lastSignedInAt,
+    projectCount: account.projectCount,
+  };
+}
+
+/** The detail entry (story 1.10, D-2; story 1.11, D-19), copied field by field: never a link's secret or hash. */
+function accountDetailValue(read: AccountDetailReply): AccountDetailReply {
+  return {
+    ...usersReadEntryReply(read),
+    projects: read.projects.map((project) => ({ id: project.id, name: project.name, role: project.role })),
+    // Story 1.11 (D-19): the account's unused reset link, its link id and expiry only.
+    resetLink: read.resetLink === null ? null : { linkId: read.resetLink.linkId, expiresAt: read.resetLink.expiresAt },
+  };
 }
 
 /** A live invitation as the Users read answers it (story 1.10, D-2), copied field by field: never its secret or hash. */
 function usersReadInvitationReply(invitation: UsersReadInvitation): UsersReadInvitation {
   return {
+    // Story 1.11 (D-10): the public link id, never derived from the secret.
+    linkId: invitation.linkId,
     email: invitation.email,
     name: invitation.name,
     role: invitation.role,
@@ -169,6 +190,23 @@ function usersReadInvitationReply(invitation: UsersReadInvitation): UsersReadInv
     invitedBy: invitation.invitedBy,
     projectCount: invitation.projectCount,
   };
+}
+
+/**
+ * A completed sign-in's page reply (story 1.11, D-6, D-14): the account's name, and the notice and
+ * the offer only when the completing step answered them, so a reply without either is unchanged.
+ */
+function signedInValue(done: SignInCompleted): { name: string; passwordReset?: { by: string; at: string }; offerTwoStep?: true } {
+  return {
+    name: done.account.name,
+    ...(done.passwordReset === undefined ? {} : { passwordReset: { by: done.passwordReset.by, at: done.passwordReset.at } }),
+    ...(done.offerTwoStep === true ? { offerTwoStep: true as const } : {}),
+  };
+}
+
+/** An unused reset link as the Users read answers it (story 1.11, D-11), copied field by field: never its secret or hash. */
+function usersReadResetLinkReply(link: UsersReadResetLink): UsersReadResetLink {
+  return { linkId: link.linkId, userId: link.userId, name: link.name, email: link.email, issuedBy: link.issuedBy, expiresAt: link.expiresAt };
 }
 
 /** What `recordUse` answers: the installation's identifier and whether the session was live. */
@@ -374,6 +412,8 @@ export const HANDLERS: RouteHandlers = {
           accountId: info.account.id,
           role: info.role,
           installationName: info.installationName,
+          // Story 1.11 (D-16): whether the gate confines this session to two-step set-up.
+          twoStepSetupRequired: info.twoStepSetupRequired,
         },
       };
     }
@@ -435,7 +475,7 @@ export const HANDLERS: RouteHandlers = {
     }
     return {
       ok: true,
-      value: { name: done.account.name },
+      value: signedInValue(done),
       cookies: [
         sessionCookieLine(done.identifier, done.sessionToken),
         markerCookieLine(done.identifier, done.marker),
@@ -470,7 +510,7 @@ export const HANDLERS: RouteHandlers = {
     const done = result.value;
     return {
       ok: true,
-      value: { name: done.account.name },
+      value: signedInValue(done),
       cookies: [
         sessionCookieLine(done.identifier, done.sessionToken),
         markerCookieLine(done.identifier, done.marker),
@@ -585,6 +625,49 @@ export const HANDLERS: RouteHandlers = {
       value: { name: done.account.name },
       cookies: [sessionCookieLine(done.identifier, done.sessionToken), markerCookieLine(done.identifier, done.marker)],
     };
+  },
+
+  // The reset read (story 1.11, spec 2; D-4). A secret not shaped as the server issues them is
+  // unusable without asking the object (D-8); otherwise only its SHA-256 is passed on. Read-only, so
+  // retried once after a bare reset. Answers only the four fields the page shows.
+  async resetLinkRead(input, env) {
+    if (!isWellFormedResetLinkSecret(input.secret)) return refused("reset_link_unusable");
+    const { namespace, id } = installation(env);
+    const info = await callObject<ResetLinkInfo>(namespace, id, "resetLinkInfo", { secretHash: await sha256Hex(input.secret) }, { idempotent: true });
+    if (!info.ok) return info;
+    const { issuerName, installationName, email, name } = info.value;
+    return { ok: true, value: { issuerName, installationName, email, name } };
+  },
+
+  // Using a reset link (story 1.11, spec 2; D-4, D-5). The router has already checked the origin and
+  // the app's header, then the input (the password's length, NFKC-normalised by its schema). Order: a
+  // full hash queue is refused as busy before anything else (deferred row R7); a malformed secret is
+  // unusable without asking the object; the link is read (retried once after a bare reset; its
+  // refusals pass through); the password must meet story 1.2's rules for the account's email
+  // (`invalid_input`, field `password`); the password is hashed through the one queue; the object
+  // uses the link in one step, never retried after a bare reset. It signs nobody in and sets no cookie.
+  async resetLinkUse(input, env, context) {
+    if (!hashQueue.hasRoom()) return refused("signin_busy");
+    if (!isWellFormedResetLinkSecret(input.secret)) return refused("reset_link_unusable");
+    const { namespace, id } = installation(env);
+    const secretHash = await sha256Hex(input.secret);
+    const info = await callObject<ResetLinkInfo>(namespace, id, "resetLinkInfo", { secretHash }, { idempotent: true });
+    if (!info.ok) return info;
+    if (!passwordRules(input.password, info.value.email).every((rule) => rule.met)) {
+      return { ok: false, status: REFUSALS.invalid_input.status, body: refusalBody("invalid_input", { field: "password" }) };
+    }
+
+    let passwordHash: CurrentPasswordHash;
+    try {
+      passwordHash = await hashPassword(input.password, context.request.signal);
+    } catch (error) {
+      if (error instanceof HashQueueBusy || context.request.signal.aborted) return busyOrGone();
+      throw error;
+    }
+
+    const usedLink = await callObject<Record<string, never>>(namespace, id, "useResetLink", { secretHash, passwordHash });
+    if (!usedLink.ok) return usedLink;
+    return { ok: true, value: {} };
   },
 
   // My account's read (story 1.6, D-4, D-8): the account's identifier, name and email, then its live
@@ -726,8 +809,8 @@ export const HANDLERS: RouteHandlers = {
       { idempotent: true },
     );
     if (!result.ok) return result;
-    const { enabled, recoveryCodesRemaining, availability, email } = result.value;
-    return { ok: true, value: { enabled, recoveryCodesRemaining, availability, email } };
+    const { enabled, recoveryCodesRemaining, availability, email, required } = result.value;
+    return { ok: true, value: { enabled, recoveryCodesRemaining, availability, email, required } };
   },
 
   // Turning on, first part: the password (D-5, D-10), then a new set-up. The only reply holding the
@@ -892,9 +975,11 @@ export const HANDLERS: RouteHandlers = {
       value: {
         accounts: listed.value.accounts.map(usersReadEntryReply),
         invitations: listed.value.invitations.map(usersReadInvitationReply),
+        resetLinks: listed.value.resetLinks.map(usersReadResetLinkReply),
         activeAdministrators: listed.value.activeAdministrators,
         accountsTruncated: listed.value.accountsTruncated,
         invitationsTruncated: listed.value.invitationsTruncated,
+        resetLinksTruncated: listed.value.resetLinksTruncated,
       },
     };
   },
@@ -905,10 +990,7 @@ export const HANDLERS: RouteHandlers = {
     const { namespace, id } = installation(env);
     const read = await callObject<AccountDetailReply>(namespace, id, "accountDetail", { gate: context.gate, userId: input.userId }, { idempotent: true });
     if (!read.ok) return read;
-    return {
-      ok: true,
-      value: { ...usersReadEntryReply(read.value), projects: read.value.projects.map((project) => ({ id: project.id, name: project.name, role: project.role })) },
-    };
+    return { ok: true, value: accountDetailValue(read.value) };
   },
 
   // Changing an account's installation role: a write, never retried after a bare reset (a retry
@@ -967,6 +1049,64 @@ export const HANDLERS: RouteHandlers = {
     const changed = await callObject<AccountEntry>(namespace, id, "signAccountOut", { gate: context.gate, userId: input.userId });
     if (!changed.ok) return changed;
     return { ok: true, value: accountEntryReply(changed.value) };
+  },
+
+  // Issuing a password reset link (story 1.11, D-2): a write, never retried after a bare reset (a
+  // retry would issue a second link and cancel the first, whose secret nobody received). The object
+  // decides, checks the account and answers the secret once with the recorded public address, on
+  // which the Worker builds the link, never on a request header (CA-57), as the invite does. The
+  // secret is never logged.
+  async accountResetLink(input, env, context) {
+    const { namespace, id } = installation(env);
+    const issued = await callObject<ResetLinkIssued>(namespace, id, "issueResetLink", { gate: context.gate, userId: input.userId });
+    if (!issued.ok) return issued;
+    const address = issued.value.publicAddress.replace(/\/+$/, "");
+    return {
+      ok: true,
+      value: { link: `${address}/reset#${issued.value.secret}`, expiresAt: issued.value.expiresAt, linkId: issued.value.linkId, replaced: issued.value.replaced },
+    };
+  },
+
+  // Cancelling a reset link or an invitation by its link id (story 1.11, D-10): writes, never retried
+  // after a bare reset (a retry would be refused link_gone for a cancel that was made).
+  async accountResetLinkCancel(input, env, context) {
+    const { namespace, id } = installation(env);
+    const cancelled = await callObject<{ cancelledAt: string }>(namespace, id, "cancelResetLink", { gate: context.gate, linkId: input.linkId });
+    if (!cancelled.ok) return cancelled;
+    return { ok: true, value: { cancelledAt: cancelled.value.cancelledAt } };
+  },
+
+  async invitationCancel(input, env, context) {
+    const { namespace, id } = installation(env);
+    const cancelled = await callObject<{ cancelledAt: string }>(namespace, id, "cancelInvitation", { gate: context.gate, linkId: input.linkId });
+    if (!cancelled.ok) return cancelled;
+    return { ok: true, value: { cancelledAt: cancelled.value.cancelledAt } };
+  },
+
+  // Resetting an account's two-step verification (story 1.11, D-13): a write, never retried after a
+  // bare reset (a retry would be refused two_step_off for a reset that was made). Answers the detail entry.
+  async accountTwoStepReset(input, env, context) {
+    const { namespace, id } = installation(env);
+    const reset = await callObject<AccountDetailReply>(namespace, id, "resetAccountTwoStep", { gate: context.gate, userId: input.userId });
+    if (!reset.ok) return reset;
+    return { ok: true, value: accountDetailValue(reset.value) };
+  },
+
+  // Requiring two-step verification or removing the requirement (story 1.11, D-15): a write, never
+  // retried after a bare reset (a retry would be refused user_changed for a change that was made). The
+  // Worker's key goes only in the input (story 1.5, D-22), and only for a requirement, whose refusal
+  // depends on whether set-up is available; removing it never needs the key. Answers the detail entry.
+  async accountTwoStepRequire(input, env, context) {
+    const { namespace, id } = installation(env);
+    const changed = await callObject<AccountDetailReply>(namespace, id, "requireAccountTwoStep", {
+      gate: context.gate,
+      userId: input.userId,
+      required: input.required,
+      version: input.version,
+      ...(input.required ? deploymentKeyInput(env) : {}),
+    });
+    if (!changed.ok) return changed;
+    return { ok: true, value: accountDetailValue(changed.value) };
   },
 
   // The public key-state read (D-18 as ruled): read-only, so retried once after a bare reset.

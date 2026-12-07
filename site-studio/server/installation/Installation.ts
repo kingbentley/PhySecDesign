@@ -47,8 +47,18 @@ import {
   type NameChanged,
   type PasswordChanged,
 } from "./accountStore";
-import { deploymentKeyStateInput, KeyGuard, type DeploymentKeyState } from "./keyGuard";
+import { deploymentKeyField, deploymentKeyStateInput, KeyGuard, type DeploymentKeyState, type KeyStatus } from "./keyGuard";
 import { AccountAdminStore } from "./accountAdminStore";
+import {
+  prepareResetLink,
+  resetLinkInfoInput,
+  ResetLinkStore,
+  useResetLinkInput,
+  type PreparedResetLink,
+  type ResetLinkInfo,
+  type ResetLinkIssued,
+} from "./resetLinkStore";
+import { linkIdField } from "../../shared/resetLink";
 import { accountVersionField, installationRole, type AccountDetailReply, type AccountEntry, type AccountsReply } from "../../shared/accounts";
 import { Gate, gateField, type Admitted, type GateInput } from "./gate";
 import { MembershipStore } from "./membershipStore";
@@ -89,7 +99,8 @@ import {
 // (membershipStore.ts) and the access gate's object half (gate.ts); from story 1.9 account
 // administration (accountAdminStore.ts) and each account's version; from story 1.10 each account's
 // last sign-in, the Users read, the detail read, and the administrator's rename, email change and
-// sign out everywhere.
+// sign out everywhere; from story 1.11 password reset links (resetLinkStore.ts) and cancelling one
+// invitation or reset link by its link id, and an administrator's two-step reset and requirement.
 
 /**
  * The routes `admit` serves (story 1.8, D-2): the gate's test routes (D-6). Story 2.1's project-room
@@ -150,6 +161,12 @@ export const ACCOUNT_ADMIN_ROUTES = {
   renameAccount: ["accountRename"],
   changeAccountEmail: ["accountEmail"],
   signAccountOut: ["accountSignOut"],
+  // Story 1.11, spec 1 (D-2, D-10): issuing a reset link and cancelling one.
+  issueResetLink: ["accountResetLink"],
+  cancelResetLink: ["accountResetLinkCancel"],
+  // Story 1.11, spec 3 (D-13, D-15): resetting an account's two-step verification and requiring it.
+  resetAccountTwoStep: ["accountTwoStepReset"],
+  requireAccountTwoStep: ["accountTwoStepRequire"],
 } as const satisfies Record<string, readonly RouteId[]>;
 
 export const listAccountsInput = z.object({ gate: gateField }).strict();
@@ -164,6 +181,20 @@ export const renameAccountInput = z.object({ gate: gateField, userId: accountIdF
 export const changeAccountEmailInput = z.object({ gate: gateField, userId: accountIdField, email: emailField, version: accountVersionField }).strict();
 /** The administrator's sign out everywhere (story 1.10, D-16): the person; no version. */
 export const signAccountOutInput = z.object({ gate: gateField, userId: accountIdField }).strict();
+/** Issuing a reset link (story 1.11, D-2): the person; no version (D-3). The issuer is the gate's actor. */
+export const issueResetLinkInput = z.object({ gate: gateField, userId: accountIdField }).strict();
+/** Cancelling a reset link or an invitation (story 1.11, D-10): its link id. */
+export const cancelLinkInput = z.object({ gate: gateField, linkId: linkIdField }).strict();
+/** Resetting an account's two-step verification (story 1.11, D-13): the person; no version (D-3). */
+export const resetAccountTwoStepInput = z.object({ gate: gateField, userId: accountIdField }).strict();
+/**
+ * Requiring two-step verification or removing the requirement (story 1.11, D-15): the person, the
+ * value and the base version, and the Worker's key (story 1.5, D-22), whose state decides whether a
+ * requirement can be set up.
+ */
+export const requireAccountTwoStepInput = z
+  .object({ gate: gateField, userId: accountIdField, required: z.boolean(), version: accountVersionField, deploymentKey: deploymentKeyField })
+  .strict();
 
 export const listProjectsInput = z.object({ gate: gateField }).strict();
 export const createProjectInput = z.object({ gate: gateField, name: projectNameField }).strict();
@@ -206,6 +237,8 @@ export const endOtherSessionsInput = z.object({ gate: gateField }).strict();
 /** The invitation operation the gate decides and the route it accepts (story 1.8, D-2, spec 4). */
 export const INVITATION_ROUTES = {
   createInvitation: ["invite"],
+  // Story 1.11, spec 1 (D-10): cancelling one invitation by its link id.
+  cancelInvitation: ["invitationCancel"],
 } as const satisfies Record<string, readonly RouteId[]>;
 
 export interface InstallationStatus {
@@ -232,6 +265,8 @@ export class Installation extends ObjectBase<Env> {
   readonly gate: Gate;
   /** Account administration (story 1.9, D-4): the accounts read, the role change, deactivation and reactivation. */
   readonly accountAdmin: AccountAdminStore;
+  /** Password reset links (story 1.11, D-1). */
+  readonly resetLinks: ResetLinkStore;
   /**
    * Test build only (story 1.8, D-6): the actors `admit` recorded for the `testProjectChange` route,
    * in order, in memory, so a test reads back what was stored (criterion 17). Always empty in a
@@ -245,6 +280,9 @@ export class Installation extends ObjectBase<Env> {
     this.setup = new SetupStore(ctx.storage);
     // After the set-up store, whose `users` and `settings` tables the sign-in store reads.
     this.signIn = new SignInStore(ctx.storage);
+    // Password reset links (story 1.11, D-1), after the sign-in store; they read `users` and
+    // `settings` only when an operation runs.
+    this.resetLinks = new ResetLinkStore(ctx.storage, this.signIn);
     // Project membership, beside the projects table (story 1.8, D-1), and the access gate after the
     // sign-in store, whose session cookie hash it uses (D-2). The gate reads `users`, `sessions`,
     // `projects` and `project_members` only when an operation decides, after every table exists.
@@ -263,12 +301,15 @@ export class Installation extends ObjectBase<Env> {
     this.signIn.attachGate(this.gate);
     // After both: the password change completes the two-step store's counted check (story 1.6); the
     // gate decides each account operation (story 1.8, spec 5).
-    this.account = new AccountStore(ctx.storage, this.signIn, this.twoStep, this.gate);
+    // The password change cancels the account's reset links (story 1.11, D-22).
+    this.account = new AccountStore(ctx.storage, this.signIn, this.twoStep, this.gate, this.resetLinks);
     // After the gate, which decides who may list, create and read (story 1.8, D-2).
     this.projects = new ProjectStore(ctx.storage, this.gate);
     // After the set-up store, whose `users` table it reads and writes, and after the sign-in and
-    // invitation stores, whose sessions a deactivation ends and whose invitations it cancels (story 1.9).
-    this.accountAdmin = new AccountAdminStore(ctx.storage, this.signIn, this.invitations);
+    // invitation stores, whose sessions a deactivation ends and whose invitations it cancels (story 1.9),
+    // and the reset link store, whose links it issues and cancels (story 1.11).
+    // The two-step store, whose rows a two-step reset deletes (story 1.11, D-13).
+    this.accountAdmin = new AccountAdminStore(ctx.storage, this.signIn, this.invitations, this.resetLinks, this.twoStep);
 
     this.ops.set("status", {
       run: (): InstallationStatus => {
@@ -519,7 +560,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("accountDetail", {
       run: (raw): Promise<AccountDetailReply> => {
         const input = parseOperationInput(accountDetailOperationInput, raw);
-        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.accountDetail, () => this.accountAdmin.detail(input.userId));
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.accountDetail, (_admitted, decideAt) => this.accountAdmin.detail(input.userId, decideAt));
       },
     });
 
@@ -576,6 +617,77 @@ export class Installation extends ObjectBase<Env> {
       run: (raw): Promise<AccountEntry> => {
         const input = parseOperationInput(signAccountOutInput, raw);
         return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.signAccountOut, () => this.accountAdmin.signOut(input.userId));
+      },
+    });
+
+    // Story 1.11, spec 1 (D-2, D-10, D-22, D-28): issuing a password reset link and cancelling one,
+    // each a write, never retried after a bare reset. Issuing makes the secret, its hash and the link
+    // id in the gate's one await (cryptography that depends on nothing stored and writes nothing; a
+    // refused request's link is dropped), then decides, checks the account and writes in the one step,
+    // the issuer the gate's actor. The secret is answered once, to the Worker, which builds the link.
+    this.ops.set("issueResetLink", {
+      run: (raw): Promise<ResetLinkIssued> => {
+        const input = parseOperationInput(issueResetLinkInput, raw);
+        const issue = (admitted: Admitted, decideAt: number, link: PreparedResetLink) => this.accountAdmin.issueResetLink(input.userId, admitted.actor, decideAt, link);
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.issueResetLink, issue, prepareResetLink);
+      },
+    });
+
+    this.ops.set("cancelResetLink", {
+      run: (raw): Promise<{ cancelledAt: string }> => {
+        const input = parseOperationInput(cancelLinkInput, raw);
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.cancelResetLink, (_admitted, decideAt) => this.resetLinks.cancel(input.linkId, decideAt));
+      },
+    });
+
+    this.ops.set("cancelInvitation", {
+      run: (raw): Promise<{ cancelledAt: string }> => {
+        const input = parseOperationInput(cancelLinkInput, raw);
+        return this.gatedWithoutProject(input.gate, INVITATION_ROUTES.cancelInvitation, (_admitted, decideAt) => this.invitations.cancelOne(input.linkId, decideAt));
+      },
+    });
+
+    // Story 1.11, spec 3 (D-3, D-13, D-15, D-28): an administrator's two-step reset and requirement,
+    // each a write, never retried after a bare reset, answering the detail entry. The requirement reads
+    // the deployment key's state in the gate's one await (it writes nothing), then decides, checks the
+    // version and writes in the one step.
+    this.ops.set("resetAccountTwoStep", {
+      run: (raw): Promise<AccountDetailReply> => {
+        const input = parseOperationInput(resetAccountTwoStepInput, raw);
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.resetAccountTwoStep, (admitted, decideAt) =>
+          this.accountAdmin.resetTwoStep(input.userId, admitted.actor, decideAt),
+        );
+      },
+    });
+
+    this.ops.set("requireAccountTwoStep", {
+      run: (raw): Promise<AccountDetailReply> => {
+        const input = parseOperationInput(requireAccountTwoStepInput, raw);
+        // Only a requirement depends on the key; a removal is sent without one (handlers.ts) and the
+        // store never reads the status for it. So a removal reads no status, logs no false fault and
+        // leaves the once-only line for a real one (whole-story review, finding 4).
+        const keyStatus = (): Promise<KeyStatus> => (input.required ? this.keyGuard.keyStatus(input.deploymentKey) : Promise.resolve("ready"));
+        const change = (admitted: Admitted, decideAt: number, status: KeyStatus) =>
+          this.accountAdmin.setTwoStepRequired(input.userId, admitted.actor, input.required, input.version, status, decideAt);
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.requireAccountTwoStep, change, keyStatus);
+      },
+    });
+
+    // Story 1.11, spec 2 (D-4): reading and using a reset link, public operations with no gate. The
+    // read writes nothing, so it may be retried. The use writes, and is never retried after a bare
+    // reset: it reads the link, makes the email key in its one await and decides and writes in one
+    // step with the real clock as its deciding clock (resetLinkStore.ts).
+    this.ops.set("resetLinkInfo", {
+      run: (raw): ResetLinkInfo => {
+        const input = parseOperationInput(resetLinkInfoInput, raw);
+        return this.resetLinks.info(input.secretHash, Date.now());
+      },
+    });
+
+    this.ops.set("useResetLink", {
+      run: (raw): Promise<Record<string, never>> => {
+        const input = parseOperationInput(useResetLinkInput, raw);
+        return this.resetLinks.use(input, Date.now(), () => Date.now());
       },
     });
 

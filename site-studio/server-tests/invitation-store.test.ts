@@ -220,6 +220,8 @@ describe("creating an invitation", () => {
     expect(rows).toEqual([
       {
         secret_hash: await sha256Hex(value.secret),
+        // Story 1.11 (D-10): a public link id, 22 base64url characters, never derived from the secret.
+        link_id: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/),
         email: "sam@acme.test",
         name: "Sam Person",
         role: "standard",
@@ -454,6 +456,12 @@ describe("accepting an invitation", () => {
       version: 1,
       // Story 1.10 (D-3): the accepting step's session is the account's last sign-in.
       last_signed_in_at: now,
+      // Story 1.11, spec 2 (D-6, D-14): no reset notice and no two-step offer.
+      reset_notice_by: null,
+      reset_notice_at: null,
+      two_step_offer: 0,
+      // Story 1.11, spec 3 (D-15): not required.
+      two_step_required: 0,
       password_algorithm: "scrypt",
       password_n: 131_072,
       password_r: 8,
@@ -490,6 +498,8 @@ describe("accepting an invitation", () => {
       role: "standard",
       signedInAt: new Date(now).toISOString(),
       installationName: "Acme Security",
+      // Story 1.11, spec 3 (D-16): not required to set up two-step verification.
+      twoStepSetupRequired: false,
     });
   });
 
@@ -628,9 +638,11 @@ describe("pruning expired invitations (A-14)", () => {
     await runInDurableObject(stubFor(name), (_instance, state) => {
       for (let index = 0; index < count; index += 1) {
         state.storage.sql.exec(
-          `INSERT INTO ${INVITATIONS_TABLE} (secret_hash, email, name, role, inviter_id, inviter_name, issued_at, expires_at)
-             VALUES (?, ?, 'Old', 'standard', ?, 'Dana Admin', ?, ?)`,
+          `INSERT INTO ${INVITATIONS_TABLE} (secret_hash, link_id, email, name, role, inviter_id, inviter_name, issued_at, expires_at)
+             VALUES (?, ?, ?, 'Old', 'standard', ?, 'Dana Admin', ?, ?)`,
           index.toString(16).padStart(64, "0"),
+          // Story 1.11 (D-10): every invitation row has a unique link id.
+          index.toString(16).padStart(22, "0"),
           `old${index}@acme.test`,
           inviterId,
           T0 - 8 * DAY,
@@ -695,7 +707,7 @@ describe("a restart", () => {
 });
 
 describe("the installation object's operations (criteria 8 and 16, standing rule 9)", () => {
-  it("change the invitations table only in createInvitation and acceptInvitation, and insert into users only in createFirstAdministrator and acceptInvitation", async () => {
+  it("change the invitations table only in createInvitation, acceptInvitation, deactivateAccount and cancelInvitation (story 1.11), and insert into users only in createFirstAdministrator and acceptInvitation", async () => {
     const name = "operations";
     const fingerprint = await setupCodeFingerprint("an-invitation-sweep-code");
     const call = (operation: string, input: unknown) => callObject(env.INSTALLATION, idFor(name), operation, input);
@@ -871,9 +883,11 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
           const accepted = value<InvitationAccepted>("acceptInvitation").account;
           await runInDurableObject(stubFor(name), (_instance, state) =>
             void state.storage.sql.exec(
-              `INSERT INTO ${INVITATIONS_TABLE} (secret_hash, email, name, role, inviter_id, inviter_name, inviter_via, issued_at, expires_at)
-                 VALUES (?, 'sent-by-accepted@acme.test', 'Sent Invitee', 'standard', ?, ?, NULL, ?, ?)`,
+              `INSERT INTO ${INVITATIONS_TABLE} (secret_hash, link_id, email, name, role, inviter_id, inviter_name, inviter_via, issued_at, expires_at)
+                 VALUES (?, ?, 'sent-by-accepted@acme.test', 'Sent Invitee', 'standard', ?, ?, NULL, ?, ?)`,
               "d".repeat(64),
+              // Story 1.11 (D-10): every invitation row has a unique link id.
+              "d".repeat(22),
               accepted.id,
               accepted.name,
               Date.now(),
@@ -919,6 +933,81 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
           userId: value<InvitationAccepted>("acceptInvitation").account.id,
         }),
       ],
+      // Story 1.11, spec 1: a reset link issued for the account acceptInvitation made (no users or
+      // invitation row written), a second one cancelled by its link id, and an invitation of its own,
+      // made before the snapshot, cancelled by its link id (the invitation row marked cancelled).
+      [
+        "issueResetLink",
+        async () => ({
+          gate: gateInputFor("accountResetLink", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }),
+          userId: value<InvitationAccepted>("acceptInvitation").account.id,
+        }),
+      ],
+      [
+        "cancelResetLink",
+        async () => {
+          const accountId = value<SignInCompleted>("completeSignIn").account.id;
+          const issued = await call("issueResetLink", { gate: gateInputFor("accountResetLink", sessionCookies(), { account: accountId }), userId: value<InvitationAccepted>("acceptInvitation").account.id });
+          if (!issued.ok) throw new Error(`cancelResetLink fixture: ${issued.body.error.code}`);
+          return { gate: gateInputFor("accountResetLinkCancel", sessionCookies(), { account: accountId }), linkId: (issued.value as { linkId: string }).linkId };
+        },
+      ],
+      [
+        "cancelInvitation",
+        async () => {
+          await liveHash("cancelled@acme.test");
+          const { link_id: linkId } = await runInDurableObject(stubFor(name), (_instance, state) =>
+            state.storage.sql.exec<{ link_id: string }>(`SELECT link_id FROM ${INVITATIONS_TABLE} WHERE email = 'cancelled@acme.test'`).one(),
+          );
+          return { gate: gateInputFor("invitationCancel", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }), linkId };
+        },
+      ],
+      // Story 1.11, spec 2: a reset link issued for the account acceptInvitation made, read by its
+      // secret's hash (nothing written); another issued and used, which writes the account's row.
+      [
+        "resetLinkInfo",
+        async () => {
+          const issued = await call("issueResetLink", {
+            gate: gateInputFor("accountResetLink", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }),
+            userId: value<InvitationAccepted>("acceptInvitation").account.id,
+          });
+          if (!issued.ok) throw new Error(`resetLinkInfo fixture: ${issued.body.error.code}`);
+          return { secretHash: await sha256Hex((issued.value as { secret: string }).secret) };
+        },
+      ],
+      [
+        "useResetLink",
+        async () => {
+          const issued = await call("issueResetLink", {
+            gate: gateInputFor("accountResetLink", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }),
+            userId: value<InvitationAccepted>("acceptInvitation").account.id,
+          });
+          if (!issued.ok) throw new Error(`useResetLink fixture: ${issued.body.error.code}`);
+          return { secretHash: await sha256Hex((issued.value as { secret: string }).secret), passwordHash: madeUpHash() };
+        },
+      ],
+      // Story 1.11, spec 3: the account acceptInvitation made, given a two-step row directly (nothing is
+      // decrypted) and its set-up offer cleared before the snapshot, is required at its current version
+      // (users written, no key needed with two-step on), then its two-step is reset (the offer set).
+      [
+        "requireAccountTwoStep",
+        async () => {
+          const userId = value<InvitationAccepted>("acceptInvitation").account.id;
+          const version = await runInDurableObject(stubFor(name), (_instance, state) => {
+            state.storage.sql.exec(`INSERT INTO two_step (account_id, secret_ciphertext, last_step, turned_on_at) VALUES (?, 'v1.made-up', 0, 0)`, userId);
+            state.storage.sql.exec(`UPDATE ${USERS_TABLE} SET two_step_offer = 0 WHERE id = ?`, userId);
+            return state.storage.sql.exec<{ version: number }>(`SELECT version FROM ${USERS_TABLE} WHERE id = ?`, userId).one().version;
+          });
+          return { gate: gateInputFor("accountTwoStepRequire", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }), userId, required: true, version };
+        },
+      ],
+      [
+        "resetAccountTwoStep",
+        async () => ({
+          gate: gateInputFor("accountTwoStepReset", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }),
+          userId: value<InvitationAccepted>("acceptInvitation").account.id,
+        }),
+      ],
       ["endSession", async () => ({ cookies: sessionCookies() })],
     ];
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
@@ -954,12 +1043,14 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       if (after.some((id) => !before.users.includes(id))) insertedUsers.push(operation);
       if (JSON.stringify(await usersOf(name)) !== usersBefore) changedUsers.push(operation);
     }
-    expect(changedInvitations.sort()).toEqual(["acceptInvitation", "createInvitation", "deactivateAccount"]);
+    // Story 1.11 (D-10): cancelling one invitation marks its row cancelled.
+    expect(changedInvitations.sort()).toEqual(["acceptInvitation", "cancelInvitation", "createInvitation", "deactivateAccount"]);
     expect(insertedUsers.sort()).toEqual(["acceptInvitation", "createFirstAdministrator"]);
     // The inserts, the name change (with its version, D-3), the password change, the role change,
     // deactivation and reactivation; and (story 1.10, D-3) every operation that starts a session,
     // which records the account's last sign-in; and (story 1.10, spec 2) the administrator's rename
-    // and email change.
+    // and email change; and (story 1.11) a reset link's use, the two-step requirement and a two-step
+    // reset, which sets the set-up offer.
     expect(changedUsers.sort()).toEqual([
       "acceptInvitation",
       "changeAccountEmail",
@@ -971,7 +1062,10 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       "deactivateAccount",
       "reactivateAccount",
       "renameAccount",
+      "requireAccountTwoStep",
+      "resetAccountTwoStep",
       "secondStep",
+      "useResetLink",
     ]);
     // The project catalogue (story 1.7, spec 1): only createProject writes it.
     expect(changedProjects).toEqual(["createProject"]);

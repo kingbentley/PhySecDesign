@@ -8,6 +8,7 @@
 // itself imports the name rule from there.
 import { REFUSALS } from '../../shared/refusal.ts';
 import { NO_ANSWER, appHeaders } from '../admin/postJson.js';
+import { noteTwoStepSetupRequired } from '../twoStepRequired.js';
 
 export const PROJECTS_URL = '/api/v1/projects';
 
@@ -70,7 +71,8 @@ export function createdLine(createdAt, timeZone) {
 /**
  * Maps the list read's reply, checked against `schema` (`projectsReply`): `{ kind: 'list', canCreate,
  * projects }`, `{ kind: 'signedOut', message }` (`not_signed_in`, story 1.6's E1, or `access_changed`,
- * story 1.9's D-10) or `{ kind: 'failed' }`.
+ * story 1.9's D-10) or `{ kind: 'failed' }`, with `setupRequired: true` when the refusal was
+ * `two_step_setup_required` (story 1.11, D-16), so a landing can be made again once set-up is done.
  */
 export function listOutcome(status, body, schema) {
   if (status >= 200 && status < 300) {
@@ -78,7 +80,8 @@ export function listOutcome(status, body, schema) {
     if (!parsed.success) return { kind: 'failed' };
     return { kind: 'list', canCreate: parsed.data.canCreate, projects: parsed.data.projects };
   }
-  return signedOutOutcome(errorOf(body)) ?? { kind: 'failed' };
+  const error = errorOf(body);
+  return signedOutOutcome(error) ?? (error.code === 'two_step_setup_required' ? { kind: 'failed', setupRequired: true } : { kind: 'failed' });
 }
 
 const NO_ANSWER_OUTCOME = Object.freeze({ kind: 'noAnswer', message: PROJECTS_MESSAGES.noAnswer });
@@ -141,6 +144,8 @@ export async function readProjects({ fetcher = fetch, timeoutMs = LIST_TIMEOUT_M
     ]);
     const body = await readJson(response);
     if (body === NO_ANSWER) return NO_ANSWER;
+    // Story 1.11, spec 7 (D-17): a session that must set up two-step verification first.
+    noteTwoStepSetupRequired(body);
     return listOutcome(response.status, body, rules.projectsReply);
   })().catch(() => NO_ANSWER);
   try {
@@ -168,6 +173,7 @@ export async function createProject(input, {
     });
     const body = await readJson(response);
     if (body === NO_ANSWER) return NO_ANSWER_OUTCOME;
+    noteTwoStepSetupRequired(body);
     return createOutcome(response.status, body, rules.projectCreateReply);
   })().catch(() => NO_ANSWER_OUTCOME);
   let timer;
@@ -240,6 +246,7 @@ export async function readProject(id, { fetcher = fetch, timeoutMs = LIST_TIMEOU
     ]);
     const body = await readJson(response);
     if (body === NO_ANSWER) return NO_ANSWER;
+    noteTwoStepSetupRequired(body);
     return recordOutcome(response.status, body, rules.projectReply, id);
   })().catch(() => NO_ANSWER);
   try {

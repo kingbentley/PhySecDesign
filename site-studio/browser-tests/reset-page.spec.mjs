@@ -1,0 +1,594 @@
+import { expect, test } from "@playwright/test";
+import { signInServers } from "./playwright.config.mjs";
+import { addressFor, useOwnAddress } from "./test-addresses.mjs";
+import {
+  SIGN_IN_ADMIN,
+  accountThroughApi,
+  completeSetupThroughApi,
+  emailFor as emailForSpec,
+  expectAccessible,
+  nextCode,
+  signInWithPassword,
+} from "./two-step-helpers.mjs";
+
+// The reset page (S-27 at /reset, story 1.11, spec 4; D-4, D-6, D-7, D-8) and the notice shown once
+// at the next sign-in after a reset link's use, against the real built Worker. Real accounts on the
+// first sign-in server of each project, made through invitations; links issued and cancelled through
+// the `accountResetLink` and `accountResetLinkCancel` routes as the administrator. Nothing here prints
+// a secret, a password or a code: links are opened, never logged, and passwords are compared only by
+// the server.
+
+// Serial, as each server holds one installation; most tests run several deliberately slow hashes.
+test.describe.configure({ mode: "serial", timeout: 150_000 });
+
+const APP = { "x-site-survey-design": "1" };
+const PASSWORD = "a reset tester's long first passphrase";
+const NEW_PASSWORD = "a reset tester's long brand-new passphrase";
+const RESET_LINK_PATTERN = /^https?:\/\/127\.0\.0\.1:\d+\/reset#[A-Za-z0-9_-]{43}$/;
+const USE_PATH = "/api/v1/reset-links/use";
+const READ_PATH = "/api/v1/reset-links/read";
+
+const TITLE = "Reset your password · Site Survey Design";
+const HEADING = "Set a new password";
+const SUCCESS = "Your password was changed and every session of this account has ended. Sign in with your new password.";
+const NO_ANSWER = "The password may have been changed. Try signing in with the new one; if it does not work, ask an administrator for a new link.";
+const BUSY = "Site Survey Design is busy. Try again shortly.";
+const REOPEN = "Open the reset link again to continue.";
+const UNUSABLE_TITLE = "This reset link no longer works.";
+const UNUSABLE_DETAIL = "It may have been used, or it expired. Ask an administrator for a new one.";
+const CANCELLED_TITLE = "This reset link was cancelled and is no longer valid.";
+const CANCELLED_DETAIL = "Ask an administrator for a new one.";
+const CANNOT_CHECK = "We could not check this reset link. Check the connection and try again.";
+const UPDATING = "Site Survey Design is updating. Try this reset link again in a moment.";
+const SHORT = "Use 12 to 128 characters.";
+const IS_EMAIL = "The password must not be the same as your email.";
+const MISMATCH = "The two passwords do not match.";
+const ENDED_HEADING = "Your session has ended";
+const THIRD_PASSWORD = "a reset tester's long third passphrase";
+const PASSWORD_SERVER = "Use 12 to 128 characters, not the same as your email.";
+
+const servers = (testInfo) => signInServers(testInfo.project.name);
+const emailFor = (label, testInfo) => emailForSpec(label, testInfo, "reset");
+const signInHeading = (page) => page.getByRole("heading", { name: `Sign in to ${SIGN_IN_ADMIN.installationName}` });
+const newPassword = (page) => page.getByLabel("New password", { exact: true });
+const newPasswordAgain = (page) => page.getByLabel("New password again", { exact: true });
+const setButton = (page) => page.getByRole("button", { name: "Set password" });
+const notice = (page) => page.getByRole("status").filter({ hasText: "Your password was reset by" });
+const leadFor = (email) => `${SIGN_IN_ADMIN.name} issued this link to reset the password of the account ${email} on ${SIGN_IN_ADMIN.installationName}.`;
+
+/** The link's path and fragment on the test server's own https:// origin (as invitation.spec.mjs). */
+function openable(link, origin) {
+  const url = new URL(link);
+  return `${origin}${url.pathname}${url.hash}`;
+}
+
+/**
+ * As the administrator, from a separate request context: issues a reset link for the account with
+ * `email` through `accountResetLink`. Answers `{ url, secret, linkId, accountId }`; `url` is the link
+ * on the test server's https:// origin. Nothing of it is printed.
+ */
+async function issueResetLink(playwright, origin, email) {
+  const admin = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  try {
+    const signIn = await admin.post(`${origin}/api/v1/session/sign-in`, {
+      headers: { origin, ...APP },
+      data: { email: SIGN_IN_ADMIN.email, password: SIGN_IN_ADMIN.password },
+    });
+    expect(signIn.status(), "the administrator's sign-in through the API").toBe(200);
+    const { accountId } = await (await admin.get(`${origin}/api/v1/session`, { headers: APP })).json();
+    const users = await (await admin.get(`${origin}/api/v1/accounts`, { headers: APP })).json();
+    const target = users.accounts.find((account) => account.email === email);
+    expect(target, "the account is listed in Users").toBeTruthy();
+    const reply = await admin.post(`${origin}/api/v1/accounts/reset-link`, { headers: { origin, ...APP }, data: { accountId, userId: target.id } });
+    expect(reply.status(), "issuing a reset link through the API").toBe(200);
+    const { link, linkId } = await reply.json();
+    expect(RESET_LINK_PATTERN.test(link), "the link has the reset page's shape").toBe(true);
+    return { url: openable(link, origin), secret: new URL(link).hash.slice(1), linkId, accountId };
+  } finally {
+    await admin.dispose();
+  }
+}
+
+/** As the administrator, cancels the reset link `linkId` through `accountResetLinkCancel`. */
+async function cancelResetLink(playwright, origin, linkId) {
+  const admin = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  try {
+    await admin.post(`${origin}/api/v1/session/sign-in`, { headers: { origin, ...APP }, data: { email: SIGN_IN_ADMIN.email, password: SIGN_IN_ADMIN.password } });
+    const { accountId } = await (await admin.get(`${origin}/api/v1/session`, { headers: APP })).json();
+    const reply = await admin.post(`${origin}/api/v1/accounts/reset-link/cancel`, { headers: { origin, ...APP }, data: { accountId, linkId } });
+    expect(reply.status(), "cancelling the reset link through the API").toBe(200);
+  } finally {
+    await admin.dispose();
+  }
+}
+
+/** Uses a reset link through `resetLinkUse` from a separate request context with no cookies. */
+async function useThroughApi(playwright, origin, secret, password = NEW_PASSWORD) {
+  const api = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  try {
+    const reply = await api.post(`${origin}${USE_PATH}`, { headers: { origin, ...APP }, data: { secret, password } });
+    expect(reply.status(), "using the reset link through the API").toBe(200);
+  } finally {
+    await api.dispose();
+  }
+}
+
+/** A standard account made through an invitation (with `twoStep`, two-step verification on). */
+function newAccount(playwright, server, testInfo, label, name, { twoStep = false } = {}) {
+  return accountThroughApi(playwright, server.origin, { email: emailFor(label, testInfo), name, password: PASSWORD, twoStep });
+}
+
+/** Opens the reset link and waits for the form. */
+async function openForm(page, url) {
+  await page.goto(url);
+  await expect(page.getByRole("heading", { name: HEADING })).toBeVisible();
+}
+
+/**
+ * Fills the password form on the sign-in page and sends it; answers the sign-in reply's body, so a
+ * test can read the notice's date without printing anything.
+ */
+async function passwordStep(page, email, password) {
+  await expect(signInHeading(page)).toBeVisible();
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  const reply = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session/sign-in");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  return (await reply).json();
+}
+
+/**
+ * Story 1.11, spec 7 (D-6, D-14): a reset link's use while two-step verification is off offers set-up
+ * at the next sign-in, and the offer comes before the notice. Checks the offer shows with no notice,
+ * then presses Skip for now, which goes on to the page.
+ */
+async function skipOffer(page) {
+  await expect(page.getByRole("heading", { name: "Protect your account" })).toBeVisible();
+  await expect(notice(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Skip for now" }).click();
+  await expect(page.getByRole("heading", { name: "Protect your account" })).toHaveCount(0);
+}
+
+/** The notice's date as the page writes it: day, month name and year, en-GB, the browser's time zone. */
+async function noticeDate(page, at) {
+  const date = await page.evaluate((value) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" }).format(new Date(value)), at);
+  // Written out as wording.md says, independently of the call above: "5 December 2026".
+  expect(date).toMatch(/^([1-9]|[12][0-9]|3[01]) (January|February|March|April|May|June|July|August|September|October|November|December) 20[0-9]{2}$/);
+  return date;
+}
+
+function noticeText(date) {
+  return `Your password was reset by ${SIGN_IN_ADMIN.name} on ${date}. If you did not ask for this, tell an administrator.`;
+}
+
+async function setVisibility(page, state) {
+  await page.evaluate((value) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => value });
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => value === "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, state);
+}
+
+/** Counts the requests the page sends to `path`. */
+function countRequests(page, path) {
+  const sent = [];
+  page.on("request", (request) => { if (new URL(request.url()).pathname === path) sent.push(request.method()); });
+  return sent;
+}
+
+test.beforeEach(async ({ page, request }, testInfo) => {
+  await completeSetupThroughApi(request, servers(testInfo)[0]);
+  await useOwnAddress(page, testInfo);
+});
+
+test("Open, Query (criterion 2): a link opened with a query shows the form with the lead naming issuer, email and installation, with no hash or query in the address bar and Referrer-Policy: no-referrer (axe on the form)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "open", "Olive Open");
+  const link = await issueResetLink(playwright, server.origin, account.email);
+  const withQuery = link.url.replace("/reset#", "/reset?x=1#");
+  const response = await page.goto(withQuery);
+  expect(response.headers()["referrer-policy"]).toBe("no-referrer");
+  await expect(page.getByRole("heading", { name: HEADING })).toBeVisible();
+  await expect(page.getByText(leadFor(account.email))).toBeVisible();
+  const address = new URL(page.url());
+  expect(address.pathname).toBe("/reset");
+  // Compared without printing either: the fragment would be the link's secret.
+  expect(address.hash === "", "no fragment in the address bar").toBe(true);
+  expect(address.search === "", "no query in the address bar").toBe(true);
+  expect(await page.title()).toBe(TITLE);
+  // Story 1.4's live rule list, reused.
+  await expect(page.getByRole("list", { name: "Password rules" })).toBeVisible();
+  await expect(newPassword(page)).toHaveAttribute("autocomplete", "new-password");
+  await expect(newPasswordAgain(page)).toHaveAttribute("autocomplete", "new-password");
+  await expect(page.locator('input[name="username"]')).toHaveValue(account.email);
+  // Both password fields are required for assistive technology; the form keeps its own checks
+  // (pull request 23, review round 1).
+  await expect(newPassword(page)).toHaveAttribute("required", "");
+  await expect(newPasswordAgain(page)).toHaveAttribute("required", "");
+  await expect(page.locator("form.invitation-form")).toHaveJSProperty("noValidate", true);
+  await expectAccessible(page);
+});
+
+test("Field checks, Set (supporting 5): a short password, one equal to the email and two that do not match each show the field's line and send nothing; a valid password shows the success line and Sign in; the old password then fails and the new one signs in (axe on success)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "set", "Seth Set");
+  const link = await issueResetLink(playwright, server.origin, account.email);
+  const uses = countRequests(page, USE_PATH);
+  await openForm(page, link.url);
+
+  // Empty, both required: the page's own line and focus, never the browser's bubble (pull request 23,
+  // review round 1); the browser's check is never run on submit.
+  await setButton(page).click();
+  await expect(page.getByText(SHORT)).toBeVisible();
+  await expect(newPassword(page)).toBeFocused();
+  expect(await newPassword(page).evaluate((input) => input.validity.valueMissing), "the field is required").toBe(true);
+
+  await newPassword(page).fill("too short");
+  await newPasswordAgain(page).fill("too short");
+  await setButton(page).click();
+  await expect(page.getByText(SHORT)).toBeVisible();
+  await expect(newPassword(page)).toBeFocused();
+
+  await newPassword(page).fill(account.email);
+  await newPasswordAgain(page).fill(account.email);
+  await setButton(page).click();
+  await expect(page.getByText(IS_EMAIL)).toBeVisible();
+
+  await newPassword(page).fill(NEW_PASSWORD);
+  await newPasswordAgain(page).fill(`${NEW_PASSWORD} but different`);
+  await setButton(page).click();
+  await expect(page.getByText(MISMATCH)).toBeVisible();
+  await expect(newPasswordAgain(page)).toBeFocused();
+  expect(uses, "no request was sent for a field check").toEqual([]);
+
+  await newPasswordAgain(page).fill(NEW_PASSWORD);
+  const reply = page.waitForResponse((response) => new URL(response.url()).pathname === USE_PATH);
+  await setButton(page).click();
+  expect((await reply).status()).toBe(200);
+  await expect(page.getByText(SUCCESS)).toBeVisible();
+  const signInLink = page.getByRole("link", { name: "Sign in" });
+  await expect(signInLink).toHaveAttribute("href", "/");
+  await expectAccessible(page);
+
+  const old = await signInWithPassword(playwright, server.origin, { email: account.email, password: PASSWORD }, { address: addressFor(testInfo) });
+  expect(old.status, "the old password no longer signs in").toBe(401);
+  expect(old.body?.error?.code).toBe("signin_failed");
+  const fresh = await signInWithPassword(playwright, server.origin, { email: account.email, password: NEW_PASSWORD }, { address: addressFor(testInfo) });
+  expect(fresh.status, "the new password signs in").toBe(200);
+});
+
+test("Notice (criterion 6): the next sign-in after the use shows the issuer's name and date once as a status with focus unchanged; Dismiss removes it; signing out and in again shows none (axe on the notice)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "notice", "Nina Notice");
+  const link = await issueResetLink(playwright, server.origin, account.email);
+  await useThroughApi(playwright, server.origin, link.secret);
+
+  await page.goto(`${server.origin}/`);
+  const body = await passwordStep(page, account.email, NEW_PASSWORD);
+  expect(typeof body.passwordReset?.at).toBe("string");
+  await skipOffer(page);
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  const shown = notice(page);
+  await expect(shown).toContainText(noticeText(await noticeDate(page, body.passwordReset.at)));
+  // The notice takes no focus.
+  expect(await shown.evaluate((element) => element.contains(document.activeElement))).toBe(false);
+  await expectAccessible(page, ".reset-notice");
+  await shown.getByRole("button", { name: "Dismiss" }).click();
+  await expect(notice(page)).toHaveCount(0);
+  // Its button gone, focus goes to the account menu's button, as after the pending-input notice.
+  await expect(page.locator(".account-trigger")).toBeFocused();
+
+  // Signing out and in again: the server answered the notice once, so none.
+  await page.locator(".account-trigger").click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  const again = await passwordStep(page, account.email, NEW_PASSWORD);
+  expect(again.passwordReset).toBeUndefined();
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  await expect(notice(page)).toHaveCount(0);
+});
+
+test("Notice gone on reload: the notice lives in memory only, so a reload shows none", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "reload", "Rhea Reload");
+  const link = await issueResetLink(playwright, server.origin, account.email);
+  await useThroughApi(playwright, server.origin, link.secret);
+  await page.goto(`${server.origin}/`);
+  await passwordStep(page, account.email, NEW_PASSWORD);
+  await skipOffer(page);
+  await expect(notice(page)).toContainText("Your password was reset by");
+  await expect(page.getByTestId("reset-notice")).toBeVisible();
+  const stored = await page.evaluate(() => JSON.stringify({ ...sessionStorage }) + JSON.stringify({ ...localStorage }));
+  expect(stored.includes("was reset by"), "the notice is in no storage").toBe(false);
+  await page.reload();
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  await expect(notice(page)).toHaveCount(0);
+});
+
+test("Notice, second step (criterion 6): for an account with two-step on, the notice shows after the code is accepted", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "code", "Cody Code", { twoStep: true });
+  const link = await issueResetLink(playwright, server.origin, account.email);
+  await useThroughApi(playwright, server.origin, link.secret);
+
+  await page.goto(`${server.origin}/`);
+  const first = await passwordStep(page, account.email, NEW_PASSWORD);
+  expect(first.secondStep, "two-step stays on after the reset").toBe(true);
+  await expect(page.getByRole("heading", { name: "Two-step verification" })).toBeVisible();
+  await expect(notice(page)).toHaveCount(0);
+  const { code } = await nextCode(account.secret, account.step);
+  await page.getByLabel("Code", { exact: true }).fill(code);
+  const reply = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session/second-step");
+  await page.getByRole("button", { name: "Verify and sign in", exact: true }).click();
+  const body = await (await reply).json();
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  await expect(notice(page)).toContainText(noticeText(await noticeDate(page, body.passwordReset.at)));
+});
+
+test("Notice, recovery code: signing in with a recovery code after the use shows the notice", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "recovery", "Remy Recovery", { twoStep: true });
+  const link = await issueResetLink(playwright, server.origin, account.email);
+  await useThroughApi(playwright, server.origin, link.secret);
+
+  await page.goto(`${server.origin}/`);
+  await passwordStep(page, account.email, NEW_PASSWORD);
+  await page.getByRole("button", { name: "Use a recovery code" }).click();
+  await page.getByLabel("Recovery code", { exact: true }).fill(account.recoveryCodes[0]);
+  const reply = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session/second-step");
+  await page.getByRole("button", { name: "Sign in with recovery code", exact: true }).click();
+  const body = await (await reply).json();
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  await expect(notice(page)).toContainText(noticeText(await noticeDate(page, body.passwordReset.at)));
+});
+
+test("Notice in place: a link used while another tab is signed in ends its session; signing in again from that tab's session-ended dialog shows the notice on the page the dialog returns to", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "inplace", "Ivo Inplace");
+  await page.goto(`${server.origin}/`);
+  await passwordStep(page, account.email, PASSWORD);
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  // Something done in the app, so an ended session asks to sign in again in place (story 1.6, ruling 3).
+  await page.locator(".account-trigger").click();
+  await page.getByRole("button", { name: "My account" }).click();
+  const myAccount = page.getByRole("dialog", { name: "My account" });
+  await expect(myAccount.getByLabel("Name", { exact: true })).toBeVisible();
+  await myAccount.getByLabel("Name", { exact: true }).fill("A name typed and not yet saved");
+
+  const link = await issueResetLink(playwright, server.origin, account.email);
+  await setVisibility(page, "hidden");
+  await useThroughApi(playwright, server.origin, link.secret);
+  await setVisibility(page, "visible");
+  const dialog = page.getByRole("dialog", { name: ENDED_HEADING });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("Email").fill(account.email);
+  await dialog.getByLabel("Password").fill(NEW_PASSWORD);
+  const reply = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session/sign-in");
+  await dialog.getByRole("button", { name: "Sign in" }).click();
+  const body = await (await reply).json();
+  await expect(dialog).toHaveCount(0);
+  await skipOffer(page);
+  await expect(myAccount).toBeVisible();
+  // Spec 7: the offer closed over My account, so focus goes back to My account's heading.
+  await expect(myAccount.getByRole("heading", { name: "My account" })).toBeFocused();
+  await expect(notice(page)).toContainText(noticeText(await noticeDate(page, body.passwordReset.at)));
+});
+
+test("Used (supporting 14): a link opened again after its use shows reset_link_unusable's heading and text (axe on the refused view)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "used", "Uma Used");
+  const link = await issueResetLink(playwright, server.origin, account.email);
+  await useThroughApi(playwright, server.origin, link.secret);
+  await page.goto(link.url);
+  await expect(page.getByRole("heading", { name: UNUSABLE_TITLE })).toBeVisible();
+  await expect(page.getByText(UNUSABLE_DETAIL)).toBeVisible();
+  await expect(newPassword(page)).toHaveCount(0);
+  expect(new URL(page.url()).hash === "", "no fragment in the address bar").toBe(true);
+  await expectAccessible(page);
+});
+
+test("Cancelled (supporting 16): a link cancelled through the route shows reset_link_cancelled's heading and text (axe)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "cancelled", "Cass Cancelled");
+  const link = await issueResetLink(playwright, server.origin, account.email);
+  await cancelResetLink(playwright, server.origin, link.linkId);
+  await page.goto(link.url);
+  await expect(page.getByRole("heading", { name: CANCELLED_TITLE })).toBeVisible();
+  await expect(page.getByText(CANCELLED_DETAIL, { exact: true })).toBeVisible();
+  await expect(newPassword(page)).toHaveCount(0);
+  await expectAccessible(page);
+});
+
+test("No secret: /reset opened without a fragment shows the reopen line and reads nothing", async ({ page }, testInfo) => {
+  const [server] = servers(testInfo);
+  const reads = countRequests(page, READ_PATH);
+  await page.goto(`${server.origin}/reset`);
+  await expect(page.getByRole("heading", { name: REOPEN })).toBeVisible();
+  expect(await page.title()).toBe(TITLE);
+  expect(reads).toEqual([]);
+});
+
+test("Cannot check, updating: a read that fails says the link could not be checked and Try again reads again; a read answered updating says so", async ({ page }, testInfo) => {
+  const [server] = servers(testInfo);
+  let answer = { status: 500, body: "" };
+  await page.route((url) => new URL(url).pathname === READ_PATH, (route) => route.fulfill(answer));
+  // A well-formed secret of the test's own that no link has: the read is answered by the route above.
+  await page.goto(`${server.origin}/reset#${"Q".repeat(43)}`);
+  await expect(page.getByRole("heading", { name: "Reset link" })).toBeVisible();
+  await expect(page.getByText(CANNOT_CHECK)).toBeVisible();
+  answer = { status: 503, contentType: "application/json", body: JSON.stringify({ error: { code: "updating", message: "x" } }) };
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText(UPDATING)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+});
+
+test("No answer: when the use request is aborted the page shows the no-answer line and the form stays", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "noanswer", "Nell Noanswer");
+  const link = await issueResetLink(playwright, server.origin, account.email);
+  await page.route((url) => new URL(url).pathname === USE_PATH, (route) => route.abort("connectionreset"));
+  await openForm(page, link.url);
+  await newPassword(page).fill(NEW_PASSWORD);
+  await newPasswordAgain(page).fill(NEW_PASSWORD);
+  await setButton(page).click();
+  await expect(page.getByRole("alert")).toHaveText(NO_ANSWER);
+  await expect(newPassword(page)).toBeVisible();
+  await expect(setButton(page)).toBeVisible();
+});
+
+test("Busy: a use answered signin_busy shows the busy text by the form and the form stays", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "busy", "Bea Busy");
+  const link = await issueResetLink(playwright, server.origin, account.email);
+  await page.route((url) => new URL(url).pathname === USE_PATH, (route) => route.fulfill({
+    status: 503, contentType: "application/json", headers: { "retry-after": "5" },
+    body: JSON.stringify({ error: { code: "signin_busy", message: BUSY } }),
+  }));
+  await openForm(page, link.url);
+  await newPassword(page).fill(NEW_PASSWORD);
+  await newPasswordAgain(page).fill(NEW_PASSWORD);
+  await setButton(page).click();
+  await expect(page.getByRole("alert")).toHaveText(BUSY);
+  // Compared in the page, so a failure prints no password.
+  expect(await newPassword(page).evaluate((element, typed) => element.value === typed, NEW_PASSWORD), "the typed password is kept").toBe(true);
+  await expect(setButton(page)).toBeVisible();
+});
+
+test("Notice once across tabs: a notice left showing is dropped when the session leaves signed in, by a sign-out or by a link's use, so a sign-in picked up from another tab shows none", async ({ page, context, playwright }, testInfo) => {
+  test.setTimeout(240_000);
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "tabs", "Tess Tabs");
+  const headers = { origin: server.origin, ...APP };
+  // Another tab of the same browser: `context.request` shares the page's cookies.
+  async function signInElsewhere(password) {
+    const reply = await context.request.post(`${server.origin}/api/v1/session/sign-in`, { headers, data: { email: account.email, password } });
+    expect(reply.status(), "the other tab's sign-in").toBe(200);
+  }
+
+  const first = await issueResetLink(playwright, server.origin, account.email);
+  await useThroughApi(playwright, server.origin, first.secret);
+  await page.goto(`${server.origin}/`);
+  await passwordStep(page, account.email, NEW_PASSWORD);
+  await skipOffer(page);
+  await expect(notice(page)).toContainText("Your password was reset by");
+  // A deliberate sign-out, the notice not dismissed; the same account signs in in another tab.
+  await page.locator(".account-trigger").click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(signInHeading(page)).toBeVisible();
+  await signInElsewhere(NEW_PASSWORD);
+  await setVisibility(page, "hidden");
+  await setVisibility(page, "visible");
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  await expect(notice(page)).toHaveCount(0);
+
+  // A second link: its notice shows; a third link's use ends the session under the page.
+  const second = await issueResetLink(playwright, server.origin, account.email);
+  await useThroughApi(playwright, server.origin, second.secret, PASSWORD);
+  await page.goto(`${server.origin}/`);
+  await passwordStep(page, account.email, PASSWORD);
+  await skipOffer(page);
+  await expect(notice(page)).toContainText("Your password was reset by");
+  const third = await issueResetLink(playwright, server.origin, account.email);
+  await setVisibility(page, "hidden");
+  await useThroughApi(playwright, server.origin, third.secret, THIRD_PASSWORD);
+  await setVisibility(page, "visible");
+  await expect(signInHeading(page)).toBeVisible();
+  // The other tab's sign-in takes the third link's notice; this tab, picking the session up, shows none.
+  await signInElsewhere(THIRD_PASSWORD);
+  await setVisibility(page, "hidden");
+  await setVisibility(page, "visible");
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  await expect(notice(page)).toHaveCount(0);
+});
+
+test("No reload at /reset: another account signing in in another tab while the form is filled in neither reloads the page nor loses what was typed", async ({ page, context, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "stay", "Stan Stay");
+  const link = await issueResetLink(playwright, server.origin, account.email);
+  await openForm(page, link.url);
+  await newPassword(page).fill(NEW_PASSWORD);
+  await newPasswordAgain(page).fill(NEW_PASSWORD);
+  await page.evaluate(() => { window.__notReloaded = true; });
+  await setVisibility(page, "hidden");
+  const reply = await context.request.post(`${server.origin}/api/v1/session/sign-in`, {
+    headers: { origin: server.origin, ...APP },
+    data: { email: SIGN_IN_ADMIN.email, password: SIGN_IN_ADMIN.password },
+  });
+  expect(reply.status(), "another account's sign-in in another tab").toBe(200);
+  const read = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session");
+  await setVisibility(page, "visible");
+  await read;
+  // Give a reload, were one coming, the time to start.
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => window.__notReloaded === true), "the page did not reload").toBe(true);
+  await expect(page.getByRole("heading", { name: HEADING })).toBeVisible();
+  const kept = await page.evaluate((typed) => [...document.querySelectorAll('input[type="password"]')].every((input) => input.value === typed), NEW_PASSWORD);
+  expect(kept, "both typed passwords are kept").toBe(true);
+});
+
+test("Signed in at /reset: a browser signed in as another account opens a reset link, and the page sends no page-open use ping (whole-story review, finding 19)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "noping", "Noa Noping");
+  const link = await issueResetLink(playwright, server.origin, account.email);
+  const reply = await page.request.post(`${server.origin}/api/v1/session/sign-in`, {
+    headers: { origin: server.origin, ...APP },
+    data: { email: SIGN_IN_ADMIN.email, password: SIGN_IN_ADMIN.password },
+  });
+  expect(reply.status(), "the browser is signed in as the administrator").toBe(200);
+  const pings = countRequests(page, "/api/v1/session/use");
+  const read = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/session");
+  await openForm(page, link.url);
+  await read;
+  // A ping, were one coming, follows the session read at once: give it the time to start.
+  await page.waitForTimeout(1000);
+  expect(pings, "no page-open use ping at /reset").toEqual([]);
+});
+
+test("A malformed fragment says the link no longer works without asking the server", async ({ page }, testInfo) => {
+  const [server] = servers(testInfo);
+  const reads = countRequests(page, READ_PATH);
+  await page.goto(`${server.origin}/reset#not-a-secret`);
+  await expect(page.getByRole("heading", { name: UNUSABLE_TITLE })).toBeVisible();
+  await expect(page.getByText(UNUSABLE_DETAIL)).toBeVisible();
+  expect(new URL(page.url()).hash === "", "no fragment in the address bar").toBe(true);
+  expect(reads).toEqual([]);
+});
+
+test("Use answered updating, a refused password, then a cancelled link: the updating line by the form, the server's password line on the field, then the cancelled view", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "replies", "Rory Replies");
+  const link = await issueResetLink(playwright, server.origin, account.email);
+  const replies = [
+    { status: 503, code: "updating" },
+    { status: 400, code: "invalid_input", field: "password" },
+    { status: 410, code: "reset_link_cancelled" },
+  ];
+  await page.route((url) => new URL(url).pathname === USE_PATH, (route) => {
+    const { status, code, field } = replies.shift();
+    return route.fulfill({ status, contentType: "application/json", body: JSON.stringify({ error: { code, message: "x", ...(field ? { field } : {}) } }) });
+  });
+  await openForm(page, link.url);
+  await newPassword(page).fill(NEW_PASSWORD);
+  await newPasswordAgain(page).fill(NEW_PASSWORD);
+  await setButton(page).click();
+  await expect(page.getByRole("alert")).toHaveText(UPDATING);
+  await expect(page.getByRole("alert")).toBeFocused();
+  // What the field is described by at the moment it takes focus: its error must already be drawn,
+  // so a screen reader announces it with the field (whole-story review, finding 7).
+  await page.evaluate(() => {
+    window.__describedOnFocus = null;
+    document.addEventListener("focusin", (event) => {
+      const field = event.target;
+      if (!(field instanceof HTMLInputElement) || field.autocomplete !== "new-password" || window.__describedOnFocus !== null) return;
+      const ids = (field.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
+      window.__describedOnFocus = ids.map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+    });
+  });
+  await setButton(page).click();
+  await expect(page.getByText(PASSWORD_SERVER)).toBeVisible();
+  await expect(newPassword(page)).toBeFocused();
+  expect(await page.evaluate(() => window.__describedOnFocus), "the field's error is drawn when focus arrives").toContain(PASSWORD_SERVER);
+  await setButton(page).click();
+  await expect(page.getByRole("heading", { name: CANCELLED_TITLE })).toBeVisible();
+  await expect(page.getByRole("heading", { name: CANCELLED_TITLE })).toBeFocused();
+  await expect(newPassword(page)).toHaveCount(0);
+});

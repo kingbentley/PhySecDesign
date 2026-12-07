@@ -9,7 +9,7 @@ import { gateAccountOn, gateAdministrator, get, jarFrom, post, refusalOf, type G
 // review, finding 1; extends D-8, which cancels them on deactivation). In the demoting step, every
 // unused invitation the account sent, administrator and standard alike, is marked cancelled exactly as
 // a deactivation marks it: the row, its role and its sender's name kept, `cancelled_at` the deciding
-// time, its link refused `invitation_unusable`, and a later promotion revives nothing. A promotion,
+// time, its link refused `invitation_cancelled` (story 1.11, D-8), and a later promotion revives nothing. A promotion,
 // the role the account already has, a stale version (`user_changed`) and the last administrator's
 // demotion (`last_administrator`) cancel nothing; another administrator's invitations, and an
 // invitation already accepted (its account), are untouched. Every value is made up for the test.
@@ -44,12 +44,12 @@ function invitations(installed: Installed) {
   return rows(installed, `SELECT email, role, inviter_id, inviter_name, cancelled_at FROM ${INVITATIONS_TABLE} ORDER BY email`);
 }
 
-/** The link's read and accept both refused invitation_unusable, as a deactivated sender's cancelled link is; no account made. */
+/** The link's read and accept both refused invitation_cancelled (story 1.11, D-8), as a deactivated sender's cancelled link is; no account made. */
 async function refused(installed: Installed, secret: string, name: string) {
   const read = await post(installed.env, ROUTES.invitationRead.path, { secret });
-  expect((await refusalOf(read, [secret])).code).toBe("invitation_unusable");
+  expect((await refusalOf(read, [secret])).code).toBe("invitation_cancelled");
   const accepted = await post(installed.env, ROUTES.acceptInvite.path, { secret, name, password: INVITEE_PASSWORD });
-  expect((await refusalOf(accepted, [secret, INVITEE_PASSWORD])).code).toBe("invitation_unusable");
+  expect((await refusalOf(accepted, [secret, INVITEE_PASSWORD])).code).toBe("invitation_cancelled");
 }
 
 /** The link's read answers: the invitation is live. */
@@ -90,7 +90,7 @@ async function scene(name: string): Promise<Scene> {
 }
 
 describe("a demotion cancels the invitations the account sent (Kevin, 2026-12-03, on story 1.9's whole-story review, finding 1; extends D-8)", { timeout: 600_000 }, () => {
-  it("cancels the demoted administrator's unused administrator and standard invitations in the demoting step, keeping each row; their links answer invitation_unusable; another administrator's invitation and an accepted one's account are untouched", async () => {
+  it("cancels the demoted administrator's unused administrator and standard invitations in the demoting step, keeping each row; their links answer invitation_cancelled; another administrator's invitation and an accepted one's account are untouched", async () => {
     const { ann, eve, ivy, sam, otto, acc } = await scene("cancels");
     const { installed } = ann;
     const before = Date.now();

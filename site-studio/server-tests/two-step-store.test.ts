@@ -225,7 +225,7 @@ describe("the two-step state read (D-12)", () => {
     const { cookies } = await withAccount(name);
     expect(await state(name, cookies, newDeploymentKey(), T0)).toEqual({
       ok: true,
-      value: { enabled: false, recoveryCodesRemaining: 0, availability: "available", email: EMAIL },
+      value: { enabled: false, recoveryCodesRemaining: 0, availability: "available", email: EMAIL, required: false },
     });
   });
 
@@ -255,7 +255,7 @@ describe("the two-step state read (D-12)", () => {
     for (const key of [undefined, null, "", "not-a-deployment-key", "x".repeat(5000)]) {
       expect(await state(name, cookies, key, T0)).toEqual({
         ok: true,
-        value: { enabled: false, recoveryCodesRemaining: 0, availability: "no_key", email: EMAIL },
+        value: { enabled: false, recoveryCodesRemaining: 0, availability: "no_key", email: EMAIL, required: false },
       });
     }
     expect(await check(name, cookies, "turn_on", "not-a-deployment-key", T0)).toEqual({ ok: false, code: "deployment_key_missing" });
@@ -497,7 +497,7 @@ describe("starting and confirming a set-up (D-10)", () => {
     expect(await rowsOf(name, TWO_STEP_TABLE)).toEqual([{ account_id: id, secret_ciphertext: expect.stringMatching(/^v1\./), last_step: stepAt(now), turned_on_at: now }]);
     expect(await rowsOf(name, TWO_STEP_SETUPS_TABLE)).toEqual([]);
     expect((await rowsOf(name, RECOVERY_CODES_TABLE)).length).toBe(10);
-    expect(await state(name, cookies, key, now)).toEqual({ ok: true, value: { enabled: true, recoveryCodesRemaining: 10, availability: "available", email: EMAIL } });
+    expect(await state(name, cookies, key, now)).toEqual({ ok: true, value: { enabled: true, recoveryCodesRemaining: 10, availability: "available", email: EMAIL, required: false } });
     // Confirming again, or starting while on, is refused.
     expect(await confirm(name, cookies, started.setupId, await totpAt(started.secretBytes, stepAt(now)), key, now)).toEqual({ ok: false, code: "two_step_already_on" });
   });
@@ -632,7 +632,7 @@ describe("turning off (D-10, D-15)", () => {
     expect((await rowsOf(name, RECOVERY_CODES_TABLE)).every((row) => row.account_id === other.id)).toBe(true);
     expect((await rowsOf(name, RECOVERY_CODES_TABLE)).length).toBe(10);
     expect(await countsOf(name)).toEqual({ byEmail: [], byMarker: [], byAddress: [], tickets: 0 });
-    expect(await state(name, cookies, key, T0 + MINUTE)).toEqual({ ok: true, value: { enabled: false, recoveryCodesRemaining: 0, availability: "available", email: EMAIL } });
+    expect(await state(name, cookies, key, T0 + MINUTE)).toEqual({ ok: true, value: { enabled: false, recoveryCodesRemaining: 0, availability: "available", email: EMAIL, required: false } });
     // Off now: a second turn-off check is refused.
     expect(await check(name, cookies, "turn_off", key, T0 + MINUTE)).toEqual({ ok: false, code: "two_step_off" });
   });
@@ -893,7 +893,7 @@ describe("a key mismatch (D-15, criterion 23)", () => {
     const started = await startedAt(name, second.cookies, key, T0);
     const now = T0 + SECOND;
 
-    expect(await state(name, first.cookies, otherKey, now)).toEqual({ ok: true, value: { enabled: true, recoveryCodesRemaining: 10, availability: "key_mismatch", email: EMAIL } });
+    expect(await state(name, first.cookies, otherKey, now)).toEqual({ ok: true, value: { enabled: true, recoveryCodesRemaining: 10, availability: "key_mismatch", email: EMAIL, required: false } });
     expect(await state(name, first.cookies, undefined, now)).toMatchObject({ ok: true, value: { availability: "key_mismatch" } });
     const counts = await countsOf(name);
     expect(await check(name, second.cookies, "turn_on", otherKey, now)).toEqual({ ok: false, code: "deployment_key_mismatch" });
@@ -1275,6 +1275,98 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
           return { gate: gateInputFor("accountSignOut", sessionCookies(), { account: done!.account.id }), userId: other.id };
         },
       ],
+      // Story 1.11, spec 1: a reset link issued for an account of its own with an unconfirmed set-up,
+      // written before the snapshot, which it leaves (two-step unchanged, criterion 3); a reset link
+      // and an invitation of their own, each cancelled by its link id. None changes a two-step table.
+      [
+        "issueResetLink",
+        async () => {
+          const other = await seedUser(name, "rex@acme.test");
+          await runInDurableObject(stubFor(name), (_instance, state) =>
+            void state.storage.sql.exec(
+              `INSERT INTO ${TWO_STEP_SETUPS_TABLE} (account_id, setup_id, secret_ciphertext, expires_at) VALUES (?, ?, 'v1.made-up', ?)`,
+              other.id,
+              "9".repeat(32),
+              Date.now() + TWO_STEP_SETUP_TTL_MS,
+            ),
+          );
+          return { gate: gateInputFor("accountResetLink", sessionCookies(), { account: done!.account.id }), userId: other.id };
+        },
+      ],
+      [
+        "cancelResetLink",
+        async () => {
+          const other = await seedUser(name, "cat@acme.test");
+          const issued = await call("issueResetLink", { gate: gateInputFor("accountResetLink", sessionCookies(), { account: done!.account.id }), userId: other.id });
+          if (!issued.ok) throw new Error(`cancelResetLink fixture: ${issued.body.error.code}`);
+          return { gate: gateInputFor("accountResetLinkCancel", sessionCookies(), { account: done!.account.id }), linkId: (issued.value as { linkId: string }).linkId };
+        },
+      ],
+      [
+        "cancelInvitation",
+        async () => {
+          const created = await call("createInvitation", { email: "cancelled@acme.test", name: "Cancelled Person", role: "standard", gate: gateInputFor("invite", sessionCookies(), { account: done!.account.id }) });
+          if (!created.ok) throw new Error(`cancelInvitation fixture: ${created.body.error.code}`);
+          const { link_id: linkId } = await runInDurableObject(stubFor(name), (_instance, state) =>
+            state.storage.sql.exec<{ link_id: string }>(`SELECT link_id FROM invitations WHERE email = 'cancelled@acme.test'`).one(),
+          );
+          return { gate: gateInputFor("invitationCancel", sessionCookies(), { account: done!.account.id }), linkId };
+        },
+      ],
+      // Story 1.11, spec 2: a reset link read (nothing written); another used for an account of its
+      // own with an unconfirmed set-up, written before the snapshot, which the use ends.
+      [
+        "resetLinkInfo",
+        async () => {
+          const other = await seedUser(name, "ria@acme.test");
+          const issued = await call("issueResetLink", { gate: gateInputFor("accountResetLink", sessionCookies(), { account: done!.account.id }), userId: other.id });
+          if (!issued.ok) throw new Error(`resetLinkInfo fixture: ${issued.body.error.code}`);
+          return { secretHash: await sha256Hex((issued.value as { secret: string }).secret) };
+        },
+      ],
+      [
+        "useResetLink",
+        async () => {
+          const other = await seedUser(name, "uma@acme.test");
+          await runInDurableObject(stubFor(name), (_instance, state) =>
+            void state.storage.sql.exec(
+              `INSERT INTO ${TWO_STEP_SETUPS_TABLE} (account_id, setup_id, secret_ciphertext, expires_at) VALUES (?, ?, 'v1.made-up', ?)`,
+              other.id,
+              "a".repeat(32),
+              Date.now() + TWO_STEP_SETUP_TTL_MS,
+            ),
+          );
+          const issued = await call("issueResetLink", { gate: gateInputFor("accountResetLink", sessionCookies(), { account: done!.account.id }), userId: other.id });
+          if (!issued.ok) throw new Error(`useResetLink fixture: ${issued.body.error.code}`);
+          return { secretHash: await sha256Hex((issued.value as { secret: string }).secret), passwordHash: passwordHash() };
+        },
+      ],
+      // Story 1.11, spec 3: an administrator's two-step reset of an account of its own with a two-step
+      // row and an unconfirmed set-up, written before the snapshot, which it deletes (D-13); a
+      // requirement for another account of its own at its first version, which changes no two-step table.
+      [
+        "resetAccountTwoStep",
+        async () => {
+          const other = await seedUser(name, "tia@acme.test");
+          await runInDurableObject(stubFor(name), (_instance, state) => {
+            state.storage.sql.exec(`INSERT INTO ${TWO_STEP_TABLE} (account_id, secret_ciphertext, last_step, turned_on_at) VALUES (?, 'v1.made-up', 0, 0)`, other.id);
+            state.storage.sql.exec(
+              `INSERT INTO ${TWO_STEP_SETUPS_TABLE} (account_id, setup_id, secret_ciphertext, expires_at) VALUES (?, ?, 'v1.made-up', ?)`,
+              other.id,
+              "b".repeat(32),
+              Date.now() + TWO_STEP_SETUP_TTL_MS,
+            );
+          });
+          return { gate: gateInputFor("accountTwoStepReset", sessionCookies(), { account: done!.account.id }), userId: other.id };
+        },
+      ],
+      [
+        "requireAccountTwoStep",
+        async () => {
+          const other = await seedUser(name, "rui@acme.test");
+          return { gate: gateInputFor("accountTwoStepRequire", sessionCookies(), { account: done!.account.id }), userId: other.id, required: true, version: 1, deploymentKey: sweepKey };
+        },
+      ],
       ["endSession", async () => ({ cookies: sessionCookies() })],
     ];
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
@@ -1313,10 +1405,12 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       "deactivateAccount",
       "endOtherSessions",
       "renewRecoveryCodes",
+      "resetAccountTwoStep",
       "secondStep",
       "signAccountOut",
       "startTwoStep",
       "turnOffTwoStep",
+      "useResetLink",
     ]);
     // The project catalogue (story 1.7, spec 1): only createProject writes it.
     expect(changedProjects).toEqual(["createProject"]);

@@ -44,7 +44,7 @@ export const REFUSALS = {
   signin_wait: { status: 429, message: "Too many attempts. Wait before trying again." },
   signin_busy: { status: 503, message: "Site Survey Design is busy. Try again shortly." },
   // Invitations (story 1.4, D-3, D-6, D-11). One refusal for a link that is used, replaced,
-  // expired, unknown or malformed.
+  // expired, unknown or malformed; a cancelled one has its own (story 1.11, D-8).
   invitation_email_taken: { status: 409, message: "That email already has an account." },
   // Inviting the email of a deactivated account (story 1.10, D-9; CA-10; wording.md): names the field
   // `email` and writes nothing. An active account's email keeps `invitation_email_taken`.
@@ -53,6 +53,39 @@ export const REFUSALS = {
     status: 410,
     message:
       "This invitation link no longer works. It may have been used, replaced by a newer invitation, or expired. Ask an administrator for a new one.",
+  },
+  // A cancelled invitation (story 1.11, D-8, D-9; wording.md): a row with `cancelled_at`, whether
+  // cancelled from Users or by its sender's deactivation or demotion, on the read and the accept. It
+  // comes after an unknown or malformed link and before an expired one, so a cancelled link explains
+  // itself until its row is pruned. `invitation_unusable` keeps used, replaced, expired and unknown.
+  invitation_cancelled: {
+    status: 410,
+    message: "This invitation was cancelled and is no longer valid. Ask an administrator for a new one.",
+  },
+  // Password reset links (story 1.11, D-8, D-22; wording.md), on the read and the use. First, a reset
+  // link that is used, expired, unknown or malformed (spec 2). A malformed secret (1 to 256
+  // characters, not 43 base64url ones) is answered without asking the installation object; an empty
+  // or longer one is `invalid_input` (field `secret`) at the input check, as an invitation's is.
+  reset_link_unusable: {
+    status: 410,
+    message: "This reset link no longer works. It may have been used, or it expired. Ask an administrator for a new one.",
+  },
+  // A reset link cancelled by a newer link, from Users, by the account's deactivation, email change
+  // or promotion (D-22 extended, 2026-12-06), or by its issuer's deactivation or demotion, or one
+  // whose account is deactivated. It comes before used and expired, so a cancelled link explains
+  // itself until its row is pruned (D-8).
+  reset_link_cancelled: {
+    status: 410,
+    message: "This reset link was cancelled and is no longer valid. Ask an administrator for a new one.",
+  },
+  // Cancelling a link, either kind, that is no longer live (story 1.11, D-10; wording.md): used,
+  // cancelled, replaced, expired or unknown. Writes nothing.
+  link_gone: { status: 409, message: "This link was already used, cancelled or replaced, or it expired. Nothing was changed." },
+  // Issuing a reset link or resetting two-step verification on one's own account (story 1.11, D-28;
+  // wording.md): My account instead. Writes nothing.
+  account_is_yours: {
+    status: 403,
+    message: "This is your account: change your password or two-step verification in My account. Nothing was changed.",
   },
   // `not_signed_in` and `administrator_only` are decided by the access gate (story 1.8).
   not_signed_in: { status: 401, message: "Sign in to do this." },
@@ -78,6 +111,25 @@ export const REFUSALS = {
   two_step_setup_expired: { status: 409, message: "This set-up has expired or was replaced. Start again." },
   two_step_already_on: { status: 409, message: "Two-step verification is already on for this account." },
   two_step_off: { status: 409, message: "Two-step verification is off for this account." },
+  // Story 1.11, spec 3 (D-15, D-16, D-18; wording.md). Decided by the access gate (gate.ts): any gated
+  // request but set-up's from an account an administrator requires to use two-step verification and
+  // that has not set it up.
+  two_step_setup_required: {
+    status: 403,
+    message: "Set up two-step verification to continue. An administrator requires it for your account.",
+  },
+  // Turning two-step verification off while an administrator requires it, refused before the password
+  // is counted (criterion 19). Writes nothing.
+  two_step_required: {
+    status: 409,
+    message: "An administrator requires two-step verification for your account, so it cannot be turned off. Nothing was changed.",
+  },
+  // An administrator requiring two-step verification for their own account while theirs is off.
+  // Writes nothing.
+  two_step_self_required: {
+    status: 409,
+    message: "Turn on two-step verification for your own account in My account first. Nothing was changed.",
+  },
   // My account (story 1.6, D-8): an account-changing request whose page shows another account than
   // the presented session's, refused by the access gate's page binding in the operation's deciding
   // step (story 1.8, D-9; the project create uses it too). Worded so it does not tell the
@@ -114,9 +166,10 @@ export const REFUSALS = {
   },
   // The administrator's email change (story 1.10, D-11; wording.md): an email another account holds,
   // active or deactivated, and an email a live invitation is waiting for. Each names the field
-  // `email` and writes nothing.
+  // `email` and writes nothing. Story 1.11 (D-21) rewords the second now that Users can cancel the
+  // invitation.
   account_email_taken: { status: 409, message: "Another account already uses that email. Nothing was changed." },
-  account_email_invited: { status: 409, message: "An invitation is waiting for that email. Nothing was changed." },
+  account_email_invited: { status: 409, message: "An invitation is waiting for that email. Cancel it in Users first. Nothing was changed." },
   // A password change whose current password was wrong, or whose ticket is missing, used, expired,
   // of another purpose or of another account (story 1.6, D-5); the counts are left raised.
   account_password_wrong: { status: 403, message: "That password is not correct." },

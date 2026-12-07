@@ -62,6 +62,12 @@ describe("the account administration operations (story 1.9, D-4)", { timeout: 12
       renameAccount: ["accountRename"],
       changeAccountEmail: ["accountEmail"],
       signAccountOut: ["accountSignOut"],
+      // Story 1.11, spec 1 (D-2, D-10).
+      issueResetLink: ["accountResetLink"],
+      cancelResetLink: ["accountResetLinkCancel"],
+      // Story 1.11, spec 3 (D-13, D-15).
+      resetAccountTwoStep: ["accountTwoStepReset"],
+      requireAccountTwoStep: ["accountTwoStepRequire"],
     });
     const admin = await gateAdministrator("account-admin-store-routes");
     const person = await gateAccountOn(admin.installed, { email: "pat@acme.test", name: "Pat Person" });
@@ -75,6 +81,10 @@ describe("the account administration operations (story 1.9, D-4)", { timeout: 12
       renameAccount: { userId: person.accountId, name: "Pat Renamed", version: 1 },
       changeAccountEmail: { userId: person.accountId, email: "pat.new@acme.test", version: 1 },
       signAccountOut: { userId: person.accountId },
+      issueResetLink: { userId: person.accountId },
+      cancelResetLink: { linkId: "A".repeat(22) },
+      resetAccountTwoStep: { userId: person.accountId },
+      requireAccountTwoStep: { userId: person.accountId, required: true, version: 1 },
     };
     const before = await userRows(admin.installed);
     // Each other's route, project-less gated routes of other operations, a route that declares a

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { accountIdField } from "./accounts";
 import { memberRole, projectIdField } from "./projects";
+import { linkIdField } from "./resetLink";
 import {
   characterCount,
   emailField,
@@ -74,6 +75,13 @@ export const inviteInput = z
   .strict();
 
 export type InviteInput = z.infer<typeof inviteInput>;
+
+/**
+ * Cancelling one invitation (story 1.11, D-10): the page's account and the invitation's public link
+ * id, which the Users read answers; never its email, secret or hash, so an invitation that replaced
+ * the one the page showed is not cancelled unseen.
+ */
+export const invitationCancelInput = z.object({ accountId: accountIdField, linkId: linkIdField }).strict();
 
 /** The secret as a request carries it: present and bounded; its shape is checked separately. */
 export const invitationSecretField = z.string().min(1).max(INVITATION_SECRET_INPUT_MAX);

@@ -172,6 +172,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   evidence: Later stories: story 1.5 (CA-15, epics line 349: wrong second-step and recovery codes share the sign-in count and wait; the pending token of CA-46 is discarded when the wait begins), so any marker count must say whether second-step failures feed it; stories 1.11, 1.13 and 1.17 (each "clears the account's sign-in wait", CA-44, epics lines 525, 579, 702), which would then also have to clear a marker count; story 1.6 (whether a password change invalidates markers). Status: accepted by Kevin, 2026-11-20, as D-2 (v) amended in the story 1.3 spec: a valid marker skips the email's wait but not its count, and attempts carrying a marker have their own 5-then-doubling count, keyed by a random marker identifier, after which the marker is ignored. Story 1.5 must say whether second-step failures raise the marker count as they raise the email count; stories 1.11, 1.13 and 1.17 must clear the marker count wherever they clear the account's sign-in wait; story 1.6 decides whether a password change invalidates markers (D-16).
   update (2026-11-26, story 1.6 spec, draft, deferred-intake.md row 2): taken by draft spec 3 (name and password change in the store): a password change stops other browsers' markers counting, pending D-6.
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 2): D-6 was ruled on 2026-11-26 (Claude, accepted on Kevin's instruction), as recommended with the review's amendments; the verdict above stands; see story 1.6's decisions.md for the ruled text.
+  update (2026-12-04, story 1.11 spec, frozen, deferred-intake.md rows R6 and R8): met for story 1.11 by its spec 2: a reset link's use clears the account's email count and sets its marker floor (`setMarkerFloor`), so every earlier marker stops counting; marker failure rows have no account column, so the floor stands in for clearing them (D-5). Owners 1.13 and 1.17 unchanged.
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md` (assumption on `clientAddressKey`)
   summary: Shared address bucket when the address is unknown (A-7, E-2). Without `CF-Connecting-IP` (self-hosted, the local runtime) or behind a large NAT, every request shares one address count, so 20 failures in 15 minutes from anyone put every account in a wait, marker holders included. Proposals: a valid marker also exempts its holder from the address wait while the count stays raised, or no address limit when the address is unknown; a server test of 20 failures in the `unknown` bucket followed by a marker holder's sign-in.
@@ -211,6 +212,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-11-26, story 1.6 spec, draft, deferred-intake.md row 6): taken by draft spec 4: the password change checks the current password and hashes the new one through the queue and answers signin_busy, pending D-5.
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 6): D-5 was ruled on 2026-11-26 (Claude, accepted on Kevin's instruction), as recommended with the review's amendments; the verdict above stands; see story 1.6's decisions.md for the ruled text.
   update (2026-11-26, story 1.6 spec, split of specs 2 and 4, deferred-intake.md row 6): spec 4 is now spec 4b (name, password and sign-out-others routes): the password change's two queue runs are there.
+  update (2026-12-04, story 1.11 spec, frozen, deferred-intake.md row R7): met for story 1.11 by its spec 2: the reset use checks the queue's room first and hashes through it, answering `signin_busy` (D-4). Other owners unchanged.
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md` (CAP-5)
   summary: Sign-out with an already-ended session is refused and may leave its cookie; a sign-out that fails on the server may look like success (A-15, E-6, the refused-cookie part of V-5 and V-8, and `endSession`'s retry in V-16). Proposals: sign-out is idempotent (after the origin check it always clears the cookie and answers success), `endSession` is retried after a bare reset because deleting by hash twice is harmless, and the page shows the sign-in page only after the server confirmed the sign-out, else "You are still signed in. Try again."
@@ -541,6 +543,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Raised by the Blind Hunter and the Edge Case Hunter in round 1 and read in the code (`accountStore.ts`, `changePassword`). The frozen spec rules "No refusal for a hash changed since the check: a second change in flight meets a rotated-away session first". That holds today, because a password change is the only writer of a hash and it rotates the presenting session and ends every other one. A later writer that leaves sessions alive (an administrator's reset link, CA-54, which leaves the current password working until the link is used) would make the case reachable.
   owner: story 1.11 (administration: reset links); its spec writer decides whether `changePassword` compares the ticket's `hash_identity` (refused `account_password_wrong`, as `checkedAccount` does) once a second writer of hashes exists.
   Status: open, deferred.
+  update (2026-12-04, story 1.11 spec, frozen, deferred-intake.md row R3; D-23): taken by story 1.11 spec 2: `changePassword` compares the ticket's `hash_identity` and refuses `account_password_wrong` on a difference; a reset link's use also ends every session and ticket in its step. Owner: story 1.11.
 
 ## Deferred from: story 1.6 spec 5 review (2026-11-27)
 
@@ -789,6 +792,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: Epic 9 (unchanged).
   Status: open, deferred.
   update (2026-12-03, story 1.10 spec, rulings applied, D-6): story 1.10 spec 3 adds `invitation_projects`, created beside `invitations` in the invitation store's constructor, before the data-format check: one more table for Epic 9's fix. Owner unchanged.
+  update (2026-12-04, story 1.11 spec, frozen, deferred-intake.md row R24; D-26): story 1.11 spec 1 adds `password_resets`, created in the reset-link store's constructor before the data-format check: one more table for Epic 9's fix. Owner unchanged.
 
 - source_spec: `_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/stories/2-the-gate-and-test-routes.md` (Build Record, leftover note 1)
   summary: The production build's `dist/worker/index.js` holds no `/api/v1/test/` string, but `dist/worker/index.js.map` does, because the source map carries the sources' text (`shared/testRoutes.ts` included) and `upload_source_maps` is on. Spec 7's bundle check over `dist/worker/` must either search the bundle only or the map must be built without the sources' text.
@@ -864,6 +868,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   Status: open, deferred (2026-12-02).
   update (2026-12-03, story 1.10 spec, rulings applied, deferred-intake.md row A6; D-8, Claude, accepted on Kevin's instruction): narrowed. The invite panel, which story 1.10 spec 5 moves into Administration's Users, gets one browser test of the unchecked read showing `access_changed`'s message. The other callers (My account's other forms and load, two-step set-up, Create project, the projects list read, the project read) stay open with the same owner.
   update (2026-12-04, story 1.10 spec 5, built; recorded by the whole-story review, finding 5): the invite panel's part is built: `browser-tests/users-invite.spec.mjs` "Unchecked read: a deactivated administrator's invite whose session read fails shows access_changed's own message, …". The other callers stay open with the same owner.
+  update (2026-12-04, story 1.11 spec, frozen, deferred-intake.md row R19): narrowed. Story 1.11 spec 7 reuses two-step set-up in the set-up-only dialog and adds one browser test of it showing `access_changed`'s own message when its session read cannot be checked. My account's other forms and load, Create project, the projects list read and the project read stay open with the same owner.
 
 - source_spec: `_bmad-output/specs/spec-story-1-9-installation-roles-deactivation-and-the-last-administrator/decisions.md` (whole-story review, findings 4 and 8)
   summary: Hardening left from story 1.9's whole-story review, none giving a wrong result today. (a) `invitations.inviter_id` has no index, so cancelling an account's sent invitations scans the table. (b) The accounts read loads and sorts every account with no cap or paging. (c) Expired `sessions_deactivated` rows are pruned only on the sign-in and accept paths. (d) Deactivating an already inactive account answers success without sweeping sessions, tickets or invitations; it would matter only if a later restore, recovery or token path could leave an inactive account with live ones.
@@ -889,11 +894,13 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: CA-50 says an email change "cancels the user's unused links". Read as the account's own links: its invitation is always used (an account exists only after acceptance), and reset links do not exist before story 1.11. Story 1.11 makes an email change (`accountEmail`, story 1.10 spec 2) cancel the account's unused reset links, in the changing step. Invitations the person sent are not cancelled by an email change.
   owner: story 1.11.
   Status: open, deferred (2026-12-03; D-14 ruled by Kevin, "(a) for all six").
+  update (2026-12-04, story 1.11 spec, frozen, deferred-intake.md row R2; D-21, D-22): taken by story 1.11 spec 1: `accountEmail` marks the account's live reset links cancelled in its step, active or deactivated; story 1.11 spec 2 also cancels them on the person's own password change. Owner: story 1.11.
 
 - source_spec: `_bmad-output/specs/spec-story-1-10-administration-users/deferred-intake.md` (review finding A13; standing rule 2)
   summary: Story 1.10 adds or changes the administrator-only routes `accounts`, `accountDetail`, `accountRename`, `accountEmail`, `accountSignOut` and `invite`. No token exists yet, so none is tested with one. Story 1.19 tests each with tokens as standing rule 2 and its class require, including an administrator's token acting on the administrator's own account (a rename, an email change or signing out everywhere on oneself).
   owner: story 1.19.
   Status: open, deferred (2026-12-03).
+  update (2026-12-04, story 1.11 spec, frozen, deferred-intake.md row R23; D-26): story 1.11 adds five more administrator-only routes for story 1.19 to test with tokens: `accountResetLink`, `accountResetLinkCancel`, `invitationCancel`, `accountTwoStepReset`, `accountTwoStepRequire` (see the story 1.11 entry below). Owner: story 1.19.
 
 ## Deferred from: story 1.10 whole-story review, 2026-12-04
 
@@ -908,6 +915,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Seen by reading the code; the line is misleading only after the change landed, and the value shown is right.
   owner: a later story touching `UserDetail.jsx` (story 1.10's owner may take it in a later round).
   Status: open, deferred (2026-12-04).
+  update (2026-12-04, story 1.11 spec, frozen, deferred-intake.md row R12): taken by story 1.11 spec 5 (it changes `UserDetail.jsx`): the no-answer line clears once a read answers after it. Owner: story 1.11.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-10-whole-story-review-1.md` (story 1.10 whole-story review, 2026-12-04, review finding 16)
   summary: Choosing more than 200 projects in the invite panel is refused `invalid_input` and shown as "Not saved: The request is not valid." with no reason. The server's reply carries only that generic message, so naming the limit needs a wording ruling and a page change, not a one-line fix.
@@ -932,6 +940,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Low: the refusal path is shared with the tested ones (`changeOutcome`, `showLine`).
   owner: a later story touching `UserDetail.jsx`, or a test-only round.
   Status: open, deferred (2026-12-04).
+  update (2026-12-04, story 1.11 spec, frozen, deferred-intake.md row R13): taken by story 1.11 spec 5: one browser test of a refused sign out everywhere. Owner: story 1.11.
 
 - source_spec: `_bmad-output/implementation-artifacts/accepted-limits.md`
   summary: The known, accepted limits of stories 1.1 to 1.10 (about 295 rows, most not otherwise in this file) were gathered on 2026-12-04 into `accepted-limits.md`, each with its source file and line, and filed in Jira under SCRUM-311 ("Epic 12: Known limits to revisit after the proof of concept", label `post-PoC`, tasks SCRUM-270 to SCRUM-310). Story 1.10's own limits (`decisions.md`, "Limits recorded") are SCRUM-270 to SCRUM-275, SCRUM-307 and SCRUM-308.
@@ -944,3 +953,60 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Seen by reading the code; harmless to data, as the server's `last_administrator` guard decides and the page only refuses too much, for a moment. The Users read runs again after every change of role or state made on the page, so it lasts only after a change made elsewhere. Ruling: Claude, accepted on Kevin's instruction, 2026-12-04 (defer, no code change). Listed in `accepted-limits.md`, story 1.10 row 31.
   owner: a later story touching `UserDetail.jsx`.
   Status: open, deferred (2026-12-04).
+  update (2026-12-04, story 1.11 spec, frozen, deferred-intake.md row R14): taken by story 1.11 spec 5: the detail reads Users again whenever it installs a person whose role or active state differs from the Users read's entry, before the last-administrator check is shown. Owner: story 1.11.
+
+## Deferred from: story 1.11 spec, frozen (2026-12-04)
+
+- source_spec: `_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/decisions.md` (D-26; limit 7)
+  summary: Story 1.11 adds credential and link events that story 1.14's log records (its criteria list them): a reset link issued, used and cancelled; an invitation cancelled; two-step verification reset, required and no longer required for a user. Each entry names the time, the administrator (or, for a use, the account), the account acted on and what changed, never the link, its secret or a password. Until story 1.14, none is logged (story 1.11's limit 7).
+  owner: story 1.14.
+  Status: open, deferred (2026-12-04; D-26 ruled Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/decisions.md` (D-26; limit 6)
+  summary: Story 1.11's new administrator-only routes `accountResetLink`, `accountResetLinkCancel`, `invitationCancel`, `accountTwoStepReset` and `accountTwoStepRequire` are untested with tokens (none exists yet). Story 1.19 tests each refusing an administrator's token as standing rule 2 and its class require, and decides whether a token of an account that is required to set up two-step and has not (story 1.11's set-up-only state, D-16, decided in the gate for sessions) is refused too.
+  owner: story 1.19.
+  Status: open, deferred (2026-12-04; D-26 ruled Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/decisions.md` (D-28; limit 13)
+  summary: Story 1.11 refuses an administrator's reset link and two-step reset on their own account (`account_is_yours`). An administrator who has lost their authenticator and recovery codes while still signed in therefore needs another administrator; the only administrator needs story 1.13's recovery command, which resets the account's two-step verification (CA-29). Story 1.13 confirms its recovery covers this case.
+  owner: story 1.13.
+  Status: open, deferred (2026-12-04; D-28 ruled Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.11 spec 1, build review (2026-12-04)
+
+- source_spec: `_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/stories/1-reset-links-and-cancelling-in-the-store.md`
+  summary: The invitation page's accept path for a cancelled invitation (the accept answers 410 `invitation_cancelled`, `AcceptForm` passes the message to the unusable view) has no page-level test; only the client mapping (`tests/invitation-client.test.mjs`) and the read path (`account-state.spec.mjs` "Demoted with link shown") are tested, so reverting `onUnusable(result.message)` in `InvitationPage.jsx` would show story 1.4's generic text unseen by any test.
+  evidence: review findings V2 and B2 of spec 1's build (verdict medium, regression gap); the fix is one test beside `browser-tests/invitation.spec.mjs`'s "an accept refused as unusable" mocking the accept as 410 `invitation_cancelled`, a file spec 1 may not change. Spec 6 owns criterion 16's browser part and is the natural place.
+  owner: story 1.11 spec 6.
+  Status: open, deferred (2026-12-04).
+
+## Deferred from: story 1.11 whole-story review fix (2026-12-06)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-11-whole-story-review-1.md`
+  summary: A promotion to administrator now cancels the promoted account's own live reset links in the same step (`AccountAdminStore.changeRole`), and the link then answers `reset_link_cancelled`. This extends D-22, which is Kevin's own ruling; the extension is the orchestrator's ruling of 2026-12-06 on the whole-story review's finding 12, not Kevin's. The frozen `decisions.md` is not changed. If Kevin rules against it, revert the `promotes` branch in `changeRole`, the matching branch in `UserDetail.jsx`'s `send` (role change), the server test "Promotion" in `server-tests/reset-links.test.ts` and the browser test "Promoted" in `browser-tests/user-detail-security.spec.mjs`.
+  owner: Kevin, to confirm or overrule.
+  Status: open, awaiting confirmation (2026-12-06).
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-11-whole-story-review-1.md`
+  summary: After a lost reply to Issue that turns out to have landed, the read clears the no-answer line (finding 15 as ruled) and shows the waiting link, but the administrator never received that link's address and nothing says so; they must issue again to get one. Showing a cue would need a new text, which the ruling did not allow.
+  evidence: the browser test "No answer on Issue, landed" ends with no link panel and no line; the Blind Hunter layer of the review fix raised it.
+  owner: Kevin, for a later wording revision.
+  Status: open (2026-12-06).
+
+## Deferred from: story 1.11, pull request 23, CodeRabbit round 1 fix (2026-12-06)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-11-pr-23-round-1.md`
+  summary: Recovery codes shown by the set-up-only dialog or by the offer after a sign-in are lost when the session itself ends while they are on screen (the set-up-only dialog is drawn only while signed in, and the offer is dropped on leaving signed in); after a sign-in in place the person must issue fresh codes from My account.
+  evidence: `main.jsx` `setupShown` needs `session.kind === "signedIn"`, and `applySession` clears `setupHeld` and the offer on leaving signed in. Keeping them would mean drawing a native modal dialog beneath the session-ended dialog (a div, not in the top layer), which the round's fix did not attempt.
+  Status: open (2026-12-06).
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-11-pr-23-round-1.md`
+  summary: `UserDetail.jsx`'s focus layout effect still moves focus when a change's reply arrives while My account, the session-ended dialog or a two-step dialog is open; round 1 added the open-modal guard to `AdministrationPage.jsx` only, where the thread was raised.
+  evidence: the round's Blind Hunter review; `UserDetail`'s effect focuses the status line, link field or step heading with no modal check. Older than this round.
+  Status: open (2026-12-06).
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-11-pr-23-round-1.md`
+  summary: The offer's own set-up can lose recovery codes that are still valid (2026-12-06, review round 3): an administrator requires two-step verification for the account while the person is setting it up from the offer after a sign-in; a visibility or message session read that the server answered before the confirmation turned two-step on comes back after the codes are shown, confines the account, and `main.jsx` clears the offer with its codes. The set-up-only dialog then opens, finds two-step verification already on, and closes. Separate from the session-ending loss above. The person's remedy: fresh recovery codes from My account.
+  evidence: traced in `main.jsx`: the confirmation retires no session read (`checkSession`'s generation rule), `applyChecked` applies the differing `twoStepSetupRequired`, and the effect `if (confined && twoStepOffer !== null) setTwoStepOffer(null)` drops the offer. A fix would give the offer's set-up a hold like the set-up-only dialog's (`onHold`, from the sending of the code until its closing button): while held, confinement would not clear the offer and the set-up-only dialog would not be drawn over it, and the read after its closing button would decide. About ten to fifteen lines in `main.jsx` and `TwoStepOffer.jsx`, with a test needing a delayed session read.
+  Status: open (2026-12-06).
+

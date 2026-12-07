@@ -231,7 +231,7 @@ describe("inviting with projects, accepted (criterion 4; D-6, D-7)", { timeout: 
     expect(await projectRows(installed)).toEqual([]);
   });
 
-  it("Cancelled: the sender demoted, the link refused invitation_unusable, no membership; the cancelled invitation keeps its project rows", async () => {
+  it("Cancelled: the sender demoted, the link refused invitation_cancelled (story 1.11, D-8), no membership; the cancelled invitation keeps its project rows", async () => {
     const { admin, installed, p1 } = await scene("cancelled");
     const other = await gateAccountOn(installed, { email: "olga@acme.test", name: "Olga Admin", role: "administrator" });
     const secret = await invited(admin, { projects: [{ projectId: p1, role: "editor" }] });
@@ -244,7 +244,7 @@ describe("inviting with projects, accepted (criterion 4; D-6, D-7)", { timeout: 
     );
     expect(demoted.status, await demoted.clone().text()).toBe(200);
     const members = await rows(installed, `SELECT * FROM ${PROJECT_MEMBERS_TABLE} ORDER BY 1, 2`);
-    expect(await answer(await accept(installed, secret))).toEqual({ status: 410, code: "invitation_unusable" });
+    expect(await answer(await accept(installed, secret))).toEqual({ status: 410, code: "invitation_cancelled" });
     expect(await rows(installed, `SELECT 1 FROM ${USERS_TABLE} WHERE email = ?`, INVITEE)).toEqual([]);
     expect(await rows(installed, `SELECT * FROM ${PROJECT_MEMBERS_TABLE} ORDER BY 1, 2`)).toEqual(members);
     expect((await projectRows(installed)).map((row) => [row.project_id, row.role])).toEqual([[p1, "editor"]]);

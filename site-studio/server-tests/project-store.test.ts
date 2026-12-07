@@ -414,9 +414,10 @@ describe("a standard member's list and record (story 1.8: criterion 15, supporti
 });
 
 describe("the routes each operation accepts (story 1.8, D-2; spec 4)", { timeout: 120_000 }, () => {
-  it("listProjects, createProject, projectRecord and createInvitation each accept only their own route, and refuse another route's gate input, none, or the old cookies input, writing nothing", async () => {
+  it("listProjects, createProject, projectRecord, createInvitation and cancelInvitation each accept only their own route, and refuse another route's gate input, none, or the old cookies input, writing nothing", async () => {
     expect(PROJECT_ROUTES).toEqual({ listProjects: ["projects"], createProject: ["projectCreate"], projectRecord: ["project"] });
-    expect(INVITATION_ROUTES).toEqual({ createInvitation: ["invite"] });
+    // Story 1.11 (D-10) adds cancelling one invitation, swept here with the invite.
+    expect(INVITATION_ROUTES).toEqual({ createInvitation: ["invite"], cancelInvitation: ["invitationCancel"] });
     const admin = await gateAdministrator("project-store-accepts");
     const p = await projectCreatedBy(admin);
     const id = admin.installed.env.INSTALLATION.idFromName(INSTALLATION_NAME);
@@ -427,15 +428,22 @@ describe("the routes each operation accepts (story 1.8, D-2; spec 4)", { timeout
       const account = declared?.bindsAccount ? admin.accountId : null;
       return gateInputFor(route, admin.cookies, { project, account });
     };
+    // Story 1.11 (D-10): a live invitation for cancelInvitation, made before the snapshot.
+    const made = await call("createInvitation", { email: "to.cancel@acme.test", name: "To Cancel", role: "standard", gate: gateFor("invite") });
+    expect(made.ok).toBe(true);
+    const liveLinkId = await runInDurableObject(admin.installed.stub, (_instance, state) =>
+      state.storage.sql.exec<{ link_id: string }>(`SELECT link_id FROM ${INVITATIONS_TABLE} WHERE email = 'to.cancel@acme.test'`).one().link_id,
+    );
     const extras: Record<string, Record<string, unknown>> = {
       listProjects: {},
       createProject: { name: "Not made" },
       projectRecord: {},
       createInvitation: { email: "not.invited@acme.test", name: "Not Invited", role: "standard" },
+      cancelInvitation: { linkId: liveLinkId },
     };
     const accepted: Record<string, readonly string[]> = { ...PROJECT_ROUTES, ...INVITATION_ROUTES };
     // Every gated production route these four serve or sit beside, a membership route, and the gate's own test routes.
-    const others = ["projects", "project", "projectCreate", "invite", "projectMembers", "projectMemberAdd", "testProjectRead", "testProjectChange"];
+    const others = ["projects", "project", "projectCreate", "invite", "invitationCancel", "accountResetLinkCancel", "projectMembers", "projectMemberAdd", "testProjectRead", "testProjectChange"];
     const rows = () =>
       runInDurableObject(admin.installed.stub, (_instance, state) =>
         JSON.stringify([PROJECTS_TABLE, INVITATIONS_TABLE].map((table) => state.storage.sql.exec(`SELECT * FROM ${table} ORDER BY 1`).toArray())),

@@ -1148,6 +1148,45 @@ describe("review round 1 rows", () => {
   });
 });
 
+// Story 1.11, spec 2 (D-22, D-23; deferred row R3): the password ticket's `hash_identity` is compared
+// with the stored hash's, and the person's own password change cancels the account's live reset links.
+describe("story 1.11: the ticket's hash identity and the account's reset links (D-22, D-23)", () => {
+  it("Ticket identity: a password ticket whose hash_identity differs from the stored hash's (a direct write) is account_password_wrong, writing nothing, the counts left as they are", async () => {
+    const name = "ticket-identity";
+    const a = await seedUser(name);
+    const s1 = await seedSession(name, a, { signedInAt: T0 });
+    const ticket = valueOf(await checkAt(name, s1.cookies, T0 + SECOND, { accountId: a })).ticket;
+    await sql(name, `UPDATE ${ACCOUNT_PASSWORD_TICKETS_TABLE} SET hash_identity = 'another.identity' WHERE ticket = ?`, ticket);
+    const userBefore = await userRow(name, a);
+    const countsBefore = await runInDurableObject(stubFor(name), (instance: Installation) => instance.signIn.counts());
+    const sessionsBefore = await countOf(name, SESSIONS_TABLE, "user_id = ?", a);
+    expect(await changeAt(name, { cookies: s1.cookies, accountId: a, ticket }, T0 + 2 * SECOND)).toEqual({ ok: false, code: "account_password_wrong" });
+    expect(await userRow(name, a)).toEqual(userBefore);
+    expect(await runInDurableObject(stubFor(name), (instance: Installation) => instance.signIn.counts())).toEqual(countsBefore);
+    expect(await countOf(name, SESSIONS_TABLE, "user_id = ?", a)).toBe(sessionsBefore);
+    expect(await countOf(name, MARKER_FLOORS_TABLE, "account_id = ?", a)).toBe(0);
+  });
+
+  it("Own password change: the account's live reset link is cancelled in the change's step; another account's link is not", async () => {
+    const name = "own-change-cancels";
+    const a = await seedUser(name);
+    const b = await seedUser(name, OTHER_EMAIL, "Bo Other");
+    const s1 = await seedSession(name, a, { signedInAt: T0 });
+    const issuer = { accountId: b, name: "Bo Other", via: null };
+    const issue = (accountId: string) =>
+      runInDurableObject(stubFor(name), async (instance: Installation) =>
+        instance.resetLinks.issue(accountId, issuer, T0, { secret: "unused", secretHash: crypto.randomUUID(), linkId: crypto.randomUUID().slice(0, 22) }),
+      );
+    const own = await issue(a);
+    const other = await issue(b);
+    await changePasswordAt(name, s1.cookies, a, T0 + 2 * SECOND);
+    const [ownRow] = await sql<{ cancelled_at: number | null; used_at: number | null }>(name, `SELECT cancelled_at, used_at FROM password_resets WHERE link_id = ?`, own.linkId);
+    expect(ownRow).toEqual({ cancelled_at: T0 + 2 * SECOND, used_at: null });
+    const [otherRow] = await sql<{ cancelled_at: number | null }>(name, `SELECT cancelled_at FROM password_resets WHERE link_id = ?`, other.linkId);
+    expect(otherRow!.cancelled_at).toBeNull();
+  });
+});
+
 describe("restore (standing rule 9)", () => {
   it("names, hashes, sessions, details, session rotations, password tickets and marker floors live only in the installation object, whose operations include none on the restore path, so a restore leaves them unchanged", async () => {
     const name = "restore";
@@ -1172,6 +1211,8 @@ describe("restore (standing rule 9)", () => {
       "accountSessions",
       "addProjectMember",
       "admit",
+      "cancelInvitation",
+      "cancelResetLink",
       "changeAccountEmail",
       "changeAccountRole",
       "changeName",
@@ -1188,6 +1229,7 @@ describe("restore (standing rule 9)", () => {
       "endOtherSessions",
       "endSession",
       "invitationInfo",
+      "issueResetLink",
       "listAccounts",
       "listProjects",
       "projectMembers",
@@ -1197,6 +1239,9 @@ describe("restore (standing rule 9)", () => {
       "removeProjectMember",
       "renameAccount",
       "renewRecoveryCodes",
+      "requireAccountTwoStep",
+      "resetAccountTwoStep",
+      "resetLinkInfo",
       "secondStep",
       "sessionInfo",
       "setupAttempt",
@@ -1207,6 +1252,7 @@ describe("restore (standing rule 9)", () => {
       "status",
       "turnOffTwoStep",
       "twoStepState",
+      "useResetLink",
     ]);
     expect(operations.some((operation) => /restore|revision/i.test(operation))).toBe(false);
     expect(SIGNIN_TABLES).toContain(MARKER_FLOORS_TABLE);

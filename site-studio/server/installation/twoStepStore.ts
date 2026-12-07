@@ -67,6 +67,15 @@ import { hashIdentity, type SignInStore, type TwoStepAccess } from "./signInStor
 // successful check or confirm, in its deciding step (a refused one rolls its pruning back), and by
 // every completion whatever its outcome, in the step that consumes the ticket. Nothing here logs;
 // no refusal carries a value.
+//
+// Story 1.11, spec 3 (D-13, D-14, D-18): an administrator's two-step reset deletes, through
+// `resetForAccount`, the account's `two_step` row, set-ups, recovery codes, account checks and pending
+// second steps; `turnOffTwoStep` keeps its own behaviour. While an administrator requires two-step
+// verification for the account (`users.two_step_required`), the `turn_off` account check and
+// `turnOffTwoStep` refuse `two_step_required` before the password is counted or the ticket consumed,
+// writing nothing; the state read answers `required`; a confirmed set-up clears the account's set-up
+// offer (`users.two_step_offer`). These tables and columns are installation records, which a revision
+// restore leaves unchanged (standing rule 9, D-25).
 
 export const TWO_STEP_TABLE = "two_step";
 export const TWO_STEP_SETUPS_TABLE = "two_step_setups";
@@ -193,6 +202,8 @@ export interface TwoStepState {
   recoveryCodesRemaining: number;
   availability: TwoStepAvailability;
   email: string;
+  /** Whether an administrator requires two-step verification for the account (story 1.11, D-18). */
+  required: boolean;
 }
 
 /** What a counted account check answers the Worker: the stored hash to check and the ticket. */
@@ -260,8 +271,11 @@ function availabilityOf(status: KeyStatus): TwoStepAvailability {
   return "key_mismatch";
 }
 
-/** The refusal for a status that does not allow encrypting or decrypting, or null when it does. */
-function keyRefusal(status: KeyStatus): OperationRefusal | null {
+/**
+ * The refusal for a status that does not allow encrypting or decrypting, or null when it does. Also
+ * the refusal of requiring two-step verification where set-up is impossible (story 1.11, D-15).
+ */
+export function keyRefusal(status: KeyStatus): OperationRefusal | null {
   if (status === "none") return new OperationRefusal("deployment_key_missing");
   if (status === "missing" || status === "mismatch") return new OperationRefusal("deployment_key_mismatch");
   return null;
@@ -418,6 +432,26 @@ export class TwoStepStore implements TwoStepAccess {
     );
   }
 
+  /** Whether an administrator requires two-step verification for the account (story 1.11, D-15). Synchronous and read-only. */
+  private isRequired(accountId: string): boolean {
+    return this.sql.exec(`SELECT 1 FROM ${USERS_TABLE} WHERE id = ? AND two_step_required = 1`, accountId).toArray().length > 0;
+  }
+
+  /**
+   * Synchronous, inside an administrator's two-step reset step (story 1.11, D-13): deletes the
+   * account's `two_step` row, its unconfirmed set-up, every recovery code, its account-check and
+   * password-change tickets, and its pending second steps (a second step under way then answers
+   * `second_step_expired`). Sessions, the password, markers and the requirement are left; the caller
+   * sets the set-up offer.
+   */
+  resetForAccount(accountId: string): void {
+    this.sql.exec(`DELETE FROM ${TWO_STEP_TABLE} WHERE account_id = ?`, accountId);
+    this.deleteSetups(accountId);
+    this.sql.exec(`DELETE FROM ${RECOVERY_CODES_TABLE} WHERE account_id = ?`, accountId);
+    this.deleteAccountChecks(accountId);
+    this.signIn.deletePendingSignIns(accountId);
+  }
+
   private recoveryCodesRemaining(accountId: string): number {
     return this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${RECOVERY_CODES_TABLE} WHERE account_id = ?`, accountId).one().n;
   }
@@ -529,6 +563,7 @@ export class TwoStepStore implements TwoStepAccess {
       recoveryCodesRemaining: enabled ? this.recoveryCodesRemaining(account.id) : 0,
       availability: availabilityOf(status),
       email: account.email,
+      required: this.isRequired(account.id),
     };
   }
 
@@ -590,6 +625,8 @@ export class TwoStepStore implements TwoStepAccess {
       const on = this.twoStepRow(account.id) !== null;
       if (input.purpose === "turn_on" && on) throw new OperationRefusal("two_step_already_on");
       if ((input.purpose === "turn_off" || input.purpose === "fresh_codes") && !on) throw new OperationRefusal("two_step_off");
+      // Story 1.11 (D-18; criterion 19): turning off while an administrator requires it, before counting.
+      if (input.purpose === "turn_off" && this.isRequired(account.id)) throw new OperationRefusal("two_step_required");
       if (needsKey(input.purpose) && status !== null) {
         const refusal = keyRefusal(status);
         if (refusal) throw refusal;
@@ -752,6 +789,8 @@ export class TwoStepStore implements TwoStepAccess {
         decideAt,
       );
       this.storeRecoveryCodes(account.id, hashes, decideAt);
+      // Story 1.11 (D-14): turning two-step verification on clears the set-up offer.
+      this.sql.exec(`UPDATE ${USERS_TABLE} SET two_step_offer = 0 WHERE id = ? AND two_step_offer != 0`, account.id);
       return { recoveryCodes: codes.map(formatRecoveryCode) };
     });
   }
@@ -759,8 +798,11 @@ export class TwoStepStore implements TwoStepAccess {
   /**
    * Turns two-step verification off after a correct password (ticket purpose `turn_off`): deletes
    * the secret, any set-up and every recovery code of the account, and clears the counts. Ends no
-   * session (D-10). Needs no key, so it works under a key mismatch (D-15). `decidingClock` is read
-   * once, after the last await, for the ticket's consumption and the deciding step (see `accountCheck`).
+   * session (D-10). Story 1.11 (D-18): refused `two_step_required` while an administrator requires
+   * it, before the ticket is consumed and again in the deciding step before the ticket is checked,
+   * so nothing is written and no count changes. Needs no key, so it works under a key mismatch
+   * (D-15). `decidingClock` is read once, after the last await, for the ticket's consumption and the
+   * deciding step (see `accountCheck`).
    */
   async turnOffTwoStep(
     input: z.output<typeof turnOffTwoStepInput>,
@@ -772,11 +814,15 @@ export class TwoStepStore implements TwoStepAccess {
     // One reading of the clock, after the last await, for the ticket's consumption and the deciding step (D-15).
     const decideAt = Math.max(now, decidingClock());
     // As in start and fresh codes, a wiring fault is raised before the ticket is consumed (review of spec 6).
-    this.earlyAdmitted(caller, decideAt, accepts);
+    const early = this.earlyAdmitted(caller, decideAt, accepts);
+    // Story 1.11 (D-18): a required account's turn-off is refused before its ticket is consumed.
+    if (early && this.isRequired(early.actor.accountId)) throw new OperationRefusal("two_step_required");
     const row = this.consumeTicket(ACCOUNT_CHECK_TICKETS_TABLE, input.ticket, decideAt);
     return this.storage.transactionSync(() => {
-      // The gate's decision that binds, then the ticket's integrity checks.
-      const account = this.checkedAccount(row, "turn_off", input.outcome, this.gate.decide(caller, decideAt, accepts));
+      // The gate's decision that binds, the requirement as read now, then the ticket's integrity checks.
+      const admitted = this.gate.decide(caller, decideAt, accepts);
+      if (this.isRequired(admitted.actor.accountId)) throw new OperationRefusal("two_step_required");
+      const account = this.checkedAccount(row, "turn_off", input.outcome, admitted);
       if (this.twoStepRow(account.id) === null) throw new OperationRefusal("two_step_off");
       this.sql.exec(`DELETE FROM ${TWO_STEP_TABLE} WHERE account_id = ?`, account.id);
       this.sql.exec(`DELETE FROM ${TWO_STEP_SETUPS_TABLE} WHERE account_id = ?`, account.id);

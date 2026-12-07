@@ -206,9 +206,15 @@ const QUIET = { message: '', at: 0 };
  * `onCancel` leaves steps 1 and 2; `onSignedOut` when the server answers that the session ended (the
  * invitation page's offer); `onSessionLost`, when given (My account, story 1.6, spec 7a2, E1), takes
  * that answer instead: it reads the session first and resolves to the line the step shows, or null;
- * `onBusy(true | false)`, if given, as a request starts and settles (My account's Escape and Close).
+ * `onBusy(true | false)`, if given, as a request starts and settles (My account's Escape and Close);
+ * `onRefused(result)`, if given, is told of each refusal shown in the alert, after it is shown (the
+ * set-up-only dialog reads the session on `two_step_already_on`, story 1.11, spec 7, D-17);
+ * `onHold(true)`, if given, as the code is sent, since its reply may carry the recovery codes, and
+ * `onHold(false)` when the reply carries none (the set-up-only dialog stays open while the codes are
+ * on screen, pull request 23, review round 1); the host releases held codes itself, from `onDone`.
+ * A reply that comes after this set-up unmounted releases nothing (review round 2).
  */
-export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, onCancel, onSignedOut, onSessionLost, onBusy }) {
+export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, onCancel, onSignedOut, onSessionLost, onBusy, onRefused, onHold }) {
   // 'password', 'scan' or 'codes'.
   const [step, setStep] = useState('password');
   const [password, setPassword] = useState('');
@@ -220,6 +226,14 @@ export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, o
   const [setup, setSetup] = useState(null);
   const [codes, setCodes] = useState(null);
   const inFlight = useRef(false);
+  // Whether this set-up is still mounted: a reply that comes after it went (a sign-out and a sign-in
+  // again meanwhile, say) releases no hold, since a newer set-up may hold its own codes by then; the
+  // page clears the hold itself when the session leaves signed in (pull request 23, review round 2).
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const passwordRef = useRef(null);
   const codeRef = useRef(null);
   const heading = useRef(null);
@@ -281,6 +295,7 @@ export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, o
       return;
     }
     say(result.message);
+    onRefused?.(result);
   }
 
   async function submitPassword(event) {
@@ -313,7 +328,14 @@ export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, o
       return;
     }
     setErrors({});
-    const result = await send(() => confirmTwoStep({ setupId: setup.setupId, code: normalised }));
+    if (inFlight.current) return;
+    onHold?.(true);
+    let result = null;
+    try {
+      result = await send(() => confirmTwoStep({ setupId: setup.setupId, code: normalised }));
+    } finally {
+      if (result?.kind !== 'codes' && mounted.current) onHold?.(false);
+    }
     if (!result) return;
     if (result.kind === 'codes') {
       // The secret is no longer needed: only the installation's name and the account's email stay,

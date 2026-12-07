@@ -613,6 +613,8 @@ describe("accounts and the installation's name are outside project revisions (CA
       "accountSessions",
       "addProjectMember",
       "admit",
+      "cancelInvitation",
+      "cancelResetLink",
       "changeAccountEmail",
       "changeAccountRole",
       "changeName",
@@ -629,6 +631,7 @@ describe("accounts and the installation's name are outside project revisions (CA
       "endOtherSessions",
       "endSession",
       "invitationInfo",
+      "issueResetLink",
       "listAccounts",
       "listProjects",
       "projectMembers",
@@ -638,6 +641,9 @@ describe("accounts and the installation's name are outside project revisions (CA
       "removeProjectMember",
       "renameAccount",
       "renewRecoveryCodes",
+      "requireAccountTwoStep",
+      "resetAccountTwoStep",
+      "resetLinkInfo",
       "secondStep",
       "sessionInfo",
       "setupAttempt",
@@ -648,6 +654,7 @@ describe("accounts and the installation's name are outside project revisions (CA
       "status",
       "turnOffTwoStep",
       "twoStepState",
+      "useResetLink",
     ]);
     expect(operations.some((operation) => /restore|revision/i.test(operation))).toBe(false);
 

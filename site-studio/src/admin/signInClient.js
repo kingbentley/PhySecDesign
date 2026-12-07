@@ -51,16 +51,46 @@ function refusalMessage(error, code) {
 }
 
 /**
+ * The keys a completed sign-in's reply may carry beside `name` (story 1.11, spec 2; review A3): the
+ * once-only password-reset notice and two-step offer. The notice is returned with the name (spec 4,
+ * D-6), and so is the offer when it is true (spec 7, D-14).
+ */
+const SIGNED_IN_EXTRAS = ['passwordReset', 'offerTwoStep'];
+
+/** Whether a 2xx body is a completed sign-in: a name, with nothing else but the optional extras. */
+function isSignedInBody(body) {
+  if (!body || typeof body !== 'object' || typeof body.name !== 'string') return false;
+  return Object.keys(body).every((key) => key === 'name' || SIGNED_IN_EXTRAS.includes(key));
+}
+
+/**
+ * The completed sign-in for a body `isSignedInBody` accepted: `{ kind: 'signedIn', name }`, with
+ * `passwordReset: { by, at }` (who issued the reset link, by their name at issue, and when it was
+ * used) when the reply carries a notice of that shape (D-6), and `offerTwoStep: true` when the reply
+ * offers two-step set-up (story 1.11, spec 7; D-14). A notice of any other shape, or an offer other
+ * than `true`, is dropped: the sign-in itself completed.
+ */
+function signedIn(body) {
+  const result = { kind: 'signedIn', name: body.name };
+  const notice = body.passwordReset;
+  if (notice && typeof notice === 'object' && typeof notice.by === 'string' && typeof notice.at === 'string' && !Number.isNaN(Date.parse(notice.at))) {
+    result.passwordReset = { by: notice.by, at: notice.at };
+  }
+  if (body.offerTwoStep === true) result.offerTwoStep = true;
+  return result;
+}
+
+/**
  * Maps a sign-in reply to what the page shows. `body` is the parsed JSON or `null`;
  * `retryAfter` is the `Retry-After` header or `null`. Returns one of
- * `{ kind: 'signedIn', name }`, `{ kind: 'secondStep' }` (story 1.5, D-12: the account has two-step
+ * `{ kind: 'signedIn', name, passwordReset?, offerTwoStep? }` (the notice, D-6; the offer, D-14), `{ kind: 'secondStep' }` (story 1.5, D-12: the account has two-step
  * verification on, and the page asks for a code), `{ kind: 'field', field }` (the page words the
  * field's message) or `{ kind: 'refused', message }`.
  */
 export function signInOutcome(status, body, retryAfter = null) {
   if (status >= 200 && status < 300) {
     const keys = body && typeof body === 'object' ? Object.keys(body) : [];
-    if (keys.length === 1 && typeof body.name === 'string') return { kind: 'signedIn', name: body.name };
+    if (isSignedInBody(body)) return signedIn(body);
     if (keys.length === 1 && body.secondStep === true) return { kind: 'secondStep' };
     return { kind: 'refused', message: SIGN_IN_MESSAGES.other };
   }
@@ -94,7 +124,8 @@ export function signInOutcome(status, body, retryAfter = null) {
 /**
  * Maps a second-step reply (story 1.5, D-13) to what the page shows, as `signInOutcome` does.
  * Returns one of
- * - `{ kind: 'signedIn', name }`: the code was right, a session is set;
+ * - `{ kind: 'signedIn', name, passwordReset?, offerTwoStep? }`: the code was right, a session is set
+ *   (with the notice and the offer when the reply carries them, D-6, D-14);
  * - `{ kind: 'refused', message }`: a wrong or used code or recovery code, or any other failure;
  *   the page stays on the second step and keeps the field's value;
  * - `{ kind: 'restart', message }`: the pending sign-in has ended (`second_step_expired`, or a wait
@@ -106,8 +137,7 @@ export function signInOutcome(status, body, retryAfter = null) {
  */
 export function secondStepOutcome(status, body, retryAfter = null) {
   if (status >= 200 && status < 300) {
-    const keys = body && typeof body === 'object' ? Object.keys(body) : [];
-    if (keys.length === 1 && typeof body.name === 'string') return { kind: 'signedIn', name: body.name };
+    if (isSignedInBody(body)) return signedIn(body);
     return { kind: 'refused', message: SIGN_IN_MESSAGES.other };
   }
   const error = body?.error ?? {};

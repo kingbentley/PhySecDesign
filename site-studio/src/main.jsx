@@ -1,7 +1,8 @@
-// First, before any other module runs or anything is read: at /invite the invitation's secret is
-// taken from the address into memory and the address loses its fragment (story 1.4, D-1, D-8;
-// review finding 3). ES modules run in import order, so this import must stay the first.
-import { invitationSecret, isInvitePath } from "./admin/invitationAddress.js";
+// First, before any other module runs or anything is read: at /invite the invitation's secret, and
+// at /reset a reset link's (story 1.11, D-7), is taken from the address into memory and the address
+// loses its fragment and query (story 1.4, D-1, D-8; review finding 3). ES modules run in import
+// order, so this import must stay the first.
+import { invitationSecret, isInvitePath, isLinkPath, isResetPath, resetSecret } from "./admin/invitationAddress.js";
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -28,10 +29,12 @@ import { REFUSALS } from "../shared/refusal.ts";
 import { currentPath, isLandingPath, isProjectPath, observeAddress } from "./projects/projectAddress.js";
 import { isAdministrationPath } from "./admin/administrationAddress.js";
 import { claimProjectData } from "./projectStorage.js";
+import { TWO_STEP_SETUP_REQUIRED_EVENT } from "./twoStepRequired.js";
 import "./styles.css";
 // The session-ended dialog's own styles, here so its opaque backdrop is drawn even when the sign-in
 // form's code could not be loaded (story 1.6, spec 7a1).
 import "./admin/signin.css";
+import "./admin/resetNotice.css";
 
 // The sign-in page's code, loaded once and kept (story 1.6, spec 7a1): preloaded as the app opens,
 // so the session-ended dialog can show its forms without a request. A failed load is kept as failed
@@ -57,6 +60,7 @@ const CHUNK_PATTERNS = {
   ProjectsPage: /["'`]([^"'`]*ProjectsPage[^"'`]*\.jsx?)["'`]/,
   ProjectPage: /["'`]([^"'`]*ProjectPage[^"'`]*\.jsx?)["'`]/,
   AdministrationPage: /["'`]([^"'`]*AdministrationPage[^"'`]*\.jsx?)["'`]/,
+  TwoStepRequiredDialog: /["'`]([^"'`]*TwoStepRequiredDialog[^"'`]*\.jsx?)["'`]/,
 };
 /** The address of the chunk named `name` (a key of CHUNK_PATTERNS) that `importer` loads, as the build wrote it; null if it cannot be found. */
 function chunkAddress(importer, name) {
@@ -92,6 +96,8 @@ const SetupPage = lazy(() => import("./admin/SetupPage.jsx"));
 const SignInPage = lazy(() => loadSignIn({ retry: true }));
 const SignInUnknown = lazy(() => loadSignIn({ retry: true }).then((module) => ({ default: module.SignInUnknown })));
 const InvitationPage = lazy(() => import("./admin/InvitationPage.jsx"));
+// The reset page (story 1.11, spec 4; D-7), beside the invitation page.
+const ResetPasswordPage = lazy(() => import("./admin/ResetPasswordPage.jsx"));
 // The projects list (story 1.7, spec 3) loads when a signed-in address other than a project's shows it,
 // and the project page (spec 4) at a project's address. A load that fails is tried once more
 // (orchestrator ruling of 2026-11-30, Claude, accepted on Kevin's instruction, which gives the project
@@ -104,6 +110,13 @@ const ProjectPage = lazy(() => importProjectPage().catch(() => retryPage(importP
 // Administration (story 1.10, spec 4) loads at an address under /administration, with the same retry.
 const importAdministrationPage = () => import("./admin/AdministrationPage.jsx");
 const AdministrationPage = lazy(() => importAdministrationPage().catch(() => retryPage(importAdministrationPage, "AdministrationPage")));
+// Story 1.11, spec 7 (D-14, D-17): the set-up-only dialog and the two-step offer after a sign-in load
+// only when one is due, so the prototype's bundle does not carry the set-up's code.
+// A failed load is tried once more, as the pages' are (`retryPage`).
+const importTwoStepDialogs = () => import("./account/TwoStepRequiredDialog.jsx");
+const loadTwoStepDialogs = () => importTwoStepDialogs().catch(() => retryPage(importTwoStepDialogs, "TwoStepRequiredDialog"));
+const TwoStepRequiredDialog = lazy(loadTwoStepDialogs);
+const TwoStepOfferDialog = lazy(() => loadTwoStepDialogs().then((module) => ({ default: module.TwoStepOfferDialog })));
 
 /**
  * The one retry of a page's code (`importer`, whose chunk is named `name`). The build's preload asks
@@ -336,6 +349,35 @@ function Lazy({ page, children }) {
   return <PageLoadBoundary page={page}><Suspense fallback={null}>{children}</Suspense></PageLoadBoundary>;
 }
 
+// Story 1.11, spec 7: a dialog drawn over the page whose code could not be loaded shows nothing, and
+// the page stays as it is (each refused request still says why on its own line). No text is invented
+// for it; a reload loads it again. `onFailed`, if given, is told once (the offer is then dropped, so
+// the reset notice is not held back by an offer that cannot be drawn).
+class QuietBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { failed: false };
+  }
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch() {
+    this.props.onFailed?.();
+  }
+  render() {
+    return this.state.failed ? null : <Suspense fallback={null}>{this.props.children}</Suspense>;
+  }
+}
+
+/**
+ * Whether two signed-in session reads differ in what the page shows: the name, the role, or (story
+ * 1.11, spec 7) whether the account must set up two-step verification first.
+ */
+function sessionShownDiffers(previous, next) {
+  return previous?.name !== next?.name || previous?.role !== next?.role
+    || (previous?.twoStepSetupRequired === true) !== (next?.twoStepSetupRequired === true);
+}
+
 const currentHash = () => location.hash;
 function observeHash(callback) {
   window.addEventListener("hashchange", callback);
@@ -387,7 +429,11 @@ function wellFormedReviewLink(hash) {
 // Administration page, keyed by the address, so a move to another Administration address (a
 // replacement of an odd one included) mounts it afresh and it decides again whether it was opened by
 // an administrator (D-17). Signed out, such an address shows the sign-in page, then this page.
-function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onRetry, onDeliberateOpening, onSessionRotated, ended, pending }) {
+//
+// Story 1.11 (whole-story review, finding 1): `confined` is whether the set-up-only dialog is drawn
+// over the page. Each page reads again when it goes from true to false, as when `ended` does, since
+// its reads were refused `two_step_setup_required` while it was true.
+function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onRetry, onDeliberateOpening, onSessionRotated, ended, pending, confined = false }) {
   const hash = useSyncExternalStore(observeHash, currentHash);
   const path = useSyncExternalStore(observeAddress, currentPath);
   if (session.kind === "signedIn" || session.kind === "ended" || session.kind === "none") {
@@ -410,7 +456,7 @@ function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSig
           <ProjectPage
             key={`account:${session.accountId}:${path}`} path={path} account={account}
             claim={claim?.accountId === session.accountId ? claim.status : "pending"} onRetryClaim={() => onRetryClaim(session.accountId)}
-            ended={session.kind === "ended"}
+            ended={session.kind === "ended"} confined={confined}
             pendingInput={pending?.input} pendingOffer={pending?.offer ?? null} myAccountRequest={pending?.myAccountRequest ?? 0}
             pendingSignOut={pending?.signOut}
             onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging} onSessionLost={onSessionLost}
@@ -422,7 +468,7 @@ function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSig
       page = (
         <Lazy page="administration">
           <AdministrationPage
-            key={`account:${session.accountId}:${path}`} path={path} account={account} ended={session.kind === "ended"}
+            key={`account:${session.accountId}:${path}`} path={path} account={account} ended={session.kind === "ended"} confined={confined}
             pendingOffer={pending?.offer ?? null} {...menu}
           />
         </Lazy>
@@ -432,7 +478,7 @@ function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSig
         <Lazy page="projects">
           <ProjectsPage
             key={`account:${session.accountId}`} account={account} landing={session.landing === true} onLandingUsed={onLandingUsed}
-            ended={session.kind === "ended"}
+            ended={session.kind === "ended"} confined={confined}
             pendingOffer={pending?.offer ?? null} {...menu}
           />
         </Lazy>
@@ -454,6 +500,36 @@ function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSig
   return <Lazy page="sign-in"><SignInPage installationName={session.installationName} onSignedIn={onSignedIn} onSessionEnded={onSessionEnded} onSessionChanging={onSessionChanging}/></Lazy>;
 }
 
+/** The notice's date: day, month name and year, `en-GB`, in the viewer's time zone (wording.md). */
+function noticeDate(at) {
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" }).format(new Date(at));
+}
+
+/**
+ * The notice after the first sign-in after an administrator's reset (story 1.11, spec 4; D-6,
+ * criterion 6): who reset the password and when, with Dismiss. A status region that is always there,
+ * so the text is announced when it arrives, and that takes no focus. `notice` is `{ by, at }` or null.
+ * Dismiss moves focus to the account menu's button, which stays, as the pending-input notice does.
+ */
+function ResetNotice({ notice, onDismiss }) {
+  function dismiss() {
+    onDismiss();
+    document.querySelector(".account-trigger")?.focus();
+  }
+  return (
+    <div role="status" className="reset-notice-region">
+      {notice && (
+        <div className="reset-notice" data-testid="reset-notice">
+          <p className="reset-notice-text">
+            {`Your password was reset by ${notice.by} on ${noticeDate(notice.at)}. If you did not ask for this, tell an administrator.`}
+          </p>
+          <button type="button" className="reset-notice-dismiss" onClick={dismiss}>Dismiss</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // While the installation has no users, every address shows set-up at /setup (story 1.2). Once an
 // administrator exists, /setup (or /setup/) says set-up is complete, whatever the session, and every
 // other address reads the session (story 1.3). A set-up state read that answers 404, or a reply
@@ -470,6 +546,30 @@ function Start() {
   const [setup, setSetup] = useState(null);
   const [session, setSession] = useState(null);
   const sessionNow = useRef(null);
+  // Story 1.11, spec 4 (D-6): the password-reset notice the last sign-in's reply carried, `{ by, at }`
+  // or null. In memory only, so a reload or the next page (every move to another page loads a new
+  // document) shows none; Dismiss and leaving signed in (`applySession`) drop it, and every sign-in
+  // here replaces it.
+  // Shown only while signed in, and (spec 7, D-6) only once neither the two-step offer nor the
+  // set-up-only dialog is due: it waits in memory meanwhile and shows on the page reached after.
+  const [resetNotice, setResetNotice] = useState(null);
+  // Story 1.11, spec 7 (D-14): the two-step offer the last sign-in's reply carried. null (none),
+  // 'wanted' (offered, the session read not yet applied), 'reading' (the two-step state being read),
+  // or `{ email }` (shown). In memory only, like the notice; dropped when the session leaves signed in,
+  // and never shown while the session must set up two-step verification first (the dialog instead).
+  const [twoStepOffer, setTwoStepOffer] = useState(null);
+  const twoStepOfferRead = useRef(0);
+  // Whom the notice and the offer belong to (pull request 23, review round 1): `{ accountId,
+  // messages }` or null. The sign-in reply names no account, so the full page's sign-in leaves
+  // `accountId` null until a session read answers signed in, which binds it, unless another tab's
+  // session message came since the sign-in (`messages`, the count then): that session may be another
+  // account's, so the notice and the offer go. Bound, a session of any other account drops them.
+  const signInInfo = useRef(null);
+  // Story 1.11 (pull request 23, review round 1): the set-up-only dialog's own set-up holds its
+  // recovery codes (the account's identifier, from the code's sending until "I have saved my codes"),
+  // or null. Held, the dialog stays over the page while a session read says set-up is no longer
+  // required, so the codes stay on screen.
+  const [setupHeld, setSetupHeld] = useState(null);
   const installationName = useRef(null);
   // The visibility check's generation (D-16, below): each check takes the next one, and a read whose
   // generation is no longer the latest is ignored. Kept here, not in the effect, so a sign-out the
@@ -629,6 +729,14 @@ function Start() {
     if (next.installationName !== undefined) installationName.current = next.installationName;
     const before = sessionNow.current?.kind;
     if (next.kind === "signedIn" && before !== "signedIn" && before !== "ended") deliberate.current = false;
+    // Story 1.11 (D-6): the reset notice belongs to the session it came with. Leaving signed in in
+    // any way (a sign-out here or elsewhere, a session found ended) drops it, and so does any session
+    // found signed out (pull request 23, review round 1), so a session picked up later from another
+    // tab never shows it again; a sign-in here sets it afresh. Spec 7 (D-14): so is the two-step offer.
+    if (next.kind === "signedOut" || (before === "signedIn" && next.kind !== "signedIn")) dropSignInInfo();
+    else if (next.kind === "signedIn") keepSignInInfoFor(next.accountId);
+    // The held recovery codes go with the signed-in page they were shown on.
+    if (next.kind !== "signedIn") setSetupHeld(null);
     // Spec 7b: a page loaded hidden that leaves the app before its first show has no page-open ping
     // left to send; a later visibility change must not send one.
     if (next.kind !== "signedIn" && next.kind !== "ended" && pageOpen.current) pageOpen.current.loadedHidden = false;
@@ -654,13 +762,14 @@ function Start() {
     if (!shows || pendingNow.current?.accountId !== next.accountId) holdPending(null);
     if (!shows || offerNow.current?.accountId !== next.accountId) holdOffer(null);
     if (next.kind === "signedIn" && before !== "signedIn") offerPending(next.accountId, next.name);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- dropSignInInfo and keepSignInInfoFor read refs and set state only
   }, [claimFor, forgetClaim, holdPending, holdOffer, offerPending]);
 
   // The `ended` kind for the account the page showed (spec 7a1), when a read finds the session
   // signed out after something was done in the app; null when the full sign-in page is due (nothing
-  // done yet, or at /invite, story 1.4's D-4).
+  // done yet, or at /invite or /reset, story 1.4's D-4, story 1.11's D-7).
   const endedFrom = useCallback((previous, next) => {
-    if (previous?.kind !== "signedIn" || next.kind !== "signedOut" || !deliberate.current || isInvitePath(location.pathname)) return null;
+    if (previous?.kind !== "signedIn" || next.kind !== "signedOut" || !deliberate.current || isLinkPath(location.pathname)) return null;
     return {
       kind: "ended", accountId: previous.accountId, name: previous.name, role: previous.role,
       installationName: next.installationName ?? previous.installationName ?? installationName.current,
@@ -673,6 +782,32 @@ function Start() {
   const lastChangedAt = useRef(null);
   // The `signed-out` messages from other tabs, counted (`signedInAgain`; review round 1).
   const signedOutMessages = useRef(0);
+  // The session messages from other tabs counted so far (`signInInfo`).
+  function messagesSeen() {
+    return changedMessages.current + signedOutMessages.current;
+  }
+
+  /** A sign-in here completed: its notice and offer, for `accountId` (null when not yet known). */
+  function holdSignInInfo(info, accountId) {
+    setResetNotice(info?.passwordReset ?? null);
+    setTwoStepOffer(info?.offerTwoStep === true ? "wanted" : null);
+    signInInfo.current = { accountId, messages: messagesSeen() };
+  }
+
+  /** The notice and the offer go (pull request 23, review round 1). */
+  function dropSignInInfo() {
+    setResetNotice(null);
+    setTwoStepOffer(null);
+    signInInfo.current = null;
+  }
+
+  /** A session read answered signed in as `accountId`: binds the notice and the offer, or drops them. */
+  function keepSignInInfoFor(accountId) {
+    const held = signInInfo.current;
+    if (!held) return;
+    if (held.accountId === null && held.messages === messagesSeen()) held.accountId = accountId;
+    else if (held.accountId !== accountId) dropSignInInfo();
+  }
 
   /**
    * A session read under the generation rule (it takes the next `sessionCheck`; null when a newer
@@ -727,13 +862,13 @@ function Start() {
   // again and applied, so the account menu shows the new name without a reload or a remount (the
   // same account keeps `<App>`'s key). The read takes the next generation, as every session read
   // does, so it retires a visibility read in flight; it therefore applies what it finds as that read
-  // would: signed out shows the sign-in page, another account reloads (not at /invite), and a read
+  // would: signed out shows the sign-in page, another account reloads (not at /invite or /reset), and a read
   // that cannot be checked changes nothing.
   const accountChanged = useCallback(async () => {
     const next = await readConfirmed();
     if (!next || (next.kind !== "signedIn" && next.kind !== "signedOut")) return;
     const previous = sessionNow.current;
-    if ((previous?.kind === "signedIn" || previous?.kind === "ended") && next.kind === "signedIn" && previous.accountId !== next.accountId && !isInvitePath(location.pathname)) {
+    if ((previous?.kind === "signedIn" || previous?.kind === "ended") && next.kind === "signedIn" && previous.accountId !== next.accountId && !isLinkPath(location.pathname)) {
       location.reload();
       return;
     }
@@ -749,7 +884,7 @@ function Start() {
   // read) was refused as not signed in. The refusal may come from a cookie this browser has since
   // replaced (a sign-in or a token rotation in this or another tab), so nothing is shown before a
   // session read answers. The same account: the page stays, and the form shows the renewed-meanwhile
-  // line. Another account: the page reloads as that account (not at /invite, story 1.4's D-4).
+  // line. Another account: the page reloads as that account (not at /invite or /reset, story 1.4's D-4).
   // Signed out: the session-ended dialog over the app (`ended`), or the full sign-in page when
   // nothing was done yet (ruling 3). A read that cannot be checked leaves the page as it is, and the
   // form shows the refusal's own message (`SESSION_UNCHECKED`, which `sessionLost` replaces with it:
@@ -770,12 +905,14 @@ function Start() {
       const previous = sessionNow.current;
       if (previous?.kind !== "signedIn") return null;
       if (next.kind === "signedIn") {
-        // The app is never shown at /invite (story 1.4's D-4), so another account always reloads.
+        // The app is never shown at /invite or /reset (story 1.4's D-4), so another account always reloads.
         if (next.accountId !== previous.accountId) {
           location.reload();
           return null;
         }
-        if (next.name !== previous.name || next.role !== previous.role) applySession(next);
+        // Story 1.11, spec 7 (D-17): a refusal `two_step_setup_required` comes here too, and the read
+        // applies the requirement, which opens the set-up-only dialog.
+        if (sessionShownDiffers(previous, next)) applySession(next);
         return SESSION_RENEWED;
       }
       if (next.kind === "signedOut") {
@@ -825,19 +962,22 @@ function Start() {
   // shows the full sign-in page, never the dialog; the same account stays; another account reloads;
   // a read that cannot be checked changes nothing. Should the person have done something while the
   // ping was out, ruling 3 decides as everywhere else: the dialog, which keeps it.
+  // Resolves to the read it applied or looked at (story 1.11, spec 7: the set-up-only dialog tells a
+  // read that still requires set-up from one that could not decide), or null.
   const refusedOnLoad = useCallback(async () => {
     const next = await readConfirmed();
     const previous = sessionNow.current;
-    if (!next || previous?.kind !== "signedIn") return;
+    if (!next || previous?.kind !== "signedIn") return null;
     if (next.kind === "signedIn") {
-      if (next.accountId !== previous.accountId) { location.reload(); return; }
-      if (next.name !== previous.name || next.role !== previous.role) applySession(next);
-      return;
+      if (next.accountId !== previous.accountId) { location.reload(); return null; }
+      if (sessionShownDiffers(previous, next)) applySession(next);
+      return next;
     }
-    if (next.kind !== "signedOut") return;
+    if (next.kind !== "signedOut") return null;
     const ended = endedFrom(previous, next);
     if (ended) enterEnded(ended);
     else applySession(next);
+    return next;
   }, [applySession, endedFrom, enterEnded, readConfirmed]);
 
   /** The page-open ping, once per page load; always sent. */
@@ -850,12 +990,12 @@ function Start() {
 
   /**
    * The load's session read answered: signed in and visible sends the page-open ping now; signed in
-   * and hidden waits for the first show. Not at /invite, where the app is never shown.
+   * and hidden waits for the first show. Not at /invite or /reset, where the app is never shown.
    */
   const decidePageOpen = useCallback((next) => {
     if (pageOpen.current.decided) return;
     pageOpen.current.decided = true;
-    if (next.kind !== "signedIn" || isInvitePath(location.pathname)) return;
+    if (next.kind !== "signedIn" || isLinkPath(location.pathname)) return;
     if (document.visibilityState === "visible") pageOpened();
     else pageOpen.current.loadedHidden = true;
   }, [pageOpened]);
@@ -977,6 +1117,8 @@ function Start() {
     function acted(event) {
       if (sessionNow.current?.kind !== "signedIn") return;
       if (event.target instanceof Element && event.target.closest('[data-testid="session-ended"]')) return;
+      // Story 1.11, spec 7 (D-14): nor the two-step offer, which belongs to the sign-in it follows.
+      if (event.target instanceof Element && event.target.closest('[data-testid="two-step-offer"]')) return;
       deliberate.current = true;
     }
     const kinds = ["input", "submit", "click"];
@@ -1044,6 +1186,9 @@ function Start() {
         if (signedOutWaited) checkSessionNow.current?.("signed-out");
         return;
       }
+      // A conclusive signed-out answer drops the dialog's sign-in's notice and offer (pull request 23,
+      // review round 1).
+      if (next.kind === "signedOut") dropSignInInfo();
       setEndedCheckFailed(next.kind !== "signedOut");
     } finally {
       endedReading.current = false;
@@ -1103,7 +1248,21 @@ function Start() {
     if (!live.current || sessionApplied.current !== appliedBefore || sessionObserved.current !== observedBefore) return;
     applySession(withLanding(next, landing));
   }, [applySession, sessionChanging]);
-  const signedInFromPage = useCallback(() => readFromPage(!isProjectPath(location.pathname)), [readFromPage]);
+  const signedInFromPage = useCallback((info) => {
+    // The account is not known until the session read answers (`signInInfo`).
+    holdSignInInfo(info, null);
+    return readFromPage(!isProjectPath(location.pathname));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- holdSignInInfo reads refs and sets state only
+  }, [readFromPage]);
+  // The session-ended dialog's sign-in in place (review E2): its notice and (spec 7) its offer are
+  // kept like the page's, then the session is read as for the dialog's Try again. They belong to the
+  // account the dialog is for: another account's sign-in reloads the page.
+  const signedInAgainFromDialog = useCallback((info) => {
+    holdSignInInfo(info, sessionNow.current?.accountId ?? null);
+    return signedInAgain();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- holdSignInInfo reads refs and sets state only
+  }, [signedInAgain]);
+  const dismissResetNotice = useCallback(() => setResetNotice(null), []);
   // The projects list's first read has used the landing mark: it is dropped from the session, so the
   // list mounted again later in this page (after a reviewer link and Back) is not a landing.
   const landingUsed = useCallback(() => {
@@ -1122,6 +1281,77 @@ function Start() {
     applySession({ kind: "signedOut", installationName: installationName.current });
     postSessionChange("signed-out");
   }, [applySession, sessionChanging]);
+
+  // Story 1.11, spec 7 (D-16, D-17): signed in as an account that must set up two-step verification
+  // first. The set-up-only dialog is then drawn over the page (never at /invite or /reset, where no
+  // page of the app is shown; in `ended` the session-ended dialog takes precedence).
+  const confined = session?.kind === "signedIn" && session.twoStepSetupRequired === true && !isLinkPath(location.pathname);
+  const signedInNow = session?.kind === "signedIn";
+  // The dialog is drawn while confined, and while its own set-up holds the recovery codes it shows
+  // (`setupHeld`): a session read on focus or visibility then answers that set-up is no longer
+  // required, yet the codes stay until "I have saved my codes" (pull request 23, review round 1).
+  // The page beneath, its reads and the reset notice wait for it as they wait while confined.
+  const setupShown = confined || (signedInNow && setupHeld !== null && setupHeld === session.accountId && !isLinkPath(location.pathname));
+  const holdSetup = useCallback((held) => {
+    const now = sessionNow.current;
+    setSetupHeld(held && now?.kind === "signedIn" ? now.accountId : null);
+  }, []);
+  const offerWanted = twoStepOffer === "wanted";
+
+  // A request refused `two_step_setup_required` (`twoStepRequired.js`): one session read, shared by
+  // every refusal that comes while it runs (`sessionLost`), which applies the requirement. The refused
+  // request is not sent again. Ignored while the dialog is already open, and away from the signed-in
+  // page.
+  useEffect(() => {
+    function setupRequired() {
+      const now = sessionNow.current;
+      if (now?.kind !== "signedIn" || now.twoStepSetupRequired === true || isLinkPath(location.pathname)) return;
+      sessionLost();
+    }
+    window.addEventListener(TWO_STEP_SETUP_REQUIRED_EVENT, setupRequired);
+    return () => window.removeEventListener(TWO_STEP_SETUP_REQUIRED_EVENT, setupRequired);
+  }, [sessionLost]);
+
+  // While the dialog is open, the window regaining focus reads the session as a visibility change
+  // does (set up in another window, or the requirement removed meanwhile, D-17).
+  useEffect(() => {
+    if (!confined) return undefined;
+    const focused = () => checkSessionNow.current?.("visibility");
+    window.addEventListener("focus", focused);
+    return () => window.removeEventListener("focus", focused);
+  }, [confined]);
+
+  // The dialog's own read (after the recovery codes are saved, and on `two_step_already_on`): a fresh
+  // read under the generation rule, applied as the page-open ping's refusal is (`refusedOnLoad`), so
+  // a read started before set-up finished is never the one that decides.
+  const setupCheck = refusedOnLoad;
+
+  // The offer (D-14): once the session read after the sign-in is applied, the set-up-only dialog wins
+  // when set-up is required; otherwise the two-step state is read, and the offer shows, as after an
+  // invitation, only when two-step verification can be set up and is off. A read that fails offers
+  // nothing. Only the latest read applies, and only while the offer is still being read.
+  useEffect(() => {
+    if (!offerWanted || !signedInNow || confined) return;
+    setTwoStepOffer("reading");
+    const mine = ++twoStepOfferRead.current;
+    const settle = (next) => {
+      if (!live.current || mine !== twoStepOfferRead.current) return;
+      setTwoStepOffer((current) => (current === "reading" ? next : current));
+    };
+    import("./account/twoStepClient.js")
+      .then(({ readTwoStepState }) => readTwoStepState())
+      .then((result) => settle(result.kind === "state" && result.state.availability === "available" && !result.state.enabled ? { email: result.state.email } : null), () => settle(null));
+  }, [offerWanted, signedInNow, confined]);
+  // Confined, the set-up-only dialog wins and the offer goes for good, whatever its state (being read
+  // or shown), so it never comes back once set-up is done (review round 1).
+  useEffect(() => {
+    if (confined && twoStepOffer !== null) setTwoStepOffer(null);
+  }, [confined, twoStepOffer]);
+  const offerShown = signedInNow && !setupShown && twoStepOffer !== null && typeof twoStepOffer === "object";
+  const continueFromOffer = useCallback(() => setTwoStepOffer(null), []);
+  // A dialog of spec 7 closing because its work is done: the page is shown again, so focus goes to
+  // its main heading (D-17, review E9).
+  const closingToPage = useCallback(() => sessionNow.current?.kind === "signedIn" && sessionNow.current.twoStepSetupRequired !== true, []);
 
   // Leaving `ended` (or entering it) starts the dialog afresh.
   const endedNow = session?.kind === "ended";
@@ -1150,13 +1380,15 @@ function Start() {
 
   // D-16: when the tab becomes visible again, read the session again. Signed out shows the sign-in
   // page; another account reloads the app as that account; signed in from another tab opens the
-  // app. A read that fails leaves the page as it is. At /invite and /invite/ another account is
-  // applied without a reload, which would lose the secret (already gone from the address) and what
-  // was typed; the page's "You are signed in as" notice follows it (pull request 12, round 1).
+  // app. A read that fails leaves the page as it is. At /invite and /reset (with or without a
+  // trailing slash) another account is applied without a reload, which would lose the secret
+  // (already gone from the address) and what was typed; at /invite the page's "You are signed in as"
+  // notice follows it (pull request 12, round 1). The reset page takes no session and shows no such
+  // notice (D-7: shown whatever the session).
   //
   // Story 1.6, spec 7a1 (E3; D-10): signed in, a read that finds the session signed out after the
   // person did something in the app moves the page to `ended`: the app stays mounted under the
-  // session-ended dialog (never at /invite, story 1.4's D-4). In `ended`, the read waits while the
+  // session-ended dialog (never at /invite or /reset, story 1.4's D-4). In `ended`, the read waits while the
   // dialog's sign-in or second step is in flight and runs once it settles; the same account signed
   // in again (in another tab) closes the dialog, another account reloads, and signed out or a read
   // that cannot be checked changes nothing.
@@ -1265,9 +1497,12 @@ function Start() {
   function applyChecked(source, kind, next, firstShow) {
     const previous = sessionNow.current;
     const sameAccount = next.kind === "signedIn" && previous?.accountId === next.accountId;
-    const unchanged = previous?.kind === next.kind && previous?.accountId === next.accountId && previous?.name === next.name && previous?.role === next.role;
+    const unchanged = previous?.kind === next.kind && previous?.accountId === next.accountId && !sessionShownDiffers(previous, next);
+    // A conclusive signed-out answer drops the last sign-in's notice and offer, whether or not it
+    // changes what is shown (pull request 23, review round 1).
+    if (next.kind === "signedOut") dropSignInInfo();
     if (source === "signed-out" && (kind === "signedIn" || kind === "ended")) {
-      if (next.kind === "signedIn" && !sameAccount && !isInvitePath(location.pathname)) { location.reload(); return; }
+      if (next.kind === "signedIn" && !sameAccount && !isLinkPath(location.pathname)) { location.reload(); return; }
       if (!unchanged) applySession(next);
       if (firstShow && next.kind === "signedIn") pageOpened();
       return;
@@ -1284,7 +1519,7 @@ function Start() {
       return;
     }
     // Accounts are told apart by their identifier, never their name (story 1.4, CAP-9).
-    if (next.kind === "signedIn" && !sameAccount && !isInvitePath(location.pathname)) {
+    if (next.kind === "signedIn" && !sameAccount && !isLinkPath(location.pathname)) {
       location.reload();
       return;
     }
@@ -1338,10 +1573,16 @@ function Start() {
   if (isInvitePath(location.pathname)) {
     return <Lazy page="invitation"><InvitationPage secret={invitationSecret()} session={session}/></Lazy>;
   }
+  // The reset page likewise shows before, and whatever, the session read (story 1.11, D-7).
+  if (isResetPath(location.pathname)) {
+    return <Lazy page="reset"><ResetPasswordPage secret={resetSecret()}/></Lazy>;
+  }
   if (session === null) return null;
   return (
+    <>
     <Signed
       session={session}
+      confined={setupShown}
       claim={claim}
       onRetryClaim={claimFor}
       onLandingUsed={landingUsed}
@@ -1365,7 +1606,7 @@ function Start() {
       ended={{
         checkFailed: endedCheckFailed,
         onRecheck: signedInAgain,
-        onSignedIn: signedInAgain,
+        onSignedIn: signedInAgainFromDialog,
         // No path in the dialog reloads: a sign-out it confirms only retires the reads in flight
         // (D-10, D-13; E10 in `ended`).
         onSessionEnded: sessionChanging,
@@ -1385,6 +1626,25 @@ function Start() {
         signOut: signOutPending.current,
       }}
     />
+    {/* Story 1.11, spec 7 (D-17): over the page, keyed by the account, so another account starts afresh. */}
+    {setupShown && (
+      <QuietBoundary>
+        <TwoStepRequiredDialog
+          key={session.accountId} onCheck={setupCheck} onHold={holdSetup} onSessionLost={sessionLost} onSessionChanging={sessionChanging}
+          onSignedOut={signedOut} pendingSignOut={signOutPending.current} closingDone={closingToPage}
+        />
+      </QuietBoundary>
+    )}
+    {/* Spec 7 (D-14): story 1.5's offer, over the page the sign-in reached, before it is used. */}
+    {offerShown && (
+      <QuietBoundary onFailed={continueFromOffer}>
+        <TwoStepOfferDialog state={twoStepOffer} onContinue={continueFromOffer} onSessionLost={sessionLost} closingDone={closingToPage}/>
+      </QuietBoundary>
+    )}
+    {/* After the page, so its Dismiss comes after the page's own controls in focus order. Spec 7
+        (D-6): only once neither the offer nor the set-up-only dialog is due. */}
+    <ResetNotice notice={session.kind === "signedIn" && !setupShown && twoStepOffer === null ? resetNotice : null} onDismiss={dismissResetNotice}/>
+    </>
   );
 }
 

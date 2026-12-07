@@ -3,8 +3,9 @@ import { BrandMark } from '../BrandMark.jsx';
 import { AccountMenu, PendingNotice } from '../AccountMenu.jsx';
 import { LIST_PATH, replaceAddress } from '../projects/projectAddress.js';
 import { USERS_PATH, administrationView } from './administrationAddress.js';
-import { USERS_MESSAGES as TEXT, readUsers } from './usersClient.js';
+import { USERS_MESSAGES as TEXT, UNUSED_LINKS_MESSAGES, cancelChangeFor, readUsers, sendSecurityChange } from './usersClient.js';
 import { UsersTable } from './UsersTable.jsx';
+import { UnusedLinks } from './UnusedLinks.jsx';
 import { UserDetail } from './UserDetail.jsx';
 import './administration.css';
 
@@ -34,21 +35,34 @@ import './administration.css';
 // focus to that button, and each invitation made reads Users again. Under the latch the button stays
 // after a role drop: a panel with unsaved fields stays, and a send is refused "Not saved: access
 // changed."; a panel showing a just-made link closes, as the demotion cancelled it (D-17 (a)).
+//
+// Unused links (story 1.11, spec 6; D-10, D-11, D-20): under the people table, every live invitation
+// and reset link from the same read (`UnusedLinks.jsx`). Cancel acts at once and sends the row's
+// cancel by its link id, once; while it is out every Cancel is disabled. The outcome shows on the
+// section's status line, which then takes focus (a layout effect), as the row may be gone:
+// cancelled, `link_gone` and no answer read Users again (each may have changed the list; after no
+// answer the line clears if that read shows the row gone, as the cancel then landed); access
+// changed reads the session (the latch keeps the rows, D-17); a lost session goes to story 1.6's
+// dialog; any other refusal is "Not saved: " and its message (story 1.10's D-17, D-18).
 
 /** What Users says when the invite panel's code could not be loaded (the menu's text, story 1.4). */
 export const INVITE_NOT_LOADED = 'The invite panel could not be loaded. Check the connection and try again.';
 const INVITE_LABEL = 'Invite a person';
+
+/** Whether the Users read's lists still hold the link `linkId`. */
+const listsHold = (loaded, linkId) => [...(loaded?.invitations ?? []), ...(loaded?.resetLinks ?? [])].some((entry) => entry.linkId === linkId);
 
 /** The tab's title at every Administration address (wording.md, Claude's ruling of 2026-12-04). */
 export const ADMINISTRATION_TITLE = 'Administration · Site Survey Design';
 
 /**
  * `path` is the address; `account` is `{ name, role, accountId }` as the session shows it; `ended`
- * whether the session-ended dialog is drawn over the page. The menu's props and `pendingOffer` are
- * those the projects list is given (main.jsx's `Signed`).
+ * whether the session-ended dialog is drawn over the page, `confined` whether the set-up-only dialog
+ * is (story 1.11, D-17). The menu's props and `pendingOffer` are those the projects list is given
+ * (main.jsx's `Signed`).
  */
 export default function AdministrationPage({
-  path, account, ended = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated,
+  path, account, ended = false, confined = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated,
   pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut,
 }) {
   const view = administrationView(path);
@@ -65,7 +79,8 @@ export default function AdministrationPage({
   if (isAdministrator && !asAdministrator) setAsAdministrator(true);
 
   // { state: 'loading' } | { state: 'failed', message } | { state: 'adminOnly' }
-  // | { state: 'loaded', accounts, invitations, activeAdministrators, accountsTruncated, invitationsTruncated }
+  // | { state: 'loaded', accounts, invitations, resetLinks, activeAdministrators, accountsTruncated,
+  //     invitationsTruncated, resetLinksTruncated }
   // Each account is the read's full entry, keyed by its `id`: a later change that answers only the
   // bare entry must keep the other fields or read again (spec 1's note 3).
   const [users, setUsers] = useState({ state: 'loading' });
@@ -73,6 +88,9 @@ export default function AdministrationPage({
   const live = useRef(true);
   const usersHeading = useRef(null);
   const retryButton = useRef(null);
+  const linksStatus = useRef(null);
+  // The lists of the latest read that answered, for Unused links' check after no answer.
+  const loadedNow = useRef(null);
   const listId = useId();
   const usersHeadingId = useId();
   // Where focus goes once the next view is drawn; setting it draws again, so it is never missed.
@@ -116,6 +134,8 @@ export default function AdministrationPage({
 
   async function openInvite() {
     setInviteError('');
+    // Unused links' line about an earlier Cancel does not stay over the list the invitation changes.
+    setLinksMessage('');
     const mine = ++inviteRequest.current;
     try {
       // Loaded only when chosen, as from the menu before (story 1.4, review finding 27).
@@ -144,6 +164,7 @@ export default function AdministrationPage({
     if (!live.current || mine !== generation.current) return null;
     if (outcome.kind === 'users') {
       const { kind, ...loaded } = outcome;
+      loadedNow.current = loaded;
       setUsers({ state: 'loaded', ...loaded });
       return kind;
     }
@@ -187,28 +208,90 @@ export default function AdministrationPage({
 
   // The session-ended dialog closed over this page as the same account (another account reloads):
   // the table is read again, as the projects list reads its list again.
-  // A detail reads its person again then too (`detailRefresh`).
-  const wasEnded = useRef(ended);
+  // A detail reads its person again then too (`detailRefresh`). So it is when the set-up-only dialog
+  // closes (story 1.11; whole-story review, finding 1).
+  const held = ended || confined;
+  const wasHeld = useRef(held);
   const [detailRefresh, setDetailRefresh] = useState(0);
   useEffect(() => {
-    if (wasEnded.current && !ended && asAdministrator && !replacing) {
+    if (wasHeld.current && !held && asAdministrator && !replacing) {
       read();
       setDetailRefresh((count) => count + 1);
     }
-    wasEnded.current = ended;
-  }, [ended, asAdministrator, replacing, read]);
+    wasHeld.current = held;
+  }, [held, asAdministrator, replacing, read]);
 
-  // Focus after a reply (deferred row A7: a layout effect, as the element appears).
+  // Focus after a reply (deferred row A7: a layout effect, as the element appears). Never behind an
+  // open dialog (the invite panel, My account, or a dialog over the page): the request is dropped, and
+  // the dialog sets focus when it closes (pull request 23, review round 1).
   useLayoutEffect(() => {
     const target = focusAfter.current;
     if (!target) return;
-    const element = target.retry ? retryButton.current : usersHeading.current;
+    if (document.querySelector('[aria-modal="true"]')) {
+      focusAfter.current = null;
+      return;
+    }
+    const element = target.retry ? retryButton.current : target.linksStatus ? linksStatus.current : usersHeading.current;
     if (!element) return;
     focusAfter.current = null;
     element.focus();
   });
 
+  // Unused links' status line and the link id being cancelled (null when none is out).
+  const [linksMessage, setLinksMessage] = useState('');
+  const [cancelling, setCancelling] = useState(null);
+  const cancellingNow = useRef(false);
+
+  async function cancelLink(row) {
+    if (cancellingNow.current) return;
+    // Every Cancel stays held (aria-disabled) until the read after the reply settles, so a row already
+    // cancelled cannot be pressed again before it goes (review, edge case 1).
+    cancellingNow.current = true;
+    setCancelling(row.linkId);
+    setLinksMessage('');
+    try {
+      let lost = null;
+      const result = await sendSecurityChange(cancelChangeFor(row.kind), { accountId: account.accountId, linkId: row.linkId });
+      if (result.kind === 'signedOut') lost = (await sessionLostNow.current?.(result.message)) ?? null;
+      if (result.kind === 'adminOnly' || result.kind === 'accountChanged') accountChangedNow.current?.();
+      if (!live.current) return;
+      let message;
+      if (result.kind === 'cancelled') message = UNUSED_LINKS_MESSAGES.cancelled;
+      else if (result.kind === 'signedOut') message = lost ?? '';
+      else if (result.kind === 'noAnswer') message = UNUSED_LINKS_MESSAGES.noAnswer;
+      else message = result.message;
+      setLinksMessage(message);
+      // With no message (a refusal whose session read set none), focus goes to the Users heading, so
+      // it is never left on nothing (whole-story review, finding 8).
+      requestFocus(message ? { linksStatus: true } : { heading: true });
+      // Each of these may have changed the list: the row goes, or a newer state shows.
+      if (result.kind !== 'cancelled' && result.kind !== 'gone' && result.kind !== 'noAnswer') return;
+      const kind = await read();
+      if (!live.current || !kind) return;
+      // A read that fails replaces the section with its failure: focus goes to its Try again.
+      if (kind !== 'users' && kind !== 'adminOnly') {
+        requestFocus({ retry: true });
+        return;
+      }
+      // After no answer, a read that answers without the row shows the cancel landed: the line clears
+      // (the orchestrator's ruling of 2026-12-05, as spec 5's R12). If the row is still there, or the
+      // read did not answer, the line stays.
+      if (result.kind === 'noAnswer' && kind === 'users' && !listsHold(loadedNow.current, row.linkId)) {
+        // A focused line about to empty gives focus to the Users heading first, so focus is never left
+        // on a line clipped from view (pull request 23, review round 1).
+        const status = linksStatus.current;
+        if (status && document.activeElement === status && status.textContent === UNUSED_LINKS_MESSAGES.noAnswer) usersHeading.current?.focus();
+        setLinksMessage((shown) => (shown === UNUSED_LINKS_MESSAGES.noAnswer ? '' : shown));
+      }
+    } finally {
+      cancellingNow.current = false;
+      if (live.current) setCancelling(null);
+    }
+  }
+
   async function retry() {
+    // A line about an earlier Cancel does not stay over what is read now.
+    setLinksMessage('');
     setUsers({ state: 'loading' });
     const kind = await read();
     // Focus goes to the Users heading over what was read, or to the failure's Try again, which
@@ -244,6 +327,7 @@ export default function AdministrationPage({
               <UserDetail
                 key={detailId} userId={detailId} account={account} standardOnly={standardOnly} refresh={detailRefresh}
                 activeAdministrators={users.state === 'loaded' ? users.activeAdministrators : null}
+                usersEntry={users.state === 'loaded' ? users.accounts.find((entry) => entry.id === detailId) ?? null : null}
                 onCountMayChange={read} onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}
               />
             </div>
@@ -259,6 +343,9 @@ export default function AdministrationPage({
                       {inviteError && <p role="alert" className="users-invite-error">{inviteError}</p>}
                     </div>
                     <UsersTable users={users} onRetry={retry} retryRef={retryButton}/>
+                    {users.state === 'loaded' && (
+                      <UnusedLinks users={users} status={linksMessage} statusRef={linksStatus} sending={cancelling} onCancel={cancelLink}/>
+                    )}
                   </>
                 )}
             </section>

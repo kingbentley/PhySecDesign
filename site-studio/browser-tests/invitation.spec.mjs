@@ -154,7 +154,7 @@ const joinHeading = (page) => page.getByRole("heading", { name: `Join ${ADMIN.in
 
 async function fillInvite(page, { email, name, role = "Standard user" }) {
   await panel(page).getByLabel("Email").fill(email);
-  await panel(page).getByLabel("Name").fill(name);
+  await panel(page).getByLabel("Name", { exact: true }).fill(name);
   await panel(page).getByRole("radio", { name: role }).check();
   await panel(page).getByRole("button", { name: "Create invitation" }).click();
 }
@@ -260,7 +260,7 @@ test("inviting shows the link once with Copy and the expiry as local date and ti
   // same field's focus on opening the panel is checked in the first test.
   await dialog.getByRole("button", { name: "Invite another person" }).click();
   await expect(dialog.getByLabel("Email")).toHaveValue("");
-  await expect(dialog.getByLabel("Name")).toHaveValue("");
+  await expect(dialog.getByLabel("Name", { exact: true })).toHaveValue("");
   await expect(dialog.getByRole("textbox", { name: /Invitation link/ })).toHaveCount(0);
   // Closing discards the link: reopening shows the empty form (D-9).
   await dialog.getByRole("button", { name: "Close" }).click();
@@ -330,11 +330,11 @@ test("the link opened in a new browser shows the inviter, the installation, the 
     await expect(joinHeading(page)).toBeVisible();
     await expect(page.getByTestId("invitation-invited-as")).toHaveText(`${ADMIN.name} invited you as a standard user.`);
     await expect(page.getByTestId("invitation-email")).toHaveText(email);
-    await expect(page.getByLabel("Name")).toHaveValue("Olive Open");
+    await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Olive Open");
     // The secret left the address bar once the page opened (criterion 7, D-8).
     await expect(page).toHaveURL(`${server.origin}/invite`);
     expect(await page.evaluate(() => location.hash)).toBe("");
-    const name = page.getByLabel("Name");
+    const name = page.getByLabel("Name", { exact: true });
     const password = page.getByLabel("Password", { exact: true });
     await expect(name).toHaveAttribute("autocomplete", "name");
     await expect(password).toHaveAttribute("autocomplete", "new-password");
@@ -450,7 +450,7 @@ test("accepting with an edited name opens the app as that standard user, with no
   page.on("console", (message) => lines.push(message.text()));
   await page.goto(link);
   await expect(joinHeading(page)).toBeVisible();
-  await page.getByLabel("Name").fill("Avery Edited");
+  await page.getByLabel("Name", { exact: true }).fill("Avery Edited");
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByLabel("Password again").fill(PASSWORD);
   await page.getByRole("button", { name: "Set password and sign in" }).click();
@@ -678,7 +678,7 @@ test("at /invite, another account signed in from another tab updates the notice 
   await page.goto(link);
   await expect(joinHeading(page)).toBeVisible();
   await expect(page.getByTestId("invitation-signed-in")).toHaveText(`You are signed in as ${ADMIN.name}. Setting this password signs you out.`);
-  await page.getByLabel("Name").fill("Kit Edited");
+  await page.getByLabel("Name", { exact: true }).fill("Kit Edited");
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByLabel("Password again").fill(PASSWORD);
   await setVisibility(page, "hidden");
@@ -690,7 +690,7 @@ test("at /invite, another account signed in from another tab updates the notice 
   expect(await page.evaluate(() => window.__notReloaded)).toBe(true);
   await expect(joinHeading(page)).toBeVisible();
   await expect(page.getByTestId("invitation-email")).toHaveText(emailFor("keepform"));
-  await expect(page.getByLabel("Name")).toHaveValue("Kit Edited");
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Kit Edited");
   await expect(page.getByLabel("Password", { exact: true })).toHaveValue(PASSWORD);
   await expect(page.getByLabel("Password again")).toHaveValue(PASSWORD);
   await expect(page).toHaveURL(link.split("#")[0]);
@@ -717,7 +717,7 @@ test("an invite refused for its name shows the message by the Name field", async
     route.fulfill(refusalReply(400, { code: "invalid_input", message: "The request is not valid.", field: "name" })));
   await openInvitePanel(page);
   await fillInvite(page, { email: emailFor("badname"), name: "Nat Badname" });
-  const name = panel(page).getByLabel("Name");
+  const name = panel(page).getByLabel("Name", { exact: true });
   await expect(name).toHaveAttribute("aria-invalid", "true");
   await expect(name).toHaveAccessibleDescription("Enter the person's name, 1 to 80 characters.");
   await expect(name).toBeFocused();
@@ -763,7 +763,7 @@ test("a link opened at /invite/ shows the invitation, with no fragment in the ad
   const link = await createInvitation(playwright, server.origin, { email: emailFor("slash"), name: "Sasha Slash" });
   await page.goto(`${server.origin}/invite/#${link.split("#")[1]}`);
   await expect(joinHeading(page)).toBeVisible();
-  await expect(page.getByLabel("Name")).toHaveValue("Sasha Slash");
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Sasha Slash");
   await expect(page).toHaveURL(`${server.origin}/invite/`);
 });
 
@@ -772,10 +772,10 @@ test("a second link opened in a tab already at /invite shows that invitation, wi
   const first = await createInvitation(playwright, server.origin, { email: emailFor("firstlink"), name: "Fern First" });
   const second = await createInvitation(playwright, server.origin, { email: emailFor("secondlink"), name: "Sam Second" });
   await page.goto(first);
-  await expect(page.getByLabel("Name")).toHaveValue("Fern First");
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Fern First");
   // Opening the second link in the same tab changes only the fragment.
   await page.evaluate((hash) => { location.hash = hash; }, second.split("#")[1]);
-  await expect(page.getByLabel("Name")).toHaveValue("Sam Second");
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Sam Second");
   await expect(page.getByTestId("invitation-email")).toHaveText(emailFor("secondlink"));
   await expect(page).toHaveURL(`${server.origin}/invite`);
 });

@@ -41,6 +41,10 @@ describe("the list read", () => {
     assert.deepEqual(listOutcome(503, null, LIST), { kind: "failed" });
   });
 
+  test("two_step_setup_required fails, marked so a landing can be made again after set-up (story 1.11; whole-story review, finding 1)", () => {
+    assert.deepEqual(listOutcome(403, refusal("two_step_setup_required"), LIST), { kind: "failed", setupRequired: true });
+  });
+
   test("not_signed_in is the session's (story 1.6's E1)", () => {
     assert.deepEqual(listOutcome(401, refusal("not_signed_in"), LIST), { kind: "signedOut", message: REFUSALS.not_signed_in.message });
   });
@@ -158,5 +162,37 @@ describe("the page's wording and addresses", () => {
     assert.equal(isLandingPath("/"), true);
     assert.equal(isLandingPath("/index.html"), true);
     assert.equal(isLandingPath("/projects"), false);
+  });
+});
+
+// Story 1.11, spec 7 (D-17): the list read, the record read and the create fetch outside `postJson`,
+// so each raises the set-up-only event once for a `two_step_setup_required` refusal; outcomes are
+// unchanged.
+describe("the set-up-only event (story 1.11, spec 7)", () => {
+  test("readProjects, readProject and createProject raise it once each for two_step_setup_required, and not for other replies", async () => {
+    const { TWO_STEP_SETUP_REQUIRED_EVENT } = await import("../src/twoStepRequired.js");
+    const { readProject, recordOutcome } = await import("../src/projects/projectsClient.js");
+    const target = new EventTarget();
+    let raised = 0;
+    target.addEventListener(TWO_STEP_SETUP_REQUIRED_EVENT, () => { raised += 1; });
+    globalThis.window = target;
+    try {
+      const body = refusal("two_step_setup_required");
+      const refused = async () => reply(403, body);
+      assert.deepEqual(await readProjects({ fetcher: refused, loadRules }), listOutcome(403, body, LIST));
+      assert.equal(raised, 1);
+      const recordRules = async () => ({ projectReply: CREATED });
+      assert.deepEqual(await readProject(ID, { fetcher: refused, loadRules: recordRules }), recordOutcome(403, body, CREATED, ID));
+      assert.equal(raised, 2);
+      const created = await createProject({ accountId: "a1", name: "Harbour" }, { fetcher: refused, loadHeaders: async () => ({}), loadRules });
+      assert.deepEqual(created, createOutcome(403, body, CREATED));
+      assert.equal(raised, 3);
+      await readProjects({ fetcher: async () => reply(200, { canCreate: true, projects: [] }), loadRules });
+      await readProjects({ fetcher: async () => reply(401, refusal("not_signed_in")), loadRules });
+      await createProject({ accountId: "a1", name: "Harbour" }, { fetcher: async () => reply(403, refusal("access_changed")), loadHeaders: async () => ({}), loadRules });
+      assert.equal(raised, 3);
+    } finally {
+      delete globalThis.window;
+    }
   });
 });

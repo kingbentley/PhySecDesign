@@ -1,0 +1,13 @@
+/* The notice after the first sign-in after a password reset (story 1.11, spec 4; D-6): a status near
+   the foot of the window over whatever page the sign-in reached, in the pending-input notice's
+   colours. Fixed, so no page's layout changes under it; above the map's floating cards (z-index 700)
+   and below the account menu while it is open (800). The region itself stays in place, empty and
+   without size, so a screen reader announces the text when it arrives. */
+.reset-notice{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:760;box-sizing:border-box;width:min(560px,calc(100% - 32px));display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:12px 16px;border:1px solid #9cc9c0;border-radius:10px;background:#f3faf8;color:#17231f;font-size:14px;line-height:1.45;box-shadow:0 6px 20px rgba(23,35,31,.18)}
+.reset-notice-text{flex:1 1 260px;margin:0;font-weight:600;overflow-wrap:anywhere}
+.reset-notice-dismiss{display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:0 14px;border:1px solid #007e73;border-radius:6px;background:#fff;color:#005a52;font-size:13px;font-weight:700}
+.reset-notice-dismiss:hover{background:#eaf6f1}
+.reset-notice-dismiss:focus-visible{outline:2px solid #007e73;outline-offset:2px}
+@media(max-width:850px){
+  .reset-notice-dismiss{min-height:44px}
+}

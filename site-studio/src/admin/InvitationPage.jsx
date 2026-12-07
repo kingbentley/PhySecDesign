@@ -4,6 +4,7 @@ import { isWellFormedInvitationSecret } from '../../shared/invitation.ts';
 import { ACCEPT_FIELDS, INVITATION_MESSAGES, readInvitation, submitAccept } from './invitationClient.js';
 import { ACCEPT_FIELD_MESSAGES, checkAcceptFields, invitedAsLine, ruleItems, signedInNotice } from './invitationRules.js';
 import { readTwoStepState } from '../account/twoStepClient.js';
+import TwoStepOffer from '../account/TwoStepOffer.jsx';
 import './invitation.css';
 import '../account/account.css';
 
@@ -16,8 +17,11 @@ import '../account/account.css';
 // CAP-8, D-11); skipping, finishing, or no offer loads the app in a fresh document (D-2), signed in
 // as the new account.
 
-const [UNUSABLE_TITLE, ...UNUSABLE_REST] = INVITATION_MESSAGES.unusable.split('. ');
-const UNUSABLE_DETAIL = UNUSABLE_REST.join('. ');
+/** A refusal's message as the unusable view shows it: its first sentence as the heading, the rest below. */
+function headingAndDetail(message) {
+  const [title, ...rest] = message.split('. ');
+  return { title: `${title}.`, detail: rest.join('. ') };
+}
 
 function useDocumentTitle() {
   useEffect(() => {
@@ -67,12 +71,15 @@ function Reopen() {
   );
 }
 
-function Unusable() {
+// Story 1.11 (D-8; wording.md): a cancelled invitation shows `invitation_cancelled`'s message in the
+// same view, passed by the client's outcome; every other unusable link keeps story 1.4's.
+function Unusable({ message = INVITATION_MESSAGES.unusable }) {
   const heading = useFocusOnMount();
+  const { title, detail } = headingAndDetail(message);
   return (
     <Frame>
-      <h1 ref={heading} tabIndex={-1} data-testid="invitation-unusable-title">{`${UNUSABLE_TITLE}.`}</h1>
-      <p className="invitation-lead" data-testid="invitation-unusable-detail">{UNUSABLE_DETAIL}</p>
+      <h1 ref={heading} tabIndex={-1} data-testid="invitation-unusable-title">{title}</h1>
+      <p className="invitation-lead" data-testid="invitation-unusable-detail">{detail}</p>
     </Frame>
   );
 }
@@ -111,49 +118,11 @@ function Field({ id, label, error, inputRef, describedBy, ...rest }) {
 /**
  * The offer after a successful accept (S-27, story 1.5, CAP-8, D-11): set up two-step verification
  * here, asking for the password again (CA-13), or skip. Skipping or finishing loads the app in a
- * fresh document (story 1.4's D-2). `state` is the two-step state read just after accepting.
+ * fresh document (story 1.4's D-2). `state` is the two-step state read just after accepting. The
+ * offer itself is `TwoStepOffer`, shared with the sign-in's offer (story 1.11, spec 7; D-14).
  */
 function Offer({ state }) {
-  const heading = useRef(null);
-  const [settingUp, setSettingUp] = useState(false);
-  const [TwoStepSetup, setTwoStepSetup] = useState(null);
-  const openApp = () => location.replace('/');
-  // In a layout effect, so focus has moved by the time the offer can be seen or used.
-  useLayoutEffect(() => { if (!settingUp) heading.current?.focus(); }, [settingUp]);
-
-  async function setUp() {
-    try {
-      const module = await import('../account/TwoStepSetup.jsx');
-      setTwoStepSetup(() => module.default);
-      setSettingUp(true);
-    } catch {
-      // The set-up's code could not be loaded: the app opens, where My account offers it again.
-      openApp();
-    }
-  }
-
-  if (settingUp && TwoStepSetup) {
-    return (
-      <Frame>
-        <TwoStepSetup
-          email={state.email} headingLevel={1} doneLabel="Continue to Site Survey Design"
-          onDone={openApp} onCancel={() => setSettingUp(false)} onSignedOut={openApp}
-        />
-      </Frame>
-    );
-  }
-  return (
-    <Frame>
-      <h1 ref={heading} tabIndex={-1}>Protect your account</h1>
-      <p className="invitation-lead">
-        Turn on two-step verification now? After your password, signing in will also ask for a code from an authenticator app on your phone. You can turn it on later from My account.
-      </p>
-      <div className="two-step-row">
-        <button type="button" className="two-step-button" onClick={setUp}>Set up two-step verification</button>
-        <button type="button" className="two-step-secondary" onClick={openApp}>Skip for now</button>
-      </div>
-    </Frame>
-  );
+  return <TwoStepOffer state={state} Frame={Frame} headingLevel={1} onContinue={() => location.replace('/')}/>;
 }
 
 function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
@@ -205,7 +174,7 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
       await onAccepted();
       return;
     }
-    if (result.kind === 'unusable') return onUnusable();
+    if (result.kind === 'unusable') return onUnusable(result.message);
     if (result.kind === 'field') {
       setErrors({ [result.field]: result.field === 'password' ? ACCEPT_FIELD_MESSAGES.passwordServer : ACCEPT_FIELD_MESSAGES.name });
       refs.current[result.field]?.focus();
@@ -300,7 +269,7 @@ export default function InvitationPage({ secret, session }) {
     const result = await readInvitation(secret);
     if (!live.current) return;
     if (result.kind === 'invitation') setView({ kind: 'form', invitation: result.invitation });
-    else if (result.kind === 'unusable') setView({ kind: 'unusable' });
+    else if (result.kind === 'unusable') setView({ kind: 'unusable', message: result.message });
     else setView((current) => ({ kind: result.kind === 'updating' ? 'updating' : 'unknown', attempt: (current.attempt ?? 0) + 1 }));
   }
 
@@ -323,7 +292,7 @@ export default function InvitationPage({ secret, session }) {
   }
 
   if (view.kind === 'reopen') return <Reopen/>;
-  if (view.kind === 'unusable') return <Unusable/>;
+  if (view.kind === 'unusable') return <Unusable message={view.message}/>;
   if (view.kind === 'unknown') return <CannotCheck key={view.attempt} onRetry={read}/>;
   // An update in progress: the sign-in page's updating wording, with Try again (Kevin, 2026-11-21).
   if (view.kind === 'updating') return <CannotCheck key={view.attempt} onRetry={read} heading="Invitation" message={INVITATION_MESSAGES.updating}/>;
@@ -339,7 +308,7 @@ export default function InvitationPage({ secret, session }) {
   return (
     <AcceptForm
       secret={secret} invitation={view.invitation} session={session}
-      onUnusable={() => setView({ kind: 'unusable' })} onAccepted={accepted}
+      onUnusable={(message) => setView({ kind: 'unusable', message })} onAccepted={accepted}
     />
   );
 }

@@ -361,7 +361,7 @@ test("Demoted, sends: an invite sent from the open panel after a demotion says N
   const panel = invitePanel(page);
   const invitee = emailFor("invitee", testInfo);
   await panel.getByLabel("Email").fill(invitee);
-  await panel.getByLabel("Name").fill("Ivy Invitee");
+  await panel.getByLabel("Name", { exact: true }).fill("Ivy Invitee");
   await panel.getByRole("radio", { name: "Administrator" }).check();
   await markDocument(page);
   await asSecond(playwright, origin, (api) => api.setRole(person.email, "standard"));
@@ -374,7 +374,7 @@ test("Demoted, sends: an invite sent from the open panel after a demotion says N
   await expect.poll(() => sessionReads.length, { message: "the refusal brought a session read" }).toBeGreaterThan(0);
   await expect(panel).toBeVisible();
   await expect(panel.getByLabel("Email")).toHaveValue(invitee);
-  await expect(panel.getByLabel("Name")).toHaveValue("Ivy Invitee");
+  await expect(panel.getByLabel("Name", { exact: true })).toHaveValue("Ivy Invitee");
   await expect(panel.getByRole("radio", { name: "Administrator" })).toBeChecked();
   await settlePage(page);
   expect(invites.length, "one invite request, nothing sent again").toBe(1);
@@ -408,7 +408,7 @@ test("Demoted, acts first, panel closed before the reply: an invite refused admi
   await openInvitePanel(page);
   const panel = invitePanel(page);
   await panel.getByLabel("Email").fill(emailFor("closedinvitee", testInfo));
-  await panel.getByLabel("Name").fill("Cal Closed Invitee");
+  await panel.getByLabel("Name", { exact: true }).fill("Cal Closed Invitee");
   await markDocument(page);
   await asSecond(playwright, origin, (api) => api.setRole(person.email, "standard"));
   // The invite's reply is held until the panel has closed.
@@ -423,7 +423,7 @@ test("Demoted, acts first, panel closed before the reply: an invite refused admi
   });
   // Sent and closed from the keyboard, so both browsers act the same (WebKit does not focus a
   // clicked button).
-  await panel.getByLabel("Name").press("Enter");
+  await panel.getByLabel("Name", { exact: true }).press("Enter");
   await expect.poll(() => asked, { message: "the invite was sent" }).toBe(true);
   await page.keyboard.press("Escape");
   await expect(invitePanel(page)).toHaveCount(0);
@@ -447,7 +447,7 @@ test("Demoted with link shown: a panel showing a just-made link closes on the de
   await openInvitePanel(page);
   const panel = invitePanel(page);
   await panel.getByLabel("Email").fill(emailFor("linked", testInfo));
-  await panel.getByLabel("Name").fill("Lin Linked");
+  await panel.getByLabel("Name", { exact: true }).fill("Lin Linked");
   await panel.getByRole("button", { name: "Create invitation" }).click();
   const link = panel.getByLabel("Invitation link for Lin Linked");
   await expect(link).toBeVisible();
@@ -459,12 +459,12 @@ test("Demoted with link shown: a panel showing a just-made link closes on the de
   await expect(inviteButton(page)).toBeFocused();
   await menuOffersAdministration(page, false, "a standard user is not offered Administration");
   expect(await documentMarked(page), "the page did not reload").toBe(true);
-  // The demotion cancelled the invitation (D-8 as extended on 2026-12-03). The link names the
-  // server's http:// origin; its path and fragment are opened on the https:// origin, as
-  // invitation.spec.mjs does.
+  // The demotion cancelled the invitation (D-8 as extended on 2026-12-03), so its page says so (story
+  // 1.11, D-8: invitation_cancelled's text). The link names the server's http:// origin; its path and
+  // fragment are opened on the https:// origin, as invitation.spec.mjs does.
   const address = new URL(made);
   await page.goto(`${origin}${address.pathname}${address.hash}`);
-  await expect(page.getByRole("heading", { name: "This invitation link no longer works." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "This invitation was cancelled and is no longer valid." })).toBeVisible();
   await expectAccessible(page);
 });
 

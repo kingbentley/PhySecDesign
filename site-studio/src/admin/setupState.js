@@ -108,7 +108,8 @@ export function isSessionReply(body) {
 
 /**
  * Reads the session (story 1.3). Resolves to one of:
- * `{ kind: 'signedIn', name, accountId, role, installationName }`, `{ kind: 'signedOut', installationName }`, or
+ * `{ kind: 'signedIn', name, accountId, role, installationName, twoStepSetupRequired? }` (`true` only,
+ * story 1.11, spec 7), `{ kind: 'signedOut', installationName }`, or
  * `{ kind: 'unknown' }` when the server could not say (the "Sign-in cannot be checked" page). It is
  * read only after the set-up state has answered, so a server is there: a 404, a reply that is not
  * JSON or not the declared reply is `unknown` too, never "no server" (fail closed). The session
@@ -117,7 +118,10 @@ export function isSessionReply(body) {
 export async function readSession(fetcher = fetch, { timeoutMs = STATE_TIMEOUT_MS } = {}) {
   const body = await withTimeout((signal) => readJson(fetcher, SESSION_URL, signal), timeoutMs);
   if (body === CANNOT_CHECK || body === NO_SERVER || !isSessionReply(body)) return { kind: 'unknown' };
-  return body.signedIn
-    ? { kind: 'signedIn', name: body.name, accountId: body.accountId, role: body.role, installationName: body.installationName }
-    : { kind: 'signedOut', installationName: body.installationName };
+  if (!body.signedIn) return { kind: 'signedOut', installationName: body.installationName };
+  const session = { kind: 'signedIn', name: body.name, accountId: body.accountId, role: body.role, installationName: body.installationName };
+  // Story 1.11, spec 7 (D-16, D-17): the account must set up two-step verification before anything
+  // else; any other value is no requirement, and the key is then left out.
+  if (body.twoStepSetupRequired === true) session.twoStepSetupRequired = true;
+  return session;
 }

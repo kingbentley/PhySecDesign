@@ -121,7 +121,7 @@ async function openUsers(page, origin, person = SECOND) {
 
 async function fillInvite(page, { email, name }) {
   await invitePanel(page).getByLabel("Email").fill(email);
-  await invitePanel(page).getByLabel("Name").fill(name);
+  await invitePanel(page).getByLabel("Name", { exact: true }).fill(name);
 }
 
 test.beforeEach(async ({ request }, testInfo) => {
@@ -145,7 +145,7 @@ test("Menu, Open, Escape: the account menu has no Invite a person; Users' Invite
   await expect(panel).toHaveAttribute("aria-modal", "true");
   await expect(panel.getByLabel("Email")).toBeFocused();
   expect(await focusedOnAppear(page, "Email"), "the Email field has focus as it appears").toBe(true);
-  await expect(panel.getByLabel("Name")).toBeVisible();
+  await expect(panel.getByLabel("Name", { exact: true })).toBeVisible();
   await expect(panel.getByRole("radio", { name: "Standard user" })).toBeChecked();
   // The projects section: each project with Not added (chosen), Editor, Viewer.
   await expect(projectsSection(page)).toHaveAccessibleDescription(HINT);
@@ -253,7 +253,7 @@ test("Project gone: an invite answered project_not_found on projects shows wordi
   await expect(projectChoice(page, p1.name)).toHaveCount(0);
   await expect(projectChoice(page, p2.name).getByRole("radio", { name: "Editor" })).toBeChecked();
   await expect(invitePanel(page).getByLabel("Email")).toHaveValue(invitee.email);
-  await expect(invitePanel(page).getByLabel("Name")).toHaveValue(invitee.name);
+  await expect(invitePanel(page).getByLabel("Name", { exact: true })).toHaveValue(invitee.name);
   await expect(invitePanel(page).getByRole("radio", { name: "Administrator" })).toBeChecked();
   await expect(invitePanel(page).getByRole("textbox", { name: /Invitation link/ })).toHaveCount(0);
   expect(invites.length, "one invite request, nothing sent again").toBe(1);
@@ -277,7 +277,7 @@ test("Other refusals: account_changed shows \"Not saved: \" and its message and 
   await invitePanel(page).getByRole("button", { name: "Create invitation" }).click();
   await expect(invitePanel(page).getByRole("alert")).toHaveText(`Not saved: ${ACCOUNT_CHANGED}`);
   await expect.poll(() => sessionReads.length, { message: "the refusal brought a session read" }).toBeGreaterThan(0);
-  await expect(invitePanel(page).getByLabel("Name")).toHaveValue("Rex Refused");
+  await expect(invitePanel(page).getByLabel("Name", { exact: true })).toHaveValue("Rex Refused");
   await expect(projectChoice(page, p1.name).getByRole("radio", { name: "Editor" })).toBeChecked();
   // invalid_input naming a path inside `projects`.
   reply = { status: 400, error: { code: "invalid_input", message: "The request is not valid.", field: "projects.0.role" } };
@@ -285,7 +285,7 @@ test("Other refusals: account_changed shows \"Not saved: \" and its message and 
   await expect(projectsSection(page)).toContainText("Not saved: The request is not valid.");
   await expect(projectsSection(page)).toBeFocused();
   await expect(invitePanel(page).getByRole("alert")).toHaveCount(0);
-  await expect(invitePanel(page).getByLabel("Name")).toHaveValue("Rex Refused");
+  await expect(invitePanel(page).getByLabel("Name", { exact: true })).toHaveValue("Rex Refused");
   await expect(projectChoice(page, p1.name).getByRole("radio", { name: "Editor" })).toBeChecked();
   // The refusal is exposed on each project's choice, a radio group, described by the line; the
   // section keeps its description (pull request 21, round 1, finding 4).
@@ -348,6 +348,6 @@ test("Unchecked read: a deactivated administrator's invite whose session read fa
   await expect(invitePanel(page).getByRole("alert")).toHaveText(ACCESS_CHANGED);
   expect(sessionReads, "the refusal brought a session read, which failed").toBeGreaterThan(0);
   await expect(endedDialog(page)).toHaveCount(0);
-  await expect(invitePanel(page).getByLabel("Name")).toHaveValue("Una Invitee");
+  await expect(invitePanel(page).getByLabel("Name", { exact: true })).toHaveValue("Una Invitee");
   await page.unroute(pathIs(SESSION_PATH));
 });

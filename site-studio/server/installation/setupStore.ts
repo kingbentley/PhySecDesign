@@ -31,6 +31,19 @@ import { OperationRefusal } from "../objects/ObjectBase";
 // with the table under data format 1 and no conversion (standing rule 8): an installation made
 // earlier has no such column and stops signing people in until it is set up again.
 //
+// Story 1.11, spec 2 (D-6, D-14): `reset_notice_by` (the reset link's issuer name as stored at issue)
+// and `reset_notice_at` (UTC milliseconds of the use) are written by a reset link's use and read and
+// cleared by the next completed sign-in, on either path; `two_step_offer` (0 or 1) is set by the use
+// when two-step verification is off and cleared by the same completion (spec 3 also sets it on a
+// two-step reset). None raises `version`. Added under data format 1 with no conversion (standing
+// rule 8): every installation made before is set up again.
+//
+// Story 1.11, spec 3 (D-15, D-16): `two_step_required` (0 or 1) is set and cleared by an
+// administrator's `accountTwoStepRequire`, which raises `version` (D-3); while it is 1 and the account
+// has no `two_step` row, the access gate confines its sessions to two-step set-up. Added under data
+// format 1 with no conversion (standing rule 8). Like every column here it is an installation record,
+// which a revision restore leaves unchanged (standing rule 9, D-25).
+//
 // Wrong-code limits (CA-05, CA-43, CA-45, D-3):
 // - Counts are raised before the code is checked: every attempt that is let through counts.
 // - Per network address: after 5 counted attempts, the address waits 1 minute, doubling with each
@@ -87,6 +100,10 @@ const SCHEMA = [
      active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
      version INTEGER NOT NULL DEFAULT 1,
      last_signed_in_at INTEGER,
+     reset_notice_by TEXT,
+     reset_notice_at INTEGER,
+     two_step_offer INTEGER NOT NULL DEFAULT 0 CHECK (two_step_offer IN (0, 1)),
+     two_step_required INTEGER NOT NULL DEFAULT 0 CHECK (two_step_required IN (0, 1)),
      password_algorithm TEXT NOT NULL,
      password_n INTEGER NOT NULL,
      password_r INTEGER NOT NULL,

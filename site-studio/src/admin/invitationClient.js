@@ -27,6 +27,8 @@ export const ACCEPT_FIELDS = ['name', 'password', 'passwordAgain'];
 export const INVITATION_MESSAGES = {
   emailTaken: REFUSALS.invitation_email_taken.message,
   unusable: REFUSALS.invitation_unusable.message,
+  // Story 1.11 (D-8; wording.md): a cancelled invitation, shown in the unusable view.
+  cancelled: REFUSALS.invitation_cancelled.message,
   network: 'The server could not be reached. Check the connection and try again.',
   busy: 'Site Survey Design is busy. Try again in a moment.',
   updating: 'Site Survey Design is updating. Try again in a moment.',
@@ -122,8 +124,9 @@ export function inviteOutcome(status, body) {
 /**
  * Maps an invitation read's reply to what the page shows. Returns one of
  * `{ kind: 'invitation', invitation }` (`{ inviterName, installationName, email, name, role }`),
- * `{ kind: 'unusable' }` (D-3), `{ kind: 'updating' }` (the update wording with Try again; Kevin,
- * 2026-11-21), or `{ kind: 'unknown' }` ("The invitation cannot be checked").
+ * `{ kind: 'unusable' }` (D-3), `{ kind: 'unusable', message }` for a cancelled invitation (story
+ * 1.11, D-8: the same view with `invitation_cancelled`'s message), `{ kind: 'updating' }` (the update
+ * wording with Try again; Kevin, 2026-11-21), or `{ kind: 'unknown' }` ("The invitation cannot be checked").
  */
 export function readOutcome(status, body) {
   if (status >= 200 && status < 300) {
@@ -138,6 +141,7 @@ export function readOutcome(status, body) {
   const error = refusalOf(body);
   // A secret the input schema refuses (empty or over-long) is a link that does not work either.
   if (error.code === 'invitation_unusable' || (error.code === 'invalid_input' && error.field === 'secret')) return { kind: 'unusable' };
+  if (error.code === 'invitation_cancelled') return { kind: 'unusable', message: INVITATION_MESSAGES.cancelled };
   // During an update the page says so rather than "check the connection" (Kevin, 2026-11-21).
   if (error.code === 'updating') return { kind: 'updating' };
   return { kind: 'unknown' };
@@ -145,7 +149,7 @@ export function readOutcome(status, body) {
 
 /**
  * Maps an accept reply to what the page shows. Returns one of `{ kind: 'accepted', name }`,
- * `{ kind: 'unusable' }`, `{ kind: 'busy' }`, `{ kind: 'field', field }` (`name` or `password`),
+ * `{ kind: 'unusable' }` (with `message` for a cancelled invitation, story 1.11's D-8), `{ kind: 'busy' }`, `{ kind: 'field', field }` (`name` or `password`),
  * or `{ kind: 'failed' }` (no answer, a timeout, `internal_error`, `updating`, or any other
  * refusal: the password may have been set; review finding 7).
  */
@@ -158,6 +162,8 @@ export function acceptOutcome(status, body) {
   switch (error.code) {
     case 'invitation_unusable':
       return { kind: 'unusable' };
+    case 'invitation_cancelled':
+      return { kind: 'unusable', message: INVITATION_MESSAGES.cancelled };
     case 'signin_busy':
       return { kind: 'busy' };
     case 'invalid_input':

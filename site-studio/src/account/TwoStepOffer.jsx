@@ -1,0 +1,75 @@
+import { useLayoutEffect, useRef, useState } from 'react';
+import './account.css';
+
+// Story 1.5's offer to set up two-step verification ("Protect your account"; CAP-8, D-11), taken out
+// of the invitation page (story 1.11, spec 7; D-14) so the page can also show it after a sign-in whose
+// reply carries `offerTwoStep` (after an administrator's two-step reset, or a reset link's use with
+// two-step off). Its text and order are story 1.5's, unchanged. It never reloads the page: the host
+// decides what continuing does through `onContinue` (the invitation page loads the app in a fresh
+// document, as before; after a sign-in the page underneath is shown, with the reset notice and the
+// address kept).
+
+/**
+ * A heading at the level the host needs, focusable by script. Not `TwoStepSetup`'s own, so the set-up's
+ * code stays out of this module and loads only when the person chooses to set up (story 1.5's offer).
+ */
+function Heading({ level, headingRef, children }) {
+  const Tag = `h${Math.min(Math.max(level, 1), 6)}`;
+  return <Tag ref={headingRef} tabIndex={-1}>{children}</Tag>;
+}
+
+/** Shows `children` as they are: the default frame, for a host that draws its own. */
+function Bare({ children }) {
+  return children;
+}
+
+/**
+ * The offer. `state` is the two-step state read for the account (`email` is used); `onContinue()`
+ * is called by Skip for now, by the set-up's closing button, by a set-up whose code could not be
+ * loaded, and, without `onSessionLost`, when the set-up's server answers that the session ended (the
+ * invitation page's behaviour); `onSessionLost`, when given, takes that answer instead (story 1.6's
+ * E1). `Frame` wraps each view (the invitation page's card); `headingLevel` is the level of the
+ * offer's heading and of each set-up step's; `headingRef`, when given, receives the offer's heading.
+ */
+export default function TwoStepOffer({ state, onContinue, onSessionLost, Frame = Bare, headingLevel = 1, headingRef }) {
+  const ownHeading = useRef(null);
+  const heading = headingRef ?? ownHeading;
+  const [settingUp, setSettingUp] = useState(false);
+  const [TwoStepSetup, setTwoStepSetup] = useState(null);
+  // In a layout effect, so focus has moved by the time the offer can be seen or used.
+  useLayoutEffect(() => { if (!settingUp) heading.current?.focus(); }, [settingUp, heading]);
+
+  async function setUp() {
+    try {
+      const module = await import('./TwoStepSetup.jsx');
+      setTwoStepSetup(() => module.default);
+      setSettingUp(true);
+    } catch {
+      // The set-up's code could not be loaded: the host continues, where My account offers it again.
+      onContinue();
+    }
+  }
+
+  if (settingUp && TwoStepSetup) {
+    return (
+      <Frame>
+        <TwoStepSetup
+          email={state.email} headingLevel={headingLevel} doneLabel="Continue to Site Survey Design"
+          onDone={onContinue} onCancel={() => setSettingUp(false)} onSignedOut={onContinue} onSessionLost={onSessionLost}
+        />
+      </Frame>
+    );
+  }
+  return (
+    <Frame>
+      <Heading level={headingLevel} headingRef={heading}>Protect your account</Heading>
+      <p className="invitation-lead">
+        Turn on two-step verification now? After your password, signing in will also ask for a code from an authenticator app on your phone. You can turn it on later from My account.
+      </p>
+      <div className="two-step-row">
+        <button type="button" className="two-step-button" onClick={setUp}>Set up two-step verification</button>
+        <button type="button" className="two-step-secondary" onClick={onContinue}>Skip for now</button>
+      </div>
+    </Frame>
+  );
+}

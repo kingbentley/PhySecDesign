@@ -45,6 +45,8 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   signOut: "public",
   invitationRead: "public",
   acceptInvite: "public",
+  resetLinkRead: "public",
+  resetLinkUse: "public",
   sessionUse: "personOnly",
   account: "personOnly",
   twoStepState: "personOnly",
@@ -76,6 +78,13 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   accountRename: "administratorOnly",
   accountEmail: "administratorOnly",
   accountSignOut: "administratorOnly",
+  // Story 1.11, spec 1 (D-2, D-10): issuing a reset link and cancelling either kind of link.
+  accountResetLink: "administratorOnly",
+  accountResetLinkCancel: "administratorOnly",
+  invitationCancel: "administratorOnly",
+  // Story 1.11, spec 3 (D-13, D-15): the two-step reset and the requirement.
+  accountTwoStepReset: "administratorOnly",
+  accountTwoStepRequire: "administratorOnly",
 };
 
 /** The input keys that would name an actor (criterion 17): the actor comes only from the gate (D-8). */
@@ -159,7 +168,7 @@ describe("the route classes (story 1.8, D-3)", () => {
   });
 
   it("keep sign-out, the session read, the pre-session routes and the second step public (deferred-intake row 28)", () => {
-    for (const id of ["signOut", "session", "signIn", "secondStep", "acceptInvite", "invitationRead", "setup", "status", "setupState", "deploymentKeyState"] as const) {
+    for (const id of ["signOut", "session", "signIn", "secondStep", "acceptInvite", "invitationRead", "resetLinkRead", "resetLinkUse", "setup", "status", "setupState", "deploymentKeyState"] as const) {
       expect(ROUTES[id].class, id).toBe("public");
     }
   });
@@ -183,8 +192,15 @@ describe("the route classes (story 1.8, D-3)", () => {
       "accountPassword",
       "accountReactivate",
       "accountRename",
+      "accountResetLink",
+      "accountResetLinkCancel",
       "accountRole",
       "accountSignOut",
+      // Story 1.11, spec 3 (D-13, D-15): the two-step reset and the requirement.
+      "accountTwoStepRequire",
+      "accountTwoStepReset",
+      // Story 1.11 (D-10): cancelling an invitation is bound to the page's account.
+      "invitationCancel",
       // Story 1.10 (D-6): the invite is bound to the page's account.
       "invite",
       "projectCreate",
