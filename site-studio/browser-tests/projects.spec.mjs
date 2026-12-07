@@ -404,6 +404,25 @@ test("Shared stylesheet retry: the create form's own stylesheet (CreateProjectFo
   await page.unroute(stylesheet);
 });
 
+test("Shared stylesheet fails twice: the create form's own stylesheet (CreateProjectForm-*.css) failing to load on the page's load and again on its retry fails the page, which shows its load failure rather than opening unstyled (pull request 24, review round 1)", async ({ page }, testInfo) => {
+  const [first] = servers(testInfo);
+  await signInContext(page.context(), first.origin, SIGN_IN_ADMIN);
+  await answerList(page, []);
+  // Routing turns the browser's cache off, so each load asks the server for the stylesheet.
+  let failed = 0;
+  const stylesheet = (url) => /\/assets\/CreateProjectForm-[^/]*\.css$/.test(new URL(url).pathname);
+  await page.route(stylesheet, (route) => {
+    failed += 1;
+    return route.abort("failed");
+  });
+  await page.goto(`${first.origin}/projects`);
+  await expect(page.getByRole("heading", { name: "The projects page could not be loaded" })).toBeVisible();
+  expect(failed, "the page's load and its one retry each asked for the form's stylesheet").toBe(2);
+  await expect(projectsHeading(page)).toHaveCount(0);
+  await expect(createButton(page)).toHaveCount(0);
+  await page.unroute(stylesheet);
+});
+
 test("Create, bad: an empty name and one of 121 characters are refused by the field and not sent (supporting 11; axe)", async ({ page }, testInfo) => {
   const [first] = servers(testInfo);
   await signInContext(page.context(), first.origin, SIGN_IN_ADMIN);

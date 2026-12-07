@@ -62,7 +62,7 @@ describe("the wording", () => {
     assert.equal(text.notFoundHeading, "Project not found");
     assert.equal(text.notFound, REFUSALS.project_not_found.message);
     assert.equal(text.membersHeading, "Members");
-    assert.equal(text.caption, "People who can open this project");
+    assert.equal(text.caption, "Project members");
     assert.deepEqual(text.columns, ["Name", "Email", "Role", "State", "Added"]);
     assert.equal(text.actions, "Actions");
     assert.deepEqual(text.roles, { editor: "Editor", viewer: "Viewer" });
@@ -208,6 +208,14 @@ describe("the members read", () => {
     const cut = { status: 200, text: async () => { throw new TypeError("reset"); } };
     assert.deepEqual(await readMembers(PROJECT_ID, { fetcher: async () => cut, loadRules }), { kind: "noAnswer" });
     assert.deepEqual(await readMembers(PROJECT_ID, { fetcher: async () => reply(200, MEMBERS_BODY), loadRules: async () => { throw new Error("chunk"); } }), { kind: "noAnswer" });
+  });
+
+  test("rules that cannot be loaded abandon the request still out, so no read is left running without a deadline (pull request 24, review round 1)", async () => {
+    let signal;
+    const fetcher = (url, init) => { signal = init.signal; return new Promise(() => {}); };
+    const outcome = await readMembers(PROJECT_ID, { fetcher, loadRules: async () => { throw new Error("chunk"); }, timeoutMs: 60_000 });
+    assert.deepEqual(outcome, { kind: "noAnswer" });
+    assert.equal(signal.aborted, true);
   });
 
   test("past the deadline (10 seconds by default) the request is abandoned and the read is no answer", async () => {

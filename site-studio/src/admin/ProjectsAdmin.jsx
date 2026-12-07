@@ -39,7 +39,8 @@ import {
  */
 export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLost, onAccountChanged }) {
   // { state: 'loading' } | { state: 'failed', message } | { state: 'adminOnly' }
-  // | { state: 'loaded', projects, projectsTruncated }
+  // | { state: 'loaded', projects, projectsTruncated, failure? } (`failure`: the failure line kept
+  // beside a row shown from a create's reply before any read answered the table)
   const [table, setTable] = useState({ state: 'loading' });
   const [formOpen, setFormOpen] = useState(false);
   const [status, setStatus] = useState(null);
@@ -47,6 +48,17 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
   const live = useRef(true);
   // The last read that answered, kept for a create whose read fails while the table is not shown.
   const lastLoaded = useRef({ projects: [], projectsTruncated: false });
+  // Whether a read has ever answered the table: until one has, a row shown from a create's reply
+  // keeps the failure line with Try again, so the other projects can still be read (pull request 24,
+  // review round 1).
+  const readOnce = useRef(false);
+  // A project just created, kept until a read answers: shown from the create's reply should that
+  // read fail, whichever read it is (a Try again may replace the create's own read; pull request 24,
+  // review round 1).
+  const pendingCreated = useRef(null);
+  // A promotion the session showed while the table was not the standard user's text: a read sent
+  // before it may still answer `administrator_only` (pull request 24, review round 1).
+  const promotedUnseen = useRef(false);
   const headingId = useId();
   const heading = useRef(null);
   const createButton = useRef(null);
@@ -72,14 +84,22 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
   }, []);
 
   /**
-   * Reads the table. `added`, from a create whose read fails, is shown from the create's reply.
-   * Answers the outcome, or null when a newer read replaced it.
+   * Reads the table. A project just created (`pendingCreated`) is shown from the create's reply
+   * should the read fail; it is kept while a newer read replaces this one, and dropped on a table
+   * read, `administrator_only` or a lost session. Answers the outcome, or null when a newer read
+   * replaced it.
    */
-  const read = useCallback(async ({ added = null } = {}) => {
+  const read = useCallback(async () => {
     const mine = ++generation.current;
     const outcome = await readAllProjects();
     if (!live.current || mine !== generation.current) return null;
+    // Every read that answers settles the project just created: a table read holds it; any other
+    // answer but `administrator_only` or a lost session shows it from the create's reply.
+    const added = pendingCreated.current;
+    pendingCreated.current = null;
     if (outcome.kind === 'projects') {
+      readOnce.current = true;
+      promotedUnseen.current = false;
       lastLoaded.current = { projects: outcome.projects, projectsTruncated: outcome.projectsTruncated };
       setTable({ state: 'loaded', ...lastLoaded.current });
       return outcome;
@@ -97,13 +117,14 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
       // is not shown (its read failed, or one is running), to the last read that answered, so its
       // link exists and takes focus (as the projects list does, D-4). It goes in the table's order,
       // and not into a table cut at the cap, where focus goes to the status line instead, as for a
-      // project the read leaves out (whole-story review, finding 7).
+      // project the read leaves out (whole-story review, finding 7). Until a read has answered the
+      // table, the failure line stays with it (pull request 24, review round 1).
       setTable((current) => {
         const base = current.state === 'loaded' ? current : { state: 'loaded', ...lastLoaded.current };
         const shown = withCreatedProject(base, added);
-        if (shown === base) return base;
-        lastLoaded.current = shown;
-        return { state: 'loaded', ...shown };
+        if (shown !== base) lastLoaded.current = shown;
+        const next = shown === base ? base : { state: 'loaded', ...shown };
+        return readOnce.current ? next : { ...next, failure: TEXT.loadFailed };
       });
       return outcome;
     }
@@ -135,13 +156,22 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
 
   // Promoted again after a read answered `administrator_only`: the table is read again, at once
   // (D-1). Only on the role's rise, so a session read that still shows the old role cannot start a
-  // loop of reads.
+  // loop of reads. A rise seen before a read sent earlier answers `administrator_only` is kept, and
+  // that answer reads the table again, once (pull request 24, review round 1).
   const isAdministrator = account.role === 'administrator';
   const shownRole = useRef(isAdministrator);
   useEffect(() => {
     const rose = isAdministrator && !shownRole.current;
     shownRole.current = isAdministrator;
-    if (rose && table.state === 'adminOnly') read();
+    // A demotion seen since makes a later `administrator_only` current, not stale.
+    if (!isAdministrator) promotedUnseen.current = false;
+    if (table.state !== 'adminOnly') {
+      if (rose) promotedUnseen.current = true;
+      return;
+    }
+    if (!rose && !promotedUnseen.current) return;
+    promotedUnseen.current = false;
+    read();
   }, [isAdministrator, table.state, read]);
 
   // Focus after a reply (I7): a layout effect, as the element appears, never behind an open dialog.
@@ -159,7 +189,8 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
       element = tableArea.current?.querySelector(`a[href="${projectAdminPath(target.project)}"]`) ?? null;
       if (!element && !target.waiting) element = statusLine.current;
     } else if (target.create) element = createButton.current;
-    else if (target.retry) element = retryButton.current;
+    // A read that failed but showed a created project may draw no Try again: focus goes to the heading.
+    else if (target.retry) element = retryButton.current ?? heading.current;
     else if (target.heading) element = heading.current;
     if (!element) return;
     focusAfter.current = null;
@@ -194,7 +225,8 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
   async function created(project) {
     const added = { id: project.id, name: project.name, createdAt: new Date().toISOString(), memberCount: 0 };
     focusAfter.current = { project: project.id, waiting: true };
-    await read({ added });
+    pendingCreated.current = added;
+    await read();
     if (!live.current) return;
     setFormOpen(false);
     setStatus({ message: TEXT.created, at: Date.now() });
@@ -214,6 +246,12 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
   } else if (table.state === 'loaded') {
     body = (
       <>
+        {table.failure && (
+          <div className="users-failure" role="alert">
+            <p>{table.failure}</p>
+            <button ref={retryButton} type="button" className="users-button secondary" onClick={retry}>{TEXT.tryAgain}</button>
+          </div>
+        )}
         {table.projects.length === 0
           ? <p className="projects-admin-quiet">{TEXT.empty}</p>
           : <ProjectsTable projects={table.projects}/>}
