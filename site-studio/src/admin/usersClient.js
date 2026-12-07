@@ -173,7 +173,7 @@ async function readJson(response) {
  * One GET of `url` under one deadline, without the app's header (a read needs none); the reply is
  * mapped by `map(status, body, rules)`. Resolves to that, or `{ kind: 'noAnswer' }` when it could not
  * be sent, its body was cut off, its rules could not be loaded, or the deadline passed (the request
- * is then abandoned).
+ * is then abandoned, as it is once the read has ended).
  */
 async function getJson(url, map, { fetcher, timeoutMs, loadRules }) {
   const controller = new AbortController();
@@ -200,6 +200,10 @@ async function getJson(url, map, { fetcher, timeoutMs, loadRules }) {
     return outcome === NO_ANSWER ? { kind: 'noAnswer' } : outcome;
   } finally {
     clearTimeout(timer);
+    // A request still out (its rules could not be loaded first) is abandoned, so none is left
+    // running without a deadline; a read that answered has read its body already (pull request 24,
+    // review round 2).
+    controller.abort();
   }
 }
 

@@ -53,6 +53,13 @@ describe("readProject", () => {
     assert.deepEqual(await readProject(ID, { loadRules, timeoutMs: 20, fetcher: (url, init) => { signal = init.signal; return new Promise(() => {}); } }), { kind: "failed" });
     assert.equal(signal.aborted, true, "the request is aborted at the deadline");
   });
+  test("rules that cannot be loaded abandon the request still out, so no read is left running without a deadline (pull request 24, review round 2)", async () => {
+    let signal;
+    const fetcher = (url, init) => { signal = init.signal; return new Promise(() => {}); };
+    const outcome = await readProject(ID, { fetcher, loadRules: async () => { throw new Error("chunk"); }, timeoutMs: 60_000 });
+    assert.deepEqual(outcome, { kind: "failed" });
+    assert.equal(signal.aborted, true);
+  });
 });
 
 describe("canonicalProjectPath", () => {
