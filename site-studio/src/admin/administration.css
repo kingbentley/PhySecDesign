@@ -178,6 +178,12 @@ body.administration-open{min-width:0;background:#fafbf9}
 .project-members-name{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px}
 .project-members-table tbody th{color:#17231f;background:none;font-size:14px;position:static}
 .project-members-action{min-height:36px;padding:0 14px;white-space:nowrap}
+/* Spec 3b: the row's Make and Remove side by side; the Remove step under the table (D-8). */
+.project-members-actions{display:inline-flex;gap:8px}
+.project-members-step{max-width:720px}
+.project-members-step h4:focus{outline:none}
+.project-members-step h4:focus-visible{outline:2px solid #007e73;outline-offset:4px}
+.project-members-step-extra{font-weight:700;color:#26322e}
 .project-members .users-button[aria-disabled=true]{opacity:.6;cursor:default}
 .project-members-form{display:flex;flex-direction:column;align-items:flex-start;gap:12px;max-width:100%}
 .project-members-field{display:flex;flex-direction:column;align-items:flex-start;gap:6px;max-width:100%}
