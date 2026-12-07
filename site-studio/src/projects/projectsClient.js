@@ -127,7 +127,10 @@ async function readJson(response) {
   }
 }
 
-/** One GET of the list under one deadline; resolves as `listOutcome` does, `failed` on no answer. */
+/**
+ * One GET of the list under one deadline; resolves as `listOutcome` does, `failed` on no answer. The
+ * request is abandoned at the deadline, as it is once the read has ended.
+ */
 export async function readProjects({ fetcher = fetch, timeoutMs = LIST_TIMEOUT_MS, loadRules = loadProjectRules } = {}) {
   const controller = new AbortController();
   let timer;
@@ -153,6 +156,10 @@ export async function readProjects({ fetcher = fetch, timeoutMs = LIST_TIMEOUT_M
     return outcome === NO_ANSWER ? { kind: 'failed' } : outcome;
   } finally {
     clearTimeout(timer);
+    // A request still out (its rules could not be loaded first) is abandoned, so none is left
+    // running without a deadline; a read that answered has read its body already (pull request 24,
+    // review round 2).
+    controller.abort();
   }
 }
 
@@ -229,7 +236,10 @@ export function recordOutcome(status, body, schema, id) {
   return signedOutOutcome(error) ?? { kind: 'failed' };
 }
 
-/** One GET of the record of project `id` under one deadline; resolves as `recordOutcome` does, `failed` on no answer. */
+/**
+ * One GET of the record of project `id` under one deadline; resolves as `recordOutcome` does, `failed`
+ * on no answer. The request is abandoned at the deadline, as it is once the read has ended.
+ */
 export async function readProject(id, { fetcher = fetch, timeoutMs = LIST_TIMEOUT_MS, loadRules = loadProjectRules } = {}) {
   const controller = new AbortController();
   let timer;
@@ -254,5 +264,9 @@ export async function readProject(id, { fetcher = fetch, timeoutMs = LIST_TIMEOU
     return outcome === NO_ANSWER ? { kind: 'failed' } : outcome;
   } finally {
     clearTimeout(timer);
+    // A request still out (its rules could not be loaded first) is abandoned, so none is left
+    // running without a deadline; a read that answered has read its body already (pull request 24,
+    // review round 2).
+    controller.abort();
   }
 }

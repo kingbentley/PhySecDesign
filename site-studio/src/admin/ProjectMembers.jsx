@@ -56,6 +56,9 @@ import {
 // after a reply, except a field check ("Choose a person."), which focuses Person. Focus moves in a
 // layout effect, as the element appears, and never behind an open dialog (`aria-modal`).
 
+/** No promotion waiting on a list's read (`promotedUnseen`). */
+const NONE_UNSEEN = Object.freeze({ members: false, people: false });
+
 /**
  * `projectId` is the project's identifier from the address; `account` is `{ name, role, accountId }`
  * as the session shows it; `standardOnly` the standard user's text and link, shown in place of the
@@ -87,8 +90,10 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
   // to the status line rather than the Members heading.
   const stepClosedByRead = useRef(false);
   // A promotion the session showed while the page was not the standard user's text: a read sent
-  // before it may still answer `administrator_only` (pull request 24, review round 1).
-  const promotedUnseen = useRef(false);
+  // before it may still answer `administrator_only` (pull request 24, review round 1). Kept per list
+  // that can answer it, members and people, each cleared when that list's current read answers
+  // otherwise, as no older read of it can answer after that (pull request 24, review round 2).
+  const promotedUnseen = useRef(NONE_UNSEEN);
   // The project's name as last read, for the step's question while the project read is out again;
   // empty until one has answered, when the question says "this project" (whole-story review, finding 2).
   const projectName = useRef('');
@@ -188,8 +193,8 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     const isCurrent = () => mine === membersGeneration.current;
     const outcome = await readMembers(projectId);
     if (!live.current || !isCurrent()) return null;
+    if (outcome.kind !== 'adminOnly') promotedUnseen.current = { ...promotedUnseen.current, members: false };
     if (outcome.kind === 'members') {
-      promotedUnseen.current = false;
       onMembers?.(outcome.members);
       setMembers({ state: 'loaded', members: outcome.members });
       // A read that changes the open step's row (another version) or removes it closes the step,
@@ -220,6 +225,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     const isCurrent = () => mine === peopleGeneration.current;
     const outcome = await readUsers();
     if (!live.current || !isCurrent()) return null;
+    if (outcome.kind !== 'adminOnly') promotedUnseen.current = { ...promotedUnseen.current, people: false };
     if (outcome.kind === 'users') setPeople({ state: 'loaded', accounts: outcome.accounts, accountsTruncated: outcome.accountsTruncated });
     else if (outcome.kind === 'adminOnly') demoted();
     else {
@@ -243,20 +249,21 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
   // Promoted again after a read answered `administrator_only`: everything is read again, at once
   // (D-1). Only on the role's rise, so a session read that still shows the old role cannot start a
   // loop of reads. A rise seen before a read sent earlier answers `administrator_only` is kept, and
-  // that answer reads everything again, once (pull request 24, review round 1).
+  // that answer reads everything again, once (pull request 24, review round 1). The rise stays kept
+  // until both the members and the people have answered otherwise since (round 2).
   const isAdministrator = account.role === 'administrator';
   const shownRole = useRef(isAdministrator);
   useEffect(() => {
     const rose = isAdministrator && !shownRole.current;
     shownRole.current = isAdministrator;
     // A demotion seen since makes a later `administrator_only` current, not stale.
-    if (!isAdministrator) promotedUnseen.current = false;
+    if (!isAdministrator) promotedUnseen.current = NONE_UNSEEN;
     if (!adminOnly) {
-      if (rose) promotedUnseen.current = true;
+      if (rose) promotedUnseen.current = { members: true, people: true };
       return;
     }
-    if (!rose && !promotedUnseen.current) return;
-    promotedUnseen.current = false;
+    if (!rose && !promotedUnseen.current.members && !promotedUnseen.current.people) return;
+    promotedUnseen.current = NONE_UNSEEN;
     setAdminOnly(false);
     setProject({ state: 'loading' });
     setMembers({ state: 'loading' });

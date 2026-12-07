@@ -194,6 +194,14 @@ describe("the Users read", () => {
     assert.deepEqual(outcome, { kind: "noAnswer" });
     assert.equal(signal.aborted, true);
   });
+
+  test("rules that cannot be loaded abandon the request still out, so no read is left running without a deadline (pull request 24, review round 2)", async () => {
+    let signal;
+    const fetcher = (url, init) => { signal = init.signal; return new Promise(() => {}); };
+    const outcome = await readUsers({ fetcher, loadRules: async () => { throw new Error("chunk"); }, timeoutMs: 60_000 });
+    assert.deepEqual(outcome, { kind: "noAnswer" });
+    assert.equal(signal.aborted, true);
+  });
 });
 
 // Spec 6: a user's detail (D-2, D-10, D-15, D-18, D-19, D-20; wording.md).
@@ -369,6 +377,14 @@ describe("the detail read", () => {
     assert.deepEqual(await readDetail("u1", { fetcher: async () => { throw new TypeError("network"); }, loadRules: loadDetailRules }), { kind: "noAnswer" });
     const outcome = await readDetail("u1", { fetcher: () => new Promise(() => {}), loadRules: loadDetailRules, timeoutMs: 20 });
     assert.deepEqual(outcome, { kind: "noAnswer" });
+  });
+
+  test("rules that cannot be loaded abandon the request still out, so no read is left running without a deadline (pull request 24, review round 2)", async () => {
+    let signal;
+    const fetcher = (url, init) => { signal = init.signal; return new Promise(() => {}); };
+    const outcome = await readDetail("u1", { fetcher, loadRules: async () => { throw new Error("chunk"); }, timeoutMs: 60_000 });
+    assert.deepEqual(outcome, { kind: "noAnswer" });
+    assert.equal(signal.aborted, true);
   });
 });
 

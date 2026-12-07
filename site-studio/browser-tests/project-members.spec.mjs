@@ -584,6 +584,61 @@ test("Promoted before a stale refusal: a members read sent while the session sho
   await page.unroute(pathIs(MEMBERS_API));
 });
 
+test("Promoted before a stale people refusal: with the members read failed, a people read sent while the session showed a standard user, then the promotion seen and the members' Try again answered, the people read answering administrator_only reads the page again once, and the page returns (D-1; pull request 24, review round 2)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "promotedpeople", testInfo, "Ppp Promoted People");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Promoted People"], testInfo));
+  // The first members read and the first people read fail, so each offers Try again.
+  const internalError = jsonReply({ error: { code: "internal_error", message: "x" } }, 500);
+  await page.route(pathIs(MEMBERS_API), (route) => (route.request().method() === "GET" ? route.fulfill(internalError) : route.fallback()));
+  await page.route(pathIs(ACCOUNTS_API), (route) => (route.request().method() === "GET" ? route.fulfill(internalError) : route.fallback()));
+  await openAt(page, origin, admin, membersPath(project.id));
+  const membersFailure = page.getByRole("alert").filter({ hasText: MEMBERS_FAILED });
+  const peopleFailure = page.getByRole("alert").filter({ hasText: PEOPLE_FAILED });
+  await expect(membersFailure).toHaveText(`${MEMBERS_FAILED}Try again`);
+  await expect(peopleFailure).toHaveText(`${PEOPLE_FAILED}Try again`);
+  await page.unroute(pathIs(MEMBERS_API));
+  await page.unroute(pathIs(ACCOUNTS_API));
+  await page.evaluate(() => { window.__notReloaded = true; });
+  // Demoted, and the session shows it; the page stays (story 1.10's D-17).
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "standard"));
+  await reread(page);
+  await menuOffersAdministration(page, false, "the session shows a standard user");
+  // The people's Try again sends a read while the session shows a standard user; it is held, and
+  // answered administrator_only only after the members have been read again as an administrator.
+  const stale = gate();
+  let held = 0;
+  await page.route(pathIs(ACCOUNTS_API), async (route) => {
+    if (route.request().method() !== "GET" || held > 0) return route.fallback();
+    held += 1;
+    await stale.held;
+    try { await route.fulfill(jsonReply({ error: { code: "administrator_only", message: "Only an administrator can do this." } }, 403)); } catch { /* the page abandoned it at its deadline */ }
+    return undefined;
+  });
+  const peopleReads = watchRequests(page, ACCOUNTS_API, "GET");
+  const membersReads = watchRequests(page, MEMBERS_API, "GET");
+  await peopleFailure.getByRole("button", { name: "Try again" }).click();
+  await expect.poll(() => held, { message: "the people's Try again read is held" }).toBe(1);
+  // Promoted, and the session shows it while the page is not the standard user's text.
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "administrator"));
+  await reread(page);
+  await menuOffersAdministration(page, true, "the session shows the promotion");
+  // The members' Try again answers as an administrator.
+  await membersFailure.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText(EMPTY, { exact: true })).toBeVisible();
+  expect(membersReads, "the members' Try again read").toHaveLength(1);
+  // The held people read answers administrator_only, as it was sent before the promotion.
+  stale.release();
+  await expect(projectHeading(page, project.name)).toBeVisible();
+  await expect(page.getByText(EMPTY, { exact: true })).toBeVisible();
+  await expect(personField(page)).toBeVisible();
+  await expect(page.getByText(STANDARD_ONLY)).toHaveCount(0);
+  expect(peopleReads, "the people's Try again read, then one more").toHaveLength(2);
+  expect(membersReads, "the members' Try again read, then one more").toHaveLength(2);
+  expect(await page.evaluate(() => window.__notReloaded === true), "the page did not reload").toBe(true);
+  await page.unroute(pathIs(ACCOUNTS_API));
+});
+
 test("People read fails: with /api/v1/accounts answering 500, its line and Try again show, members show no chip and the table still works; Try again brings the form and the chip (D-6, D-9)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await administratorFor(playwright, origin, "peoplefails", testInfo, "Pef People Fails");
@@ -1330,6 +1385,9 @@ test("No answer, landed, list replaced: when the read after an Add with no answe
   await dialog.getByRole("button", { name: "Sign in" }).click();
   await expect(dialog).toHaveCount(0);
   await expect(rowFor(page, person)).toHaveCount(0);
+  // The check has not run yet: the people read is still held, so the status that follows can only
+  // come from the lists read after the dialog's read landed (pull request 24, review round 2).
+  await expect(membersStatus(page)).toHaveText(NO_ANSWER);
   people.release();
   await expect(membersStatus(page)).toHaveText(`${person.name} was added as an Editor.`);
   await expect(readAgainButton(page)).toHaveCount(0);
