@@ -1,0 +1,689 @@
+import { expect, test } from "@playwright/test";
+import { signInServers } from "./playwright.config.mjs";
+import { SECOND, secondServerProjects, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
+import { emailFor as emailForSpec, expectAccessible } from "./two-step-helpers.mjs";
+
+// A project's members in Administration (story 1.12, spec 3a; criterion 3's add and change; D-1,
+// D-5 to D-7, D-9, D-11 to D-13, D-18; deferred rows I1, I4, I8, I9's stale part) against the real
+// built Worker, on each project's second sign-in server (`signInServers(project)[1]`), where real
+// accounts and projects may be made (story 1.7's D-11; the first server's list must stay empty,
+// projects.spec.mjs checks it). Accounts, projects, memberships and changes "meanwhile" are made
+// through the routes from separate request contexts, as SECOND, between the page's read and the
+// press; the browser keeps its own cookie. Each test signs in an administrator made for it, never
+// SECOND, and the administrators of the D-9 rows are fresh accounts made by the test, so memberships
+// left on the shared server do not change other files' views. Project names and emails carry this
+// file's label, the browser project and the repeat; rows are found by email, never counted across
+// the server. Spec 3b adds Remove, no answer, held controls, refresh, the guard and criterion 5. No
+// test here makes a refused sign-in. Every password here is made up for the test; none is printed.
+
+// One at a time (the config's single worker). Each sign-in runs a slow scrypt hash.
+test.describe.configure({ timeout: 180_000 });
+
+const APP = { "x-site-survey-design": "1" };
+const PASSWORD = "a project members tester's long passphrase";
+const SESSION_PATH = "/api/v1/session";
+const MEMBERS_API = "/api/v1/project/members";
+const ROLE_API = "/api/v1/project/members/role";
+const ACCOUNTS_API = "/api/v1/accounts";
+const PROJECTS_PATH = "/administration/projects";
+const STANDARD_ONLY = "Only an administrator can open Administration.";
+const ADMINISTRATORS_LINE = "Administrators open every project as an Editor, member or not. A role given to an administrator here applies if they become a standard user.";
+const EMPTY = "No one is a member of this project yet. Administrators can still open it.";
+const CAPTION = "People who can open this project";
+const MEMBERS_FAILED = "The members could not be loaded. Check the connection and try again.";
+const PEOPLE_FAILED = "People could not be loaded, so no one can be added now.";
+const NO_PERSON = "Choose a person.";
+const PEOPLE_CAPPED = "Only the first 2,000 people, by name, can be chosen.";
+const NONE_LEFT = "Everyone who can be added is already a member.";
+const PROJECT_FAILED = "This project could not be loaded. Check the connection and try again.";
+const ACCESS_CHANGED_LINE = "Not saved: access changed.";
+const PROJECT_NOT_FOUND = "This project is not on this installation, or you do not have access to it.";
+const MEMBER_EXISTS = "This person is already a member of this project. Nothing was changed.";
+const MEMBERSHIP_CHANGED = "This person's access to the project was changed or removed by someone else. Nothing was changed. Read the members again.";
+const ACCOUNT_DEACTIVATED = "This account is deactivated. Reactivate it first. Nothing was changed.";
+const DATE = /^\d{1,2} [A-Z][a-z]+ \d{4}$/;
+
+const server = (testInfo) => signInServers(testInfo.project.name)[1];
+const emailFor = (label, testInfo) => emailForSpec(label, testInfo, "projectmembers");
+const namesFor = (labels, testInfo) => labels.map((label) => `Project members ${label} ${testInfo.project.name} ${testInfo.repeatEachIndex}`);
+const jsonReply = (body, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
+// One matcher per path, so `page.unroute(pathIs(path))` removes the route `page.route(pathIs(path))`
+// added: Playwright matches a function by identity.
+const matchers = new Map();
+const pathIs = (path) => {
+  if (!matchers.has(path)) matchers.set(path, (url) => new URL(url).pathname === path);
+  return matchers.get(path);
+};
+const membersPath = (id) => `${PROJECTS_PATH}/${id}`;
+const menuButton = (page) => page.locator(".account-trigger");
+const administrationItem = (page) => page.getByRole("link", { name: "Administration" });
+const projectHeading = (page, name) => page.getByRole("heading", { name, exact: true, level: 2 });
+const membersHeading = (page) => page.getByRole("heading", { name: "Members", exact: true, level: 3 });
+const membersTable = (page) => page.getByRole("table", { name: CAPTION });
+const rowFor = (page, person) => membersTable(page).getByRole("row").filter({ hasText: person.email });
+const personField = (page) => page.getByRole("combobox", { name: "Person" });
+const roleRadio = (page, name) => page.getByRole("radio", { name, exact: true });
+const addButton = (page) => page.getByRole("button", { name: "Add", exact: true });
+const readAgainButton = (page) => page.getByRole("button", { name: "Read again", exact: true });
+const optionText = (person, administrator = false) => `${person.name} (${person.email})${administrator ? " — Administrator" : ""}`;
+const rowButton = (page, label, person) => page.getByRole("button", { name: `${label}: ${person.name} (${person.email})`, exact: true });
+// The page's own status line: the page also has the reset notice's live region, always rendered
+// (story 1.11), so a bare status role matches more than one element.
+const membersStatus = (page) => page.getByRole("status").and(page.locator(".project-members-status"));
+
+/** Every request the page sends to `path` with `method`, from now on, each as its parsed body (or null). */
+function watchRequests(page, path, method) {
+  const seen = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname !== path || request.method() !== method) return;
+    let body = null;
+    try { body = request.postDataJSON(); } catch { body = null; }
+    seen.push(body);
+  });
+  return seen;
+}
+
+async function setVisibility(page, state) {
+  await page.evaluate((value) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => value });
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => value === "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, state);
+}
+
+/** Hides and shows the tab: the page's visibility read of the session runs. */
+async function reread(page) {
+  await setVisibility(page, "hidden");
+  await setVisibility(page, "visible");
+}
+
+/** SECOND's API, from a request context of its own; `dispose` when done. */
+async function secondApi(playwright, origin) {
+  const api = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  await signInThroughApi({ request: api }, origin, SECOND);
+  const { accountId } = await (await api.get(`${origin}${SESSION_PATH}`, { headers: APP })).json();
+  const headers = { origin, ...APP };
+  async function entry(email) {
+    const reply = await api.get(`${origin}${ACCOUNTS_API}`, { headers: APP });
+    expect(reply.status(), "the accounts read").toBe(200);
+    const found = (await reply.json()).accounts.find((account) => account.email === email);
+    expect(found, `an account for ${email}`).toBeTruthy();
+    return found;
+  }
+  async function member(projectId, email) {
+    const reply = await api.get(`${origin}${MEMBERS_API}?projectId=${projectId}`, { headers: APP });
+    expect(reply.status(), "the members read").toBe(200);
+    return (await reply.json()).members.find((item) => item.email === email) ?? null;
+  }
+  return {
+    entry,
+    member,
+    async invite({ email, name, role }) {
+      const reply = await api.post(`${origin}/api/v1/invitations`, { headers, data: { accountId, email, name, role, projects: [] } });
+      expect(reply.status(), "inviting through the API").toBe(200);
+      return (await reply.json()).link;
+    },
+    async setRole(email, role) {
+      const { id, version } = await entry(email);
+      const reply = await api.post(`${origin}/api/v1/accounts/role`, { headers, data: { accountId, userId: id, version, role } });
+      expect(reply.status(), "a role change through the API").toBe(200);
+    },
+    async deactivate(email) {
+      const { id, version } = await entry(email);
+      const reply = await api.post(`${origin}/api/v1/accounts/deactivate`, { headers, data: { accountId, userId: id, version } });
+      expect(reply.status(), "a deactivation through the API").toBe(200);
+    },
+    async addMember(projectId, email, role) {
+      const { id } = await entry(email);
+      const reply = await api.post(`${origin}${MEMBERS_API}`, { headers, data: { accountId, projectId, memberId: id, role } });
+      expect(reply.status(), "adding a member through the API").toBe(200);
+    },
+    async setMemberRole(projectId, email, role) {
+      const { accountId: memberId, version } = await member(projectId, email);
+      const reply = await api.post(`${origin}${ROLE_API}`, { headers, data: { accountId, projectId, memberId, role, version } });
+      expect(reply.status(), "a member's role change through the API").toBe(200);
+    },
+    dispose: () => api.dispose(),
+  };
+}
+
+/** Runs `act` with SECOND's API, from a request context used once. */
+async function asSecond(playwright, origin, act) {
+  const api = await secondApi(playwright, origin);
+  try {
+    return await act(api);
+  } finally {
+    await api.dispose();
+  }
+}
+
+/** Makes an account with `role` on `origin` through an invitation from SECOND; answers `{ email, name, password }`. */
+async function accountThroughApi(playwright, origin, { email, name, role }) {
+  const link = await asSecond(playwright, origin, (api) => api.invite({ email, name, role }));
+  const person = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  try {
+    const accept = await person.post(`${origin}/api/v1/invitations/accept`, {
+      headers: { origin, ...APP },
+      data: { secret: new URL(link).hash.slice(1), name, password: PASSWORD },
+    });
+    expect(accept.status(), "accepting through the API").toBe(200);
+  } finally {
+    await person.dispose();
+  }
+  return { email, name, password: PASSWORD };
+}
+
+/** A fresh administrator for the test (never SECOND, whose memberships other files read). */
+function administratorFor(playwright, origin, label, testInfo, name) {
+  return accountThroughApi(playwright, origin, { email: emailFor(label, testInfo), name, role: "administrator" });
+}
+
+/** A fresh standard account for the test. */
+function standardFor(playwright, origin, label, testInfo, name) {
+  return accountThroughApi(playwright, origin, { email: emailFor(label, testInfo), name, role: "standard" });
+}
+
+/** Signs the browser in through the API as `person` and opens `path`. */
+async function openAt(page, origin, person, path) {
+  await signInThroughApi(page.context(), origin, person);
+  await page.goto(`${origin}${path}`);
+  await expect(page.getByTestId("account-name")).toHaveText(person.name);
+}
+
+/** Opens a project's members page as `person` and waits for its project, members and people reads. */
+async function openMembers(page, origin, person, project) {
+  await openAt(page, origin, person, membersPath(project.id));
+  await expect(projectHeading(page, project.name)).toBeVisible();
+  await expect(membersTable(page).or(page.getByText(EMPTY, { exact: true }))).toBeVisible();
+  await expect(page.getByText("Loading people…")).toHaveCount(0);
+}
+
+/** Checks the menu offers "Administration" exactly when `offered`. The menu is closed again. */
+async function menuOffersAdministration(page, offered, message) {
+  await menuButton(page).click();
+  await expect(page.getByRole("button", { name: "My account" })).toBeVisible();
+  await expect(administrationItem(page), message).toHaveCount(offered ? 1 : 0);
+  await page.keyboard.press("Escape");
+}
+
+/**
+ * Waits until no member control is held: after a change the members and people are read again, and
+ * every control stays held (`aria-disabled`) until that read has answered.
+ */
+async function settled(page) {
+  await expect(page.locator('.project-members [aria-disabled="true"]')).toHaveCount(0);
+}
+
+/** The row's cells: name, email, role, state, added. */
+async function expectRow(page, person, { role, state }) {
+  const row = rowFor(page, person);
+  await expect(row).toHaveCount(1);
+  const cells = row.locator("th, td");
+  await expect(cells.nth(0).getByRole("link", { name: person.name, exact: true })).toHaveAttribute("href", /^\/administration\/users\/.+/);
+  await expect(cells.nth(1)).toHaveText(person.email);
+  await expect(cells.nth(2)).toHaveText(role);
+  await expect(cells.nth(3)).toHaveText(state);
+  await expect(cells.nth(4)).toHaveText(DATE);
+}
+
+test.beforeEach(async ({ request }, testInfo) => {
+  await setUpSecondServer(request, server(testInfo));
+});
+
+test("Open, Empty, Add Editor; add Viewer: the Projects table's row opens the members page with its heading, Open project and the line about administrators; two people added as Editor and Viewer show their rows, leave the person list, and the form is cleared with Viewer chosen (criterion 3; D-5, D-6, D-11; axe)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "open", testInfo, "Ope Open");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Open"], testInfo));
+  const editor = await standardFor(playwright, origin, "openeditor", testInfo, "Eve Editor");
+  const viewer = await standardFor(playwright, origin, "openviewer", testInfo, "Vic Viewer");
+  const editorId = await asSecond(playwright, origin, async (api) => (await api.entry(editor.email)).id);
+
+  await openAt(page, origin, admin, PROJECTS_PATH);
+  await page.getByRole("table", { name: "Projects on this installation" }).locator(`a[href="${membersPath(project.id)}"]`).click();
+  await expect(page).toHaveURL(`${origin}${membersPath(project.id)}`);
+  await expect(projectHeading(page, project.name)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open project", exact: true })).toHaveAttribute("href", `/projects/${project.id}`);
+  await expect(page.getByRole("link", { name: "Back to Projects", exact: true })).toHaveAttribute("href", PROJECTS_PATH);
+  await expect(page.getByText(ADMINISTRATORS_LINE, { exact: true })).toBeVisible();
+  await expect(membersHeading(page)).toBeVisible();
+  await expect(page.getByText(EMPTY, { exact: true })).toBeVisible();
+  await expect(membersTable(page)).toHaveCount(0);
+  await expect(personField(page)).toBeVisible();
+  await expect(roleRadio(page, "Viewer")).toBeChecked();
+  await expect(roleRadio(page, "Editor")).not.toBeChecked();
+  await expect(membersStatus(page)).toHaveText("");
+  await expectAccessible(page);
+
+  const adds = watchRequests(page, MEMBERS_API, "POST");
+  const reads = watchRequests(page, MEMBERS_API, "GET");
+  const peopleReads = watchRequests(page, ACCOUNTS_API, "GET");
+  await personField(page).selectOption({ label: optionText(editor) });
+  await roleRadio(page, "Editor").check();
+  await addButton(page).click();
+  await expect(membersStatus(page)).toHaveText(`${editor.name} was added as an Editor.`);
+  await expect(membersStatus(page)).toBeFocused();
+  await expectRow(page, editor, { role: "Editor", state: "Active" });
+  await expect(rowFor(page, editor).getByRole("link", { name: editor.name, exact: true })).toHaveAttribute("href", `/administration/users/${encodeURIComponent(editorId)}`);
+  expect(adds, "one add, with no version").toHaveLength(1);
+  expect(adds[0]).toEqual({ accountId: expect.any(String), projectId: project.id, memberId: editorId, role: "editor" });
+  await expect.poll(() => reads.length, { message: "the members read again after the add (D-11)" }).toBeGreaterThan(0);
+  await expect.poll(() => peopleReads.length, { message: "the people read again after the add (D-11)" }).toBeGreaterThan(0);
+  await expect(personField(page).locator("option", { hasText: optionText(editor) })).toHaveCount(0);
+  await expect(personField(page)).toHaveValue("");
+  await expect(roleRadio(page, "Viewer")).toBeChecked();
+  await expect(page.getByText(EMPTY)).toHaveCount(0);
+
+  await settled(page);
+  await personField(page).selectOption({ label: optionText(viewer) });
+  await addButton(page).click();
+  await expect(membersStatus(page)).toHaveText(`${viewer.name} was added as a Viewer.`);
+  await expectRow(page, viewer, { role: "Viewer", state: "Active" });
+  await expectRow(page, editor, { role: "Editor", state: "Active" });
+  await expect(personField(page).locator("option", { hasText: optionText(viewer) })).toHaveCount(0);
+  await expect(personField(page)).toHaveValue("");
+  await expect(roleRadio(page, "Viewer")).toBeChecked();
+  await expect(rowButton(page, "Make Viewer", editor)).toHaveText("Make Viewer");
+  await expect(rowButton(page, "Make Editor", viewer)).toHaveText("Make Editor");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "no sideways scroll of the page").toBe(true);
+  await expectAccessible(page);
+});
+
+test("No person: Add with Choose a person shows Choose a person., sends nothing and focuses Person (D-6, D-12)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "noperson", testInfo, "Nop No Person");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["No Person"], testInfo));
+  await openMembers(page, origin, admin, project);
+  const adds = watchRequests(page, MEMBERS_API, "POST");
+  await expect(personField(page)).toHaveValue("");
+  await addButton(page).click();
+  await expect(page.getByText(NO_PERSON, { exact: true })).toBeVisible();
+  await expect(personField(page)).toBeFocused();
+  await expect(personField(page)).toHaveAttribute("aria-invalid", "true");
+  await expect(membersStatus(page)).toHaveText("");
+  expect(adds, "nothing sent").toEqual([]);
+});
+
+test("Role change: Make Viewer on an Editor sends the version read, shows ‹name› is now a Viewer., reads the members again, and that member signed in elsewhere sees Viewer on their projects list (criterion 3; D-7, D-11; deferred rows I1, I8)", async ({ page, browser, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "role", testInfo, "Rol Role");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Role"], testInfo));
+  const member = await standardFor(playwright, origin, "rolemember", testInfo, "Rom Member");
+  const stored = await asSecond(playwright, origin, async (api) => {
+    await api.addMember(project.id, member.email, "editor");
+    return api.member(project.id, member.email);
+  });
+  await openMembers(page, origin, admin, project);
+  await expectRow(page, member, { role: "Editor", state: "Active" });
+  const changes = watchRequests(page, ROLE_API, "POST");
+  const reads = watchRequests(page, MEMBERS_API, "GET");
+  await rowButton(page, "Make Viewer", member).click();
+  await expect(membersStatus(page)).toHaveText(`${member.name} is now a Viewer.`);
+  await expect(membersStatus(page)).toBeFocused();
+  await expectRow(page, member, { role: "Viewer", state: "Active" });
+  await expect(rowButton(page, "Make Editor", member)).toBeVisible();
+  await expect(rowButton(page, "Make Viewer", member)).toHaveCount(0);
+  expect(changes, "one role change").toHaveLength(1);
+  expect(changes[0], "the role change carries the version read").toEqual({ accountId: expect.any(String), projectId: project.id, memberId: stored.accountId, role: "viewer", version: stored.version });
+  await expect.poll(() => reads.length, { message: "the members read again after the change (D-11)" }).toBeGreaterThan(0);
+
+  // The member, signed in elsewhere, sees the new role on their projects list (accepted limit 1.8 row 23).
+  const elsewhere = await browser.newContext({ ignoreHTTPSErrors: true });
+  try {
+    const other = await elsewhere.newPage();
+    await signInThroughApi(elsewhere, origin, member);
+    await other.goto(`${origin}/projects`);
+    const link = other.locator(`a[href="/projects/${project.id}"]`);
+    const row = other.locator(".projects-list li", { has: link });
+    await expect(row.locator("a")).toHaveText(project.name);
+    await expect(row.locator(".projects-role")).toHaveText("Your role: Viewer");
+  } finally {
+    await elsewhere.close();
+  }
+});
+
+test("Administrator: a fresh administrator added as Viewer and oneself added are listed with the Administrator chip and their role; the person list marks administrators; Make Editor works on them (D-9, Kevin's; deferred row I4)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "admin", testInfo, "Adm Self");
+  const other = await administratorFor(playwright, origin, "adminother", testInfo, "Ado Other Administrator");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Administrators"], testInfo));
+  await openMembers(page, origin, admin, project);
+  await expect(page.getByText(ADMINISTRATORS_LINE, { exact: true })).toBeVisible();
+  await expect(personField(page).locator("option", { hasText: optionText(other, true) })).toHaveCount(1);
+  await expect(personField(page).locator("option", { hasText: optionText(admin, true) })).toHaveCount(1);
+
+  await personField(page).selectOption({ label: optionText(other, true) });
+  await expect(roleRadio(page, "Viewer")).toBeChecked();
+  await addButton(page).click();
+  await expect(membersStatus(page)).toHaveText(`${other.name} was added as a Viewer.`);
+  await expectRow(page, other, { role: "Viewer", state: "Active" });
+  await expect(rowFor(page, other).locator("th .users-role")).toHaveText("Administrator");
+
+  await settled(page);
+  await personField(page).selectOption({ label: optionText(admin, true) });
+  await roleRadio(page, "Editor").check();
+  await addButton(page).click();
+  await expect(membersStatus(page)).toHaveText(`${admin.name} was added as an Editor.`);
+  await expectRow(page, admin, { role: "Editor", state: "Active" });
+  await expect(rowFor(page, admin).locator("th .users-role")).toHaveText("Administrator");
+
+  await settled(page);
+  await rowButton(page, "Make Editor", other).click();
+  await expect(membersStatus(page)).toHaveText(`${other.name} is now an Editor.`);
+  await expectRow(page, other, { role: "Editor", state: "Active" });
+  await expectAccessible(page);
+});
+
+test("Deactivated: a member deactivated through the routes shows the Deactivated chip and Make Editor works; a deactivated account is not in the person list (D-13)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "deactivated", testInfo, "Dea Deactivated");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Deactivated"], testInfo));
+  const member = await standardFor(playwright, origin, "deactivatedmember", testInfo, "Dem Member");
+  const outsider = await standardFor(playwright, origin, "deactivatedoutsider", testInfo, "Deo Outsider");
+  await asSecond(playwright, origin, async (api) => {
+    await api.addMember(project.id, member.email, "viewer");
+    await api.deactivate(member.email);
+    await api.deactivate(outsider.email);
+  });
+  await openMembers(page, origin, admin, project);
+  await expectRow(page, member, { role: "Viewer", state: "Deactivated" });
+  await expect(personField(page).locator("option", { hasText: outsider.email })).toHaveCount(0);
+  await expect(personField(page).locator("option", { hasText: member.email })).toHaveCount(0);
+  await rowButton(page, "Make Editor", member).click();
+  await expect(membersStatus(page)).toHaveText(`${member.name} is now an Editor.`);
+  await expectRow(page, member, { role: "Editor", state: "Deactivated" });
+  await expectAccessible(page);
+});
+
+test("Stale role: a role changed through the API after the page's read is refused membership_changed with Read again; Read again shows the new state, clears the line and focuses Members (D-12)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "stalerole", testInfo, "Str Stale Role");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Stale Role"], testInfo));
+  const member = await standardFor(playwright, origin, "stalerolemember", testInfo, "Srm Member");
+  await asSecond(playwright, origin, (api) => api.addMember(project.id, member.email, "editor"));
+  await openMembers(page, origin, admin, project);
+  await expectRow(page, member, { role: "Editor", state: "Active" });
+  await asSecond(playwright, origin, (api) => api.setMemberRole(project.id, member.email, "viewer"));
+  const changes = watchRequests(page, ROLE_API, "POST");
+  await rowButton(page, "Make Viewer", member).click();
+  await expect(membersStatus(page)).toHaveText(`Not saved: ${MEMBERSHIP_CHANGED}`);
+  await expect(membersStatus(page)).toBeFocused();
+  await expect(readAgainButton(page)).toBeVisible();
+  // Not read again by itself: the row still shows what the page read.
+  await expectRow(page, member, { role: "Editor", state: "Active" });
+  expect(changes, "sent once, never again").toHaveLength(1);
+  await readAgainButton(page).click();
+  await expectRow(page, member, { role: "Viewer", state: "Active" });
+  await expect(membersStatus(page)).toHaveText("");
+  await expect(readAgainButton(page)).toHaveCount(0);
+  await expect(membersHeading(page)).toBeFocused();
+  expect(changes, "Read again sends no change").toHaveLength(1);
+});
+
+test("Stale add, Choice gone: a person added through the API after the page's read is refused member_exists with Read again, the choice kept; Read again resets the choice to Choose a person, keeps the role, clears the line and focuses Members (D-6, D-12; deferred row I9)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "staleadd", testInfo, "Sta Stale Add");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Stale Add"], testInfo));
+  const person = await standardFor(playwright, origin, "staleaddperson", testInfo, "Sap Person");
+  await openMembers(page, origin, admin, project);
+  await personField(page).selectOption({ label: optionText(person) });
+  const chosen = await personField(page).inputValue();
+  await roleRadio(page, "Editor").check();
+  await asSecond(playwright, origin, (api) => api.addMember(project.id, person.email, "viewer"));
+  const adds = watchRequests(page, MEMBERS_API, "POST");
+  await addButton(page).click();
+  await expect(membersStatus(page)).toHaveText(`Not saved: ${MEMBER_EXISTS}`);
+  await expect(membersStatus(page)).toBeFocused();
+  await expect(readAgainButton(page)).toBeVisible();
+  await expect(personField(page)).toHaveValue(chosen);
+  await expect(roleRadio(page, "Editor")).toBeChecked();
+  expect(adds, "sent once, never again").toHaveLength(1);
+
+  await readAgainButton(page).click();
+  await expectRow(page, person, { role: "Viewer", state: "Active" });
+  await expect(personField(page)).toHaveValue("");
+  await expect(personField(page).locator("option", { hasText: person.email })).toHaveCount(0);
+  await expect(roleRadio(page, "Editor")).toBeChecked();
+  await expect(membersStatus(page)).toHaveText("");
+  await expect(membersHeading(page)).toBeFocused();
+  expect(adds, "Read again sends no add").toHaveLength(1);
+});
+
+test("Deactivated meanwhile: a person deactivated through the API after the page's read is refused account_deactivated with Read again (D-12, D-13)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "meanwhile", testInfo, "Mea Meanwhile");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Meanwhile"], testInfo));
+  const person = await standardFor(playwright, origin, "meanwhileperson", testInfo, "Mep Person");
+  await openMembers(page, origin, admin, project);
+  await personField(page).selectOption({ label: optionText(person) });
+  await asSecond(playwright, origin, (api) => api.deactivate(person.email));
+  await addButton(page).click();
+  await expect(membersStatus(page)).toHaveText(`Not saved: ${ACCOUNT_DEACTIVATED}`);
+  await expect(readAgainButton(page)).toBeVisible();
+  await readAgainButton(page).click();
+  await expect(personField(page).locator("option", { hasText: person.email })).toHaveCount(0);
+  await expect(personField(page)).toHaveValue("");
+});
+
+test("Demoted: the page's administrator demoted through the API, then a role change, shows Not saved: access changed., reads the session, and the page stays (D-12; story 1.10's D-17)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "demoted", testInfo, "Dmt Demoted");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Demoted"], testInfo));
+  const member = await standardFor(playwright, origin, "demotedmember", testInfo, "Dmm Member");
+  await asSecond(playwright, origin, (api) => api.addMember(project.id, member.email, "editor"));
+  await openMembers(page, origin, admin, project);
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "standard"));
+  const sessionReads = watchRequests(page, SESSION_PATH, "GET");
+  const changes = watchRequests(page, ROLE_API, "POST");
+  await rowButton(page, "Make Viewer", member).click();
+  await expect(membersStatus(page)).toHaveText(ACCESS_CHANGED_LINE);
+  await expect.poll(() => sessionReads.length, { message: "the refusal brought a session read" }).toBeGreaterThan(0);
+  await menuOffersAdministration(page, false, "the menu lost Administration");
+  // The page stays as it is (the latch): the table, its row and the line.
+  await expectRow(page, member, { role: "Editor", state: "Active" });
+  await expect(membersStatus(page)).toHaveText(ACCESS_CHANGED_LINE);
+  await expect(page.getByText(STANDARD_ONLY)).toHaveCount(0);
+  expect(changes, "sent once, never again").toHaveLength(1);
+});
+
+test("Demoted, Try again: with the members read failed, the page's administrator demoted, Try again shows the standard user's text, not Project not found (D-1)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "demotedretry", testInfo, "Dtr Demoted Retry");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Demoted Retry"], testInfo));
+  await page.route(pathIs(MEMBERS_API), (route) => (route.request().method() === "GET"
+    ? route.fulfill(jsonReply({ error: { code: "internal_error", message: "x" } }, 500))
+    : route.fallback()));
+  await openAt(page, origin, admin, membersPath(project.id));
+  const failure = page.getByRole("alert").filter({ hasText: MEMBERS_FAILED });
+  await expect(failure).toHaveText(`${MEMBERS_FAILED}Try again`);
+  await page.unroute(pathIs(MEMBERS_API));
+  await page.evaluate(() => { window.__notReloaded = true; });
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "standard"));
+  const sessionReads = watchRequests(page, SESSION_PATH, "GET");
+  await failure.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText(STANDARD_ONLY, { exact: true })).toBeVisible();
+  await expect(page.locator(".administration-section").getByRole("link", { name: "Go to Projects" })).toHaveAttribute("href", "/projects");
+  await expect(page.getByText("Project not found")).toHaveCount(0);
+  await expect(page.getByText(PROJECT_NOT_FOUND)).toHaveCount(0);
+  await expect(membersTable(page)).toHaveCount(0);
+  await expect(personField(page)).toHaveCount(0);
+  await expect.poll(() => sessionReads.length, { message: "the refusal brought a session read" }).toBeGreaterThan(0);
+  await menuOffersAdministration(page, false, "the menu lost Administration");
+
+  // Promoted again: a session read shows the role's rise, and the page reads everything again,
+  // without a reload (D-1).
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "administrator"));
+  await reread(page);
+  await expect(projectHeading(page, project.name)).toBeVisible();
+  await expect(membersHeading(page)).toBeVisible();
+  await expect(page.getByText(EMPTY, { exact: true })).toBeVisible();
+  await expect(personField(page)).toBeVisible();
+  await expect(page.getByText(STANDARD_ONLY)).toHaveCount(0);
+  expect(await page.evaluate(() => window.__notReloaded === true), "the page did not reload").toBe(true);
+});
+
+test("People read fails: with /api/v1/accounts answering 500, its line and Try again show, members show no chip and the table still works; Try again brings the form and the chip (D-6, D-9)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "peoplefails", testInfo, "Pef People Fails");
+  const other = await administratorFor(playwright, origin, "peoplefailsadmin", testInfo, "Pfa Administrator Member");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["People Fails"], testInfo));
+  await asSecond(playwright, origin, (api) => api.addMember(project.id, other.email, "editor"));
+  await page.route(pathIs(ACCOUNTS_API), (route) => route.fulfill(jsonReply({ error: { code: "internal_error", message: "x" } }, 500)));
+  await openAt(page, origin, admin, membersPath(project.id));
+  const failure = page.getByRole("alert").filter({ hasText: PEOPLE_FAILED });
+  await expect(failure).toHaveText(`${PEOPLE_FAILED}Try again`);
+  await expect(personField(page)).toHaveCount(0);
+  await expectRow(page, other, { role: "Editor", state: "Active" });
+  await expect(rowFor(page, other).locator(".users-role")).toHaveCount(0);
+  await expectAccessible(page);
+  // The members table still works.
+  await rowButton(page, "Make Viewer", other).click();
+  await expect(membersStatus(page)).toHaveText(`${other.name} is now a Viewer.`);
+  await expectRow(page, other, { role: "Viewer", state: "Active" });
+  await settled(page);
+  await page.unroute(pathIs(ACCOUNTS_API));
+  await page.getByRole("alert").filter({ hasText: PEOPLE_FAILED }).getByRole("button", { name: "Try again" }).click();
+  await expect(personField(page)).toBeVisible();
+  await expect(page.getByText(PEOPLE_FAILED)).toHaveCount(0);
+  await expect(rowFor(page, other).locator("th .users-role")).toHaveText("Administrator");
+});
+
+test("Members read pending: with the members read held and the people answered, the add form is held until the members read answers (D-6)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "pending", testInfo, "Pen Pending");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Pending"], testInfo));
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(pathIs(MEMBERS_API), async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    await held;
+    return route.continue();
+  });
+  const people = page.waitForResponse((response) => new URL(response.url()).pathname === ACCOUNTS_API);
+  await openAt(page, origin, admin, membersPath(project.id));
+  expect((await people).status(), "the people read answered").toBe(200);
+  await expect(projectHeading(page, project.name)).toBeVisible();
+  await expect(page.getByText("Loading members…", { exact: true })).toBeVisible();
+  await expect(page.getByText("Loading people…")).toHaveCount(0);
+  await expect(personField(page)).toHaveCount(0);
+  await expect(addButton(page)).toHaveCount(0);
+  release();
+  await expect(personField(page)).toBeVisible();
+  await expect(page.getByText(EMPTY, { exact: true })).toBeVisible();
+  await page.unroute(pathIs(MEMBERS_API));
+});
+
+test("Same names: two members with one name have row buttons whose accessible names differ by email (D-7)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "samenames", testInfo, "San Same Names");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Same Names"], testInfo));
+  const first = await standardFor(playwright, origin, "samenames1", testInfo, "Sam Alike");
+  const second = await standardFor(playwright, origin, "samenames2", testInfo, "Sam Alike");
+  await asSecond(playwright, origin, async (api) => {
+    await api.addMember(project.id, first.email, "editor");
+    await api.addMember(project.id, second.email, "editor");
+  });
+  await openMembers(page, origin, admin, project);
+  await expect(rowButton(page, "Make Viewer", first)).toHaveCount(1);
+  await expect(rowButton(page, "Make Viewer", second)).toHaveCount(1);
+  await expect(membersTable(page).getByRole("button", { name: `Make Viewer: ${first.name}`, exact: false })).toHaveCount(2);
+  await rowButton(page, "Make Viewer", second).click();
+  await expect(membersStatus(page)).toHaveText(`${second.name} is now a Viewer.`);
+  await expectRow(page, second, { role: "Viewer", state: "Active" });
+  await expectRow(page, first, { role: "Editor", state: "Active" });
+});
+
+test("Unknown project: an address with an id no project has shows Project not found, project_not_found's message and Back to Projects (D-5; axe)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "unknown", testInfo, "Unk Unknown");
+  await openAt(page, origin, admin, membersPath("00000000-0000-4000-8000-00000000dead"));
+  await expect(page.getByRole("heading", { name: "Project not found", exact: true, level: 2 })).toBeVisible();
+  await expect(page.getByText(PROJECT_NOT_FOUND, { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to Projects", exact: true })).toHaveAttribute("href", PROJECTS_PATH);
+  await expect(personField(page)).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Open project" })).toHaveCount(0);
+  await expectAccessible(page);
+});
+
+test("Read fails: a members read answered 500 shows its line and Try again; Try again reads again and shows the members, focus on Members (D-5)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "readfails", testInfo, "Ref Read Fails");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Read Fails"], testInfo));
+  const member = await standardFor(playwright, origin, "readfailsmember", testInfo, "Rfm Member");
+  await asSecond(playwright, origin, (api) => api.addMember(project.id, member.email, "viewer"));
+  let failing = true;
+  await page.route(pathIs(MEMBERS_API), (route) => (route.request().method() === "GET" && failing
+    ? route.fulfill(jsonReply({ error: { code: "internal_error", message: "x" } }, 500))
+    : route.fallback()));
+  await openAt(page, origin, admin, membersPath(project.id));
+  const failure = page.getByRole("alert").filter({ hasText: MEMBERS_FAILED });
+  await expect(failure).toHaveText(`${MEMBERS_FAILED}Try again`);
+  await expect(membersTable(page)).toHaveCount(0);
+  await expect(personField(page)).toHaveCount(0);
+  await expectAccessible(page);
+  failing = false;
+  await failure.getByRole("button", { name: "Try again" }).click();
+  await expectRow(page, member, { role: "Viewer", state: "Active" });
+  await expect(membersHeading(page)).toBeFocused();
+  await expect(page.getByText(MEMBERS_FAILED)).toHaveCount(0);
+  await expect(personField(page)).toBeVisible();
+  await page.unroute(pathIs(MEMBERS_API));
+});
+
+test("Project read fails: a project read answered 500 shows its line and Try again; Try again reads it again, and the heading shows the project's name, focused (D-5)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "projectfails", testInfo, "Prf Project Fails");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Project Fails"], testInfo));
+  let failing = true;
+  await page.route(pathIs("/api/v1/project"), (route) => (route.request().method() === "GET" && failing
+    ? route.fulfill(jsonReply({ error: { code: "internal_error", message: "x" } }, 500))
+    : route.fallback()));
+  await openAt(page, origin, admin, membersPath(project.id));
+  const failure = page.getByRole("alert").filter({ hasText: PROJECT_FAILED });
+  await expect(failure).toHaveText(`${PROJECT_FAILED}Try again`);
+  await expect(projectHeading(page, project.name)).toHaveCount(0);
+  // The rest of the page still works.
+  await expect(page.getByText(EMPTY, { exact: true })).toBeVisible();
+  failing = false;
+  await failure.getByRole("button", { name: "Try again" }).click();
+  await expect(projectHeading(page, project.name)).toBeVisible();
+  await expect(projectHeading(page, project.name)).toBeFocused();
+  await expect(page.getByText(PROJECT_FAILED)).toHaveCount(0);
+  await page.unroute(pathIs("/api/v1/project"));
+});
+
+test("Cap and no one left (people read modified): truncated with no one left shows the cap line and no Person; truncated with people left shows the form with the cap line; not truncated with no one left shows Everyone who can be added is already a member. (D-6)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "cap", testInfo, "Cap Capped People");
+  const [project] = await secondServerProjects(playwright, origin, namesFor(["Cap"], testInfo));
+  // `keep` decides which accounts the people read answers; the members read is real (the project has none).
+  let answer = { truncated: true, keep: () => false };
+  await page.route(pathIs(ACCOUNTS_API), async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.accounts = body.accounts.filter((entry) => answer.keep(entry));
+    body.accountsTruncated = answer.truncated;
+    return route.fulfill({ response, json: body });
+  });
+
+  // (1) Truncated, no one left: the cap line instead of the form.
+  await openMembers(page, origin, admin, project);
+  await expect(page.getByText(PEOPLE_CAPPED, { exact: true })).toBeVisible();
+  await expect(page.getByText(NONE_LEFT)).toHaveCount(0);
+  await expect(personField(page)).toHaveCount(0);
+
+  // (2) Truncated, people left (the administrator alone): the form, with the cap line under it.
+  answer = { truncated: true, keep: (entry) => entry.email === admin.email };
+  await page.reload();
+  await expect(personField(page)).toBeVisible();
+  await expect(personField(page).locator("option", { hasText: admin.email })).toHaveCount(1);
+  await expect(page.locator(".project-members-form").getByText(PEOPLE_CAPPED, { exact: true })).toBeVisible();
+  await expect(page.getByText(NONE_LEFT)).toHaveCount(0);
+
+  // (3) Not truncated, no one left: "Everyone who can be added is already a member."
+  answer = { truncated: false, keep: () => false };
+  await page.reload();
+  await expect(page.getByText(NONE_LEFT, { exact: true })).toBeVisible();
+  await expect(page.getByText(PEOPLE_CAPPED)).toHaveCount(0);
+  await expect(personField(page)).toHaveCount(0);
+  await page.unroute(pathIs(ACCOUNTS_API));
+});

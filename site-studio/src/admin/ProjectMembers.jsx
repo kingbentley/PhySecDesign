@@ -1,0 +1,507 @@
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { projectPath } from '../projects/projectAddress.js';
+import { readProject } from '../projects/projectsClient.js';
+import { PROJECTS_PATH, userPath } from './administrationAddress.js';
+import { readUsers } from './usersClient.js';
+import { RoleChip, StateChip } from './UsersTable.jsx';
+import {
+  MEMBERS_MESSAGES as TEXT, addedDate, memberRoleText, offeredPeople, otherRole, readMembers, sendMemberChange,
+} from './membersClient.js';
+
+// A project's members (S-31; story 1.12, spec 3a; CAP-3, CAP-6; D-1, D-5 to D-7, D-9, D-11 to D-13,
+// D-18; criterion 3). Shown by AdministrationPage at /administration/projects/<id>, in place of the
+// Projects table, only for a page opened by an administrator (story 1.10's D-17 latch), keyed by the
+// project's id.
+//
+// Reads (D-5, D-6, D-1): on mount, side by side, the project (story 1.7's `project` read, which an
+// administrator passes as Editor), its members (story 1.8's `projectMembers`) and the people (story
+// 1.10's Users read). Each shows its loading line while out and its failure line with Try again.
+// `project_not_found` shows "Project not found", unless the members read answered
+// `administrator_only` (a demoted non-member also gets `project_not_found` from the project read):
+// then, as for any read answered `administrator_only`, the standard user's text shows in place of the
+// page and the session is read. The add form is held until the members read has answered, so members
+// can be left out of the person list (D-6).
+//
+// Changes (D-7, D-11, D-12): Add, and one Make Editor / Make Viewer button per row, each sent once
+// through `membersClient.js` and never again, a role change with the version the row was read at.
+// After every change that answers with success the members and the people are read again, and that
+// read is what the table shows (D-11): the reply gives only the status line's name and role. A stale
+// refusal ("Not saved: ‹message›") offers Read again, which reads both again, clears the line and
+// gives focus to the Members heading; the choice in the add form is kept until a read shows the
+// chosen person is no longer offered. `administrator_only` is "Not saved: access changed." with the
+// session read, and the page stays (story 1.10's D-17). Spec 3b adds Remove, the no-answer landed
+// check, the `refresh` signal and their tests.
+//
+// One status line (`role="status"`, class `project-members-status`), always rendered; it takes focus
+// after a reply, except a field check ("Choose a person."), which focuses Person. Focus moves in a
+// layout effect, as the element appears, and never behind an open dialog (`aria-modal`).
+
+/**
+ * `projectId` is the project's identifier from the address; `account` is `{ name, role, accountId }`
+ * as the session shows it; `standardOnly` the standard user's text and link, shown in place of the
+ * page after a read answered `administrator_only`.
+ */
+export function ProjectMembers({ projectId, account, standardOnly, onSessionLost, onAccountChanged }) {
+  // { state: 'loading' } | { state: 'failed', message } | { state: 'notFound', message } | { state: 'loaded', name }
+  const [project, setProject] = useState({ state: 'loading' });
+  // { state: 'loading' } | { state: 'failed', message } | { state: 'notFound', message } | { state: 'loaded', members }
+  const [members, setMembers] = useState({ state: 'loading' });
+  // { state: 'loading' } | { state: 'failed', message } | { state: 'loaded', accounts, accountsTruncated }
+  const [people, setPeople] = useState({ state: 'loading' });
+  const [adminOnly, setAdminOnly] = useState(false);
+  // A change answered `project_not_found`: the project is gone (D-12); its message.
+  const [gone, setGone] = useState(null);
+  // { message, readAgain, at } | null
+  const [status, setStatus] = useState(null);
+  const [chosen, setChosen] = useState('');
+  const [role, setRole] = useState('viewer');
+  const [personError, setPersonError] = useState(false);
+  // What is out: 'add', 'read', or the account id of the row whose change was sent; null when nothing.
+  const [sending, setSending] = useState(null);
+  const inFlight = useRef(false);
+
+  const live = useRef(true);
+  const projectGeneration = useRef(0);
+  const membersGeneration = useRef(0);
+  const peopleGeneration = useRef(0);
+  const headingId = useId();
+  const membersHeadingId = useId();
+  const addHeadingId = useId();
+  const personId = useId();
+  const personErrorId = useId();
+  const roleName = useId();
+  const heading = useRef(null);
+  const membersHeading = useRef(null);
+  const addHeading = useRef(null);
+  const statusLine = useRef(null);
+  const personField = useRef(null);
+  const projectRetry = useRef(null);
+  const membersRetry = useRef(null);
+  const peopleRetry = useRef(null);
+  const standardArea = useRef(null);
+  // Where focus goes once the next view is drawn; setting it draws again, so it is never missed.
+  const focusAfter = useRef(null);
+  const [, setFocusRequest] = useState(0);
+  const requestFocus = useCallback((target) => {
+    focusAfter.current = target;
+    setFocusRequest((count) => count + 1);
+  }, []);
+  const sessionLostNow = useRef(onSessionLost);
+  sessionLostNow.current = onSessionLost;
+  const accountChangedNow = useRef(onAccountChanged);
+  accountChangedNow.current = onAccountChanged;
+  const sessionLost = useCallback((message) => sessionLostNow.current?.(message) ?? Promise.resolve(null), []);
+
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+
+  /** A read answered `administrator_only` (D-1): the standard user's text in place of the page, and the session read. */
+  const demoted = useCallback(() => {
+    setAdminOnly(true);
+    setStatus(null);
+    accountChangedNow.current?.();
+  }, []);
+
+  /**
+   * The failure line's text for a read that did not answer as asked: for a lost session, the session
+   * read's message (story 1.9's D-10), else `fallback`; null when a newer read replaced it meanwhile.
+   */
+  const failureText = useCallback(async (outcome, fallback, isCurrent) => {
+    if (outcome.kind === 'accountChanged') accountChangedNow.current?.();
+    if (outcome.kind !== 'signedOut') return fallback;
+    const lost = await sessionLost(outcome.message);
+    if (!live.current || !isCurrent()) return null;
+    return lost || fallback;
+  }, [sessionLost]);
+
+  /** Reads the project's name; answers the outcome's kind, or null when a newer read replaced it. */
+  const readProjectPart = useCallback(async () => {
+    const mine = ++projectGeneration.current;
+    const isCurrent = () => mine === projectGeneration.current;
+    const outcome = await readProject(projectId);
+    if (!live.current || !isCurrent()) return null;
+    if (outcome.kind === 'found') setProject({ state: 'loaded', name: outcome.project.name });
+    else if (outcome.kind === 'notFound') setProject({ state: 'notFound', message: outcome.message });
+    else {
+      const message = await failureText(outcome, TEXT.projectFailed, isCurrent);
+      if (message === null) return null;
+      setProject({ state: 'failed', message });
+    }
+    return outcome.kind;
+  }, [projectId, failureText]);
+
+  /** Reads the members; answers the outcome's kind, or null when a newer read replaced it. */
+  const readMembersPart = useCallback(async () => {
+    const mine = ++membersGeneration.current;
+    const isCurrent = () => mine === membersGeneration.current;
+    const outcome = await readMembers(projectId);
+    if (!live.current || !isCurrent()) return null;
+    if (outcome.kind === 'members') setMembers({ state: 'loaded', members: outcome.members });
+    else if (outcome.kind === 'adminOnly') demoted();
+    else if (outcome.kind === 'projectGone') setMembers({ state: 'notFound', message: outcome.message });
+    else {
+      const message = await failureText(outcome, TEXT.membersFailed, isCurrent);
+      if (message === null) return null;
+      setMembers({ state: 'failed', message });
+    }
+    return outcome.kind;
+  }, [projectId, demoted, failureText]);
+
+  /** Reads the people the add form offers (D-6); answers the outcome's kind, or null when a newer read replaced it. */
+  const readPeoplePart = useCallback(async () => {
+    const mine = ++peopleGeneration.current;
+    const isCurrent = () => mine === peopleGeneration.current;
+    const outcome = await readUsers();
+    if (!live.current || !isCurrent()) return null;
+    if (outcome.kind === 'users') setPeople({ state: 'loaded', accounts: outcome.accounts, accountsTruncated: outcome.accountsTruncated });
+    else if (outcome.kind === 'adminOnly') demoted();
+    else {
+      const message = await failureText(outcome, TEXT.peopleFailed, isCurrent);
+      if (message === null) return null;
+      setPeople({ state: 'failed', message });
+    }
+    return outcome.kind;
+  }, [demoted, failureText]);
+
+  /** Reads the members and the people again, in place (D-11); answers both kinds. */
+  const readLists = useCallback(() => Promise.all([readMembersPart(), readPeoplePart()]), [readMembersPart, readPeoplePart]);
+
+  // The first reads, side by side, as the page mounts (D-5).
+  useEffect(() => {
+    readProjectPart();
+    readMembersPart();
+    readPeoplePart();
+  }, [readProjectPart, readMembersPart, readPeoplePart]);
+
+  // Promoted again after a read answered `administrator_only`: everything is read again, at once
+  // (D-1). Only on the role's rise, so a session read that still shows the old role cannot start a
+  // loop of reads.
+  const isAdministrator = account.role === 'administrator';
+  const shownRole = useRef(isAdministrator);
+  useEffect(() => {
+    const rose = isAdministrator && !shownRole.current;
+    shownRole.current = isAdministrator;
+    if (!rose || !adminOnly) return;
+    setAdminOnly(false);
+    setProject({ state: 'loading' });
+    setMembers({ state: 'loading' });
+    setPeople({ state: 'loading' });
+    readProjectPart();
+    readMembersPart();
+    readPeoplePart();
+  }, [isAdministrator, adminOnly, readProjectPart, readMembersPart, readPeoplePart]);
+
+  // The people the add form offers, once both lists have answered (D-6).
+  const offered = members.state === 'loaded' && people.state === 'loaded' ? offeredPeople(people.accounts, members.members) : null;
+  // After any read, a chosen person no longer offered resets the choice; the role is kept (D-6).
+  // While a list is out (none offered yet) the choice stays.
+  const choiceGone = Boolean(offered && chosen && !offered.some((entry) => entry.id === chosen));
+  useEffect(() => {
+    if (choiceGone) setChosen('');
+  }, [choiceGone]);
+
+  // Focus after a reply: a layout effect, as the element appears, never behind an open dialog (the
+  // request is dropped then, and the dialog sets focus when it closes). A target that is not drawn
+  // (the page was replaced by the standard user's text) gives focus to what replaced it.
+  useLayoutEffect(() => {
+    const target = focusAfter.current;
+    if (!target) return;
+    focusAfter.current = null;
+    if (document.querySelector('[aria-modal="true"]')) return;
+    const elements = {
+      status: statusLine, heading, members: membersHeading, add: addHeading, person: personField,
+      projectRetry, membersRetry, peopleRetry,
+    };
+    const element = elements[target]?.current ?? standardArea.current ?? heading.current;
+    element?.focus();
+  });
+
+  /** Sends one change; its outcome on the status line, then, after a success, the lists read again (D-11, D-12). */
+  async function sendChange(change, { memberId, role: newRole, version }) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setSending(change === 'add' ? 'add' : memberId);
+    setStatus(null);
+    setPersonError(false);
+    try {
+      let lost = null;
+      const result = await sendMemberChange(change, { accountId: account.accountId, projectId, memberId, role: newRole, version });
+      if (result.kind === 'signedOut') lost = (await sessionLost(result.message)) ?? null;
+      if (result.kind === 'adminOnly' || result.kind === 'accountChanged') accountChangedNow.current?.();
+      if (!live.current) return;
+      const show = (message, readAgain = false) => {
+        setStatus({ message, readAgain, at: Date.now() });
+        requestFocus('status');
+      };
+      switch (result.kind) {
+        case 'changed':
+          show(change === 'add' ? TEXT.status.added(result.member.name, result.member.role) : TEXT.status.role(result.member.name, result.member.role));
+          if (change === 'add') {
+            setChosen('');
+            setRole('viewer');
+          }
+          setSending('read');
+          // The table shows what the read answers, not the reply (D-11); held like the change, so a
+          // press meanwhile cannot send a version the read is about to replace.
+          await readLists();
+          return;
+        case 'stale':
+          show(result.message, true);
+          return;
+        case 'projectGone':
+          setGone(result.message);
+          requestFocus('heading');
+          return;
+        case 'signedOut':
+          if (lost) show(lost);
+          return;
+        case 'noAnswer':
+          // The change may have landed: the members are read again (spec 3b adds the landed check).
+          show(result.message);
+          setSending('read');
+          await readLists();
+          return;
+        default:
+          // adminOnly ("Not saved: access changed.", the page stays), accountChanged and refused.
+          show(result.message);
+      }
+    } finally {
+      inFlight.current = false;
+      if (live.current) setSending(null);
+    }
+  }
+
+  function add(event) {
+    event.preventDefault();
+    if (inFlight.current) return;
+    if (!chosen) {
+      // A field check (D-12): nothing is sent; focus goes to Person.
+      setStatus(null);
+      setPersonError(true);
+      requestFocus('person');
+      return;
+    }
+    sendChange('add', { memberId: chosen, role });
+  }
+
+  function changeRole(member) {
+    sendChange('role', { memberId: member.accountId, role: otherRole(member.role), version: member.version });
+  }
+
+  /** A stale refusal's Read again (D-12): the members and the people, then the line clears and focus goes to Members. */
+  async function readAgain() {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setSending('read');
+    let membersKind = null;
+    try {
+      [membersKind] = await readLists();
+    } finally {
+      inFlight.current = false;
+      if (live.current) setSending(null);
+    }
+    if (!live.current) return;
+    setStatus(null);
+    const answered = membersKind === 'members' || membersKind === 'projectGone' || membersKind === 'adminOnly';
+    requestFocus(answered ? 'members' : 'membersRetry');
+  }
+
+  /** A part's Try again: that read again, focus on its heading, or on the failure's own Try again. */
+  async function retry(setPart, readPart, headingTarget, retryTarget) {
+    setPart({ state: 'loading' });
+    const kind = await readPart();
+    if (!live.current || kind === null) return;
+    const answered = kind === 'found' || kind === 'notFound' || kind === 'members' || kind === 'projectGone' || kind === 'users' || kind === 'adminOnly';
+    requestFocus(answered ? headingTarget : retryTarget);
+  }
+
+  const statusArea = (
+    <div className="project-members-status-area">
+      <div ref={statusLine} className="project-members-status" role="status" tabIndex={-1}>
+        {status && <p key={status.at}>{status.message}</p>}
+      </div>
+      {status?.readAgain && (
+        <button type="button" className="users-button secondary" aria-disabled={sending ? 'true' : undefined} onClick={readAgain}>{TEXT.readAgain}</button>
+      )}
+    </div>
+  );
+
+  if (adminOnly) {
+    return (
+      <div className="administration-section project-members">
+        <div ref={standardArea} role="status" tabIndex={-1} className="project-members-standard">{standardOnly}</div>
+        {statusArea}
+      </div>
+    );
+  }
+
+  // Project not found (D-5, D-12): the project read or the members read answered `project_not_found`,
+  // or a change did. The project read's answer waits for the members read, which may answer
+  // `administrator_only` instead (D-1).
+  const notFoundMessage = gone
+    ?? (members.state === 'notFound' ? members.message : null)
+    ?? (project.state === 'notFound' && members.state !== 'loading' && members.state !== 'failed' ? project.message : null);
+  if (notFoundMessage !== null) {
+    return (
+      <section className="administration-section project-members" aria-labelledby={headingId}>
+        <h2 id={headingId} ref={heading} tabIndex={-1}>{TEXT.notFoundHeading}</h2>
+        <p className="project-members-missing">{notFoundMessage}</p>
+        <p className="projects-admin-back"><a href={PROJECTS_PATH}>{TEXT.backToProjects}</a></p>
+        {statusArea}
+      </section>
+    );
+  }
+
+  const busy = sending !== null;
+  const peopleById = new Map(people.state === 'loaded' ? people.accounts.map((entry) => [entry.id, entry]) : []);
+  const isAdministratorAccount = (accountId) => peopleById.get(accountId)?.role === 'administrator';
+
+  let membersBody;
+  if (members.state === 'loaded') {
+    membersBody = members.members.length === 0
+      ? <p className="projects-admin-quiet">{TEXT.empty}</p>
+      : <MembersTable members={members.members} isAdministratorAccount={isAdministratorAccount} busy={busy} onChangeRole={changeRole}/>;
+  } else if (members.state === 'failed') {
+    membersBody = (
+      <div className="users-failure" role="alert">
+        <p>{members.message}</p>
+        <button ref={membersRetry} type="button" className="users-button secondary" onClick={() => retry(setMembers, readMembersPart, 'members', 'membersRetry')}>{TEXT.tryAgain}</button>
+      </div>
+    );
+  } else {
+    membersBody = <p className="projects-admin-quiet">{TEXT.loadingMembers}</p>;
+  }
+
+  let addBody = null;
+  if (people.state === 'loading') {
+    addBody = <p className="projects-admin-quiet">{TEXT.loadingPeople}</p>;
+  } else if (people.state === 'failed') {
+    addBody = (
+      <div className="users-failure" role="alert">
+        <p>{people.message}</p>
+        <button ref={peopleRetry} type="button" className="users-button secondary" onClick={() => retry(setPeople, readPeoplePart, 'add', 'peopleRetry')}>{TEXT.tryAgain}</button>
+      </div>
+    );
+  } else if (offered && offered.length === 0) {
+    // No one left: the cap line instead when the Users read was cut (D-6).
+    addBody = <p className="projects-admin-quiet">{people.accountsTruncated ? TEXT.peopleCapped : TEXT.noneLeft}</p>;
+  } else if (offered) {
+    addBody = (
+      <form className="project-members-form" onSubmit={add} noValidate>
+        <div className="project-members-field">
+          <label htmlFor={personId}>{TEXT.personLabel}</label>
+          <select
+            id={personId} ref={personField} value={chosen}
+            aria-invalid={personError ? 'true' : undefined} aria-describedby={personError ? personErrorId : undefined}
+            onChange={(event) => {
+              setChosen(event.target.value);
+              if (event.target.value) setPersonError(false);
+            }}
+          >
+            <option value="">{TEXT.choosePerson}</option>
+            {offered.map((entry) => (
+              <option key={entry.id} value={entry.id}>{TEXT.personOption(entry.name, entry.email, entry.role === 'administrator')}</option>
+            ))}
+          </select>
+          {personError && <p id={personErrorId} className="project-members-error">{TEXT.noPerson}</p>}
+        </div>
+        <fieldset className="project-members-roles">
+          <legend>{TEXT.roleLegend}</legend>
+          {['editor', 'viewer'].map((value) => (
+            <label key={value}>
+              <input type="radio" name={roleName} value={value} checked={role === value} onChange={() => setRole(value)}/>
+              {memberRoleText(value)}
+            </label>
+          ))}
+        </fieldset>
+        <div>
+          <button type="submit" className="users-button" aria-disabled={busy ? 'true' : undefined}>{sending === 'add' ? TEXT.adding : TEXT.add}</button>
+        </div>
+        {people.accountsTruncated && <p className="users-capped">{TEXT.peopleCapped}</p>}
+      </form>
+    );
+  }
+  // Otherwise the members read has not answered: the add form is held (D-6).
+
+  return (
+    <section className="administration-section project-members" aria-labelledby={headingId}>
+      <p className="projects-admin-back"><a href={PROJECTS_PATH}>{TEXT.backToProjects}</a></p>
+      <h2 id={headingId} ref={heading} tabIndex={-1}>{project.state === 'loaded' ? project.name : ''}</h2>
+      {project.state === 'loading' && <p className="projects-admin-quiet">{TEXT.loadingProject}</p>}
+      {project.state === 'failed' && (
+        <div className="users-failure" role="alert">
+          <p>{project.message}</p>
+          <button ref={projectRetry} type="button" className="users-button secondary" onClick={() => retry(setProject, readProjectPart, 'heading', 'projectRetry')}>{TEXT.tryAgain}</button>
+        </div>
+      )}
+      <p className="project-members-open"><a href={projectPath(projectId)}>{TEXT.openProject}</a></p>
+      <p className="project-members-note">{TEXT.administratorsLine}</p>
+      {statusArea}
+      <section className="project-members-part" aria-labelledby={membersHeadingId}>
+        <h3 id={membersHeadingId} ref={membersHeading} tabIndex={-1}>{TEXT.membersHeading}</h3>
+        {membersBody}
+      </section>
+      <section className="project-members-part" aria-labelledby={addHeadingId}>
+        <h3 id={addHeadingId} ref={addHeading} tabIndex={-1}>{TEXT.addHeading}</h3>
+        {addBody}
+      </section>
+    </section>
+  );
+}
+
+/**
+ * The members table (D-5, D-9, D-13): Name (a link to the person's detail, D-18, with the
+ * Administrator chip for an administrator the people read holds), Email, Role (text), State (the
+ * Active or Deactivated chip), Added, and the row's Make button, whose accessible name begins with its
+ * label and names the person by name and email (D-7).
+ */
+function MembersTable({ members, isAdministratorAccount, busy, onChangeRole }) {
+  const captionId = useId();
+  return (
+    <div className="users-scroll" role="region" aria-labelledby={captionId} tabIndex={0}>
+      <table className="users-table project-members-table">
+        <caption id={captionId}>{TEXT.caption}</caption>
+        <thead>
+          <tr>
+            {TEXT.columns.map((column) => <th key={column} scope="col">{column}</th>)}
+            <th scope="col"><span className="sr-only">{TEXT.actions}</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {members.map((member) => {
+            const label = member.role === 'editor' ? TEXT.makeViewer : TEXT.makeEditor;
+            return (
+              <tr key={member.accountId}>
+                <th scope="row">
+                  <span className="project-members-name">
+                    <a href={userPath(member.accountId)}>{member.name}</a>
+                    {isAdministratorAccount(member.accountId) && <RoleChip role="administrator"/>}
+                  </span>
+                </th>
+                <td>{member.email}</td>
+                <td>{memberRoleText(member.role)}</td>
+                <td>
+                  {member.active
+                    ? <StateChip kind="active">{TEXT.active}</StateChip>
+                    : <StateChip kind="deactivated">{TEXT.deactivated}</StateChip>}
+                </td>
+                <td>{addedDate(member.addedAt)}</td>
+                <td>
+                  <button
+                    type="button" className="users-button secondary project-members-action"
+                    aria-label={TEXT.rowLabel(label, member.name, member.email)} aria-disabled={busy ? 'true' : undefined}
+                    onClick={() => onChangeRole(member)}
+                  >
+                    {label}
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
