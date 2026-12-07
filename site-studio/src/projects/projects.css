@@ -1,19 +1,9 @@
-/* The projects list (S-28; story 1.7, spec 3). White and teal; text at least 4.5:1; 16 px field;
-   44 px targets on a phone; no sideways scroll at 320 px. The header reuses the prototype's
-   `.app-header` and `.brand`, so the account menu sits and stacks as it does there. */
-body.projects-open{min-width:0;background:#fafbf9}
-.projects-page{min-height:100dvh;display:flex;flex-direction:column;color:#17231f;font-size:15px;line-height:1.45}
-.projects-header{position:relative;justify-content:space-between}
-.projects-header .brand{font-size:24px}
-.projects-main{width:100%;max-width:880px;margin:0 auto;padding:28px 22px 48px;display:flex;flex-direction:column;align-items:flex-start;gap:18px}
-.projects-main h1{font-size:28px;font-weight:700;line-height:1.2}
-.projects-main h1:focus{outline:none}
-.projects-main h1:focus-visible{outline:2px solid #007e73;outline-offset:4px}
-
-/* The testing-only notice (D-12): a note, always shown, not dismissible. */
-.projects-notice{align-self:stretch;display:flex;flex-direction:column;gap:4px;padding:12px 16px;border:2px solid #8a5a00;border-radius:8px;background:#fff8eb;color:#17231f}
-.projects-notice-label{display:flex;align-items:center;gap:8px;font-weight:700}
-.projects-notice-label svg{color:#8a5a00}
+/* Shared by the projects list and Administration's Projects table (story 1.12, spec 2; D-4): the
+   buttons and story 1.7's Create project form (S-28; story 1.7, spec 3; D-9), imported by
+   CreateProjectForm.jsx so a load straight into Administration draws the form styled (review A5).
+   White and teal; text at least 4.5:1; 16 px field; 44 px targets on a phone. The list page's own
+   rules are in projectsList.css, so that page keeps a stylesheet of its own (its chunk and the
+   stylesheet retry of the orchestrator's ruling of 2026-11-30). */
 
 .projects-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 18px;border:0;border-radius:8px;background:#007e73;color:#fff;font-size:15px;font-weight:700}
 .projects-button:hover{background:#006c63}
@@ -31,30 +21,8 @@ body.projects-open{min-width:0;background:#fafbf9}
 .projects-field input:focus-visible{outline:2px solid #007e73;outline-offset:2px}
 .projects-field-error{color:#8a1c12;font-size:14px;font-weight:600}
 .projects-form-actions{display:flex;flex-wrap:wrap;gap:10px}
-.projects-form-alert:empty,.projects-status:empty{display:none}
+.projects-form-alert:empty{display:none}
 .projects-form-alert p{padding:8px 12px;border:2px solid #b42318;border-radius:8px;background:#fff5f4;color:#8a1c12;font-size:14px;font-weight:600}
-.projects-status p{padding:8px 12px;border-radius:8px;background:#eaf6f1;color:#004d46;font-weight:600}
-
-.projects-quiet{color:#36413d}
-.projects-failure{display:flex;flex-direction:column;align-items:flex-start;gap:10px}
-.projects-failure p{color:#8a1c12;font-weight:600}
-
-.projects-list{align-self:stretch;margin:0;padding:0;list-style:none;border:1px solid #d9e0db;border-radius:10px;background:#fff}
-.projects-list li{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 16px;padding:12px 16px;border-top:1px solid #e1e6e3}
-.projects-list li:first-child{border-top:0}
-.projects-list a{display:inline-flex;align-items:center;min-height:32px;min-width:0;color:#005a52;font-size:16px;font-weight:700;overflow-wrap:anywhere}
-.projects-list a:hover{color:#007e73}
-.projects-list a:focus-visible{outline:2px solid #007e73;outline-offset:2px}
-/* The caller's role after the name (story 1.8, D-11): plain text, not a status shape (standing rule 3);
-   its auto margin keeps it beside the name, with the creation date at the row's end. */
-.projects-role{margin-right:auto;color:#36413d;font-size:14px;font-weight:600}
-.projects-created{color:#4f5b57;font-size:14px}
-
 @media(max-width:850px){
- .projects-button,.projects-list a{min-height:44px}
- .projects-main{padding:22px 16px 40px}
- .projects-main h1{font-size:24px}
-}
-@media(max-width:500px){
- .projects-header .brand{font-size:21px}
+ .projects-button{min-height:44px}
 }
