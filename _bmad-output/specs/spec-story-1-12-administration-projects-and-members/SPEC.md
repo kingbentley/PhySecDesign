@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-12-administration-projects-and-members
-status: draft, awaiting rulings
+status: frozen 2026-12-06, on the rulings of D-1 to D-18 (all option (a)): D-9 and D-10 Kevin's ("Accept both", 2026-12-06), the rest Claude, accepted on Kevin's instruction, 2026-12-06; build specs ready-for-dev
 companions:
   - acceptance-trace.md
   - brownfield.md
@@ -32,7 +32,7 @@ sources: []
 
 The acceptance contract is story 1.12 of epics draft 0.7 (`epics.md`, "### Story 1.12: Administration: projects and members"), read with standing rules 1–15, the definition of done, FR-68, FR-69, FR-70 (Projects), CG-10 and story 1.19's "An administrator becomes a member of a project as anyone else does, through the project's members", and UX sections 17.4 (S-31) and 17.5. Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers its 5 criteria and maps each to a capability and the one build spec that owns it. The decisions of stories 1.2 to 1.11 hold; "story 1.n's D-n" names one of them, a bare "D-n" one of this story's. Jira: SCRUM-108 (label `1-12-administration-projects-and-members`).
 
-**Status: draft, awaiting rulings.** Every open question is a D-n in `decisions.md` (D-1 to D-18) with options and a recommendation; none is ruled. D-9 and D-10 are flagged as Kevin's (how administrators' own memberships are shown and changed, an open question of his); D-3 and D-14 carry a Flag for the orchestrator. The spec review (`review-spec.md`: three lenses, 54 findings) is applied as its verdicts say. `deferred-intake.md` gives every deferred entry found a verdict; its dated lines for `deferred-work.md` are written only once the rulings are in. Nothing is built.
+**Status: frozen 2026-12-06.** Every D-n in `decisions.md` (D-1 to D-18) was ruled on 2026-12-06 as its option (a): D-9 and D-10 by Kevin ("Accept both"; within D-9 the default role stays Viewer for everyone, reconsidering it handed to story 1.19), the other 16 by the orchestrator session (Claude, accepted on Kevin's instruction; Kevin may overrule any), which read the two Flags (D-3, D-14) first and noted each. The ten recorded limits are accepted with the rulings. The spec review (`review-spec.md`: three lenses, 54 findings) is applied as its verdicts say. `deferred-intake.md` gives every deferred entry found a verdict, and the dated lines it promises are in `deferred-work.md`, dated 2026-12-06. Spec 3 was split on 2026-12-06 into 3a and 3b for size; the build order is 1, 2, 3a, 3b, 4. Nothing is built.
 
 ## Why
 
@@ -57,10 +57,10 @@ FR-70 lists Projects in Administration and FR-68 gives membership as the only wa
   - **success:** As D-14: at `/administration/projects` and a project's members address they see the standard user's text and send no Administration request; the projects list and the project page offer none; the members routes refuse them (criterion 5).
 - **CAP-6**
   - **intent:** Administrators' own memberships are shown and changed where everyone's are.
-  - **success:** As D-9 and D-10 once ruled (both Kevin's): a project's members list administrators with their stored role, marked, and lets them be added, changed and removed; a user's detail and the demotion step show which projects an administrator would keep.
+  - **success:** As D-9 and D-10 (both Kevin's): a project's members list administrators with their stored role, marked, and lets them be added, changed and removed; a user's detail and the demotion step show which projects an administrator would keep.
 - **CAP-7**
   - **intent:** The deferred items that bind this story are met and recorded.
-  - **success:** Every row of `deferred-intake.md` marked Taken or Taken in part has its verdict met by the spec it names; its dated lines are written to `deferred-work.md` with the rulings, and each build spec's record adds its own.
+  - **success:** Every row of `deferred-intake.md` marked Taken or Taken in part has its verdict met by the spec it names; its dated lines were written to `deferred-work.md` with the freeze (2026-12-06), and each build spec's record adds its own.
 
 ## Constraints
 
@@ -77,7 +77,7 @@ FR-70 lists Projects in Administration and FR-68 gives membership as the only wa
 ### Always
 
 - Build to the decisions in `decisions.md` as ruled; a change to a ruling is recorded in `.memlog.md` first.
-- One `bmad-build` session per spec file, strictly in the order of `stories.yaml` (1 → 4). Files shared between specs, each spec editing only its part as its file list says: `src/admin/AdministrationPage.jsx` and `src/admin/administration.css` (2, 3). Specs 3 and 4 import from `administrationAddress.js` (spec 2) and spec 3 from `usersClient.js` without changing them; spec 2 copies `usersClient.js`'s read pattern without changing that file; spec 4 changes `usersClient.js` and `UserDetail.jsx`. `brownfield.md`'s table lists the shared files; each spec's Code Map its own.
+- One `bmad-build` session per spec file, strictly in the order of `stories.yaml` (1 → 2 → 3a → 3b → 4). Files shared between specs, each spec editing only its part as its file list says: `src/admin/AdministrationPage.jsx` (2, 3a, 3b) and `src/admin/administration.css` (2, 3a, 3b); `src/admin/ProjectMembers.jsx`, `src/admin/membersClient.js` and `browser-tests/project-members.spec.mjs` (3a makes them, 3b extends them). Specs 3a, 3b and 4 import from `administrationAddress.js` (spec 2) and specs 3a and 3b from `usersClient.js` without changing them; spec 2 copies `usersClient.js`'s read pattern without changing that file; spec 4 changes `usersClient.js` and `UserDetail.jsx`. `brownfield.md`'s table lists the shared files; each spec's Code Map its own.
 - Local checks are targeted (Kevin's standing rule, 2026-11-29): `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`, plus each page spec's browser files in both projects. The whole browser suite runs in CI on the story's pull request.
 
 ### Ask First
@@ -108,7 +108,7 @@ Story 1.12 adds no kind of record: projects (story 1.7) and memberships (story 1
 
 ## Limits recorded
 
-As listed at the end of `decisions.md`; accepted only with the rulings.
+As listed at the end of `decisions.md`; accepted with the rulings, 2026-12-06.
 
 ## Success signal
 

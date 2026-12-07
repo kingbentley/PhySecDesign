@@ -2,7 +2,7 @@
 title: "Story 1.12, spec 4: Administrators' memberships in a user's detail"
 type: 'feature'
 created: '2026-12-06'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '8ea67c1'
 story_key: '1-12-administration-projects-and-members'
@@ -15,7 +15,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-12-administration-projects-and-members/deferred-intake.md'
 ---
 
-> Builds to D-10 and D-18 (detail links) **as recommended; draft, awaiting rulings: do not build until the orchestrator marks it ready-for-dev.** Needs spec 3. Owns no criterion; supports CAP-6. Takes deferred rows I5 and I7. Kevin's decision built here: D-10; **if D-10 is ruled (b), build only the links (D-18) and the guard (I7), and drop the rows marked D-10.**
+> Builds to D-10 and D-18 (detail links) as ruled. **Frozen 2026-12-06 on the rulings (all option (a)); ready for `bmad-build`.** Needs spec 3b. Owns no criterion; supports CAP-6. Takes deferred rows I5 and I7. Kevin's decision built here: D-10 (Kevin, 2026-12-06, "Accept both"), built in full.
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 

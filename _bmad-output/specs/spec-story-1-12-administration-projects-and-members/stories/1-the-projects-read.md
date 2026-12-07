@@ -2,7 +2,7 @@
 title: "Story 1.12, spec 1: The Projects read"
 type: 'feature'
 created: '2026-12-06'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '8ea67c1'
 story_key: '1-12-administration-projects-and-members'
@@ -15,7 +15,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-12-administration-projects-and-members/deferred-intake.md'
 ---
 
-> Builds to D-2, D-9 (counts), D-13 (counts), D-15 and D-17 **as recommended; draft, awaiting rulings: do not build until the orchestrator marks it ready-for-dev.** Owns no criterion; supports 2, 3 and 5. Takes deferred row I2; D-2's own table cap is built here (I3, the projects list's paging, is handed on to story 2.1 by D-3). No Kevin's decision is built here.
+> Builds to D-2, D-9 (counts), D-13 (counts), D-15 and D-17 as ruled. **Frozen 2026-12-06 on the rulings (all option (a)); ready for `bmad-build`.** Owns no criterion; supports 2, 3 and 5. Takes deferred row I2; D-2's own table cap is built here (I3, the projects list's paging, is handed on to story 2.1 by D-3). No Kevin's decision is built here.
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 

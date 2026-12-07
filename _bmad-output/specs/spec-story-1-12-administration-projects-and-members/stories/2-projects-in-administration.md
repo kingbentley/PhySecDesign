@@ -2,7 +2,7 @@
 title: "Story 1.12, spec 2: Projects in Administration"
 type: 'feature'
 created: '2026-12-06'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '8ea67c1'
 story_key: '1-12-administration-projects-and-members'
@@ -15,7 +15,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-12-administration-projects-and-members/deferred-intake.md'
 ---
 
-> Builds to D-1, D-2 (page), D-4 and D-14 (the Projects address for a standard user) **as recommended; draft, awaiting rulings: do not build until the orchestrator marks it ready-for-dev.** Needs spec 1. Owns criteria 1 and 2; supports 5. Takes deferred rows I6 (Create project's fallback) and I7 (the guard, on the new page). No Kevin's decision is built here.
+> Builds to D-1, D-2 (page), D-4 and D-14 (the Projects address for a standard user) as ruled. **Frozen 2026-12-06 on the rulings (all option (a)); ready for `bmad-build`.** Needs spec 1. Owns criteria 1 and 2; supports 5. Takes deferred rows I6 (Create project's fallback) and I7 (the guard, on the new page). No Kevin's decision is built here.
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 
@@ -23,7 +23,7 @@ context:
 
 **Problem:** Administration lists only Users; there is no place that shows every project or creates one from Administration.
 
-**Approach:** Projects in the left-hand list and the Projects table at `/administration/projects` (D-1, D-2), with Create project through story 1.7's form moved into a shared component (D-4). A project's address (`/administration/projects/<id>`) is recognised here; until spec 3 fills it, it shows only the Back to Projects link (Code Map). Covers CAP-1 and CAP-2.
+**Approach:** Projects in the left-hand list and the Projects table at `/administration/projects` (D-1, D-2), with Create project through story 1.7's form moved into a shared component (D-4). A project's address (`/administration/projects/<id>`) is recognised here; until spec 3a fills it, it shows only the Back to Projects link (Code Map). Covers CAP-1 and CAP-2.
 
 ## Boundaries & Constraints
 
@@ -36,7 +36,7 @@ context:
 
 **Ask First:** any change of behaviour or text in the projects list's form; a column the story leaves to later stories.
 
-**Never:** server files; the members page (spec 3); `UserDetail.jsx`.
+**Never:** server files; the members page (specs 3a, 3b); `UserDetail.jsx`.
 
 ## I/O & Edge-Case Matrix
 
@@ -65,7 +65,7 @@ context:
 ## Code Map
 
 - `src/admin/administrationAddress.js` 1–45; `AdministrationPage.jsx` 68–74 (views), 76–79 (latch), 302–356 (main and list); `src/projects/ProjectsPage.jsx` 25–121 (`nameFault`, `CreateForm`), 311–320 (`created`); `projectsClient.js` `createProject`, `PROJECTS_MESSAGES`, `createdLine`; `usersClient.js` `getJson` pattern (copy its shape; do not change `usersClient.js`, which spec 4 owns).
-- The members address: to keep files apart, **spec 2 does not create `ProjectMembers.jsx`** (spec 3 owns it entirely). At `{ view: 'members' }` it renders only the Back to Projects link in the section; spec 3 replaces that branch.
+- The members address: to keep files apart, **spec 2 does not create `ProjectMembers.jsx`** (spec 3a makes it, 3b extends it). At `{ view: 'members' }` it renders only the Back to Projects link in the section; spec 3a replaces that branch.
 - Tests: `tests/administration-address.test.mjs` (extended); new `tests/projects-admin-client.test.mjs`; new `browser-tests/admin-projects.spec.mjs` (projects only on `signInServers(project)[1]`, names with the file's label, browser project and repeat); `browser-tests/administration.spec.mjs` 189, 196. `administration.css` for the table and form.
 
 ## Tasks & Acceptance

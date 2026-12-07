@@ -46,10 +46,12 @@ What stories 1.1 to 1.11 left in `site-studio/`, read on 2026-12-06 at `8ea67c1`
 
 | File | Specs | Each spec's part |
 |---|---|---|
-| `src/admin/AdministrationPage.jsx` | 2, 3 | 2: the Projects item, the projects view and its reads; 3: rendering the members page at a project's address |
-| `src/admin/administration.css` | 2, 3 | 2: the Projects table and its form; 3: the members page |
-| `src/admin/administrationAddress.js` | 2 (3 and 4 import only) | 2: the new paths and views |
-| `src/admin/usersClient.js` | 4 (2 copies `getJson`'s shape without changing the file; 3 imports `readUsers`) | 4: the detail's new texts |
+| `src/admin/AdministrationPage.jsx` | 2, 3a, 3b | 2: the Projects item, the projects view and its reads; 3a: rendering the members page at a project's address; 3b: passing it the `refresh` signal |
+| `src/admin/administration.css` | 2, 3a, 3b | 2: the Projects table and its form; 3a: the members page; 3b: the Remove step, if needed |
+| `src/admin/ProjectMembers.jsx`, `browser-tests/project-members.spec.mjs` | 3a, 3b | 3a makes them (page, add, role); 3b adds Remove, no answer, held controls, refresh, guard and their rows |
+| `src/admin/membersClient.js`, `tests/members-client.test.mjs` | 3a (3b only if Remove's send was left untested) | 3a: the whole client and its mappings |
+| `src/admin/administrationAddress.js` | 2 (3a, 3b and 4 import only) | 2: the new paths and views |
+| `src/admin/usersClient.js` | 4 (2 copies `getJson`'s shape without changing the file; 3a imports `readUsers`) | 4: the detail's new texts |
 
 Each spec's own files are listed in its Code Map; this table holds only the files more than one spec touches.
 
@@ -62,4 +64,4 @@ Each spec's own files are listed in its Code Map; this table holds only the file
 - Accepted limit 1.9 row 12: tests break if the second server's administrator has exactly one project (a landing then opens it): tests that land at `/` keep that in mind; the second server already holds several projects from other files.
 - `browser-tests/user-detail.spec.mjs` and `user-detail-security.spec.mjs` read the detail's membership text, which spec 4 turns into links with the same text. `user-detail.spec.mjs` 286 pins an administrator's "Projects: All projects" exactly: it changes with D-10 (review A1). `tests/users-client.test.mjs` 234 pins `confirmRole`'s standard text; D-10 adds its paragraph separately, so that test stays.
 - Every spec that adds links or names (project names, member names on the members page, membership links in the detail) searches its co-run files for page-wide `getByRole("link", { name: … })` and `getByText` locators that the new elements could match, and scopes them (review E24).
-- Spec 3 makes accounts and projects on the second server: `users-invite.spec.mjs` (which lists every project) and `administration.spec.mjs` (which reads the Users table) run with it.
+- Specs 3a and 3b make accounts and projects on the second server: `users-invite.spec.mjs` (which lists every project) and `administration.spec.mjs` (which reads the Users table) run with it.

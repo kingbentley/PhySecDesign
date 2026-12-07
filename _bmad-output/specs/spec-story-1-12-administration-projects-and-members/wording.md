@@ -1,6 +1,6 @@
-# Story 1.12: wording (draft, awaiting rulings; Claude's text throughout, not yet seen by Kevin)
+# Story 1.12: wording (ruled 2026-12-06 with the decisions it cites; Claude's text, D-9 and D-10 ruled by Kevin, the rest Claude, accepted on Kevin's instruction; frozen 2026-12-06; the text itself not yet seen by Kevin)
 
-Exact text for everything new the person sees, and every refusal this story shows. ‹…› marks a value filled in. A builder adds no other text; anything missing is raised, not invented. No message repeats an entered value (AD-22); names shown are stored names. Style follows `shared/refusal.ts` and stories 1.7, 1.10 and 1.11's wording files: a plain sentence on what happened, and the next step where there is one. A refused Administration change shows "Not saved: " followed by its reason (standing rule 11; story 1.10's D-17, D-18). Dates are written as story 1.10's wording file says (`en-GB`, the viewer's time zone): day, month name and year. Rows for D-9 and D-10 hold only if those are ruled as recommended.
+Exact text for everything new the person sees, and every refusal this story shows. ‹…› marks a value filled in. A builder adds no other text; anything missing is raised, not invented. No message repeats an entered value (AD-22); names shown are stored names. Style follows `shared/refusal.ts` and stories 1.7, 1.10 and 1.11's wording files: a plain sentence on what happened, and the next step where there is one. A refused Administration change shows "Not saved: " followed by its reason (standing rule 11; story 1.10's D-17, D-18). Dates are written as story 1.10's wording file says (`en-GB`, the viewer's time zone): day, month name and year.
 
 ## Refusals
 
@@ -30,7 +30,7 @@ No new code. Reused, text unchanged:
 | Browser tab title | Administration · Site Survey Design (story 1.10's, unchanged) | D-1 |
 | While reading | Loading projects… (story 1.7's, reused) | D-2 |
 | Read failed (text; button) | Projects could not be loaded. Check the connection and try again. (new; the projects list's line begins "The projects…"); Try again | D-2 |
-| A members address before spec 3 (spec 2's branch) | Back to Projects (the same link as on the members page) | D-1 |
+| A members address before spec 3a (spec 2's branch) | Back to Projects (the same link as on the members page) | D-1 |
 | Read answered `administrator_only` (Projects or a members page) | story 1.10's standard user's text and Go to Projects, reused | D-1 |
 | Table caption | Projects on this installation | D-2 |
 | Column headers | Name, Members, Created | D-2 |
@@ -42,7 +42,7 @@ No new code. Reused, text unchanged:
 | Create form | story 1.7's, reused unchanged: label "Project name", hint "1 to 120 characters. Two projects can have the same name.", "Enter a project name.", "Use at most 120 characters.", buttons "Create" / "Creating…" and "Cancel", no answer "The project may have been created. Check the list before trying again." | D-4 |
 | After creating (status) | Project created. (story 1.7's, reused) | D-4 |
 
-## A project's members (S-31, `/administration/projects/‹id›`, spec 3)
+## A project's members (S-31, `/administration/projects/‹id›`, specs 3a and 3b)
 
 | Where | Text | Decision |
 |---|---|---|
