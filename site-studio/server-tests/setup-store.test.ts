@@ -633,6 +633,7 @@ describe("accounts and the installation's name are outside project revisions (CA
       "invitationInfo",
       "issueResetLink",
       "listAccounts",
+      "listAllProjects",
       "listProjects",
       "projectMembers",
       "projectRecord",

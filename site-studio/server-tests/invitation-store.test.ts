@@ -835,6 +835,8 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       // The project catalogue (story 1.7, spec 1), for the sweep's administrator. The record read gets
       // a project of its own, made before the snapshot.
       ["listProjects", async () => ({ gate: gateInputFor("projects", sessionCookies()) })],
+      // Story 1.12, spec 1: the read of every project; it writes nothing.
+      ["listAllProjects", async () => ({ gate: gateInputFor("allProjects", sessionCookies()) })],
       ["createProject", async () => ({ gate: gateInputFor("projectCreate", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }), name: "Head office" })],
       [
         "projectRecord",

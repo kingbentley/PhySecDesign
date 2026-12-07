@@ -2,7 +2,7 @@
 title: "Story 1.12, spec 1: The Projects read"
 type: 'feature'
 created: '2026-12-06'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '8ea67c1'
 story_key: '1-12-administration-projects-and-members'
@@ -62,7 +62,7 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] Server tests first (the matrix), then the schemas, route, store, operation and handler; then `EXISTS`.
+- [x] Server tests first (the matrix), then the schemas, route, store, operation and handler; then `EXISTS`.
 
 **Acceptance Criteria:**
 - Supporting 2: → "Every project", "Counts", "None", "Cap". Supporting 3: → "Counts". Supporting 5: → "Standard user".
@@ -78,3 +78,36 @@ context:
 ## Done looks like
 
 The matrix passes in the runtime's tests; the route is declared and classed; nothing else changes shape.
+
+## Review Triage Log
+
+Review of 2026-12-06: three layers, each a subagent on Opus (`opus`) at medium effort (Kevin's explicit instruction): Blind Hunter (12 findings), Edge Case Hunter (2, and no claim falsified), Verification Gap (no gap, no other finding). Every finding has one row. B = Blind Hunter, E = Edge Case Hunter.
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| B1 | The summary's "2,000" and the test's literal are not tied to `PROJECTS_READ_LIMIT` | low | True: a changed constant would leave the summary stale with the tests passing. The fix is one assertion | patch: the declaration test also checks the summary contains the limit |
+| B2 | The summary leaves out the identifier tie-break | low | True, but the summary is `wording.md`'s text word for word, as the spec requires; the fix edits the spec's wording | rejected (fix edits the spec) |
+| B3 | "Writes nothing" snapshots only four literally named tables | low | True: invitations, reset links and two-step tables are not compared. Direct correction | patch: snapshot every table in `sqlite_master` |
+| B4 | Every project's count is computed, then all but 2,000 thrown away | low | True only past 2,000 projects. Each count is a lookup on the `(project_id, account_id)` key. The spec says how to count; the reordering adds steps | rejected (unlikely in use; fix adds complexity) |
+| B5 | `member_count` has no check that the account row exists, unlike D-17 | false | No server code deletes a user row (`grep` finds no `DELETE FROM users`); accounts are deactivated, and D-9 counts them | rejected |
+| B6 | The `sortProjects` cross-check in the sorted test proves nothing | low | True: it re-sorts the server's own order with the same function; the exact `toEqual` above pins the order. Deletion | patch: removed |
+| B7 | The counts test fakes the removed member instead of using the removal route | false | Story 1.8's removal is `UPDATE … SET role = NULL` (`membershipStore.ts` 207), which is exactly what the fixture writes | rejected |
+| B8 | The D-17 test uses the raw table name `projects` | low | True, against the suite's use of `PROJECTS_TABLE`. Direct correction | patch: uses the constant |
+| B9 | No record that `project-routes.test.ts` was checked, nor of the access-checks line | low | The file has only a reset test for `listProjects`, not a sweep (checked); the fix is a spec note | rejected (fix edits the spec); the check is recorded in the build record below |
+| B10 | The spec file is missing from the diff | false | Deliberate: the workflow gives the spec to the edge-case layer alone, as its claims file | rejected |
+| B11 | The handler copies the reply field by field without saying why | false | The same pattern as the `projects` and `project` handlers beside it (`handlers.ts` 884–914): the handler answers exactly the declared fields | rejected |
+| B12 | No test sends a query string through the router to the new GET | false | The router checks every GET's query against the route's input (`router.ts` `readInput`, then `checkInput(route.input, …)`), and the input is `z.object({}).strict()`, which the declaration test shows refuses `{ projectId }` | rejected |
+| E1 | Every project row is read and sorted before the cut, so the cap bounds only the reply | low | True by design: D-2 caps the reply and sorts before the cut (spec "Deliberate breakages"), and the projects list's paging (I3) is handed to story 2.1 by D-3 | rejected (ruled; owned by story 2.1) |
+| E2 | `member_count` counts memberships of an account row that no longer exists | false | As B5: no account row is ever deleted | rejected |
+
+No intent_gap, bad_spec or defer entry; nothing added to `deferred-work.md`.
+
+## Build Record
+
+Built 2026-12-06 with `bmad-build` (story 1.12 build spec 1, Jira subtask SCRUM-323). The implementation was done by an Opus subagent from this spec; the four patch findings above were applied by the same subagent.
+
+- **Matrix:** every row is covered in `server-tests/projects-overview.test.ts`; "Removed project counted" is in `account-users-read.test.ts`. "Every project" uses four projects (the matrix's three and one more, so both tie-breaks are shown). "Cap" also checks that exactly 2,000 projects is not truncated, and includes a name ("Ébène") that SQLite's NOCASE would sort last, so a cut made in SQL would fail.
+- **Deliberate breakages, each tried by the implementer and caught:** counting removed rows (the counts test fails); `LIMIT 2000` in SQL before the sort (the cap test fails); no `EXISTS` (the D-17 test fails). A role literal in the store was not tried; `tests/access-checks.test.mjs` is the sweep for it, and it passes with no new allow-list entry (also confirmed by the edge-case layer, 12 of 12).
+- **Operation sweeps:** `listAllProjects` added in `setup-store`, `signin-store`, `two-step-store`, `project-store`, `account-store`, `invitation-store`, `invitation-routes` and `two-step-routes` (the last two the compiler required). `project-routes.test.ts` was checked: it names `listProjects` only in a bare-reset test, not a sweep, so it is unchanged.
+- **Checks on the final tree (in `site-studio/`):** `npm run typecheck` clean; `npm test` 604 of 604 passed; `npm run test:server` 69 files and 1,164 tests passed; `npm run build` succeeded (the existing chunk-size warning only). No browser test was run (no page change).
+- **Not done here, by the orchestrator's brief:** `sprint-status.yaml` was not synced (the workflow's in-progress and review syncs were skipped); `deferred-work.md` gets no "built" line for entry 907 (I2) from this build.
