@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 11-18-2026 17:30
-last_updated: 12-04-2026 18:50
+last_updated: 12-06-2026 18:15
 project: PhySecDesign
 project_key: NOKEY
 tracking_system: file-system
@@ -46,7 +46,7 @@ development_status:
   1-8-project-membership-and-the-access-gate: done
   1-9-installation-roles-deactivation-and-the-last-administrator: done
   1-10-administration-users: done
-  1-11-administration-reset-links-and-two-step-control: backlog
+  1-11-administration-reset-links-and-two-step-control: done
   1-12-administration-projects-and-members: backlog
   1-13-recovery-when-the-only-administrator-is-locked-out: backlog
   1-14-activity-log: backlog

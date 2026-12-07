@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-11-administration-reset-links-and-two-step-control
-status: frozen 2026-12-04, on the rulings of D-1 to D-28 (all option (a)): D-3, D-6, D-9, D-22 and D-27 Kevin's ("Accept all five", 2026-12-04), the rest Claude, accepted on Kevin's instruction, 2026-12-04; build specs ready-for-dev
+status: done (built in specs 1 to 7, merged into develop by pull request 23 on 2026-12-06 after a whole-story review and three pull request review rounds; frozen 2026-12-04, on the rulings of D-1 to D-28 (all option (a)): D-3, D-6, D-9, D-22 and D-27 Kevin's ("Accept all five", 2026-12-04), the rest Claude, accepted on Kevin's instruction, 2026-12-04)
 companions:
   - acceptance-trace.md
   - brownfield.md
