@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-13-recovery-when-the-only-administrator-is-locked-out
-status: draft, awaiting rulings (2026-12-07); D-1 to D-19 recommended, none ruled; spec review applied
+status: frozen 2026-12-07, on the rulings of D-1 to D-19 (all option (a)): D-1, D-3 to D-8, D-14 and D-19 Kevin's ("Accept all nine", 2026-12-07), the rest Claude, accepted on Kevin's instruction, 2026-12-07; ready for bmad-build
 companions:
   - acceptance-trace.md
   - brownfield.md
@@ -29,7 +29,7 @@ sources: []
 
 The acceptance contract is story 1.13 of epics draft 0.7 (`epics.md`, "### Story 1.13: Recovery when the only administrator is locked out"), read with standing rules 1–15, the definition of done, FR-70 (administrator recovery, Cloudflare host), AD-12 and its refinements "Where counts are kept", "Lockouts", "Link secrets" and "Recovery", and the choices CA-29, CA-30, CA-44, CA-51 and CA-55. Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers its 14 criteria and maps each to a capability and the one build spec that owns it. The decisions of stories 1.2 to 1.12 hold; "story 1.n's D-n" names one of them, a bare "D-n" one of this story's. Jira: SCRUM-119 (label `1-13-recovery-when-the-only-administrator-is-locked-out`).
 
-**Status: draft, awaiting rulings (2026-12-07).** `decisions.md` recommends option (a) for each of D-1 to D-19; none is ruled. Kevin's: D-4 (extends his story 1.2 D-7), D-6 (departs from his story 1.11 D-6 notice for this path), D-7 (recovers any administrator, beyond the title), D-14 (Cloudflare use), D-19 (a reading of CA-51 and AD-12). Security behaviour, to be shown to Kevin: D-1, D-3 to D-8, D-19. The spec review (three lenses, 52 findings: 45 applied, 5 in part, 2 turned into D-19) is in `review-spec.md` and applied as its verdicts say. `deferred-intake.md` gives every deferred entry found a verdict; its dated lines are written to `deferred-work.md` only when the spec is frozen. Nothing is built.
+**Status: frozen 2026-12-07.** Every D-n in `decisions.md` (D-1 to D-19) was ruled on 2026-12-07 as its option (a): D-1, D-3, D-4, D-5, D-6, D-7, D-8, D-14 and D-19 by Kevin ("Accept all nine"), the other ten by the orchestrator session (Claude, accepted on Kevin's instruction; Kevin may overrule any). The thirteen recorded limits are accepted with the rulings. The spec review (three lenses, 52 findings: 45 applied, 5 in part, 2 turned into D-19) is applied as `review-spec.md` says. `deferred-intake.md` gives every deferred entry found a verdict, and the dated lines it promises are in `deferred-work.md`, dated 2026-12-07. The build order is 1, 2, 3, 4, 5; spec 5's deployed run happens only with Kevin's go-ahead at the time. Nothing is built.
 
 ## Why
 
@@ -72,7 +72,7 @@ An installation's administrators are its only way to manage people, and story 1.
 
 ### Always
 
-- Build to the decisions in `decisions.md` as ruled; a change to a ruling is recorded in `.memlog.md` first.
+- Build to the decisions in `decisions.md` as ruled (2026-12-07); a change to a ruling is recorded in `.memlog.md` first.
 - One `bmad-build` session per spec file, in the order of `stories.yaml` (1 → 2 → 3 → 4 → 5). Files and their one owner: `scripts/recover-administrator.mjs`, `package.json`, `site-studio/README.md` (spec 1; spec 5 only runs the script); `scripts/deploy-cloudflare.mjs` (spec 1, exports only); `shared/adminRecovery.ts` (spec 2 makes it, spec 3 adds the route schemas); `server/installation/setupStore.ts`, `Installation.ts`, `adminRecoveryStore.ts`, `server-tests/account-store.test.ts`'s operations list (spec 2); `shared/routes.ts`, `shared/refusal.ts`, `server/env.ts`, `server/index.ts`, `server/api/handlers.ts` (spec 3); `src/main.jsx`, `src/admin/invitationAddress.js`, `ResetPasswordPage.jsx`, `browser-tests/playwright.config.mjs`, `serve.mjs`, `test-addresses.mjs`, `tests/browser-serve.test.mjs`, `tests/invitation-address.test.mjs` (spec 4); `deploy/acceptance/` (spec 5).
 - Local checks are targeted (Kevin's standing rule, 2026-11-29): `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`, plus spec 4's browser files in both projects. The whole browser suite runs in CI on the story's pull request.
 
@@ -104,7 +104,7 @@ The new tables are installation records; a revision restore leaves them unchange
 
 ## Limits recorded
 
-As listed at the end of `decisions.md`; to be accepted with the rulings.
+As listed at the end of `decisions.md`; accepted with the rulings, 2026-12-07.
 
 ## Success signal
 

@@ -1,6 +1,6 @@
-# Story 1.13: deferred-work intake (draft, awaiting rulings)
+# Story 1.13: deferred-work intake (frozen 2026-12-07)
 
-Every piece of deferred work found for story 1.13, with a verdict. Kevin's rule (2026-12-04) applies: deferred work due during the proof of concept is completed in the story that owns it; only limits no later story will fix go to Jira's Epic 12. Numbers are each entry's first line (`source_spec`) in `_bmad-output/implementation-artifacts/deferred-work.md` (DW, 1,066 lines) or its row in `accepted-limits.md` (AL, 644 lines), as read on 2026-12-07 at `b86911a` (`develop`). Verdicts that cite a decision hold only if it is ruled as recommended. No line is written to either file until the spec is frozen.
+Every piece of deferred work found for story 1.13, with a verdict. Kevin's rule (2026-12-04) applies: deferred work due during the proof of concept is completed in the story that owns it; only limits no later story will fix go to Jira's Epic 12. Numbers are each entry's first line (`source_spec`) in `_bmad-output/implementation-artifacts/deferred-work.md` (DW, 1,066 lines) or its row in `accepted-limits.md` (AL, 644 lines), as read on 2026-12-07 at `b86911a` (`develop`). Every decision cited was ruled on 2026-12-07 as its option (a), so each verdict holds as written. The dated lines listed last were written to `deferred-work.md` with the freeze, dated 2026-12-07; nothing is written to `accepted-limits.md` (post-proof-of-concept limits go to Jira's Epic 12 when the story is finished).
 
 ## What was searched
 
@@ -32,7 +32,7 @@ Counts: **16 items**. **Taken: 5** (I1–I5), **taken in part: 0**, **handed on:
 | I15 | DW 295 (story 1.5 spec 5) | Self-hosted deployment key in an environment variable | story 2.23 | **Not this story's**; story 2.23 also gets the self-hosted recovery command (D-17) | — |
 | I16 | DW 128 (story 1.2) | Set-up page wording assumes Cloudflare | stories 2.21, 2.22 | **Already done** as far as this story goes: the recovery page's wording names "the recovery command" and no host; nothing to take | — |
 
-## Dated lines to write at the freeze (not written yet)
+## Dated lines written at the freeze (2026-12-07)
 
 - Updates on DW 978 (I1, closes when spec 3 is built), DW 170 (I2: "met for story 1.13 by its spec 2"), DW 203 (I3), DW 208 (I4).
-- A new section "Deferred from: story 1.13 spec, frozen (‹date›)" with D-17's hand-offs: story 1.14 (log entries), story 1.19 (tokens and refresh grants on recovery; the routes with a bearer token), story 2.23 (self-hosted command), story 9.1 (published instructions), Epic 8 / story 8.7 (an installation restore within a code's hour).
+- A new section "Deferred from: story 1.13 spec, frozen (‹date›)" with D-17's hand-offs: story 1.14 (log entries), story 1.19 (tokens and refresh grants on recovery; the routes with a bearer token), story 2.23 (self-hosted command), story 9.1 (published instructions), Epic 8 / story 8.7 (an installation restore within a code's hour). It also holds a line for I5 (no entry of its own) and, on the orchestrator's instruction at the freeze, a line handing DW 299's architecture wording to a planning correction through `bmad-correct-course`, Kevin's to start; DW 299 gains an update pointing to it.

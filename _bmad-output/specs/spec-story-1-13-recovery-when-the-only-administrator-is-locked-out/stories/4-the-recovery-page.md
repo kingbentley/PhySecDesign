@@ -2,7 +2,7 @@
 title: "Story 1.13, spec 4: The recovery page"
 type: 'feature'
 created: '2026-12-07'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: 'b86911a'
 story_key: '1-13-recovery-when-the-only-administrator-is-locked-out'
@@ -14,7 +14,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/wording.md'
 ---
 
-> Builds to D-9, D-10, D-13 and `wording.md`'s page as ruled. Needs spec 3. Owns criterion 4; supports 5. No Kevin's decision is built here. **Draft, awaiting rulings.**
+> Builds to D-9, D-10, D-13 and `wording.md`'s page as ruled. Needs spec 3. Owns criterion 4; supports 5. No Kevin's decision is built here. **Frozen 2026-12-07 on the rulings (all option (a)); ready for `bmad-build`.**
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 

@@ -1,4 +1,4 @@
-# Story 1.13: wording (draft, awaiting rulings; Claude's text, not yet seen by Kevin)
+# Story 1.13: wording (ruled 2026-12-07 with the decisions it cites; frozen 2026-12-07; Claude's text, not yet seen by Kevin)
 
 Exact text for everything new the person or the operator sees. ‹…› marks a value filled in. A builder adds no other text; anything missing is raised, not invented. No message repeats an entered value (AD-22). Style follows `shared/refusal.ts` and stories 1.2, 1.5 and 1.11's wording files: a plain sentence on what happened, and the next step where there is one. Dates and times on the page follow story 1.10's wording file (`en-GB`, the viewer's time zone): day, month name, year and the time. "Administrator recovery code" is never shortened to "recovery code" (D-10).
 

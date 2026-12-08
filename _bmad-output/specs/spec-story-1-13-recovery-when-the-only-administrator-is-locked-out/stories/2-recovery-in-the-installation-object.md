@@ -2,7 +2,7 @@
 title: "Story 1.13, spec 2: Recovery in the installation object"
 type: 'feature'
 created: '2026-12-07'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: 'b86911a'
 story_key: '1-13-recovery-when-the-only-administrator-is-locked-out'
@@ -14,7 +14,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/deferred-intake.md'
 ---
 
-> Builds to D-3 (parsing and the clock), D-4, D-5, D-6, D-7, D-16 as ruled. Needs spec 1. Owns criteria 3, 5, 6 and 9; supports 4, 7, 8, 12. Takes deferred rows I2, I3, I5. Kevin's decisions built here: D-4, D-6, D-7, D-19 (the object's part). **Draft, awaiting rulings.**
+> Builds to D-3 (parsing and the clock), D-4, D-5, D-6, D-7, D-16 as ruled. Needs spec 1. Owns criteria 3, 5, 6 and 9; supports 4, 7, 8, 12. Takes deferred rows I2, I3, I5. Kevin's decisions built here: D-3, D-4, D-5, D-6, D-7, D-19 (the object's part). **Frozen 2026-12-07 on the rulings (all option (a)); ready for `bmad-build`.**
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 
@@ -34,6 +34,8 @@ context:
 - No operation receives or stores a code. No refusal carries a value.
 
 **Ask First:** any change to set-up's observable behaviour or counts.
+
+**Split point, if the spec proves too large for one session:** part one is the parser, the three tables, the extracted counting and `adminRecoveryAttempt` with every matrix row through "Set-up open" (counting, D-4's order, the clock, D-19's waits), with `setup-store.test.ts` and `account-store.test.ts` passing; commit and stop there, recording it. Part two is `adminRecoveryInfo` and `adminRecoveryUse` with the rest of the matrix ("Info" onward). The orchestrator then starts a second session for part two; the spec id stays "2".
 
 **Never:** routes, handlers or pages (spec 3, 4); reading `env` in the object; starting a session.
 

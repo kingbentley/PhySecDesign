@@ -2,7 +2,7 @@
 title: "Story 1.13, spec 5: Evidence on Cloudflare"
 type: 'chore'
 created: '2026-12-07'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: 'b86911a'
 story_key: '1-13-recovery-when-the-only-administrator-is-locked-out'
@@ -12,7 +12,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/acceptance-trace.md'
 ---
 
-> Builds to D-14 as ruled. Needs specs 1 to 4 merged into the story branch. Owns criterion 14. Kevin's decision built here: D-14. **Draft, awaiting rulings. Runs only with Kevin's explicit approval, from his workstation.**
+> Builds to D-14 as ruled. Needs specs 1 to 4 merged into the story branch. Owns criterion 14. Kevin's decision built here: D-14. **Frozen 2026-12-07 on the rulings (all option (a)); ready for `bmad-build`.** As ruled, the deployed run is part of the story; it still happens only with Kevin's go-ahead at the time, from his workstation, on the "PhySec Site Studio" test account.
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 
@@ -25,7 +25,7 @@ context:
 ## Boundaries & Constraints
 
 **Always:**
-- Kevin approves the run and its Worker name first; Wrangler as pinned, signed in to the test account.
+- Kevin gives the go-ahead at the time of the run, and approves its Worker name; it runs from his workstation, with Wrangler as pinned, signed in to the "PhySec Site Studio" test account.
 - `deploy/acceptance/admin-recovery.mjs`: deploys with `npm run deploy:cloudflare -- --name <test worker>`, sets up with a generated throwaway administrator (password and set-up code in memory only), then three times: runs `recover:cloudflare` with `--name` and `--url`, reads the code from its output in memory, notes the exit time, posts the use once a second with the app's header and origin and a fresh generated password until `{}` or 60 s; records seconds to success and each reply code seen; then one more use of the same code (expect `admin_recovery_used`); signs in once with the newest password to confirm. At the end deletes the Worker.
 - Run record `deploy/acceptance/runs/admin-recovery-‹date›.md`: date, Wrangler version, Worker name, per run the seconds and reply codes; no code, password, hash or cookie.
 - Both commands are spawned with standard output piped and parsed in memory, never inherited or echoed: the deploy command prints the deployment key and the set-up code (review A8).

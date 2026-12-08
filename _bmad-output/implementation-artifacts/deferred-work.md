@@ -173,6 +173,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-11-26, story 1.6 spec, draft, deferred-intake.md row 2): taken by draft spec 3 (name and password change in the store): a password change stops other browsers' markers counting, pending D-6.
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 2): D-6 was ruled on 2026-11-26 (Claude, accepted on Kevin's instruction), as recommended with the review's amendments; the verdict above stands; see story 1.6's decisions.md for the ruled text.
   update (2026-12-04, story 1.11 spec, frozen, deferred-intake.md rows R6 and R8): met for story 1.11 by its spec 2: a reset link's use clears the account's email count and sets its marker floor (`setMarkerFloor`), so every earlier marker stops counting; marker failure rows have no account column, so the floor stands in for clearing them (D-5). Owners 1.13 and 1.17 unchanged.
+  update (2026-12-07, story 1.13 spec, frozen, deferred-intake.md rows I2 and I5): taken by story 1.13 spec 2 (D-6, Kevin's): an administrator recovery code's use clears the account's email count and sets its marker floor (`setMarkerFloor`), as story 1.11's reset use does, so every earlier marker stops counting. Owner 1.17 remains.
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md` (assumption on `clientAddressKey`)
   summary: Shared address bucket when the address is unknown (A-7, E-2). Without `CF-Connecting-IP` (self-hosted, the local runtime) or behind a large NAT, every request shares one address count, so 20 failures in 15 minutes from anyone put every account in a wait, marker holders included. Proposals: a valid marker also exempts its holder from the address wait while the count stays raised, or no address limit when the address is unknown; a server test of 20 failures in the `unknown` bucket followed by a marker holder's sign-in.
@@ -204,6 +205,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   summary: When counts clear (E-8, and the note on D-2 ii in the spec). "15 minutes after its wait ends" has no meaning for an email with 1 to 4 failures: read as never, rows grow without bound and old failures plus a typo cause a wait; read as 15 minutes after the last failure, 4 guesses per email per 15 minutes from rotating addresses never wait. The rolling 15-minute address window also lets an address that waited out 15 minutes start again with about 20 attempts. Proposal: an explicit clearing rule below the threshold (for example 24 hours after the last failure).
   evidence: Later stories: story 1.5 (CA-15: second-step failures share the same count, so its clearing rule applies to them); story 1.13 (CA-51, epics line 585: recovery-code counts follow set-up's, not sign-in's, so the two families of rules must stay distinct). Status: accepted by Kevin, 2026-11-20, as D-2 (i) and (ii) amended in the story 1.3 spec: an email's count below the threshold clears 24 hours after its last failure, and an address's failures stay counted until 15 minutes after its wait ends (below 20 they are counted over a rolling 15 minutes). Story 1.5's second-step failures share these clearing rules (CA-15); story 1.13's recovery-code counts keep set-up's rules (CA-51), not these.
   update (2026-11-26, story 1.6 spec, draft, deferred-intake.md row 5): not applicable to story 1.6. Its password check reuses countAttempt and clearCounts, so these rules apply to it unchanged.
+  update (2026-12-07, story 1.13 spec, frozen, deferred-intake.md row I3): taken by story 1.13 spec 2 (D-5, Kevin's): administrator recovery attempts use set-up's tables and clearing rules unchanged (per address 5 then waits, cleared 15 minutes after the wait ends; 100 an hour per installation), never sign-in's.
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md` (D-5)
   summary: The hash queue has no bound, timeout or release on cancellation, and the sign-in ticket's lifetime and refusal code are open (A-11, A-12 bound and timeout part, E-9, and the rest of A-12: record on Cloudflare whether five hashes at once without the queue would fail, or drop the memory claim). Proposals: bound the queue (for example 20 waiting) with an identical busy refusal, release in `finally`, a ticket lifetime above the longest queue wait (or 5 minutes as at set-up), and one refusal code for every ticket fault.
@@ -213,6 +215,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 6): D-5 was ruled on 2026-11-26 (Claude, accepted on Kevin's instruction), as recommended with the review's amendments; the verdict above stands; see story 1.6's decisions.md for the ruled text.
   update (2026-11-26, story 1.6 spec, split of specs 2 and 4, deferred-intake.md row 6): spec 4 is now spec 4b (name, password and sign-out-others routes): the password change's two queue runs are there.
   update (2026-12-04, story 1.11 spec, frozen, deferred-intake.md row R7): met for story 1.11 by its spec 2: the reset use checks the queue's room first and hashes through it, answering `signin_busy` (D-4). Other owners unchanged.
+  update (2026-12-07, story 1.13 spec, frozen, deferred-intake.md row I4): taken by story 1.13 spec 3 (D-11, D-5): the recovery use checks the queue's room first (`signin_busy`, uncounted) and hashes the new password through the one queue, `HashQueueBusy` or an aborted request answered as busy. Owner 1.17 remains.
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md` (CAP-5)
   summary: Sign-out with an already-ended session is refused and may leave its cookie; a sign-out that fails on the server may look like success (A-15, E-6, the refused-cookie part of V-5 and V-8, and `endSession`'s retry in V-16). Proposals: sign-out is idempotent (after the origin check it always clears the cookie and answers success), `endSession` is retried after a bare reset because deleting by hash twice is harmless, and the page shows the sign-in page only after the server confirmed the sign-out, else "You are still signed in. Try again."
@@ -299,6 +302,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
 - source_spec: `_bmad-output/specs/spec-story-1-5-two-step-verification/decisions.md` (review finding 37, D-9)
   summary: AD-12's refinement "Invitation and reset secrets hold at least 32 random bytes, and recovery codes at least 20 characters" reads as if it applied to two-step recovery codes, which story 1.5 makes 16 characters (80 bits, D-9).
   evidence: The sentence derives from CA-55, which concerns the administrator recovery code of story 1.13 (`choicesA.md`, standing rule 14). Story 1.5 changes no architecture text. Status: open; at the next edit of `architecture.md`, AD-12's sentence should say "the administrator recovery code".
+  update (2026-12-07, story 1.13 spec, frozen): the sentence should name "the administrator recovery code", which story 1.13 makes 24 symbols (D-2) and names apart from two-step recovery codes (D-10). Handed to a planning correction through `bmad-correct-course`, Kevin's to start; see the dated line under "Deferred from: story 1.13 spec, frozen (2026-12-07)". Story 1.13 does not edit the architecture.
 
 - source_spec: `_bmad-output/specs/spec-story-1-5-two-step-verification/stories/6-deploy-command-deployment-key.md` (review finding 40)
   summary: An installation deployed before story 1.5 has no `DEPLOYMENT_KEY`. If the update workflow installs story 1.5 or later on it, the key would have to be put during the update, which AD-21 forbids ("no Worker secret may be changed while an update is under way").
@@ -979,6 +983,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.11 refuses an administrator's reset link and two-step reset on their own account (`account_is_yours`). An administrator who has lost their authenticator and recovery codes while still signed in therefore needs another administrator; the only administrator needs story 1.13's recovery command, which resets the account's two-step verification (CA-29). Story 1.13 confirms its recovery covers this case.
   owner: story 1.13.
   Status: open, deferred (2026-12-04; D-28 ruled Claude, accepted on Kevin's instruction).
+  update (2026-12-07, story 1.13 spec, frozen, deferred-intake.md row I1): taken by story 1.13 spec 3 (D-18, Claude, accepted on Kevin's instruction; D-7, Kevin's): the recovery command recovers any active administrator, signed in or not, so the only administrator who has lost the authenticator and its two-step recovery codes while still signed in runs it; spec 3's "Signed-in administrator" row tests a use while the account holds a live session. Closes when spec 3 is built.
 
 ## Deferred from: story 1.11 spec 1, build review (2026-12-04)
 
@@ -1064,3 +1069,40 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Browser tests that open the prototype's address can act before the prototype's own header is shown: the project page's interim header satisfies their first wait, and a header-less "Opening your workspace" view follows it. `pending-input.spec.mjs` "Header stacking" failed this way once on WebKit in CI and now waits for Export. `signin.spec.mjs` "signing in opens the app with an account menu holding the name and Sign out" (about line 234) still reads and opens the account trigger with no such wait; it has not been seen to fail. `signin.spec.mjs` about line 334 and `session-in-place.spec.mjs` about line 762 first press a button only the prototype has, so they have no gap. Also seen once each during story 1.12 and not investigated: `users-invite.spec.mjs` "Menu, Open, Escape" and `user-detail-security.spec.mjs` "The panel goes with its link".
   owner: the first later story whose CI run shows one of these failing; it adds the wait or finds the cause.
   Status: open, possible flakes (2026-12-07; Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.13 spec, frozen (2026-12-07)
+
+- source_spec: `_bmad-output/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/decisions.md` (D-17; limit 7)
+  summary: Story 1.13 adds the administrator recovery command and its use. Story 1.14's log records both, as its criteria say: issuing, recorded as made from the host with the account it names (written when the installation object first sees a new code, the first request after the command, since the command cannot reach the object), and using the code. Until story 1.14, neither is logged.
+  owner: story 1.14.
+  Status: open, deferred (2026-12-07; D-17 ruled Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/decisions.md` (D-17; limit 6)
+  summary: Story 1.13's use of an administrator recovery code leaves the account's access tokens and any refresh grants (none exist yet). Story 1.19 decides whether a recovery revokes them (AD-22: "Recovery also ends refresh grants") and shows that the two public routes `adminRecoveryRead` and `adminRecoveryUse` ignore a bearer token, as every public route does.
+  owner: story 1.19.
+  Status: open, deferred (2026-12-07; D-17 ruled Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/decisions.md` (D-17; limit 8)
+  summary: The recovery command of story 1.13 is for Cloudflare only: it puts the Worker secret `ADMIN_RECOVERY`. A self-hosted installation has no such secret until story 2.23, so every recovery request there answers `admin_recovery_not_issued`. Story 2.23 adds the self-hosted form of the command, keeping the same secret content, counting and use.
+  owner: story 2.23.
+  Status: open, deferred (2026-12-07; D-17 ruled Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/decisions.md` (D-15, D-17)
+  summary: Story 1.13 documents the recovery command in `site-studio/README.md` ("When the only administrator is locked out"). Story 9.1 carries it into the published instructions, with the PowerShell form spec 1 records.
+  owner: story 9.1.
+  Status: open, deferred (2026-12-07; D-17 ruled Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/decisions.md` (D-17; limit 11)
+  summary: An installation restore taken before an administrator recovery code was used, restored within that code's hour while the Worker secret still holds it, would bring back a state in which the code is unused, so it would work again. Epic 8's installation restore (story 8.7's recovery procedure) must keep or invalidate the recovery records (`admin_recovery_used`, `admin_recovery_current`, `admin_recovery_replaced`).
+  owner: Epic 8 (story 8.7).
+  Status: open, deferred (2026-12-07; D-17 ruled Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/deferred-intake.md` (row I5; story 1.3's SPEC non-goal)
+  summary: Story 1.3 left "the recovery code clearing the wait" to story 1.13 (CA-44), with no entry of its own here. Taken by story 1.13 spec 2 (D-6, Kevin's): the use clears the account's email count and sets its marker floor (with DW 170).
+  owner: story 1.13.
+  Status: open, taken by story 1.13 (2026-12-07); closes when spec 2 is built.
+
+- source_spec: `_bmad-output/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/decisions.md` (D-2, D-10; DW 299)
+  summary: AD-12's refinement in `architecture.md` ("Invitation and reset secrets hold at least 32 random bytes, and recovery codes at least 20 characters") reads as if it applied to two-step recovery codes. Its source, CA-55, concerns the administrator recovery code, which story 1.13 makes 24 symbols (D-2) and names apart from two-step recovery codes (D-10). The sentence should say "the administrator recovery code". A planning-document edit, which no build spec makes.
+  owner: a planning correction through `bmad-correct-course`, Kevin's to start.
+  Status: open, deferred (2026-12-07; orchestrator's instruction at the story 1.13 freeze).

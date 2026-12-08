@@ -2,7 +2,7 @@
 title: "Story 1.13, spec 1: The recovery command"
 type: 'feature'
 created: '2026-12-07'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: 'b86911a'
 story_key: '1-13-recovery-when-the-only-administrator-is-locked-out'
@@ -14,7 +14,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/wording.md'
 ---
 
-> Builds to D-1, D-2, D-3 (the secret's content), D-10, D-15 as ruled. Owns criteria 1, 2, 12 and 13. No Kevin's decision is built here. **Draft, awaiting rulings: not ready for `bmad-build` until the spec is frozen.**
+> Builds to D-1, D-2, D-3 (the secret's content), D-10, D-15 as ruled. Owns criteria 1, 2, 12 and 13. Kevin's decisions built here: D-1, D-3. **Frozen 2026-12-07 on the rulings (all option (a)); ready for `bmad-build`.**
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 
@@ -37,7 +37,9 @@ context:
 - Output in `wording.md`'s order; the code only after an exit-0 put; on failure no code and exit 1. The code is in no argument, environment variable, file or log; the child's environment is `childEnvironment(process.env)`.
 - README section "When the only administrator is locked out" (D-15), placeholders only.
 
-**Ask First:** running Wrangler for real; any change to `deploy-cloudflare.mjs` beyond exports. The README's PowerShell form is checked on Kevin's workstation before it is written (review E8); until then the README gives the plain form and says so.
+**Ask First:** running Wrangler for real; any change to `deploy-cloudflare.mjs` beyond exports.
+
+**PowerShell check (required, review E8):** before the README is written, the build session runs the command's argument parsing under Windows PowerShell (`powershell.exe`, the `npm` shim it resolves) with the README's exact form, `npm run recover:cloudflare -- --email ‹test address› --name ‹test worker›`, with Wrangler replaced so that no Wrangler call is made (for example an environment switch the unit tests already use, or stopping right after parsing), and records in the build record whether `--email` and `--name` reached the script. If the `--` is lost, the README gives the form that works there (for example `npm.cmd run …` or a quoted `'--'`), checked the same way. No real address, secret or code is used.
 
 **Never:** server, shared or page files (spec 2 writes the parser); a Cloudflare call; printing a code before the put.
 

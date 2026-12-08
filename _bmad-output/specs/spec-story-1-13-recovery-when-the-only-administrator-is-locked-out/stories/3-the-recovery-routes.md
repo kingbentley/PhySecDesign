@@ -2,7 +2,7 @@
 title: "Story 1.13, spec 3: The recovery routes"
 type: 'feature'
 created: '2026-12-07'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: 'b86911a'
 story_key: '1-13-recovery-when-the-only-administrator-is-locked-out'
@@ -15,7 +15,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/deferred-intake.md'
 ---
 
-> Builds to D-8, D-10, D-11, D-12, D-18 as ruled. Needs spec 2. Owns criteria 7, 8, 10 and 11; supports 3, 4, 5, 9, 12. Takes deferred rows I1, I4. Kevin's decision built here: D-19 (the compare before the attempt). **Draft, awaiting rulings.**
+> Builds to D-8, D-10, D-11, D-12, D-18 as ruled. Needs spec 2. Owns criteria 7, 8, 10 and 11; supports 3, 4, 5, 9, 12. Takes deferred rows I1, I4. Kevin's decisions built here: D-8, D-19 (the compare before the attempt), and D-5's checks before counting. **Frozen 2026-12-07 on the rulings (all option (a)); ready for `bmad-build`.**
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 
