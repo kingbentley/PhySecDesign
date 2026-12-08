@@ -24,6 +24,16 @@ export interface Env {
    * that needs it (D-22); the object never reads it from its `env`. Never logged.
    */
   DEPLOYMENT_KEY?: string | null;
+  /**
+   * The administrator recovery code's secret (story 1.13, D-3): JSON `{ v, email, codeHash,
+   * expiresAt }` put by the recovery command (`npm run recover:cloudflare`), the only thing that
+   * issues one (D-12). It holds the code's hash, never the code. Absent self-hosted until story
+   * 2.23, and absent until the command first runs, so every recovery request answers
+   * `admin_recovery_not_issued` there. Read by the Worker only (the recovery routes' handlers),
+   * which passes the hash, the email and the expiry in each installation-object operation's input;
+   * the object never reads it from its `env`. Never logged.
+   */
+  ADMIN_RECOVERY?: string;
 }
 
 /** The installation object always has this name (AD-2). */

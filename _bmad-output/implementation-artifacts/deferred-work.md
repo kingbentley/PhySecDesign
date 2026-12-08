@@ -218,6 +218,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-11-26, story 1.6 spec, split of specs 2 and 4, deferred-intake.md row 6): spec 4 is now spec 4b (name, password and sign-out-others routes): the password change's two queue runs are there.
   update (2026-12-04, story 1.11 spec, frozen, deferred-intake.md row R7): met for story 1.11 by its spec 2: the reset use checks the queue's room first and hashes through it, answering `signin_busy` (D-4). Other owners unchanged.
   update (2026-12-07, story 1.13 spec, frozen, deferred-intake.md row I4): taken by story 1.13 spec 3 (D-11, D-5): the recovery use checks the queue's room first (`signin_busy`, uncounted) and hashes the new password through the one queue, `HashQueueBusy` or an aborted request answered as busy. Owner 1.17 remains.
+  update (2026-12-07, story 1.13 spec 3, built): built as taken: `adminRecoveryUse` refuses a full queue `signin_busy` before anything else, uncounted and without asking the object, and hashes through `hashPassword` (`HashQueueBusy` or an aborted request answered as busy); tested by "Busy, uncounted (I4)" in `server-tests/admin-recovery-routes.test.ts`. Owner 1.17 remains.
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md` (CAP-5)
   summary: Sign-out with an already-ended session is refused and may leave its cookie; a sign-out that fails on the server may look like success (A-15, E-6, the refused-cookie part of V-5 and V-8, and `endSession`'s retry in V-16). Proposals: sign-out is idempotent (after the origin check it always clears the cookie and answers success), `endSession` is retried after a bare reset because deleting by hash twice is harmless, and the page shows the sign-in page only after the server confirmed the sign-out, else "You are still signed in. Try again."
@@ -986,6 +987,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: story 1.13.
   Status: open, deferred (2026-12-04; D-28 ruled Claude, accepted on Kevin's instruction).
   update (2026-12-07, story 1.13 spec, frozen, deferred-intake.md row I1): taken by story 1.13 spec 3 (D-18, Claude, accepted on Kevin's instruction; D-7, Kevin's): the recovery command recovers any active administrator, signed in or not, so the only administrator who has lost the authenticator and its two-step recovery codes while still signed in runs it; spec 3's "Signed-in administrator" row tests a use while the account holds a live session. Closes when spec 3 is built.
+  update (2026-12-07, story 1.13 spec 3, built): built as taken: the public route `adminRecoveryUse` recovers an active administrator whatever the session; `server-tests/admin-recovery-routes.test.ts` "Use and Signed-in administrator (I1)" uses a code while the account holds a live session with two-step on: the old cookie is then not signed in and the new password signs in without a second step, offered two-step set-up.
+  Status: done (2026-12-07): closed by story 1.13 spec 3.
 
 ## Deferred from: story 1.11 spec 1, build review (2026-12-04)
 
