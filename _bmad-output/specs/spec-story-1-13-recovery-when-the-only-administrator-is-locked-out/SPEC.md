@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-13-recovery-when-the-only-administrator-is-locked-out
-status: draft, awaiting rulings (2026-12-07); D-1 to D-18 recommended, none ruled
+status: draft, awaiting rulings (2026-12-07); D-1 to D-19 recommended, none ruled; spec review applied
 companions:
   - acceptance-trace.md
   - brownfield.md
@@ -9,11 +9,13 @@ companions:
   - deferred-intake.md
   - review-spec.md
   - ../spec-story-1-11-administration-reset-links-and-two-step-control/decisions.md
+  - ../spec-story-1-10-administration-users/wording.md
   - ../spec-story-1-11-administration-reset-links-and-two-step-control/wording.md
   - ../spec-story-1-5-two-step-verification/decisions.md
   - ../spec-story-1-3-sign-in-and-sign-out/SPEC.md
   - ../spec-story-1-2-set-up-a-new-installation/SPEC.md
   - ../../planning-artifacts/epics/epics-PhySecDesign-2026-11-18/epics.md
+  - ../../planning-artifacts/ux/ux-PhySecDesign-2026-11-18/ux-design-specification.md
   - ../../planning-artifacts/architecture/architecture-PhySecDesign-2026-11-18/architecture.md
   - ../../implementation-artifacts/deferred-work.md
   - ../../implementation-artifacts/accepted-limits.md
@@ -27,7 +29,7 @@ sources: []
 
 The acceptance contract is story 1.13 of epics draft 0.7 (`epics.md`, "### Story 1.13: Recovery when the only administrator is locked out"), read with standing rules 1–15, the definition of done, FR-70 (administrator recovery, Cloudflare host), AD-12 and its refinements "Where counts are kept", "Lockouts", "Link secrets" and "Recovery", and the choices CA-29, CA-30, CA-44, CA-51 and CA-55. Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers its 14 criteria and maps each to a capability and the one build spec that owns it. The decisions of stories 1.2 to 1.12 hold; "story 1.n's D-n" names one of them, a bare "D-n" one of this story's. Jira: SCRUM-119 (label `1-13-recovery-when-the-only-administrator-is-locked-out`).
 
-**Status: draft, awaiting rulings (2026-12-07).** `decisions.md` recommends option (a) for each of D-1 to D-18; none is ruled. Kevin's: D-4 (extends his story 1.2 D-7), D-6 (departs from his story 1.11 D-6 notice for this path), D-14 (Cloudflare use). Security behaviour, to be shown to Kevin: D-1, D-3 to D-8. The spec review is in `review-spec.md`. `deferred-intake.md` gives every deferred entry found a verdict; its dated lines are written to `deferred-work.md` only when the spec is frozen. Nothing is built.
+**Status: draft, awaiting rulings (2026-12-07).** `decisions.md` recommends option (a) for each of D-1 to D-19; none is ruled. Kevin's: D-4 (extends his story 1.2 D-7), D-6 (departs from his story 1.11 D-6 notice for this path), D-7 (recovers any administrator, beyond the title), D-14 (Cloudflare use), D-19 (a reading of CA-51 and AD-12). Security behaviour, to be shown to Kevin: D-1, D-3 to D-8, D-19. The spec review (three lenses, 52 findings: 45 applied, 5 in part, 2 turned into D-19) is in `review-spec.md` and applied as its verdicts say. `deferred-intake.md` gives every deferred entry found a verdict; its dated lines are written to `deferred-work.md` only when the spec is frozen. Nothing is built.
 
 ## Why
 
@@ -62,8 +64,8 @@ An installation's administrators are its only way to manage people, and story 1.
 - One server build for both hosts (standing rule 7): the secret is an ordinary Worker binding read in the Worker; self-hosted it is absent until story 2.23, so every recovery request there answers `admin_recovery_not_issued`. No new dependency.
 - The installation object never sees a code or reads `env`: the Worker compares the entered code with the secret's hash in constant time and passes the hash, the email and the expiry in each operation's input (CA-51; set-up's pattern, `server/auth/setupCode.ts`). Only SHA-256 hashes are stored (standing rule 14). Counts are raised before the check (D-5).
 - Every write of a use happens in one synchronous step after the operation's only await, reading the clock again (story 1.11's D-5 pattern; `resetLinkStore.ts` `use`). A refused call writes nothing beyond its count.
-- New tables only, created if absent under data format 1 (standing rule 8): `admin_recovery_current`, `admin_recovery_replaced`, `admin_recovery_used`. No existing column changes; set-up's counting tables are reused as they are.
-- Passwords are checked with story 1.2's rules for the named account's email and hashed through the one hash queue, with its `signin_busy` refusal (deferred entry 210).
+- New tables only, created if absent under data format 1 (standing rule 8): `admin_recovery_current`, `admin_recovery_replaced`, `admin_recovery_used`. No existing column changes, so no installation needs re-creating; set-up's counting tables are reused as they are.
+- Passwords are checked with story 1.2's rules for the named account's email and hashed through the one hash queue, with its `signin_busy` refusal (deferred entry 208).
 - Standing rule 13 on both routes (`appOriginOnly`); standing rule 14's hash-only storage and `Referrer-Policy: no-referrer` on `/recover` (D-11).
 - The command and the browser-test servers pass the secret value to Wrangler only on standard input or in a mode-600 vars file removed on exit (`serve.mjs`'s existing rule); the code is never in a file, argument, environment variable or log.
 - Lesson of stories 1.11 and 1.12: a new page can match an older test's loose locator. Spec 4 names the older browser files it runs with (`brownfield.md`, "Older tests at risk").
@@ -71,7 +73,7 @@ An installation's administrators are its only way to manage people, and story 1.
 ### Always
 
 - Build to the decisions in `decisions.md` as ruled; a change to a ruling is recorded in `.memlog.md` first.
-- One `bmad-build` session per spec file, in the order of `stories.yaml` (1 → 2 → 3 → 4 → 5). Shared files: `server/installation/setupStore.ts` (spec 2 only), `shared/adminRecovery.ts` (spec 2 makes it, spec 3 adds the route schemas), `server/index.ts` (spec 3), `browser-tests/playwright.config.mjs` and `serve.mjs` (spec 4 only).
+- One `bmad-build` session per spec file, in the order of `stories.yaml` (1 → 2 → 3 → 4 → 5). Files and their one owner: `scripts/recover-administrator.mjs`, `package.json`, `site-studio/README.md` (spec 1; spec 5 only runs the script); `scripts/deploy-cloudflare.mjs` (spec 1, exports only); `shared/adminRecovery.ts` (spec 2 makes it, spec 3 adds the route schemas); `server/installation/setupStore.ts`, `Installation.ts`, `adminRecoveryStore.ts`, `server-tests/account-store.test.ts`'s operations list (spec 2); `shared/routes.ts`, `shared/refusal.ts`, `server/env.ts`, `server/index.ts`, `server/api/handlers.ts` (spec 3); `src/main.jsx`, `src/admin/invitationAddress.js`, `ResetPasswordPage.jsx`, `browser-tests/playwright.config.mjs`, `serve.mjs`, `test-addresses.mjs`, `tests/browser-serve.test.mjs`, `tests/invitation-address.test.mjs` (spec 4); `deploy/acceptance/` (spec 5).
 - Local checks are targeted (Kevin's standing rule, 2026-11-29): `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`, plus spec 4's browser files in both projects. The whole browser suite runs in CI on the story's pull request.
 
 ### Ask First

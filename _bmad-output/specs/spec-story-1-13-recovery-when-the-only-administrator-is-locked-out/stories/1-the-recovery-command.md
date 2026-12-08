@@ -14,7 +14,9 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/wording.md'
 ---
 
-> Builds to D-1, D-2, D-3 (the secret's content), D-10, D-15 as ruled. Owns criteria 1, 2, 12 and 13. **Draft, awaiting rulings: not ready for `bmad-build` until the spec is frozen.**
+> Builds to D-1, D-2, D-3 (the secret's content), D-10, D-15 as ruled. Owns criteria 1, 2, 12 and 13. No Kevin's decision is built here. **Draft, awaiting rulings: not ready for `bmad-build` until the spec is frozen.**
+
+<frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 
 ## Intent
 
@@ -26,15 +28,16 @@ context:
 
 **Always:**
 - `scripts/recover-administrator.mjs`, exporting its pieces for tests as the deploy command does; `package.json` gains `"recover:cloudflare": "node scripts/recover-administrator.mjs"` (no build).
-- Arguments: `--email <address>` (required), `--name <worker>`, `--url <https address>` (only to print the page's address; never fetched). Unknown arguments refused with the usage line.
-- Imports `wranglerSpawn`, `runWrangler`, `childEnvironment`, `SETUP_CODE_ALPHABET` and `SETUP_CODE_LENGTH` from `deploy-cloudflare.mjs` without changing its behaviour (export only if not already exported).
+- Arguments: `--email <address>` and `--name <worker>` (both required), `--url <https address>` (only to print the page's address; never fetched); `--x=v` and `--x v` both accepted; a repeated, empty or unknown option refused with the usage line (D-1).
+- Before anything is generated: `wrangler secret list --name <worker> --format json`, parsed with `parseSecretList`; unless it succeeds and lists `DEPLOYMENT_KEY`, stop with no code and exit 1 (D-1).
+- Imports `wranglerSpawn`, `runWrangler`, `childEnvironment`, `parseSecretList`, `SETUP_CODE_ALPHABET` and `SETUP_CODE_LENGTH` from `deploy-cloudflare.mjs` without changing its behaviour (export only if not already exported).
 - Email: trimmed and checked by a copy of `shared/setup.ts`'s `normaliseEmail` and `isLightlyValidEmail`; a unit test imports both and pins them equal on a table of inputs.
 - Code: `SETUP_CODE_LENGTH` (24) symbols, one random byte each, `byte & 31`; printed in six groups of four joined by dashes; `codeHash` = SHA-256 hex of the code without dashes, upper case (the normalised form `normaliseSetupCode` gives).
-- Secret value: exactly `JSON.stringify({ v: 1, email, codeHash, expiresAt })`, `expiresAt` = the clock reading taken just before the put plus 3,600,000 ms; on Wrangler's standard input only, `wrangler secret put ADMIN_RECOVERY [--name <worker>]`.
+- Secret value: exactly `JSON.stringify({ v: 1, email, codeHash, expiresAt })`, `expiresAt` = the clock reading taken just before the put (the issue instant) plus 3,600,000 ms; on Wrangler's standard input only, `wrangler secret put ADMIN_RECOVERY --name <worker>`.
 - Output in `wording.md`'s order; the code only after an exit-0 put; on failure no code and exit 1. The code is in no argument, environment variable, file or log; the child's environment is `childEnvironment(process.env)`.
 - README section "When the only administrator is locked out" (D-15), placeholders only.
 
-**Ask First:** running Wrangler for real; any change to `deploy-cloudflare.mjs` beyond exports.
+**Ask First:** running Wrangler for real; any change to `deploy-cloudflare.mjs` beyond exports. The README's PowerShell form is checked on Kevin's workstation before it is written (review E8); until then the README gives the plain form and says so.
 
 **Never:** server, shared or page files (spec 2 writes the parser); a Cloudflare call; printing a code before the put.
 
@@ -47,11 +50,18 @@ context:
 | Code form | 24 random bytes | 24 symbols of the alphabet, six groups of four | N/A |
 | Put fails | stand-in exits 1 | no code printed; the put-failed line; exit 1 | N/A |
 | No email | missing or invalid | usage line; Wrangler not called; exit 1 | N/A |
-| Name | `--name w` | `--name w` passed to Wrangler | N/A |
+| Name | `--name w` | `--name w` passed to list and put; the Worker named in the "Making" line | N/A |
+| No name | `--name` missing or empty | usage line; Wrangler not called; exit 1 | N/A |
+| Argument forms | `--email=x`; `--email x`; repeated `--email`; `--email` with no value before `--name`; unknown `--foo` | first two accepted; the rest the usage line, exit 1 | N/A |
+| Not an installation | list fails, or lists no `DEPLOYMENT_KEY` | its line; no code generated or put; exit 1 | N/A |
+| Header lines | any run | the one-at-a-time line first, then "Making …" with email and Worker | N/A |
+| Generator only here | source of `server/`, `shared/`, `src/` | does not import the script (spec 3's sweep covers it; here the script exports the generator for tests only) | N/A |
 | URL | `--url https://x` | "Open https://x/recover"; without it the general line | N/A |
 | Secrets kept out | any run | the code absent from Wrangler's argv and env | N/A |
 | Email copy pinned | the shared table | script and `shared/setup.ts` agree | N/A |
 | Twice | two runs | two different codes and hashes; the later expiry larger | N/A |
+
+</frozen-after-approval>
 
 ## Code Map
 
@@ -66,7 +76,7 @@ context:
 - [ ] Script, package script, README section.
 
 **Acceptance Criteria:**
-- Criterion 1: → "Issue", "Put fails", "No email", README. Criterion 2: → "Issue", "Secrets kept out". Criterion 12: → "Expiry". Criterion 13: → "Code form".
+- Criterion 1: → "Issue", "Put fails", "No email", "No name", "Not an installation", "Argument forms", "Header lines", README. Supporting criterion 11: → "Generator only here". Criterion 2: → "Issue", "Secrets kept out". Criterion 12: → "Expiry". Criterion 13: → "Code form".
 - Supporting criterion 6: → "Twice".
 
 **Deliberate breakages:** printing before the put; putting the code instead of its hash; an expiry of 24 hours; passing the value as an argument.

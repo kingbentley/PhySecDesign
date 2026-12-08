@@ -40,7 +40,15 @@ What exists that this story uses or changes. Paths under `site-studio/`. Line nu
 - Unit: `tests/deploy-cloudflare.test.mjs`, `reset-link-client.test.mjs`, `browser-serve.test.mjs`, `invitation-address.test.mjs`, `access-checks.test.mjs` (imports `shared/` from Node tests).
 - Browser: `playwright.config.mjs` (two projects, ports 8791–8796; `SETUP_CODE_FOR_TESTS_<ID>`, `DEPLOYMENT_KEY_FOR_TESTS_<ID>` generated at load, 50–74; `webServer.env` 115–118; `signInServers` 79); `serve.mjs` (vars file line ~90, mode 600, `--env-file`, removed on exit; strip regex in `wranglerEnvironment` 48–60); `test-addresses.mjs` `FILES` 22–33; `two-step-helpers.mjs` (`SIGN_IN_ADMIN` 122, `accountThroughApi` 161, `signInWithPassword`, `expectAccessible`); `reset-page.spec.mjs` (mocking patterns, `issueResetLink` ~70).
 
+## Older tests at risk (spec 2)
+
+- `server-tests/account-store.test.ts` 1190–1258: pins the sorted list of installation operations and is the standing-rule-9 restore test; it gains `adminRecoveryAttempt`, `adminRecoveryInfo`, `adminRecoveryUse` and the three tables (review S5).
+- `setup-store.test.ts`, `setup-routes.test.ts`, `call-retry.test.ts` (62, 79 exercise `setupAttempt`): must pass unchanged after the counting is extracted.
+
 ## Older tests at risk (spec 4)
+
+- `tests/invitation-address.test.mjs` 60–96 (pins `isResetPath`): gains `isRecoverPath` rows.
+- The eleven files that use the second sign-in server (server b), which then holds one more active administrator with a known email: `account-state`, `administration`, `admin-projects`, `project-data`, `project-members`, `two-step-required`, `user-detail`, `user-detail-security`, `users-invite`, `users-links`, and `project-test-helpers.mjs`; several assert rows or administrator rules (review E6). `recover.spec.mjs` sorts before most of them, so they run after it.
 
 - `reset-page.spec.mjs`, `invitation.spec.mjs`: share the link-page branch in `main.jsx` and, if the password form is extracted, its component.
 - `signin.spec.mjs`, `second-step.spec.mjs`: share the second sign-in server whose vars file gains `ADMIN_RECOVERY`; the fixture administrator must stay untouched.

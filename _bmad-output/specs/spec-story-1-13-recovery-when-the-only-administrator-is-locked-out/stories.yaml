@@ -19,9 +19,10 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft awaiting rulings. Builds to D-3 (parse, clock), D-4, D-5, D-6, D-7, D-16. Needs spec 1 (pins the parser
-    to its output). Changes setupStore.ts only by extracting counting and tickets; set-up's tests must pass
-    unchanged. Re-create every local installation (new tables). Deferred rows I2, I3, I5.
+    Draft awaiting rulings. Builds to D-3 (parse, clock), D-4, D-5, D-6, D-7, D-16, D-19. Needs spec 1 (pins the parser
+    to its output). Kevin's: D-4, D-6, D-7, D-19. Changes setupStore.ts only by extracting counting and tickets;
+    set-up's tests must pass unchanged. Every test that lists the installation's operations (account-store.test.ts)
+    gains the new ones. New tables are created if absent, so nothing is re-created. Deferred rows I2, I3, I5.
 - id: "3"
   title: The recovery routes
   description: >-
@@ -30,7 +31,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft awaiting rulings. Builds to D-8, D-10, D-11, D-12, D-18. Needs spec 2. ADMIN_RECOVERY set per test as
+    Draft awaiting rulings. Builds to D-8, D-10, D-11, D-12, D-18, D-19. Needs spec 2. ADMIN_RECOVERY set per test as
     SETUP_CODE is (setup-routes.test.ts). Deferred rows I1, I4.
 - id: "4"
   title: The recovery page
@@ -41,8 +42,10 @@
   done_checkpoint: true
   invoke_dev_with: >-
     Draft awaiting rulings. Builds to D-9, D-10, D-13, wording.md's page. Needs spec 3. Changes
-    playwright.config.mjs, serve.mjs and test-addresses.mjs. Browser files recover, reset-page, invitation, signin,
-    second-step and setup together in one invocation per browser project, alone on the machine.
+    playwright.config.mjs, serve.mjs, test-addresses.mjs, tests/browser-serve.test.mjs, tests/invitation-address.test.mjs
+    and possibly ResetPasswordPage.jsx (the shared password form). Browser files recover, reset-page, invitation,
+    signin, second-step, setup and the eleven server-b files of brownfield.md together in one invocation per browser
+    project, alone on the machine.
 - id: "5"
   title: Evidence on Cloudflare
   description: >-
@@ -51,5 +54,5 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft awaiting rulings. Builds to D-14. Needs specs 1 to 4 merged. Runs only with Kevin's explicit approval,
+    Draft awaiting rulings. Builds to D-14 (Kevin's). Needs specs 1 to 4 merged. Runs only with Kevin's explicit approval,
     from his workstation; the session never prints, stores or reports a code or password.
