@@ -820,3 +820,24 @@ describe("the session check at the deciding time (review round 1)", () => {
     expect(await twoStepRows(name)).toEqual(stepsBefore);
   });
 });
+
+// Story 1.13, spec 2 (D-6, review E2): the administrator recovery use through its registered
+// operation, on the real clock: a code whose expiry passes while the email key is made is refused at
+// the deciding step, writing nothing. The fingerprint and hashes are random values made here.
+describe("the administrator recovery use's deciding clock (story 1.13, D-6)", () => {
+  it("adminRecoveryUse: a code that expires during the email key's await is admin_recovery_expired, writing nothing", async () => {
+    const name = "op-admin-recovery-use";
+    const { id } = await signedInAccount(name, Date.now());
+    const random = (bytes: number) => toBase64(crypto.getRandomValues(new Uint8Array(bytes)));
+    const fingerprint = [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    const code = { fingerprint, email: EMAIL, expiresAt: Date.now() + MINUTE };
+    const { ticket } = valueOf(await inObject(name, (i) => i.adminRecovery.attempt({ ...code, address: UNKNOWN, matched: true }, Date.now())));
+    const passwordHash = { algorithm: "scrypt", n: 131_072, r: 8, p: 1, keyLength: 32, salt: random(16), hash: random(32) };
+    const snapshot = () => query(name, `SELECT u.password_hash AS hash, (SELECT COUNT(*) FROM admin_recovery_used) AS used, (SELECT COUNT(*) FROM setup_tickets) AS tickets, (SELECT COUNT(*) FROM ${SESSIONS_TABLE}) AS sessions FROM ${USERS_TABLE} u WHERE u.id = ?`, id);
+    const before = await snapshot();
+    const { outcome, later } = await throughWrapped(name, "adminRecoveryUse", { ...code, ticket, passwordHash }, (i) => i.signIn, "emailKey", 2 * MINUTE);
+    expect(later).toBeGreaterThan(code.expiresAt);
+    expect(outcome).toEqual({ ok: false, code: "admin_recovery_expired" });
+    expect(await snapshot()).toEqual(before);
+  });
+});

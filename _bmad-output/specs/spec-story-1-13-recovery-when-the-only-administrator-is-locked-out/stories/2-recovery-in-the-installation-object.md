@@ -2,7 +2,7 @@
 title: "Story 1.13, spec 2: Recovery in the installation object"
 type: 'feature'
 created: '2026-12-07'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: 'b86911a'
 story_key: '1-13-recovery-when-the-only-administrator-is-locked-out'
@@ -85,8 +85,8 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] Tests first, run failing.
-- [ ] Parser, tables, extracted counting, three operations.
+- [x] Tests first, run failing.
+- [x] Parser, tables, extracted counting, three operations.
 
 **Acceptance Criteria:**
 - Criterion 3: → "Use", "Twice", "Inputs hold a hash", "Spent current". Criterion 5: → "Use". Criterion 6: → "New code", "Old copy", "Replaces a spent one". Criterion 9: → "Wait", "Cap", "Shared tables", "Matched during a wait". D-16: → "Restore and operations list".
@@ -101,3 +101,36 @@ context:
 ## Done looks like
 
 The matrix passes; `setup-store.test.ts`, `setup-routes.test.ts`, `call-retry.test.ts`, `reset-link-use.test.ts` and `two-step-admin.test.ts` pass unchanged; `account-store.test.ts` changes only by the new operations and tables.
+
+## Build Record
+
+- Built whole (2026-12-07), not split: the parser, the three tables, the extracted counting and all three operations. Implementation by a subagent on `opus`; the review layers (Blind Hunter, Edge Case Hunter, Verification Gap) each ran on `opus` at medium effort, as Kevin instructed.
+- `admin_recovery_current` has an `email` column beside `fingerprint` and `expires_at`. The frozen table list names only those two, but D-3 (Kevin's) says the object "stores the email and expiry with the fingerprint when it first sees it", and the matrix row "Same hash, other details" cannot be met without it. Flagged to the orchestrator for confirmation.
+- Existing tests changed only by the three new operation names or their sweep fixtures: `setup-store.test.ts` (its operations list, three names added, nothing else), `account-store.test.ts` (operations list, restore tables), and the operation sweeps in `signin-store.test.ts`, `invitation-store.test.ts` and `two-step-store.test.ts` (a fixture each, and `adminRecoveryUse` in their "changes sessions / two-step tables" lists).
+- Review diff base: `1945ef4` (spec 1's merge, this build's starting point), not the frontmatter's `b86911a`, so spec 1's already-reviewed work was not reviewed again.
+- The object throws `admin_recovery_*` codes not yet in `shared/refusal.ts`; spec 3 adds them with the routes.
+- The five deliberate breakages were each applied by the implementer and caught by the store tests.
+
+## Review Triage Log
+
+| # | Layer | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|---|
+| 1 | Edge, Blind | `info` does not check that the fingerprint is current or unreplaced, nor the clock | low | D-11: each request runs the attempt first, which refuses replaced, non-current and clock cases; only a newer code seen between the attempt and the info of one request reaches it, and the use then refuses `admin_recovery_replaced`. The spec's info rule lists exactly used, expired, account | rejected |
+| 2 | Edge | A second code from a clock behind is recorded replaced for good | false | D-4 and the "Old copy" row require recording it; its expiry is at or before the live code's, so by the time that one expires the second has expired too | rejected |
+| 3 | Edge | A replaced fingerprint with a far-future expiry answers `admin_recovery_clock`, not replaced | false | D-8 and the spec put the clock check before D-4's rule | rejected |
+| 4 | Edge | A missing settings row throws a plain Error | false | Set-up writes the settings row in the same transaction as the first account; the attempt refuses when no account exists. Same guard as `ResetLinkStore.info` | rejected |
+| 5 | Blind | The page can show one account and the use reset another when the email moves | false | Ruled behaviour: D-7 (Kevin's, review E11) and the matrix row "Email moved" | rejected |
+| 6 | Blind | An expired-before-first-use code is reported as a wrong clock | false | Ruled: D-3 (Kevin's) refuses a never-seen expired code as `admin_recovery_clock` | rejected |
+| 7 | Blind | Correct codes raise the counts; `clearCounts` says "wrong-code" | low | D-19 (Kevin's) rules that every attempt counts; the wording is set-up's own, unchanged | rejected |
+| 8 | Blind | The new-code transaction and the counting are two steps | false | No await between them and the object runs one call at a time; the only throw after the clear is a wait, impossible with the counts just cleared | rejected |
+| 9 | Blind | `expiresAt` and the hash rule are defined twice | low | The secret's schema and the operation inputs could drift, so the object would refuse what the Worker parsed | patch |
+| 10 | Blind | `ADMIN_RECOVERY_TABLES` exported and unused | low | No reference anywhere | patch |
+| 11 | Blind | `admin_recovery_replaced` and `_used` grow without limit | false | Fingerprints come only from the Worker secret, so rows grow by one or two per command run by the operator | rejected |
+| 12 | Blind | No test of a deciding clock behind `now` | low | `Math.max(now, clock)` copied from the reset-link use; test-only gap, unlikely to break | rejected |
+| 13 | Blind | "Two uses at once" may not overlap | maybe-false | Would need proof both uses reach the email-key await before either commits; at most low | rejected |
+| 14 | Blind | A recovery leaves no notice | false | Ruled: D-6 (Kevin's) stores no notice; the log is story 1.14's (D-17, dated line exists) | rejected |
+| 15 | Blind | Test helpers copied across files | low | Refactor beyond a direct correction; no defect | rejected |
+| 16 | Blind | The info fixture depends on sweep order | low | The sweep's order is fixed in the file | rejected |
+| 17 | Blind | Parser test title; no whitespace case | false | `JSON.parse` accepts surrounding whitespace; the parser never includes the text in its result | rejected |
+| 18 | Verification | The registered `adminRecoveryUse`'s real deciding clock is never tested | low (gap, pre-verified) | Dropping `() => Date.now()` from the registration fails no test | patch |
+| 19 | Verification | `createFirstAdministrator` keeps an inline ticket delete beside `consumeTicket` | low | The header claims one shared function | patch |

@@ -1079,6 +1079,9 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
     };
     const sweepKey = newDeploymentKey();
     const twoStep = twoStepFixtures(call, sessionCookies, sweepKey);
+    /** The administrator recovery code the attempt's fixture presents, for the info's (story 1.13). */
+    let recoveryCode: { fingerprint: string; email: string; expiresAt: number } | null = null;
+    const randomHex = () => [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 
     // In an order that lets each fixture use what the earlier operations made; endSession last.
     /** A project for a membership fixture, with the sweep's administrator added as Viewer when `member`; answers its id. */
@@ -1369,6 +1372,37 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
           return { gate: gateInputFor("accountTwoStepRequire", sessionCookies(), { account: done!.account.id }), userId: other.id, required: true, version: 1, deploymentKey: sweepKey };
         },
       ],
+      // Story 1.13, spec 2: an administrator recovery attempt and the info of that code for an
+      // administrator of its own (neither changes a two-step table), and a use, with an attempt of a
+      // later code of its own, for an administrator of its own with a two-step row and an unconfirmed
+      // set-up written before the snapshot, which it deletes (D-6). Each input holds a made-up hash.
+      [
+        "adminRecoveryAttempt",
+        async () => {
+          await seedUser(name, "ari@acme.test");
+          recoveryCode = { fingerprint: randomHex(), email: "ari@acme.test", expiresAt: Date.now() + 60 * MINUTE };
+          return { ...recoveryCode, address: "198.51.100.40", matched: true };
+        },
+      ],
+      ["adminRecoveryInfo", async () => recoveryCode],
+      [
+        "adminRecoveryUse",
+        async () => {
+          const other = await seedUser(name, "ada@acme.test");
+          await runInDurableObject(stubFor(name), (_instance, state) => {
+            state.storage.sql.exec(`INSERT INTO ${TWO_STEP_TABLE} (account_id, secret_ciphertext, last_step, turned_on_at) VALUES (?, 'v1.made-up', 0, 0)`, other.id);
+            state.storage.sql.exec(
+              `INSERT INTO ${TWO_STEP_SETUPS_TABLE} (account_id, setup_id, secret_ciphertext, expires_at) VALUES (?, ?, 'v1.made-up', ?)`,
+              other.id,
+              "c".repeat(32),
+              Date.now() + TWO_STEP_SETUP_TTL_MS,
+            );
+          });
+          const code = { fingerprint: randomHex(), email: "ada@acme.test", expiresAt: Date.now() + 61 * MINUTE };
+          const ticket = await ticketOf("adminRecoveryAttempt", { ...code, address: "198.51.100.41", matched: true });
+          return { ...code, ticket, passwordHash: passwordHash() };
+        },
+      ],
       ["endSession", async () => ({ cookies: sessionCookies() })],
     ];
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
@@ -1413,7 +1447,9 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       "startTwoStep",
       "turnOffTwoStep",
       "useResetLink",
-    ]);
+      // Story 1.13, spec 2 (D-6): the recovery use resets two-step verification as an administrator's reset does.
+      "adminRecoveryUse",
+    ].sort());
     // The project catalogue (story 1.7, spec 1): only createProject writes it.
     expect(changedProjects).toEqual(["createProject"]);
     // Project membership (story 1.8, spec 3): only the three membership changes write it.
