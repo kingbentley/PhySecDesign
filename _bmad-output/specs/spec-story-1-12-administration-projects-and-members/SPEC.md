@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-12-administration-projects-and-members
-status: frozen 2026-12-06, on the rulings of D-1 to D-18 (all option (a)): D-9 and D-10 Kevin's ("Accept both", 2026-12-06), the rest Claude, accepted on Kevin's instruction, 2026-12-06; build specs ready-for-dev
+status: done (built in specs 1, 2, 3a, 3b and 4, merged into develop by pull request 24 on 2026-12-07 after a whole-story review and four pull request rounds; frozen 2026-12-06, on the rulings of D-1 to D-18 (all option (a)): D-9 and D-10 Kevin's ("Accept both", 2026-12-06), the rest Claude, accepted on Kevin's instruction, 2026-12-06)
 companions:
   - acceptance-trace.md
   - brownfield.md

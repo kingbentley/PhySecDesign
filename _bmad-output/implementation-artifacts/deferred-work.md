@@ -1052,3 +1052,15 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.12's Remove step and its status line say that a removed member's entries stay ("Everything they entered in it stays, with their name on it."; "Their earlier entries stay."). Until story 2.1 no project holds entries on the server, so this is true by construction only. The first story whose records a removed member keeps (story 2.1 onward, the records keeping names by story 1.8's D-8) adds a test that a removed member's entries stay with their name. Story 2.1's criteria in `epics.md` do not mention it, so story 2.1's deferred-work intake must pick this line up (as it must the paging line above, review doubt D5).
   owner: story 2.1.
   Status: open, deferred (2026-12-07; orchestrator ruling on the whole-story review's finding 13, Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.12 close (2026-12-07)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-12-pr-24-round-2.md` (leftover note, the fix session's own doubt)
+  summary: Possible stale "Project not found" on the members page. An administrator who is not a member of the project is demoted, presses the project's Try again, and that read answers `project_not_found` after the page has already seen the promotion back. The page would then show "Project not found" to an administrator until they navigate away. Read from the code only: not reproduced and not verified. It predates pull request 24's round 1.
+  owner: the next story that changes `site-studio/src/admin/ProjectMembers.jsx` (none is named yet): reproduce it first; fix it there if real, otherwise close this entry as disproven.
+  Status: open, unverified (2026-12-07; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-12-pr-24-round-4.md` (review finding 7)
+  summary: Browser tests that open the prototype's address can act before the prototype's own header is shown: the project page's interim header satisfies their first wait, and a header-less "Opening your workspace" view follows it. `pending-input.spec.mjs` "Header stacking" failed this way once on WebKit in CI and now waits for Export. `signin.spec.mjs` "signing in opens the app with an account menu holding the name and Sign out" (about line 234) still reads and opens the account trigger with no such wait; it has not been seen to fail. `signin.spec.mjs` about line 334 and `session-in-place.spec.mjs` about line 762 first press a button only the prototype has, so they have no gap. Also seen once each during story 1.12 and not investigated: `users-invite.spec.mjs` "Menu, Open, Escape" and `user-detail-security.spec.mjs` "The panel goes with its link".
+  owner: the first later story whose CI run shows one of these failing; it adds the wait or finds the cause.
+  Status: open, possible flakes (2026-12-07; Claude, accepted on Kevin's instruction).
