@@ -738,6 +738,9 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
     };
 
     const twoStep = twoStepFixtures(call, sessionCookies, newDeploymentKey());
+    /** The administrator recovery code the attempt's fixture presents, for the info's (story 1.13). */
+    let recoveryCode: { fingerprint: string; email: string; expiresAt: number } | null = null;
+    const randomHex = () => [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 
     // In an order that lets each fixture use what the earlier operations made; endSession last.
     /** A project for a membership fixture, with the sweep's administrator added as Viewer when `member`; answers its id. */
@@ -1010,6 +1013,27 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
           userId: value<InvitationAccepted>("acceptInvitation").account.id,
         }),
       ],
+      // Story 1.13, spec 2: an administrator recovery attempt (counted in set-up's tables), the info of
+      // that code for the sweep's administrator (nothing written), and a use, with an attempt of a later
+      // code of its own, for an administrator of its own seeded before the snapshot, whose password it
+      // writes (D-6). Each input holds a made-up hash, never a code.
+      [
+        "adminRecoveryAttempt",
+        async () => {
+          recoveryCode = { fingerprint: randomHex(), email: ADMIN_EMAIL, expiresAt: Date.now() + 60 * 60_000 };
+          return { ...recoveryCode, address: "198.51.100.40", matched: true };
+        },
+      ],
+      ["adminRecoveryInfo", async () => recoveryCode],
+      [
+        "adminRecoveryUse",
+        async () => {
+          await seedUser(name, "ada@acme.test", { userName: "Ada Other" });
+          const code = { fingerprint: randomHex(), email: "ada@acme.test", expiresAt: Date.now() + 61 * 60_000 };
+          const ticket = await ticketFor("adminRecoveryAttempt", { ...code, address: "198.51.100.41", matched: true });
+          return { ...code, ticket, passwordHash: madeUpHash() };
+        },
+      ],
       ["endSession", async () => ({ cookies: sessionCookies() })],
     ];
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
@@ -1068,7 +1092,9 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       "resetAccountTwoStep",
       "secondStep",
       "useResetLink",
-    ]);
+      // Story 1.13, spec 2 (D-6): the recovery use writes the account's password.
+      "adminRecoveryUse",
+    ].sort());
     // The project catalogue (story 1.7, spec 1): only createProject writes it.
     expect(changedProjects).toEqual(["createProject"]);
     // Project membership (story 1.8, spec 3): only the three membership changes write it.
