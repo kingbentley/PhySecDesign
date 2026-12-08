@@ -758,6 +758,10 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       // Story 1.11, spec 2: an unknown, well-formed reset link, refused by both.
       resetLinkRead: () => post(installed.env, ROUTES.resetLinkRead.path, { secret: "a".repeat(43) }),
       resetLinkUse: () => post(installed.env, ROUTES.resetLinkUse.path, { secret: "a".repeat(43), password: `pw-${crypto.randomUUID()}` }),
+      // Story 1.13, spec 3: no administrator recovery code is issued here, so both are refused
+      // admin_recovery_not_issued; neither holds a secret or a code.
+      adminRecoveryRead: () => post(installed.env, ROUTES.adminRecoveryRead.path, { code: "A".repeat(24) }),
+      adminRecoveryUse: () => post(installed.env, ROUTES.adminRecoveryUse.path, { code: "A".repeat(24), password: `pw-${crypto.randomUUID()}` }),
     };
     for (const route of ROUTE_LIST) {
       const id = route.id as RouteId;
