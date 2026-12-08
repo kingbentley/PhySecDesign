@@ -2,7 +2,7 @@
 // at /reset a reset link's (story 1.11, D-7), is taken from the address into memory and the address
 // loses its fragment and query (story 1.4, D-1, D-8; review finding 3). ES modules run in import
 // order, so this import must stay the first.
-import { invitationSecret, isInvitePath, isLinkPath, isResetPath, resetSecret } from "./admin/invitationAddress.js";
+import { invitationSecret, isInvitePath, isLinkPath, isRecoverPath, isResetPath, resetSecret } from "./admin/invitationAddress.js";
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -61,6 +61,7 @@ const CHUNK_PATTERNS = {
   ProjectPage: /["'`]([^"'`]*ProjectPage[^"'`]*\.jsx?)["'`]/,
   AdministrationPage: /["'`]([^"'`]*AdministrationPage[^"'`]*\.jsx?)["'`]/,
   TwoStepRequiredDialog: /["'`]([^"'`]*TwoStepRequiredDialog[^"'`]*\.jsx?)["'`]/,
+  RecoverPage: /["'`]([^"'`]*RecoverPage[^"'`]*\.jsx?)["'`]/,
 };
 /** The address of the chunk named `name` (a key of CHUNK_PATTERNS) that `importer` loads, as the build wrote it; null if it cannot be found. */
 function chunkAddress(importer, name) {
@@ -98,6 +99,9 @@ const SignInUnknown = lazy(() => loadSignIn({ retry: true }).then((module) => ({
 const InvitationPage = lazy(() => import("./admin/InvitationPage.jsx"));
 // The reset page (story 1.11, spec 4; D-7), beside the invitation page.
 const ResetPasswordPage = lazy(() => import("./admin/ResetPasswordPage.jsx"));
+// The recovery page (story 1.13, spec 4; D-9), beside the reset page, with the pages' one retry.
+const importRecoverPage = () => import("./admin/RecoverPage.jsx");
+const RecoverPage = lazy(() => loadPage(importRecoverPage, "RecoverPage"));
 // The projects list (story 1.7, spec 3) loads when a signed-in address other than a project's shows it,
 // and the project page (spec 4) at a project's address. A load that fails is tried once more
 // (orchestrator ruling of 2026-11-30, Claude, accepted on Kevin's instruction, which gives the project
@@ -1615,6 +1619,10 @@ function Start() {
   // The reset page likewise shows before, and whatever, the session read (story 1.11, D-7).
   if (isResetPath(location.pathname)) {
     return <Lazy page="reset"><ResetPasswordPage secret={resetSecret()}/></Lazy>;
+  }
+  // The recovery page likewise shows before, and whatever, the session read (story 1.13, D-9).
+  if (isRecoverPath(location.pathname)) {
+    return <Lazy page="recovery"><RecoverPage/></Lazy>;
   }
   if (session === null) return null;
   return (
