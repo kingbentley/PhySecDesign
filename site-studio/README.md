@@ -92,6 +92,23 @@ It did not show that a failed `wrangler secret put` exits with an error, and it 
 
 The deploy itself happens before the key steps, so a run that stops at a key step has still deployed the new code. The set-up code follows the key steps only when they succeed.
 
+## When the only administrator is locked out
+
+If an administrator can no longer sign in (a lost password, or a lost phone and two-step recovery codes) and no other administrator can reset them, the recovery command gives them a way back in (story 1.13). Anyone signed in to Wrangler for the Cloudflare account that runs the installation can run it; nothing in the app itself can. Only this command issues an administrator recovery code: no page or request in the app does. From `site-studio/` (the same form works in Windows PowerShell and PowerShell 7):
+
+    npm run recover:cloudflare -- --email ‹address› --name ‹worker›
+
+- `‹address›` is the email address of the administrator account to recover, and `‹worker›` is the installation's Worker name. Add `--url ‹address›` with the installation's https address to have the command print the page's full address; the command never opens it. No build is needed: only a Worker secret changes.
+- The command first checks that the Worker is a Site Survey Design installation (it has a deployment key) and changes nothing if it is not. It then makes a one-time administrator recovery code on your machine and gives the Worker only the code's hash, the account and the expiry, as the Worker secret `ADMIN_RECOVERY`. Only when that succeeds does it print the code, in six groups of four, with its expiry in your local time and in UTC. If giving the secret to the Worker fails, no code is shown: run the command again.
+- The code is shown only once and works once, for one hour. Running the command again replaces it, and the earlier code stops working.
+- Wait about a minute before using it: the installation takes up a new code within about a minute, and until every copy of the Worker has it, the page says it is still taking it up.
+- Open the installation's address followed by `/recover` (`‹address›/recover`), enter the code, check the account it names, and choose a new password. Using the code sets the new password, turns the account's two-step verification off, ends every session of the account and clears its sign-in wait. It signs nobody in: sign in with the new password, and set up two-step verification again when offered.
+- Only an active administrator can be recovered. If the email does not belong to one, the page says so after the code is entered: run the command again with an administrator's email address.
+- The secret may stay in the Worker after use: it holds only a used hash. To remove it, run `npx wrangler secret delete ADMIN_RECOVERY --name ‹worker›` from `site-studio/`. Like running the command again, removing it takes up to a minute to stop an unused code from working.
+- Run one recovery at a time for a Worker.
+
+Self-hosted installations get their own form of this command in story 2.23; until then they have no recovery.
+
 ## Try the workflow
 
 1. Open **Manage** in the Project sidebar. Rename the project, add a building, and add or select a floor. A new building starts with a blank ground floor; additional floors start without a drawing.

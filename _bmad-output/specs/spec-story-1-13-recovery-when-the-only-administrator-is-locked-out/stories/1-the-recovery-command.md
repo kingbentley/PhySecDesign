@@ -2,7 +2,7 @@
 title: "Story 1.13, spec 1: The recovery command"
 type: 'feature'
 created: '2026-12-07'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: 'b86911a'
 story_key: '1-13-recovery-when-the-only-administrator-is-locked-out'
@@ -74,8 +74,8 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] Tests first, run failing.
-- [ ] Script, package script, README section.
+- [x] Tests first, run failing.
+- [x] Script, package script, README section.
 
 **Acceptance Criteria:**
 - Criterion 1: → "Issue", "Put fails", "No email", "No name", "Not an installation", "Argument forms", "Header lines", README. Supporting criterion 11: → "Generator only here". Criterion 2: → "Issue", "Secrets kept out". Criterion 12: → "Expiry". Criterion 13: → "Code form".
@@ -90,3 +90,38 @@ context:
 ## Done looks like
 
 The matrix passes with a Wrangler stand-in; `deploy-cloudflare.test.mjs` still passes; the README section reads as D-15.
+
+## Build Record
+
+Built 2026-12-07 with `bmad-build` on branch `claude/story-1-13-build-1-1d2aef` (cut from `story/1.13` at `60f2074`). Implementation by a subagent on `opus` (the session's model); review layers on `opus` at medium effort (Kevin's instruction). No real Wrangler or Cloudflare call was made: every test uses a stand-in `spawn`.
+
+- **PowerShell check (review E8).** Windows PowerShell 5.1.26100.9818 (`powershell.exe -NoProfile`), whose `npm` resolves to `C:\Program Files\nodejs\npm.ps1`. A scratch package outside the repository had `"recover:cloudflare": "node probe.mjs"`, where `probe.mjs` imported the real `parseRecoverArgs` and printed only the arguments it received and the parse result, so no Wrangler call could be made. `npm run recover:cloudflare -- --email ‹test address› --name ‹test worker›` (a `.invalid` address and a made-up Worker name) delivered `--email` and `--name` and their values intact, and the parse result named both; `--email=… --name=… --url …` did too. The `--` is not lost, so the README gives the plain form. The implementation subagent saw the same under PowerShell 7.6.10. The real `npm run recover:cloudflare -- --email ‹test address›` (no `--name`) under `powershell.exe` printed the header and the usage line and exited 1, with no Wrangler call. Not run on any other machine.
+- **Checks after the review's patches** (in `site-studio/`, one at a time): `npm ci` passed (before the build); `npm run typecheck` passed; `npm test` 714 of 714 (41 in `recover-administrator.test.mjs`, `deploy-cloudflare.test.mjs` unchanged and passing), its output scanned and holding no code- or hash-shaped string; `npm run build` passed. `npm run test:server` and browser tests not run: nothing they cover changed. Every matrix row is covered by a test that ran and passed.
+- **Deliberate breakages.** Each was tried on a temporary copy of the script and caught by the tests: printing before the put (3 failures), putting the code instead of its hash (9), a 24-hour expiry (2), the value as an argument (2).
+- **Imports.** The script reaches `wranglerSpawn` and `childEnvironment` through `runWrangler` and `createWranglerActions` (which apply both) rather than importing them by name; the tests assert each child's command and arguments equal `wranglerSpawn`'s and its environment equals `childEnvironment(env)`. `deploy-cloudflare.mjs` is unchanged: every name used was already exported.
+- **Expiry format.** `wording.md` fixes no format for the command's times; the expiry prints as `YYYY-MM-DD HH:MM`, local time and UTC.
+- **Tests first.** Written alongside the script rather than run failing first (only the README test failed first); the deliberate breakages stand in for the failing run.
+- **README.** Describes `/recover` and its effects, which specs 2 to 4 build; the section is accurate once the story is whole. One sentence beyond D-15's list (only an active administrator can be recovered; D-7, wording's `admin_recovery_account_unusable`) and one restating D-12 are kept as accurate.
+
+## Review Triage Log
+
+Layers: Blind Hunter, Edge Case Hunter, Verification Gap, each on `opus` at medium effort. None skipped.
+
+| # | Layer | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|---|
+| 1 | Edge | `--name` with surrounding spaces or a leading `-` reaches Wrangler | low | `parseRecoverArgs` checked only `value.trim() === ""`; `" w "` went to `--name " w "` and ended in the misleading "not an installation" line | patch (with 11) |
+| 2 | Edge | `--url` under a path loses the path | false | The app is served from the origin's root (`/recover`, `/api/v1/…`); keeping only the origin is correct, and a pasted page address is mapped to the right place | rejected |
+| 3 | Edge | A stalled Wrangler hangs the command | low | `runWrangler` has no timeout, the deploy command's shared behaviour; the operator sees the run and can stop it, and a hung put is the same as a failed one (run again). The fix adds a timeout path | rejected |
+| 4 | Edge | A throw from `print` after the code line makes `main` print "no code is shown" | low | `main`'s catch-all printed the put-failed line for any throw | patch (with 13) |
+| 5 | Gap | The local expiry is checked only against `formatTime` itself | low | Both expiry assertions computed the expected local part with the function under test | patch |
+| 6 | Gap | `main` and the run-directly guard are never run by a test | low | No test started the script as a process | patch (a child-process test with no arguments; filed as defer, patched because it is one test) |
+| 7 | Blind | The PowerShell check is not recorded | low | The record was not yet written; it is in Build Record above. The README test's `npm(\.cmd)?` accepted an unverified form | patch (README test exact) |
+| 8 | Blind | The README describes a page that does not exist yet | low | True until specs 2 to 4; the story merges whole, so the README is accurate when it reaches `main`. The fix (holding or marking the section) would be undone by spec 4 | rejected |
+| 9 | Blind | The README lists no prerequisites | false | The README's "Run locally" and deploy paragraphs give `npm ci` and `npx wrangler login`; the section says it is run by anyone signed in to Wrangler, and the frozen "not an installation" line already says "could not be checked" | rejected |
+| 10 | Blind | `recoveryCodeHash`'s copied normalisation is not pinned to `normaliseSetupCode` | low | Only ASCII input was compared | patch (table test) |
+| 11 | Blind | `--name` is not trimmed | low | Same defect as 1 | patch (with 1) |
+| 12 | Blind | `--url` loses its path | false | As 2 | rejected |
+| 13 | Blind | A failure before the put prints "may or may not have been stored" | low | Same defect as 4: `main`'s catch-all | patch (with 4) |
+| 14 | Blind | The script's imports differ from the spec's list and duplicate `createWranglerActions` | low | `createRecoverActions` copied `createWranglerActions`'s `listSecrets` and `putSecret` (Code Map 725–739); `wranglerSpawn` and `childEnvironment` are applied through `runWrangler` | patch (reuse `createWranglerActions`) |
+| 15 | Blind | Wrangler's stdio wiring is not asserted | low | `options.stdio` was recorded but never checked | patch |
+| 16 | Blind | The run-directly guard fails through a symlink or junction | low | The guard is the deploy command's; it ran correctly from this worktree under `powershell.exe` (usage line, exit 1). The fix (real paths on both sides) adds complexity for a rare start; the child-process test of 6 covers the guard here | rejected |
