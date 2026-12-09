@@ -22,6 +22,8 @@ import {
 } from "./setupStore";
 import type { SignInStore } from "./signInStore";
 import type { TwoStepStore } from "./twoStepStore";
+// The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
+import type { ActivityLog } from "./activityLog";
 
 // The administrator recovery code in the installation object (story 1.13, spec 2; D-3, D-4, D-5, D-6,
 // D-7, D-16, D-19). The object never receives or stores a code: the Worker compares the entered code
@@ -160,6 +162,7 @@ export class AdminRecoveryStore {
     private readonly signIn: SignInStore,
     private readonly twoStep: TwoStepStore,
     private readonly resetLinks: ResetLinkStore,
+    private readonly activityLog: ActivityLog,
   ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }

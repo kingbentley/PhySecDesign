@@ -12,6 +12,8 @@ import type { MembershipStore } from "./membershipStore";
 import { PROJECTS_TABLE } from "./projectStore";
 import { newLinkId } from "./resetLinkStore";
 import { cookiesField, sessionClientField, type AccountRole, type SignInStore } from "./signInStore";
+// The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
+import type { ActivityLog } from "./activityLog";
 
 // Invitation storage in the installation object (story 1.4, spec 1). The table is created if
 // absent under data format 1 (standing rule 8).
@@ -188,6 +190,7 @@ export class InvitationStore {
     private readonly signIn: SignInStore,
     private readonly gate: Gate,
     private readonly memberships: MembershipStore,
+    private readonly activityLog: ActivityLog,
   ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }

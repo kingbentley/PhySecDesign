@@ -10,6 +10,8 @@ import { USERS_TABLE } from "./setupStore";
 import type { SignInStore } from "./signInStore";
 import type { KeyStatus } from "./keyGuard";
 import { keyRefusal, TWO_STEP_TABLE, type TwoStepStore } from "./twoStepStore";
+// The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
+import type { ActivityLog } from "./activityLog";
 
 // Account administration in the installation object (story 1.9, D-3, D-4, D-5, D-6). It reads and
 // writes the `users` table (setupStore.ts) and keeps no table of its own.
@@ -148,6 +150,7 @@ export class AccountAdminStore {
     private readonly invitations: InvitationStore,
     private readonly resetLinks: ResetLinkStore,
     private readonly twoStep: TwoStepStore,
+    private readonly activityLog: ActivityLog,
   ) {}
 
   private get sql(): SqlStorage {

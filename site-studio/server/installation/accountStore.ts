@@ -7,6 +7,8 @@ import { passwordHashInput, USERS_TABLE } from "./setupStore";
 import type { ResetLinkStore } from "./resetLinkStore";
 import { hashIdentity, type SignInStore } from "./signInStore";
 import { ticketField, type TwoStepStore } from "./twoStepStore";
+// The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
+import type { ActivityLog } from "./activityLog";
 
 // The person's own account in the installation object (story 1.6, spec 3: D-5, D-6, D-7 and D-8
 // store side). Its own module beside the stores it builds on: the password change's counted check is
@@ -99,6 +101,7 @@ export class AccountStore {
     private readonly twoStep: TwoStepStore,
     private readonly gate: Gate,
     private readonly resetLinks: ResetLinkStore,
+    private readonly activityLog: ActivityLog,
   ) {}
 
   private get sql(): SqlStorage {

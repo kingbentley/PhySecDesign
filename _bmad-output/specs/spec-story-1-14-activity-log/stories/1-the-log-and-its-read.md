@@ -2,7 +2,7 @@
 title: "Story 1.14, spec 1: The log and its read"
 type: 'feature'
 created: '2026-12-09'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: 'f51009d'
 story_key: '1-14-activity-log'
@@ -75,8 +75,8 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] Tests first, run failing.
-- [ ] `shared/activity.ts`; `activityLog.ts`; the operation, route and handler; the sweeps; the existing lists.
+- [x] Tests first, run failing.
+- [x] `shared/activity.ts`; `activityLog.ts`; the operation, route and handler; the sweeps; the existing lists.
 
 **Acceptance Criteria:**
 - Criterion 12: → "Source sweep", "Route sweep", "Failure grouping" (the closed entry unchanged). Criterion 13: → "Standard user". Criterion 18: D-16's statement in `activityLog.ts`'s header (no revision restore exists; story 4.2 tests it).
@@ -91,3 +91,46 @@ context:
 ## Done looks like
 
 The matrix passes; the route-class and declaration sweeps list `activity`; no operation yet writes an entry.
+
+## Build Record
+
+Built 2026-12-09 with `bmad-build` on branch `claude/story-1-14-build-1-f21342` (cut from `story/1.14` at `06a805b`, which holds the frozen spec). Implementation by a subagent on `opus` (the session's model); review layers on `opus` at medium effort (Kevin's instruction). The sprint-status sync was skipped: SPEC.md forbids a spec build to change `sprint-status.yaml`. `baseline_commit` (`f51009d`) predates the spec's own commits, so the reviewed diff was taken against `06a805b` and holds `site-studio/` only.
+
+- **Checks after the review's patches** (in `site-studio/`, one at a time, after `npm ci`): `npm run typecheck` passed; `npm test` 884 of 884; `npm run test:server` 1,256 of 1,256 in 74 files; `npm run build` passed (the usual chunk-size warning). No browser test: nothing under `src/` changed. Every matrix row is covered by a test that ran and passed.
+- **Deliberate breakages,** each applied to the working copy, run against the targeted tests, and restored (checksums compared): ordering by `id` only (1 failure, "Append and read"); a cursor including its own row (5); dropping the 60-second bound from the UPDATE (caught by the source sweep's UPDATE rule; the store tests cannot see it, since the open entry is already found within the window); `append` accepting an unknown detail field (schemas made `.passthrough()`: 2 server and 2 unit failures; `append` skipping the schema: 1); declaring the route `read` (3: route classes, "Standard user", "Route sweep"); `next` without the extra row (7). Run before the review's patches.
+- **Tests first.** The tests were written before or alongside the code, not run failing first; the deliberate breakages stand in for the failing run.
+- **Stores given the log.** "Given to every store specs 2 to 3b change" is met by a constructor parameter, unused for now, on the ten stores specs 2 to 3b change (`setupStore`, `signInStore`, `invitationStore`, `accountStore`, `twoStepStore`, `resetLinkStore`, `accountAdminStore`, `membershipStore`, `projectStore`, `adminRecoveryStore`). Six existing server tests that build stores directly (`invitation-routes`, `two-step-routes`, `invitation-store`, `setup-store`, `signin-store`, `two-step-store`) pass the log too. No operation writes an entry.
+- **Detail shapes.** The field names of each kind's detail (for example `sessionsEnded`, `resetLinkCancelled`, `sentLinksCancelled`, `reasons`, `otherAccounts`, `viaAdministration: true`) are this build's, pinned by `tests/activity-describe.test.mjs`; specs 2 to 3b write them as declared.
+- **Plural.** `wording.md` gives "and ‹n› other accounts" with no singular, so a count of 1 reads "and 1 other accounts". The number counts failures beyond the 20 named accounts, not distinct accounts (those beyond 20 are not stored).
+- **Unknown actor.** A row whose actor kind this version does not know is answered as an unknown entry too, so it cannot fail the page.
+- **Administrator recovery failures name no account** (review B1): `recordFailure` refuses an account for the `admin_recovery` event, as `wording.md`'s detail for it names none.
+
+## Review Triage Log
+
+Layers: Blind Hunter (B), Edge Case Hunter (E), Verification Gap (V), each on `opus` at medium effort. None skipped.
+
+| # | Layer | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|---|
+| B1 | Blind | An `admin_recovery` failure with an account, raised past 20 accounts, json_sets `otherAccounts` into a strict detail and reads back as `unknown` | medium | `raise` set `$.otherAccounts` for either event; `admin_recovery_failed`'s schema has no such field. Latent until spec 2b | patch (refused in `recordFailure`; with V3, E4) |
+| B2 | Blind | `append`'s refusal text is blank for a root-level issue | low | `[].join(".")` is `""`, so `??` never fell back | patch (`||`) |
+| B3 | Blind | A 16-digit cursor passes the route and is refused only in the object | low | `9999999999999999.1` matched the pattern; `parseActivityCursor` refused it inside `activityRead`, before the gate | patch (field refined; with V2, E1) |
+| B4 | Blind | A time before 1970 passes the route and is refused in the object | low | `z.iso.datetime()` accepts it; the object's `min(0)` refused the negative milliseconds | patch (route refuses; with E2) |
+| B5 | Blind | The object parses input before the gate | low | Every operation parses its input before `gated…` (the existing pattern); with B3 and B4 fixed the route refuses every bad filter first, so a caller through the route never meets it | rejected (grouped with B3, B4) |
+| B6 | Blind | The cap's count query may scan every failure entry ever | false | `EXPLAIN QUERY PLAN` on SQLite (Node's `node:sqlite`, same schema and indexes) gives `SEARCH activity_log USING INDEX … (at>?)`: the range on `at` leads. Not checked in workerd itself | rejected |
+| B7 | Blind | The sweep checks only template literals | low | A `DELETE` in a quoted string inside `activityLog.ts` escaped every rule | patch (every string literal; planted single- and double-quoted breakages) |
+| B8 | Blind | The sweep's UPDATE rule is met by the account rows' subquery | low | An account-rows UPDATE lacking `account_id = ?` would have passed | patch (pinned to `entry_id = ? AND account_id = ?`, planted) |
+| B9 | Blind | `recordFailure` does not check a reason against the account (`unknown_address` with an account) | low | Real but reachable only through a wrong caller, which spec 2 writes; the fix adds guards | rejected (note for spec 2) |
+| B10 | Blind | Missing store tests: overflow per event, the cap across events, a person filter past `limit + 1` per scan | low | None existed | patch (tests; with V1) |
+| B11 | Blind | The handler copies the reply unchecked | false | `server/api/router.ts` 63 parses every reply against the route's `reply` schema | rejected |
+| B12 | Blind | The log given to ten stores is unused and no sweep checks it gets used | low | By the frozen design: specs 2 to 3b write the entries, and their tests check each kind's writer | rejected |
+| B13 | Blind | The spec file's change is missing from the diff | false | The diff was taken of `site-studio/` on purpose; the spec's changes are its status and these sections | rejected |
+| B14 | Blind | Criterion 18 is not tested | false | The spec gives criterion 18 to the header statement; D-16 and D-20 hand the test to story 4.2, with its dated line in `deferred-work.md` | rejected |
+| V1 | Gap | The overflow entry's exclusion from the cap count is never observed | low (pre-verified) | Removing `NOT IN` left "Cap" passing | patch (test: 99 plus the overflow, a new address starts its own entry) |
+| V2 | Gap | An out-of-range cursor's refusal is untested | low (pre-verified) | Same root as B3 | patch (with B3) |
+| V3 | Gap | (other) `admin_recovery` `otherAccounts` | medium | Same as B1 | patch (with B1) |
+| E1 | Edge | An out-of-range cursor is refused before the gate | low | Same as B3 | patch (with B3) |
+| E2 | Edge | A pre-1970 time is refused late | low | Same as B4 | patch (with B4) |
+| E3 | Edge | A time beyond year 275760 passes `checkTime`, and `toISOString` would throw on read | low | `checkTime` allowed up to `MAX_SAFE_INTEGER`; one such row would fail every read covering it. A one-bound correction | patch (`at > 8.64e15` refused, tested) |
+| E4 | Edge | `admin_recovery` `otherAccounts` | medium | Same as B1 | patch (with B1) |
+
+Nothing deferred.

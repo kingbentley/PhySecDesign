@@ -11,6 +11,8 @@ import {
   SCRYPT_SALT_BYTES,
 } from "../auth/password";
 import { OperationRefusal } from "../objects/ObjectBase";
+// The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
+import type { ActivityLog } from "./activityLog";
 
 // Set-up storage in the installation object (story 1.2): users, the installation's settings, the
 // current set-up code's fingerprint and the wrong-code counts. Tables are created if absent under
@@ -357,7 +359,10 @@ export function parseOperationInput<T>(schema: z.ZodType<T>, raw: unknown): T {
 }
 
 export class SetupStore {
-  constructor(private readonly storage: DurableObjectStorage) {
+  constructor(
+    private readonly storage: DurableObjectStorage,
+    private readonly activityLog: ActivityLog,
+  ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }
 

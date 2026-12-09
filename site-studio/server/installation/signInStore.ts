@@ -39,6 +39,8 @@ import { OperationRefusal } from "../objects/ObjectBase";
 import type { Gate, GateInput } from "./gate";
 import { deploymentKeyField } from "./keyGuard";
 import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
+// The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
+import type { ActivityLog } from "./activityLog";
 
 // Sign-in storage in the installation object (story 1.3): sessions, the failure counts by email
 // key, by known address and by marker, the one-time sign-in tickets, and the identity row holding
@@ -616,7 +618,10 @@ export class SignInStore {
   /** The access gate (story 1.8, D-2), attached by the installation object after it is built. */
   private gate: Gate | null = null;
 
-  constructor(private readonly storage: DurableObjectStorage) {
+  constructor(
+    private readonly storage: DurableObjectStorage,
+    private readonly activityLog: ActivityLog,
+  ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
     // The identifier and the keys are made once, when the object is first created, and never
     // change: not on restart, not when the recorded public address changes (D-1, V-11).

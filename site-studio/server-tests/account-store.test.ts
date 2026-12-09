@@ -1227,6 +1227,7 @@ describe("restore (standing rule 9)", () => {
       "accountDetail",
       "accountProfile",
       "accountSessions",
+      "activityRead",
       "addProjectMember",
       "adminRecoveryAttempt",
       "adminRecoveryInfo",

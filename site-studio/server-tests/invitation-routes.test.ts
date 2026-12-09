@@ -794,6 +794,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       adminRecoveryUse: (_secret, _installed, two) => ({ code: two.recoveryCode, password: NEW_PASSWORD }),
       accountTwoStepReset: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.userId }),
       accountTwoStepRequire: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.userId, required: true, version: 1 }),
+      // Story 1.14, spec 1: the activity log's read, with no filter.
+      activity: () => ({}),
     };
 
     const reached: Record<string, string[]> = {};
@@ -874,6 +876,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
     // Story 1.11, spec 3: the two-step reset and the requirement reach their own operation only.
     expect(reaching("resetAccountTwoStep")).toEqual(["accountTwoStepReset"]);
     expect(reaching("requireAccountTwoStep")).toEqual(["accountTwoStepRequire"]);
+    // Story 1.14, spec 1: the activity log's read reaches its own operation only.
+    expect(reaching("activityRead")).toEqual(["activity"]);
     expect(Object.keys(usersAdded).filter((id) => usersAdded[id] !== 0).sort()).toEqual(["acceptInvite", "setup"]);
     expect(Object.keys(reached).sort()).toEqual(Object.keys(ROUTES).sort());
   });
