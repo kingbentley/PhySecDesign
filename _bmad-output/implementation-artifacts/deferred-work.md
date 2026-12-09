@@ -182,7 +182,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-11-26, story 1.6 spec, draft, deferred-intake.md row 3): taken by draft specs 2 and 6: a session's address is stored as received and an unknown one is shown as "Address not known", pending D-4.
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 3): the draft line above is superseded. The address is stored and shown in canonical form, rebuilt from the parsed value; an unknown one is null and shown "Address not known" (D-4 as ruled, review finding 12).
   update (2026-11-26, story 1.6 spec, split of specs 2 and 4, deferred-intake.md row 3): spec 2 is now spec 2a (session limits, use and details): the canonical address is stored there.
-  update (2026-12-09, story 1.14 spec, draft, proposed, deferred-intake.md row I13): taken in part by spec 2, pending D-4 and D-5 (Kevin's): the unknown network address groups failed sign-ins like any other key and shows as "Network address not known", and D-4's installation cap bounds a client that changes its header; a trustworthy client address self-hosted stays with stories 2.21 and 2.22. Owners 1.17 and 1.19 keep theirs.
+  update (2026-12-09, story 1.14 spec, frozen, deferred-intake.md row I13): taken in part by spec 2, D-4 and D-5 ruled (a) by Kevin, 2026-12-09: the unknown network address groups failed sign-ins like any other key and shows as "Network address not known", and D-4's installation cap bounds a client that changes its header; a trustworthy client address self-hosted stays with stories 2.21 and 2.22. Owners 1.17 and 1.19 keep theirs.
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md` (CAP-3, CAP-10, D-1)
   summary: Installations on one host name with different ports are not cookie-isolated (E-3): browsers send every cookie for the host to every port, so one installation (or any service on another port) receives, and can set, another's `__Host-` session cookie, a login CSRF that the origin rule does not see. D-1's identifier separates cookie names only. Proposal: state in CAP-3 and CAP-10 that isolation needs separate host names, rename the two-port test to what it proves, and put the rule in the self-hosting notes.
@@ -228,7 +228,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 7): D-7 and D-14 were ruled on 2026-11-26 (Claude, accepted on Kevin's instruction), as recommended with the review's amendments; the verdict above stands; see story 1.6's decisions.md for the ruled text.
   update (2026-11-26, story 1.6 spec, split of specs 2 and 4, deferred-intake.md row 7): Sign out everywhere else is now taken by spec 2b (store) and spec 4b (route, criterion 7), not specs 2 and 4.
   update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 28): taken by story 1.8 spec 1: sign-out stays a public route (no live session needed), as do the session read, sign-in, the second step and the invitation read and accept.
-  update (2026-12-09, story 1.14 spec, draft, proposed, deferred-intake.md row I6): taken by spec 2: `signed_out` when a live session is ended (a repeat writes none) and `signed_out_elsewhere`. Owners 1.6 (done) and 9.3 keep theirs.
+  update (2026-12-09, story 1.14 spec, frozen, deferred-intake.md row I6): taken by spec 2: `signed_out` when a live session is ended (a repeat writes none) and `signed_out_elsewhere`. Owners 1.6 (done) and 9.3 keep theirs.
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md` (D-7, CAP-2)
   summary: Smaller points. (a) Only a well-formed reviewer link should skip sign-in: `readReviewLink` returns `{}`, which is truthy, for a malformed `#review=` hash (`src/reviewClient.js:28`), and a review link opened by a hash change on the sign-in page is not noticed (A-23, E-21 hash-change part). (b) Emails are compared after trim and lower case only, without Unicode normalisation (E-18). (c) An open tab keeps showing the earlier account after a sign-in in another tab; proposal: re-read the session when the page becomes visible (E-16).
@@ -251,7 +251,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 33): taken by story 1.8 spec 1: route classes replace `appOriginOnly` on gated routes (D-4); every non-GET request authenticated by a session cookie is origin-checked whatever its class, and the declaration sweep keeps and widens the guarantee.
   update (2026-12-02, story 1.9 spec, rulings applied, deferred-intake.md row B3): item (1) taken for deactivation: story 1.9 spec 2 deletes the account's sign-in tickets and pending second-step rows in the deactivating step (D-1), and spec 3 tests that a completion after a deactivation answers `signin_failed` and a second step `second_step_expired` (D-9); no sign-in code change.
   update (2026-12-02, story 1.9 spec 2, built): the deletions are built: `SignInStore.endSessionsForDeactivation` deletes the account's sign-in tickets and pending second-step rows in the deactivating step; `account-deactivation.test.ts` "ends every session, pending second step, sign-in ticket, account check and set-up in the deactivating step, …". The completion and second-step tests remain spec 3's.
-  update (2026-12-09, story 1.14 spec, draft, proposed, deferred-intake.md row I7): item (1)'s CA-32 part taken by spec 2, pending D-3 (Kevin's): an unknown email's and a deactivated account's failed sign-in are recorded in the attempt's step, where the account is known; an active account's in the completion's.
+  update (2026-12-09, story 1.14 spec, frozen, deferred-intake.md row I7): item (1)'s CA-32 part taken by spec 2, D-3 ruled (a) by Kevin, 2026-12-09: an unknown email's and a deactivated account's failed sign-in are recorded in the attempt's step, where the account is known; an active account's in the completion's.
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/stories/1-sign-in-data-rules-and-storage.md`
   summary: Set-up's handler does not map the hash queue's `HashQueueBusy` to `signin_busy`; since spec 1, `hashPassword` runs through the queue, so a set-up request meeting a full queue would end as an unhandled error (500) after its attempt was counted.
@@ -516,7 +516,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Ruled as a stated limit in story 1.6's D-4 (Claude, accepted on Kevin's instruction, 2026-11-26). GETs never record use (story 1.3's D-4 amended), so nothing writes on a read. Story 1.14's activity log is where reads by address would be recorded, if it records them.
   owner: story 1.14 (the activity log); its spec writer decides whether reads by address are logged, or records why not.
   Status: open, deferred.
-  update (2026-12-09, story 1.14 spec, draft, proposed, deferred-intake.md row I14): closed by the story 1.14 spec, pending D-13 (Kevin's): reads are not logged, because a GET writes nothing by design (story 1.3's D-4 amended) and logging reads would grow the log with ordinary use; story 1.6's limit 8 stands as a post-proof-of-concept limit (story 1.14's limit 7).
+  update (2026-12-09, story 1.14 spec, frozen, deferred-intake.md row I14): closed by the story 1.14 spec, D-13 ruled (a) by Kevin, 2026-12-09: reads are not logged, because a GET writes nothing by design (story 1.3's D-4 amended) and logging reads would grow the log with ordinary use; story 1.6's limit 8 stands as a post-proof-of-concept limit (story 1.14's limit 7).
 
 - source_spec: `_bmad-output/specs/spec-story-1-6-my-account-and-sessions/review-spec.md` (finding 31)
   summary: Standing rule 1 (a base version for edits) is read in story 1.6 as covering shared project records; the account name is the person's own field, saved last write wins, with the page's accountId checked by the route.
@@ -905,7 +905,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.10's criterion 6 says an administrator's change of a user's email "is recorded in the activity log with the earlier and new address". The log is story 1.14's, built later, and its criteria already list "email changes". Story 1.14 records, for each email change, the time, the administrator, the account, and the earlier and new address. It also logs the other administrative events story 1.10 adds: an administrator's rename of a person, signing a person out everywhere (`accountSignOut`), and an invitation's chosen projects and the memberships its acceptance adds.
   owner: story 1.14.
   Status: open, deferred (2026-12-03; D-13 ruled by Kevin, "(a) for all six").
-  update (2026-12-09, story 1.14 spec, draft, proposed, deferred-intake.md row I1): taken, pending D-2: spec 3b logs the email change with the earlier and new address (`email_changed`), the administrator's rename (`name_changed`), sign out everywhere (`signed_out_everywhere`) and an invitation's projects (`invitation_issued`); spec 2b logs the memberships an acceptance adds (`invitation_accepted`).
+  update (2026-12-09, story 1.14 spec, frozen, deferred-intake.md row I1): taken, D-2 ruled (a), Claude, accepted on Kevin's instruction, 2026-12-09: spec 3b logs the email change with the earlier and new address (`email_changed`), the administrator's rename (`name_changed`), sign out everywhere (`signed_out_everywhere`) and an invitation's projects (`invitation_issued`); spec 2b logs the memberships an acceptance adds (`invitation_accepted`).
 
 - source_spec: `_bmad-output/specs/spec-story-1-10-administration-users/decisions.md` (D-14; CA-50)
   summary: CA-50 says an email change "cancels the user's unused links". Read as the account's own links: its invitation is always used (an account exists only after acceptance), and reset links do not exist before story 1.11. Story 1.11 makes an email change (`accountEmail`, story 1.10 spec 2) cancel the account's unused reset links, in the changing step. Invitations the person sent are not cancelled by an email change.
@@ -982,7 +982,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.11 adds credential and link events that story 1.14's log records (its criteria list them): a reset link issued, used and cancelled; an invitation cancelled; two-step verification reset, required and no longer required for a user. Each entry names the time, the administrator (or, for a use, the account), the account acted on and what changed, never the link, its secret or a password. Until story 1.14, none is logged (story 1.11's limit 7).
   owner: story 1.14.
   Status: open, deferred (2026-12-04; D-26 ruled Claude, accepted on Kevin's instruction).
-  update (2026-12-09, story 1.14 spec, draft, proposed, deferred-intake.md row I2): taken by specs 3 and 3b, pending D-2: `reset_link_issued`, `password_reset` (a link used, by its holder, with the network address), `reset_link_cancelled`, `invitation_cancelled`, `two_step_reset`, `two_step_required`, `two_step_not_required`, each with the actor and the account, never the link or its secret.
+  update (2026-12-09, story 1.14 spec, frozen, deferred-intake.md row I2): taken by specs 3 and 3b, D-2 ruled (a), Claude, accepted on Kevin's instruction, 2026-12-09: `reset_link_issued`, `password_reset` (a link used, by its holder, with the network address), `reset_link_cancelled`, `invitation_cancelled`, `two_step_reset`, `two_step_required`, `two_step_not_required`, each with the actor and the account, never the link or its secret.
 
 - source_spec: `_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/decisions.md` (D-26; limit 6)
   summary: Story 1.11's new administrator-only routes `accountResetLink`, `accountResetLinkCancel`, `invitationCancel`, `accountTwoStepReset` and `accountTwoStepRequire` are untested with tokens (none exists yet). Story 1.19 tests each refusing an administrator's token as standing rule 2 and its class require, and decides whether a token of an account that is required to set up two-step and has not (story 1.11's set-up-only state, D-16, decided in the gate for sessions) is refused too.
@@ -1050,7 +1050,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.12 lets an administrator create a project from Administration and add, change the role of and remove a project's members on its members page. Story 1.14's log records each (its criteria list "role and membership changes" and "project creation"): the time, the administrator, the project's name at the time, the person, and the role before and after. Until story 1.14, none is logged.
   owner: story 1.14.
   Status: open, deferred (2026-12-06; D-16 ruled Claude, accepted on Kevin's instruction).
-  update (2026-12-09, story 1.14 spec, draft, proposed, deferred-intake.md row I3): taken by spec 3b, pending D-2: `project_created`, `member_added`, `member_role_changed`, `member_removed`, with the project's name and the roles at the time.
+  update (2026-12-09, story 1.14 spec, frozen, deferred-intake.md row I3): taken by spec 3b, D-2 ruled (a), Claude, accepted on Kevin's instruction, 2026-12-09: `project_created`, `member_added`, `member_role_changed`, `member_removed`, with the project's name and the roles at the time.
 
 - source_spec: `_bmad-output/specs/spec-story-1-12-administration-projects-and-members/decisions.md` (D-16, D-9; limits 5 and 7)
   summary: Story 1.12 adds the administrator-only read `allProjects` (GET `/api/v1/projects/all`), untested with tokens. Story 1.19 shows it refuses every token, an administrator's included (standing rule 2). Story 1.19 also rewords the members page's line about administrators ("Administrators open every project as an Editor, member or not. A role given to an administrator here applies if they become a standard user."), since an administrator's stored role then decides what their read-and-draft token may change in that project (CG-10), and reconsiders the default role (Viewer for everyone, D-6, as Kevin accepted with D-9 on 2026-12-06) for an administrator added in Add a member.
@@ -1089,7 +1089,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.13 adds the administrator recovery command and its use. Story 1.14's log records both, as its criteria say: issuing, recorded as made from the host with the account it names (written when the installation object first sees a new code, the first request after the command, since the command cannot reach the object), and using the code. Until story 1.14, neither is logged.
   owner: story 1.14.
   Status: open, deferred (2026-12-07; D-17 ruled Claude, accepted on Kevin's instruction).
-  update (2026-12-09, story 1.14 spec, draft, proposed, deferred-intake.md row I4, I5): taken by spec 2b, pending D-12 (Kevin's): `admin_recovery_issued` (actor the host, written when the installation first sees a new code), `admin_recovery_used` (with the network address) and wrong codes and waits as `admin_recovery_failed`, one entry per network address a minute; a code nobody tries is never logged (limit 6).
+  update (2026-12-09, story 1.14 spec, frozen, deferred-intake.md row I4, I5): taken by spec 2b, D-12 ruled (a) by Kevin, 2026-12-09: `admin_recovery_issued` (actor the host, written when the installation first sees a new code), `admin_recovery_used` (with the network address) and wrong codes and waits as `admin_recovery_failed`, one entry per network address a minute; a code nobody tries is never logged (limit 6).
 
 - source_spec: `_bmad-output/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/decisions.md` (D-17; limit 6)
   summary: Story 1.13's use of an administrator recovery code leaves the account's access tokens and any refresh grants (none exist yet). Story 1.19 decides whether a recovery revokes them (AD-22: "Recovery also ends refresh grants") and shows that the two public routes `adminRecoveryRead` and `adminRecoveryUse` ignore a bearer token, as every public route does.
@@ -1139,19 +1139,19 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: none: recorded so a reader of the frozen `decisions.md` finds the change.
   Status: closed as recorded (2026-12-09; the round 1 fix pushed on Kevin's "Yes, fix and push", the round 2 fix on his "Yes, fix it"; the limits Claude's, accepted on Kevin's instruction).
 
-## Deferred from: story 1.14 spec, draft (2026-12-09)
+## Deferred from: story 1.14 spec, frozen (2026-12-09)
 
 - source_spec: `_bmad-output/specs/spec-story-1-14-activity-log/decisions.md` (D-20; limit 13)
   summary: Story 1.14 adds the administrator-only read `activity` (GET `/api/v1/activity`), untested with tokens (none exists yet). Story 1.19 shows it refuses every token, an administrator's included (standing rule 2). The log's `actor_via` column is stored with `viaText` and null until then, so story 1.19's token entries, "via agent" and the Agent actions filter need no change of the log's shape.
   owner: story 1.19.
-  Status: proposed, draft (2026-12-09; D-20 awaiting its ruling).
+  Status: open, deferred (2026-12-09; D-20 ruled (a), Claude, accepted on Kevin's instruction).
 
 - source_spec: `_bmad-output/specs/spec-story-1-14-activity-log/deferred-intake.md` (rows I5 and I15; story 1.13's limit 10 and review A4)
-  summary: Story 1.13's limit 10 (whoever controls the Cloudflare account can take over any administrator with no trace in the app) and its review's A4 (no notice to other administrators) have no entries of their own. Story 1.14's spec 2 logs every use of an administrator recovery code with its network address (I5, taken, pending D-12); a notice to other administrators is not in story 1.14's criteria and none is added (I15, closed).
+  summary: Story 1.13's limit 10 (whoever controls the Cloudflare account can take over any administrator with no trace in the app) and its review's A4 (no notice to other administrators) have no entries of their own. Story 1.14's spec 2b logs every use of an administrator recovery code with its network address (I5, taken, D-12 ruled (a) by Kevin); a notice to other administrators is not in story 1.14's criteria and none is added (I15, closed).
   owner: story 1.14.
-  Status: proposed, draft (2026-12-09; D-12 awaiting Kevin's ruling).
+  Status: recorded (2026-12-09; D-12 ruled (a) by Kevin): I5 taken by story 1.14 spec 2b, I15 closed.
 
 - source_spec: `_bmad-output/specs/spec-story-1-14-activity-log/decisions.md` (D-16, D-20; criterion 18, limit 22)
   summary: Story 1.14's criterion 18 says a revision restore leaves the activity log unchanged. No revision restore exists yet, so story 1.14 meets it by statement. Story 4.2 builds the revision restore: its restore must leave `activity_log` and `activity_failure_accounts` in the installation object unchanged, shown by a test that compares both tables before and after a restore (standing rule 9).
   owner: story 4.2.
-  Status: proposed, draft (2026-12-09; D-16 and D-20 awaiting their rulings).
+  Status: open, deferred (2026-12-09; D-16 and D-20 ruled (a), Claude, accepted on Kevin's instruction).

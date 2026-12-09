@@ -2,7 +2,7 @@
 title: "Story 1.14, spec 2: Sign-in events"
 type: 'feature'
 created: '2026-12-09'
-status: 'proposed'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: 'f51009d'
 story_key: '1-14-activity-log'
@@ -15,7 +15,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/deferred-intake.md'
 ---
 
-> Builds to D-2, D-3, D-4, D-5, D-6. Needs spec 1. Owns criteria 2, 7, 8 and 14; supports 1 and 12. Takes deferred rows I6, I7, I9, I13, and the sign-in parts of I11 and I12. Kevin's decisions built here: D-3, D-4, D-5. **Proposed: awaiting rulings; build only after the freeze.**
+> Builds to D-2, D-3, D-4, D-5, D-6. Needs spec 1. Owns criteria 2, 7, 8 and 14; supports 1 and 12. Takes deferred rows I6, I7, I9, I13, and the sign-in parts of I11 and I12. Kevin's decisions built here: D-3, D-4, D-5. **Frozen 2026-12-09 on the rulings (all option (a)); ready for `bmad-build`.**
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 

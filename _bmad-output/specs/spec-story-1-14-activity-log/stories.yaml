@@ -7,7 +7,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Proposed, awaiting rulings: build only after the freeze. Builds to D-1, D-4 (the function; Kevin's), D-6, D-7,
+    Frozen 2026-12-09 on the rulings; ready-for-dev. Builds to D-1, D-4 (the function; Kevin's), D-6, D-7,
     D-8, D-10, D-14, D-16. No operation writes an entry in this spec. New tables only, created if absent, so nothing
     is re-created. Every test that lists the installation's operations (account-store.test.ts) and the route-class
     and declaration sweeps gain the new read.
@@ -19,7 +19,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Proposed, awaiting rulings: build only after the freeze. Builds to D-2, D-3, D-4, D-5, D-6. Needs spec 1.
+    Frozen 2026-12-09 on the rulings; ready-for-dev. Builds to D-2, D-3, D-4, D-5, D-6. Needs spec 1.
     Kevin's: D-3, D-4, D-5. No new await; each entry in the deciding step, the wait refusal in its own step after the
     rollback. Existing tests change only where they count rows an entry now adds. Deferred rows I6, I7, I9, I13 and
     the sign-in parts of I11 and I12.
@@ -31,7 +31,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Proposed, awaiting rulings: build only after the freeze. Builds to D-2, D-4, D-5, D-6, D-12. Needs spec 2.
+    Frozen 2026-12-09 on the rulings; ready-for-dev. Builds to D-2, D-4, D-5, D-6, D-12. Needs spec 2.
     Kevin's: D-4, D-5, D-12. Deferred rows I4, I5, I8 and the acceptance parts of I1 and I10.
 - id: "3"
   title: Own account, two-step and reset link events
@@ -41,7 +41,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Proposed, awaiting rulings: build only after the freeze. Builds to D-2, D-5, D-6. Needs spec 2b. Deferred rows
+    Frozen 2026-12-09 on the rulings; ready-for-dev. Builds to D-2, D-5, D-6. Needs spec 2b. Deferred rows
     I2 (a link used) and the own-account parts of I11 and I12.
 - id: "3b"
   title: Administration and project events
@@ -51,7 +51,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Proposed, awaiting rulings: build only after the freeze. Builds to D-2, D-6, D-7. Needs spec 3. Installation.ts
+    Frozen 2026-12-09 on the rulings; ready-for-dev. Builds to D-2, D-6, D-7. Needs spec 3. Installation.ts
     passes admitted.actor and the deciding time to the stores that lack them; changeRole gains a same-role check.
     Deferred rows I1, I2, I3 and the administration parts of I10 and I12.
 - id: "3c"
@@ -62,7 +62,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Proposed, awaiting rulings: build only after the freeze. Builds to D-15. Needs specs 2 to 3b. The test prints no
+    Frozen 2026-12-09 on the rulings; ready-for-dev. Builds to D-15. Needs specs 2 to 3b. The test prints no
     secret on failure.
 - id: "4"
   title: The Activity page
@@ -72,7 +72,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Proposed, awaiting rulings: build only after the freeze. Builds to D-7, D-8, D-9, D-10, D-18, D-19. Needs specs 1
+    Frozen 2026-12-09 on the rulings; ready-for-dev. Builds to D-7, D-8, D-9, D-10, D-18, D-19. Needs specs 1
     to 3b. Browser files activity, administration, admin-projects and project-members together in one invocation per
     browser project, alone on the machine.
 - id: "5"
@@ -83,7 +83,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Proposed, awaiting rulings: build only after the freeze. Builds to D-11 (Kevin's), D-16, D-19. Needs spec 4.
+    Frozen 2026-12-09 on the rulings; ready-for-dev. Builds to D-11 (Kevin's), D-16, D-19. Needs spec 4.
 - id: "6"
   title: The export on Cloudflare
   description: >-
@@ -92,6 +92,6 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Proposed, awaiting rulings: build only after the freeze. Builds to D-17 (Kevin's). Needs specs 1 to 5 merged.
+    Frozen 2026-12-09 on the rulings; ready-for-dev. Builds to D-17 (Kevin's). Needs specs 1 to 5 merged.
     Part of the story; the deployed run happens only with Kevin's go-ahead at the time, from his workstation, on the
     "PhySec Site Studio" test account; the session never prints, stores or reports a password, code, key or cookie.

@@ -1,4 +1,4 @@
-# Story 1.14: wording (proposed with the decisions it cites; Claude's text, not yet seen by Kevin)
+# Story 1.14: wording (ruled 2026-12-09 with the decisions it cites; frozen 2026-12-09; Claude's text, not yet seen by Kevin)
 
 Exact text for everything new a person sees on the Activity page and in its export. ‹…› marks a value filled in. A builder adds no other text; anything missing is raised, not invented. No message repeats an entered value (AD-22). Style follows `shared/refusal.ts` and stories 1.10 to 1.13's wording files: plain sentences, British English. Dates and times follow D-19. "Address" alone means an email address (CA-32's "unknown address"); a machine's address is always "network address".
 

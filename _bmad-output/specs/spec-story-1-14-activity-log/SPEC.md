@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-14-activity-log
-status: proposed, awaiting rulings (D-1 to D-20, each recommending option (a); none ruled); spec review applied (review-spec.md); nothing built
+status: frozen 2026-12-09, on the rulings of D-1 to D-20 (all option (a)): D-3, D-4, D-5, D-11, D-12, D-13 and D-17 Kevin's ("A", 2026-12-09), the rest Claude, accepted on Kevin's instruction, 2026-12-09; spec review applied (review-spec.md); ready for bmad-build
 companions:
   - acceptance-trace.md
   - brownfield.md
@@ -30,7 +30,7 @@ sources: []
 
 The acceptance contract is story 1.14 of epics draft 0.7 (`epics.md`, "### Story 1.14: Activity log"), read with standing rules 1–15, the definition of done, FR-71 (with FR-70's controls and FR-74's actor), AD-17 ("the activity log is append-only and is kept for the life of the installation"), AD-22's actor, UX S-36 (section 17.4), and the choices CA-31, CA-32 and CA-56. Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers its 18 criteria and maps each to a capability and the one build spec that owns it. The decisions of stories 1.2 to 1.13 hold; "story 1.n's D-n" names one of them, a bare "D-n" one of this story's. Jira: SCRUM-130 (label `1-14-activity-log`).
 
-**Status: proposed, awaiting rulings.** Every D-n in `decisions.md` (D-1 to D-20) recommends its option (a), and this spec and its build specs describe (a). Kevin's to rule: D-3, D-4, D-5, D-11, D-12, D-13, D-17; the orchestrator's: the other thirteen. The twenty-two limits at the end of `decisions.md` are proposed with them. The spec review (three lenses, 66 findings and 4 minor notes) is applied as `review-spec.md` records. `deferred-intake.md` gives every deferred entry found a verdict, and its draft lines are in `deferred-work.md`, dated 2026-12-09. The build order is 1, 2, 2b, 3, 3b, 3c, 4, 5, 6; spec 6's deployed run happens only with Kevin's go-ahead at the time. Nothing is built.
+**Status: frozen 2026-12-09.** Every D-n in `decisions.md` (D-1 to D-20) was ruled on 2026-12-09 as its option (a): D-3, D-4, D-5, D-11, D-12, D-13 and D-17 by Kevin ("A", on the orchestrator's recommendation), the other thirteen by the orchestrator session (Claude, accepted on Kevin's instruction; Kevin may overrule any). D-1's fail-closed write (limit 17) was ruled knowingly, with D-4's cap as its guard. The twenty-two recorded limits are accepted with the rulings. The spec review (three lenses, 66 findings and 4 minor notes) is applied as `review-spec.md` records. `deferred-intake.md` gives every deferred entry found a verdict, and its dated lines in `deferred-work.md` are ruled, dated 2026-12-09. The build order is strictly 1, 2, 2b, 3, 3b, 3c, 4, 5, 6; spec 6's deployed run happens only with Kevin's go-ahead at the time. Nothing is built.
 
 ## Why
 
@@ -75,7 +75,7 @@ Administrators have no record of who signed in, who failed to, or who changed wh
 
 ### Always
 
-- Build to the decisions in `decisions.md` as ruled; a change to a ruling is recorded in `.memlog.md` first.
+- Build to the decisions in `decisions.md` as ruled (2026-12-09); a change to a ruling is recorded in `.memlog.md` first.
 - One `bmad-build` session per spec file, in the order of `stories.yaml` (1 → 2 → 2b → 3 → 3b → 3c → 4 → 5 → 6). Files and who edits them, in that order (a later spec edits a file an earlier one changed only for its own rows):
   - spec 1: `shared/activity.ts`, `server/installation/activityLog.ts`, `shared/routes.ts` (the read), `server/api/handlers.ts` (`activity`), `Installation.ts` (constructor, `activityRead`), `tests/activity-append-only-sweep.test.mjs`, `tests/activity-describe.test.mjs`, the route-class, declaration and operations-list tests;
   - spec 2: `signInStore.ts`, `Installation.ts` (`completeSignIn`'s input), handlers `signIn`, `secondStep`, `signOut`;
@@ -116,7 +116,7 @@ The log is an installation record; a revision restore leaves it unchanged (stand
 
 ## Limits recorded
 
-As listed at the end of `decisions.md`; proposed with the decisions.
+As listed at the end of `decisions.md`; accepted with the rulings, 2026-12-09.
 
 ## Success signal
 

@@ -2,7 +2,7 @@
 title: "Story 1.14, spec 3c: No secret in the log"
 type: 'feature'
 created: '2026-12-09'
-status: 'proposed'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: 'f51009d'
 story_key: '1-14-activity-log'
@@ -13,7 +13,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/brownfield.md'
 ---
 
-> Builds to D-15. Needs specs 2 to 3b (every flow writes its entries). Owns criterion 11. **Proposed: awaiting rulings; build only after the freeze.**
+> Builds to D-15. Needs specs 2 to 3b (every flow writes its entries). Owns criterion 11. **Frozen 2026-12-09 on the rulings (all option (a)); ready for `bmad-build`.**
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 

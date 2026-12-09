@@ -1,6 +1,6 @@
-# Story 1.14: deferred-work intake (proposed, awaiting rulings)
+# Story 1.14: deferred-work intake (frozen 2026-12-09)
 
-Every piece of deferred work found for story 1.14, with a verdict. Kevin's rule (2026-12-04) applies: deferred work due during the proof of concept is completed in the story that owns it; only limits no later story will fix go to Jira's Epic 12. Numbers are each entry's first line (`source_spec`) in `_bmad-output/implementation-artifacts/deferred-work.md` (DW) as it stands with this draft's lines added (1,157 lines; searched at `f51009d`, 1,132 lines, before they were added), or its row in `accepted-limits.md` (AL, 644 lines, stories 1.1 to 1.10 only). Verdicts follow the proposed decisions; a ruling that changes a decision changes its row.
+Every piece of deferred work found for story 1.14, with a verdict. Kevin's rule (2026-12-04) applies: deferred work due during the proof of concept is completed in the story that owns it; only limits no later story will fix go to Jira's Epic 12. Numbers are each entry's first line (`source_spec`) in `_bmad-output/implementation-artifacts/deferred-work.md` (DW) as it stands with this draft's lines added (1,157 lines; searched at `f51009d`, 1,132 lines, before they were added), or its row in `accepted-limits.md` (AL, 644 lines, stories 1.1 to 1.10 only). Every decision cited was ruled on 2026-12-09 as its option (a), so each verdict holds as written.
 
 ## What was searched
 
@@ -37,9 +37,9 @@ Counts: **20 items**. **Taken: 12** (I1–I12), **taken in part: 1** (I13), **cl
 | I19 | epics stories 1.15, 1.17, 1.19, 4.10, 4.11, 6.16, Epic 8, Epic 9 | Later stories' own events, and the log in backups | each story | **Not this story's**: each adds its kinds through `activityLog.ts`'s `append` (D-20) | — |
 | I20 | epics story 1.19 criteria 783–801 | Token creation, revocation and expiry; "via agent"; the Agent actions filter | story 1.19 | **Not this story's**; D-20 adds one line: the `activity` route refuses every token | — |
 
-## Dated lines written with this draft (2026-12-09)
+## Dated lines (written with the draft, ruled at the freeze, 2026-12-09)
 
-Written to `deferred-work.md` now, marked as the draft's, so the rulings can change them:
+Written to `deferred-work.md` with the draft and turned into ruled lines at the freeze; no line was added or removed at the freeze, so the numbers above still hold:
 
-- Updates on DW 904 (I1), 976 (I2), 1043 (I3), 1081 (I4), 223 (I6), 242 (I7), 179 (I13), 511 (I14): "update (2026-12-09, story 1.14 spec, draft, deferred-intake.md row I‹n›): ‹verdict›, pending D-‹n›."
-- A new section "Deferred from: story 1.14 spec, draft (2026-12-09)" with D-20's lines for story 1.19 (the read route with tokens) and story 4.2 (its restore leaves the log unchanged), and a line for I5 (story 1.13's limit 10 has no entry of its own) and I15.
+- Updates on DW 904 (I1), 981 (I2), 1049 (I3), 1088 (I4, I5), 224 (I6), 244 (I7), 179 (I13), 514 (I14): "update (2026-12-09, story 1.14 spec, frozen, deferred-intake.md row I‹n›): ‹verdict›, D-‹n› ruled (a) …"
+- A new section "Deferred from: story 1.14 spec, frozen (2026-12-09)" with D-20's lines for story 1.19 (the read route with tokens) and story 4.2 (its restore leaves the log unchanged), and a line for I5 (story 1.13's limit 10 has no entry of its own) and I15.

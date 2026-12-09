@@ -2,7 +2,7 @@
 title: "Story 1.14, spec 3b: Administration and project events"
 type: 'feature'
 created: '2026-12-09'
-status: 'proposed'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: 'f51009d'
 story_key: '1-14-activity-log'
@@ -15,7 +15,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/deferred-intake.md'
 ---
 
-> Builds to D-2, D-6, D-7. Needs spec 3. Owns criteria 3, 4 and 5; supports 1, 2 (the administrator's sign out everywhere) and 9 (the `viaAdministration` flag). Takes deferred rows I1, I2, I3, and the administration parts of I10 and I12. **Proposed: awaiting rulings; build only after the freeze.**
+> Builds to D-2, D-6, D-7. Needs spec 3. Owns criteria 3, 4 and 5; supports 1, 2 (the administrator's sign out everywhere) and 9 (the `viaAdministration` flag). Takes deferred rows I1, I2, I3, and the administration parts of I10 and I12. **Frozen 2026-12-09 on the rulings (all option (a)); ready for `bmad-build`.**
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 

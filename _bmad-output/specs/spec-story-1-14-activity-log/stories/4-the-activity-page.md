@@ -2,7 +2,7 @@
 title: "Story 1.14, spec 4: The Activity page"
 type: 'feature'
 created: '2026-12-09'
-status: 'proposed'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: 'f51009d'
 story_key: '1-14-activity-log'
@@ -14,7 +14,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/wording.md'
 ---
 
-> Builds to D-7, D-8 (unknown kinds), D-9, D-10, D-18, D-19. Needs specs 1 to 3b (real entries in its browser tests); it touches no server file. Owns criteria 1 and 9; supports 8, 10 (the filter form) and 13 (the page's text). **Proposed: awaiting rulings; build only after the freeze.**
+> Builds to D-7, D-8 (unknown kinds), D-9, D-10, D-18, D-19. Needs specs 1 to 3b (real entries in its browser tests); it touches no server file. Owns criteria 1 and 9; supports 8, 10 (the filter form) and 13 (the page's text). **Frozen 2026-12-09 on the rulings (all option (a)); ready for `bmad-build`.**
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 

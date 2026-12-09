@@ -2,7 +2,7 @@
 title: "Story 1.14, spec 5: The CSV export"
 type: 'feature'
 created: '2026-12-09'
-status: 'proposed'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: 'f51009d'
 story_key: '1-14-activity-log'
@@ -14,7 +14,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/brownfield.md'
 ---
 
-> Builds to D-11, D-16 (export), D-19. Needs spec 4. Owns criteria 10, 15 and 16; supports 17. It changes no server file; it adds one server test. Kevin's decision built here: D-11. **Proposed: awaiting rulings; build only after the freeze.**
+> Builds to D-11, D-16 (export), D-19. Needs spec 4. Owns criteria 10, 15 and 16; supports 17. It changes no server file; it adds one server test. Kevin's decision built here: D-11. **Frozen 2026-12-09 on the rulings (all option (a)); ready for `bmad-build`.**
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 

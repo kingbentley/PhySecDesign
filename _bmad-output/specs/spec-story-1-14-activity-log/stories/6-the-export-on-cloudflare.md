@@ -2,7 +2,7 @@
 title: "Story 1.14, spec 6: The export on Cloudflare"
 type: 'feature'
 created: '2026-12-09'
-status: 'proposed'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: 'f51009d'
 story_key: '1-14-activity-log'
@@ -14,7 +14,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/brownfield.md'
 ---
 
-> Builds to D-17 (Kevin's). Needs specs 1 to 5 merged. Owns criterion 17. **Part of the story; the deployed run happens only with Kevin's go-ahead at the time**, from his workstation, on the "PhySec Site Studio" test account. The session never prints, stores or reports a password, set-up code, deployment key or cookie. **Proposed: awaiting rulings; build only after the freeze.**
+> Builds to D-17 (Kevin's). Needs specs 1 to 5 merged. Owns criterion 17. **Part of the story; the deployed run happens only with Kevin's go-ahead at the time**, from his workstation, on the "PhySec Site Studio" test account. The session never prints, stores or reports a password, set-up code, deployment key or cookie. **Frozen 2026-12-09 on the rulings (all option (a)); ready for `bmad-build`.**
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 
