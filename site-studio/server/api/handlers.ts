@@ -142,22 +142,31 @@ interface AdminRecoveryMatched {
  * 2. the entered code normalised and of the command's shape (else `invalid_input`, field `code`,
  *    uncounted; the shape is public, D-5);
  * 3. the code compared here, in constant time, with the secret's hash, giving `matched`;
- * 4. for the use and a matched code only, the password's rules with the secret's email (else
- *    `invalid_input`, field `password`, uncounted and the object not asked, so a weak password
- *    costs no attempt);
- * 5. the object's attempt with the secret's hash, email and expiry and `matched` (counted; never
- *    retried after a bare reset; its refusals pass through; a matched attempt is never refused by a
- *    wait or the cap, D-19);
+ * 4. for the use and a matched code only, the password's rules with the secret's email, giving
+ *    `passwordRefused`; nothing is answered from it here;
+ * 5. the object's attempt with the secret's hash, email and expiry, `matched` and `passwordRefused`
+ *    (never retried after a bare reset; its refusals pass through). It refuses a code that is not
+ *    live (used, expired, replaced, clock) first, uncounted, whatever the password; then, for a live
+ *    matched code with `passwordRefused`, `invalid_input` naming `password`, uncounted and writing
+ *    nothing, so a weak password costs no attempt and leaves the code usable (D-5); otherwise it
+ *    counts, and a matched attempt is never refused by a wait or the cap (D-19);
  * 6. an unmatched code is `admin_recovery_code_wrong`;
  * 7. only a matched code reaches the info (read-only, so retried once after a bare reset; its
  *    refusals pass through).
  * Nothing that depends on the secret's email, and no password rule, runs before the compare, and the
  * password plays no part for a wrong code: a wrong code answers the same counted refusal for every
  * password the schema accepts (the schema's own refusal, of an empty or over-long password, is the
- * same for every installation), so the account is told apart only after a correct code (D-8; PR 25
- * review round 1). The attempt answers a ticket before it knows whether the code matched, so nothing after it
- * may run for an unmatched code: the info and the use are reached only through this function's
- * matched answer. The code, its hash and the secret are never logged or answered.
+ * same for every installation; PR 25 review round 1). A spent code, which still matches the secret's
+ * hash, gets its liveness refusal before the password's refusal can answer, so its holder learns
+ * nothing about the email either (PR 25 review round 2): the account is told apart only by a correct,
+ * live code (D-8). Once the code has matched, every password makes the same one attempt call, so a
+ * spent code's answer does not depend on the password; the cost, accepted, is that a weak password
+ * with a live code, answered before round 2 with no object call, now makes that one call, which is
+ * never retried, so a bare reset there gives a transient error instead of the password's refusal.
+ * The attempt answers a ticket before it knows whether the code matched, so
+ * nothing after it may run for an unmatched code: the info and the use are reached only through this
+ * function's matched answer. The code, its hash, the password and the secret are never logged or
+ * answered.
  */
 async function adminRecoveryMatched(code: string, password: string | null, env: Env, context: RequestContext): Promise<Refusal | AdminRecoveryMatched> {
   const secret = parseAdminRecoverySecret(env.ADMIN_RECOVERY);
@@ -166,15 +175,22 @@ async function adminRecoveryMatched(code: string, password: string | null, env: 
   if (!isWellFormedAdminRecoveryCode(normalised)) return invalidField("code");
 
   const matched = await adminRecoveryCodeMatches(normalised, secret.codeHash);
-  if (matched && typeof password === "string" && !passwordRules(password, secret.email).every((rule) => rule.met)) return invalidField("password");
+  // Answered by the object, and only for a live code: a spent code is refused first (D-8, round 2).
+  const passwordRefused = matched && typeof password === "string" && !passwordRules(password, secret.email).every((rule) => rule.met);
   const { namespace, id } = installation(env);
   const presented = { fingerprint: secret.codeHash, email: secret.email, expiresAt: secret.expiresAt };
   const attempt = await callObject<AdminRecoveryAttemptCounted>(namespace, id, "adminRecoveryAttempt", {
     address: clientAddressKey(context.request),
     ...presented,
     matched,
+    // Sent only when true, so the read, a good password and a wrong code send the input an object
+    // still running the previous code accepts during a rollout (R11, AD-20).
+    ...(passwordRefused ? { passwordRefused } : {}),
   });
   if (!attempt.ok) return attempt;
+  // Backstop: an object that answered a ticket for a refused password (older code, a bug) never
+  // lets that password reach the hash; the liveness refusal has already answered first.
+  if (passwordRefused) return invalidField("password");
   if (!matched) return refused("admin_recovery_code_wrong");
 
   const info = await callObject<AdminRecoveryInfo>(namespace, id, "adminRecoveryInfo", presented, { idempotent: true });
@@ -751,7 +767,8 @@ export const HANDLERS: RouteHandlers = {
   // UTF-16 units and NFKC-normalised by its schema, with no strength rule). Order: a full hash queue
   // is refused as busy before anything else, uncounted (deferred row I4); the shared checks (the
   // secret, the code's shape, the compare, for a matched code the password's rules with the secret's
-  // email, the counted attempt, the info; see adminRecoveryMatched); the password hashed through the
+  // email, the attempt, which refuses a spent code before it answers the password's refusal and
+  // counts nothing when it refuses, the info; see adminRecoveryMatched); the password hashed through the
   // one queue; the object uses the code in one step with the attempt's ticket, never retried after a
   // bare reset. It signs nobody in and sets no cookie.
   async adminRecoveryUse(input, env, context) {

@@ -53,7 +53,15 @@ import type { TwoStepStore } from "./twoStepStore";
 //    `admin_recovery_not_issued`. The object cannot tell issue order from a clock difference: a rerun
 //    from a computer whose clock is behind the first run's makes a code expiring no later, which is
 //    refused for good while the earlier code stays usable (limit 2, review #3).
-// 4. Set-up's counting (setupStore.ts `countAttempt`, the same tables and rules): the address wait
+// 4. A matched code whose new password the Worker refused (`passwordRefused`, the use only) ->
+//    `invalid_input` naming `password`, after every refusal above and before any write or count:
+//    a live code with a weak password costs no attempt and stays usable (D-5), while a used,
+//    expired or replaced code answers the same refusal whatever the password, so a spent code's
+//    holder cannot learn whether a password equals the email (D-8; PR 25 review round 2). The flag
+//    is ignored for an unmatched code. So a never-seen live code refused for its password does not
+//    become current (the current code stays, nothing is recorded replaced), and with set-up open
+//    step 1 answers before it.
+// 5. Set-up's counting (setupStore.ts `countAttempt`, the same tables and rules): the address wait
 //    and the installation cap refuse `admin_recovery_wait` with the seconds only when the code did
 //    not match (D-19); a matched attempt is counted and gets its ticket even during a wait. The
 //    ticket, kept with the fingerprint, is still checked by the use.
@@ -97,9 +105,21 @@ const SCHEMA = [
    )`,
 ];
 
-/** The attempt's input: the secret's hash, email and expiry, the address key, and whether the entered code matched. Never a code. */
+/**
+ * The attempt's input: the secret's hash, email and expiry, the address key, whether the entered
+ * code matched, and, for the use's matched code only, whether the Worker refused the new password
+ * (absent means not refused: the Worker sends it only when true, so the read and a good password
+ * send what an object on the previous code accepts during a rollout). Never a code or a password.
+ */
 export const adminRecoveryAttemptInput = z
-  .object({ address: addressField, fingerprint: fingerprintField, email: emailField, expiresAt: expiresAtField, matched: z.boolean() })
+  .object({
+    address: addressField,
+    fingerprint: fingerprintField,
+    email: emailField,
+    expiresAt: expiresAtField,
+    matched: z.boolean(),
+    passwordRefused: z.boolean().optional(),
+  })
   .strict();
 
 /** The info's input, after the Worker matched the code: the secret's hash, email and expiry. */
@@ -205,6 +225,15 @@ export class AdminRecoveryStore {
         this.recordReplaced(fingerprint, now);
         throw new OperationRefusal("admin_recovery_replaced");
       }
+    } else {
+      if (current.email !== input.email || current.expiresAt !== input.expiresAt) throw new OperationRefusal("admin_recovery_replaced");
+      if (this.isUsed(fingerprint) || current.expiresAt <= now) throw new OperationRefusal("admin_recovery_not_issued");
+    }
+
+    // The code is live: only now may the password's refusal answer, uncounted and writing nothing (D-5, D-8).
+    if (input.matched && input.passwordRefused === true) throw new OperationRefusal("invalid_input", "password");
+
+    if (!isCurrent) {
       // A new code: it becomes current, and every count and ticket starts again (D-5).
       this.storage.transactionSync(() => {
         if (current !== null) this.recordReplaced(current.fingerprint, now);
@@ -218,9 +247,6 @@ export class AdminRecoveryStore {
           input.expiresAt,
         );
       });
-    } else {
-      if (current.email !== input.email || current.expiresAt !== input.expiresAt) throw new OperationRefusal("admin_recovery_replaced");
-      if (this.isUsed(fingerprint) || current.expiresAt <= now) throw new OperationRefusal("admin_recovery_not_issued");
     }
 
     return { ticket: countAttempt(this.sql, input.address, fingerprint, now, "admin_recovery_wait", !input.matched) };
