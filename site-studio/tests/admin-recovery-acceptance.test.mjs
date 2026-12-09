@@ -59,8 +59,10 @@ function createWorld(options = {}) {
     acceptAfterMs = [3_500, 12_000, 1_000],
     // The reply each use gets before it succeeds.
     windowReply = "admin_recovery_not_issued",
-    // An extra reply to give once in the window of run 1 (an unexpected one, for one test).
-    extraWindowReply = null,
+    // Extra replies to give, in order, to run 1's first uses before the usual ones: `{ drop: true }`
+    // (no answer, the use not made), `{ lost: true }` (the use made and its reply lost), or
+    // `{ status, code }` (a reply with that status and refusal code, or none).
+    windowExtras = [],
     // The reply to a second use of a used code: "admin_recovery_not_issued" as built (D-4).
     secondUseReply = "admin_recovery_not_issued",
     accounts = [{ name: "PhySec Site Studio", id: ACCOUNT_ID }],
@@ -84,7 +86,7 @@ function createWorld(options = {}) {
   const written = [];
   const wranglerCalls = [];
   const useTimes = [];
-  const state = { deployed: false, deleted: false, password: null, codes: [], current: null, used: false, exitAt: null, run: 0, extraGiven: false, passwords: [], successes: [], secondUses: 0, signIns: [] };
+  const state = { deployed: false, deleted: false, password: null, codes: [], current: null, used: false, exitAt: null, run: 0, extrasGiven: 0, passwords: [], successes: [], secondUses: 0, signIns: [] };
   const wrangler = async (args, { accountId } = {}) => {
     wranglerCalls.push({ args, accountId });
     if (args[0] === "--version") return { code: 0, timedOut: false, stdout: " ⛅️ wrangler 4.165.0\n", stderr: "" };
@@ -179,9 +181,16 @@ function createWorld(options = {}) {
         return refusal(409, secondUseReply);
       }
       if (normalised !== state.current) return refusal(400, "admin_recovery_code_wrong");
-      if (extraWindowReply && state.run === 1 && !state.extraGiven) {
-        state.extraGiven = true;
-        return refusal(503, extraWindowReply);
+      if (state.run === 1 && state.extrasGiven < windowExtras.length) {
+        const extra = windowExtras[state.extrasGiven];
+        state.extrasGiven += 1;
+        if (extra.drop) throw new Error("no answer");
+        if (extra.lost) {
+          state.used = true;
+          state.password = body.password;
+          throw new Error("reply lost");
+        }
+        return extra.code ? refusal(extra.status, extra.code) : new Response("{}", { status: extra.status });
       }
       const acceptAt = state.exitAt + acceptAfterMs[state.run - 1];
       if (clock < acceptAt) return refusal(409, windowReply);
@@ -406,13 +415,71 @@ describe("the whole run against stand-ins", () => {
     }
   });
 
-  test("any other reply in the window is recorded and fails the run, though the use goes on", async () => {
-    const world = createWorld({ extraWindowReply: "signin_busy" });
+  test("no answer and signin_busy before a success are noted as transient, not failures", async () => {
+    const world = createWorld({ windowExtras: [{ drop: true }, { status: 503, code: "signin_busy" }, { drop: true }] });
     const record = await runAdminRecoveryAcceptance(world.effects, { worker: WORKER });
-    assert.equal(record.runs[0].succeeded, "yes");
+    const first = record.runs[0];
+    assert.equal(first.succeeded, "yes");
+    assert.equal(first.pass, true);
+    assert.deepEqual(first.unexpectedReplies, []);
+    assert.deepEqual(first.transientReplies, [{ reply: "no answer", count: 2 }, { reply: "signin_busy", count: 1 }]);
+    assert.deepEqual(first.replies.slice(0, 3).map((entry) => entry.reply), ["no answer", "signin_busy", "no answer"]);
+    assert.equal(record.exitCode, 0);
+    assert.match(world.written[0].text, /\| no answer ×2, signin_busy \| none \| pass \|/);
+    assertNothingSecret(world, record);
+  });
+
+  test("a 5xx before a success is unexpected and fails the run, though the use goes on", async () => {
+    const world = createWorld({ windowExtras: [{ status: 502, code: null }] });
+    const record = await runAdminRecoveryAcceptance(world.effects, { worker: WORKER });
+    const first = record.runs[0];
+    assert.equal(first.succeeded, "yes");
+    assert.equal(first.pass, false);
+    assert.deepEqual(first.unexpectedReplies, ["status 502"]);
+    assert.deepEqual(first.transientReplies, []);
+    assert.equal(first.replies[0].reply, "status 502");
+    assert.equal(record.exitCode, 1);
+    assertNothingSecret(world, record);
+  });
+
+  test("any other refusal in the window, such as admin_recovery_expired, still fails the run", async () => {
+    const world = createWorld({ windowExtras: [{ status: 409, code: "admin_recovery_expired" }] });
+    const record = await runAdminRecoveryAcceptance(world.effects, { worker: WORKER });
     assert.equal(record.runs[0].pass, false);
-    assert.deepEqual(record.runs[0].unexpectedReplies, ["signin_busy"]);
-    assert.equal(record.runs[0].replies[0].reply, "signin_busy");
+    assert.deepEqual(record.runs[0].unexpectedReplies, ["admin_recovery_expired"]);
+    assert.equal(record.exitCode, 1);
+  });
+
+  test("a use whose reply was lost, then only 'not issued' until 60 s: no success, the run fails by time", async () => {
+    const world = createWorld({ windowExtras: [{ lost: true }] });
+    const record = await runAdminRecoveryAcceptance(world.effects, { worker: WORKER });
+    const first = record.runs[0];
+    assert.equal(first.succeeded, "no");
+    assert.equal(first.pass, false);
+    assert.equal(first.seconds, null);
+    assert.deepEqual(first.transientReplies, [{ reply: "no answer", count: 1 }]);
+    assert.deepEqual(first.unexpectedReplies, []);
+    assert.equal(first.replies[0].reply, "no answer");
+    assert.equal(first.replies[1].reply, "admin_recovery_not_issued");
+    assert.ok(first.replies[1].count >= 58, String(first.replies[1].count));
+    assert.equal(first.secondUse.reply, null);
+    assert.equal(record.exitCode, 1);
+    assertNothingSecret(world, record);
+  });
+
+  test("the second use treats no reply as transient: no answer fails it", async () => {
+    const world = createWorld();
+    const fetchImpl = world.effects.fetch;
+    world.effects.fetch = async (url, init) => {
+      if (world.state.used && new URL(url).pathname === "/api/v1/admin-recovery/use") throw new Error("no answer");
+      return fetchImpl(url, init);
+    };
+    const record = await runAdminRecoveryAcceptance(world.effects, { worker: WORKER });
+    for (const run of record.runs) {
+      assert.equal(run.pass, true);
+      assert.equal(run.secondUse.reply, "no answer");
+      assert.equal(run.secondUse.pass, false);
+    }
     assert.equal(record.exitCode, 1);
   });
 

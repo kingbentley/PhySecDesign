@@ -104,7 +104,19 @@ The run record shows three passes; a failure goes back to the orchestrator with 
     - "the record keeps only its own fields";
     - "the markdown holds … no secret";
     - "three runs pass…" and nine others. The runtime guard withholds such a record, so every whole-run test fails.
-- Doubts for the orchestrator:
+- Rulings on the two doubts below (Claude, accepted on Kevin's instruction, 2026-12-09, from the orchestrator):
+  1. **The second use: accepted as built.** `admin_recovery_used` and `admin_recovery_not_issued` both count as refused, and the record keeps the reply seen. No reply is treated as transient for the second use.
+  2. **Other replies in the window: changed.**
+     - "no answer" and `signin_busy` are transport or load noise. They are noted per run in their own "transient" list, with counts, and do not fail a run.
+     - Every other reply outside the four window replies still fails the run.
+     - The 60-second limit is unchanged, so a use whose reply was lost still fails by time.
+     - Built in the second commit, with these tests:
+       - "no answer and signin_busy before a success are noted as transient, not failures";
+       - "a 5xx before a success is unexpected and fails the run…";
+       - "any other refusal in the window, such as admin_recovery_expired, still fails the run";
+       - "a use whose reply was lost, then only 'not issued' until 60 s…";
+       - "the second use treats no reply as transient…".
+- Doubts for the orchestrator, as first raised (now ruled above):
   1. **The second use.** The matrix expects `admin_recovery_used`. As built (D-4, `adminRecoveryStore.ts` 218), a used current code answers `admin_recovery_not_issued`, and `admin_recovery_used` goes only to the loser of two uses at once. On the orchestrator's instruction, the runner counts either reply as refused and records the one it gets. The record's text says so.
   2. **Other replies in the window.** The matrix lists four replies as "not failures". The runner reads that list as complete, so any other reply fails the run: "no answer", `signin_busy` or a 5xx. The use goes on, and its seconds are still recorded. A single dropped request on Cloudflare would therefore fail a run, and a rerun needs Kevin's approval.
 

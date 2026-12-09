@@ -75,6 +75,12 @@ export const WINDOW_REPLIES = Object.freeze(["admin_recovery_replaced", "admin_r
  * `admin_recovery_not_issued`, and `admin_recovery_used` goes only to the loser of two uses at once.
  * The record keeps the reply actually seen.
  */
+/**
+ * Replies in the window that are transport or load noise and say nothing about recovery: noted with
+ * their counts as transient, not failures (ruling of 2026-12-09). The 60-second limit still holds,
+ * so a use whose reply was lost fails by time. Never applied to the second use.
+ */
+export const TRANSIENT_REPLIES = Object.freeze(["no answer", "signin_busy"]);
 export const SECOND_USE_REFUSALS = Object.freeze(["admin_recovery_used", "admin_recovery_not_issued"]);
 
 const USE_ROUTE = "/api/v1/admin-recovery/use";
@@ -415,6 +421,7 @@ export async function runAdminRecoveryAcceptance(effects, { worker, signal } = {
       seconds: null,
       pass: false,
       replies: [],
+      transientReplies: [],
       unexpectedReplies: [],
       secondUse: { reply: null, pass: false },
     };
@@ -447,7 +454,13 @@ export async function runAdminRecoveryAcceptance(effects, { worker, signal } = {
         record.seconds = Math.round(successMs / 100) / 10;
         break;
       }
-      if (!WINDOW_REPLIES.includes(reply) && !record.unexpectedReplies.includes(reply)) record.unexpectedReplies.push(reply);
+      if (TRANSIENT_REPLIES.includes(reply)) {
+        const seen = record.transientReplies.find((entry) => entry.reply === reply);
+        if (seen) seen.count += 1;
+        else record.transientReplies.push({ reply, count: 1 });
+      } else if (!WINDOW_REPLIES.includes(reply) && !record.unexpectedReplies.includes(reply)) {
+        record.unexpectedReplies.push(reply);
+      }
       const wait = attemptAt + USE_INTERVAL_MS - now();
       if (wait > 0) await sleep(wait);
     }
