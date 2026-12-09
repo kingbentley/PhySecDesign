@@ -52,6 +52,7 @@ import type { AllProjectsReply, ProjectMember, ProjectMembersReply, ProjectReply
 import type { AccountDetailReply, AccountEntry, AccountsReply, UsersReadEntry, UsersReadInvitation, UsersReadResetLink } from "../../shared/accounts";
 import type { ResetLinkInfo, ResetLinkIssued } from "../installation/resetLinkStore";
 import type { AdminRecoveryAttemptCounted, AdminRecoveryInfo } from "../installation/adminRecoveryStore";
+import type { ActivityReadReply } from "../../shared/activity";
 import type {
   AccountSessionsListed,
   OtherSessionsEnded,
@@ -1249,6 +1250,30 @@ export const HANDLERS: RouteHandlers = {
     });
     if (!changed.ok) return changed;
     return { ok: true, value: accountDetailValue(changed.value) };
+  },
+
+  // The activity log's read (story 1.14, D-8): read-only, so retried once after a bare reset; a GET,
+  // so no use is recorded. The route checked the query string; the times go to the object as
+  // milliseconds, and the object answers the entries and the cursor as the reply declares them.
+  async activity(input, env, context) {
+    const { namespace, id } = installation(env);
+    const read = await callObject<ActivityReadReply>(
+      namespace,
+      id,
+      "activityRead",
+      {
+        gate: context.gate,
+        person: input.person,
+        group: input.group,
+        from: input.from === undefined ? undefined : Date.parse(input.from),
+        to: input.to === undefined ? undefined : Date.parse(input.to),
+        before: input.before,
+        limit: input.limit,
+      },
+      { idempotent: true },
+    );
+    if (!read.ok) return read;
+    return { ok: true, value: { entries: read.value.entries, next: read.value.next } };
   },
 
   // The public key-state read (D-18 as ruled): read-only, so retried once after a bare reset.

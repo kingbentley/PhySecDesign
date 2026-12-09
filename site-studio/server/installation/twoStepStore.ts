@@ -21,6 +21,8 @@ import { deploymentKeyField, type KeyGuard, type KeyStatus, type PendingEncrypti
 import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 import { gateField, type Admitted, type Caller, type Gate } from "./gate";
 import { hashIdentity, type SignInStore, type TwoStepAccess } from "./signInStore";
+// The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
+import type { ActivityLog } from "./activityLog";
 
 // Two-step storage in the installation object (story 1.5, spec 2: D-5, D-6, D-9, D-10, D-12, D-15,
 // D-22). Tables are created if absent under data format 1 (standing rule 8).
@@ -321,6 +323,7 @@ export class TwoStepStore implements TwoStepAccess {
     private readonly signIn: SignInStore,
     private readonly keyGuard: KeyGuard,
     private readonly gate: Gate,
+    private readonly activityLog: ActivityLog,
   ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }

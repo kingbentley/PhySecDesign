@@ -611,6 +611,7 @@ describe("accounts and the installation's name are outside project revisions (CA
       "accountDetail",
       "accountProfile",
       "accountSessions",
+      "activityRead",
       "addProjectMember",
       "adminRecoveryAttempt",
       "adminRecoveryInfo",

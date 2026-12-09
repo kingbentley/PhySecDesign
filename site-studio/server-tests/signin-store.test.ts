@@ -839,6 +839,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "accountDetail",
       "accountProfile",
       "accountSessions",
+      "activityRead",
       "addProjectMember",
       "adminRecoveryAttempt",
       "adminRecoveryInfo",
@@ -982,6 +983,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       listProjects: async () => ({ gate: gateInputFor("projects", live.cookies) }),
       // Story 1.12, spec 1: the read of every project, for the live administrator; it writes nothing.
       listAllProjects: async () => ({ gate: gateInputFor("allProjects", live.cookies) }),
+      // Story 1.14, spec 1: the activity log's read, which writes nothing.
+      activityRead: async () => ({ gate: gateInputFor("activity", live.cookies), limit: 100 }),
       createProject: async () => ({ gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Head office" }),
       projectRecord: async () => {
         const made = await call("createProject", { gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Record fixture" });

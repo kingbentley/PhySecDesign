@@ -1,0 +1,564 @@
+// The activity log's words and marks (story 1.14, spec 1; D-7, D-10): `describeEntry` answers each
+// kind's Who, What and Detail cells in `wording.md`'s exact text, for every variant, and `marksOf`
+// answers D-7's marks. Also pins the kinds, groups and failure reasons to `wording.md`, and the read's
+// query string (D-8). Every name, email and address is made up for the test.
+import assert from "node:assert/strict";
+import { register } from "node:module";
+import { describe, it } from "node:test";
+
+// shared/activity.ts imports shared/accounts without an extension, as the bundler and workerd resolve
+// it, so a relative import that is not found is resolved to the same path with `.ts` (the hook
+// admin-recovery-secret.test.mjs uses).
+const hook = `export async function resolve(specifier, context, nextResolve) {
+  try {
+    return await nextResolve(specifier, context);
+  } catch (error) {
+    if (error?.code !== "ERR_MODULE_NOT_FOUND" || !specifier.startsWith(".") || specifier.endsWith(".ts")) throw error;
+    return nextResolve(specifier + ".ts", context);
+  }
+}`;
+register(`data:text/javascript,${encodeURIComponent(hook)}`);
+const {
+  ACTIVITY_DETAILS,
+  ACTIVITY_GROUPS,
+  ACTIVITY_KINDS,
+  ACTIVITY_MARK_LABELS,
+  activityEntry,
+  activityReadInput,
+  activityReadReply,
+  describeEntry,
+  FAILURE_REASONS,
+  marksOf,
+} = await import("../shared/activity.ts");
+
+const AT = "2026-12-09T14:03:22.000Z";
+const LATER = "2026-12-09T14:03:59.000Z";
+const EXPIRES = "2026-12-10T14:03:22.000Z";
+/** The caller's time format (D-19): marked so the test sees where a time goes. */
+const formatTime = (iso) => `<${iso}>`;
+
+const ANA = { id: "account-ana", name: "Ana Admin", email: "ana@acme.test" };
+const BEN = { id: "account-ben", name: "Ben Builder", email: "ben@acme.test" };
+const PROJECT = { id: "8f0c2a1e-0000-4000-8000-000000000001", name: "Harbour depot" };
+
+/** An entry as the read answers it: by Ana unless said, about nobody, no project, no network address. */
+function entry(kind, detail, extra = {}) {
+  return {
+    id: 1,
+    at: AT,
+    lastAt: AT,
+    kind,
+    actor: { kind: "account", id: ANA.id, name: ANA.name, email: ANA.email, via: null },
+    subject: null,
+    project: null,
+    networkAddress: null,
+    count: 1,
+    detail,
+    accounts: [],
+    ...extra,
+  };
+}
+
+const admin = { viaAdministration: true };
+const about = (person = BEN) => ({ subject: person });
+const from = (address) => ({ networkAddress: address });
+const network = (address) => ({ actor: { kind: "network", id: null, name: null, email: null, via: null }, networkAddress: address });
+
+/** Every kind and variant of `wording.md`, with its Who, What and Detail, and its marks. */
+const CASES = [
+  // Sign-ins and sign-outs.
+  ["signed_in, password", entry("signed_in", { method: "password" }, from("192.0.2.7")), "Ana Admin", "Signed in", "With a password. From 192.0.2.7.", []],
+  [
+    "signed_in, two-step code",
+    entry("signed_in", { method: "password_and_code" }, from("2001:db8:1:2::/64")),
+    "Ana Admin",
+    "Signed in",
+    "With a password and a two-step code. From 2001:db8:1:2::/64.",
+    [],
+  ],
+  [
+    "signed_in, recovery code, unknown network address",
+    entry("signed_in", { method: "password_and_recovery_code" }, from("unknown")),
+    "Ana Admin",
+    "Signed in",
+    "With a password and a recovery code. From a network address not known.",
+    [],
+  ],
+  ["signed_out", entry("signed_out", {}), "Ana Admin", "Signed out", "This browser's session ended.", []],
+  ["signed_out_elsewhere, ended", entry("signed_out_elsewhere", { sessionsEnded: true }), "Ana Admin", "Signed out everywhere else", "Every other session of this account ended.", []],
+  ["signed_out_elsewhere, none live", entry("signed_out_elsewhere", { sessionsEnded: false }), "Ana Admin", "Signed out everywhere else", "No other session was live.", []],
+  [
+    "signed_out_everywhere, ended",
+    entry("signed_out_everywhere", { sessionsEnded: true, ...admin }, about()),
+    "Ana Admin",
+    "Signed out everywhere",
+    "Account: Ben Builder (ben@acme.test). Every session ended.",
+    ["administrative"],
+  ],
+  [
+    "signed_out_everywhere, none live",
+    entry("signed_out_everywhere", { sessionsEnded: false, ...admin }, about()),
+    "Ana Admin",
+    "Signed out everywhere",
+    "Account: Ben Builder (ben@acme.test). No session was live.",
+    ["administrative"],
+  ],
+  // Failed sign-ins.
+  [
+    "signin_failed, one unknown address",
+    entry("signin_failed", { reasons: { unknown_address: 1 }, otherAccounts: 0 }, network("192.0.2.7")),
+    "192.0.2.7",
+    "Failed sign-in",
+    "1 failed: unknown address ×1. Accounts tried: none.",
+    ["failed"],
+  ],
+  [
+    "signin_failed, grouped, accounts named, others counted",
+    entry(
+      "signin_failed",
+      { reasons: { wrong_password: 3, unknown_address: 2, deactivated: 1, wrong_code: 0 }, otherAccounts: 5 },
+      {
+        ...network("2001:db8:1:2::/64"),
+        count: 6,
+        lastAt: LATER,
+        accounts: [
+          { ...ANA, count: 2 },
+          { ...BEN, count: 1 },
+        ],
+      },
+    ),
+    "2001:db8:1:2::/64",
+    "Failed sign-in",
+    "6 failed: wrong password ×3, unknown address ×2, deactivated account ×1. " +
+      "Accounts tried: Ana Admin (ana@acme.test) ×2, Ben Builder (ben@acme.test) ×1; and 5 other accounts. " +
+      `6 attempts, the last at <${LATER}>.`,
+    ["failed"],
+  ],
+  [
+    "signin_failed, second-step reasons and waits, unknown network address",
+    entry(
+      "signin_failed",
+      { reasons: { wait: 1, wrong_recovery_code: 1, wrong_code: 2 }, otherAccounts: 0 },
+      { ...network("unknown"), count: 4, lastAt: LATER, accounts: [{ ...ANA, count: 4 }] },
+    ),
+    "Network address not known",
+    "Failed sign-in",
+    "4 failed: wrong two-step code ×2, wrong recovery code ×1, refused while waiting ×1. " +
+      `Accounts tried: Ana Admin (ana@acme.test) ×4. 4 attempts, the last at <${LATER}>.`,
+    ["failed"],
+  ],
+  [
+    "signin_failed, overflow",
+    entry("signin_failed", { reasons: { unknown_address: 2 }, otherAccounts: 0 }, { ...network(null), count: 2, lastAt: LATER }),
+    "Many network addresses",
+    "Failed sign-in",
+    `2 failed: unknown address ×2. Accounts tried: none. 2 attempts, the last at <${LATER}>.`,
+    ["failed"],
+  ],
+  [
+    "admin_recovery_failed, one",
+    entry("admin_recovery_failed", { reasons: { wrong_code: 1 } }, network("192.0.2.7")),
+    "192.0.2.7",
+    "Failed administrator recovery",
+    "1 failed: wrong administrator recovery code ×1.",
+    ["failed"],
+  ],
+  [
+    "admin_recovery_failed, several",
+    entry("admin_recovery_failed", { reasons: { wrong_code: 2, wait: 1 } }, { ...network("192.0.2.7"), count: 3, lastAt: LATER }),
+    "192.0.2.7",
+    "Failed administrator recovery",
+    `3 failed: wrong administrator recovery code ×2, refused while waiting ×1. 3 attempts, the last at <${LATER}>.`,
+    ["failed"],
+  ],
+  // Passwords and two-step verification.
+  ["password_changed, ended", entry("password_changed", { sessionsEnded: true, resetLinkCancelled: false }), "Ana Admin", "Password changed", "Other sessions ended.", []],
+  [
+    "password_changed, ended, link cancelled",
+    entry("password_changed", { sessionsEnded: true, resetLinkCancelled: true }),
+    "Ana Admin",
+    "Password changed",
+    "Other sessions ended. The unused reset link was cancelled.",
+    [],
+  ],
+  ["password_changed, none live", entry("password_changed", { sessionsEnded: false, resetLinkCancelled: false }), "Ana Admin", "Password changed", "No other session was live.", []],
+  [
+    "password_changed, none live, link cancelled",
+    entry("password_changed", { sessionsEnded: false, resetLinkCancelled: true }),
+    "Ana Admin",
+    "Password changed",
+    "No other session was live. The unused reset link was cancelled.",
+    [],
+  ],
+  [
+    "password_reset",
+    entry("password_reset", { issuerName: "Ana Admin" }, { ...about(), ...from("192.0.2.7"), actor: { kind: "link_holder", id: null, name: null, email: null, via: null } }),
+    "Holder of a reset link",
+    "Password reset with a reset link",
+    "Account: Ben Builder (ben@acme.test). Link issued by Ana Admin. Every session ended. From 192.0.2.7.",
+    [],
+  ],
+  ["recovery_codes_renewed", entry("recovery_codes_renewed", {}), "Ana Admin", "Recovery codes renewed", "The earlier recovery codes no longer work.", []],
+  ["two_step_on", entry("two_step_on", {}), "Ana Admin", "Two-step verification turned on", "", []],
+  ["two_step_off", entry("two_step_off", {}), "Ana Admin", "Two-step verification turned off", "", []],
+  [
+    "two_step_reset",
+    entry("two_step_reset", admin, about()),
+    "Ana Admin",
+    "Two-step verification reset",
+    "Account: Ben Builder (ben@acme.test). Set-up is offered at their next sign-in.",
+    ["administrative"],
+  ],
+  ["two_step_required", entry("two_step_required", admin, about()), "Ana Admin", "Two-step verification required", "Account: Ben Builder (ben@acme.test).", ["administrative"]],
+  [
+    "two_step_not_required",
+    entry("two_step_not_required", admin, about()),
+    "Ana Admin",
+    "Two-step verification no longer required",
+    "Account: Ben Builder (ben@acme.test).",
+    ["administrative"],
+  ],
+  // Invitations and reset links.
+  [
+    "invitation_issued, with projects",
+    entry("invitation_issued", {
+      email: "cara@acme.test",
+      role: "standard",
+      projects: [
+        { name: "Harbour depot", role: "editor" },
+        { name: "Head office", role: "viewer" },
+      ],
+      expiresAt: EXPIRES,
+      replaced: false,
+      ...admin,
+    }),
+    "Ana Admin",
+    "Invitation issued",
+    `To cara@acme.test as Standard user. Projects: Harbour depot (Editor), Head office (Viewer). Expires <${EXPIRES}>.`,
+    ["administrative"],
+  ],
+  [
+    "invitation_issued, no project",
+    entry("invitation_issued", { email: "cara@acme.test", role: "administrator", projects: [], expiresAt: EXPIRES, replaced: false, ...admin }),
+    "Ana Admin",
+    "Invitation issued",
+    `To cara@acme.test as Administrator. Projects: none. Expires <${EXPIRES}>.`,
+    ["administrative"],
+  ],
+  [
+    "invitation_issued, replacing an earlier one",
+    entry("invitation_issued", { email: "cara@acme.test", role: "standard", projects: [], expiresAt: EXPIRES, replaced: true, ...admin }),
+    "Ana Admin",
+    "Invitation issued",
+    `To cara@acme.test as Standard user. Projects: none. Expires <${EXPIRES}>. It replaces the earlier invitation to this email.`,
+    ["administrative"],
+  ],
+  [
+    "invitation_accepted, several projects",
+    entry("invitation_accepted", { role: "standard", inviterName: "Ana Admin", projectsAdded: 3 }, { ...from("192.0.2.7"), actor: { kind: "account", ...BEN, via: null } }),
+    "Ben Builder",
+    "Invitation accepted",
+    "Account created as Standard user, invited by Ana Admin. Added to 3 projects. Signed in. From 192.0.2.7.",
+    [],
+  ],
+  [
+    "invitation_accepted, one project",
+    entry("invitation_accepted", { role: "standard", inviterName: "Ana Admin", projectsAdded: 1 }, { ...from("192.0.2.7"), actor: { kind: "account", ...BEN, via: null } }),
+    "Ben Builder",
+    "Invitation accepted",
+    "Account created as Standard user, invited by Ana Admin. Added to 1 project. Signed in. From 192.0.2.7.",
+    [],
+  ],
+  [
+    "invitation_accepted, no project",
+    entry("invitation_accepted", { role: "administrator", inviterName: "Ana Admin", projectsAdded: 0 }, { ...from("unknown"), actor: { kind: "account", ...BEN, via: null } }),
+    "Ben Builder",
+    "Invitation accepted",
+    "Account created as Administrator, invited by Ana Admin. Added to no project. Signed in. From a network address not known.",
+    [],
+  ],
+  ["invitation_cancelled", entry("invitation_cancelled", { email: "cara@acme.test", ...admin }), "Ana Admin", "Invitation cancelled", "To cara@acme.test.", ["administrative"]],
+  [
+    "reset_link_issued",
+    entry("reset_link_issued", { expiresAt: EXPIRES, ...admin }, about()),
+    "Ana Admin",
+    "Reset link issued",
+    `Account: Ben Builder (ben@acme.test). Expires <${EXPIRES}>.`,
+    ["administrative"],
+  ],
+  ["reset_link_cancelled", entry("reset_link_cancelled", admin, about()), "Ana Admin", "Reset link cancelled", "Account: Ben Builder (ben@acme.test).", ["administrative"]],
+  // Accounts and roles.
+  [
+    "setup_completed",
+    entry("setup_completed", { installationName: "Acme Security" }, from("192.0.2.7")),
+    "Ana Admin",
+    "Set-up completed",
+    "Installation Acme Security created. First administrator: Ana Admin (ana@acme.test). From 192.0.2.7.",
+    ["administrative"],
+  ],
+  [
+    "name_changed, through Administration",
+    entry("name_changed", { from: "Ben B", to: "Ben Builder", ...admin }, about()),
+    "Ana Admin",
+    "Name changed",
+    "Account: Ben Builder (ben@acme.test). From Ben B to Ben Builder.",
+    ["administrative"],
+  ],
+  ["name_changed, own", entry("name_changed", { from: "Ana A", to: "Ana Admin" }), "Ana Admin", "Name changed", "From Ana A to Ana Admin.", []],
+  [
+    "email_changed, nothing ended",
+    entry("email_changed", { from: "ben@old.test", to: "ben@acme.test", sessionsEnded: false, resetLinkCancelled: false, ...admin }, about()),
+    "Ana Admin",
+    "Email changed",
+    "Account: Ben Builder. From ben@old.test to ben@acme.test.",
+    ["administrative"],
+  ],
+  [
+    "email_changed, sessions ended and link cancelled",
+    entry("email_changed", { from: "ben@old.test", to: "ben@acme.test", sessionsEnded: true, resetLinkCancelled: true, ...admin }, about()),
+    "Ana Admin",
+    "Email changed",
+    "Account: Ben Builder. From ben@old.test to ben@acme.test. Every session ended. Their unused reset link was cancelled.",
+    ["administrative"],
+  ],
+  [
+    "email_changed, link cancelled only",
+    entry("email_changed", { from: "ben@old.test", to: "ben@acme.test", sessionsEnded: false, resetLinkCancelled: true, ...admin }, about()),
+    "Ana Admin",
+    "Email changed",
+    "Account: Ben Builder. From ben@old.test to ben@acme.test. Their unused reset link was cancelled.",
+    ["administrative"],
+  ],
+  [
+    "role_changed, plain",
+    entry("role_changed", { from: "standard", to: "administrator", sentLinksCancelled: false, resetLinkCancelled: false, ...admin }, about()),
+    "Ana Admin",
+    "Installation role changed",
+    "Account: Ben Builder (ben@acme.test). From Standard user to Administrator.",
+    ["administrative"],
+  ],
+  [
+    "role_changed, demotion cancelling sent links",
+    entry("role_changed", { from: "administrator", to: "standard", sentLinksCancelled: true, resetLinkCancelled: false, ...admin }, about()),
+    "Ana Admin",
+    "Installation role changed",
+    "Account: Ben Builder (ben@acme.test). From Administrator to Standard user. Invitations and reset links they sent were cancelled.",
+    ["administrative"],
+  ],
+  [
+    "role_changed, promotion cancelling their link",
+    entry("role_changed", { from: "standard", to: "administrator", sentLinksCancelled: false, resetLinkCancelled: true, ...admin }, about()),
+    "Ana Admin",
+    "Installation role changed",
+    "Account: Ben Builder (ben@acme.test). From Standard user to Administrator. Their unused reset link was cancelled.",
+    ["administrative"],
+  ],
+  [
+    "account_deactivated, nothing else",
+    entry("account_deactivated", { sessionsEnded: false, resetLinkCancelled: false, sentLinksCancelled: false, ...admin }, about()),
+    "Ana Admin",
+    "Account deactivated",
+    "Account: Ben Builder (ben@acme.test).",
+    ["administrative"],
+  ],
+  [
+    "account_deactivated, everything",
+    entry("account_deactivated", { sessionsEnded: true, resetLinkCancelled: true, sentLinksCancelled: true, ...admin }, about()),
+    "Ana Admin",
+    "Account deactivated",
+    "Account: Ben Builder (ben@acme.test). Every session ended. Their unused reset link was cancelled. Invitations and reset links they sent were cancelled.",
+    ["administrative"],
+  ],
+  [
+    "account_deactivated, sessions and sent links",
+    entry("account_deactivated", { sessionsEnded: true, resetLinkCancelled: false, sentLinksCancelled: true, ...admin }, about()),
+    "Ana Admin",
+    "Account deactivated",
+    "Account: Ben Builder (ben@acme.test). Every session ended. Invitations and reset links they sent were cancelled.",
+    ["administrative"],
+  ],
+  ["account_reactivated", entry("account_reactivated", admin, about()), "Ana Admin", "Account reactivated", "Account: Ben Builder (ben@acme.test).", ["administrative"]],
+  // Projects and members.
+  ["project_created", entry("project_created", admin, { project: PROJECT }), "Ana Admin", "Project created", "Project: Harbour depot.", ["administrative"]],
+  ["project_created, not through Administration", entry("project_created", {}, { project: PROJECT }), "Ana Admin", "Project created", "Project: Harbour depot.", []],
+  [
+    "member_added",
+    entry("member_added", { role: "editor", ...admin }, { ...about(), project: PROJECT }),
+    "Ana Admin",
+    "Member added",
+    "Project: Harbour depot. Account: Ben Builder (ben@acme.test), as Editor.",
+    ["administrative"],
+  ],
+  [
+    "member_role_changed",
+    entry("member_role_changed", { from: "editor", to: "viewer", ...admin }, { ...about(), project: PROJECT }),
+    "Ana Admin",
+    "Project role changed",
+    "Project: Harbour depot. Account: Ben Builder (ben@acme.test). From Editor to Viewer.",
+    ["administrative"],
+  ],
+  [
+    "member_removed",
+    entry("member_removed", { role: "viewer", ...admin }, { ...about(), project: PROJECT }),
+    "Ana Admin",
+    "Member removed",
+    "Project: Harbour depot. Account: Ben Builder (ben@acme.test), who was Viewer.",
+    ["administrative"],
+  ],
+  // Administrator recovery.
+  [
+    "admin_recovery_issued, an active administrator",
+    entry("admin_recovery_issued", { expiresAt: EXPIRES }, { ...about(ANA), actor: { kind: "host", id: null, name: null, email: null, via: null } }),
+    "The host (administrator recovery command)",
+    "Administrator recovery code issued",
+    `For Ana Admin (ana@acme.test). Expires <${EXPIRES}>. Recorded when the installation first saw the code.`,
+    ["administrative"],
+  ],
+  [
+    "admin_recovery_issued, not an active administrator",
+    entry("admin_recovery_issued", { expiresAt: EXPIRES, email: "gone@acme.test" }, { actor: { kind: "host", id: null, name: null, email: null, via: null } }),
+    "The host (administrator recovery command)",
+    "Administrator recovery code issued",
+    `For gone@acme.test, which is not an active administrator. Expires <${EXPIRES}>. Recorded when the installation first saw the code.`,
+    ["administrative"],
+  ],
+  [
+    "admin_recovery_used, two-step reset",
+    entry("admin_recovery_used", { twoStepReset: true }, { ...about(ANA), ...from("192.0.2.7"), actor: { kind: "code_holder", id: null, name: null, email: null, via: null } }),
+    "Holder of an administrator recovery code",
+    "Administrator access recovered",
+    "Account: Ana Admin (ana@acme.test). Password set. Two-step verification reset. Every session ended. From 192.0.2.7.",
+    ["administrative"],
+  ],
+  [
+    "admin_recovery_used, two-step off",
+    entry("admin_recovery_used", { twoStepReset: false }, { ...about(ANA), ...from("192.0.2.7"), actor: { kind: "code_holder", id: null, name: null, email: null, via: null } }),
+    "Holder of an administrator recovery code",
+    "Administrator access recovered",
+    "Account: Ana Admin (ana@acme.test). Password set. Every session ended. From 192.0.2.7.",
+    ["administrative"],
+  ],
+  // An entry this version does not know (D-8).
+  ["unknown", entry("unknown", null), "Ana Admin", "Unknown entry", "Recorded by a later version of the software.", []],
+];
+
+describe("describeEntry and marksOf (D-7, D-10): every kind and variant of wording.md", () => {
+  for (const [name, value, who, what, detail, marks] of CASES) {
+    it(name, () => {
+      assert.ok(activityEntry.safeParse(value).success, `the case is an entry the read could answer: ${JSON.stringify(activityEntry.safeParse(value).error?.issues)}`);
+      assert.deepEqual(describeEntry(value, formatTime), { who, what, detail });
+      assert.deepEqual(marksOf(value), marks);
+    });
+  }
+
+  it("cover all 31 kinds", () => {
+    const covered = new Set(CASES.map(([, value]) => value.kind));
+    for (const kind of ACTIVITY_KINDS) assert.ok(covered.has(kind), kind);
+    assert.equal(ACTIVITY_KINDS.length, 31);
+  });
+
+  it("label the marks as wording.md does", () => {
+    assert.deepEqual(ACTIVITY_MARK_LABELS, { failed: "Failed", administrative: "Administrative change" });
+  });
+});
+
+describe("the kinds, groups and reasons (D-4, D-7)", () => {
+  it("are the seven groups, in the Kind filter's order, each kind in exactly one", () => {
+    assert.deepEqual(
+      ACTIVITY_GROUPS.map((group) => [group.label, group.kinds.length]),
+      [
+        ["Sign-ins and sign-outs", 4],
+        ["Failed sign-ins", 1],
+        ["Passwords and two-step verification", 8],
+        ["Invitations and reset links", 5],
+        ["Accounts and roles", 6],
+        ["Projects and members", 4],
+        ["Administrator recovery", 3],
+      ],
+    );
+    const grouped = ACTIVITY_GROUPS.flatMap((group) => group.kinds);
+    assert.deepEqual([...grouped].sort(), [...ACTIVITY_KINDS].sort());
+    assert.equal(new Set(grouped).size, grouped.length);
+    assert.deepEqual(Object.keys(ACTIVITY_DETAILS).sort(), [...ACTIVITY_KINDS].sort());
+  });
+
+  it("list the failure reasons of wording.md, by event", () => {
+    assert.deepEqual(
+      FAILURE_REASONS.map((row) => `${row.event}:${row.reason}:${row.label}`),
+      [
+        "signin:wrong_password:wrong password",
+        "signin:unknown_address:unknown address",
+        "signin:deactivated:deactivated account",
+        "signin:wrong_code:wrong two-step code",
+        "signin:wrong_recovery_code:wrong recovery code",
+        "signin:wait:refused while waiting",
+        "admin_recovery:wrong_code:wrong administrator recovery code",
+        "admin_recovery:wait:refused while waiting",
+      ],
+    );
+  });
+});
+
+describe("the detail schemas (D-1)", () => {
+  it("refuse an extra field, and a name, email or project name beyond its bound", () => {
+    assert.equal(ACTIVITY_DETAILS.name_changed.safeParse({ from: "A", to: "B" }).success, true);
+    assert.equal(ACTIVITY_DETAILS.name_changed.safeParse({ from: "A", to: "B", note: "typed text" }).success, false);
+    assert.equal(ACTIVITY_DETAILS.name_changed.safeParse({ from: "A".repeat(200), to: "B" }).success, true);
+    assert.equal(ACTIVITY_DETAILS.name_changed.safeParse({ from: "A".repeat(201), to: "B" }).success, false);
+    assert.equal(ACTIVITY_DETAILS.invitation_cancelled.safeParse({ email: `${"e".repeat(321)}` }).success, false);
+    const project = (name) => ({ email: "c@acme.test", role: "standard", projects: [{ name, role: "editor" }], expiresAt: EXPIRES, replaced: false });
+    assert.equal(ACTIVITY_DETAILS.invitation_issued.safeParse(project("P".repeat(120))).success, true);
+    assert.equal(ACTIVITY_DETAILS.invitation_issued.safeParse(project("P".repeat(121))).success, false);
+    const many = { ...project("P"), projects: Array.from({ length: 201 }, () => ({ name: "P", role: "editor" })) };
+    assert.equal(ACTIVITY_DETAILS.invitation_issued.safeParse(many).success, false);
+    assert.equal(ACTIVITY_DETAILS.signed_in.safeParse({ method: "magic" }).success, false);
+    assert.equal(ACTIVITY_DETAILS.two_step_reset.safeParse({ viaAdministration: false }).success, false);
+  });
+
+  it("make the reply refuse a known kind with a detail that does not match it, and an unknown entry with a detail", () => {
+    assert.equal(activityEntry.safeParse(entry("signed_in", { method: "password", extra: 1 })).success, false);
+    assert.equal(activityEntry.safeParse(entry("unknown", {})).success, false);
+    assert.equal(activityEntry.safeParse(entry("not_a_kind", null)).success, false);
+    assert.equal(activityReadReply.safeParse({ entries: [entry("signed_out", {})], next: "1765289002000.7" }).success, true);
+    assert.equal(activityReadReply.safeParse({ entries: [], next: "abc" }).success, false);
+  });
+});
+
+describe("the read's query string (D-8)", () => {
+  const ok = (input) => activityReadInput.safeParse(input);
+  const field = (input) => ok(input).error?.issues[0]?.path.join(".");
+
+  it("takes the person, group, range, cursor and limit, 100 when none is given", () => {
+    assert.deepEqual(ok({}).data, { limit: 100 });
+    assert.deepEqual(ok({ person: "account-ana", group: "failed_sign_ins", from: AT, to: LATER, before: "1765289002000.7", limit: "500" }).data, {
+      person: "account-ana",
+      group: "failed_sign_ins",
+      from: AT,
+      to: LATER,
+      before: "1765289002000.7",
+      limit: 500,
+    });
+    assert.equal(ok({ limit: "1" }).data?.limit, 1);
+  });
+
+  it("refuses from equal to or after to, naming to", () => {
+    assert.equal(field({ from: AT, to: AT }), "to");
+    assert.equal(field({ from: LATER, to: AT }), "to");
+  });
+
+  it("refuses a limit of 0 or 501, an unknown group, a malformed cursor or time, and an unknown key", () => {
+    assert.equal(field({ limit: "501" }), "limit");
+    assert.equal(field({ limit: "0" }), "limit");
+    assert.equal(field({ limit: "ten" }), "limit");
+    assert.equal(field({ group: "everything" }), "group");
+    assert.equal(field({ before: "abc" }), "before");
+    assert.equal(field({ before: "1.2.3" }), "before");
+    assert.equal(field({ from: "yesterday" }), "from");
+    // A cursor of the right form whose time is beyond a safe integer, and a time before 1970.
+    assert.equal(field({ before: "9999999999999999.1" }), "before");
+    assert.equal(field({ from: "1969-12-31T23:59:59.000Z" }), "from");
+    assert.equal(field({ to: "1969-12-31T23:59:59.000Z" }), "to");
+    assert.equal(ok({ from: "1970-01-01T00:00:00.000Z" }).success, true);
+    assert.equal(ok({ kind: "signed_in" }).success, false);
+  });
+});

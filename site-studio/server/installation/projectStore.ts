@@ -4,6 +4,8 @@ import { OperationRefusal } from "../objects/ObjectBase";
 import type { Gate, GateInput } from "./gate";
 // membershipStore.ts imports this file's collator; each reads the other's export only when called.
 import { PROJECT_MEMBERS_TABLE } from "./membershipStore";
+// The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
+import type { ActivityLog } from "./activityLog";
 
 // The project catalogue in the installation object (story 1.7, spec 1; AD-17, D-1). The table is
 // created if absent under data format 1, beside the other stores' tables (standing rule 8), so
@@ -80,6 +82,7 @@ export class ProjectStore {
   constructor(
     private readonly storage: DurableObjectStorage,
     private readonly gate: Gate,
+    private readonly activityLog: ActivityLog,
   ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }

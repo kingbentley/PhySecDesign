@@ -755,6 +755,8 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       accountTwoStepReset: () => post(installed.env, ROUTES.accountTwoStepReset.path, { accountId: "another-account", userId: "another-account" }, { cookies }),
       accountTwoStepRequire: () =>
         post(installed.env, ROUTES.accountTwoStepRequire.path, { accountId: "another-account", userId: "another-account", required: true, version: 1 }, { cookies }),
+      // Story 1.14, spec 1: the activity log's read; it holds no secret or code.
+      activity: () => get(installed.env, ROUTES.activity.path, { cookies }),
       // Story 1.11, spec 2: an unknown, well-formed reset link, refused by both.
       resetLinkRead: () => post(installed.env, ROUTES.resetLinkRead.path, { secret: "a".repeat(43) }),
       resetLinkUse: () => post(installed.env, ROUTES.resetLinkUse.path, { secret: "a".repeat(43), password: `pw-${crypto.randomUUID()}` }),

@@ -6,6 +6,8 @@ import { OperationRefusal } from "../objects/ObjectBase";
 import { INVITATION_PROJECTS_TABLE } from "./invitationStore";
 import { NAME_ORDER, PROJECTS_TABLE } from "./projectStore";
 import { USERS_TABLE } from "./setupStore";
+// The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
+import type { ActivityLog } from "./activityLog";
 
 // Project membership in the installation object (story 1.8, D-1; AD-17). The table is created if
 // absent under data format 1, beside the projects table (standing rule 8), so Epic 9's fix for
@@ -68,7 +70,10 @@ interface MemberAccount {
 }
 
 export class MembershipStore {
-  constructor(private readonly storage: DurableObjectStorage) {
+  constructor(
+    private readonly storage: DurableObjectStorage,
+    private readonly activityLog: ActivityLog,
+  ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }
 

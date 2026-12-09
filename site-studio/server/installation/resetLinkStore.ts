@@ -7,6 +7,8 @@ import { OperationRefusal } from "../objects/ObjectBase";
 import { passwordHashInput, SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 import type { SignInStore } from "./signInStore";
 import { TWO_STEP_TABLE } from "./twoStepStore";
+// The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
+import type { ActivityLog } from "./activityLog";
 
 // Password reset links in the installation object (story 1.11, spec 1; D-1, D-2, D-10, D-22, D-24).
 // The table is created if absent under data format 1 (standing rule 8): a new table, so every
@@ -156,6 +158,7 @@ export class ResetLinkStore {
   constructor(
     private readonly storage: DurableObjectStorage,
     private readonly signIn: SignInStore,
+    private readonly activityLog: ActivityLog,
   ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }

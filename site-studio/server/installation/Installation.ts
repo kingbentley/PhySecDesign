@@ -81,6 +81,8 @@ import {
   type ProjectReply,
 } from "../../shared/projects";
 import { OperationRefusal } from "../objects/ObjectBase";
+import { ACTIVITY_GROUP_IDS, activityCursorField, ACTIVITY_READ_MAX, parseActivityCursor, type ActivityReadReply } from "../../shared/activity";
+import { ActivityLog } from "./activityLog";
 import {
   accountCheckInput,
   confirmTwoStepInput,
@@ -111,7 +113,8 @@ import {
 // sign out everywhere; from story 1.11 password reset links (resetLinkStore.ts) and cancelling one
 // invitation or reset link by its link id, and an administrator's two-step reset and requirement;
 // from story 1.13 the administrator recovery code's current, replaced and used fingerprints
-// (adminRecoveryStore.ts), counted in set-up's tables.
+// (adminRecoveryStore.ts), counted in set-up's tables; from story 1.14 the activity log
+// (activityLog.ts), its one writer and reader, given to every store that records an entry.
 
 /**
  * The routes `admit` serves (story 1.8, D-2): the gate's test routes (D-6). Story 2.1's project-room
@@ -256,6 +259,31 @@ export const INVITATION_ROUTES = {
   cancelInvitation: ["invitationCancel"],
 } as const satisfies Record<string, readonly RouteId[]>;
 
+/**
+ * The activity log's read and the one route it accepts (story 1.14, D-8): administrator only, naming
+ * no project; it writes nothing. No route writes the log (D-14).
+ */
+export const ACTIVITY_ROUTES = {
+  activityRead: ["activity"],
+} as const satisfies Record<string, readonly RouteId[]>;
+
+/**
+ * The read's operation input (D-8): the gate input, the filters (the person's account id, the group,
+ * the first time's range in milliseconds, `from` inclusive and `to` exclusive), the cursor and the
+ * number of entries. The route has checked the query string; the times arrive as milliseconds.
+ */
+export const activityReadOperationInput = z
+  .object({
+    gate: gateField,
+    person: accountIdField.optional(),
+    group: z.enum(ACTIVITY_GROUP_IDS).optional(),
+    from: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+    to: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+    before: activityCursorField.optional(),
+    limit: z.number().int().min(1).max(ACTIVITY_READ_MAX),
+  })
+  .strict();
+
 export interface InstallationStatus {
   dataFormat: number;
   createdAt: string;
@@ -284,6 +312,8 @@ export class Installation extends ObjectBase<Env> {
   readonly resetLinks: ResetLinkStore;
   /** The administrator recovery code (story 1.13, spec 2): fingerprints only, never a code. */
   readonly adminRecovery: AdminRecoveryStore;
+  /** The activity log (story 1.14, D-1): its one writer and reader. */
+  readonly activityLog: ActivityLog;
   /**
    * Test build only (story 1.8, D-6): the actors `admit` recorded for the `testProjectChange` route,
    * in order, in memory, so a test reads back what was stored (criterion 17). Always empty in a
@@ -293,25 +323,28 @@ export class Installation extends ObjectBase<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    // The activity log first (story 1.14, D-1): it reads no other table, and every store that records
+    // an entry receives it.
+    this.activityLog = new ActivityLog(ctx.storage);
     this.keyGuard = new KeyGuard(ctx.storage);
-    this.setup = new SetupStore(ctx.storage);
+    this.setup = new SetupStore(ctx.storage, this.activityLog);
     // After the set-up store, whose `users` and `settings` tables the sign-in store reads.
-    this.signIn = new SignInStore(ctx.storage);
+    this.signIn = new SignInStore(ctx.storage, this.activityLog);
     // Password reset links (story 1.11, D-1), after the sign-in store; they read `users` and
     // `settings` only when an operation runs.
-    this.resetLinks = new ResetLinkStore(ctx.storage, this.signIn);
+    this.resetLinks = new ResetLinkStore(ctx.storage, this.signIn, this.activityLog);
     // Project membership, beside the projects table (story 1.8, D-1), and the access gate after the
     // sign-in store, whose session cookie hash it uses (D-2). The gate reads `users`, `sessions`,
     // `projects` and `project_members` only when an operation decides, after every table exists.
-    this.memberships = new MembershipStore(ctx.storage);
+    this.memberships = new MembershipStore(ctx.storage, this.activityLog);
     this.gate = new Gate(ctx.storage, this.signIn, this.memberships);
     // After both: invitations read users, settings and sessions, and start sessions (story 1.4); the
     // gate decides who may invite (story 1.8); accepting adds the invited projects' memberships
     // (story 1.10, D-6).
-    this.invitations = new InvitationStore(ctx.storage, this.signIn, this.gate, this.memberships);
+    this.invitations = new InvitationStore(ctx.storage, this.signIn, this.gate, this.memberships, this.activityLog);
     // After the sign-in store, whose sessions and counting it uses, and the key guard.
     // The gate decides its account checks (story 1.8, spec 5).
-    this.twoStep = new TwoStepStore(ctx.storage, this.signIn, this.keyGuard, this.gate);
+    this.twoStep = new TwoStepStore(ctx.storage, this.signIn, this.keyGuard, this.gate, this.activityLog);
     // The second sign-in step reads and changes the two-step rows through this (story 1.5, spec 3).
     this.signIn.attachTwoStep(this.twoStep);
     // The session list and sign-out-others decide through the gate, built after this store (story 1.8, spec 5).
@@ -319,17 +352,17 @@ export class Installation extends ObjectBase<Env> {
     // After both: the password change completes the two-step store's counted check (story 1.6); the
     // gate decides each account operation (story 1.8, spec 5).
     // The password change cancels the account's reset links (story 1.11, D-22).
-    this.account = new AccountStore(ctx.storage, this.signIn, this.twoStep, this.gate, this.resetLinks);
+    this.account = new AccountStore(ctx.storage, this.signIn, this.twoStep, this.gate, this.resetLinks, this.activityLog);
     // After the gate, which decides who may list, create and read (story 1.8, D-2).
-    this.projects = new ProjectStore(ctx.storage, this.gate);
+    this.projects = new ProjectStore(ctx.storage, this.gate, this.activityLog);
     // After the set-up store, whose `users` table it reads and writes, and after the sign-in and
     // invitation stores, whose sessions a deactivation ends and whose invitations it cancels (story 1.9),
     // and the reset link store, whose links it issues and cancels (story 1.11).
     // The two-step store, whose rows a two-step reset deletes (story 1.11, D-13).
-    this.accountAdmin = new AccountAdminStore(ctx.storage, this.signIn, this.invitations, this.resetLinks, this.twoStep);
+    this.accountAdmin = new AccountAdminStore(ctx.storage, this.signIn, this.invitations, this.resetLinks, this.twoStep, this.activityLog);
     // The administrator recovery code (story 1.13, spec 2), after every store whose rows a use changes:
     // set-up's counting tables and users, sessions and markers, two-step rows and reset links.
-    this.adminRecovery = new AdminRecoveryStore(ctx.storage, this.setup, this.signIn, this.twoStep, this.resetLinks);
+    this.adminRecovery = new AdminRecoveryStore(ctx.storage, this.setup, this.signIn, this.twoStep, this.resetLinks, this.activityLog);
 
     this.ops.set("status", {
       run: (): InstallationStatus => {
@@ -699,6 +732,20 @@ export class Installation extends ObjectBase<Env> {
         const change = (admitted: Admitted, decideAt: number, status: KeyStatus) =>
           this.accountAdmin.setTwoStepRequired(input.userId, admitted.actor, input.required, input.version, status, decideAt);
         return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.requireAccountTwoStep, change, keyStatus);
+      },
+    });
+
+    // Story 1.14 (D-8): the activity log's read, decided by the gate for its route (administrator
+    // only, no project) in one synchronous step with the read, with one reading of the deciding clock
+    // after the cookie's hash (`gatedWithoutProject`). Writes nothing, so it may be retried once after
+    // a bare reset.
+    this.ops.set("activityRead", {
+      run: (raw): Promise<ActivityReadReply> => {
+        const input = parseOperationInput(activityReadOperationInput, raw);
+        const cursor = input.before === undefined ? null : parseActivityCursor(input.before);
+        if (input.before !== undefined && cursor === null) throw new OperationRefusal("invalid_input", "before");
+        const filters = { person: input.person, group: input.group, from: input.from, to: input.to };
+        return this.gatedWithoutProject(input.gate, ACTIVITY_ROUTES.activityRead, () => this.activityLog.read(filters, cursor, input.limit));
       },
     });
 
