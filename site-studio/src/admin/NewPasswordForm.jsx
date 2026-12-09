@@ -104,6 +104,8 @@ export function NewPasswordForm({ email, idPrefix, onAttempt, onSubmit, onOutcom
   return (
     // Both password fields are marked required for assistive technology; `noValidate` keeps the
     // page's own checks and messages, with no browser bubble (pull request 23, review round 1).
+    // While a password is being sent both fields are read-only, not disabled, so focus stays where it
+    // is and the password sent is the one shown (pull request 25, review round 1).
     <form className="invitation-form" noValidate onSubmit={submit}>
       {/* The email beside the new password, so a password manager saves the pair. */}
       <input type="email" name="username" autoComplete="username" value={email} readOnly hidden/>
@@ -112,7 +114,7 @@ export function NewPasswordForm({ email, idPrefix, onAttempt, onSubmit, onOutcom
         <input
           id={ids.password} type="password" autoComplete="new-password" required
           ref={(element) => { refs.current.password = element; }}
-          value={values.password} onChange={change('password')}
+          readOnly={sending} value={values.password} onChange={change('password')}
           aria-invalid={errors.password ? true : undefined}
           aria-describedby={[errors.password ? ids.passwordError : null, ids.rules].filter(Boolean).join(' ')}
         />
@@ -134,7 +136,7 @@ export function NewPasswordForm({ email, idPrefix, onAttempt, onSubmit, onOutcom
         <input
           id={ids.passwordAgain} type="password" autoComplete="new-password" required
           ref={(element) => { refs.current.passwordAgain = element; }}
-          value={values.passwordAgain} onChange={change('passwordAgain')}
+          readOnly={sending} value={values.passwordAgain} onChange={change('passwordAgain')}
           aria-invalid={errors.passwordAgain ? true : undefined}
           aria-describedby={errors.passwordAgain ? ids.passwordAgainError : undefined}
         />

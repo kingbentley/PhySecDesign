@@ -93,8 +93,6 @@ function sharedRefusal(error, retryAfter) {
   return null;
 }
 
-const ACCOUNT_KEYS = ['name', 'email', 'installationName', 'expiresAt'];
-
 /** The use's refusals that, after a use with no answer, may mean that use changed the password. */
 const AFTER_NO_ANSWER_REFUSALS = new Set(['admin_recovery_used', 'admin_recovery_not_issued', 'admin_recovery_replaced']);
 
@@ -108,9 +106,10 @@ const AFTER_NO_ANSWER_REFUSALS = new Set(['admin_recovery_used', 'admin_recovery
 export function adminRecoveryReadOutcome(status, body, { retryAfter = null } = {}) {
   if (status >= 200 && status < 300) {
     // The expiry must be a date the page can word; anything else is no answer, never a broken page.
-    if (isObject(body) && ACCOUNT_KEYS.every((key) => typeof body[key] === 'string') && Number.isFinite(Date.parse(body.expiresAt))) {
-      const { name, email, installationName, expiresAt } = body;
-      return { kind: 'account', account: { name, email, installationName, expiresAt } };
+    const { name, email, installationName, expiresAt } = isObject(body) ? body : {};
+    const account = { name, email, installationName, expiresAt };
+    if (Object.values(account).every((value) => typeof value === 'string') && Number.isFinite(Date.parse(expiresAt))) {
+      return { kind: 'account', account };
     }
     return { kind: 'noAnswer', message: ADMIN_RECOVERY_MESSAGES.noAnswerRead };
   }

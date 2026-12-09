@@ -26,12 +26,19 @@
 // a command line. A line or a record that would hold one, or anything shaped like one (24 symbols of
 // the code alphabet, or 43 base64url characters), is withheld.
 //
+// Clocks: every interval (the 60-second window from the command's exit, the once-a-second uses, the
+// set-up retries) is measured on one monotonic clock (`clock`, `performance.now()`), so a change to
+// the workstation's clock cannot shorten or lengthen it; wall time (`now`) gives only the record's
+// UTC timestamps. The record names the commit the run was made from and whether the checkout had
+// local changes (PR 25 review round 1).
+//
 // Every outside effect is passed in to `runAdminRecoveryAcceptance`, so the whole run can be tried
 // against stand-ins (tests/admin-recovery-acceptance.test.mjs). `main` builds the real effects.
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import { childEnvironment, wranglerSpawn } from "../../scripts/deploy-cloudflare.mjs";
 import {
@@ -203,17 +210,22 @@ const WRANGLER_VERSION = /(?:^|\s)v?(\d{1,3}\.\d{1,3}\.\d{1,4})(?:\s|$)/m;
  * - `wrangler(args, { accountId, cleanup })` resolves to `{ code, timedOut, stdout, stderr }`;
  * - `deployCommand(worker, { accountId })` resolves to `{ code, timedOut, lines: [{ stream, text, at }] }`;
  * - `recoverCommand(worker, { email, url, accountId })` resolves to `{ code, timedOut, lines, startedAt, exitedAt }`,
- *   `exitedAt` the clock reading when the command's process exited;
- * - `fetch`, `now`, `sleep`, `print(line)`, `writeRecord(date, text)` (resolves to the file's path),
- *   and optionally `cleanupSleep` and `generatePassword()`.
- * Resolves to the record (with `exitCode` and `recordFile`).
+ *   `exitedAt` the monotonic `clock` reading when the command's process exited;
+ * - `fetch`, `now` (wall time, for the record's UTC timestamps only), `sleep`, `print(line)`,
+ *   `writeRecord(date, text)` (resolves to the file's path), and optionally `clock` (a monotonic
+ *   clock in milliseconds for every interval, the one `recoverCommand`'s readings are on;
+ *   `monotonicNow` when not given), `cleanupSleep`,
+ *   `generatePassword()` and `sourceRevision()` (resolves to `{ commit, localChanges }`).
+ * Resolves to the record (with `exitCode` and `recordFile`); `exitCode` is 1 when the record could
+ * not be written.
  */
 export async function runAdminRecoveryAcceptance(effects, { worker, signal } = {}) {
   if (!isThrowawayWorkerName(worker)) throw new AcceptanceError("A Worker name that is not a throwaway test Worker was refused.");
   const fx = { generatePassword: () => randomBytes(32).toString("base64url"), ...effects };
   const { now, sleep, print } = fx;
+  const clock = fx.clock ?? monotonicNow;
   const startedAt = iso(now());
-  const observed = { startedAt, worker, wranglerVersion: "unknown", account: null, safety: null, deploy: null, setup: null, runs: [], signIn: null, cleanup: null, stopped: null, error: null };
+  const observed = { startedAt, worker, wranglerVersion: "unknown", source: null, account: null, safety: null, deploy: null, setup: null, runs: [], signIn: null, cleanup: null, stopped: null, error: null };
   const secrets = [];
   const pages = [];
   const remember = (value) => {
@@ -231,6 +243,13 @@ export async function runAdminRecoveryAcceptance(effects, { worker, signal } = {
       return;
     }
     print(line);
+  }
+
+  // The commit the run is made from and whether the checkout had local changes, read locally first.
+  try {
+    observed.source = fx.sourceRevision ? await fx.sourceRevision() : null;
+  } catch {
+    observed.source = null;
   }
 
   // Wrangler's version, read locally from the pinned package.
@@ -303,6 +322,13 @@ export async function runAdminRecoveryAcceptance(effects, { worker, signal } = {
   return finish();
 
   async function finish() {
+    // An interrupt that came after the last step checked for one (during the final sign-in or the
+    // clean-up) still fails the run: no PASS and no exit code 0 after an interrupt. The clean-up
+    // has already run, independent of the signal.
+    if (signal?.aborted && !observed.stopped) {
+      observed.stopped = "interrupted";
+      printSafe("Interrupted: the run does not count.");
+    }
     observed.finishedAt = iso(now());
     let record = buildRunRecord(observed);
     let text = buildRecordMarkdown(observed);
@@ -319,8 +345,10 @@ export async function runAdminRecoveryAcceptance(effects, { worker, signal } = {
     } catch {
       print("The record could not be written.");
     }
-    print(`Result: ${record.exitCode === 0 ? "PASS" : "FAIL"}.`);
-    return { ...record, recordFile };
+    // A run whose record could not be written does not pass, whatever it found.
+    const exitCode = recordFile ? record.exitCode : 1;
+    print(`Result: ${exitCode === 0 ? "PASS" : "FAIL"}.`);
+    return { ...record, exitCode, recordFile };
   }
 
   async function cleanup() {
@@ -382,7 +410,7 @@ export async function runAdminRecoveryAcceptance(effects, { worker, signal } = {
     const password = fx.generatePassword();
     remember(password);
     const setupPage = browser();
-    const setupStarted = now();
+    const setupStarted = clock();
     let setup;
     let retries = 0;
     for (;;) {
@@ -390,7 +418,7 @@ export async function runAdminRecoveryAcceptance(effects, { worker, signal } = {
       setup = await setupPage.post("/api/v1/setup", { code: out.setupCode, installationName: ADMIN.installationName, name: ADMIN.name, email: ADMIN.email, password });
       const transient = setup.status === 0 || setup.status === 404 || setup.status >= 500;
       const retry = transient || setup.refusal === "setup_code_not_configured" || setup.refusal === "setup_code_replaced";
-      if (setup.status === 200 || !retry || now() - setupStarted >= SETUP_RETRY_LIMIT_MS) break;
+      if (setup.status === 200 || !retry || clock() - setupStarted >= SETUP_RETRY_LIMIT_MS) break;
       retries += 1;
       await sleep(RETRY_MS);
     }
@@ -447,7 +475,8 @@ export async function runAdminRecoveryAcceptance(effects, { worker, signal } = {
     };
     if (command.code !== 0 || command.timedOut || codeLines !== 1 || !code || typeof command.exitedAt !== "number") return { record, newestPassword: null };
 
-    // The window starts when the command's process exited, never before.
+    // The window starts when the command's process exited, never before; `exitedAt` and every reading
+    // below are on the monotonic clock.
     const exitAt = command.exitedAt;
     let newestPassword = null;
     let successMs = null;
@@ -458,12 +487,12 @@ export async function runAdminRecoveryAcceptance(effects, { worker, signal } = {
     };
     for (;;) {
       checkAbort();
-      const attemptAt = now();
+      const attemptAt = clock();
       if (attemptAt - exitAt >= USE_WINDOW_MS) break;
       const candidate = fx.generatePassword();
       remember(candidate);
       const answer = await page.post(USE_ROUTE, { code, password: candidate });
-      const arrivedAt = now();
+      const arrivedAt = clock();
       const reply = replyLabel(answer);
       note(reply);
       if (reply === "ok") {
@@ -481,7 +510,7 @@ export async function runAdminRecoveryAcceptance(effects, { worker, signal } = {
       } else if (!WINDOW_REPLIES.includes(reply) && !record.unexpectedReplies.includes(reply)) {
         record.unexpectedReplies.push(reply);
       }
-      const wait = attemptAt + USE_INTERVAL_MS - now();
+      const wait = attemptAt + USE_INTERVAL_MS - clock();
       if (wait > 0) await sleep(wait);
     }
     record.pass = record.succeeded === "yes" && successMs !== null && successMs <= USE_WINDOW_MS && record.unexpectedReplies.length === 0;
@@ -494,7 +523,7 @@ export async function runAdminRecoveryAcceptance(effects, { worker, signal } = {
       let reply = null;
       for (let tryNumber = 0; tryNumber <= SECOND_USE_FOLLOW_UPS; tryNumber += 1) {
         checkAbort();
-        const attemptAt = now();
+        const attemptAt = clock();
         const candidate = fx.generatePassword();
         remember(candidate);
         const again = await page.post(USE_ROUTE, { code, password: candidate });
@@ -504,7 +533,7 @@ export async function runAdminRecoveryAcceptance(effects, { worker, signal } = {
         else replies.push({ reply, count: 1 });
         if (reply === "ok") newestPassword = candidate;
         if (reply !== SECOND_USE_OLDER_COPY || tryNumber === SECOND_USE_FOLLOW_UPS) break;
-        const wait = attemptAt + USE_INTERVAL_MS - now();
+        const wait = attemptAt + USE_INTERVAL_MS - clock();
         if (wait > 0) await sleep(wait);
       }
       record.secondUse = {
@@ -526,7 +555,10 @@ function assertWorker(worker, given) {
   if (!isThrowawayWorkerName(worker) || given !== worker) throw new AcceptanceError(`A Worker name other than ${worker} was refused.`);
 }
 
-/** Watches a child: lines kept in memory, a time limit, an interrupt, the moment its process exited. */
+/**
+ * Watches a child: lines kept in memory, a time limit, an interrupt, the moment its process exited
+ * (on `now`, the caller's clock: the monotonic one for the recovery command).
+ */
 function watchChild(child, { now, timeoutMs, signal, kill, collectLines = true }) {
   return new Promise((resolve) => {
     const lines = [];
@@ -534,18 +566,31 @@ function watchChild(child, { now, timeoutMs, signal, kill, collectLines = true }
     const stderr = [];
     const out = createLineCollector("out", lines, now);
     const err = createLineCollector("err", lines, now);
-    child.stdout?.on("data", (chunk) => (collectLines ? out.push(chunk) : stdout.push(Buffer.from(chunk))));
-    child.stderr?.on("data", (chunk) => (collectLines ? err.push(chunk) : stderr.push(Buffer.from(chunk))));
+    const onOut = (chunk) => (collectLines ? out.push(chunk) : stdout.push(Buffer.from(chunk)));
+    const onErr = (chunk) => (collectLines ? err.push(chunk) : stderr.push(Buffer.from(chunk)));
+    child.stdout?.on("data", onOut);
+    child.stderr?.on("data", onErr);
     let timedOut = false;
     let settled = false;
     let exitedAt = null;
     // After a kill, a child whose shell has exited may never close its pipes (on Windows a
     // grandchild can still hold them): settle anyway after a grace period, so the run reaches its
-    // clean-up rather than hanging.
+    // clean-up rather than hanging. Then the collectors are detached and this end of both pipes is
+    // destroyed, so a descendant still holding a pipe cannot keep the runner's process alive. A
+    // child that closes normally keeps the `close` path, which collects all its output.
     let graceTimer = null;
+    const letGo = () => {
+      child.stdout?.off("data", onOut);
+      child.stderr?.off("data", onErr);
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      // Nor does the child's own handle, if the kill did not end it.
+      child.unref?.();
+      done(null);
+    };
     const stop = () => {
       kill();
-      if (graceTimer === null) graceTimer = setTimeout(() => done(null), KILL_GRACE_MS);
+      if (graceTimer === null) graceTimer = setTimeout(letGo, KILL_GRACE_MS);
     };
     const timer = setTimeout(() => {
       timedOut = true;
@@ -596,21 +641,21 @@ const SAFE_EMAIL = /^[a-z0-9.-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+$/;
  * The recovery command, `npm run recover:cloudflare -- --email <admin> --name <worker> --url
  * <address>`, one command string with a shell; every value in it is checked first (the run's
  * Worker, its own workers.dev address, a plain email). Standard input ignored; both outputs piped
- * and kept in memory as lines, never inherited. Resolves with `startedAt` and `exitedAt`, the clock
- * reading when its process exited.
+ * and kept in memory as lines, never inherited. Resolves with `startedAt` and `exitedAt`, readings of
+ * the monotonic `clock` (the runner's own) when it started and when its process exited.
  */
-export function createRecoverCommand({ root, worker, env = process.env, spawnImpl = spawn, now = Date.now, platform = process.platform, timeoutMs = RECOVER_TIMEOUT_MS, signal } = {}) {
+export function createRecoverCommand({ root, worker, env = process.env, spawnImpl = spawn, clock = monotonicNow, platform = process.platform, timeoutMs = RECOVER_TIMEOUT_MS, signal } = {}) {
   return (given, { email, url, accountId } = {}) => {
     assertWorker(worker, given);
     if (typeof email !== "string" || !SAFE_EMAIL.test(email)) throw new AcceptanceError("An email that is not a plain test address was refused.");
     if (workerOrigin(url, worker) !== url) throw new AcceptanceError("An address that is not the Worker's own workers.dev address was refused.");
     const childEnv = { ...childEnvironment(env) };
     if (accountId) childEnv.CLOUDFLARE_ACCOUNT_ID = accountId;
-    if (signal?.aborted) return Promise.resolve({ code: null, timedOut: false, lines: [], startedAt: now(), exitedAt: null });
+    if (signal?.aborted) return Promise.resolve({ code: null, timedOut: false, lines: [], startedAt: clock(), exitedAt: null });
     const ownGroup = platform !== "win32";
-    const startedAt = now();
+    const startedAt = clock();
     const child = spawnImpl(`npm run recover:cloudflare -- --email ${email} --name ${worker} --url ${url}`, { cwd: root, shell: true, detached: ownGroup, env: childEnv, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
-    return watchChild(child, { now, timeoutMs, signal, kill: () => killTree(child, { spawnImpl, platform, group: ownGroup }) }).then(({ code, timedOut, lines, exitedAt }) => ({ code, timedOut, lines, startedAt, exitedAt }));
+    return watchChild(child, { now: clock, timeoutMs, signal, kill: () => killTree(child, { spawnImpl, platform, group: ownGroup }) }).then(({ code, timedOut, lines, exitedAt }) => ({ code, timedOut, lines, startedAt, exitedAt }));
   };
 }
 
@@ -664,6 +709,37 @@ export function createRecordWriter({ dir }) {
   };
 }
 
+/** Milliseconds on a monotonic clock: for intervals only, never a date. */
+export function monotonicNow() {
+  return performance.now();
+}
+
+const COMMIT = /^[0-9a-f]{40}$/;
+
+/**
+ * Reads the commit checked out at `root` (`git rev-parse HEAD`) and whether `root` (site-studio/,
+ * what is deployed) has local changes, tracked or untracked, leaving out the run records folder,
+ * which earlier runs write to (`git status --porcelain`), with no shell. Resolves to `{ commit,
+ * localChanges }`: the full commit id or "unknown", and "yes", "no" or "unknown".
+ */
+export function createSourceRevision({ root, execFileImpl = execFile } = {}) {
+  const git = (args) =>
+    new Promise((resolve) => {
+      try {
+        execFileImpl("git", args, { cwd: root, windowsHide: true, timeout: 30_000 }, (error, stdout) => resolve(error ? null : String(stdout)));
+      } catch {
+        resolve(null);
+      }
+    });
+  return async () => {
+    const head = await git(["rev-parse", "HEAD"]);
+    const status = await git(["status", "--porcelain", "--", ".", ":(exclude)deploy/acceptance/runs"]);
+    const commit = head !== null && COMMIT.test(head.trim()) ? head.trim() : "unknown";
+    const localChanges = status === null ? "unknown" : yesNo(status.trim().length > 0);
+    return { commit, localChanges };
+  };
+}
+
 /** The real effects `main` gives `runAdminRecoveryAcceptance`. */
 export function createRealEffects({ root, worker, signal, env = process.env, spawnImpl = spawn, platform = process.platform, print = (line) => console.log(line) } = {}) {
   const sleep = (ms) =>
@@ -685,9 +761,11 @@ export function createRealEffects({ root, worker, signal, env = process.env, spa
   return {
     wrangler: createWranglerRunner({ root, worker, env, spawnImpl, platform, signal }),
     deployCommand: createDeployCommand({ root, worker, env, spawnImpl, platform, signal }),
-    recoverCommand: createRecoverCommand({ root, worker, env, spawnImpl, platform, signal }),
+    recoverCommand: createRecoverCommand({ root, worker, env, spawnImpl, platform, signal, clock: monotonicNow }),
     fetch: createFreshConnectionFetch({ timeoutMs: USE_REQUEST_TIMEOUT_MS }),
     now: Date.now,
+    clock: monotonicNow,
+    sourceRevision: createSourceRevision({ root }),
     sleep,
     cleanupSleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     print,
@@ -707,8 +785,10 @@ export async function runFromCommandLine({ argv, print = (line) => console.log(l
     return 2;
   }
   const record = await runAdminRecoveryAcceptance(createEffects({ worker: options.worker, signal }), { worker: options.worker, signal });
+  // One exit code, computed by the run's `finish` (1 when the record could not be written): the line
+  // printed and the code returned are the same.
   print(`Run finished at ${record.finishedAt}: exit code ${record.exitCode}${record.stopped ? ` (stopped: ${record.stopped})` : ""}.`);
-  return record.recordFile ? record.exitCode : 1;
+  return record.exitCode;
 }
 
 async function main() {

@@ -1,7 +1,8 @@
 // Story 1.13, spec 5: the run record of the deployed administrator recovery run (D-14, criterion
-// 14). Only this file's own fields reach the record: the date, Wrangler's version, the Worker's
-// name, and per run the seconds to success and the reply codes seen. Never a code, a password, a
-// hash, a key, a set-up code, a cookie or an address.
+// 14). Only this file's own fields reach the record: the date, Wrangler's version, the commit the
+// run was made from and whether its checkout had local changes, the Worker's name, and per run the
+// seconds to success and the reply codes seen. Never a code, a password, a hash, a key, a set-up
+// code, a cookie or an address.
 
 export const yesNo = (value) => (value ? "yes" : "no");
 
@@ -35,6 +36,18 @@ const REPLY_LABEL = /^(?:ok|no answer|status \d{1,3}|[a-z_]{1,64})$/;
 const label = (value) => (typeof value === "string" && REPLY_LABEL.test(value) ? value : value === null || value === undefined ? null : "other");
 const number = (value) => (typeof value === "number" && Number.isFinite(value) ? value : null);
 
+const COMMIT = /^[0-9a-f]{40}$/;
+const YES_NO_UNKNOWN = ["yes", "no", "unknown"];
+
+/** The commit the run was made from and whether its checkout had local changes; null when not read. */
+function pickSource(source) {
+  if (!source || typeof source !== "object") return null;
+  return {
+    commit: typeof source.commit === "string" && COMMIT.test(source.commit) ? source.commit : "unknown",
+    localChanges: YES_NO_UNKNOWN.includes(source.localChanges) ? source.localChanges : "unknown",
+  };
+}
+
 /** One run's record: its own fields only, every reply a label (a code, "ok", "no answer" or "status n"). */
 export function pickRun(run) {
   const command = pick(run?.command, ["exitCode", "timedOut", "codeLines"]) ?? {};
@@ -63,6 +76,7 @@ export function buildRunRecord(observed) {
     finishedAt: observed.finishedAt ?? null,
     worker: typeof observed.worker === "string" ? observed.worker : null,
     wranglerVersion: typeof observed.wranglerVersion === "string" ? observed.wranglerVersion : "unknown",
+    source: pickSource(observed.source),
     account: pick(observed.account, ["whoamiExit", "readable", "accounts", "namedAccountPresent", "name"]),
     safety: pick(observed.safety, ["notFound", "exitCode"]),
     deploy: pick(observed.deploy, ["exitCode", "timedOut", "setupCodeLines", "deploymentKeyLines", "addressReported", "addressIsWorkers"]),
@@ -96,6 +110,7 @@ export function buildRecordMarkdown(source) {
     "",
     `- Date: ${date} (started ${cell(record.startedAt)}, finished ${cell(record.finishedAt)})`,
     `- Wrangler: ${record.wranglerVersion}`,
+    `- Source: ${record.source ? `commit ${record.source.commit}, local changes in site-studio/ (run records aside) ${record.source.localChanges}` : "not recorded"}`,
     `- Worker: ${cell(record.worker)}`,
     `- Result: ${record.exitCode === 0 ? "PASS" : "FAIL"} (exit code ${record.exitCode})`,
   ];

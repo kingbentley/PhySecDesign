@@ -39,7 +39,6 @@ export async function setupCodesMatch(entered: string, configured: string): Prom
  */
 export async function adminRecoveryCodeMatches(normalisedCode: string, codeHash: string): Promise<boolean> {
   if (!/^[0-9a-f]{64}$/.test(codeHash)) return false;
-  const expected = new Uint8Array(32);
-  for (let index = 0; index < 32; index += 1) expected[index] = Number.parseInt(codeHash.slice(index * 2, index * 2 + 2), 16);
+  const expected = Uint8Array.from({ length: 32 }, (_, index) => Number.parseInt(codeHash.slice(index * 2, index * 2 + 2), 16));
   return bytesEqual(await sha256(normalisedCode), expected);
 }

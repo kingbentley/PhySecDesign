@@ -19,6 +19,7 @@ import {
   createDeployCommand,
   createRecordWriter,
   createRecoverCommand,
+  createSourceRevision,
   createWranglerRunner,
   isThrowawayWorkerName,
   parseRunnerArgs,
@@ -226,6 +227,7 @@ function createWorld(options = {}) {
     recoverCommand,
     fetch: fetchImpl,
     now,
+    clock: now,
     sleep,
     cleanupSleep: sleep,
     print: (line) => printed.push(line),
@@ -805,6 +807,41 @@ describe("an interrupt", () => {
     assertNothingSecret(world, record);
   });
 
+  test("during the final sign-in: the sign-in's success does not make a PASS, the exit code is 1, and the Worker is still deleted", async () => {
+    const world = createWorld();
+    const controller = new AbortController();
+    const fetchImpl = world.effects.fetch;
+    world.effects.fetch = async (url, init) => {
+      const answer = await fetchImpl(url, init);
+      if (new URL(url).pathname === "/api/v1/session/sign-in") controller.abort();
+      return answer;
+    };
+    const printed = [];
+    const code = await runFromCommandLine({ argv: ["--name", WORKER, CONFIRM_FLAG], print: (line) => printed.push(line), createEffects: () => ({ ...world.effects, print: (line) => printed.push(line) }), signal: controller.signal });
+    assert.equal(code, 1);
+    assert.ok(world.state.signIns.length === 1, "the sign-in was made");
+    assert.ok(world.wranglerCalls.some((call) => call.args[0] === "delete" && call.args.includes(WORKER)));
+    assert.match(world.written[0].text, /Result: FAIL/);
+    assert.match(world.written[0].text, /Stopped: interrupted/);
+    assert.match(world.written[0].text, /Worker deleted: yes/);
+    assert.ok(printed.includes("Result: FAIL."));
+    assert.ok(printed.at(-1).includes("exit code 1"));
+  });
+
+  test("during the clean-up: the clean-up finishes and the run fails", async () => {
+    const world = createWorld();
+    const controller = new AbortController();
+    const wrangler = world.effects.wrangler;
+    world.effects.wrangler = async (args, options) => {
+      if (args[0] === "delete") controller.abort();
+      return wrangler(args, options);
+    };
+    const record = await runAdminRecoveryAcceptance(world.effects, { worker: WORKER, signal: controller.signal });
+    assert.equal(record.stopped, "interrupted");
+    assert.equal(record.cleanup.confirmedGone, "yes");
+    assert.equal(record.exitCode, 1);
+  });
+
   test("after the account check: nothing is deployed or deleted", async () => {
     const world = createWorld();
     const controller = new AbortController();
@@ -849,6 +886,56 @@ describe("the record", () => {
     for (const run of record.runs) assert.ok(text.includes(`| ${run.number} | 0 | ${run.seconds.toFixed(1)} |`), `run ${run.number}`);
     assert.match(text, /admin_recovery_not_issued ×\d+, ok/);
     assert.equal(secretShaped(text), false);
+  });
+
+  test("the record names the commit the run was made from and whether the checkout had local changes", async () => {
+    const world = createWorld();
+    world.effects.sourceRevision = async () => ({ commit: "0123456789abcdef0123456789abcdef01234567", localChanges: "no" });
+    const record = await runAdminRecoveryAcceptance(world.effects, { worker: WORKER });
+    assert.deepEqual(record.source, { commit: "0123456789abcdef0123456789abcdef01234567", localChanges: "no" });
+    assert.match(world.written[0].text, /- Source: commit 0123456789abcdef0123456789abcdef01234567, local changes in site-studio\/ \(run records aside\) no/);
+    // A value of another shape is never copied into the record.
+    const other = createWorld();
+    other.effects.sourceRevision = async () => ({ commit: "HEAD; rm -rf", localChanges: "maybe" });
+    assert.deepEqual((await runAdminRecoveryAcceptance(other.effects, { worker: WORKER })).source, { commit: "unknown", localChanges: "unknown" });
+    // Without the effect (or when it throws) the record says so.
+    const none = createWorld();
+    await runAdminRecoveryAcceptance(none.effects, { worker: WORKER });
+    assert.match(none.written[0].text, /- Source: not recorded/);
+  });
+
+  test("a record that cannot be written: the final line and the command's exit code are both 1, though every check passed", async () => {
+    const world = createWorld();
+    world.effects.writeRecord = async () => {
+      throw new Error("disk full");
+    };
+    const printed = [];
+    const code = await runFromCommandLine({ argv: ["--name", WORKER, CONFIRM_FLAG], print: (line) => printed.push(line), createEffects: () => ({ ...world.effects, print: (line) => printed.push(line) }) });
+    assert.equal(code, 1);
+    assert.ok(printed.includes("The record could not be written."));
+    assert.ok(printed.includes("Result: FAIL."));
+    assert.ok(printed.at(-1).includes("exit code 1"), printed.at(-1));
+  });
+
+  test("the window is measured on the monotonic clock: a wall clock moved back cannot make a 61-second use pass", async () => {
+    // Run 1's use is accepted only 61 s after the command's exit; the wall clock is moved back 2 s
+    // at each request. On the monotonic clock the window closes at 60 s, so run 1 fails.
+    const world = createWorld({ acceptAfterMs: [61_000, 1_000, 1_000] });
+    let skew = 0;
+    const fetchImpl = world.effects.fetch;
+    world.effects.clock = world.now;
+    world.effects.now = () => world.now() - skew;
+    world.effects.fetch = async (url, init) => {
+      skew += 2_000;
+      return fetchImpl(url, init);
+    };
+    const record = await runAdminRecoveryAcceptance(world.effects, { worker: WORKER });
+    assert.equal(record.runs[0].succeeded, "no");
+    assert.equal(record.runs[0].pass, false);
+    assert.equal(record.exitCode, 1);
+    // Runs 2 and 3 still pass on the same clocks.
+    assert.equal(record.runs[1].pass, true);
+    assert.equal(record.runs[2].pass, true);
   });
 
   test("the record keeps only its own fields", () => {
@@ -935,6 +1022,9 @@ function fakeChild() {
   child.exitCode = null;
   child.signalCode = null;
   child.kill = () => {};
+  child.unref = () => {
+    child.unrefCalled = true;
+  };
   return child;
 }
 
@@ -947,7 +1037,7 @@ describe("the spawn factories (fake spawn: nothing is started)", () => {
       calls.push({ command, options });
       return child;
     };
-    const run = createRecoverCommand({ root: "/root", worker: WORKER, env: { PATH: "x", SITE_SURVEY_DEPLOYMENT_KEY: "k" }, spawnImpl, now: () => clock, platform: "win32" });
+    const run = createRecoverCommand({ root: "/root", worker: WORKER, env: { PATH: "x", SITE_SURVEY_DEPLOYMENT_KEY: "k" }, spawnImpl, clock: () => clock, platform: "win32" });
     const pending = run(WORKER, { email: ADMIN.email, url: ORIGIN, accountId: ACCOUNT_ID });
     assert.equal(calls.length, 1);
     assert.equal(calls[0].command, `npm run recover:cloudflare -- --email ${ADMIN.email} --name ${WORKER} --url ${ORIGIN}`);
@@ -1039,14 +1129,56 @@ describe("the spawn factories (fake spawn: nothing is started)", () => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const kills = [];
     const child = fakeChild();
-    const run = createRecoverCommand({ root: "/root", worker: WORKER, spawnImpl: (command, args) => { if (command === "taskkill") { kills.push(args); return fakeChild(); } return child; }, now: () => 1, platform: "win32", timeoutMs: 1_000 });
+    const run = createRecoverCommand({ root: "/root", worker: WORKER, spawnImpl: (command, args) => { if (command === "taskkill") { kills.push(args); return fakeChild(); } return child; }, clock: () => 1, platform: "win32", timeoutMs: 1_000 });
     const pending = run(WORKER, { email: ADMIN.email, url: ORIGIN });
     t.mock.timers.tick(1_000);
     assert.equal(kills.length, 1);
+    child.stdout.write("before the grace period ends\n");
     t.mock.timers.tick(KILL_GRACE_MS);
     const result = await pending;
     assert.equal(result.timedOut, true);
     assert.equal(result.code, null);
+    // The collectors are detached and this end of both pipes destroyed, so a descendant still
+    // holding a pipe cannot keep the runner alive.
+    assert.equal(child.stdout.destroyed, true);
+    assert.equal(child.stderr.destroyed, true);
+    assert.equal(child.stdout.listenerCount("data"), 0);
+    assert.equal(child.stderr.listenerCount("data"), 0);
+    assert.equal(child.unrefCalled, true);
+    assert.deepEqual(result.lines.map((line) => line.text), ["before the grace period ends"]);
+  });
+
+  test("a child that closes normally keeps all its output and its pipes are not destroyed early", async () => {
+    const child = fakeChild();
+    const run = createRecoverCommand({ root: "/root", worker: WORKER, spawnImpl: () => child, clock: () => 1, platform: "win32" });
+    const pending = run(WORKER, { email: ADMIN.email, url: ORIGIN });
+    child.stdout.write("one\ntwo");
+    child.stderr.write("three\n");
+    child.exitCode = 0;
+    child.emit("exit", 0);
+    assert.equal(child.stdout.destroyed, false);
+    child.emit("close", 0);
+    const result = await pending;
+    assert.deepEqual(result.lines.map((line) => `${line.stream}:${line.text}`).sort(), ["err:three", "out:one", "out:two"]);
+  });
+
+  test("the source revision is read with git, no shell, and only a full commit id and yes or no are kept", async () => {
+    const calls = [];
+    const answers = { "rev-parse": "0123456789abcdef0123456789abcdef01234567\n", status: " M site-studio/README.md\n" };
+    const execFileImpl = (command, args, options, callback) => {
+      calls.push({ command, args, options });
+      callback(null, answers[args[0]]);
+    };
+    assert.deepEqual(await createSourceRevision({ root: "/root", execFileImpl })(), { commit: "0123456789abcdef0123456789abcdef01234567", localChanges: "yes" });
+    assert.deepEqual(calls.map((call) => [call.command, ...call.args]), [["git", "rev-parse", "HEAD"], ["git", "status", "--porcelain", "--", ".", ":(exclude)deploy/acceptance/runs"]]);
+    assert.equal(calls[0].options.cwd, "/root");
+    assert.equal(calls[0].options.shell, undefined);
+    answers.status = "";
+    assert.equal((await createSourceRevision({ root: "/root", execFileImpl })()).localChanges, "no");
+    const failing = (command, args, options, callback) => callback(new Error("no git"));
+    assert.deepEqual(await createSourceRevision({ root: "/root", execFileImpl: failing })(), { commit: "unknown", localChanges: "unknown" });
+    answers["rev-parse"] = "not a commit\n";
+    assert.equal((await createSourceRevision({ root: "/root", execFileImpl })()).commit, "unknown");
   });
 });
 

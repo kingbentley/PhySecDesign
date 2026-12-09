@@ -453,6 +453,41 @@ test("Busy: a use answered signin_busy shows the busy text by the form and the f
   await expect(setButton(page)).toBeVisible();
 });
 
+test("Held password: while Set password is sending, both password fields are read-only and keep focus, and typing changes nothing; editable again once the reply is in (pull request 25, review round 1)", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "held", "Hal Held");
+  const link = await issueResetLink(playwright, server.origin, account.email);
+  let releaseUse;
+  const useHeld = new Promise((resolve) => { releaseUse = resolve; });
+  const sent = [];
+  await page.route((url) => new URL(url).pathname === USE_PATH, async (route) => {
+    sent.push(route.request().postDataJSON());
+    await useHeld;
+    await route.fulfill({ status: 503, contentType: "application/json", headers: { "retry-after": "5" }, body: JSON.stringify({ error: { code: "signin_busy", message: BUSY } }) });
+  });
+  await openForm(page, link.url);
+  await newPassword(page).fill(NEW_PASSWORD);
+  await newPasswordAgain(page).fill(NEW_PASSWORD);
+  await newPasswordAgain(page).press("Enter");
+  await expect(page.getByRole("button", { name: "Setting…" })).toHaveAttribute("aria-disabled", "true");
+  await expect(newPassword(page)).toHaveAttribute("readonly", "");
+  await expect(newPasswordAgain(page)).toHaveAttribute("readonly", "");
+  await expect(newPasswordAgain(page)).toBeFocused();
+  await page.keyboard.type("more");
+  // Typed only: in WebKit, Backspace in a read-only field goes back in history.
+  await newPassword(page).focus();
+  await page.keyboard.type("more");
+  // Compared in the page, so a failure prints no password.
+  expect(await newPassword(page).evaluate((element, typed) => element.value === typed, NEW_PASSWORD), "the first field is unchanged").toBe(true);
+  expect(await newPasswordAgain(page).evaluate((element, typed) => element.value === typed, NEW_PASSWORD), "the second field is unchanged").toBe(true);
+  releaseUse();
+  await expect(page.getByRole("alert")).toHaveText(BUSY);
+  await expect(newPassword(page)).not.toHaveAttribute("readonly");
+  await expect(newPasswordAgain(page)).not.toHaveAttribute("readonly");
+  expect(sent.length, "one use").toBe(1);
+  expect(sent[0].password === NEW_PASSWORD, "the password sent is the one typed").toBe(true);
+});
+
 test("Notice once across tabs: a notice left showing is dropped when the session leaves signed in, by a sign-out or by a link's use, so a sign-in picked up from another tab shows none", async ({ page, context, playwright }, testInfo) => {
   test.setTimeout(240_000);
   const [server] = servers(testInfo);
