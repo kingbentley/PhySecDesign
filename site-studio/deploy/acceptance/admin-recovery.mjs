@@ -88,8 +88,10 @@ export const TRANSIENT_REPLIES = Object.freeze(["no answer", "signin_busy"]);
 export const SECOND_USE_SETTLED = Object.freeze(["admin_recovery_used", "admin_recovery_not_issued"]);
 /**
  * `admin_recovery_replaced`: the repeat use reached a Worker copy still holding an older code, whose
- * fingerprint the installation recorded as replaced when the current code was first presented; it is
- * refused before the entered code is compared. It shows the code was not accepted, not that a copy
+ * fingerprint the installation recorded as replaced when the current code was first presented (an
+ * older code never presented, the installation records as replaced at that request, since a used
+ * current code still outranks it: whole-story review #1). It is refused before the entered code is
+ * compared. It shows the code was not accepted, not that a copy
  * holding the current code refused it (ruled 2026-12-09: it counts as refused). After it, the use is
  * posted again once a second, at most `SECOND_USE_FOLLOW_UPS` more times, until a settled reply.
  * The limit is short on purpose: a settled reply only strengthens the evidence (the pass does not

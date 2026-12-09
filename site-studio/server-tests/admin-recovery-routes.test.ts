@@ -270,7 +270,7 @@ describe("the declarations, wording and referrer policy (D-10, D-11; wording.md)
     });
     expect(refusals.admin_recovery_clock).toEqual({
       status: 409,
-      message: "This administrator recovery code was made on a computer whose clock is wrong. Correct that computer's clock and run the recovery command again.",
+      message: "This administrator recovery code has expired, or was made on a computer whose clock is wrong. Run the recovery command again for a new one; if this happens again, check that computer's clock.",
     });
     expect(refusals.admin_recovery_replaced).toEqual({ status: 409, message: "This installation is still taking up a new administrator recovery code. Try again in a minute." });
     // The page composes the wait's duration (‹time›, as `waitWording`), as it does for `setup_wait`.

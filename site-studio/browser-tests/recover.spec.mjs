@@ -37,13 +37,14 @@ const NO_ANSWER_USE = "The installation did not answer, so your password may or 
 const MAY_HAVE_CHANGED = "Your password may already have been changed with this code. Try signing in with the new password.";
 const SIGNED_IN_ELSEWHERE = (name) => `This browser is still signed in as ${name}. Sign out of that account first, then sign in with your new password.`;
 const UPDATING = "Site Survey Design is updating, try again shortly.";
+const BUSY = "Site Survey Design is busy. Try again shortly.";
 const PASSWORD_SERVER = "Use 12 to 128 characters, not the same as your email.";
 const WAIT_90 = "Too many attempts with an administrator recovery code. Wait 1 minute 30 seconds before trying again, or run the recovery command again for a new code.";
 
 // wording.md's refusal messages (shared/refusal.ts), shown on the code field.
 const CODE_REFUSALS = {
   admin_recovery_not_issued: [409, "No administrator recovery code is live for this installation: none was issued, or the last one was used or has expired. Run the recovery command for a new one; if you have just run it, wait a minute and try again."],
-  admin_recovery_clock: [409, "This administrator recovery code was made on a computer whose clock is wrong. Correct that computer's clock and run the recovery command again."],
+  admin_recovery_clock: [409, "This administrator recovery code has expired, or was made on a computer whose clock is wrong. Run the recovery command again for a new one; if this happens again, check that computer's clock."],
   admin_recovery_replaced: [409, "This installation is still taking up a new administrator recovery code. Try again in a minute."],
   admin_recovery_code_wrong: [403, "That administrator recovery code is not correct. Check it and try again. If you have just run the recovery command, wait a minute and use only the newest code."],
   admin_recovery_used: [410, "This administrator recovery code has already been used. Run the recovery command again for a new one."],
@@ -95,6 +96,30 @@ async function mock(page, path, replies) {
     return route.fulfill(reply);
   });
   return seen;
+}
+
+/**
+ * Installed before the page's scripts: wraps `fetch` so that, once the body of a reply to `path` has
+ * been read, `window.__repliesHandled` is raised in the next task. Everything the page does with a
+ * read reply runs in microtasks before that task, so a test that waits for the count has seen the
+ * page handle the reply (whole-story review #12: no fixed wait).
+ */
+function countHandledReplies(path) {
+  window.__repliesHandled = 0;
+  const original = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const response = await original(input, init);
+    if (new URL(String(input instanceof Request ? input.url : input), location.href).pathname !== path) return response;
+    const text = response.text.bind(response);
+    response.text = async () => {
+      try {
+        return await text();
+      } finally {
+        setTimeout(() => { window.__repliesHandled += 1; }, 0);
+      }
+    };
+    return response;
+  };
 }
 
 /** The step two lead for `account`, its expiry worded in the browser as the page words it (en-GB, the browser's time zone). */
@@ -351,6 +376,7 @@ test.describe("mocked replies", () => {
     const answered = new Promise((resolve) => { replied = resolve; });
     await mock(page, READ_PATH, [accountReply(Date.now() + 3_600_000)]);
     await mock(page, USE_PATH, [async (route) => { await useHeld; await route.fulfill(doneReply); replied(); }]);
+    await page.addInitScript(countHandledReplies, USE_PATH);
     await openRecover(page, testInfo);
     await enterCode(page, madeUpCode());
     await expect(accountLead(page)).toBeVisible();
@@ -360,8 +386,10 @@ test.describe("mocked replies", () => {
     await expect(heading(page)).toBeFocused();
     releaseUse();
     await answered;
-    // Give the page the reply's turn, then check nothing moved.
-    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    // The page has read the late reply and done all it will with it; then, after one more frame and
+    // task for any render it scheduled, check nothing moved.
+    await page.waitForFunction(() => window.__repliesHandled === 1);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0))));
     await expect(page.getByRole("heading", { name: DONE_HEADING })).toHaveCount(0);
     await expect(codeField(page)).toHaveValue("");
     await expect(general(page)).toHaveText("");
@@ -478,17 +506,50 @@ test.describe("mocked replies", () => {
     await expect(page.locator("#recover-code-error")).toHaveCount(0);
   });
 
-  test("'Not issued' on a use that does not directly follow a no answer keeps its own line and returns to step one", async ({ page }, testInfo) => {
+  test("No answer, then busy, updating and a refused password in between, then 'not issued' or 'replaced': still the may-have-changed line, on step two (whole-story review #6)", async ({ page }, testInfo) => {
     await mock(page, READ_PATH, [accountReply(Date.now() + 3_600_000)]);
-    await mock(page, USE_PATH, ["abort", refusalReply("updating", { status: 503 }), refusalReply("admin_recovery_not_issued")]);
+    await mock(page, USE_PATH, [
+      "abort",
+      refusalReply("signin_busy", { status: 503 }),
+      refusalReply("updating", { status: 503 }),
+      refusalReply("invalid_input", { status: 400, field: "password" }),
+      refusalReply("admin_recovery_not_issued"),
+      refusalReply("admin_recovery_replaced"),
+    ]);
     await openRecover(page, testInfo);
     await enterCode(page, madeUpCode());
     await expect(accountLead(page)).toBeVisible();
     await setPassword(page, madePassword());
     await expect(general(page)).toHaveText(NO_ANSWER_USE);
     await setButton(page).click();
+    await expect(general(page)).toHaveText(BUSY);
+    await setButton(page).click();
     await expect(general(page)).toHaveText(UPDATING);
     await setButton(page).click();
+    await expect(page.locator("#recover-password-error")).toHaveText(PASSWORD_SERVER);
+    await setPassword(page, madePassword());
+    await expect(general(page)).toContainText(MAY_HAVE_CHANGED);
+    await expect(accountLead(page)).toBeVisible();
+    await setButton(page).click();
+    await expect(general(page)).toContainText(MAY_HAVE_CHANGED);
+    await expect(general(page).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/");
+    await expect(accountLead(page)).toBeVisible();
+    await expect(page.locator("#recover-code-error")).toHaveCount(0);
+  });
+
+  test("'Not issued' after a no answer was settled by a refusal of the code, or with no no answer at all, keeps its own line and returns to step one", async ({ page }, testInfo) => {
+    await mock(page, READ_PATH, [accountReply(Date.now() + 3_600_000)]);
+    await mock(page, USE_PATH, ["abort", refusalReply("admin_recovery_expired"), refusalReply("admin_recovery_not_issued")]);
+    await openRecover(page, testInfo);
+    await enterCode(page, madeUpCode());
+    await expect(accountLead(page)).toBeVisible();
+    await setPassword(page, madePassword());
+    await expect(general(page)).toHaveText(NO_ANSWER_USE);
+    await setButton(page).click();
+    await expect(page.locator("#recover-code-error")).toHaveText(CODE_REFUSALS.admin_recovery_expired[1]);
+    await continueButton(page).click();
+    await expect(accountLead(page)).toBeVisible();
+    await setPassword(page, madePassword());
     await expect(page.locator("#recover-code-error")).toHaveText(CODE_REFUSALS.admin_recovery_not_issued[1]);
     await expect(codeField(page)).toBeFocused();
     await expect(accountLead(page)).toHaveCount(0);

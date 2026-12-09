@@ -45,10 +45,14 @@ import type { TwoStepStore } from "./twoStepStore";
 //    expired -> `admin_recovery_clock`.
 // 3. D-4's rule: a replaced fingerprint -> `admin_recovery_replaced`; a never-seen fingerprint
 //    replaces the current one (recording it replaced and clearing every count and ticket) when there
-//    is none, when it expires later, or when the current one is used or expired; a never-seen one
-//    expiring no later while the current one is live and unused is recorded replaced and refused
-//    `admin_recovery_replaced`; the current fingerprint with another email or expiry ->
-//    `admin_recovery_replaced`; the current one used or expired -> `admin_recovery_not_issued`.
+//    is none, when it expires later, or when the current one is expired; a never-seen one expiring no
+//    later while the current one is unexpired, used or not, is recorded replaced and refused
+//    `admin_recovery_replaced`, so an older code an old Worker copy still holds never becomes current
+//    after a use (whole-story review #1, Kevin's ruling of 2026-12-09); the current fingerprint with
+//    another email or expiry -> `admin_recovery_replaced`; the current one used or expired ->
+//    `admin_recovery_not_issued`. The object cannot tell issue order from a clock difference: a rerun
+//    from a computer whose clock is behind the first run's makes a code expiring no later, which is
+//    refused for good while the earlier code stays usable (limit 2, review #3).
 // 4. Set-up's counting (setupStore.ts `countAttempt`, the same tables and rules): the address wait
 //    and the installation cap refuse `admin_recovery_wait` with the seconds only when the code did
 //    not match (D-19); a matched attempt is counted and gets its ticket even during a wait. The
@@ -194,9 +198,10 @@ export class AdminRecoveryStore {
 
     if (this.isReplaced(fingerprint)) throw new OperationRefusal("admin_recovery_replaced");
     if (!isCurrent) {
-      const spent = current !== null && (this.isUsed(current.fingerprint) || current.expiresAt <= now);
+      // Only an expired current code is spent: a used one still blocks every code expiring no later (review #1).
+      const spent = current !== null && current.expiresAt <= now;
       if (current !== null && !spent && input.expiresAt <= current.expiresAt) {
-        // An old Worker copy presenting a code issued before the live one: it can never replace it.
+        // An old Worker copy presenting a code issued before the current one, used or not: it can never replace it.
         this.recordReplaced(fingerprint, now);
         throw new OperationRefusal("admin_recovery_replaced");
       }

@@ -72,7 +72,14 @@ export function wranglerEnvironment(env) {
 // into the server wrapper: exactly v, email, codeHash and expiresAt. The email is held to the test
 // addresses' plain form (lower case, no quote, space or line break), so it cannot break the
 // single-quoted vars line.
-const SECRET_KEYS = "codeHash,email,expiresAt,v";
+export const SECRET_KEYS = "codeHash,email,expiresAt,v";
+/**
+ * The life of the browser tests' administrator recovery code from the run's start (D-13): inside the
+ * server's ADMIN_RECOVERY_TTL_MS + ADMIN_RECOVERY_CLOCK_TOLERANCE_MS (70 minutes), or the server
+ * refuses it as made on a wrong clock. playwright.config.mjs uses it; tests/admin-recovery-secret.test.mjs
+ * pins it and SECRET_KEYS to shared/adminRecovery.ts (whole-story review #11).
+ */
+export const ADMIN_RECOVERY_TEST_LIFE_MS = 65 * 60_000;
 const TEST_EMAIL = /^[a-z0-9][a-z0-9._+-]*@[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 
 /**

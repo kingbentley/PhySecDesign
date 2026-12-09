@@ -147,14 +147,18 @@ describe("using an administrator recovery code", () => {
     assert.deepEqual(adminRecoveryUseOutcome(400, refusal("invalid_input", { field: "code" })), { kind: "code", message: ADMIN_RECOVERY_MESSAGES.shape });
   });
 
-  test("after no answer on the use, 'used' or 'not issued' says the password may already have been changed", () => {
+  test("after no answer on the use, 'used', 'not issued' or 'replaced' says the password may already have been changed", () => {
     assert.deepEqual(adminRecoveryUseOutcome(410, refusal("admin_recovery_used"), { afterNoAnswer: true }), { kind: "mayHaveChanged", message: ADMIN_RECOVERY_MESSAGES.mayHaveChanged });
     // The server answers a used current code "not issued" (D-4): the case that matters (ruling of 2026-12-08).
     assert.deepEqual(adminRecoveryUseOutcome(409, refusal("admin_recovery_not_issued"), { afterNoAnswer: true }), { kind: "mayHaveChanged", message: ADMIN_RECOVERY_MESSAGES.mayHaveChanged });
     // Without a preceding no answer, "not issued" keeps its own line on the code field.
     assert.deepEqual(adminRecoveryUseOutcome(409, refusal("admin_recovery_not_issued")), { kind: "code", message: REFUSALS.admin_recovery_not_issued.message });
-    // Only these two: any other code refusal after no answer still returns to the code field.
+    // A Worker copy still holding an older code answers "replaced" whether or not the lost use changed the password (whole-story review #6).
+    assert.deepEqual(adminRecoveryUseOutcome(409, refusal("admin_recovery_replaced"), { afterNoAnswer: true }), { kind: "mayHaveChanged", message: ADMIN_RECOVERY_MESSAGES.mayHaveChanged });
+    assert.deepEqual(adminRecoveryUseOutcome(409, refusal("admin_recovery_replaced")), { kind: "code", message: REFUSALS.admin_recovery_replaced.message });
+    // Only these three: any other code refusal after no answer still returns to the code field.
     assert.deepEqual(adminRecoveryUseOutcome(410, refusal("admin_recovery_expired"), { afterNoAnswer: true }), { kind: "code", message: REFUSALS.admin_recovery_expired.message });
+    assert.deepEqual(adminRecoveryUseOutcome(403, refusal("admin_recovery_code_wrong"), { afterNoAnswer: true }), { kind: "code", message: REFUSALS.admin_recovery_code_wrong.message });
   });
 
   test("a refused password stays on its field", () => {

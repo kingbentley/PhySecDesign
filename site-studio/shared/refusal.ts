@@ -97,9 +97,12 @@ export const REFUSALS = {
     message:
       "No administrator recovery code is live for this installation: none was issued, or the last one was used or has expired. Run the recovery command for a new one; if you have just run it, wait a minute and try again.",
   },
+  // One sentence for both causes D-3's check cannot tell apart: a code first seen after its expiry
+  // (a late first use, or a slow clock) and one expiring too far ahead (a fast clock) (whole-story
+  // review #2, Kevin's ruling of 2026-12-09).
   admin_recovery_clock: {
     status: 409,
-    message: "This administrator recovery code was made on a computer whose clock is wrong. Correct that computer's clock and run the recovery command again.",
+    message: "This administrator recovery code has expired, or was made on a computer whose clock is wrong. Run the recovery command again for a new one; if this happens again, check that computer's clock.",
   },
   admin_recovery_replaced: { status: 409, message: "This installation is still taking up a new administrator recovery code. Try again in a minute." },
   admin_recovery_wait: {

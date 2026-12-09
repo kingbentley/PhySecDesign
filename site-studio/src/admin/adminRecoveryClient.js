@@ -95,6 +95,9 @@ function sharedRefusal(error, retryAfter) {
 
 const ACCOUNT_KEYS = ['name', 'email', 'installationName', 'expiresAt'];
 
+/** The use's refusals that, after a use with no answer, may mean that use changed the password. */
+const AFTER_NO_ANSWER_REFUSALS = new Set(['admin_recovery_used', 'admin_recovery_not_issued', 'admin_recovery_replaced']);
+
 /**
  * Maps a read's reply to what the page shows. Returns one of
  * `{ kind: 'account', account }` (`{ name, email, installationName, expiresAt }`: step two),
@@ -117,10 +120,12 @@ export function adminRecoveryReadOutcome(status, body, { retryAfter = null } = {
 /**
  * Maps a use's reply to what the page shows. Returns one of `{ kind: 'done' }`,
  * `{ kind: 'code', message }` (a refusal of the code: back to step one with the message),
- * `{ kind: 'mayHaveChanged', message }` (`admin_recovery_used` or `admin_recovery_not_issued` on the use
- * that directly follows a use with no answer, `afterNoAnswer`: that use may have changed the password,
- * and the server answers a used current code "not issued" (D-4); review E4, orchestrator ruling of
- * 2026-12-08, Claude, accepted on Kevin's instruction),
+ * `{ kind: 'mayHaveChanged', message }` (`admin_recovery_used`, `admin_recovery_not_issued` or
+ * `admin_recovery_replaced` on a use after a use with no answer, `afterNoAnswer`: that use may have
+ * changed the password, the server answers a used current code "not issued" (D-4), and a Worker copy
+ * still holding an older code answers "replaced" whether or not it did; review E4, orchestrator
+ * ruling of 2026-12-08, widened by the whole-story review's #6 on 2026-12-09, both Claude's,
+ * accepted on Kevin's instruction),
  * `{ kind: 'field', field: 'password' }` (the server refused the password), `{ kind: 'general', message }`
  * (busy or updating: nothing was changed) or `{ kind: 'noAnswer', message }` (no answer, or any other
  * reply: the password may or may not have been changed).
@@ -130,7 +135,7 @@ export function adminRecoveryUseOutcome(status, body, { retryAfter = null, after
     return isObject(body) && Object.keys(body).length === 0 ? { kind: 'done' } : { kind: 'noAnswer', message: ADMIN_RECOVERY_MESSAGES.noAnswerUse };
   }
   const error = errorOf(body);
-  if (afterNoAnswer && (error.code === 'admin_recovery_used' || error.code === 'admin_recovery_not_issued')) {
+  if (afterNoAnswer && AFTER_NO_ANSWER_REFUSALS.has(error.code)) {
     return { kind: 'mayHaveChanged', message: ADMIN_RECOVERY_MESSAGES.mayHaveChanged };
   }
   if (error.code === 'invalid_input' && error.field === 'password') return { kind: 'field', field: 'password' };
@@ -146,7 +151,8 @@ export async function readAdminRecovery(code, fetcher = fetch, { timeoutMs = ADM
 
 /**
  * Sends the use (`{ code, password }`, both as typed: the server normalises them); resolves as
- * `adminRecoveryUseOutcome` does. `afterNoAnswer` says the use just before this one got no answer.
+ * `adminRecoveryUseOutcome` does. `afterNoAnswer` says an earlier use on this step got no answer and
+ * nothing since has settled it (done or a refusal of the code).
  */
 export async function submitAdminRecoveryUse({ code, password, afterNoAnswer = false }, fetcher = fetch, { timeoutMs = ADMIN_RECOVERY_USE_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
   const reply = await postJson(fetcher, USE_URL, JSON.stringify({ code, password }), { timeoutMs, loadHeaders });

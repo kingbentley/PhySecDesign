@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { register } from "node:module";
 import { describe, it } from "node:test";
-import { runRecover } from "../scripts/recover-administrator.mjs";
+import { ADMIN_RECOVERY_TEST_LIFE_MS, SECRET_KEYS as SERVE_SECRET_KEYS } from "../browser-tests/serve.mjs";
+import { ADMIN_RECOVERY_LIFE_MS, recoverySecretValue, runRecover } from "../scripts/recover-administrator.mjs";
 
 // shared/adminRecovery.ts imports shared/setup without an extension, as the bundler and workerd
 // resolve it, so this process resolves a relative import that is not found to the same path with
@@ -20,7 +21,7 @@ const hook = `export async function resolve(specifier, context, nextResolve) {
   }
 }`;
 register(`data:text/javascript,${encodeURIComponent(hook)}`);
-const { ADMIN_RECOVERY_CLOCK_TOLERANCE_MS, ADMIN_RECOVERY_TTL_MS, parseAdminRecoverySecret } = await import("../shared/adminRecovery.ts");
+const { ADMIN_RECOVERY_CLOCK_TOLERANCE_MS, ADMIN_RECOVERY_TTL_MS, adminRecoverySecret, parseAdminRecoverySecret } = await import("../shared/adminRecovery.ts");
 const { normaliseSetupCode } = await import("../shared/setup.ts");
 
 const T = Date.UTC(2026, 11, 7, 14, 5, 30);
@@ -97,5 +98,18 @@ describe("parseAdminRecoverySecret", () => {
   it("uses one hour and ten minutes' tolerance", () => {
     assert.equal(ADMIN_RECOVERY_TTL_MS, 3_600_000);
     assert.equal(ADMIN_RECOVERY_CLOCK_TOLERANCE_MS, 600_000);
+  });
+});
+
+describe("the secret's rules, kept in copies (whole-story review #11)", () => {
+  it("the command's code life is the Worker's ADMIN_RECOVERY_TTL_MS; browser-tests/serve.mjs checks exactly the schema's keys, which the command's value has; the browser tests' code life is under the Worker's life plus its clock tolerance", () => {
+    assert.equal(ADMIN_RECOVERY_LIFE_MS, ADMIN_RECOVERY_TTL_MS);
+    const schemaKeys = Object.keys(adminRecoverySecret.shape).sort().join();
+    assert.equal(SERVE_SECRET_KEYS, schemaKeys);
+    const value = JSON.parse(recoverySecretValue({ email: "a@example.com", codeHash: "0".repeat(64), expiresAt: T }));
+    assert.equal(Object.keys(value).sort().join(), schemaKeys);
+    // At least a code's own hour, so the code stays live through a run as long as a real one would.
+    assert.ok(ADMIN_RECOVERY_TEST_LIFE_MS >= ADMIN_RECOVERY_TTL_MS);
+    assert.ok(ADMIN_RECOVERY_TEST_LIFE_MS < ADMIN_RECOVERY_TTL_MS + ADMIN_RECOVERY_CLOCK_TOLERANCE_MS);
   });
 });

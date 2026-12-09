@@ -285,10 +285,46 @@ describe("the options", () => {
   });
 });
 
+describe("the listing fails (whole-story review #9)", () => {
+  const listingFailed = "The secrets of the Worker site-studio-test could not be listed, so no code was made. Nothing was changed. Check that Wrangler is signed in to the account that holds this Worker, and the --name you gave.";
+  for (const [label, fakeOptions] of [
+    ["Wrangler exits with an error", { closeCode: (args) => (args[1] === "list" ? 1 : 0) }],
+    ["Wrangler prints no list", { listOutput: "[WARNING] You are not logged in.\n" }],
+  ]) {
+    it(`prints its own line, not the not-an-installation line, when ${label}`, async () => {
+      const result = await run(ARGS, { fake: fakeSpawn(fakeOptions), random: () => assert.fail("no code is generated") });
+      assert.equal(result.exitCode, 1);
+      assert.equal(result.children.length, 1, "only the listing ran");
+      assert.deepEqual(result.lines, [{ stream: "out", line: RECOVER_LINES.oneAtATime }, { stream: "err", line: RECOVER_LINES.listingFailed("site-studio-test") }]);
+      assert.equal(result.text[1], listingFailed);
+    });
+  }
+
+  it("with a listSecrets that throws: the listing line, no code generated, the clock unread, nothing put", async () => {
+    const lines = [];
+    let put = 0;
+    const exitCode = await runRecover({
+      argv: ARGS,
+      listSecrets: async () => {
+        throw new Error("Not logged in.");
+      },
+      putSecret: async () => {
+        put += 1;
+      },
+      print: (line) => lines.push(line),
+      printError: (line) => lines.push(line),
+      random: () => assert.fail("no code is generated"),
+      now: () => assert.fail("the clock is not read"),
+    });
+    assert.equal(exitCode, 1);
+    assert.equal(put, 0);
+    assert.deepEqual(lines, [RECOVER_LINES.oneAtATime, listingFailed]);
+    assert.notEqual(listingFailed, RECOVER_LINES.notInstallation("site-studio-test"));
+  });
+});
+
 describe("not an installation", () => {
   for (const [label, fakeOptions] of [
-    ["the listing fails", { closeCode: (args) => (args[1] === "list" ? 1 : 0) }],
-    ["the listing prints no list", { listOutput: "[WARNING] You are not logged in.\n" }],
     ["the Worker has no deployment key", { listOutput: JSON.stringify([{ name: "SETUP_CODE", type: "secret_text" }]) }],
     ["the Worker has no secrets", { listOutput: "[]" }],
   ]) {

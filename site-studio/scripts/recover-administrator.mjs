@@ -51,10 +51,15 @@ export const ADMIN_RECOVERY_LIFE_MS = 3_600_000;
 /** The secret's format version (D-3). */
 export const ADMIN_RECOVERY_VERSION = 1;
 
-/** The command's lines, word for word from story 1.13's `wording.md`. */
+/**
+ * The command's lines, word for word from story 1.13's `wording.md`, except `listingFailed`,
+ * `unexpected` and the reworded `wait`, which come from the whole-story review's fix round of
+ * 2026-12-09 (#9, #10, #4; recorded in the spec's `.memlog.md`).
+ */
 export const RECOVER_LINES = Object.freeze({
   oneAtATime: "Run one recovery at a time for a Worker.",
   usage: "Usage: npm run recover:cloudflare -- --email ‹address› --name ‹worker› [--url ‹address›]. Nothing was changed.",
+  listingFailed: (worker) => `The secrets of the Worker ${worker} could not be listed, so no code was made. Nothing was changed. Check that Wrangler is signed in to the account that holds this Worker, and the --name you gave.`,
   notInstallation: (worker) => `The Worker ${worker} could not be checked, or has no deployment key, so it is not a Site Survey Design installation. Nothing was changed. Check the --name you gave.`,
   making: (email, worker) => `Making an administrator recovery code for ${email} on the Worker ${worker}.`,
   putFailed: "The administrator recovery code could not be given to the Worker, and it may or may not have been stored. No code is shown. Run the command again.",
@@ -63,8 +68,9 @@ export const RECOVER_LINES = Object.freeze({
   open: (address) => (address === undefined
     ? "Open your installation's address followed by /recover and enter it there."
     : `Open ${address}/recover and enter it there.`),
-  wait: "Wait about a minute before using it: until every copy of the Worker has the new code, the page says it is still taking it up.",
+  wait: "Wait about a minute before using it: until every copy of the Worker has the new code, the page may say no code is live, that the code is not correct, or that it is still taking up a new code.",
   once: "It is shown only this once. Running this command again replaces it.",
+  unexpected: "The recovery command stopped on an unexpected error. If no code was shown, run it again.",
 });
 
 // A copy of `shared/setup.ts`'s email rules (`normaliseEmail`, `isLightlyValidEmail`), kept in
@@ -193,7 +199,10 @@ export async function runRecover({ argv, listSecrets, putSecret, print, printErr
   try {
     names = await listSecrets(name);
   } catch {
-    names = null;
+    // Not signed in, another account, no such Worker, or no network: told apart from a Worker
+    // listed without a deployment key (whole-story review #9).
+    printError(RECOVER_LINES.listingFailed(name));
+    return 1;
   }
   if (!Array.isArray(names) || !names.includes(DEPLOYMENT_KEY_SECRET)) {
     printError(RECOVER_LINES.notInstallation(name));
@@ -234,13 +243,20 @@ export function createRecoverActions(root, { env = process.env, spawnImpl = spaw
 
 async function main() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-  // An unexpected error exits 1 with its own message; runRecover prints the put-failed line itself.
-  process.exitCode = await runRecover({
-    argv: process.argv.slice(2),
-    ...createRecoverActions(root),
-    print: (line) => console.log(line),
-    printError: (line) => console.error(line),
-  });
+  // runRecover prints the listing-failed and put-failed lines itself. Anything else unexpected
+  // prints one fixed line and exits 1, as the acceptance runner does: the error's own message is
+  // not printed (whole-story review #10).
+  try {
+    process.exitCode = await runRecover({
+      argv: process.argv.slice(2),
+      ...createRecoverActions(root),
+      print: (line) => console.log(line),
+      printError: (line) => console.error(line),
+    });
+  } catch {
+    console.error(RECOVER_LINES.unexpected);
+    process.exitCode = 1;
+  }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
