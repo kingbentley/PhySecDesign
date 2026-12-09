@@ -2,7 +2,7 @@
 title: "Story 1.13, spec 5: Evidence on Cloudflare"
 type: 'chore'
 created: '2026-12-07'
-status: 'in-review'
+status: 'done'
 route: 'dispatch'
 baseline_commit: 'b86911a'
 story_key: '1-13-recovery-when-the-only-administrator-is-locked-out'
@@ -200,3 +200,9 @@ Three layers reviewed the diff against `eee9d6c`, each on model `opus` at effort
 | F13 | EC | An interrupt during the follow-ups drops the succeeded run's row from the record | low | reject | The run is still recorded as "interrupted" and fails, and the Worker is deleted (tested). An interrupt in the window already loses the run in progress the same way. Fixing it would add a return path for a deliberate Ctrl-C. |
 | F14 | EC | Run 1's settled `not_issued` may come from a no-code copy | medium | patch (with F2) | Same root as F2. |
 | F15 | VG | Everything else in the change is pinned by tests; 52 of 52 passed | – | none | No finding. |
+
+## Evidence, 2026-12-09
+
+- **Criterion 14 is met.** The deployed rerun on the throwaway Worker `site-studio-test-113b` (test account, Wrangler 4.164.0, with Kevin's go-ahead) returned PASS: the use succeeded 1.5 s, 1.6 s and 3.5 s after the command's exit, every second use was refused and settled (3 of 3), the sign-in passed, and the Worker was deleted and confirmed gone. Record: `site-studio/deploy/acceptance/runs/admin-recovery-2026-12-09.md`.
+- The first run the same day (`site-studio-test-113a`) is kept as `admin-recovery-2026-12-09-failed-first-run.md`; it failed only on the runner's second-use check, corrected in the fix round above.
+- Status set to `done` by the orchestrator after reading the record.
