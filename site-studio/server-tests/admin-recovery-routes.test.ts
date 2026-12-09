@@ -576,22 +576,78 @@ describe("refusals (D-4, D-5, D-8, D-19; criteria 8, 9, 10, 12; deferred I4)", {
     expect(await accounts(ann.installed)).toBe(before);
   });
 
-  it("Weak password: with the correct code, one equal to the secret's email (ignoring case and spaces) or too short or too long answers invalid_input naming password, uncounted, without asking the object", async () => {
+  it("Weak password: with the correct, live code, one equal to the secret's email (ignoring case and spaces) or too short or too long answers invalid_input naming password, uncounted, writing nothing, after only the attempt's call", async () => {
     const ann = await administrator("weak");
     const issued = await issue(ann.email);
     const target = withSecret(ann.installed, issued.text);
-    ann.installed.calls.clear();
+    const weak = ["ann@acme.test", " ANN@Acme.test ", "short", "x".repeat(129)];
     // The schema holds no password rule (only present and bounded): each breaks the handler's rules
-    // (passwordRules with the secret's email), checked only after the code matched.
-    for (const password of ["ann@acme.test", " ANN@Acme.test ", "short", "x".repeat(129)]) {
+    // (passwordRules with the secret's email), checked only after the code matched and answered by
+    // the attempt only once the code is live. First a code never seen, which stays not current.
+    const before = await everything(ann.installed);
+    ann.installed.calls.clear();
+    for (const password of weak) {
       expect(await answer(await use(target, issued.code, password), [issued.code])).toEqual({ status: 400, code: "invalid_input", field: "password" });
     }
-    expect(ann.installed.calls.size).toBe(0);
-    expect(await counted(ann.installed)).toBe(0);
+    expect([...ann.installed.calls.entries()]).toEqual([["adminRecoveryAttempt", weak.length]]);
+    expect(await everything(ann.installed)).toBe(before);
+    // Then the same code once current (read once, counted once): still refused, still uncounted.
+    expect((await read(target, issued.code)).status).toBe(200);
+    expect(await counted(ann.installed)).toBe(1);
+    const current = await everything(ann.installed);
+    ann.installed.calls.clear();
+    for (const password of weak) {
+      expect(await answer(await use(target, issued.code, password), [issued.code])).toEqual({ status: 400, code: "invalid_input", field: "password" });
+    }
+    expect([...ann.installed.calls.entries()]).toEqual([["adminRecoveryAttempt", weak.length]]);
+    expect(await everything(ann.installed)).toBe(current);
     // The refused passwords left nothing behind: the same code then works with a good password.
     const password = newPassword();
     expect((await use(target, issued.code, password)).status).toBe(200);
     expect((await signIn(ann.installed.env, ann.email, password)).status).toBe(200);
+  });
+
+  it("No email probe with a spent code (D-8; PR 25 round 2): a used, an expired and a replaced code answer the same refusal for a password equal to the email and for a good one, after one attempt call each, uncounted, writing nothing", async () => {
+    /** Each password with `code` under `target`: the same answer, one attempt call each, nothing counted or written. */
+    async function probe(installed: Installed, target: Env, code: string, expected: Answer, label: string) {
+      const passwords = ["ann@acme.test", " ANN@Acme.test ", "short", newPassword()];
+      const before = await everything(installed);
+      installed.calls.clear();
+      for (const [index, password] of passwords.entries()) {
+        expect(await answer(await use(target, code, password), [code, password]), `${label}: password ${index}`).toEqual(expected);
+      }
+      expect([...installed.calls.entries()], label).toEqual([["adminRecoveryAttempt", passwords.length]]);
+      expect(await everything(installed), label).toBe(before);
+    }
+
+    const ann = await administrator("spent-probe");
+    // Used: the code worked once, then every password answers "no live code".
+    const used = await issue(ann.email);
+    const usedTarget = withSecret(ann.installed, used.text);
+    expect((await use(usedTarget, used.code, newPassword())).status).toBe(200);
+    await probe(ann.installed, usedTarget, used.code, { status: 409, code: "admin_recovery_not_issued" }, "used");
+
+    // Replaced: an earlier code read live, then a newer one read; an old Worker copy still holding the
+    // earlier secret is given the earlier code.
+    const earlier = await issue(ann.email, used.expiresAt + MINUTE);
+    const earlierTarget = withSecret(ann.installed, earlier.text);
+    expect((await read(earlierTarget, earlier.code)).status).toBe(200);
+    const newer = await issue(ann.email, earlier.expiresAt + MINUTE);
+    expect((await read(withSecret(ann.installed, newer.text), newer.code)).status).toBe(200);
+    await probe(ann.installed, earlierTarget, earlier.code, { status: 409, code: "admin_recovery_replaced" }, "replaced");
+
+    // Expired, never seen: past its expiry when first presented.
+    const stale = await issue(ann.email, Date.now() - MINUTE);
+    await probe(ann.installed, withSecret(ann.installed, stale.text), stale.code, { status: 409, code: "admin_recovery_clock" }, "expired, never seen");
+
+    // Expired after it was seen, on an installation of its own (here a code expiring before the
+    // current one would be refused as replaced): read live, then past its expiry.
+    const bea = await administrator("spent-probe-expired");
+    const brief = await issue(bea.email, Date.now() + 3 * SECOND);
+    const briefTarget = withSecret(bea.installed, brief.text);
+    expect((await read(briefTarget, brief.code)).status).toBe(200);
+    while (Date.now() <= brief.expiresAt) await sleep(50);
+    await probe(bea.installed, briefTarget, brief.code, { status: 409, code: "admin_recovery_not_issued" }, "expired after seen");
   });
 
   it("No email probe (D-8): with a wrong code, a password equal to the secret's email, a weak one and a good one each answer the same counted admin_recovery_code_wrong, one attempt each, and no password is hashed", async () => {

@@ -81,14 +81,15 @@ function newHash() {
   return { algorithm: "scrypt", n: 131_072, r: 8, p: 1, keyLength: 32, salt: random(16), hash: random(32) };
 }
 
-type Outcome<T> = { ok: true; value: T } | { ok: false; code: string; retryAfterSeconds?: number };
+type Outcome<T> = { ok: true; value: T } | { ok: false; code: string; field?: string; retryAfterSeconds?: number };
 
 async function refusedOr<T>(run: () => Promise<T> | T): Promise<Outcome<T>> {
   try {
     return { ok: true, value: await run() };
   } catch (error) {
-    const refusal = error as { code?: unknown; retryAfterSeconds?: number };
+    const refusal = error as { code?: unknown; field?: string; retryAfterSeconds?: number };
     if (typeof refusal.code !== "string") throw error;
+    if (refusal.field !== undefined) return { ok: false, code: refusal.code, field: refusal.field };
     return refusal.retryAfterSeconds === undefined ? { ok: false, code: refusal.code } : { ok: false, code: refusal.code, retryAfterSeconds: refusal.retryAfterSeconds };
   }
 }
@@ -156,8 +157,13 @@ function secret(overrides: { fingerprint?: string; email?: string; expiresAt?: n
 
 type Secret = ReturnType<typeof secret>;
 
-function attemptAt(stub: Stub, code: Secret, now: number, options: { address?: string; matched?: boolean } = {}) {
-  const input = adminRecoveryAttemptInput.parse({ address: options.address ?? ADDRESS, matched: options.matched ?? false, ...code });
+function attemptAt(stub: Stub, code: Secret, now: number, options: { address?: string; matched?: boolean; passwordRefused?: boolean } = {}) {
+  const input = adminRecoveryAttemptInput.parse({
+    address: options.address ?? ADDRESS,
+    matched: options.matched ?? false,
+    ...(options.passwordRefused === undefined ? {} : { passwordRefused: options.passwordRefused }),
+    ...code,
+  });
   return runInDurableObject(stub, (instance: Installation) => refusedOr(() => instance.adminRecovery.attempt(input, now)));
 }
 
@@ -180,7 +186,7 @@ async function ticketsOf(stub: Stub) {
 }
 
 /** A counted attempt's ticket, failing the test otherwise. */
-async function ticketAt(stub: Stub, code: Secret, now: number, options: { address?: string; matched?: boolean } = {}): Promise<string> {
+async function ticketAt(stub: Stub, code: Secret, now: number, options: { address?: string; matched?: boolean; passwordRefused?: boolean } = {}): Promise<string> {
   return valueOf(await attemptAt(stub, code, now, options)).ticket;
 }
 
@@ -407,6 +413,71 @@ describe("the attempt's counting: set-up's limit and wait, and D-19", () => {
     const counts = await countsOf(stub);
     expect(await attemptAt(stub, code, T0 + 12)).toMatchObject({ ok: false, code: "admin_recovery_wait" });
     expect(await countsOf(stub)).toEqual(counts);
+  });
+
+  it("Password refused (D-5, D-8; PR 25 round 2): a live matched code is refused invalid_input naming password, uncounted, writing nothing, even during a wait; a spent one gets its own refusal first; an unmatched one ignores the flag and is counted", async () => {
+    const stub = stubFor("password-refused");
+    await seedUser(stub);
+    const refused = { ok: false, code: "invalid_input", field: "password" };
+    // Live and never seen: refused before it becomes current.
+    const code = secret();
+    let before = await everything(stub);
+    expect(await attemptAt(stub, code, T0, { matched: true, passwordRefused: true })).toEqual(refused);
+    expect(await everything(stub)).toBe(before);
+    // Live and current, its address in a wait: still the password's refusal, never the wait (D-19).
+    for (let n = 0; n < 5; n += 1) await ticketAt(stub, code, T0 + n);
+    expect(await attemptAt(stub, code, T0 + 10)).toMatchObject({ ok: false, code: "admin_recovery_wait" });
+    before = await everything(stub);
+    expect(await attemptAt(stub, code, T0 + 11, { matched: true, passwordRefused: true })).toEqual(refused);
+    expect(await everything(stub)).toBe(before);
+    // Unmatched: the flag plays no part; the attempt answers as without it.
+    const other = stubFor("password-refused-unmatched");
+    await seedUser(other);
+    const live = secret();
+    await ticketAt(other, live, T0, { passwordRefused: true });
+    expect((await countsOf(other)).byAddress).toEqual([{ address: ADDRESS, failures: 1, lastFailureAt: T0 }]);
+    // ...and during a wait an unmatched one gets the wait, not the password's refusal.
+    for (let n = 1; n < 5; n += 1) await ticketAt(other, live, T0 + n);
+    expect(await attemptAt(other, live, T0 + 10, { passwordRefused: true })).toMatchObject({ ok: false, code: "admin_recovery_wait" });
+
+    // Never seen and expiring no later than the live current one (D-4, an old copy's code): the same
+    // refusal and the same one write (recorded replaced) whatever the flag, nothing more after it.
+    const older = secret({ expiresAt: live.expiresAt - MINUTE });
+    expect(await attemptAt(other, older, T0 + 20, { matched: true, passwordRefused: true })).toEqual({ ok: false, code: "admin_recovery_replaced" });
+    expect(await countOf(other, ADMIN_RECOVERY_REPLACED_TABLE, "fingerprint = ?", older.fingerprint)).toBe(1);
+    before = await everything(other);
+    expect(await attemptAt(other, older, T0 + 21, { matched: true })).toEqual({ ok: false, code: "admin_recovery_replaced" });
+    expect(await attemptAt(other, older, T0 + 22, { matched: true, passwordRefused: true })).toEqual({ ok: false, code: "admin_recovery_replaced" });
+    expect(await everything(other)).toBe(before);
+
+    // Spent: used, expired after it was seen, replaced, and first seen expired, each the refusal it
+    // gets without the flag, writing nothing.
+    const spent = stubFor("password-refused-spent");
+    await seedUser(spent);
+    const used = secret();
+    valueOf(await useAt(spent, used, await ticketAt(spent, used, T0, { matched: true }), T0 + 1));
+    const later = secret({ expiresAt: used.expiresAt + MINUTE });
+    await ticketAt(spent, later, T0 + 2, { matched: true });
+    const latest = secret({ expiresAt: later.expiresAt + MINUTE });
+    await ticketAt(spent, latest, T0 + 3, { matched: true });
+    const cases: [Secret, number, string][] = [
+      [later, T0 + 4, "admin_recovery_replaced"],
+      [latest, latest.expiresAt, "admin_recovery_not_issued"],
+      [secret({ expiresAt: T0 }), T0 + 5, "admin_recovery_clock"],
+    ];
+    for (const [presented, at, expected] of cases) {
+      before = await everything(spent);
+      expect(await attemptAt(spent, presented, at, { matched: true, passwordRefused: true }), expected).toEqual({ ok: false, code: expected });
+      expect(await attemptAt(spent, presented, at, { matched: true, passwordRefused: false }), expected).toEqual({ ok: false, code: expected });
+      expect(await everything(spent), expected).toBe(before);
+    }
+    const usedStub = stubFor("password-refused-used");
+    await seedUser(usedStub);
+    const once = secret();
+    valueOf(await useAt(usedStub, once, await ticketAt(usedStub, once, T0, { matched: true }), T0 + 1));
+    before = await everything(usedStub);
+    expect(await attemptAt(usedStub, once, T0 + 2, { matched: true, passwordRefused: true })).toEqual({ ok: false, code: "admin_recovery_not_issued" });
+    expect(await everything(usedStub)).toBe(before);
   });
 
   it("Cap: 100 counted attempts in an hour across addresses refuse the next unmatched one, uncounted; a matched one still counts (D-19)", async () => {
