@@ -127,9 +127,11 @@ export default function RecoverPage() {
   useLayoutEffect(() => { if (general) generalRef.current?.focus(); }, [general]);
   const [sending, setSending] = useState(false);
   const inFlight = useRef(false);
-  // The use just before got no answer: a following `admin_recovery_used` or `admin_recovery_not_issued`
-  // then says the password may already have been changed (review E4; orchestrator ruling of 2026-12-08).
-  // Any other answer to a use clears it, so it holds only for the use that directly follows.
+  // A use on this step got no answer: a later `admin_recovery_used`, `admin_recovery_not_issued` or
+  // `admin_recovery_replaced` then says the password may already have been changed (review E4;
+  // orchestrator ruling of 2026-12-08). Busy, updating and a refused password change nothing, so it
+  // holds across them; only done or a refusal of the code clears it, as does leaving the step
+  // (whole-story review #6, 2026-12-09).
   const afterNoAnswer = useRef(false);
   // The name of another account this browser is still signed in to, read when Done shows (review E12).
   const [signedInAs, setSignedInAs] = useState(null);
@@ -226,8 +228,12 @@ export default function RecoverPage() {
         onSubmit={(password) => {
           const sentOn = visit.current;
           return submitAdminRecoveryUse({ code, password, afterNoAnswer: afterNoAnswer.current }).then((result) => {
-            // Every answer to a use, a refused password included: only a no answer carries over to the next use.
-            if (sentOn === visit.current) afterNoAnswer.current = result.kind === 'noAnswer';
+            // A no answer is carried to later uses until done or a refusal of the code (review #6);
+            // `done` and `backToCode` also clear it when they leave the step.
+            if (sentOn === visit.current) {
+              if (result.kind === 'noAnswer') afterNoAnswer.current = true;
+              else if (result.kind === 'done' || result.kind === 'code') afterNoAnswer.current = false;
+            }
             return { ...result, sentOn };
           });
         }}

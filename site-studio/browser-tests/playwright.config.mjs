@@ -2,7 +2,7 @@ import { randomBytes, randomInt } from "node:crypto";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
-import { RUN_ID_PATTERN, removeQuietly, varsFile } from "./serve.mjs";
+import { ADMIN_RECOVERY_TEST_LIFE_MS, RUN_ID_PATTERN, removeQuietly, varsFile } from "./serve.mjs";
 import { generateRecoveryCode, recoveryCodeHash, recoverySecretValue } from "../scripts/recover-administrator.mjs";
 
 // Browser tests (story 1.2, K24, standing rule 15): the built app served locally by Cloudflare's
@@ -65,7 +65,6 @@ for (const server of SERVERS) {
 // worker agrees). Only the JSON goes to a server: the second sign-in server's ADMIN_RECOVERY_FOR_TESTS
 // below, which serve.mjs writes to that server's vars file. The code itself is never written anywhere.
 process.env.BROWSER_TESTS_RUN_START ??= String(Date.now());
-const RECOVERY_LIFE_MS = 65 * 60_000;
 for (const project of PROJECTS) {
   const suffix = project.name.replace(/-/g, "_").toUpperCase();
   const email = (process.env[`ADMIN_RECOVERY_EMAIL_FOR_TESTS_${suffix}`] ??= `recover-admin-${RUN_ID}-${project.name}@harbourside.example`);
@@ -73,7 +72,7 @@ for (const project of PROJECTS) {
   process.env[`ADMIN_RECOVERY_JSON_FOR_TESTS_${suffix}`] ??= recoverySecretValue({
     email,
     codeHash: recoveryCodeHash(code),
-    expiresAt: Number(process.env.BROWSER_TESTS_RUN_START) + RECOVERY_LIFE_MS,
+    expiresAt: Number(process.env.BROWSER_TESTS_RUN_START) + ADMIN_RECOVERY_TEST_LIFE_MS,
   });
 }
 

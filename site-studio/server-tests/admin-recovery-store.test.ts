@@ -259,14 +259,16 @@ describe("the attempt: D-4's order, the clock and set-up (D-3, D-4, D-5, D-7)", 
     expect(await everything(other)).toBe(before);
   });
 
-  it("Replaces a spent one: with the current code used, or expired, a never-seen fingerprint with an earlier expiry becomes current and the counts are cleared", async () => {
+  it("Replaces a spent one: with the current code used, a never-seen fingerprint expiring later becomes current; with it expired, one with an earlier expiry does; the counts are cleared", async () => {
     const stub = stubFor("replaces-used");
     await seedUser(stub);
     const used = secret();
     valueOf(await useAt(stub, used, await ticketAt(stub, used, T0), T0 + 1));
-    const earlier = secret({ expiresAt: used.expiresAt - MINUTE });
-    await ticketAt(stub, earlier, T0 + 3);
-    expect((await currentRow(stub))[0]!.fingerprint).toBe(earlier.fingerprint);
+    const newer = secret({ expiresAt: used.expiresAt + MINUTE });
+    await ticketAt(stub, newer, T0 + 3);
+    expect((await currentRow(stub))[0]!.fingerprint).toBe(newer.fingerprint);
+    expect(await countOf(stub, ADMIN_RECOVERY_REPLACED_TABLE, "fingerprint = ?", used.fingerprint)).toBe(1);
+    expect(await countsOf(stub)).toEqual({ fingerprint: null, byAddress: [{ address: ADDRESS, failures: 1, lastFailureAt: T0 + 3 }], recent: [T0 + 3] });
 
     const other = stubFor("replaces-expired");
     await seedUser(other);
@@ -281,6 +283,54 @@ describe("the attempt: D-4's order, the clock and set-up (D-3, D-4, D-5, D-7)", 
     expect(await countsOf(other)).toEqual({ fingerprint: null, byAddress: [{ address: ADDRESS, failures: 1, lastFailureAt: at }], recent: [at] });
   });
 
+  it("After a use, an older code (review #1): a never-presented fingerprint expiring no later than the used current one is recorded replaced and refused, uncounted, matched or not; the used code's state is unchanged and the older one never becomes current", async () => {
+    const stub = stubFor("after-use-older");
+    await seedUser(stub);
+    const used = secret();
+    valueOf(await useAt(stub, used, await ticketAt(stub, used, T0), T0 + 1));
+    const usedState = async () => ({
+      current: await currentRow(stub),
+      used: await rows(stub, `SELECT * FROM ${ADMIN_RECOVERY_USED_TABLE}`),
+      counts: await countsOf(stub),
+      tickets: await ticketsOf(stub),
+    });
+    const state = await usedState();
+    for (const [n, older] of [secret({ expiresAt: used.expiresAt - MINUTE }), secret({ expiresAt: used.expiresAt })].entries()) {
+      expect(await attemptAt(stub, older, T0 + 2 + n, { matched: true })).toEqual({ ok: false, code: "admin_recovery_replaced" });
+      expect(await countOf(stub, ADMIN_RECOVERY_REPLACED_TABLE, "fingerprint = ?", older.fingerprint)).toBe(1);
+      expect(await attemptAt(stub, older, T0 + 10 + n)).toEqual({ ok: false, code: "admin_recovery_replaced" });
+      expect(await usedState()).toEqual(state);
+    }
+    expect(await countOf(stub, ADMIN_RECOVERY_REPLACED_TABLE, "fingerprint = ?", used.fingerprint)).toBe(0);
+    expect(await attemptAt(stub, used, T0 + 20)).toEqual({ ok: false, code: "admin_recovery_not_issued" });
+  });
+
+  it("Rerun from a slow clock (limit 2, review #3): a later-issued code expiring before the live, unused earlier one is refused, and stays refused after the earlier one is used and after it expires; the earlier code stays usable", async () => {
+    const stub = stubFor("slow-clock-rerun");
+    await seedUser(stub);
+    const earlier = secret();
+    await ticketAt(stub, earlier, T0);
+    const rerun = secret({ expiresAt: earlier.expiresAt - 5 * MINUTE });
+    expect(await attemptAt(stub, rerun, T0 + 1, { matched: true })).toEqual({ ok: false, code: "admin_recovery_replaced" });
+    expect((await currentRow(stub))[0]!.fingerprint).toBe(earlier.fingerprint);
+    // The earlier code still works: a counted attempt, its info and its use.
+    const ticket = await ticketAt(stub, earlier, T0 + 2, { matched: true });
+    expect((valueOf(await infoAt(stub, earlier, T0 + 3)) as { email: string }).email).toBe(EMAIL);
+    expect(await useAt(stub, earlier, ticket, T0 + 4)).toEqual({ ok: true, value: {} });
+    expect(await attemptAt(stub, rerun, T0 + 5, { matched: true })).toEqual({ ok: false, code: "admin_recovery_replaced" });
+    for (const at of [rerun.expiresAt - 1, earlier.expiresAt, earlier.expiresAt + MINUTE]) {
+      expect(await attemptAt(stub, rerun, at, { matched: true })).toEqual({ ok: false, code: "admin_recovery_replaced" });
+    }
+
+    // Unused throughout: after the earlier code expires, the rerun's code is still refused.
+    const other = stubFor("slow-clock-rerun-unused");
+    await seedUser(other);
+    await ticketAt(other, earlier, T0);
+    expect(await attemptAt(other, rerun, T0 + 1)).toEqual({ ok: false, code: "admin_recovery_replaced" });
+    expect(await attemptAt(other, rerun, earlier.expiresAt + 1, { matched: true })).toEqual({ ok: false, code: "admin_recovery_replaced" });
+    expect((await currentRow(other))[0]!.fingerprint).toBe(earlier.fingerprint);
+  });
+
   it("Same hash, other details: the current fingerprint with another email or another expiry is refused as replaced, writing nothing", async () => {
     const stub = stubFor("same-hash");
     await seedUser(stub);
@@ -293,7 +343,7 @@ describe("the attempt: D-4's order, the clock and set-up (D-3, D-4, D-5, D-7)", 
     expect(await everything(stub)).toBe(before);
   });
 
-  it("First seen expired: a never-seen fingerprint whose expiry has passed is refused as issued on a wrong clock, writing nothing", async () => {
+  it("First seen expired: a never-seen fingerprint whose expiry has passed is refused admin_recovery_clock (expired, or issued on a slow clock: review #2), writing nothing", async () => {
     const stub = stubFor("first-expired");
     await seedUser(stub);
     const before = await everything(stub);
