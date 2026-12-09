@@ -120,6 +120,43 @@ The run record shows three passes; a failure goes back to the orchestrator with 
   1. **The second use.** The matrix expects `admin_recovery_used`. As built (D-4, `adminRecoveryStore.ts` 218), a used current code answers `admin_recovery_not_issued`, and `admin_recovery_used` goes only to the loser of two uses at once. On the orchestrator's instruction, the runner counts either reply as refused and records the one it gets. The record's text says so.
   2. **Other replies in the window.** The matrix lists four replies as "not failures". The runner reads that list as complete, so any other reply fails the run: "no answer", `signin_busy` or a 5xx. The use goes on, and its seconds are still recorded. A single dropped request on Cloudflare would therefore fail a run, and a rerun needs Kevin's approval.
 
+### Fix round, 2026-12-09: the first deployed run
+
+- **The first deployed run** (Worker `site-studio-test-113a`, Wrangler 4.164.0) returned FAIL for one reason. All three recoveries succeeded (5.5 s, 6.5 s and 3.6 s after the command's exit), the sign-in passed and the Worker was deleted. But run 3's repeat use was refused with `admin_recovery_replaced`, which the runner did not count as refused. Its record is kept as evidence: `site-studio/deploy/acceptance/runs/admin-recovery-2026-12-09-failed-first-run.md`.
+- **Why, from the server code:**
+  - Every Worker copy compares the entered code with its own ADMIN_RECOVERY secret (`handlers.ts` `adminRecoveryMatched`).
+  - When a new code is first presented, the installation records the previous one as replaced (`adminRecoveryStore.ts` `attempt`).
+  - A copy still holding an older secret therefore gets `admin_recovery_replaced` from the attempt before the entered code is compared.
+  - So the server was right, and the runner's list was too narrow.
+- **Ruling (Claude, accepted on Kevin's instruction, 2026-12-09):** `admin_recovery_replaced` also counts as a refused repeat use.
+- **The repeat-use replies that can come back while old Worker copies still answer:**
+  - **`admin_recovery_not_issued`**, from either of two copies:
+    - a copy holding the current code: `attempt` finds it current and used;
+    - a copy holding no code yet (run 1 only, while the first code spreads): `adminRecoveryMatched` finds no secret.
+  - **`admin_recovery_replaced`**, from a copy holding any older code. Every older code was current once and was recorded as replaced when the next one was first presented.
+  - **`admin_recovery_used`**, from `use`. It goes only to the loser of two uses at once, so a repeat use after the success reply cannot normally get it. It is kept as the matrix's named reply.
+  - **`admin_recovery_code_wrong` is reachable only after an earlier failure.** It happens only when an older code was never presented to the installation, which means an earlier run never got a use through. That run already fails. In that case D-4 lets the older fingerprint replace the used current one, and the unmatched code answers `code_wrong`. It is not accepted.
+  - Nothing else is reachable through these paths: `clock`, `wait` and `expired` are not. `ok`, "no answer" and any other status fail.
+- **Changed, all in the runner:**
+  - `SECOND_USE_REFUSALS` now holds `admin_recovery_used`, `admin_recovery_not_issued` and `admin_recovery_replaced`.
+  - **Follow-up uses:** after `admin_recovery_replaced`, the repeat use is posted again once a second, at most `SECOND_USE_FOLLOW_UPS` (10) more times. It stops at the first reply that is not `replaced`.
+    - A reply of `used` or `not_issued` makes the second use "settled". In runs 2 and 3 that is stronger evidence: a copy holding the current code refused it. In run 1 a `not_issued` may also come from a copy still holding no code, so there it shows no more than `replaced` does. The record says so.
+    - Any `ok`, `code_wrong`, "no answer" or other reply fails it.
+    - If every reply is `replaced`, the second use still passes as refused, with "settled: no".
+    - Every reply is recorded in order, with counts.
+  - The record shows two columns, "Second use, replies in order" and "Second use settled", and a line "Second uses settled: n of m tried". Its second-use paragraph explains what each reply does and does not show.
+  - The follow-up limit is short on purpose, and the JSDoc says why: a settled reply only strengthens the evidence, the pass does not depend on it, and a short limit keeps the gap before the next run small.
+- **Record names:** a rerun on the same date already took the next free name (`-2`, `-3`) and never overwrote. This is now also tested with an earlier record already in the folder, as a whole run.
+- **Tests:**
+  - 53 in `tests/admin-recovery-acceptance.test.mjs`: 8 new and 3 extended.
+  - 803 in `npm test`, all passing.
+  - `npm run typecheck` passes.
+  - **Deliberate breakages,** each reverted afterwards (checked with `cmp`):
+    - Dropping `replaced` from the refusals was caught by 4 tests.
+    - Removing the follow-ups was caught by 4 tests.
+- **Review:** Blind Hunter (BH), Edge Case Hunter (EC) and Verification Gap (VG) reviewed the diff against `72feed4`, each on model `opus` at effort `medium` (Kevin's instruction). Their rows are F1 to F15 in the Review Triage Log below.
+- **Criterion 14 stays open, and this spec stays `in-review`,** until a deployed rerun with Kevin's approval records three passes.
+
 ## Review Triage Log
 
 Three layers reviewed the diff against `eee9d6c`, each on model `opus` at effort `medium` (Kevin's instruction): Blind Hunter (BH), Edge Case Hunter (EC) and Verification Gap (VG). Each prompt had one line added: read only, run nothing that deploys or contacts the network.
@@ -148,3 +185,18 @@ Three layers reviewed the diff against `eee9d6c`, each on model `opus` at effort
 | 20 | BH | A no-op ternary in the test fake; `yesNo` defined again; a test that restates constants | low | patch (ternary); reject (others) | The ternary is fixed. `yesNo` follows `sessions-record.mjs`'s own copy, and the constants test pins the spec's 60 s and three runs. |
 | 21 | BH | The spec goes to `in-review` with no run record | low | reject | Expected: the deployed run waits for Kevin. The Build Record says plainly that criterion 14 stays open. |
 | 22 | VG | `printSafe`'s guard is untested: the "withheld" test never makes a printed line hold a secret | medium | patch | Verified. The record-withheld test now makes the run lines hold the stand-in secret. It asserts the withheld-line message, and that no printed line holds it. |
+| F1 | VG | The record's "not tried" second-use cell, and the zero-runs row, are untested | low | patch | Verified: no assertion matched the untried row. The 60-second test now asserts `\| FAIL \| not tried \| – \| FAIL \|` and the settled count. |
+| F2 | BH, EC | "Settled: yes" in run 1 may come from a copy holding no code, so it can claim more than it shows | medium | patch | Verified: `adminRecoveryMatched` answers `not_issued` when the copy has no secret. The record's paragraph and the notes now say that run 1's settled shows no more than `replaced`. The data is unchanged: the run cannot tell the two copies apart. |
+| F3 | BH | A pass whose second use never settled shows only in one table cell | low | patch | Added a "Second uses settled: n of m tried" line to the record, tested. The console line already showed "settled". The pass itself follows the ruling. |
+| F4 | BH | The 10-follow-up limit has no stated basis | low | patch | The JSDoc now gives the reasoning. The pass does not depend on settling, so a longer limit would buy evidence strength only. |
+| F5 | BH | Doubt 1 "as first raised" still names two replies | low | reject | The bullet is kept as first raised, under "now ruled above", and this round's section supersedes it. Rejected as a spec edit. |
+| F6 | BH | The failed first run's record is untracked, so the diff does not hold it | false | reject | It is committed separately in this round, with a top line saying it is unedited runner output apart from that line. |
+| F7 | BH | The test count in the notes was wrong | low | reject (spec edit) | True; the notes now give 8 new and 3 extended. |
+| F8 | BH | No test for a settling reply on the last allowed follow-up | low | patch | Added: 10 × `replaced` then `not_issued` settles with 11 posts; 11 × `replaced` stops at 11 unsettled. |
+| F9 | BH | An older-shape record (only `secondUse.reply`) renders as "not tried" | false | reject | `pickRun` only sees records the runner builds in the same run; no older record object is ever re-rendered (the 2026-12-09 record is markdown). |
+| F10 | BH | `settled` is a yes/no string, and "not tried" and "not settled" are the same value | low | reject | "yes"/"no" strings are the record's convention (`timedOut`, `confirmedGone`). `replies` being empty marks "not tried", and the markdown shows it. |
+| F11 | BH | The header comment is vague ("a few seconds") and badly wrapped | low | patch | It now names `SECOND_USE_FOLLOW_UPS` (10), rewrapped. |
+| F12 | BH | The notes' reachability claim cites no lines | low | reject (spec edit) | The claim is checked against `adminRecoveryStore.ts` `attempt`: `clock` comes before the replaced and not-issued checks only for never-seen or far-future expiries, and `wait` is counted after them. |
+| F13 | EC | An interrupt during the follow-ups drops the succeeded run's row from the record | low | reject | The run is still recorded as "interrupted" and fails, and the Worker is deleted (tested). An interrupt in the window already loses the run in progress the same way. Fixing it would add a return path for a deliberate Ctrl-C. |
+| F14 | EC | Run 1's settled `not_issued` may come from a no-code copy | medium | patch (with F2) | Same root as F2. |
+| F15 | VG | Everything else in the change is pinned by tests; 52 of 52 passed | – | none | No finding. |
