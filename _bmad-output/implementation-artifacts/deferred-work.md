@@ -1118,3 +1118,15 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.13's deployed run (`site-studio/deploy/acceptance/admin-recovery.mjs`, criterion 14) shows on Cloudflare only that a code works within 60 seconds and is refused when used again. Its administrator has no two-step verification and no session, and every earlier code was used before the next run, so it does not show on Cloudflare that the use resets two-step, ends sessions, or that a rerun replaces an unused code. Local server and browser tests cover these. Story 10.6's acceptance run could add a rerun-before-use case (run the command twice, then use the first code and the second within the rollout window), which would also have exposed review #1 (an older, never-presented code revived after a use, fixed on 2026-12-09).
   owner: story 10.6.
   Status: open, a suggestion for story 10.6's intake (2026-12-09; #15 rejected for story 1.13, Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.13 close (2026-12-09)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-13-pr-25-round-1.md` (the fix session's proposal after pull request 25's first CI run)
+  summary: The invitation and reset pages are the only lazily loaded pages without `loadPage`'s one-time retry. When a stylesheet request fails once in CI (`net::ERR_TOO_MANY_RETRIES`, the failure in story 10.1's entry, seen again on `browser-tests/invitation.spec.mjs:392`), they show their load failure where the other pages would retry and pass.
+  owner: story 10.1, with its entry on that CI failure: give both pages the retry, or find the cause.
+  Status: open, a suggestion (2026-12-09; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-13-pr-25-round-2.md` (leftover notes)
+  summary: Pull request 25's rounds changed D-5's effect: the password's rules run only for a matched administrator recovery code, and their refusal is answered by the installation object after its liveness refusals. A wrong code is counted whatever the password; a live correct code with a weak password still costs no attempt. The side effects no later story fixes (the rollout window, the transient error on an object reset, the answer while set-up is open) are items 10 to 12 of SCRUM-335.
+  owner: none: recorded so a reader of the frozen `decisions.md` finds the change.
+  Status: closed as recorded (2026-12-09; the round 1 fix pushed on Kevin's "Yes, fix and push", the round 2 fix on his "Yes, fix it"; the limits Claude's, accepted on Kevin's instruction).

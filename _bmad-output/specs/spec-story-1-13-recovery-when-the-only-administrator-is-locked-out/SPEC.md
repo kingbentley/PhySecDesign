@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-13-recovery-when-the-only-administrator-is-locked-out
-status: frozen 2026-12-07, on the rulings of D-1 to D-19 (all option (a)): D-1, D-3 to D-8, D-14 and D-19 Kevin's ("Accept all nine", 2026-12-07), the rest Claude, accepted on Kevin's instruction, 2026-12-07; ready for bmad-build
+status: done (built in specs 1 to 5, deployed run passed 2026-12-09, merged into develop by pull request 25 on 2026-12-09 after a whole-story review and two pull request rounds; limits no later story fixes are in SCRUM-335); frozen 2026-12-07, on the rulings of D-1 to D-19 (all option (a)): D-1, D-3 to D-8, D-14 and D-19 Kevin's ("Accept all nine", 2026-12-07), the rest Claude, accepted on Kevin's instruction, 2026-12-07; ready for bmad-build
 companions:
   - acceptance-trace.md
   - brownfield.md
