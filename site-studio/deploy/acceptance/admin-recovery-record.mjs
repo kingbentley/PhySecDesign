@@ -8,6 +8,9 @@ export const yesNo = (value) => (value ? "yes" : "no");
 /** The number of timed runs (D-14). */
 export const RUNS = 3;
 
+/** How many more times the second use is posted, once a second, after `admin_recovery_replaced`. */
+export const SECOND_USE_FOLLOW_UPS = 10;
+
 /**
  * 0 only when nothing stopped the run, nothing went wrong (a withheld line counts), all three runs
  * and their second uses pass, and the sign-in and the clean-up pass.
@@ -44,7 +47,12 @@ export function pickRun(run) {
     replies: (Array.isArray(run?.replies) ? run.replies : []).map((entry) => ({ reply: label(entry?.reply), count: number(entry?.count) })),
     transientReplies: (Array.isArray(run?.transientReplies) ? run.transientReplies : []).map((entry) => ({ reply: label(entry?.reply), count: number(entry?.count) })),
     unexpectedReplies: (Array.isArray(run?.unexpectedReplies) ? run.unexpectedReplies : []).map(label),
-    secondUse: { reply: label(run?.secondUse?.reply), pass: run?.secondUse?.pass === true },
+    secondUse: {
+      reply: label(run?.secondUse?.reply),
+      replies: (Array.isArray(run?.secondUse?.replies) ? run.secondUse.replies : []).map((entry) => ({ reply: label(entry?.reply), count: number(entry?.count) })),
+      settled: run?.secondUse?.settled === "yes" ? "yes" : "no",
+      pass: run?.secondUse?.pass === true,
+    },
   };
 }
 
@@ -103,16 +111,19 @@ export function buildRecordMarkdown(source) {
     "",
     "Seconds are counted from the recovery command's exit to the use's success reply; a use is posted once a second for at most 60 seconds, and a run passes when its use succeeds within 60 seconds of the exit.",
     "Replies in the window: `admin_recovery_replaced`, `admin_recovery_not_issued`, `admin_recovery_code_wrong` and `admin_recovery_wait` are expected and noted; \"no answer\" and `signin_busy` are transport or load noise: they are listed as transient with their counts and do not fail a run, though the 60-second limit still holds; any other reply (any other \"status n\" included) is listed as unexpected and fails the run.",
-    "Second use: one more use of the same code must be refused. The spec's matrix names `admin_recovery_used`; as built (D-4) a used current code answers `admin_recovery_not_issued`, and `admin_recovery_used` goes only to the loser of two uses at once. Either counts as refused (ruled 2026-12-09); the reply actually seen is recorded. No reply is treated as transient for the second use.",
+    "Second use: one more use of the same code must be refused. The spec's matrix names `admin_recovery_used`; as built (D-4) a used current code answers `admin_recovery_not_issued`, and `admin_recovery_used` goes only to the loser of two uses at once. Either counts as refused (ruled 2026-12-09). `admin_recovery_not_issued` comes from a Worker copy holding the current code, or from a copy still holding no code at all, as copies can while the first code spreads (run 1).",
+    `\`admin_recovery_replaced\` on the second use comes from a Worker copy still holding an older code: the installation refuses that code as replaced before the entered code is compared. It shows the code was not accepted, but not that a copy holding the current code refused it. It counts as refused (ruled 2026-12-09), and the use is then posted again once a second, at most ${SECOND_USE_FOLLOW_UPS} more times, until a copy answers \`admin_recovery_not_issued\` or \`admin_recovery_used\`. "Settled" says whether the last reply was one of those two. In runs 2 and 3 that means a copy holding the current code refused the use; in run 1 a settled \`admin_recovery_not_issued\` may also come from a copy still holding no code, so it shows no more than \`admin_recovery_replaced\` does. Every reply is recorded in order; any success, and any other reply ("no answer" included: no reply is transient for the second use), fails the run.`,
     "",
-    "| Run | Command exit | Seconds to success | Replies, in order | Transient replies | Unexpected replies | Pass | Second use | Second use refused | Command timed out | Code lines |",
-    "|---|---|---|---|---|---|---|---|---|---|---|",
+    "| Run | Command exit | Seconds to success | Replies, in order | Transient replies | Unexpected replies | Pass | Second use, replies in order | Second use settled | Second use refused | Command timed out | Code lines |",
+    "|---|---|---|---|---|---|---|---|---|---|---|---|",
   );
   for (const run of record.runs) {
-    lines.push(`| ${cell(run.number)} | ${cell(run.command.exitCode)} | ${run.seconds === null ? "–" : run.seconds.toFixed(1)} | ${repliesText(run.replies)} | ${run.transientReplies.length ? repliesText(run.transientReplies) : "none"} | ${run.unexpectedReplies.length ? run.unexpectedReplies.join(", ") : "none"} | ${run.pass ? "pass" : "FAIL"} | ${cell(run.secondUse.reply)} | ${run.secondUse.pass ? "pass" : "FAIL"} | ${run.command.timedOut} | ${cell(run.command.codeLines)} |`);
+    lines.push(`| ${cell(run.number)} | ${cell(run.command.exitCode)} | ${run.seconds === null ? "–" : run.seconds.toFixed(1)} | ${repliesText(run.replies)} | ${run.transientReplies.length ? repliesText(run.transientReplies) : "none"} | ${run.unexpectedReplies.length ? run.unexpectedReplies.join(", ") : "none"} | ${run.pass ? "pass" : "FAIL"} | ${run.secondUse.replies.length ? repliesText(run.secondUse.replies) : "not tried"} | ${run.secondUse.replies.length ? run.secondUse.settled : "–"} | ${run.secondUse.pass ? "pass" : "FAIL"} | ${run.command.timedOut} | ${cell(run.command.codeLines)} |`);
   }
-  if (record.runs.length === 0) lines.push("| – | – | – | none | none | none | not run | – | – | – | – |");
+  if (record.runs.length === 0) lines.push("| – | – | – | none | none | none | not run | – | – | – | – | – |");
   lines.push("");
+  const tried = record.runs.filter((run) => run.secondUse.replies.length > 0);
+  lines.push(`- Second uses settled: ${tried.filter((run) => run.secondUse.settled === "yes").length} of ${tried.length} tried (a second use refused only by copies holding an older code still counts as refused)`);
   if (record.signIn) {
     lines.push(record.signIn.notRun
       ? `- Sign-in with the newest password: not run (${record.signIn.notRun})`

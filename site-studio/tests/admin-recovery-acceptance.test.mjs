@@ -3,7 +3,7 @@
 // outside effect is a fake, and the spawn factories get a fake `spawnImpl`.
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
@@ -13,6 +13,8 @@ import {
   CONFIRM_FLAG,
   KILL_GRACE_MS,
   RUNS,
+  SECOND_USE_FOLLOW_UPS,
+  SECOND_USE_REFUSALS,
   USE_WINDOW_MS,
   createDeployCommand,
   createRecordWriter,
@@ -63,7 +65,9 @@ function createWorld(options = {}) {
     // (no answer, the use not made), `{ lost: true }` (the use made and its reply lost), or
     // `{ status, code }` (a reply with that status and refusal code, or none).
     windowExtras = [],
-    // The reply to a second use of a used code: "admin_recovery_not_issued" as built (D-4).
+    // The reply to a second use of a used code: "admin_recovery_not_issued" as built (D-4). A
+    // refusal code, 200, `{ drop: true }` (no answer), a list (the k-th second use of a run gets the
+    // k-th entry, the last one repeated), or a function `(run, k) => reply`.
     secondUseReply = "admin_recovery_not_issued",
     accounts = [{ name: "PhySec Site Studio", id: ACCOUNT_ID }],
     workerExists = false,
@@ -86,7 +90,7 @@ function createWorld(options = {}) {
   const written = [];
   const wranglerCalls = [];
   const useTimes = [];
-  const state = { deployed: false, deleted: false, password: null, codes: [], current: null, used: false, exitAt: null, run: 0, extrasGiven: 0, passwords: [], successes: [], secondUses: 0, signIns: [] };
+  const state = { deployed: false, deleted: false, password: null, codes: [], current: null, used: false, exitAt: null, run: 0, extrasGiven: 0, passwords: [], successes: [], secondUses: 0, secondUsesThisRun: 0, secondUseTimes: [], signIns: [] };
   const wrangler = async (args, { accountId } = {}) => {
     wranglerCalls.push({ args, accountId });
     if (args[0] === "--version") return { code: 0, timedOut: false, stdout: " ⛅️ wrangler 4.165.0\n", stderr: "" };
@@ -125,6 +129,7 @@ function createWorld(options = {}) {
     assert.equal(url, ORIGIN);
     assert.equal(accountId, ACCOUNT_ID);
     state.run += 1;
+    state.secondUsesThisRun = 0;
     if (recoverThrowsOnRun === state.run) throw new Error(`a failure holding ${setupCode}`);
     const startedAt = clock;
     clock += commandMs;
@@ -173,12 +178,17 @@ function createWorld(options = {}) {
       state.passwords.push(body.password);
       const normalised = String(body.code).replace(/-/g, "");
       if (state.used && normalised === state.current) {
+        const k = state.secondUsesThisRun;
         state.secondUses += 1;
-        if (secondUseReply === 200) {
+        state.secondUsesThisRun += 1;
+        state.secondUseTimes.push({ at: clock, run: state.run });
+        const given = typeof secondUseReply === "function" ? secondUseReply(state.run, k) : Array.isArray(secondUseReply) ? secondUseReply[Math.min(k, secondUseReply.length - 1)] : secondUseReply;
+        if (given?.drop) throw new Error("no answer");
+        if (given === 200) {
           state.password = body.password;
           return reply(200, {});
         }
-        return refusal(409, secondUseReply);
+        return refusal(409, given);
       }
       if (normalised !== state.current) return refusal(400, "admin_recovery_code_wrong");
       if (state.run === 1 && state.extrasGiven < windowExtras.length) {
@@ -402,6 +412,9 @@ describe("the whole run against stand-ins", () => {
     assert.equal(record.runs[1].pass, true);
     assert.equal(record.exitCode, 1);
     assert.match(world.written[0].text, /Result: FAIL/);
+    // The record shows the untried second use as such, and counts only the tried ones.
+    assert.match(world.written[0].text, /\| FAIL \| not tried \| – \| FAIL \|/);
+    assert.match(world.written[0].text, /Second uses settled: 2 of 2 tried/);
     assertNothingSecret(world, record);
   });
 
@@ -497,6 +510,122 @@ describe("the whole run against stand-ins", () => {
       if (secondUseReply === 200) assert.equal(record.signIn.pass, true);
       assertNothingSecret(world, record);
     }
+  });
+
+  test("the second use's refusals: used, not issued, and replaced from a copy holding an older code", () => {
+    assert.deepEqual([...SECOND_USE_REFUSALS].sort(), ["admin_recovery_not_issued", "admin_recovery_replaced", "admin_recovery_used"]);
+    assert.equal(SECOND_USE_FOLLOW_UPS, 10);
+  });
+
+  test("the first deployed run's case: run 3's repeat use met a copy holding the older code, then the current one; all pass", async () => {
+    // As on 2026-12-09: runs 1 and 2 answer `not_issued`; run 3's first repeat use reaches a copy
+    // still holding run 2's code, which the installation refuses as replaced.
+    const world = createWorld({ secondUseReply: (run, k) => (run === 3 && k === 0 ? "admin_recovery_replaced" : "admin_recovery_not_issued") });
+    const record = await runAdminRecoveryAcceptance(world.effects, { worker: WORKER });
+    assert.equal(record.exitCode, 0);
+    assert.deepEqual(record.runs.map((run) => run.secondUse.replies), [
+      [{ reply: "admin_recovery_not_issued", count: 1 }],
+      [{ reply: "admin_recovery_not_issued", count: 1 }],
+      [{ reply: "admin_recovery_replaced", count: 1 }, { reply: "admin_recovery_not_issued", count: 1 }],
+    ]);
+    for (const run of record.runs) {
+      assert.equal(run.secondUse.pass, true);
+      assert.equal(run.secondUse.settled, "yes");
+      assert.equal(run.secondUse.reply, "admin_recovery_not_issued");
+    }
+    assert.equal(world.state.secondUses, RUNS + 1);
+    assert.match(world.written[0].text, /\| admin_recovery_replaced, admin_recovery_not_issued \| yes \| pass \|/);
+    assertNothingSecret(world, record);
+  });
+
+  test("after an older copy's refusal the repeat use goes out once a second until a copy holding the current code refuses it", async () => {
+    const world = createWorld({ secondUseReply: ["admin_recovery_replaced", "admin_recovery_replaced", "admin_recovery_used"] });
+    const record = await runAdminRecoveryAcceptance(world.effects, { worker: WORKER });
+    assert.equal(record.exitCode, 0);
+    for (const run of record.runs) {
+      assert.deepEqual(run.secondUse.replies, [{ reply: "admin_recovery_replaced", count: 2 }, { reply: "admin_recovery_used", count: 1 }]);
+      assert.equal(run.secondUse.settled, "yes");
+      assert.equal(run.secondUse.pass, true);
+    }
+    assert.equal(world.state.secondUses, 3 * RUNS);
+    for (let number = 1; number <= RUNS; number += 1) {
+      const times = world.state.secondUseTimes.filter((entry) => entry.run === number).map((entry) => entry.at);
+      assert.equal(times.length, 3);
+      for (let index = 1; index < times.length; index += 1) {
+        const gap = times[index] - times[index - 1];
+        assert.ok(gap >= 1_000 && gap < 1_200, `run ${number} gap ${gap}`);
+      }
+    }
+    assert.match(world.written[0].text, /\| admin_recovery_replaced ×2, admin_recovery_used \| yes \| pass \|/);
+    assertNothingSecret(world, record);
+  });
+
+  test("only older copies' refusals until the follow-ups run out: refused, not settled, and every reply recorded", async () => {
+    const world = createWorld({ secondUseReply: "admin_recovery_replaced" });
+    const record = await runAdminRecoveryAcceptance(world.effects, { worker: WORKER });
+    for (const run of record.runs) {
+      assert.deepEqual(run.secondUse.replies, [{ reply: "admin_recovery_replaced", count: SECOND_USE_FOLLOW_UPS + 1 }]);
+      assert.equal(run.secondUse.reply, "admin_recovery_replaced");
+      assert.equal(run.secondUse.settled, "no");
+      assert.equal(run.secondUse.pass, true);
+    }
+    assert.equal(world.state.secondUses, (SECOND_USE_FOLLOW_UPS + 1) * RUNS);
+    assert.equal(record.exitCode, 0);
+    assert.match(world.written[0].text, new RegExp(`\\| admin_recovery_replaced ×${SECOND_USE_FOLLOW_UPS + 1} \\| no \\| pass \\|`));
+    assert.match(world.written[0].text, /still holding an older code/);
+    assert.match(world.written[0].text, /Second uses settled: 0 of 3 tried/);
+    assert.match(world.written[0].text, new RegExp(`at most ${SECOND_USE_FOLLOW_UPS} more times`));
+    assertNothingSecret(world, record);
+  });
+
+  test("a reply from a copy holding the current code on the last allowed follow-up settles the second use; one later is never posted", async () => {
+    const olderCopies = Array(SECOND_USE_FOLLOW_UPS).fill("admin_recovery_replaced");
+    for (const [sequence, settled] of [[[...olderCopies, "admin_recovery_not_issued"], "yes"], [[...olderCopies, "admin_recovery_replaced", "admin_recovery_not_issued"], "no"]]) {
+      const world = createWorld({ secondUseReply: sequence });
+      const record = await runAdminRecoveryAcceptance(world.effects, { worker: WORKER });
+      for (const run of record.runs) {
+        assert.equal(run.secondUse.settled, settled);
+        assert.equal(run.secondUse.pass, true);
+        assert.equal(run.secondUse.replies.reduce((total, entry) => total + entry.count, 0), SECOND_USE_FOLLOW_UPS + 1);
+        assert.equal(run.secondUse.reply, settled === "yes" ? "admin_recovery_not_issued" : "admin_recovery_replaced");
+      }
+      assert.equal(world.state.secondUses, (SECOND_USE_FOLLOW_UPS + 1) * RUNS);
+      assert.equal(record.exitCode, 0);
+    }
+  });
+
+  test("after an older copy's refusal, a success, a wrong-code refusal or no answer fails the second use, and the follow-ups stop", async () => {
+    for (const [next, label] of [[200, "ok"], ["admin_recovery_code_wrong", "admin_recovery_code_wrong"], [{ drop: true }, "no answer"], ["admin_recovery_expired", "admin_recovery_expired"]]) {
+      const world = createWorld({ secondUseReply: ["admin_recovery_replaced", next, "admin_recovery_not_issued"] });
+      const record = await runAdminRecoveryAcceptance(world.effects, { worker: WORKER });
+      for (const run of record.runs) {
+        assert.deepEqual(run.secondUse.replies, [{ reply: "admin_recovery_replaced", count: 1 }, { reply: label, count: 1 }], label);
+        assert.equal(run.secondUse.reply, label);
+        assert.equal(run.secondUse.settled, "no");
+        assert.equal(run.secondUse.pass, false, label);
+      }
+      assert.equal(world.state.secondUses, 2 * RUNS, label);
+      assert.equal(record.exitCode, 1, label);
+      // After a repeat use that succeeded, the newest password is that one, and it signs in.
+      if (next === 200) assert.equal(record.signIn.pass, true);
+      assertNothingSecret(world, record);
+    }
+  });
+
+  test("an interrupt during the second use's follow-ups stops the run and the Worker is still deleted", async () => {
+    const world = createWorld({ secondUseReply: "admin_recovery_replaced" });
+    const controller = new AbortController();
+    const sleep = world.effects.sleep;
+    world.effects.sleep = async (ms) => {
+      if (world.state.secondUses >= 2) controller.abort();
+      return sleep(ms);
+    };
+    const record = await runAdminRecoveryAcceptance(world.effects, { worker: WORKER, signal: controller.signal });
+    assert.equal(record.stopped, "interrupted");
+    assert.equal(world.state.secondUses, 2);
+    assert.equal(record.cleanup.confirmedGone, "yes");
+    assert.equal(record.exitCode, 1);
+    assertNothingSecret(world, record);
   });
 
   test("a recovery command that fails prints no code; the run fails and the others still run", async () => {
@@ -728,7 +857,7 @@ describe("the record", () => {
       finishedAt: "2026-12-10T09:10:00.000Z",
       worker: WORKER,
       wranglerVersion: "4.165.0",
-      runs: [{ number: 1, code: "SECRET", password: "SECRET", command: { exitCode: 0, timedOut: "no", codeLines: 1, code: "SECRET" }, succeeded: "yes", seconds: 3.2, pass: true, replies: [{ reply: "ok", count: 1, code: "SECRET" }], unexpectedReplies: [], secondUse: { reply: "admin_recovery_used", pass: true, password: "SECRET" } }],
+      runs: [{ number: 1, code: "SECRET", password: "SECRET", command: { exitCode: 0, timedOut: "no", codeLines: 1, code: "SECRET" }, succeeded: "yes", seconds: 3.2, pass: true, replies: [{ reply: "ok", count: 1, code: "SECRET" }], unexpectedReplies: [], secondUse: { reply: "admin_recovery_used", replies: [{ reply: "admin_recovery_replaced", count: 1, code: "SECRET" }, { reply: "admin_recovery_used", count: 1, password: "SECRET" }], settled: "yes", pass: true, password: "SECRET" } }],
       signIn: { status: 200, secondStep: "no", pass: true, password: "SECRET" },
       cleanup: { deleteExit: 0, confirmedGone: "yes", pass: true },
       stopped: null,
@@ -736,6 +865,7 @@ describe("the record", () => {
       exitCode: 1,
     });
     assert.ok(!text.includes("SECRET"));
+    assert.match(text, /\| admin_recovery_replaced, admin_recovery_used \| yes \| pass \|/);
   });
 
   test("exit code 0 needs three passing runs, three refused second uses, the sign-in and the clean-up", () => {
@@ -757,11 +887,38 @@ describe("the record", () => {
       const write = createRecordWriter({ dir: path.join(dir, "runs") });
       const first = await write("2026-12-10", "one");
       const second = await write("2026-12-10", "two");
+      const third = await write("2026-12-10", "three");
       assert.equal(path.basename(first), "admin-recovery-2026-12-10.md");
       assert.equal(path.basename(second), "admin-recovery-2026-12-10-2.md");
+      assert.equal(path.basename(third), "admin-recovery-2026-12-10-3.md");
       assert.equal(await readFile(first, "utf8"), "one");
       assert.equal(await readFile(second, "utf8"), "two");
-      assert.equal((await readdir(path.join(dir, "runs"))).length, 2);
+      assert.equal(await readFile(third, "utf8"), "three");
+      assert.equal((await readdir(path.join(dir, "runs"))).length, 3);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("a rerun on the same date", () => {
+  test("an earlier record of that date is never overwritten: the rerun's record takes the next free name", async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), "admin-recovery-rerun-"));
+    try {
+      const runs = path.join(dir, "runs");
+      await mkdir(runs, { recursive: true });
+      // The world's clock reads 2026-12-10; an earlier run's record of that date is already there.
+      await writeFile(path.join(runs, "admin-recovery-2026-12-10.md"), "earlier run", "utf8");
+      const world = createWorld();
+      world.effects.writeRecord = createRecordWriter({ dir: runs });
+      const record = await runAdminRecoveryAcceptance(world.effects, { worker: WORKER });
+      assert.equal(record.exitCode, 0);
+      assert.equal(path.basename(record.recordFile), "admin-recovery-2026-12-10-2.md");
+      assert.equal(await readFile(path.join(runs, "admin-recovery-2026-12-10.md"), "utf8"), "earlier run");
+      const text = await readFile(record.recordFile, "utf8");
+      assert.match(text, /Result: PASS/);
+      assert.equal(secretShaped(text), false);
+      assert.deepEqual((await readdir(runs)).sort(), ["admin-recovery-2026-12-10-2.md", "admin-recovery-2026-12-10.md"]);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

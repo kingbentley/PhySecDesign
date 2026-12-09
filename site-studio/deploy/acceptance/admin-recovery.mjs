@@ -14,9 +14,11 @@
 // times: runs `npm run recover:cloudflare -- --email <admin> --name <worker> --url <address>`, reads
 // the code from its output in memory, notes the moment the command exits, and only then posts the
 // use once a second with a fresh generated password until it answers `{}` or 60 seconds pass,
-// noting every reply; then posts one more use of the same code, which must be refused. It signs in
-// once with the newest password, then deletes the Worker in a `finally` (also after a failure or an
-// interrupt) and checks it is gone. It writes the record to deploy/acceptance/runs/.
+// noting every reply; then posts one more use of the same code, which must be refused. After a
+// refusal from a copy still holding an older code, it posts that use again once a second, at most
+// `SECOND_USE_FOLLOW_UPS` (10) more times, until a copy holding the current code refuses it. It
+// signs in once with the newest password, then deletes the Worker in a `finally` (also after a
+// failure or an interrupt) and checks it is gone. It writes the record to deploy/acceptance/runs/.
 //
 // Secrets: the deployment key and the set-up code the deploy prints, the recovery codes and every
 // password stay in memory. Both commands run with their output piped and read in memory, never
@@ -44,9 +46,9 @@ import {
   killTree,
   readDeployLines,
 } from "./two-step.mjs";
-import { RUNS, buildRecordMarkdown, buildRunRecord, holdsAny, yesNo } from "./admin-recovery-record.mjs";
+import { RUNS, SECOND_USE_FOLLOW_UPS, buildRecordMarkdown, buildRunRecord, holdsAny, repliesText, yesNo } from "./admin-recovery-record.mjs";
 
-export { RUNS };
+export { RUNS, SECOND_USE_FOLLOW_UPS };
 export const ACCOUNT = ACCOUNT_NAME;
 export const CONFIRM_FLAG = "--confirm-cloudflare";
 export const USAGE = `Usage: node deploy/acceptance/admin-recovery.mjs --name ‹throwaway test Worker, site-studio-test-…› ${CONFIRM_FLAG}. Nothing was started.`;
@@ -70,18 +72,34 @@ export const KILL_GRACE_MS = 10_000;
 /** Replies the matrix expects in the window before success: noted, not failures. */
 export const WINDOW_REPLIES = Object.freeze(["admin_recovery_replaced", "admin_recovery_not_issued", "admin_recovery_code_wrong", "admin_recovery_wait"]);
 /**
- * Replies that count as "refused, as expected" for the second use of a used code. The spec's
- * matrix says `admin_recovery_used`; as built (D-4, spec 3) a used current code answers
- * `admin_recovery_not_issued`, and `admin_recovery_used` goes only to the loser of two uses at once.
- * The record keeps the reply actually seen.
- */
-/**
  * Replies in the window that are transport or load noise and say nothing about recovery: noted with
  * their counts as transient, not failures (ruling of 2026-12-09). The 60-second limit still holds,
  * so a use whose reply was lost fails by time. Never applied to the second use.
  */
 export const TRANSIENT_REPLIES = Object.freeze(["no answer", "signin_busy"]);
-export const SECOND_USE_REFUSALS = Object.freeze(["admin_recovery_used", "admin_recovery_not_issued"]);
+/**
+ * Replies that come from a Worker copy holding the current code and refuse the used code: the
+ * installation's attempt answers `admin_recovery_not_issued` for the current code once used
+ * (adminRecoveryStore.ts `attempt`), and the use answers `admin_recovery_used` only to the loser of
+ * two uses at once. The spec's matrix names `admin_recovery_used`; either counts (ruled 2026-12-09).
+ * `admin_recovery_not_issued` also comes from a copy holding no code at all (handlers.ts
+ * `adminRecoveryMatched`), as copies can while the first code spreads (run 1).
+ */
+export const SECOND_USE_SETTLED = Object.freeze(["admin_recovery_used", "admin_recovery_not_issued"]);
+/**
+ * `admin_recovery_replaced`: the repeat use reached a Worker copy still holding an older code, whose
+ * fingerprint the installation recorded as replaced when the current code was first presented; it is
+ * refused before the entered code is compared. It shows the code was not accepted, not that a copy
+ * holding the current code refused it (ruled 2026-12-09: it counts as refused). After it, the use is
+ * posted again once a second, at most `SECOND_USE_FOLLOW_UPS` more times, until a settled reply.
+ * The limit is short on purpose: a settled reply only strengthens the evidence (the pass does not
+ * depend on it), and it keeps the gap before the next run's command small. In the first deployed
+ * run the repeat use was posted about a second after a success that came 3.6 s after the command's
+ * exit; old copies had answered for up to 6.5 s after the exit in the earlier runs.
+ */
+export const SECOND_USE_OLDER_COPY = "admin_recovery_replaced";
+/** Every reply that counts as "refused, as expected" for the second use of a used code. */
+export const SECOND_USE_REFUSALS = Object.freeze([...SECOND_USE_SETTLED, SECOND_USE_OLDER_COPY]);
 
 const USE_ROUTE = "/api/v1/admin-recovery/use";
 const iso = (ms) => new Date(ms).toISOString();
@@ -389,7 +407,7 @@ export async function runAdminRecoveryAcceptance(effects, { worker, signal } = {
       if (run.newestPassword) newestPassword = run.newestPassword;
       observed.runs.push(run.record);
       const entry = run.record;
-      printSafe(`Run ${number} at ${iso(now())}: ${entry.pass ? "pass" : "FAIL"}; command exit ${entry.command.exitCode}; seconds to success ${entry.seconds ?? "none"}; replies ${entry.replies.map((reply) => `${reply.reply}×${reply.count}`).join(", ") || "none"}; second use ${entry.secondUse.reply ?? "not tried"} (${entry.secondUse.pass ? "pass" : "FAIL"}).`);
+      printSafe(`Run ${number} at ${iso(now())}: ${entry.pass ? "pass" : "FAIL"}; command exit ${entry.command.exitCode}; seconds to success ${entry.seconds ?? "none"}; replies ${entry.replies.map((reply) => `${reply.reply}×${reply.count}`).join(", ") || "none"}; second use ${entry.secondUse.replies.length ? repliesText(entry.secondUse.replies) : "not tried"} (${entry.secondUse.pass ? "pass" : "FAIL"}${entry.secondUse.replies.length ? `, settled ${entry.secondUse.settled}` : ""}).`);
     }
 
     // Sign in once with the newest password.
@@ -423,7 +441,7 @@ export async function runAdminRecoveryAcceptance(effects, { worker, signal } = {
       replies: [],
       transientReplies: [],
       unexpectedReplies: [],
-      secondUse: { reply: null, pass: false },
+      secondUse: { reply: null, replies: [], settled: "no", pass: false },
     };
     if (command.code !== 0 || command.timedOut || codeLines !== 1 || !code || typeof command.exitedAt !== "number") return { record, newestPassword: null };
 
@@ -466,15 +484,33 @@ export async function runAdminRecoveryAcceptance(effects, { worker, signal } = {
     }
     record.pass = record.succeeded === "yes" && successMs !== null && successMs <= USE_WINDOW_MS && record.unexpectedReplies.length === 0;
 
-    // One more use of the same code: it must be refused.
+    // One more use of the same code: it must be refused. A refusal from a copy still holding an
+    // older code (`admin_recovery_replaced`) is followed by more uses, once a second, until a copy
+    // holding the current code refuses it or the follow-ups run out. Any success fails the run.
     if (record.succeeded === "yes") {
-      checkAbort();
-      const candidate = fx.generatePassword();
-      remember(candidate);
-      const again = await page.post(USE_ROUTE, { code, password: candidate });
-      const reply = replyLabel(again);
-      if (reply === "ok") newestPassword = candidate;
-      record.secondUse = { reply, pass: SECOND_USE_REFUSALS.includes(reply) };
+      const replies = [];
+      let reply = null;
+      for (let tryNumber = 0; tryNumber <= SECOND_USE_FOLLOW_UPS; tryNumber += 1) {
+        checkAbort();
+        const attemptAt = now();
+        const candidate = fx.generatePassword();
+        remember(candidate);
+        const again = await page.post(USE_ROUTE, { code, password: candidate });
+        reply = replyLabel(again);
+        const last = replies.at(-1);
+        if (last && last.reply === reply) last.count += 1;
+        else replies.push({ reply, count: 1 });
+        if (reply === "ok") newestPassword = candidate;
+        if (reply !== SECOND_USE_OLDER_COPY || tryNumber === SECOND_USE_FOLLOW_UPS) break;
+        const wait = attemptAt + USE_INTERVAL_MS - now();
+        if (wait > 0) await sleep(wait);
+      }
+      record.secondUse = {
+        reply,
+        replies,
+        settled: yesNo(SECOND_USE_SETTLED.includes(reply)),
+        pass: replies.every((entry) => SECOND_USE_REFUSALS.includes(entry.reply)),
+      };
     }
     return { record, newestPassword };
   }
