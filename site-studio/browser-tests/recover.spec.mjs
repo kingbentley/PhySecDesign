@@ -369,6 +369,53 @@ test.describe("mocked replies", () => {
     expect(uses.length, "one use").toBe(1);
   });
 
+  test("Held password: while Set password is sending, both password fields are read-only and keep focus, typing changes nothing, and the password sent is the one typed (pull request 25, review round 1)", async ({ page }, testInfo) => {
+    let releaseUse;
+    const useHeld = new Promise((resolve) => { releaseUse = resolve; });
+    await mock(page, READ_PATH, [accountReply(Date.now() + 3_600_000)]);
+    const uses = await mock(page, USE_PATH, [async (route) => { await useHeld; await route.fulfill(doneReply); }]);
+    await openRecover(page, testInfo);
+    await enterCode(page, madeUpCode());
+    await expect(accountLead(page)).toBeVisible();
+    const password = madePassword();
+    await newPassword(page).fill(password);
+    await newPasswordAgain(page).fill(password);
+    // Sent with Enter from the second field, so focus is in a field while the request is held.
+    await newPasswordAgain(page).press("Enter");
+    await expect(page.getByRole("button", { name: "Setting…" })).toHaveAttribute("aria-disabled", "true");
+    await expect(newPassword(page)).toHaveAttribute("readonly", "");
+    await expect(newPasswordAgain(page)).toHaveAttribute("readonly", "");
+    await expect(newPasswordAgain(page)).toBeFocused();
+    await page.keyboard.type("more");
+    // Typed only: in WebKit, Backspace in a read-only field goes back in history.
+    await newPassword(page).focus();
+    await page.keyboard.type("more");
+    // Compared in the page, so a failure prints no password.
+    expect(await newPassword(page).evaluate((element, typed) => element.value === typed, password), "the first field is unchanged").toBe(true);
+    expect(await newPasswordAgain(page).evaluate((element, typed) => element.value === typed, password), "the second field is unchanged").toBe(true);
+    releaseUse();
+    await expect(page.getByRole("heading", { name: DONE_HEADING })).toBeVisible();
+    expect(uses.length, "one use").toBe(1);
+    expect(uses[0].password === password, "the password sent is the one typed").toBe(true);
+  });
+
+  test("Held password, then a refused password: the fields are editable again once the reply is in", async ({ page }, testInfo) => {
+    let releaseUse;
+    const useHeld = new Promise((resolve) => { releaseUse = resolve; });
+    await mock(page, READ_PATH, [accountReply(Date.now() + 3_600_000)]);
+    await mock(page, USE_PATH, [async (route) => { await useHeld; await route.fulfill(refusalReply("invalid_input", { status: 400, field: "password" })); }]);
+    await openRecover(page, testInfo);
+    await enterCode(page, madeUpCode());
+    await expect(accountLead(page)).toBeVisible();
+    await setPassword(page, madePassword());
+    await expect(newPassword(page)).toHaveAttribute("readonly", "");
+    releaseUse();
+    await expect(newPassword(page)).toBeFocused();
+    await expect(newPassword(page)).not.toHaveAttribute("readonly");
+    await expect(newPasswordAgain(page)).not.toHaveAttribute("readonly");
+    await newPassword(page).fill(madePassword());
+  });
+
   test("Use a different code while Set password is sending: the late reply is dropped, and step one stays", async ({ page }, testInfo) => {
     let releaseUse;
     const useHeld = new Promise((resolve) => { releaseUse = resolve; });

@@ -576,18 +576,50 @@ describe("refusals (D-4, D-5, D-8, D-19; criteria 8, 9, 10, 12; deferred I4)", {
     expect(await accounts(ann.installed)).toBe(before);
   });
 
-  it("Weak password: one equal to the secret's email (ignoring case and spaces) or too short answers invalid_input naming password, uncounted, without asking the object", async () => {
+  it("Weak password: with the correct code, one equal to the secret's email (ignoring case and spaces) or too short or too long answers invalid_input naming password, uncounted, without asking the object", async () => {
     const ann = await administrator("weak");
     const issued = await issue(ann.email);
     const target = withSecret(ann.installed, issued.text);
     ann.installed.calls.clear();
-    // The first two pass the schema and break the handler's own rule (passwordRules with the secret's
-    // email); "short" is refused by the schema's length rule at the router. Both are uncounted.
-    for (const password of ["ann@acme.test", " ANN@Acme.test ", "short"]) {
+    // The schema holds no password rule (only present and bounded): each breaks the handler's rules
+    // (passwordRules with the secret's email), checked only after the code matched.
+    for (const password of ["ann@acme.test", " ANN@Acme.test ", "short", "x".repeat(129)]) {
       expect(await answer(await use(target, issued.code, password), [issued.code])).toEqual({ status: 400, code: "invalid_input", field: "password" });
     }
     expect(ann.installed.calls.size).toBe(0);
     expect(await counted(ann.installed)).toBe(0);
+    // The refused passwords left nothing behind: the same code then works with a good password.
+    const password = newPassword();
+    expect((await use(target, issued.code, password)).status).toBe(200);
+    expect((await signIn(ann.installed.env, ann.email, password)).status).toBe(200);
+  });
+
+  it("No email probe (D-8): with a wrong code, a password equal to the secret's email, a weak one and a good one each answer the same counted admin_recovery_code_wrong, one attempt each, and no password is hashed", async () => {
+    const ann = await administrator("probe");
+    const issued = await issue(ann.email);
+    const target = withSecret(ann.installed, issued.text);
+    const before = await accounts(ann.installed);
+    ann.installed.calls.clear();
+    hashQueue.resetPeak();
+    const passwords = ["ann@acme.test", " ANN@Acme.test ", "short", "x".repeat(129), newPassword()];
+    for (const [index, password] of passwords.entries()) {
+      const wrong = throwawayCode();
+      // Each from its own address, so no per-address wait answers instead of the comparison.
+      const address = `198.51.100.${40 + index}`;
+      expect(await answer(await use(target, wrong, password, { address }), [wrong, password])).toEqual({ status: 403, code: "admin_recovery_code_wrong" });
+      expect(await counted(ann.installed)).toBe(index + 1);
+    }
+    expect([...ann.installed.calls.entries()]).toEqual([["adminRecoveryAttempt", passwords.length]]);
+    expect(hashQueue.stats().peakActive).toBe(0);
+    expect(await accounts(ann.installed)).toBe(before);
+    // The schema's own refusal (an empty or over-long password) comes before the code is compared,
+    // uncounted, and is the same for a wrong code and the right one: it depends on nothing secret.
+    for (const password of ["", "x".repeat(1025)]) {
+      const wrong = throwawayCode();
+      expect(await answer(await use(target, wrong, password), [wrong])).toEqual({ status: 400, code: "invalid_input", field: "password" });
+      expect(await answer(await use(target, issued.code, password), [issued.code])).toEqual({ status: 400, code: "invalid_input", field: "password" });
+    }
+    expect(await counted(ann.installed)).toBe(passwords.length);
   });
 
   it("Origin: the read and the use without the app's header, and from another origin, answer origin_refused, nothing counted or written (criterion 10)", async () => {

@@ -103,41 +103,45 @@ const OPTIONS = new Set(["email", "name", "url"]);
  * value that is another option, an invalid email or a url that is not an https address.
  */
 export function parseRecoverArgs(argv) {
-  const given = {};
-  for (let index = 0; index < argv.length; index += 1) {
-    const token = argv[index];
+  // The options read so far, by name; the tokens still to read, taken from the front.
+  const given = new Map();
+  const rest = [...argv];
+  while (rest.length > 0) {
+    const token = rest.shift();
     if (typeof token !== "string" || !token.startsWith("--")) return { error: true };
     const equals = token.indexOf("=");
     const key = token.slice(2, equals === -1 ? undefined : equals);
-    if (!OPTIONS.has(key) || Object.hasOwn(given, key)) return { error: true };
+    if (!OPTIONS.has(key) || given.has(key)) return { error: true };
     let value;
     if (equals === -1) {
-      value = argv[index + 1];
+      value = rest.shift();
       if (value === undefined || value.startsWith("--")) return { error: true };
-      index += 1;
     } else {
       value = token.slice(equals + 1);
     }
     if (value.trim() === "") return { error: true };
-    given[key] = value;
+    given.set(key, value);
   }
-  if (given.email === undefined || given.name === undefined) return { error: true };
+  const name = given.get("name");
+  const givenEmail = given.get("email");
+  const givenUrl = given.get("url");
+  if (givenEmail === undefined || name === undefined) return { error: true };
   // A Worker name with spaces around it, or one Wrangler could read as a flag, is refused.
-  if (given.name !== given.name.trim() || given.name.startsWith("-")) return { error: true };
-  const email = normaliseEmail(given.email);
+  if (name !== name.trim() || name.startsWith("-")) return { error: true };
+  const email = normaliseEmail(givenEmail);
   if (!isLightlyValidEmail(email)) return { error: true };
   let url;
-  if (given.url !== undefined) {
+  if (givenUrl !== undefined) {
     let parsed;
     try {
-      parsed = new URL(given.url);
+      parsed = new URL(givenUrl);
     } catch {
       return { error: true };
     }
     if (parsed.protocol !== "https:") return { error: true };
     url = parsed.origin;
   }
-  return { email, name: given.name, url };
+  return { email, name, url };
 }
 
 /**
