@@ -1,0 +1,66 @@
+- id: "1"
+  title: The log and its read
+  description: >-
+    The append-only activity_log table with its one writer and reader in the installation object, the shared kinds,
+    schemas and words, the administrator-only GET route, and the sweeps showing nothing edits or removes an entry.
+    Owns criteria 12, 13 and 18.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Proposed, awaiting rulings: build only after the freeze. Builds to D-1, D-4 (the function), D-6, D-7, D-8, D-10,
+    D-14, D-16. No operation writes an entry in this spec. New table only, created if absent, so nothing is re-created.
+    Every test that lists the installation's operations (account-store.test.ts) and the route-class and declaration
+    sweeps gain the new read.
+- id: "2"
+  title: Sign-in, set-up and recovery events
+  description: >-
+    Entries for sign-in, failed sign-in (grouped per network address, account and reason each minute), sign-out,
+    sign out everywhere else, set-up, an accepted invitation and the administrator recovery code's issue, use and
+    wrong codes. Owns criteria 2, 6, 7, 8 and 14.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Proposed, awaiting rulings: build only after the freeze. Builds to D-2, D-3, D-4, D-5, D-6, D-12. Needs spec 1.
+    Kevin's: D-3, D-4, D-5, D-12. No new await in any operation; each entry in the deciding step. Existing tests change
+    only where they count rows an entry now adds. Deferred rows I4 to I9, I13 and the sign-in parts of I1, I10 to I12.
+- id: "3"
+  title: Account, credential, link and project events
+  description: >-
+    Entries for password, two-step, invitation, reset link, account, role, project and membership changes with the
+    gate's actor, and the test that searches the stored log for every secret. Owns criteria 3, 4, 5 and 11.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Proposed, awaiting rulings: build only after the freeze. Builds to D-2, D-6, D-15. Needs spec 2. Installation.ts
+    passes admitted.actor to the stores that ignore it today. Deferred rows I1, I2, I3 and the rest of I10 to I12.
+- id: "4"
+  title: The Activity page
+  description: >-
+    Administration's third section at /administration/activity: filters, the table with Time, Who, What and Detail,
+    the marks, and older entries. Owns criteria 1 and 9.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Proposed, awaiting rulings: build only after the freeze. Builds to D-7, D-9, D-10, D-18, D-19. Needs specs 1 to 3.
+    Browser files activity, administration, admin-projects and project-members together in one invocation per
+    browser project, alone on the machine.
+- id: "5"
+  title: The CSV export
+  description: >-
+    Export CSV through the read route, 500 entries a request with the applied filters, with the formula guard, built
+    and saved in the browser. Owns criteria 10, 15 and 16.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Proposed, awaiting rulings: build only after the freeze. Builds to D-11 (Kevin's), D-16, D-19. Needs spec 4.
+- id: "6"
+  title: The export on Cloudflare
+  description: >-
+    A seed route present only in an acceptance build, and one deployed run exporting 100,000 entries through the real
+    page on a throwaway Worker. Owns criterion 17.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Proposed, awaiting rulings: build only after the freeze. Builds to D-17 (Kevin's). Needs specs 1 to 5 merged.
+    Part of the story; the deployed run happens only with Kevin's go-ahead at the time, from his workstation, on the
+    "PhySec Site Studio" test account; the session never prints, stores or reports a password, code, key or cookie.
