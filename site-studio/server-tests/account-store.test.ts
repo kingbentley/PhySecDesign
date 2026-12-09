@@ -6,6 +6,7 @@ import { toBase64 } from "../server/auth/password";
 import { newSessionToken, pendingCookieName, sessionCookieName, sessionTokenHash } from "../server/auth/session";
 import { stepAt, totpAt } from "../server/auth/totp";
 import { accountProfileInput, changeNameInput, changePasswordInput } from "../server/installation/accountStore";
+import { ADMIN_RECOVERY_CURRENT_TABLE, ADMIN_RECOVERY_REPLACED_TABLE, ADMIN_RECOVERY_USED_TABLE } from "../server/installation/adminRecoveryStore";
 import { ACCOUNT_ROUTES, TWO_STEP_ROUTES, accountSessionsInput, endOtherSessionsInput, type Installation } from "../server/installation/Installation";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import {
@@ -1196,7 +1197,24 @@ describe("restore (standing rule 9)", () => {
     const changed = await changePasswordAt(name, s1.cookies, a, T0 + SECOND);
     valueOf(await nameAt(name, changed.cookies, a, "Dana Renamed", T0 + 2 * SECOND));
     valueOf(await checkAt(name, changed.cookies, T0 + 3 * SECOND, { accountId: a }));
-    const tables = [USERS_TABLE, SESSIONS_TABLE, SESSION_DETAILS_TABLE, SESSION_ROTATIONS_TABLE, ACCOUNT_PASSWORD_TICKETS_TABLE, MARKER_FLOORS_TABLE];
+    // Story 1.13 (D-16): the administrator recovery code's current, replaced and used fingerprints.
+    await runInDurableObject(stubFor(name), (_instance, state) => {
+      const fingerprint = () => [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+      state.storage.sql.exec(`INSERT INTO ${ADMIN_RECOVERY_CURRENT_TABLE} (id, fingerprint, email, expires_at) VALUES (1, ?, ?, ?)`, fingerprint(), EMAIL, T0 + HOUR);
+      state.storage.sql.exec(`INSERT INTO ${ADMIN_RECOVERY_REPLACED_TABLE} (fingerprint, replaced_at) VALUES (?, ?)`, fingerprint(), T0);
+      state.storage.sql.exec(`INSERT INTO ${ADMIN_RECOVERY_USED_TABLE} (fingerprint, account_id, used_at) VALUES (?, ?, ?)`, fingerprint(), a, T0);
+    });
+    const tables = [
+      USERS_TABLE,
+      SESSIONS_TABLE,
+      SESSION_DETAILS_TABLE,
+      SESSION_ROTATIONS_TABLE,
+      ACCOUNT_PASSWORD_TICKETS_TABLE,
+      MARKER_FLOORS_TABLE,
+      ADMIN_RECOVERY_CURRENT_TABLE,
+      ADMIN_RECOVERY_REPLACED_TABLE,
+      ADMIN_RECOVERY_USED_TABLE,
+    ];
     const snapshot = () => runInDurableObject(stubFor(name), (_instance, state) => JSON.stringify(tables.map((table) => state.storage.sql.exec(`SELECT * FROM ${table} ORDER BY 1`).toArray())));
     // Each holds a row here.
     for (const table of tables) expect(await countOf(name, table), table).toBeGreaterThan(0);
@@ -1210,6 +1228,9 @@ describe("restore (standing rule 9)", () => {
       "accountProfile",
       "accountSessions",
       "addProjectMember",
+      "adminRecoveryAttempt",
+      "adminRecoveryInfo",
+      "adminRecoveryUse",
       "admit",
       "cancelInvitation",
       "cancelResetLink",

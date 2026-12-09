@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
-import { removeQuietly, RUN_ID_PATTERN, varsFile, wranglerEnvironment } from "../browser-tests/serve.mjs";
+import { adminRecoveryVarsLine, removeQuietly, RUN_ID_PATTERN, varsFile, wranglerEnvironment } from "../browser-tests/serve.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -57,6 +57,75 @@ describe("browser-tests/serve.mjs", () => {
     assert.match(result.stderr, /Usage: node browser-tests\/serve\.mjs <project> <port> <run>/);
   });
 
+  // Story 1.13, spec 4 (D-13): the second sign-in server of each project gets this run's
+  // ADMIN_RECOVERY, built from a made-up hash here; Wrangler never sees any ADMIN_RECOVERY* name.
+  // A copy of the line rule of dotenv, which Wrangler bundles to read `--env-file` (no dotenv package
+  // is installed here): a name, `=`, and a single-quoted value taken verbatim, with no escapes. Taken
+  // as Wrangler 4.164.0 bundles it; the real recovery in recover.spec.mjs is the end-to-end check.
+  const DOTENV_LINE = /^\s*(?:export\s+)?([\w.-]+)(?:\s*=\s*?|:\s+?)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?\s*(?:#.*)?$/m;
+  const parseVarsLine = (line) => {
+    const match = DOTENV_LINE.exec(line);
+    if (!match) return null;
+    const raw = (match[2] ?? "").trim();
+    const quote = raw[0];
+    return { name: match[1], value: /^['"`]$/.test(quote) && raw.endsWith(quote) ? raw.slice(1, -1) : raw };
+  };
+  const recoveryJson = (overrides = {}) => JSON.stringify({ v: 1, email: "recover-admin-0123456789abcdef-chromium@harbourside.example", codeHash: "ab".repeat(32), expiresAt: 1_800_000_000_000, ...overrides });
+
+  it("writes ADMIN_RECOVERY single-quoted, and the line parses back to the same JSON (D-13)", () => {
+    const json = recoveryJson();
+    const line = adminRecoveryVarsLine(json);
+    assert.equal(line, `ADMIN_RECOVERY='${json}'
+`);
+    const parsed = parseVarsLine(line);
+    assert.deepEqual(parsed, { name: "ADMIN_RECOVERY", value: json });
+    assert.deepEqual(JSON.parse(parsed.value), JSON.parse(json));
+  });
+
+  it("refuses an ADMIN_RECOVERY_FOR_TESTS that is not exactly the secret's shape, without repeating it", () => {
+    const bad = [
+      "",
+      "not json",
+      "[]",
+      recoveryJson({ v: 2 }),
+      recoveryJson({ extra: 1 }),
+      recoveryJson({ codeHash: "AB".repeat(32) }),
+      recoveryJson({ codeHash: "ab".repeat(31) }),
+      recoveryJson({ expiresAt: 0 }),
+      recoveryJson({ expiresAt: 1.5 }),
+      recoveryJson({ expiresAt: "1800000000000" }),
+      recoveryJson({ email: "it's@harbourside.example" }),
+      recoveryJson({ email: "a\nb@harbourside.example" }),
+      recoveryJson({ email: "Upper@harbourside.example" }),
+      recoveryJson({ email: "no-at-sign" }),
+      JSON.stringify({ v: 1, email: "a@b.example", codeHash: "ab".repeat(32) }),
+    ];
+    for (const value of bad) {
+      assert.throws(() => adminRecoveryVarsLine(value), (error) => {
+        assert.ok(!value || !error.message.includes(value), "the message does not repeat the value");
+        return true;
+      }, value);
+    }
+  });
+
+  it("gives Wrangler no ADMIN_RECOVERY* name, exact, suffixed or in any case (D-13)", () => {
+    const env = {
+      PATH: "/usr/bin",
+      ADMIN_RECOVERY: "a",
+      ADMIN_RECOVERY_FOR_TESTS: "b",
+      ADMIN_RECOVERY_CODE_FOR_TESTS_CHROMIUM: "c",
+      ADMIN_RECOVERY_JSON_FOR_TESTS_WEBKIT_IPHONE: "d",
+      admin_recovery_email_for_tests_chromium: "e",
+      ADMIN_RECOVERYX: "f",
+      // Not recovery values: other names that merely contain it, or fall short of it, are kept.
+      MY_ADMIN_RECOVERY: "kept",
+      ADMIN_RECOVER: "kept too",
+    };
+    const out = wranglerEnvironment(env);
+    for (const name of Object.keys(out)) assert.doesNotMatch(name, /^ADMIN_RECOVERY/i, `${name} reached Wrangler's environment`);
+    assert.deepEqual(out, { PATH: "/usr/bin", MY_ADMIN_RECOVERY: "kept", ADMIN_RECOVER: "kept too", WRANGLER_SEND_METRICS: "false" });
+  });
+
   it("names a vars file for each server and run inside browser-tests/.local/<server>/ (C8)", () => {
     const file = varsFile(root, "chromium", "0123456789abcdef");
     assert.equal(file, path.join(root, "browser-tests", ".local", "chromium", "run-0123456789abcdef.vars"));
@@ -97,6 +166,49 @@ describe("browser-tests/playwright.config.mjs", () => {
       rmSync(another, { force: true });
       if (!hadFixed) rmSync(fixed, { force: true });
     }
+  });
+
+  it("makes each project's administrator recovery email, code and secret once per run, the JSON's hash that of the code (D-13)", () => {
+    // The check runs inside the child, which prints only "ok" or what failed: never a code or hash.
+    const configUrl = new URL("../browser-tests/playwright.config.mjs", import.meta.url).href;
+    const scriptUrl = new URL("../scripts/recover-administrator.mjs", import.meta.url).href;
+    const env = { ...process.env, BROWSER_TESTS_RUN_ID: randomBytes(8).toString("hex") };
+    delete env.TEST_WORKER_INDEX;
+    for (const name of Object.keys(env)) if (/^ADMIN_RECOVERY/i.test(name) || name === "BROWSER_TESTS_RUN_START") delete env[name];
+    const script = `
+      const before = Date.now();
+      const config = await import(${JSON.stringify(configUrl)});
+      const { recoveryCodeHash } = await import(${JSON.stringify(scriptUrl)});
+      const problems = [];
+      const seen = new Set();
+      for (const project of ["chromium", "webkit-iphone"]) {
+        const first = config.adminRecoveryForTests(project);
+        const again = await import(${JSON.stringify(configUrl)} + "?again").then((module) => module.adminRecoveryForTests(project));
+        const secret = JSON.parse(first.json);
+        if (Object.keys(secret).sort().join() !== "codeHash,email,expiresAt,v" || secret.v !== 1) problems.push(project + ": keys");
+        if (secret.email !== first.email || first.email !== \`recover-admin-\${process.env.BROWSER_TESTS_RUN_ID}-\${project}@harbourside.example\`) problems.push(project + ": email");
+        if (secret.codeHash !== recoveryCodeHash(first.code)) problems.push(project + ": hash");
+        if (!/^[A-HJ-NP-Z2-9]{24}$/.test(first.code)) problems.push(project + ": code shape");
+        const start = Number(process.env.BROWSER_TESTS_RUN_START);
+        if (!(start >= before && start <= Date.now()) || secret.expiresAt !== start + 65 * 60_000 || first.expiresAt !== secret.expiresAt) problems.push(project + ": expiry");
+        if (again.code !== first.code || again.json !== first.json) problems.push(project + ": not kept for the run");
+        seen.add(first.code);
+      }
+      if (seen.size !== 2) problems.push("projects share a code");
+      // Only each project's second sign-in server is given its project's secret (D-13); every other
+      // server gets an empty value.
+      for (const server of config.default.webServer) {
+        const given = server.env.ADMIN_RECOVERY_FOR_TESTS;
+        const owner = ["chromium", "webkit-iphone"].find((project) => server.command.includes(" " + project + "-signin-b "));
+        const wanted = owner ? config.adminRecoveryForTests(owner).json : "";
+        if (given !== wanted) problems.push("a server's recovery secret is not its own: " + server.command.split(" ")[2]);
+      }
+      if (config.default.webServer.filter((server) => server.env.ADMIN_RECOVERY_FOR_TESTS !== "").length !== 2) problems.push("not exactly two servers have a secret");
+      process.stdout.write(problems.length ? problems.join("; ") : "ok");
+    `;
+    const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], { cwd: root, env, encoding: "utf8", timeout: 120_000, windowsHide: true });
+    assert.equal(result.status, 0);
+    assert.equal(result.stdout, "ok");
   });
 
   it("replaces an inherited run id that is not one, so it never reaches a path the exit hook removes (review layer, round 1)", () => {

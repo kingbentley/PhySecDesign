@@ -16,9 +16,6 @@ const USE_URL = '/api/v1/reset-links/use';
 export const RESET_READ_TIMEOUT_MS = 10000;
 export const RESET_USE_TIMEOUT_MS = 30000;
 
-/** The page's fields, in page order: the order a field check's focus follows. */
-export const RESET_FIELDS = ['password', 'passwordAgain'];
-
 /** The reset page's texts (wording.md, "Reset page"). */
 export const RESET_MESSAGES = {
   unusable: REFUSALS.reset_link_unusable.message,

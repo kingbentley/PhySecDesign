@@ -15,7 +15,7 @@ import {
   ROUTES,
   sessionReply,
 } from "../shared/routes";
-import { normalisePassword } from "../shared/setup";
+import { normalisePassword, normaliseSetupCode } from "../shared/setup";
 import { markerCookieName } from "../server/auth/marker";
 import { HASH_QUEUE_MAX_WAITING, hashPassword, hashQueue, verifyPassword, type PasswordHash } from "../server/auth/password";
 import { sessionCookieName, sha256Hex } from "../server/auth/session";
@@ -591,6 +591,19 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       linkId?: string;
       /** A reset link's secret, for story 1.11's reset read and use (spec 2). Made by the issue route; never written down. */
       resetSecret?: string;
+      /** A throwaway administrator recovery code, for story 1.13's read and use (spec 3). Made here at run time; never written down. */
+      recoveryCode?: string;
+    }
+    /**
+     * Puts an ADMIN_RECOVERY secret naming the administrator into the installation's environment, as
+     * the recovery command would (story 1.13, spec 3), and answers its throwaway code.
+     */
+    async function sweepRecoveryCode(admin: Admin): Promise<string> {
+      const symbols = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      const code = [...crypto.getRandomValues(new Uint8Array(24))].map((byte) => symbols[byte & 31]).join("");
+      const codeHash = await sha256Hex(normaliseSetupCode(code));
+      (admin.installed.env as { ADMIN_RECOVERY?: string }).ADMIN_RECOVERY = JSON.stringify({ v: 1, email: ADMIN_EMAIL, codeHash, expiresAt: Date.now() + 50 * 60_000 });
+      return code;
     }
     const prepare: Partial<Record<RouteId, (admin: Admin) => Promise<TwoStepPrepared>>> = {
       twoStepConfirm: async (admin) => {
@@ -658,6 +671,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       // Story 1.11, spec 2: a reset link issued for the standard copy, then read or used by its secret.
       resetLinkRead: async (admin) => ({ setupId: "", code: "", resetSecret: await sweepResetSecret(admin) }),
       resetLinkUse: async (admin) => ({ setupId: "", code: "", resetSecret: await sweepResetSecret(admin) }),
+      adminRecoveryRead: async (admin) => ({ setupId: "", code: "", recoveryCode: await sweepRecoveryCode(admin) }),
+      adminRecoveryUse: async (admin) => ({ setupId: "", code: "", recoveryCode: await sweepRecoveryCode(admin) }),
       // Story 1.11, spec 3: the standard copy's two-step reset, with a two-step row written for it
       // directly (no secret is ever decrypted), and a requirement for it at its first version.
       accountTwoStepReset: async (admin) => {
@@ -774,6 +789,9 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       invitationCancel: (_secret, _installed, two) => ({ accountId: two.accountId, linkId: two.linkId }),
       resetLinkRead: (_secret, _installed, two) => ({ secret: two.resetSecret }),
       resetLinkUse: (_secret, _installed, two) => ({ secret: two.resetSecret, password: NEW_PASSWORD }),
+      // Story 1.13, spec 3: an administrator recovery code put into the environment for the administrator.
+      adminRecoveryRead: (_secret, _installed, two) => ({ code: two.recoveryCode }),
+      adminRecoveryUse: (_secret, _installed, two) => ({ code: two.recoveryCode, password: NEW_PASSWORD }),
       accountTwoStepReset: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.userId }),
       accountTwoStepRequire: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.userId, required: true, version: 1 }),
     };
@@ -848,6 +866,11 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
     // Story 1.11, spec 2: the read reaches only the link's read; the use reads it and then uses it.
     expect(reaching("resetLinkInfo")).toEqual(["resetLinkRead", "resetLinkUse"]);
     expect(reaching("useResetLink")).toEqual(["resetLinkUse"]);
+    // Story 1.13, spec 3: the read and the use each count an attempt and read the code's account;
+    // only the use uses the code.
+    expect(reaching("adminRecoveryAttempt")).toEqual(["adminRecoveryRead", "adminRecoveryUse"]);
+    expect(reaching("adminRecoveryInfo")).toEqual(["adminRecoveryRead", "adminRecoveryUse"]);
+    expect(reaching("adminRecoveryUse")).toEqual(["adminRecoveryUse"]);
     // Story 1.11, spec 3: the two-step reset and the requirement reach their own operation only.
     expect(reaching("resetAccountTwoStep")).toEqual(["accountTwoStepReset"]);
     expect(reaching("requireAccountTwoStep")).toEqual(["accountTwoStepRequire"]);

@@ -59,6 +59,14 @@ import {
   type ResetLinkIssued,
 } from "./resetLinkStore";
 import { linkIdField } from "../../shared/resetLink";
+import {
+  adminRecoveryAttemptInput,
+  adminRecoveryInfoInput,
+  AdminRecoveryStore,
+  adminRecoveryUseInput,
+  type AdminRecoveryAttemptCounted,
+  type AdminRecoveryInfo,
+} from "./adminRecoveryStore";
 import { accountVersionField, installationRole, type AccountDetailReply, type AccountEntry, type AccountsReply } from "../../shared/accounts";
 import { Gate, gateField, type Admitted, type GateInput } from "./gate";
 import { MembershipStore } from "./membershipStore";
@@ -101,7 +109,9 @@ import {
 // administration (accountAdminStore.ts) and each account's version; from story 1.10 each account's
 // last sign-in, the Users read, the detail read, and the administrator's rename, email change and
 // sign out everywhere; from story 1.11 password reset links (resetLinkStore.ts) and cancelling one
-// invitation or reset link by its link id, and an administrator's two-step reset and requirement.
+// invitation or reset link by its link id, and an administrator's two-step reset and requirement;
+// from story 1.13 the administrator recovery code's current, replaced and used fingerprints
+// (adminRecoveryStore.ts), counted in set-up's tables.
 
 /**
  * The routes `admit` serves (story 1.8, D-2): the gate's test routes (D-6). Story 2.1's project-room
@@ -272,6 +282,8 @@ export class Installation extends ObjectBase<Env> {
   readonly accountAdmin: AccountAdminStore;
   /** Password reset links (story 1.11, D-1). */
   readonly resetLinks: ResetLinkStore;
+  /** The administrator recovery code (story 1.13, spec 2): fingerprints only, never a code. */
+  readonly adminRecovery: AdminRecoveryStore;
   /**
    * Test build only (story 1.8, D-6): the actors `admit` recorded for the `testProjectChange` route,
    * in order, in memory, so a test reads back what was stored (criterion 17). Always empty in a
@@ -315,6 +327,9 @@ export class Installation extends ObjectBase<Env> {
     // and the reset link store, whose links it issues and cancels (story 1.11).
     // The two-step store, whose rows a two-step reset deletes (story 1.11, D-13).
     this.accountAdmin = new AccountAdminStore(ctx.storage, this.signIn, this.invitations, this.resetLinks, this.twoStep);
+    // The administrator recovery code (story 1.13, spec 2), after every store whose rows a use changes:
+    // set-up's counting tables and users, sessions and markers, two-step rows and reset links.
+    this.adminRecovery = new AdminRecoveryStore(ctx.storage, this.setup, this.signIn, this.twoStep, this.resetLinks);
 
     this.ops.set("status", {
       run: (): InstallationStatus => {
@@ -702,6 +717,32 @@ export class Installation extends ObjectBase<Env> {
       run: (raw): Promise<Record<string, never>> => {
         const input = parseOperationInput(useResetLinkInput, raw);
         return this.resetLinks.use(input, Date.now(), () => Date.now());
+      },
+    });
+
+    // Story 1.13, spec 2 (D-3 to D-7, D-19): the administrator recovery code, public operations with
+    // no gate. None receives a code: the Worker passes the ADMIN_RECOVERY secret's hash, email and
+    // expiry. The attempt counts in set-up's tables before the Worker answers the code (never retried
+    // after a bare reset); the info writes nothing, so it may be retried; the use writes, is never
+    // retried, and decides in one step after its one await with the real clock as its deciding clock.
+    this.ops.set("adminRecoveryAttempt", {
+      run: (raw): AdminRecoveryAttemptCounted => {
+        const input = parseOperationInput(adminRecoveryAttemptInput, raw);
+        return this.adminRecovery.attempt(input, Date.now());
+      },
+    });
+
+    this.ops.set("adminRecoveryInfo", {
+      run: (raw): AdminRecoveryInfo => {
+        const input = parseOperationInput(adminRecoveryInfoInput, raw);
+        return this.adminRecovery.info(input, Date.now());
+      },
+    });
+
+    this.ops.set("adminRecoveryUse", {
+      run: (raw): Promise<Record<string, never>> => {
+        const input = parseOperationInput(adminRecoveryUseInput, raw);
+        return this.adminRecovery.use(input, Date.now(), () => Date.now());
       },
     });
 

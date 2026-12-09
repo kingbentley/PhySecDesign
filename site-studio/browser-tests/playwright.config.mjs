@@ -2,7 +2,8 @@ import { randomBytes, randomInt } from "node:crypto";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
-import { RUN_ID_PATTERN, removeQuietly, varsFile } from "./serve.mjs";
+import { ADMIN_RECOVERY_TEST_LIFE_MS, RUN_ID_PATTERN, removeQuietly, varsFile } from "./serve.mjs";
+import { generateRecoveryCode, recoveryCodeHash, recoverySecretValue } from "../scripts/recover-administrator.mjs";
 
 // Browser tests (story 1.2, K24, standing rule 15): the built app served locally by Cloudflare's
 // runtime, in desktop Chromium and in WebKit with an iPhone profile. Each server has its own empty
@@ -30,10 +31,13 @@ const PROJECTS = [
   { name: "webkit-iphone", port: 8792, signInPorts: [8795, 8796], use: { ...devices["iPhone 15"] } },
 ];
 
-/** Every server: `id` names its state folder and its set-up code's variable. */
+/**
+ * Every server: `id` names its state folder and its set-up code's variable. `recovery` names the
+ * project whose administrator recovery secret the server gets: the second sign-in server's only (D-13).
+ */
 const SERVERS = PROJECTS.flatMap((project) => [
   { id: project.name, port: project.port },
-  ...project.signInPorts.map((port, index) => ({ id: `${project.name}-signin-${"ab"[index]}`, port })),
+  ...project.signInPorts.map((port, index) => ({ id: `${project.name}-signin-${"ab"[index]}`, port, recovery: index === 1 ? project.name : null })),
 ]);
 
 const origin = (port) => `https://127.0.0.1:${port}`;
@@ -51,6 +55,40 @@ for (const server of SERVERS) {
   process.env[setupCodeVariable(server.id)] ??= generatedCode();
   // Every server gets a key, so two-step verification is available on each (story 1.5).
   process.env[deploymentKeyVariable(server.id)] ??= randomBytes(32).toString("base64url");
+}
+
+// Story 1.13 (D-13): one administrator recovery code per project and run, for recover.spec.mjs's one
+// real recovery on the project's second sign-in server. Made as the recovery command makes one
+// (its own generator, hash and secret value), with an expiry of the run's start plus 65 minutes,
+// inside the server's 70-minute clock tolerance. The email, the code and the secret's JSON are kept
+// in this process's environment, like the set-up codes (`??=`, so every load of this file and every
+// worker agrees). Only the JSON goes to a server: the second sign-in server's ADMIN_RECOVERY_FOR_TESTS
+// below, which serve.mjs writes to that server's vars file. The code itself is never written anywhere.
+process.env.BROWSER_TESTS_RUN_START ??= String(Date.now());
+for (const project of PROJECTS) {
+  const suffix = project.name.replace(/-/g, "_").toUpperCase();
+  const email = (process.env[`ADMIN_RECOVERY_EMAIL_FOR_TESTS_${suffix}`] ??= `recover-admin-${RUN_ID}-${project.name}@harbourside.example`);
+  const code = (process.env[`ADMIN_RECOVERY_CODE_FOR_TESTS_${suffix}`] ??= generateRecoveryCode());
+  process.env[`ADMIN_RECOVERY_JSON_FOR_TESTS_${suffix}`] ??= recoverySecretValue({
+    email,
+    codeHash: recoveryCodeHash(code),
+    expiresAt: Number(process.env.BROWSER_TESTS_RUN_START) + ADMIN_RECOVERY_TEST_LIFE_MS,
+  });
+}
+
+/**
+ * This run's administrator recovery values for a project (D-13): `{ email, code, json, expiresAt }`.
+ * The code exists only in this process's environment; a caller never prints it.
+ */
+export function adminRecoveryForTests(projectName) {
+  const project = PROJECTS.find((candidate) => candidate.name === projectName);
+  if (!project) throw new Error(`No project named ${projectName}.`);
+  const suffix = project.name.replace(/-/g, "_").toUpperCase();
+  const email = process.env[`ADMIN_RECOVERY_EMAIL_FOR_TESTS_${suffix}`];
+  const code = process.env[`ADMIN_RECOVERY_CODE_FOR_TESTS_${suffix}`];
+  const json = process.env[`ADMIN_RECOVERY_JSON_FOR_TESTS_${suffix}`];
+  if (!email || !code || !json) throw new Error("No administrator recovery values for this project: run through playwright.config.mjs.");
+  return { email, code, json, expiresAt: JSON.parse(json).expiresAt };
 }
 
 /** The environment variable holding a server's set-up code for this run (a project's own server has the project's name). */
@@ -115,6 +153,8 @@ export default defineConfig({
     env: {
       SETUP_CODE_FOR_TESTS: process.env[setupCodeVariable(server.id)],
       DEPLOYMENT_KEY_FOR_TESTS: process.env[deploymentKeyVariable(server.id)],
+      // Empty for every other server, so a value inherited from elsewhere never reaches one (D-13).
+      ADMIN_RECOVERY_FOR_TESTS: server.recovery ? adminRecoveryForTests(server.recovery).json : "",
     },
     stdout: "ignore",
     stderr: "pipe",

@@ -99,3 +99,35 @@ test("a reset-like path leaves its address alone", async (t) => {
   assert.equal(location.search, "?x=1");
   assert.equal(history.replaceState.mock.callCount(), 0);
 });
+
+// Story 1.13, spec 4 (D-9, D-10): the recovery page's address. It is a link page (drawn before the
+// session read, whatever the session) but carries no secret: nothing is taken from the address,
+// nothing is replaced, and a changed fragment does not reload it.
+test("isRecoverPath is true for /recover and /recover/ only, and both are link pages", async (t) => {
+  const { isRecoverPath, isLinkPath, isResetPath, isInvitePath } = await loadAddress(t, { pathname: "/", hash: "" });
+  for (const pathname of ["/recover", "/recover/"]) {
+    assert.equal(isRecoverPath(pathname), true, pathname);
+    assert.equal(isLinkPath(pathname), true, pathname);
+    assert.equal(isResetPath(pathname), false, pathname);
+    assert.equal(isInvitePath(pathname), false, pathname);
+  }
+  for (const pathname of ["/recovery", "/recover/x", "/recover/other", "/Recover", "/", "/reset", "/invite", "/administration/recover"]) {
+    assert.equal(isRecoverPath(pathname), false, pathname);
+  }
+  assert.equal(isLinkPath("/recovery"), false);
+  assert.equal(isLinkPath("/recover/x"), false);
+});
+
+for (const pathname of ["/recover", "/recover/"]) {
+  test(`loading ${pathname} takes nothing from the address and never reloads on a fragment`, async (t) => {
+    const { invitationSecret, resetSecret, location, history, window } = await loadAddress(t, { pathname, search: "?x=1", hash: "#keep" });
+    assert.equal(invitationSecret(), null);
+    assert.equal(resetSecret(), null);
+    assert.equal(location.hash, "#keep");
+    assert.equal(location.search, "?x=1");
+    assert.equal(history.replaceState.mock.callCount(), 0);
+    location.hash = "#" + "d".repeat(43);
+    window.dispatchEvent(new Event("hashchange"));
+    assert.equal(location.reload.mock.callCount(), 0);
+  });
+}

@@ -19,15 +19,29 @@ export function isResetPath(pathname) {
   return pathname === '/reset' || pathname === '/reset/';
 }
 
-/** True for either link page's address: the pages shown before the session read. */
+/**
+ * True for the recovery page's address, with or without a trailing slash (story 1.13, D-9, D-10).
+ * It carries no secret: the administrator recovery code is typed into the page, so nothing is taken
+ * from this address or replaced in it.
+ */
+export function isRecoverPath(pathname) {
+  return pathname === '/recover' || pathname === '/recover/';
+}
+
+/** True for the pages shown before the session read: the two link pages and the recovery page. */
 export function isLinkPath(pathname) {
+  return isInvitePath(pathname) || isResetPath(pathname) || isRecoverPath(pathname);
+}
+
+/** True for a link page whose address carries a secret in its fragment: the invitation and the reset link. */
+function carriesSecret(pathname) {
   return isInvitePath(pathname) || isResetPath(pathname);
 }
 
 let secret = null;
 let kind = null;
 
-if (typeof location !== 'undefined' && isLinkPath(location.pathname)) {
+if (typeof location !== 'undefined' && carriesSecret(location.pathname)) {
   const fragment = location.hash;
   secret = fragment.length > 1 ? fragment.slice(1) : null;
   kind = isInvitePath(location.pathname) ? 'invite' : 'reset';
@@ -38,7 +52,7 @@ if (typeof location !== 'undefined' && isLinkPath(location.pathname)) {
 // not load again: reload it, and this module then takes and removes the new secret.
 if (typeof window !== 'undefined') {
   window.addEventListener('hashchange', () => {
-    if (isLinkPath(location.pathname) && location.hash.length > 1) location.reload();
+    if (carriesSecret(location.pathname) && location.hash.length > 1) location.reload();
   });
 }
 

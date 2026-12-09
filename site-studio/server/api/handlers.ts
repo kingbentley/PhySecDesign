@@ -4,6 +4,7 @@ import { refusalBody, type RefusalBody, type RefusalCode, REFUSALS } from "../..
 import { ROUTES } from "../../shared/routes";
 import { isWellFormedInvitationSecret, passwordRules } from "../../shared/invitation";
 import { isWellFormedResetLinkSecret } from "../../shared/resetLink";
+import { type AdminRecoverySecret, isWellFormedAdminRecoveryCode, parseAdminRecoverySecret } from "../../shared/adminRecovery";
 import { normaliseSetupCode, passwordEqualsEmail, type SetupState } from "../../shared/setup";
 import { markerCookieLine } from "../auth/marker";
 import {
@@ -24,7 +25,7 @@ import {
   sha256Hex,
 } from "../auth/session";
 import { deviceLabel } from "../auth/device";
-import { setupCodeFingerprint, setupCodesMatch } from "../auth/setupCode";
+import { adminRecoveryCodeMatches, setupCodeFingerprint, setupCodesMatch } from "../auth/setupCode";
 import { INSTALLATION_NAME, type Env } from "../env";
 import type { InstallationStatus } from "../installation/Installation";
 import type { Admitted, GateInput } from "../installation/gate";
@@ -50,6 +51,7 @@ import type { ProjectCreated, ProjectsListed } from "../installation/projectStor
 import type { AllProjectsReply, ProjectMember, ProjectMembersReply, ProjectReply } from "../../shared/projects";
 import type { AccountDetailReply, AccountEntry, AccountsReply, UsersReadEntry, UsersReadInvitation, UsersReadResetLink } from "../../shared/accounts";
 import type { ResetLinkInfo, ResetLinkIssued } from "../installation/resetLinkStore";
+import type { AdminRecoveryAttemptCounted, AdminRecoveryInfo } from "../installation/adminRecoveryStore";
 import type {
   AccountSessionsListed,
   OtherSessionsEnded,
@@ -117,6 +119,84 @@ export function installation(env: Env) {
 }
 
 type Refusal = { ok: false; status: number; body: RefusalBody };
+
+function invalidField(field: string): Refusal {
+  return { ok: false, status: REFUSALS.invalid_input.status, body: refusalBody("invalid_input", { field }) };
+}
+
+/** A code that matched, with the secret it matched and the attempt's ticket (story 1.13, D-11). */
+interface AdminRecoveryMatched {
+  ok: true;
+  secret: AdminRecoverySecret;
+  ticket: string;
+  info: AdminRecoveryInfo;
+}
+
+/**
+ * The checks the administrator recovery read and use share (story 1.13; D-5, D-8, D-11, D-19). The
+ * router has already checked the origin, the app's header and the input's schema, which holds no
+ * password rule (the use's password is only present, at most 1,024 UTF-16 units, NFKC; the use
+ * also refuses a full hash queue as busy first, uncounted). Then, in this order:
+ * 1. the ADMIN_RECOVERY secret parsed (absent, empty, not JSON or another `v` is
+ *    `admin_recovery_not_issued`, the object not asked);
+ * 2. the entered code normalised and of the command's shape (else `invalid_input`, field `code`,
+ *    uncounted; the shape is public, D-5);
+ * 3. the code compared here, in constant time, with the secret's hash, giving `matched`;
+ * 4. for the use and a matched code only, the password's rules with the secret's email, giving
+ *    `passwordRefused`; nothing is answered from it here;
+ * 5. the object's attempt with the secret's hash, email and expiry, `matched` and `passwordRefused`
+ *    (never retried after a bare reset; its refusals pass through). It refuses a code that is not
+ *    live (used, expired, replaced, clock) first, uncounted, whatever the password; then, for a live
+ *    matched code with `passwordRefused`, `invalid_input` naming `password`, uncounted and writing
+ *    nothing, so a weak password costs no attempt and leaves the code usable (D-5); otherwise it
+ *    counts, and a matched attempt is never refused by a wait or the cap (D-19);
+ * 6. an unmatched code is `admin_recovery_code_wrong`;
+ * 7. only a matched code reaches the info (read-only, so retried once after a bare reset; its
+ *    refusals pass through).
+ * Nothing that depends on the secret's email, and no password rule, runs before the compare, and the
+ * password plays no part for a wrong code: a wrong code answers the same counted refusal for every
+ * password the schema accepts (the schema's own refusal, of an empty or over-long password, is the
+ * same for every installation; PR 25 review round 1). A spent code, which still matches the secret's
+ * hash, gets its liveness refusal before the password's refusal can answer, so its holder learns
+ * nothing about the email either (PR 25 review round 2): the account is told apart only by a correct,
+ * live code (D-8). Once the code has matched, every password makes the same one attempt call, so a
+ * spent code's answer does not depend on the password; the cost, accepted, is that a weak password
+ * with a live code, answered before round 2 with no object call, now makes that one call, which is
+ * never retried, so a bare reset there gives a transient error instead of the password's refusal.
+ * The attempt answers a ticket before it knows whether the code matched, so
+ * nothing after it may run for an unmatched code: the info and the use are reached only through this
+ * function's matched answer. The code, its hash, the password and the secret are never logged or
+ * answered.
+ */
+async function adminRecoveryMatched(code: string, password: string | null, env: Env, context: RequestContext): Promise<Refusal | AdminRecoveryMatched> {
+  const secret = parseAdminRecoverySecret(env.ADMIN_RECOVERY);
+  if (!secret) return refused("admin_recovery_not_issued");
+  const normalised = normaliseSetupCode(code);
+  if (!isWellFormedAdminRecoveryCode(normalised)) return invalidField("code");
+
+  const matched = await adminRecoveryCodeMatches(normalised, secret.codeHash);
+  // Answered by the object, and only for a live code: a spent code is refused first (D-8, round 2).
+  const passwordRefused = matched && typeof password === "string" && !passwordRules(password, secret.email).every((rule) => rule.met);
+  const { namespace, id } = installation(env);
+  const presented = { fingerprint: secret.codeHash, email: secret.email, expiresAt: secret.expiresAt };
+  const attempt = await callObject<AdminRecoveryAttemptCounted>(namespace, id, "adminRecoveryAttempt", {
+    address: clientAddressKey(context.request),
+    ...presented,
+    matched,
+    // Sent only when true, so the read, a good password and a wrong code send the input an object
+    // still running the previous code accepts during a rollout (R11, AD-20).
+    ...(passwordRefused ? { passwordRefused } : {}),
+  });
+  if (!attempt.ok) return attempt;
+  // Backstop: an object that answered a ticket for a refused password (older code, a bug) never
+  // lets that password reach the hash; the liveness refusal has already answered first.
+  if (passwordRefused) return invalidField("password");
+  if (!matched) return refused("admin_recovery_code_wrong");
+
+  const info = await callObject<AdminRecoveryInfo>(namespace, id, "adminRecoveryInfo", presented, { idempotent: true });
+  if (!info.ok) return info;
+  return { ok: true, secret, ticket: attempt.value.ticket, info: info.value };
+}
 
 /**
  * The Worker's deployment key for an operation's input (story 1.5, D-22): `{ deploymentKey }` only
@@ -667,6 +747,53 @@ export const HANDLERS: RouteHandlers = {
 
     const usedLink = await callObject<Record<string, never>>(namespace, id, "useResetLink", { secretHash, passwordHash });
     if (!usedLink.ok) return usedLink;
+    return { ok: true, value: {} };
+  },
+
+  // Reading an administrator recovery code (story 1.13, spec 3; D-9, D-11). The router has already
+  // checked the origin and the app's header (standing rule 13), then the input (the code at most 256
+  // characters). The shared checks count an attempt (adminRecoveryMatched); a matched code answers
+  // the account it names, the installation's name and the code's expiry, and nothing else: never the
+  // code, its hash or the account's id. Its ticket is left unused and expires in 5 minutes.
+  async adminRecoveryRead(input, env, context) {
+    const checked = await adminRecoveryMatched(input.code, null, env, context);
+    if (!checked.ok) return checked;
+    const { name, email, installationName, expiresAt } = checked.info;
+    return { ok: true, value: { name, email, installationName, expiresAt } };
+  },
+
+  // Using an administrator recovery code (story 1.13, spec 3; D-6, D-8, D-11). The router has already
+  // checked the origin and the app's header, then the input (the password present, at most 1,024
+  // UTF-16 units and NFKC-normalised by its schema, with no strength rule). Order: a full hash queue
+  // is refused as busy before anything else, uncounted (deferred row I4); the shared checks (the
+  // secret, the code's shape, the compare, for a matched code the password's rules with the secret's
+  // email, the attempt, which refuses a spent code before it answers the password's refusal and
+  // counts nothing when it refuses, the info; see adminRecoveryMatched); the password hashed through the
+  // one queue; the object uses the code in one step with the attempt's ticket, never retried after a
+  // bare reset. It signs nobody in and sets no cookie.
+  async adminRecoveryUse(input, env, context) {
+    if (!hashQueue.hasRoom()) return refused("signin_busy");
+    const checked = await adminRecoveryMatched(input.code, input.password, env, context);
+    if (!checked.ok) return checked;
+
+    let passwordHash: CurrentPasswordHash;
+    try {
+      passwordHash = await hashPassword(input.password, context.request.signal);
+    } catch (error) {
+      if (error instanceof HashQueueBusy || context.request.signal.aborted) return busyOrGone();
+      throw error;
+    }
+
+    const { namespace, id } = installation(env);
+    const { secret, ticket } = checked;
+    const used = await callObject<Record<string, never>>(namespace, id, "adminRecoveryUse", {
+      fingerprint: secret.codeHash,
+      ticket,
+      email: secret.email,
+      expiresAt: secret.expiresAt,
+      passwordHash,
+    });
+    if (!used.ok) return used;
     return { ok: true, value: {} };
   },
 

@@ -87,6 +87,39 @@ export const REFUSALS = {
     status: 403,
     message: "This is your account: change your password or two-step verification in My account. Nothing was changed.",
   },
+  // The administrator recovery code (story 1.13, D-4, D-5, D-6, D-7, D-8, D-19; wording.md), on its
+  // read and use, in the order checked. The installation-level reasons (not issued, clock, replaced,
+  // wait) disclose only whether a live code exists; only after a correct code is the account told
+  // apart. None repeats an entered value. The wait carries its seconds as `Retry-After`; the page
+  // composes the wait's duration itself, as for `setup_wait`.
+  admin_recovery_not_issued: {
+    status: 409,
+    message:
+      "No administrator recovery code is live for this installation: none was issued, or the last one was used or has expired. Run the recovery command for a new one; if you have just run it, wait a minute and try again.",
+  },
+  // One sentence for both causes D-3's check cannot tell apart: a code first seen after its expiry
+  // (a late first use, or a slow clock) and one expiring too far ahead (a fast clock) (whole-story
+  // review #2, Kevin's ruling of 2026-12-09).
+  admin_recovery_clock: {
+    status: 409,
+    message: "This administrator recovery code has expired, or was made on a computer whose clock is wrong. Run the recovery command again for a new one; if this happens again, check that computer's clock.",
+  },
+  admin_recovery_replaced: { status: 409, message: "This installation is still taking up a new administrator recovery code. Try again in a minute." },
+  admin_recovery_wait: {
+    status: 429,
+    message: "Too many attempts with an administrator recovery code. Wait before trying again, or run the recovery command again for a new code.",
+  },
+  admin_recovery_code_wrong: {
+    status: 403,
+    message: "That administrator recovery code is not correct. Check it and try again. If you have just run the recovery command, wait a minute and use only the newest code.",
+  },
+  admin_recovery_used: { status: 410, message: "This administrator recovery code has already been used. Run the recovery command again for a new one." },
+  admin_recovery_expired: { status: 410, message: "This administrator recovery code has expired. Run the recovery command again for a new one." },
+  admin_recovery_account_unusable: {
+    status: 409,
+    message:
+      "This administrator recovery code names an account that is not an active administrator of this installation. Run the recovery command again with an administrator's email address.",
+  },
   // `not_signed_in` and `administrator_only` are decided by the access gate (story 1.8).
   not_signed_in: { status: 401, message: "Sign in to do this." },
   administrator_only: { status: 403, message: "Only an administrator can do this." },

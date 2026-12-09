@@ -92,6 +92,25 @@ It did not show that a failed `wrangler secret put` exits with an error, and it 
 
 The deploy itself happens before the key steps, so a run that stops at a key step has still deployed the new code. The set-up code follows the key steps only when they succeed.
 
+## When the only administrator is locked out
+
+If an administrator can no longer sign in (a lost password, or a lost phone and two-step recovery codes) and no other administrator can reset them, the recovery command gives them a way back in (story 1.13). Anyone signed in to Wrangler for the Cloudflare account that runs the installation can run it; nothing in the app itself can. Only this command issues an administrator recovery code: no page or request in the app does. From `site-studio/` (the same form works in Windows PowerShell and PowerShell 7):
+
+    npm run recover:cloudflare -- --email ‹address› --name ‹worker›
+
+- `‹address›` is the email address of the administrator account to recover, and `‹worker›` is the installation's Worker name. Add `--url ‹address›` with the installation's https address to have the command print the page's full address; the command never opens it. No build is needed: only a Worker secret changes.
+- The command first checks that the Worker is a Site Survey Design installation (it has a deployment key) and changes nothing if it is not. If it cannot list the Worker's secrets at all, it says so and changes nothing: check that Wrangler is signed in to the account that holds the Worker, and the `--name`. It then makes a one-time administrator recovery code on your machine and gives the Worker only the code's hash, the account and the expiry, as the Worker secret `ADMIN_RECOVERY`. Only when that succeeds does it print the code, in six groups of four, with its expiry in your local time and in UTC. If giving the secret to the Worker fails, no code is shown: run the command again.
+- The code is shown only once and works once, for one hour. Running the command again replaces it, and the earlier code stops working, unless the new code was made on a computer whose clock is behind (next point).
+- If you run the command again to cancel an earlier code (for example because someone else may have seen it), run it from a computer whose clock is not behind the clock of the computer that made the earlier code. The installation cannot tell the order in which codes were made, only their expiry times: a new code that expires no later than an earlier code still within its hour, used or not, is refused for good, and an unused earlier code keeps working until it is used or its hour ends. If the new code is refused this way, the page keeps saying the installation is still taking up a new code even after a few minutes: run the command again from a computer with a correct clock.
+- Wait about a minute before using it: until every copy of the Worker has the new code, the page may say no code is live, that the code is not correct, or that it is still taking up a new code.
+- If the page says the code is not correct right after you ran the command again, wait a minute and try the newest code again; do not run the command again, which would start the wait over.
+- Open the installation's address followed by `/recover` (`‹address›/recover`), enter the code, check the account it names, and choose a new password. Using the code sets the new password, turns the account's two-step verification off, ends every session of the account and clears its sign-in wait. It signs nobody in: sign in with the new password, and set up two-step verification again when offered.
+- Only an active administrator can be recovered. If the email does not belong to one, the page says so after the code is entered: run the command again with an administrator's email address.
+- The secret may stay in the Worker after use: it holds only a used hash. To remove it, run `npx wrangler secret delete ADMIN_RECOVERY --name ‹worker›` from `site-studio/`. Like running the command again, removing it takes up to a minute to stop an unused code from working.
+- Run one recovery at a time for a Worker.
+
+Self-hosted installations get their own form of this command in story 2.23; until then they have no recovery.
+
 ## Try the workflow
 
 1. Open **Manage** in the Project sidebar. Rename the project, add a building, and add or select a floor. A new building starts with a blank ground floor; additional floors start without a drawing.

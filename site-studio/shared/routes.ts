@@ -13,6 +13,7 @@ import {
   accountTwoStepRequireInput,
   accountTwoStepResetInput,
 } from "./accounts";
+import { adminRecoveryReadInput, adminRecoveryReadReply, adminRecoveryUseInput, adminRecoveryUseReply } from "./adminRecovery";
 import { acceptInput, INVITATION_ROLES, invitationCancelInput, invitationSecretField, inviteInput } from "./invitation";
 import {
   accountResetLinkInput,
@@ -619,6 +620,34 @@ export const ROUTES = {
     summary:
       "Sets a new password with a password reset link, once: ends every session of the account, clears its sign-in wait and leaves " +
       "two-step verification as it was. Signs nobody in.",
+    class: "public",
+    appOriginOnly: true,
+  }),
+  // Story 1.13, spec 3 (D-10, D-11, standing rules 13 and 14): reading and using an administrator
+  // recovery code. Public and app-origin-only POSTs, the code only in the body; neither gets the
+  // session cookie, so neither records a use or reads a session. Each counts an attempt, so neither
+  // is retried after a bare reset.
+  adminRecoveryRead: declareRoute({
+    id: "adminRecoveryRead",
+    method: "POST",
+    path: "/api/v1/admin-recovery/read",
+    input: adminRecoveryReadInput,
+    reply: adminRecoveryReadReply,
+    summary:
+      "Checks an administrator recovery code, counted as an attempt, and answers the account it names, the installation's name and the " +
+      "code's expiry. Changes no account.",
+    class: "public",
+    appOriginOnly: true,
+  }),
+  adminRecoveryUse: declareRoute({
+    id: "adminRecoveryUse",
+    method: "POST",
+    path: "/api/v1/admin-recovery/use",
+    input: adminRecoveryUseInput,
+    reply: adminRecoveryUseReply,
+    summary:
+      "Sets a new password with an administrator recovery code, once: resets the account's two-step verification, ends every session " +
+      "of the account and clears its sign-in wait. Signs nobody in.",
     class: "public",
     appOriginOnly: true,
   }),

@@ -19,9 +19,10 @@ function isUnknownServerPath(path: string): boolean {
 
 /**
  * The link pages' paths, which carry `Referrer-Policy: no-referrer` (standing rule 14): the
- * invitation page (story 1.4, D-2) and the password reset page (story 1.11, D-7).
+ * invitation page (story 1.4, D-2), the password reset page (story 1.11, D-7) and the administrator
+ * recovery page (story 1.13, D-11).
  */
-const LINK_PAGE_PATHS: ReadonlySet<string> = new Set(["/invite", "/invite/", "/reset", "/reset/"]);
+const LINK_PAGE_PATHS: ReadonlySet<string> = new Set(["/invite", "/invite/", "/reset", "/reset/", "/recover", "/recover/"]);
 
 export async function handleRequest(request: Request, env: Env): Promise<Response> {
   const path = new URL(request.url).pathname;

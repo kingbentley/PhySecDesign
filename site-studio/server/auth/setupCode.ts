@@ -30,3 +30,15 @@ export async function setupCodesMatch(entered: string, configured: string): Prom
   const [a, b] = await Promise.all([sha256(normaliseSetupCode(entered)), sha256(expected)]);
   return bytesEqual(a, b);
 }
+
+/**
+ * Whether an entered administrator recovery code, already normalised (`normaliseSetupCode`), matches
+ * the ADMIN_RECOVERY secret's `codeHash` (story 1.13, D-2, D-19): the SHA-256 of the normalised code
+ * compared with the stored hash in constant time. Neither the code nor either hash is returned or
+ * logged. A `codeHash` that is not 64 lower-case hex digits never matches.
+ */
+export async function adminRecoveryCodeMatches(normalisedCode: string, codeHash: string): Promise<boolean> {
+  if (!/^[0-9a-f]{64}$/.test(codeHash)) return false;
+  const expected = Uint8Array.from({ length: 32 }, (_, index) => Number.parseInt(codeHash.slice(index * 2, index * 2 + 2), 16));
+  return bytesEqual(await sha256(normalisedCode), expected);
+}

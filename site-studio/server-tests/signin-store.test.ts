@@ -840,6 +840,9 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "accountProfile",
       "accountSessions",
       "addProjectMember",
+      "adminRecoveryAttempt",
+      "adminRecoveryInfo",
+      "adminRecoveryUse",
       "admit",
       "cancelInvitation",
       "cancelResetLink",
@@ -912,6 +915,9 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       }
       return projectId;
     };
+    /** The administrator recovery code the attempt's fixture presents, for the info's (story 1.13). */
+    let recoveryCode: { fingerprint: string; email: string; expiresAt: number } | null = null;
+    const randomHex = () => [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
     const fixtures: Record<string, () => Promise<unknown>> = {
       status: async () => null,
       setupState: async () => null,
@@ -1110,6 +1116,24 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         );
         return { gate: gateInputFor("accountTwoStepRequire", live.cookies, { account: live.done.account.id }), userId: otherId, required: true, version: 1 };
       },
+      // Story 1.13, spec 2: an administrator recovery attempt (counted in set-up's tables, no session
+      // changed), the info of that code for the live administrator (nothing written), and a use, with an
+      // attempt of a later code of its own, for an administrator of its own signed in before the
+      // snapshot, whose session it ends (D-6). Each input holds a made-up hash, never a code.
+      adminRecoveryAttempt: async () => {
+        recoveryCode = { fingerprint: randomHex(), email: "dana@acme.test", expiresAt: Date.now() + HOUR };
+        return { ...recoveryCode, address: "198.51.100.205", matched: true };
+      },
+      adminRecoveryInfo: async () => recoveryCode,
+      adminRecoveryUse: async () => {
+        await seedUser(name, "ada@acme.test", { userName: "Ada Other" });
+        await signInAt(name, "ada@acme.test", Date.now());
+        const code = { fingerprint: randomHex(), email: "ada@acme.test", expiresAt: Date.now() + HOUR + MINUTE };
+        const attempt = await call("adminRecoveryAttempt", { ...code, address: "198.51.100.206", matched: true });
+        if (!attempt.ok) throw new Error(attempt.body.error.code);
+        const passwordHash = { algorithm: "scrypt", n: 131_072, r: 8, p: 1, keyLength: 32, salt: randomBase64(16), hash: randomBase64(32) };
+        return { ...code, ticket: (attempt.value as { ticket: string }).ticket, passwordHash };
+      },
     };
     const changed: string[] = [];
     const changedRotations: string[] = [];
@@ -1135,7 +1159,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       const membersBefore = await members();
       const result = await call(operation, input);
       if ((await members()) !== membersBefore) changedMembers.push(operation);
-      if (operation === "resetLinkInfo" || operation === "useResetLink") expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
+      if (["resetLinkInfo", "useResetLink", "adminRecoveryAttempt", "adminRecoveryInfo", "adminRecoveryUse"].includes(operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       if (operation === "admit" || Object.hasOwn(MEMBERSHIP_ROUTES, operation) || Object.hasOwn(ACCOUNT_ADMIN_ROUTES, operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       // Each project operation must succeed, so its success is what the tables are compared against.
       if (["createProject", "listProjects", "projectRecord", "listAllProjects"].includes(operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
@@ -1166,7 +1190,9 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "secondStep",
       "signAccountOut",
       "useResetLink",
-    ]);
+      // Story 1.13, spec 2 (D-6): the use ends every session of the account it recovers.
+      "adminRecoveryUse",
+    ].sort());
     // No fixture here presents a session to a replacing sign-in, so only the rotations write a tombstone.
     expect(changedRotations).toEqual(["endOtherSessions", "changePassword"]);
     // The project catalogue (story 1.7, spec 1): only createProject writes it.

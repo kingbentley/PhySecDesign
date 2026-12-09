@@ -30,6 +30,8 @@ const FILES = {
   "account-state.spec.mjs": 8,
   // Story 1.11, spec 4: the reset page and the notice (its refused sign-in: the old password after a use).
   "reset-page.spec.mjs": 9,
+  // Story 1.13, spec 4: the recovery page (its read and use are counted attempts on the address).
+  "recover.spec.mjs": 10,
 };
 
 /** This test's own address: `fd00:<file>:<repeat>:<line>::1`, distinct per file, test and repeat. */
