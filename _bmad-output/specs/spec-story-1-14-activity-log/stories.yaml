@@ -1,38 +1,69 @@
 - id: "1"
   title: The log and its read
   description: >-
-    The append-only activity_log table with its one writer and reader in the installation object, the shared kinds,
-    schemas and words, the administrator-only GET route, and the sweeps showing nothing edits or removes an entry.
-    Owns criteria 12, 13 and 18.
+    The append-only activity_log and activity_failure_accounts tables with their one writer and reader in the
+    installation object, the shared kinds, reasons, schemas and words, the administrator-only GET route, and the
+    sweeps showing nothing edits or removes an entry. Owns criteria 12, 13 and 18.
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Proposed, awaiting rulings: build only after the freeze. Builds to D-1, D-4 (the function), D-6, D-7, D-8, D-10,
-    D-14, D-16. No operation writes an entry in this spec. New table only, created if absent, so nothing is re-created.
-    Every test that lists the installation's operations (account-store.test.ts) and the route-class and declaration
-    sweeps gain the new read.
+    Proposed, awaiting rulings: build only after the freeze. Builds to D-1, D-4 (the function; Kevin's), D-6, D-7,
+    D-8, D-10, D-14, D-16. No operation writes an entry in this spec. New tables only, created if absent, so nothing
+    is re-created. Every test that lists the installation's operations (account-store.test.ts) and the route-class
+    and declaration sweeps gain the new read.
 - id: "2"
-  title: Sign-in, set-up and recovery events
+  title: Sign-in events
   description: >-
-    Entries for sign-in, failed sign-in (grouped per network address, account and reason each minute), sign-out,
-    sign out everywhere else, set-up, an accepted invitation and the administrator recovery code's issue, use and
-    wrong codes. Owns criteria 2, 6, 7, 8 and 14.
+    Entries for sign-in, failed sign-in (one entry per network address each minute), sign-out and sign out
+    everywhere else, written by the sign-in store. Owns criteria 2, 7, 8 and 14.
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Proposed, awaiting rulings: build only after the freeze. Builds to D-2, D-3, D-4, D-5, D-6, D-12. Needs spec 1.
-    Kevin's: D-3, D-4, D-5, D-12. No new await in any operation; each entry in the deciding step. Existing tests change
-    only where they count rows an entry now adds. Deferred rows I4 to I9, I13 and the sign-in parts of I1, I10 to I12.
+    Proposed, awaiting rulings: build only after the freeze. Builds to D-2, D-3, D-4, D-5, D-6. Needs spec 1.
+    Kevin's: D-3, D-4, D-5. No new await; each entry in the deciding step, the wait refusal in its own step after the
+    rollback. Existing tests change only where they count rows an entry now adds. Deferred rows I6, I7, I9, I13 and
+    the sign-in parts of I11 and I12.
+- id: "2b"
+  title: Set-up, acceptance and recovery events
+  description: >-
+    Entries for set-up's completion, an accepted invitation, and the administrator recovery code's issue, use, wrong
+    codes and waits. Owns criterion 6.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Proposed, awaiting rulings: build only after the freeze. Builds to D-2, D-4, D-5, D-6, D-12. Needs spec 2.
+    Kevin's: D-4, D-5, D-12. Deferred rows I4, I5, I8 and the acceptance parts of I1 and I10.
 - id: "3"
-  title: Account, credential, link and project events
+  title: Own account, two-step and reset link events
   description: >-
-    Entries for password, two-step, invitation, reset link, account, role, project and membership changes with the
-    gate's actor, and the test that searches the stored log for every secret. Owns criteria 3, 4, 5 and 11.
+    Entries for a person's own name and password changes, two-step verification turned on and off, renewed codes and
+    a reset link's use. Supports criteria 1 and 3.
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Proposed, awaiting rulings: build only after the freeze. Builds to D-2, D-6, D-15. Needs spec 2. Installation.ts
-    passes admitted.actor to the stores that ignore it today. Deferred rows I1, I2, I3 and the rest of I10 to I12.
+    Proposed, awaiting rulings: build only after the freeze. Builds to D-2, D-5, D-6. Needs spec 2b. Deferred rows
+    I2 (a link used) and the own-account parts of I11 and I12.
+- id: "3b"
+  title: Administration and project events
+  description: >-
+    Entries for every administrator-only change: accounts, roles, two-step control, invitations, reset links,
+    projects and members, with the gate's actor and the administration flag. Owns criteria 3, 4 and 5.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Proposed, awaiting rulings: build only after the freeze. Builds to D-2, D-6, D-7. Needs spec 3. Installation.ts
+    passes admitted.actor and the deciding time to the stores that lack them; changeRole gains a same-role check.
+    Deferred rows I1, I2, I3 and the administration parts of I10 and I12.
+- id: "3c"
+  title: No secret in the log
+  description: >-
+    One server test that runs every secret-bearing flow and searches both log tables for every secret, its stored
+    forms and every secret-bearing value elsewhere. Owns criterion 11.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Proposed, awaiting rulings: build only after the freeze. Builds to D-15. Needs specs 2 to 3b. The test prints no
+    secret on failure.
 - id: "4"
   title: The Activity page
   description: >-
@@ -41,14 +72,14 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Proposed, awaiting rulings: build only after the freeze. Builds to D-7, D-9, D-10, D-18, D-19. Needs specs 1 to 3.
-    Browser files activity, administration, admin-projects and project-members together in one invocation per
+    Proposed, awaiting rulings: build only after the freeze. Builds to D-7, D-8, D-9, D-10, D-18, D-19. Needs specs 1
+    to 3b. Browser files activity, administration, admin-projects and project-members together in one invocation per
     browser project, alone on the machine.
 - id: "5"
   title: The CSV export
   description: >-
-    Export CSV through the read route, 500 entries a request with the applied filters, with the formula guard, built
-    and saved in the browser. Owns criteria 10, 15 and 16.
+    Export CSV through the read route, 500 entries a request with the filters applied at its start, with the
+    formula guard, built and saved in the browser. Owns criteria 10, 15 and 16.
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-

@@ -11,6 +11,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/decisions.md'
   - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/acceptance-trace.md'
   - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/wording.md'
+  - '{project-root}/_bmad-output/specs/spec-story-1-14-activity-log/brownfield.md'
 ---
 
 > Builds to D-17 (Kevin's). Needs specs 1 to 5 merged. Owns criterion 17. **Part of the story; the deployed run happens only with Kevin's go-ahead at the time**, from his workstation, on the "PhySec Site Studio" test account. The session never prints, stores or reports a password, set-up code, deployment key or cookie. **Proposed: awaiting rulings; build only after the freeze.**
@@ -26,10 +27,10 @@ context:
 ## Boundaries & Constraints
 
 **Always:**
-- `__SITE_STUDIO_ACTIVITY_SEED__`: declared beside `__SITE_STUDIO_TEST_ROUTES__`; `vite.config.mjs` defines it true only when the build's environment has `SITE_STUDIO_ACTIVITY_SEED=1`, otherwise false; the server tests define it true.
-- `shared/activitySeed.ts`: the route `activitySeed` (POST `/api/v1/activity/seed`, `administratorOnly`, app-origin-only, input `{ accountId, count 1–1000, start }` (`start` numbers the first seeded entry)), declared inside a function called only when the constant is true, as `shared/testRoutes.ts` does; served through the same lists. The operation appends `count` `name_changed` entries of the signed-in administrator through `activityLog.append` in one step (`wording.md`'s seed text).
-- `tests/activity-seed-absent.test.mjs`: after `npm run build`, the production bundle holds neither `/api/v1/activity/seed` nor `activitySeed`. D-14's route sweep allows this one route only in a build with the constant on.
-- `deploy/acceptance/activity-export.mjs` (and `activity-export-record.mjs`), as `sessions.mjs`: check the account and that the Worker `site-studio-test-114` does not exist; build with the variable; deploy with the deploy command; complete set-up through the API (secrets in memory only); seed 100 × 1,000; run Playwright Chromium against the Worker's address: sign in, open Activity, Export CSV, wait for the download (up to 15 minutes); count rows; delete the Worker in a `finally` and check it is gone. Every outside effect passed in, so `tests/acceptance-activity-export.test.mjs` runs it against fakes.
+- `__SITE_STUDIO_ACTIVITY_SEED__`: declared beside `__SITE_STUDIO_TEST_ROUTES__` (`shared/release.ts`); `vite.config.mjs` defines it true only when the build's environment has `SITE_STUDIO_ACTIVITY_SEED=1`, otherwise false; `server-tests/vitest.config.mjs` defines it false, and the seed's own server test runs under a second Vitest project that defines it true, so spec 1's sweeps keep seeing the production routes.
+- `shared/activitySeed.ts`: the route `activitySeed` (POST `/api/v1/acceptance/activity-seed`, `administratorOnly`, app-origin-only, input `{ accountId, count 1–1000, start }`: `accountId` is the page binding the class requires, so it is always the signed-in administrator; `start` numbers the first seeded entry), declared inside a function called only when the constant is true, as `shared/testRoutes.ts` does, and served through the served-route list, never `ROUTES`. The operation `activitySeed` (`Installation.ts`, registered only when the constant is on) appends `count` `name_changed` entries of the gate's actor, flagged `viaAdministration`, through `activityLog.append` in one step (`wording.md`'s seed text). SPEC's Never names this route as the one exception, in an acceptance build only.
+- `tests/activity-seed-absent.test.mjs`, as `tests/route-class-build.test.mjs` checks the test routes: without the variable `vite.config.mjs` defines the constant false; every declaration and registration of the seed sits behind it; the production `ROUTES` holds no `/api/v1/acceptance/` path. It reads sources and configuration, never a built bundle.
+- `deploy/acceptance/activity-export.mjs` (and `activity-export-record.mjs`), as `sessions.mjs`: check the account and that the Worker `site-studio-test-114` does not exist; build with the variable; deploy with the deploy command; complete set-up through the API (secrets in memory only); seed 100 × 1,000, never retrying a call (a failed call stops the run); run Playwright Chromium against the Worker's address: sign in, open Activity, read the log's size through `activity` just before the export, press Export CSV, wait for the download (up to 15 minutes), and check its rows equal that size, which must be at least 100,000. In a `finally`, and on an interrupt: delete the Worker and check it is gone; if either fails, record "Worker left deployed", print the manual delete step and exit non-zero; then rebuild without the variable, so `dist/` holds no seed build. Every outside effect passed in, so `tests/acceptance-activity-export.test.mjs` runs it against fakes.
 - The record (`deploy/acceptance/runs/`): the date, the commit, rows exported, seed time, export time, pass or fail; no secret, address or cookie.
 
 **Ask First:** running against Cloudflare (Kevin's go-ahead at the time); more than one run; another account or Worker name.
@@ -40,17 +41,17 @@ context:
 
 | Scenario | Input / State | Expected | Error |
 |---|---|---|---|
-| Absent | production build | no seed path or id in the bundle | N/A |
+| Absent | sources and configuration without the variable | the constant false; the seed behind it; no `/api/v1/acceptance/` in `ROUTES` | N/A |
 | Seed (server test) | administrator, count 1000 | 1,000 entries, one step | N/A |
-| Seed refused | standard user; count 1001; no header | nothing written | `administrator_only`; `invalid_input`; `origin_refused` |
-| Fakes | the script against fakes; a failing deploy; an interrupt | the Worker deleted in each; no secret in output | N/A |
+| Seed refused | standard user; count 1001; no header; another account's `accountId` | nothing written | `administrator_only`; `invalid_input`; `origin_refused`; `account_changed` |
+| Fakes | the script against fakes; a failing deploy; a failing seed call; an interrupt; a failing delete | the Worker deleted (or "Worker left deployed" and a non-zero exit); the rebuild run; no retry; no secret in output | N/A |
 | Deployed (criterion 17) | Kevin's go-ahead; one run | a file of a header and 100,000 rows within 15 minutes; the Worker deleted | N/A |
 
 </frozen-after-approval>
 
 ## Code Map
 
-- `shared/testRoutes.ts` (the pattern), `shared/release.ts` (constant declarations), `vite.config.mjs`, `server-tests/vitest.config.mjs`; `deploy/acceptance/sessions.mjs`, `sessions-record.mjs`, `two-step.mjs` (shared helpers), `scripts/deploy-cloudflare.mjs`.
+- `shared/testRoutes.ts` (the pattern), `shared/release.ts` (constant declarations), `vite.config.mjs`, `server-tests/vitest.config.mjs`, `tests/route-class-build.test.mjs` (the source check to copy), `Installation.ts` (the operation); `deploy/acceptance/sessions.mjs`, `sessions-record.mjs`, `two-step.mjs` (shared helpers), `scripts/deploy-cloudflare.mjs`.
 - Tests: new `tests/activity-seed-absent.test.mjs`, `tests/acceptance-activity-export.test.mjs`, `server-tests/activity-seed.test.ts`.
 
 ## Tasks & Acceptance
@@ -63,7 +64,7 @@ context:
 **Acceptance Criteria:**
 - Criterion 17: → "Deployed".
 
-**Deliberate breakages:** defining the constant true in `vite.config.mjs` unconditionally; skipping the `finally` delete; printing the set-up code.
+**Deliberate breakages:** defining the constant true in `vite.config.mjs` unconditionally; adding the seed to `ROUTES`; skipping the `finally` delete; retrying a seed call; printing the set-up code.
 
 ## Verification
 
