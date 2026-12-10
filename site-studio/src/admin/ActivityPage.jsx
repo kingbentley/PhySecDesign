@@ -1,0 +1,387 @@
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Shield, Warning } from '@phosphor-icons/react';
+import { ACTIVITY_GROUPS, ACTIVITY_MARK_LABELS, describeEntry, marksOf } from '../../shared/activity.ts';
+import { activityTimeText, appliedFilters } from './activityRules.js';
+import { ACTIVITY_MESSAGES as TEXT, personChoice, readActivity } from './activityClient.js';
+import { readUsers } from './usersClient.js';
+import './activity.css';
+
+// Administration's Activity (S-36; story 1.14, spec 4; CAP-4; D-7 to D-10, D-19; criteria 1 and 9,
+// supporting 8, 10 and 13). Shown by AdministrationPage at /administration/activity, in place of
+// Users, only for a page opened by an administrator (story 1.10's D-17 latch): a standard user's page
+// never mounts it, so it sends nothing for them.
+//
+// The words of an entry are never written here: each row's Who, What and Detail come from
+// `describeEntry`, and its marks from `marksOf` and `ACTIVITY_MARK_LABELS`, in shared/activity.ts
+// (D-10); the Kind choices are its `ACTIVITY_GROUPS`. Times are D-19's, in the viewer's time zone
+// (activityRules.js), the same function formatting the times inside a Detail.
+//
+// The filters (D-9) apply on Apply filters: Person (the Users read's accounts, read here through
+// `readUsers`; if that read fails or is refused, only Everyone, with its line, and the table still
+// loads), Kind (D-7's groups), From and To (date fields: From the start of its day, To the start of
+// the day after, by calendar arithmetic in the viewer's time zone, activityRules.js). "To" before
+// "From" is stopped on the page, with its line, and nothing is read. Clear filters empties the form
+// and reads again. Apply and Clear reset the rows and the cursor.
+//
+// The reads (D-8, D-9): 100 entries, then Show older entries reads the next 100 with the cursor. Every
+// read takes the next sequence number, and an answer that is not the latest is dropped, so a stale
+// answer never replaces or extends the table. A read answered `administrator_only` shows the standard
+// user's text and brings the session read; a lost session goes to story 1.6's dialog; `invalid_input`
+// shows its line; anything else is the failure line with Try again. The section reads again when a
+// dialog over the page closes as the same account (`refresh`), and on a promotion seen after a read
+// answered `administrator_only`, as the Projects section does.
+//
+// Focus after a read the person started (Apply, Clear, Try again, Show older entries) moves in a
+// layout effect, as the element appears, never behind an open dialog: to the status line when it
+// holds a line (no entries, no match, the failure, a refused filter), otherwise to the table's
+// region, which its caption names; after older entries, to Show older entries while more remain,
+// else to the table; after older entries fail, to their Try again. On a phone the table scrolls
+// sideways in its own region, as the Users table does.
+
+const EMPTY_FORM = { person: '', group: '', from: '', to: '' };
+
+const MARK_ICONS = { failed: Warning, administrative: Shield };
+
+/** Whether any filter is applied (the empty table's line differs, wording.md). */
+const isFiltered = (filters) => Object.keys(filters).length > 0;
+
+/**
+ * `account` is `{ name, role, accountId }` as the session shows it; `refresh` a count the page raises
+ * when a dialog over it closes as the same account; `standardOnly` the standard user's text and link.
+ */
+export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost, onAccountChanged }) {
+  // { state: 'loading' } | { state: 'failed', message } | { state: 'invalid' } | { state: 'adminOnly' }
+  // | { state: 'loaded', entries, next, filtered }
+  const [table, setTable] = useState({ state: 'loading' });
+  // Show older entries: 'idle' | 'loading' | 'failed'.
+  const [more, setMore] = useState('idle');
+  // { state: 'loading' } | { state: 'failed' } | { state: 'loaded', accounts, accountsTruncated }
+  const [people, setPeople] = useState({ state: 'loading' });
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [formError, setFormError] = useState('');
+  // The filters the shown rows were read with; Show older entries reads with them.
+  const applied = useRef({});
+  const generation = useRef(0);
+  const live = useRef(true);
+  const headingId = useId();
+  const fieldIds = {
+    person: useId(), group: useId(), from: useId(), to: useId(), hint: useId(), error: useId(), people: useId(), capped: useId(),
+  };
+  const statusLine = useRef(null);
+  const tableRegion = useRef(null);
+  const olderButton = useRef(null);
+  const olderRetry = useRef(null);
+  // Where focus goes once the next view is drawn; setting it draws again, so it is never missed.
+  const focusAfter = useRef(null);
+  const [, setFocusRequest] = useState(0);
+  const requestFocus = useCallback((target) => {
+    focusAfter.current = target;
+    setFocusRequest((count) => count + 1);
+  }, []);
+  // A promotion the session showed while the section was not the standard user's text: a read sent
+  // before it may still answer `administrator_only` (as ProjectsAdmin.jsx; pull request 24, review
+  // round 1).
+  const promotedUnseen = useRef(false);
+  const sessionLostNow = useRef(onSessionLost);
+  sessionLostNow.current = onSessionLost;
+  const accountChangedNow = useRef(onAccountChanged);
+  accountChangedNow.current = onAccountChanged;
+
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+
+  /**
+   * Reads the log with `filters` from the cursor `before` (null for the newest). Without `before`
+   * the rows and the cursor are reset first; with it, the answer is added below the rows shown.
+   * Answers the outcome, or null when a newer read replaced this one.
+   */
+  const read = useCallback(async (filters, before = null) => {
+    const mine = ++generation.current;
+    const older = before !== null;
+    if (older) setMore('loading');
+    else {
+      setTable({ state: 'loading' });
+      setMore('idle');
+    }
+    const outcome = await readActivity(filters, before);
+    if (!live.current || mine !== generation.current) return null;
+    if (outcome.kind === 'entries') {
+      promotedUnseen.current = false;
+      if (older) {
+        setTable((current) => (current.state === 'loaded' ? { ...current, entries: [...current.entries, ...outcome.entries], next: outcome.next } : current));
+      } else {
+        setTable({ state: 'loaded', entries: outcome.entries, next: outcome.next, filtered: isFiltered(filters) });
+      }
+      setMore('idle');
+      return outcome;
+    }
+    if (outcome.kind === 'adminOnly') {
+      // The standard user's text in place of the section, and the session read (story 1.10's D-18).
+      setTable({ state: 'adminOnly' });
+      accountChangedNow.current?.();
+      return outcome;
+    }
+    if (outcome.kind === 'accountChanged') accountChangedNow.current?.();
+    let message = TEXT.loadFailed;
+    if (outcome.kind === 'signedOut') {
+      // Story 1.6's E1: the session is read; signed out moves the page to the session-ended dialog,
+      // which raises `refresh` after a same-account sign-in. A read that cannot be checked shows the
+      // refusal's own message.
+      const lost = await (sessionLostNow.current?.(outcome.message) ?? Promise.resolve(null));
+      if (!live.current || mine !== generation.current) return null;
+      if (lost) message = lost;
+    }
+    if (older && outcome.kind !== 'signedOut') {
+      // The rows already shown stay; only the older ones failed.
+      setMore('failed');
+      return outcome;
+    }
+    setMore('idle');
+    setTable(outcome.kind === 'invalidInput' ? { state: 'invalid' } : { state: 'failed', message });
+    return outcome;
+  }, []);
+
+  // The first read, as the section mounts, and the Person list's read beside it.
+  useEffect(() => {
+    read(applied.current);
+  }, [read]);
+
+  useEffect(() => {
+    let current = true;
+    readUsers().then((outcome) => {
+      if (!current || !live.current) return;
+      if (outcome.kind === 'users') setPeople({ state: 'loaded', accounts: outcome.accounts, accountsTruncated: outcome.accountsTruncated });
+      else setPeople({ state: 'failed' });
+    });
+    return () => { current = false; };
+  }, []);
+
+  // A dialog over the page closed as the same account: the log is read again with the applied filters.
+  const shownRefresh = useRef(refresh);
+  useEffect(() => {
+    if (shownRefresh.current === refresh) return;
+    shownRefresh.current = refresh;
+    read(applied.current);
+  }, [refresh, read]);
+
+  // Promoted again after a read answered `administrator_only`: the log is read again, once, on the
+  // role's rise only, so a session read that still shows the old role cannot start a loop of reads. A
+  // rise seen before a read sent earlier answers `administrator_only` is kept, and that answer reads
+  // the log again, once (as ProjectsAdmin.jsx; pull request 24, review round 1).
+  const isAdministrator = account.role === 'administrator';
+  const shownRole = useRef(isAdministrator);
+  useEffect(() => {
+    const rose = isAdministrator && !shownRole.current;
+    shownRole.current = isAdministrator;
+    // A demotion seen since makes a later `administrator_only` current, not stale.
+    if (!isAdministrator) promotedUnseen.current = false;
+    if (table.state !== 'adminOnly') {
+      if (rose) promotedUnseen.current = true;
+      return;
+    }
+    if (!rose && !promotedUnseen.current) return;
+    promotedUnseen.current = false;
+    read(applied.current);
+  }, [isAdministrator, table.state, read]);
+
+  // Focus after a read the person started: a layout effect, as the element appears, never behind an
+  // open dialog.
+  useLayoutEffect(() => {
+    const target = focusAfter.current;
+    if (!target) return;
+    if (document.querySelector('[aria-modal="true"]')) {
+      focusAfter.current = null;
+      return;
+    }
+    let element = null;
+    if (target === 'olderRetry') element = olderRetry.current;
+    else if (target === 'older') element = olderButton.current ?? tableRegion.current;
+    else element = statusLine.current?.textContent ? statusLine.current : tableRegion.current ?? statusLine.current;
+    // Nothing to focus (the section was replaced, as by the standard user's text): the request is
+    // dropped, so it never fires on a later, unrelated render.
+    focusAfter.current = null;
+    if (!element) return;
+    element.focus();
+  });
+
+  /** Reads from the newest entry with `filters` and moves focus to what the read shows. */
+  async function readFresh(filters) {
+    applied.current = filters;
+    const outcome = await read(filters);
+    if (live.current && outcome) requestFocus('status');
+  }
+
+  function apply(event) {
+    event.preventDefault();
+    const result = appliedFilters(form);
+    if (!result.ok) {
+      setFormError(TEXT.toBeforeFrom);
+      return;
+    }
+    setFormError('');
+    readFresh(result.filters);
+  }
+
+  function clear() {
+    setForm(EMPTY_FORM);
+    setFormError('');
+    readFresh({});
+  }
+
+  function retry() {
+    readFresh(applied.current);
+  }
+
+  async function showOlder() {
+    if (more === 'loading' || table.state !== 'loaded' || !table.next) return;
+    const outcome = await read(applied.current, table.next);
+    if (!live.current || !outcome) return;
+    requestFocus(outcome.kind === 'entries' ? 'older' : outcome.kind === 'signedOut' || outcome.kind === 'adminOnly' ? 'status' : 'olderRetry');
+  }
+
+  const setField = (field) => (event) => {
+    const { value } = event.target;
+    setForm((current) => ({ ...current, [field]: value }));
+  };
+
+  if (table.state === 'adminOnly') {
+    return (
+      <section className="administration-section activity" aria-labelledby={headingId}>
+        <h2 id={headingId}>{TEXT.heading}</h2>
+        <div role="status">{standardOnly}</div>
+      </section>
+    );
+  }
+
+  let statusText = '';
+  if (table.state === 'loading') statusText = TEXT.loading;
+  else if (table.state === 'failed') statusText = table.message;
+  else if (table.state === 'invalid') statusText = TEXT.badFilter;
+  else if (table.state === 'loaded' && table.entries.length === 0) statusText = table.filtered ? TEXT.noMatch : TEXT.nothingYet;
+
+  const peopleFailed = people.state === 'failed';
+  const peopleCapped = people.state === 'loaded' && people.accountsTruncated;
+  const personHelp = [peopleFailed ? fieldIds.people : null, peopleCapped ? fieldIds.capped : null].filter(Boolean).join(' ') || undefined;
+  const dateHelp = (withError) => [fieldIds.hint, withError && formError ? fieldIds.error : null].filter(Boolean).join(' ');
+
+  return (
+    <section className="administration-section activity" aria-labelledby={headingId}>
+      <h2 id={headingId}>{TEXT.heading}</h2>
+      <p className="activity-lead">{TEXT.lead}</p>
+      <form className="activity-filters" onSubmit={apply} noValidate>
+        <fieldset>
+          <legend>{TEXT.filtersLabel}</legend>
+          <div className="activity-fields">
+            <div className="activity-field">
+              <label htmlFor={fieldIds.person}>{TEXT.personLabel}</label>
+              <select id={fieldIds.person} value={form.person} onChange={setField('person')} aria-describedby={personHelp}>
+                <option value="">{TEXT.everyone}</option>
+                {people.state === 'loaded' && people.accounts.map((person) => (
+                  <option key={person.id} value={person.id}>{personChoice(person)}</option>
+                ))}
+              </select>
+              {peopleFailed && <p id={fieldIds.people} className="activity-note">{TEXT.peopleFailed}</p>}
+              {peopleCapped && <p id={fieldIds.capped} className="activity-note">{TEXT.peopleCapped}</p>}
+            </div>
+            <div className="activity-field">
+              <label htmlFor={fieldIds.group}>{TEXT.kindLabel}</label>
+              <select id={fieldIds.group} value={form.group} onChange={setField('group')}>
+                <option value="">{TEXT.allKinds}</option>
+                {ACTIVITY_GROUPS.map((group) => <option key={group.id} value={group.id}>{group.label}</option>)}
+              </select>
+            </div>
+            <div className="activity-field">
+              <label htmlFor={fieldIds.from}>{TEXT.fromLabel}</label>
+              <input id={fieldIds.from} type="date" value={form.from} onChange={setField('from')} aria-describedby={dateHelp(false)}/>
+            </div>
+            <div className="activity-field">
+              <label htmlFor={fieldIds.to}>{TEXT.toLabel}</label>
+              <input
+                id={fieldIds.to} type="date" value={form.to} onChange={setField('to')}
+                aria-describedby={dateHelp(true)} aria-invalid={formError ? 'true' : undefined}
+              />
+            </div>
+          </div>
+          <p id={fieldIds.hint} className="activity-hint">{TEXT.datesHint}</p>
+          {formError && <p id={fieldIds.error} className="activity-error" role="alert">{formError}</p>}
+          <div className="activity-buttons">
+            <button type="submit" className="users-button">{TEXT.apply}</button>
+            <button type="button" className="users-button secondary" onClick={clear}>{TEXT.clear}</button>
+          </div>
+        </fieldset>
+      </form>
+      <div className="activity-status-area">
+        <div ref={statusLine} className="activity-status" role="status" tabIndex={-1}>
+          {statusText && <p>{statusText}</p>}
+        </div>
+        {table.state === 'failed' && (
+          <button type="button" className="users-button secondary" onClick={retry}>{TEXT.tryAgain}</button>
+        )}
+      </div>
+      {table.state === 'loaded' && table.entries.length > 0 && (
+        <>
+          <ActivityTable entries={table.entries} regionRef={tableRegion}/>
+          <div className="activity-more">
+            {more === 'failed' ? (
+              <>
+                <p role="alert" className="activity-error">{TEXT.olderFailed}</p>
+                <button ref={olderRetry} type="button" className="users-button secondary" onClick={showOlder}>{TEXT.tryAgain}</button>
+              </>
+            ) : table.next && (
+              <button
+                ref={olderButton} type="button" className="users-button secondary" onClick={showOlder}
+                aria-disabled={more === 'loading' ? 'true' : undefined}
+              >
+                {more === 'loading' ? TEXT.loadingOlder : TEXT.showOlder}
+              </button>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** The table (D-9): caption, then Time, Who, What (with its marks) and Detail, newest first. */
+function ActivityTable({ entries, regionRef }) {
+  const captionId = useId();
+  return (
+    <div ref={regionRef} className="users-scroll activity-scroll" role="region" aria-labelledby={captionId} tabIndex={0}>
+      <table className="users-table activity-table">
+        <caption id={captionId}>{TEXT.caption}</caption>
+        <thead>
+          <tr>{TEXT.columns.map((column) => <th key={column} scope="col">{column}</th>)}</tr>
+        </thead>
+        <tbody>
+          {entries.map((entry) => <ActivityRow key={entry.id} entry={entry}/>)}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function ActivityRow({ entry }) {
+  const { who, what, detail } = describeEntry(entry, activityTimeText);
+  const marks = marksOf(entry);
+  return (
+    <tr>
+      <td className="activity-time"><time dateTime={entry.at}>{activityTimeText(entry.at)}</time></td>
+      <td className="activity-who">{who}</td>
+      <td className="activity-what-cell">
+        <span className="activity-what">{what}</span>
+        {marks.map((mark) => {
+          const Icon = MARK_ICONS[mark];
+          return (
+            <span key={mark} className={`activity-mark activity-mark-${mark}`}>
+              <Icon size={16} weight="bold" aria-hidden="true"/>
+              {ACTIVITY_MARK_LABELS[mark]}
+            </span>
+          );
+        })}
+      </td>
+      <td className="activity-detail">{detail}</td>
+    </tr>
+  );
+}

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { BrandMark } from '../BrandMark.jsx';
 import { AccountMenu, PendingNotice } from '../AccountMenu.jsx';
 import { LIST_PATH, replaceAddress } from '../projects/projectAddress.js';
-import { PROJECTS_PATH, USERS_PATH, administrationView } from './administrationAddress.js';
+import { ACTIVITY_PATH, PROJECTS_PATH, USERS_PATH, administrationView } from './administrationAddress.js';
 import { USERS_MESSAGES as TEXT, UNUSED_LINKS_MESSAGES, cancelChangeFor, readUsers, sendSecurityChange } from './usersClient.js';
 import { UsersTable } from './UsersTable.jsx';
 import { UnusedLinks } from './UnusedLinks.jsx';
@@ -10,6 +10,8 @@ import { UserDetail } from './UserDetail.jsx';
 import { ProjectsAdmin } from './ProjectsAdmin.jsx';
 import { ProjectMembers } from './ProjectMembers.jsx';
 import { PROJECTS_ADMIN_MESSAGES } from './projectsAdminClient.js';
+import { ActivityPage } from './ActivityPage.jsx';
+import { ACTIVITY_MESSAGES } from './activityClient.js';
 import './administration.css';
 
 // Administration (S-30; story 1.10, spec 4; CAP-1, CAP-2; D-1, D-17, D-18). Shown by main.jsx's
@@ -34,6 +36,12 @@ import './administration.css';
 // page's Users read runs only at the Users and detail views. The latch, the tab's title and the
 // standard user's text apply unchanged at the new addresses, so a standard user there sends no
 // Administration request.
+//
+// Activity (story 1.14, spec 4; D-9): the left-hand list becomes Users, Projects, Activity, the current
+// one marked `aria-current="page"`. /administration/activity shows the Activity section
+// (`ActivityPage.jsx`), which reads the log, and the people for its Person filter (through
+// `readUsers`), itself; the page's own Users read still runs only at the Users and detail views. The
+// latch and the standard user's text apply there too, so a standard user sends no read of the log.
 //
 // The latch (D-17, Kevin's ruling): the page decides whether it was opened by an administrator when
 // it mounts, from the session's role, and keeps that while it stays mounted. A promotion seen on a
@@ -86,6 +94,7 @@ export default function AdministrationPage({
   // the Projects table reads every project itself, and a project's members read people themselves.
   const readsUsers = view.view === 'users' || view.view === 'detail';
   const inProjects = view.view === 'projects' || view.view === 'members';
+  const inActivity = view.view === 'activity';
   // Any other address under /administration is replaced before anything is drawn or read.
   useLayoutEffect(() => {
     if (replacement) replaceAddress(replacement);
@@ -347,10 +356,18 @@ export default function AdministrationPage({
                   {PROJECTS_ADMIN_MESSAGES.projectsItem}
                 </a>
               </li>
+              <li>
+                <a href={ACTIVITY_PATH} aria-current={inActivity ? 'page' : undefined}>{ACTIVITY_MESSAGES.activityItem}</a>
+              </li>
             </ul>
           </nav>
           {view.view === 'projects' ? (
             <ProjectsAdmin
+              account={account} refresh={detailRefresh} standardOnly={standardOnly}
+              onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}
+            />
+          ) : inActivity ? (
+            <ActivityPage
               account={account} refresh={detailRefresh} standardOnly={standardOnly}
               onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}
             />

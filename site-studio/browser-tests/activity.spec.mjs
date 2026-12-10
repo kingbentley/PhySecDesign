@@ -1,0 +1,878 @@
+import { expect, test } from "@playwright/test";
+import { signInServers } from "./playwright.config.mjs";
+import { SECOND, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
+import { addressFor } from "./test-addresses.mjs";
+import { emailFor as emailForSpec, expectAccessible } from "./two-step-helpers.mjs";
+
+// Administration's Activity (story 1.14, spec 4; criteria 1 and 9, supporting 8, 10 and 13; D-7 to
+// D-10, D-18, D-19) against the real built Worker, on each project's second sign-in server
+// (`signInServers(project)[1]`), where real accounts and projects may be made. Real actions make the
+// entries (D-18): accounts, invitations, role changes and projects through the routes, the browser's
+// own actions through its own cookie (`page.request`), and failed sign-ins through the sign-in page
+// from a browser context of their own, counted under this test's own network address
+// (test-addresses.mjs), so each is its own failure entry. Refusals, paging, an empty log, a slow
+// answer and an unknown kind are answered by `page.route`. The installation also holds other files'
+// entries, so a test reads the newest rows it made, filters to its own people, or checks every row
+// shown. Every test is named after its row of the spec's I/O matrix. Every password here is made up
+// for the test; none is printed.
+
+// One at a time (the config's single worker). Each sign-in runs a slow scrypt hash.
+test.describe.configure({ timeout: 180_000 });
+
+const APP = { "x-site-survey-design": "1" };
+const PASSWORD = "an activity page tester's long passphrase";
+const WRONG_PASSWORD = "not the activity tester's passphrase at all";
+const ACTIVITY_PATH = "/administration/activity";
+const USERS_PATH = "/administration/users";
+const ACTIVITY_READ = "/api/v1/activity";
+const ACCOUNTS_READ = "/api/v1/accounts";
+const STANDARD_ONLY = "Only an administrator can open Administration.";
+const ADMIN_ONLY = "Only an administrator can do this.";
+const ENDED_HEADING = "Your session has ended";
+const PEOPLE_CAPPED = "Only the first 2,000 people are listed here.";
+const OLDER_FAILED = "Older entries could not be loaded. Check the connection and try again.";
+const LEAD = "Sign-ins and changes to accounts, links and projects on this installation, newest first. Entries are never removed. A failed sign-in's count can still rise during its first minute.";
+const CAPTION = "Activity on this installation, newest first";
+const COLUMNS = ["Time", "Who", "What", "Detail"];
+const KINDS = [
+  "All kinds", "Sign-ins and sign-outs", "Failed sign-ins", "Passwords and two-step verification", "Invitations and reset links",
+  "Accounts and roles", "Projects and members", "Administrator recovery",
+];
+const DATES_HINT = "Dates are in your time zone.";
+const TO_BEFORE_FROM = "\"To\" must be on or after \"From\".";
+const NOTHING_YET = "Nothing has been recorded yet.";
+const NO_MATCH = "No entries match these filters.";
+const LOAD_FAILED = "Activity could not be loaded. Check the connection and try again.";
+const BAD_FILTER = "The filters could not be used. Clear them and try again.";
+const PEOPLE_FAILED = "People could not be loaded, so only Everyone can be chosen.";
+const SHOW_OLDER = "Show older entries";
+const TIME = /^\d{1,2} [A-Z][a-z]+ \d{4}, \d{2}:\d{2}:\d{2}$/;
+const EXPIRES = String.raw`Expires \d{1,2} [A-Z][a-z]+ \d{4}, \d{2}:\d{2}:\d{2}\.`;
+
+const server = (testInfo) => signInServers(testInfo.project.name)[1];
+const emailFor = (label, testInfo) => emailForSpec(label, testInfo, "activity");
+const nameFor = (label, testInfo) => `${label} ${testInfo.project.name} ${testInfo.repeatEachIndex}`;
+const jsonReply = (body, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
+// One matcher per path, so `page.unroute(isPath(path))` removes the route `page.route(isPath(path))`
+// added: Playwright matches a function by identity.
+const matchers = new Map();
+const isPath = (path) => {
+  if (!matchers.has(path)) matchers.set(path, (url) => new URL(url).pathname === path);
+  return matchers.get(path);
+};
+const leftList = (page) => page.getByRole("navigation", { name: "Administration" });
+const activityHeading = (page) => page.getByRole("heading", { name: "Activity", exact: true, level: 2 });
+const filters = (page) => page.getByRole("group", { name: "Filter the log" });
+const personField = (page) => page.getByLabel("Person", { exact: true });
+const kindField = (page) => page.getByLabel("Kind", { exact: true });
+const fromField = (page) => page.getByLabel("From", { exact: true });
+const toField = (page) => page.getByLabel("To", { exact: true });
+const applyButton = (page) => page.getByRole("button", { name: "Apply filters" });
+const clearButton = (page) => page.getByRole("button", { name: "Clear filters" });
+const table = (page) => page.getByRole("table", { name: CAPTION });
+const tableRegion = (page) => page.getByRole("region", { name: CAPTION });
+const activitySection = (page) => page.getByRole("region", { name: "Activity", exact: true });
+const endedDialog = (page) => page.getByRole("dialog", { name: ENDED_HEADING });
+const menuButton = (page) => page.locator(".account-trigger");
+const administrationItem = (page) => page.getByRole("link", { name: "Administration" });
+const rows = (page) => table(page).locator("tbody tr");
+const statusLine = (page) => page.locator(".activity-status");
+const olderButton = (page) => page.getByRole("button", { name: SHOW_OLDER });
+
+/** Presses Apply filters and waits for the read it sends to be answered. */
+async function applyAndWait(page) {
+  const answered = page.waitForResponse((response) => isPath(ACTIVITY_READ)(response.url()));
+  await applyButton(page).click();
+  await answered;
+}
+
+/** A row's cells: Time, Who, What (its words, then its marks) and Detail. */
+async function rowText(row) {
+  const cells = row.locator("td");
+  return {
+    time: (await cells.nth(0).textContent()).trim(),
+    who: (await cells.nth(1).textContent()).trim(),
+    what: (await cells.nth(2).locator(".activity-what").textContent()).trim(),
+    marks: (await cells.nth(2).locator(".activity-mark").allTextContents()).map((text) => text.trim()),
+    detail: (await cells.nth(3).textContent()).trim(),
+  };
+}
+
+/** The first `count` rows' text, newest first. */
+async function newestRows(page, count) {
+  await expect.poll(() => rows(page).count()).toBeGreaterThanOrEqual(count);
+  const read = [];
+  for (let index = 0; index < count; index += 1) read.push(await rowText(rows(page).nth(index)));
+  return read;
+}
+
+/** Every request the page sends to `path`, from now on, as its query string. */
+function watchReads(page, path) {
+  const seen = [];
+  page.on("request", (request) => { if (new URL(request.url()).pathname === path) seen.push(new URL(request.url()).searchParams); });
+  return seen;
+}
+
+/** An administrator's API as SECOND, from a request context of its own. */
+async function secondApi(playwright, origin) {
+  const api = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  await signInThroughApi({ request: api }, origin, SECOND);
+  const { accountId } = await (await api.get(`${origin}/api/v1/session`, { headers: APP })).json();
+  return { api, accountId };
+}
+
+/** Accepts the invitation `link` as `{ name }` from a request context of its own. */
+async function accept(playwright, origin, link, name) {
+  const person = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  try {
+    const reply = await person.post(`${origin}/api/v1/invitations/accept`, {
+      headers: { origin, ...APP },
+      data: { secret: new URL(link).hash.slice(1), name, password: PASSWORD },
+    });
+    expect(reply.status(), "accepting through the API").toBe(200);
+  } finally {
+    await person.dispose();
+  }
+}
+
+/** Runs `act` with SECOND's role change and sign out everywhere, from a request context used once. */
+async function asSecond(playwright, origin, act) {
+  const { api, accountId } = await secondApi(playwright, origin);
+  const headers = { origin, ...APP };
+  const entry = async (email) => (await (await api.get(`${origin}${ACCOUNTS_READ}`, { headers: APP })).json()).accounts.find((account) => account.email === email);
+  try {
+    return await act({
+      async setRole(email, role) {
+        const { id, version } = await entry(email);
+        const reply = await api.post(`${origin}/api/v1/accounts/role`, { headers, data: { accountId, userId: id, version, role } });
+        expect(reply.status(), "a role change through the API").toBe(200);
+      },
+      async signOutEverywhere(email) {
+        const { id } = await entry(email);
+        const reply = await api.post(`${origin}/api/v1/accounts/sign-out`, { headers, data: { accountId, userId: id } });
+        expect(reply.status(), "signing out everywhere through the API").toBe(200);
+      },
+    });
+  } finally {
+    await api.dispose();
+  }
+}
+
+async function setVisibility(page, state) {
+  await page.evaluate((value) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => value });
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => value === "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, state);
+}
+
+/** Hides and shows the tab: the page's visibility read (the session read) runs. */
+async function reread(page) {
+  await setVisibility(page, "hidden");
+  await setVisibility(page, "visible");
+}
+
+/** Marks the current document, so a reload is seen (the mark goes with the document). */
+async function markDocument(page) {
+  await page.evaluate(() => { window.__notReloaded = true; });
+}
+
+async function documentMarked(page) {
+  return page.evaluate(() => window.__notReloaded === true);
+}
+
+/** Checks the menu offers "Administration" exactly when `offered`. The menu is closed again. */
+async function menuOffersAdministration(page, offered, message) {
+  await menuButton(page).click();
+  await expect(page.getByRole("button", { name: "My account" })).toBeVisible();
+  await expect(administrationItem(page), message).toHaveCount(offered ? 1 : 0);
+  await page.keyboard.press("Escape");
+}
+
+/** A promise held until `release` is called. */
+function gate() {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  return { held, release };
+}
+
+/** Makes an account with `role` through an invitation from SECOND; answers `{ email, name, password }`. */
+async function accountThroughApi(playwright, origin, { email, name, role }) {
+  const { api, accountId } = await secondApi(playwright, origin);
+  let link;
+  try {
+    const reply = await api.post(`${origin}/api/v1/invitations`, { headers: { origin, ...APP }, data: { accountId, email, name, role, projects: [] } });
+    expect(reply.status(), "inviting through the API").toBe(200);
+    ({ link } = await reply.json());
+  } finally {
+    await api.dispose();
+  }
+  await accept(playwright, origin, link, name);
+  return { email, name, password: PASSWORD };
+}
+
+/** A fresh administrator for the test (never SECOND). */
+function administratorFor(playwright, origin, label, testInfo) {
+  return accountThroughApi(playwright, origin, { email: emailFor(label, testInfo), name: nameFor(`Activity ${label}`, testInfo), role: "administrator" });
+}
+
+/** The browser's own administrator actions, through its cookie (`page.request`). */
+async function browserApi(page, origin) {
+  const { accountId } = await (await page.request.get(`${origin}/api/v1/session`, { headers: APP })).json();
+  const headers = { origin, ...APP };
+  return {
+    async invite({ email, name, role }) {
+      const reply = await page.request.post(`${origin}/api/v1/invitations`, { headers, data: { accountId, email, name, role, projects: [] } });
+      expect(reply.status(), "inviting from the browser's session").toBe(200);
+      return (await reply.json()).link;
+    },
+    async setRole(email, role) {
+      const read = await page.request.get(`${origin}${ACCOUNTS_READ}`, { headers: APP });
+      const { id, version } = (await read.json()).accounts.find((account) => account.email === email);
+      const reply = await page.request.post(`${origin}/api/v1/accounts/role`, { headers, data: { accountId, userId: id, version, role } });
+      expect(reply.status(), "a role change from the browser's session").toBe(200);
+    },
+    async idOf(email) {
+      const read = await page.request.get(`${origin}${ACCOUNTS_READ}`, { headers: APP });
+      return (await read.json()).accounts.find((account) => account.email === email).id;
+    },
+    async rename(email, name) {
+      const read = await page.request.get(`${origin}${ACCOUNTS_READ}`, { headers: APP });
+      const { id, version } = (await read.json()).accounts.find((account) => account.email === email);
+      const reply = await page.request.post(`${origin}/api/v1/accounts/name`, { headers, data: { accountId, userId: id, version, name } });
+      expect(reply.status(), "a rename from the browser's session").toBe(200);
+    },
+    async createProject(name) {
+      const reply = await page.request.post(`${origin}/api/v1/projects`, { headers, data: { accountId, name } });
+      expect(reply.status(), "creating a project from the browser's session").toBe(200);
+      return (await reply.json()).project;
+    },
+  };
+}
+
+/** Signs the browser in through the API as `person` (a `signed_in` entry). */
+async function signIn(page, origin, person) {
+  await signInThroughApi(page.context(), origin, person);
+}
+
+async function openActivity(page, origin) {
+  await page.goto(`${origin}${ACTIVITY_PATH}`);
+  await expect(activityHeading(page)).toBeVisible();
+}
+
+/**
+ * A failed sign-in through the sign-in page, from a browser context of its own counted under this
+ * test's own network address. Answers the address key the entry shows as Who (an IPv6 address by
+ * its /64, as the server counts it).
+ */
+async function failedSignIn(browser, origin, testInfo, email, password) {
+  const address = addressFor(testInfo);
+  const context = await browser.newContext({ ignoreHTTPSErrors: true, extraHTTPHeaders: { "CF-Connecting-IP": address } });
+  try {
+    const other = await context.newPage();
+    await other.goto(`${origin}/`);
+    await other.getByLabel("Email").fill(email);
+    await other.getByLabel("Password").fill(password);
+    await other.getByRole("button", { name: "Sign in" }).click();
+    await expect(other.getByRole("alert").filter({ hasText: /\S/ }).first()).toBeVisible();
+  } finally {
+    await context.close();
+  }
+  return address.replace(/::1$/, "::/64");
+}
+
+/** The viewer's today and tomorrow as date fields take them (YYYY-MM-DD), and today as the Time cell writes it. */
+function days(page) {
+  return page.evaluate(() => {
+    const field = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+    const now = new Date();
+    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const parts = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" }).formatToParts(now);
+    const part = (type) => parts.find((item) => item.type === type).value;
+    return { today: field(now), tomorrow: field(tomorrow), todayText: `${part("day")} ${part("month")} ${part("year")}` };
+  });
+}
+
+// Mocked entries (D-8's reply shape, shared/activity.ts): `name_changed` entries one second apart.
+const MOCK_BASE = Date.parse("2026-12-09T14:03:22.000Z");
+const mockActor = { kind: "account", id: "mock-actor", name: "Mocked Actor", email: "mocked.actor@harbourside.example", via: null };
+function mockEntry(id, label = `${id}`) {
+  const at = new Date(MOCK_BASE - id * 1000).toISOString();
+  return {
+    id, at, lastAt: at, kind: "name_changed", actor: mockActor, subject: null, project: null, networkAddress: null, count: 1,
+    detail: { from: `Old ${label}`, to: `New ${label}` }, accounts: [],
+  };
+}
+const cursorOf = (entry) => `${Date.parse(entry.at)}.${entry.id}`;
+const mockPage = (from, to) => Array.from({ length: to - from + 1 }, (_, index) => mockEntry(from + index));
+
+test.beforeEach(async ({ request }, testInfo) => {
+  await setUpSecondServer(request, server(testInfo));
+});
+
+test("Open: an administrator opens Activity from the list; the heading, lead, filters and table show, Activity is the current page, and the page never scrolls sideways (criterion 1; D-9)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "open", testInfo);
+  await signIn(page, origin, admin);
+  await page.goto(`${origin}${USERS_PATH}`);
+  await expect(page.getByTestId("account-name")).toHaveText(admin.name);
+  await expect(leftList(page).getByRole("link")).toHaveText(["Users", "Projects", "Activity"]);
+  const activityItem = leftList(page).getByRole("link", { name: "Activity", exact: true });
+  await expect(activityItem).toHaveAttribute("href", ACTIVITY_PATH);
+  await expect(activityItem).not.toHaveAttribute("aria-current", /.*/);
+  await activityItem.click();
+  await expect(page).toHaveURL(`${origin}${ACTIVITY_PATH}`);
+  await expect(page).toHaveTitle("Administration · Site Survey Design");
+  await expect(activityHeading(page)).toBeVisible();
+  await expect(activityItem).toHaveAttribute("aria-current", "page");
+  for (const other of ["Users", "Projects"]) await expect(leftList(page).getByRole("link", { name: other, exact: true })).not.toHaveAttribute("aria-current", /.*/);
+  await expect(page.getByText(LEAD, { exact: true })).toBeVisible();
+  await expect(filters(page)).toBeVisible();
+  await expect(personField(page).locator("option").first()).toHaveText("Everyone");
+  await expect(kindField(page).locator("option")).toHaveText(KINDS);
+  await expect(fromField(page)).toHaveAttribute("type", "date");
+  await expect(toField(page)).toHaveAttribute("type", "date");
+  await expect(page.getByText(DATES_HINT, { exact: true })).toBeVisible();
+  await expect(applyButton(page)).toBeVisible();
+  await expect(clearButton(page)).toBeVisible();
+  await expect(table(page)).toBeVisible();
+  await expect(table(page).locator("thead th")).toHaveText(COLUMNS);
+  // The Users table is not drawn here.
+  await expect(page.getByRole("table", { name: "People on this installation" })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "no sideways scroll of the page").toBe(true);
+  if (testInfo.project.name === "webkit-iphone") {
+    // On a phone the table's own region scrolls sideways instead (D-9).
+    await expect(rows(page).first()).toBeVisible();
+    const region = await tableRegion(page).evaluate((element) => ({ scroll: element.scrollWidth, client: element.clientWidth, overflow: getComputedStyle(element).overflowX }));
+    expect(region.scroll, "the table is wider than its region").toBeGreaterThan(region.client);
+    expect(region.overflow).toBe("auto");
+  }
+});
+
+test("Entries (criterion 1): the administrator signed in, invited a person, changed a role and created a project; the rows show newest first with Time, Who, What and Detail as wording.md words them", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "entries", testInfo);
+  const person = { email: emailFor("entriesperson", testInfo), name: nameFor("Entries Person", testInfo) };
+  const projectName = nameFor("Activity Entries Project", testInfo);
+  await signIn(page, origin, admin);
+  const api = await browserApi(page, origin);
+  const link = await api.invite({ ...person, role: "standard" });
+  await accept(playwright, origin, link, person.name);
+  await api.setRole(person.email, "administrator");
+  await api.createProject(projectName);
+  await openActivity(page, origin);
+  const [created, role, accepted, invited, signedIn] = await newestRows(page, 5);
+  for (const row of [created, role, accepted, invited, signedIn]) expect(row.time).toMatch(TIME);
+  expect(created).toMatchObject({ who: admin.name, what: "Project created", detail: `Project: ${projectName}.` });
+  expect(role).toMatchObject({ who: admin.name, what: "Installation role changed", detail: `Account: ${person.name} (${person.email}). From Standard user to Administrator.` });
+  expect(accepted).toMatchObject({ who: person.name, what: "Invitation accepted" });
+  expect(accepted.detail).toMatch(new RegExp(`^Account created as Standard user, invited by ${admin.name}\\. Added to no project\\. Signed in\\. From .+\\.$`));
+  expect(invited).toMatchObject({ who: admin.name, what: "Invitation issued" });
+  expect(invited.detail).toMatch(new RegExp(`^To ${person.email.replace(/\./g, "\\.")} as Standard user\\. Projects: none\\. ${EXPIRES}$`));
+  expect(signedIn).toMatchObject({ who: admin.name, what: "Signed in", marks: [] });
+  expect(signedIn.detail).toMatch(/^With a password\. From .+\.$/);
+  // Newest first: each row's time is no later than the one above it.
+  const times = await rows(page).locator("td:first-child time").evaluateAll((cells) => cells.slice(0, 5).map((cell) => Date.parse(cell.getAttribute("datetime"))));
+  expect(times).toEqual([...times].sort((a, b) => b - a));
+});
+
+test("Marks (criterion 9): a failed sign-in made through the page from another context shows Failed, a role change Administrative change, each an icon and a label; a sign-in is unmarked", async ({ page, browser, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "marks", testInfo);
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("marksperson", testInfo), name: nameFor("Marks Person", testInfo), role: "standard" });
+  const address = await failedSignIn(browser, origin, testInfo, admin.email, WRONG_PASSWORD);
+  await signIn(page, origin, admin);
+  await (await browserApi(page, origin)).setRole(person.email, "administrator");
+  await openActivity(page, origin);
+  const [role, signedIn, failed] = await newestRows(page, 3);
+  expect(role).toMatchObject({ who: admin.name, what: "Installation role changed", marks: ["Administrative change"] });
+  expect(signedIn).toMatchObject({ who: admin.name, what: "Signed in", marks: [] });
+  expect(failed).toMatchObject({
+    who: address, what: "Failed sign-in", marks: ["Failed"],
+    detail: `1 failed: wrong password ×1. Accounts tried: ${admin.name} (${admin.email}) ×1.`,
+  });
+  // Each mark is an icon and a label, never colour alone (standing rule 3).
+  for (const index of [0, 2]) {
+    const mark = rows(page).nth(index).locator(".activity-mark");
+    await expect(mark).toHaveCount(1);
+    await expect(mark.locator("svg")).toHaveCount(1);
+    await expect(mark.locator("svg")).toHaveAttribute("aria-hidden", "true");
+  }
+  await expect(rows(page).nth(1).locator(".activity-mark")).toHaveCount(0);
+});
+
+test("Unknown address (criterion 8): a failed sign-in with an unknown email reads Who as the network address and \"unknown address\"; the entered text is nowhere on the page", async ({ page, browser, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "unknown", testInfo);
+  const entered = `nobody-${Date.now().toString(36)}.${testInfo.project.name}@harbourside.example`;
+  const address = await failedSignIn(browser, origin, testInfo, entered, WRONG_PASSWORD);
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  const [, failed] = await newestRows(page, 2);
+  expect(failed).toMatchObject({ who: address, what: "Failed sign-in", marks: ["Failed"], detail: "1 failed: unknown address ×1. Accounts tried: none." });
+  const shown = await page.evaluate(() => document.documentElement.outerHTML);
+  expect(shown.includes(entered), "the email entered is not on the page").toBe(false);
+  expect(shown.includes(entered.split("@")[0]), "no part of the email entered is on the page").toBe(false);
+  expect(shown.includes(WRONG_PASSWORD), "the password entered is not on the page").toBe(false);
+});
+
+test("Person: filtering to the invited person shows only entries by or about them, each with the names it recorded", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "person", testInfo);
+  const person = { email: emailFor("personfiltered", testInfo), name: nameFor("Filtered Person", testInfo) };
+  const renamed = nameFor("Renamed Person", testInfo);
+  await signIn(page, origin, admin);
+  const api = await browserApi(page, origin);
+  const link = await api.invite({ ...person, role: "standard" });
+  await accept(playwright, origin, link, person.name);
+  await api.setRole(person.email, "administrator");
+  // Renamed afterwards: the older entries keep the name they recorded, not today's (D-6).
+  await api.rename(person.email, renamed);
+  await openActivity(page, origin);
+  const personId = await api.idOf(person.email);
+  await expect.poll(() => rows(page).count()).toBeGreaterThan(3);
+  const reads = watchReads(page, ACTIVITY_READ);
+  await personField(page).selectOption({ label: `${renamed} (${person.email})` });
+  await applyAndWait(page);
+  await expect(rows(page)).toHaveCount(3);
+  const [rename, role, accepted] = await newestRows(page, 3);
+  expect(rename).toMatchObject({ who: admin.name, what: "Name changed", marks: ["Administrative change"] });
+  expect(rename.detail.endsWith(`From ${person.name} to ${renamed}.`), rename.detail).toBe(true);
+  expect(role).toMatchObject({ who: admin.name, what: "Installation role changed", detail: `Account: ${person.name} (${person.email}). From Standard user to Administrator.` });
+  expect(accepted).toMatchObject({ who: person.name, what: "Invitation accepted" });
+  expect(reads.map((query) => query.get("person"))).toEqual([personId]);
+});
+
+test("Kind: Failed sign-ins shows only failures", async ({ page, browser, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "kind", testInfo);
+  const address = await failedSignIn(browser, origin, testInfo, admin.email, WRONG_PASSWORD);
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect.poll(() => rows(page).count()).toBeGreaterThan(1);
+  await kindField(page).selectOption({ label: "Failed sign-ins" });
+  await applyAndWait(page);
+  await expect(rows(page).first().locator("td").nth(1)).toHaveText(address);
+  const whats = await rows(page).locator(".activity-what").allTextContents();
+  expect(whats.length).toBeGreaterThan(0);
+  expect(new Set(whats.map((text) => text.trim()))).toEqual(new Set(["Failed sign-in"]));
+  const marked = await rows(page).locator(".activity-mark").allTextContents();
+  expect(marked.map((text) => text.trim())).toEqual(whats.map(() => "Failed"));
+});
+
+test("Dates: From today and To today show today's entries; From tomorrow shows No entries match these filters.", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "dates", testInfo);
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  const { today, tomorrow, todayText } = await days(page);
+  await fromField(page).fill(today);
+  await toField(page).fill(today);
+  await applyAndWait(page);
+  expect((await newestRows(page, 1))[0]).toMatchObject({ who: admin.name, what: "Signed in" });
+  const times = await rows(page).locator("td:first-child").allTextContents();
+  for (const time of times) expect(time.trim().startsWith(`${todayText}, `), time).toBe(true);
+  await fromField(page).fill(tomorrow);
+  await toField(page).fill("");
+  await applyAndWait(page);
+  await expect(statusLine(page)).toHaveText(NO_MATCH);
+  await expect(table(page)).toHaveCount(0);
+});
+
+test("To before From: Apply shows the page's line and sends no read", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "tobefore", testInfo);
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect(table(page)).toBeVisible();
+  const { today, tomorrow } = await days(page);
+  const reads = watchReads(page, ACTIVITY_READ);
+  await fromField(page).fill(tomorrow);
+  await toField(page).fill(today);
+  await applyButton(page).click();
+  await expect(page.getByText(TO_BEFORE_FROM, { exact: true })).toBeVisible();
+  await expect(toField(page)).toHaveAttribute("aria-invalid", "true");
+  // The table already shown stays, and nothing is read.
+  await expect(table(page)).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(reads).toEqual([]);
+});
+
+test("Clear: Clear filters empties the form and shows all entries again", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "clear", testInfo);
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect.poll(() => rows(page).count()).toBeGreaterThan(1);
+  await personField(page).selectOption({ label: `${admin.name} (${admin.email})` });
+  await kindField(page).selectOption({ label: "Failed sign-ins" });
+  const { today } = await days(page);
+  await fromField(page).fill(today);
+  await applyButton(page).click();
+  await expect(statusLine(page)).toHaveText(NO_MATCH);
+  const reads = watchReads(page, ACTIVITY_READ);
+  await clearButton(page).click();
+  await expect(personField(page)).toHaveValue("");
+  await expect(kindField(page)).toHaveValue("");
+  await expect(fromField(page)).toHaveValue("");
+  await expect(toField(page)).toHaveValue("");
+  await expect.poll(() => rows(page).count()).toBeGreaterThan(1);
+  expect((await newestRows(page, 1))[0]).toMatchObject({ who: admin.name, what: "Signed in" });
+  expect(reads.map((query) => [...query.keys()].sort())).toEqual([["limit"]]);
+  // Focus moves to the table's region, which its caption names, after the read (D-9).
+  await expect(tableRegion(page)).toBeFocused();
+});
+
+test("Older (mocked): a first page with next shows 100 rows, Show older entries reads with the cursor and shows 200, and the button goes when next is null", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "older", testInfo);
+  const first = mockPage(1, 100);
+  const second = mockPage(101, 200);
+  await page.route(isPath(ACTIVITY_READ), (route) => {
+    const before = new URL(route.request().url()).searchParams.get("before");
+    if (before === null) return route.fulfill(jsonReply({ entries: first, next: cursorOf(first.at(-1)) }));
+    if (before === cursorOf(first.at(-1))) return route.fulfill(jsonReply({ entries: second, next: null }));
+    return route.fulfill(jsonReply({ error: { code: "invalid_input", message: "x" } }, 400));
+  });
+  const reads = watchReads(page, ACTIVITY_READ);
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect(rows(page)).toHaveCount(100);
+  await expect(olderButton(page)).toBeVisible();
+  await olderButton(page).click();
+  await expect(rows(page)).toHaveCount(200);
+  expect(await rowText(rows(page).nth(199))).toMatchObject({ who: "Mocked Actor", what: "Name changed", detail: "From Old 200 to New 200." });
+  expect(await rowText(rows(page).nth(100))).toMatchObject({ detail: "From Old 101 to New 101." });
+  await expect(olderButton(page)).toHaveCount(0);
+  expect(reads.map((query) => [query.get("before"), query.get("limit")])).toEqual([[null, "100"], [cursorOf(first.at(-1)), "100"]]);
+});
+
+test("Read failed (mocked): no answer shows the failure line with Try again, which reads again and shows the table", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "failed", testInfo);
+  let failing = true;
+  await page.route(isPath(ACTIVITY_READ), (route) => (failing ? route.abort("connectionreset") : route.fulfill(jsonReply({ entries: [mockEntry(1, "After retry")], next: null }))));
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect(statusLine(page)).toHaveText(LOAD_FAILED);
+  await expect(table(page)).toHaveCount(0);
+  failing = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(rows(page)).toHaveCount(1);
+  expect(await rowText(rows(page).first())).toMatchObject({ detail: "From Old After retry to New After retry." });
+  await expect(page.getByText(LOAD_FAILED)).toHaveCount(0);
+  await expect(tableRegion(page)).toBeFocused();
+});
+
+test("Bad filter (mocked): a read answered invalid_input shows its line, and focus moves to the status line", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "badfilter", testInfo);
+  await page.route(isPath(ACTIVITY_READ), (route) => {
+    const group = new URL(route.request().url()).searchParams.get("group");
+    if (group === null) return route.fulfill(jsonReply({ entries: [mockEntry(1)], next: null }));
+    return route.fulfill(jsonReply({ error: { code: "invalid_input", message: "The request is not valid.", field: "group" } }, 400));
+  });
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect(rows(page)).toHaveCount(1);
+  await kindField(page).selectOption({ label: "Failed sign-ins" });
+  await applyButton(page).click();
+  await expect(statusLine(page)).toHaveText(BAD_FILTER);
+  await expect(statusLine(page)).toBeFocused();
+  await expect(table(page)).toHaveCount(0);
+});
+
+test("Standard user: a standard user at the address sees story 1.10's administrator-only text; no read of the log is sent, and the route refuses administrator_only", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const standard = await accountThroughApi(playwright, origin, { email: emailFor("standard", testInfo), name: nameFor("Standard Person", testInfo), role: "standard" });
+  const reads = watchReads(page, ACTIVITY_READ);
+  await signIn(page, origin, standard);
+  await page.goto(`${origin}${ACTIVITY_PATH}`);
+  await expect(page.getByTestId("account-name")).toHaveText(standard.name);
+  await expect(page.getByText(STANDARD_ONLY, { exact: true })).toBeVisible();
+  await expect(activityHeading(page)).toHaveCount(0);
+  await expect(table(page)).toHaveCount(0);
+  await page.waitForLoadState("networkidle");
+  expect(reads).toEqual([]);
+  const direct = await page.request.get(`${origin}${ACTIVITY_READ}`, { headers: APP });
+  expect(direct.status()).toBe(403);
+  expect((await direct.json()).error.code).toBe("administrator_only");
+});
+
+test("Empty (mocked): no entries shows Nothing has been recorded yet.", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "empty", testInfo);
+  await page.route(isPath(ACTIVITY_READ), (route) => route.fulfill(jsonReply({ entries: [], next: null })));
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect(statusLine(page)).toHaveText(NOTHING_YET);
+  await expect(table(page)).toHaveCount(0);
+  await expect(olderButton(page)).toHaveCount(0);
+});
+
+test("Stale answer (mocked): Apply while the first read is slow; when the slow answer arrives the table shows the second read's rows only", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "stale", testInfo);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let slowDone;
+  const slowAnswered = new Promise((resolve) => { slowDone = resolve; });
+  await page.route(isPath(ACTIVITY_READ), async (route) => {
+    const group = new URL(route.request().url()).searchParams.get("group");
+    if (group === null) {
+      await held;
+      await route.fulfill(jsonReply({ entries: [mockEntry(1, "Slow first"), mockEntry(2, "Slow second")], next: cursorOf(mockEntry(2)) }));
+      slowDone();
+      return;
+    }
+    await route.fulfill(jsonReply({ entries: [mockEntry(3, "Applied")], next: null }));
+  });
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect(statusLine(page)).toHaveText("Loading activity…");
+  await kindField(page).selectOption({ label: "Accounts and roles" });
+  await applyButton(page).click();
+  await expect(rows(page)).toHaveCount(1);
+  release();
+  await slowAnswered;
+  // Let the slow answer reach the page and be dropped.
+  await page.evaluate(() => new Promise((resolve) => { setTimeout(resolve, 300); }));
+  await expect(rows(page)).toHaveCount(1);
+  expect(await rowText(rows(page).first())).toMatchObject({ detail: "From Old Applied to New Applied." });
+  await expect(olderButton(page)).toHaveCount(0);
+});
+
+test("People unavailable (mocked): the Users read fails; Person offers only Everyone with its line, and the table loads", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "people", testInfo);
+  await page.route(isPath(ACCOUNTS_READ), (route) => route.fulfill(jsonReply({ error: { code: "internal_error", message: "x" } }, 500)));
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect(personField(page).locator("option")).toHaveText(["Everyone"]);
+  await expect(page.getByText(PEOPLE_FAILED, { exact: true })).toBeVisible();
+  await expect.poll(async () => (await newestRows(page, 1))[0]).toMatchObject({ who: admin.name, what: "Signed in" });
+});
+
+test("Unknown kind (mocked): an entry of kind unknown shows Unknown entry and its detail; the rest of the page is intact", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "unknownkind", testInfo);
+  const at = new Date(MOCK_BASE).toISOString();
+  const unknown = {
+    id: 9, at, lastAt: at, kind: "unknown", actor: { kind: "unknown", id: null, name: null, email: null, via: null },
+    subject: null, project: null, networkAddress: null, count: 1, detail: null, accounts: [],
+  };
+  await page.route(isPath(ACTIVITY_READ), (route) => route.fulfill(jsonReply({ entries: [unknown, mockEntry(1, "Known")], next: null })));
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect(rows(page)).toHaveCount(2);
+  expect(await rowText(rows(page).nth(0))).toMatchObject({ what: "Unknown entry", marks: [], detail: "Recorded by a later version of the software." });
+  expect(await rowText(rows(page).nth(1))).toMatchObject({ who: "Mocked Actor", what: "Name changed", detail: "From Old Known to New Known." });
+  await expect(filters(page)).toBeVisible();
+  await expect(page.getByText(LEAD, { exact: true })).toBeVisible();
+});
+
+test("Accessibility: the page with real entries and marks, and with filters applied, has no serious or critical axe violation (standing rule 15)", async ({ page, browser, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "axe", testInfo);
+  await failedSignIn(browser, origin, testInfo, admin.email, WRONG_PASSWORD);
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect.poll(() => rows(page).count()).toBeGreaterThan(1);
+  await expect(page.locator(".activity-mark").first()).toBeVisible();
+  await expectAccessible(page);
+  await kindField(page).selectOption({ label: "Failed sign-ins" });
+  await applyAndWait(page);
+  await expect(rows(page).first().locator(".activity-mark")).toHaveText("Failed");
+  await expectAccessible(page);
+  const { today, tomorrow } = await days(page);
+  await fromField(page).fill(tomorrow);
+  await toField(page).fill(today);
+  await applyButton(page).click();
+  await expect(page.getByText(TO_BEFORE_FROM, { exact: true })).toBeVisible();
+  await expectAccessible(page);
+});
+
+test("People capped (mocked): a Users read cut at its cap shows Only the first 2,000 people are listed here., which describes the Person field", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "peoplecapped", testInfo);
+  await page.route(isPath(ACCOUNTS_READ), async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: { ...body, accountsTruncated: true } });
+  });
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect(page.getByText(PEOPLE_CAPPED, { exact: true })).toBeVisible();
+  await expect(personField(page)).toHaveAccessibleDescription(PEOPLE_CAPPED);
+  await expect(personField(page).locator("option", { hasText: `${admin.name} (${admin.email})` })).toHaveCount(1);
+  await expect(page.getByText(PEOPLE_FAILED)).toHaveCount(0);
+});
+
+test("Older failed (mocked): the second page fails; the first 100 rows stay, its line shows, focus is on its Try again, which appends the next page; focus then stays on Show older entries while more remain, and goes to the table once next is null", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "olderfailed", testInfo);
+  const first = mockPage(1, 100);
+  const second = mockPage(101, 200);
+  const third = mockPage(201, 250);
+  let secondFails = true;
+  await page.route(isPath(ACTIVITY_READ), (route) => {
+    const before = new URL(route.request().url()).searchParams.get("before");
+    if (before === null) return route.fulfill(jsonReply({ entries: first, next: cursorOf(first.at(-1)) }));
+    if (before === cursorOf(first.at(-1))) {
+      if (secondFails) return route.fulfill(jsonReply({ error: { code: "internal_error", message: "x" } }, 500));
+      return route.fulfill(jsonReply({ entries: second, next: cursorOf(second.at(-1)) }));
+    }
+    if (before === cursorOf(second.at(-1))) return route.fulfill(jsonReply({ entries: third, next: null }));
+    return route.fulfill(jsonReply({ error: { code: "invalid_input", message: "x" } }, 400));
+  });
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect(rows(page)).toHaveCount(100);
+  await olderButton(page).click();
+  const failure = page.getByRole("alert").filter({ hasText: OLDER_FAILED });
+  await expect(failure).toHaveText(OLDER_FAILED);
+  await expect(rows(page)).toHaveCount(100);
+  await expect(olderButton(page)).toHaveCount(0);
+  const retry = page.locator(".activity-more").getByRole("button", { name: "Try again" });
+  await expect(retry).toBeFocused();
+  secondFails = false;
+  await retry.click();
+  await expect(rows(page)).toHaveCount(200);
+  await expect(page.getByText(OLDER_FAILED)).toHaveCount(0);
+  expect(await rowText(rows(page).nth(199))).toMatchObject({ detail: "From Old 200 to New 200." });
+  await expect(olderButton(page)).toBeFocused();
+  await olderButton(page).click();
+  await expect(rows(page)).toHaveCount(250);
+  await expect(olderButton(page)).toHaveCount(0);
+  await expect(tableRegion(page)).toBeFocused();
+});
+
+test("Signed out, then the dialog closes: a read refused not_signed_in shows the session-ended dialog; signing in again as the same account reads the log again with the applied filters", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "signedout", testInfo);
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect.poll(() => rows(page).count()).toBeGreaterThan(0);
+  await markDocument(page);
+  await kindField(page).selectOption({ label: "Sign-ins and sign-outs" });
+  await applyAndWait(page);
+  await asSecond(playwright, origin, (api) => api.signOutEverywhere(admin.email));
+  // The page learns of it from its next read (story 1.6's E1).
+  await applyButton(page).click();
+  const dialog = endedDialog(page);
+  await expect(dialog).toBeVisible();
+  // The section beneath the dialog (hidden from assistive technology, so found by its selector).
+  await expect(page.locator(".administration-section h2")).toHaveText("Activity");
+  const reads = watchReads(page, ACTIVITY_READ);
+  await dialog.getByLabel("Email").fill(admin.email);
+  await dialog.getByLabel("Password").fill(admin.password);
+  await dialog.getByRole("button", { name: "Sign in" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => reads.length, { message: "the log read again after the dialog's sign-in" }).toBe(1);
+  expect(Object.fromEntries(reads[0])).toEqual({ group: "sign_ins", limit: "100" });
+  await expect(kindField(page)).toHaveValue("sign_ins");
+  await expect.poll(async () => (await newestRows(page, 1))[0]).toMatchObject({ who: admin.name, what: "Signed in" });
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+});
+
+test("Demoted, Try again: a read answered administrator_only shows the standard user's text in place of the section and reads the session; promoted again, the table returns without a reload", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "demoted", testInfo);
+  // The first read fails, so the page offers Try again.
+  await page.route(isPath(ACTIVITY_READ), (route) => route.abort("failed"));
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect(statusLine(page)).toHaveText(LOAD_FAILED);
+  await page.unroute(isPath(ACTIVITY_READ));
+  await markDocument(page);
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "standard"));
+  const sessionReads = watchReads(page, "/api/v1/session");
+  await page.getByRole("button", { name: "Try again" }).click();
+  const section = activitySection(page);
+  await expect(section.getByText(STANDARD_ONLY, { exact: true })).toBeVisible();
+  await expect(section.getByRole("link", { name: "Go to Projects" })).toHaveAttribute("href", "/projects");
+  await expect(table(page)).toHaveCount(0);
+  await expect(filters(page)).toHaveCount(0);
+  await expect(page.getByText(LOAD_FAILED)).toHaveCount(0);
+  await expect.poll(() => sessionReads.length, { message: "the refusal brought a session read" }).toBeGreaterThan(0);
+  await menuOffersAdministration(page, false, "the menu lost Administration");
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "administrator"));
+  await reread(page);
+  await expect(table(page)).toBeVisible();
+  await expect(section.getByText(STANDARD_ONLY, { exact: true })).toHaveCount(0);
+  await expect(filters(page)).toBeVisible();
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+});
+
+test("Promoted before a stale refusal: a read sent while the session showed a standard user, answered administrator_only after the session showed the promotion, reads the log again once, and the table returns (as ProjectsAdmin; pull request 24, review round 1)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "promotedbefore", testInfo);
+  await page.route(isPath(ACTIVITY_READ), (route) => route.abort("failed"));
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect(statusLine(page)).toHaveText(LOAD_FAILED);
+  await page.unroute(isPath(ACTIVITY_READ));
+  await markDocument(page);
+  // Demoted, and the session shows it; the page stays (story 1.10's D-17).
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "standard"));
+  await reread(page);
+  await menuOffersAdministration(page, false, "the session shows a standard user");
+  // Try again's read is held; promoted meanwhile, and the session shows it; then the held read is
+  // answered administrator_only, as it was sent before the promotion.
+  const stale = gate();
+  let held = 0;
+  await page.route(isPath(ACTIVITY_READ), async (route) => {
+    if (held > 0) return route.fallback();
+    held += 1;
+    await stale.held;
+    return route.fulfill(jsonReply({ error: { code: "administrator_only", message: ADMIN_ONLY } }, 403));
+  });
+  const reads = watchReads(page, ACTIVITY_READ);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect.poll(() => held, { message: "Try again's read is held" }).toBe(1);
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "administrator"));
+  await reread(page);
+  await menuOffersAdministration(page, true, "the session shows the promotion");
+  stale.release();
+  await expect(table(page)).toBeVisible();
+  await expect(activitySection(page).getByText(STANDARD_ONLY, { exact: true })).toHaveCount(0);
+  expect(reads, "Try again's read, then one more").toHaveLength(2);
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+  await page.unroute(isPath(ACTIVITY_READ));
+});
+
+test("Promoted before a refusal, refused again (mocked): when the read after a stale administrator_only is refused administrator_only too, the standard user's text stays and no further read is sent (as ProjectsAdmin; pull request 24, review round 1)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "refusedagain", testInfo);
+  await page.route(isPath(ACTIVITY_READ), (route) => route.abort("failed"));
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect(statusLine(page)).toHaveText(LOAD_FAILED);
+  await page.unroute(isPath(ACTIVITY_READ));
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "standard"));
+  await reread(page);
+  await menuOffersAdministration(page, false, "the session shows a standard user");
+  // Every read from now on is answered administrator_only; the first is held until the session
+  // shows the promotion.
+  const stale = gate();
+  let held = 0;
+  await page.route(isPath(ACTIVITY_READ), async (route) => {
+    held += 1;
+    if (held === 1) await stale.held;
+    return route.fulfill(jsonReply({ error: { code: "administrator_only", message: ADMIN_ONLY } }, 403));
+  });
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect.poll(() => held, { message: "Try again's read is held" }).toBe(1);
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "administrator"));
+  await reread(page);
+  await menuOffersAdministration(page, true, "the session shows the promotion");
+  stale.release();
+  const section = activitySection(page);
+  await expect(section.getByText(STANDARD_ONLY, { exact: true })).toBeVisible();
+  await expect.poll(() => held, { message: "one more read after the stale refusal" }).toBe(2);
+  // A loop of reads would have sent more by now.
+  await page.waitForTimeout(1_500);
+  expect(held, "no further read").toBe(2);
+  await expect(section.getByText(STANDARD_ONLY, { exact: true })).toBeVisible();
+  await page.unroute(isPath(ACTIVITY_READ));
+});
