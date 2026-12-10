@@ -4,7 +4,8 @@ import { LINK_ID_LENGTH, RESET_LINK_TTL_MS } from "../../shared/resetLink";
 import { sha256Hex, toBase64Url } from "../auth/session";
 import { z } from "zod";
 import { OperationRefusal } from "../objects/ObjectBase";
-import { passwordHashInput, SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
+import { UNKNOWN_ADDRESS } from "../api/clientAddress";
+import { addressField, passwordHashInput, SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 import type { SignInStore } from "./signInStore";
 import { TWO_STEP_TABLE } from "./twoStepStore";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
@@ -132,8 +133,14 @@ export interface ResetLinkIssued {
 /** The read operation's input: the SHA-256 of the secret, as the Worker computed it (spec 2). */
 export const resetLinkInfoInput = z.object({ secretHash: z.string().regex(/^[0-9a-f]{64}$/) }).strict();
 
-/** The use operation's input: the secret's hash and the new password's hash, made by the Worker through the one queue. No password. */
-export const useResetLinkInput = z.object({ secretHash: z.string().regex(/^[0-9a-f]{64}$/), passwordHash: passwordHashInput }).strict();
+/**
+ * The use's input: the secret's hash, the new password's hash made by the Worker and, from story 1.14
+ * (spec 3, D-5), the request's network address key for the use's activity entry (`unknown` when
+ * omitted, so an object on this code accepts a Worker on the previous one during a rollout).
+ */
+export const useResetLinkInput = z
+  .object({ secretHash: z.string().regex(/^[0-9a-f]{64}$/), passwordHash: passwordHashInput, address: addressField.optional() })
+  .strict();
 
 export type UseResetLinkInput = z.output<typeof useResetLinkInput>;
 
@@ -349,6 +356,20 @@ export class ResetLinkStore {
       this.signIn.endAllSessions(link.accountId);
       this.signIn.clearEmailCount(emailKey);
       this.signIn.setMarkerFloor(link.accountId, decideAt);
+      // Story 1.14 (spec 3; D-2, D-5, D-6): the use, in its step at its deciding time: the link's
+      // holder acting (not known to be the account's owner), the account as the link row names it, the
+      // issuer's name stored at issue and the network address. A refusal above wrote nothing; an append
+      // that throws rolls the whole use back.
+      this.activityLog.append(
+        {
+          kind: "password_reset",
+          actor: { kind: "link_holder" },
+          subject: { id: link.accountId, name: link.name, email: link.email },
+          networkAddress: parsed.address ?? UNKNOWN_ADDRESS,
+          detail: { issuerName: link.issuerName },
+        },
+        decideAt,
+      );
       this.prune(decideAt);
       return {};
     });
