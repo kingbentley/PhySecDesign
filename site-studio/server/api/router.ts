@@ -12,6 +12,7 @@ import type { Env } from "../env";
 import { jsonResponse, refusalBodyResponse, refusalResponse } from "../http";
 import { classRefusal, gateFor } from "./gate";
 import { HANDLERS, recordRouteUse, type HandlerResult, type RequestContext } from "./handlers";
+import { ACTIVITY_SEED_HANDLERS } from "./activitySeedHandler";
 import { TEST_HANDLERS } from "./testHandlers";
 
 // Answers every request under /api/v1/, /mcp and /.well-known/ through the route declarations:
@@ -70,10 +71,14 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
 
 type AnyHandler = (input: unknown, env: Env, context: RequestContext) => Promise<HandlerResult<unknown>>;
 
-/** The handler for a route id: a production one, or, in the test build only, a test route's. */
+/**
+ * The handler for a route id: a production one, or, in the test build only, a test route's, or, in an
+ * acceptance build only, the seed route's (story 1.14, spec 6, D-17).
+ */
 function handlerFor(id: string): AnyHandler | undefined {
   if (Object.hasOwn(HANDLERS, id)) return HANDLERS[id as keyof typeof HANDLERS] as AnyHandler;
   if (TEST_HANDLERS && Object.hasOwn(TEST_HANDLERS, id)) return TEST_HANDLERS[id as keyof typeof TEST_HANDLERS] as AnyHandler;
+  if (ACTIVITY_SEED_HANDLERS && Object.hasOwn(ACTIVITY_SEED_HANDLERS, id)) return ACTIVITY_SEED_HANDLERS[id as keyof typeof ACTIVITY_SEED_HANDLERS] as AnyHandler;
   return undefined;
 }
 

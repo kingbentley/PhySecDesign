@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Actor } from "../../shared/actor";
 import type { RouteId } from "../../shared/routes";
+import { ACTIVITY_SEED_MAX, ACTIVITY_SEED_ON, ACTIVITY_SEED_START_MAX } from "../../shared/activitySeed";
 import { TEST_ROUTES_ON, type TestRouteId } from "../../shared/testRoutes";
 import type { Env } from "../env";
 import { ObjectBase } from "../objects/ObjectBase";
@@ -10,6 +11,7 @@ import {
   parseOperationInput,
   setupAttemptInput,
   SetupStore,
+  USERS_TABLE,
   type FirstAdministratorCreated,
   type SetupAttemptCounted,
 } from "./setupStore";
@@ -757,6 +759,48 @@ export class Installation extends ObjectBase<Env> {
         return this.gatedWithoutProject(input.gate, ACTIVITY_ROUTES.activityRead, () => this.activityLog.read(filters, cursor, input.limit));
       },
     });
+
+    // Story 1.14, spec 6 (D-17): the acceptance seed, registered only in an acceptance build (a build
+    // made with SITE_STUDIO_ACTIVITY_SEED=1, or the seed's own server-test project); every other build
+    // has no such operation, and the bundler drops this block. Decided by the gate for the seed route
+    // alone (administrator only, the page bound to the session's account) in one synchronous step with
+    // the appends, at one deciding time: `count` `name_changed` entries of the admitted administrator,
+    // through Administration, from "Acceptance seed ‹n›" (n from `start`) to their name, so they read
+    // and export as ordinary entries (wording.md). The account's name is not changed. A refusal writes
+    // nothing. A write: never retried after a bare reset.
+    if (ACTIVITY_SEED_ON) {
+      const seedInput = z
+        .object({
+          gate: gateField,
+          count: z.number().int().min(1).max(ACTIVITY_SEED_MAX),
+          start: z.number().int().min(1).max(ACTIVITY_SEED_START_MAX),
+        })
+        .strict();
+      this.ops.set("activitySeed", {
+        run: (raw): Promise<{ appended: number }> => {
+          const input = parseOperationInput(seedInput, raw);
+          return this.gatedWithoutProject(input.gate, ["activitySeed"], (admitted, decideAt) => {
+            const { accountId, name, via } = admitted.actor;
+            const row = this.ctx.storage.sql.exec<{ email: string }>(`SELECT email FROM ${USERS_TABLE} WHERE id = ?`, accountId).toArray()[0];
+            // The gate admitted the account in this step, and accounts are never deleted.
+            if (!row) throw new OperationRefusal("internal_error");
+            const person = { id: accountId, name, email: row.email };
+            for (let n = input.start; n < input.start + input.count; n += 1) {
+              this.activityLog.append(
+                {
+                  kind: "name_changed",
+                  actor: { kind: "account", ...person, via },
+                  subject: person,
+                  detail: { from: `Acceptance seed ${n}`, to: name, viaAdministration: true },
+                },
+                decideAt,
+              );
+            }
+            return { appended: input.count };
+          });
+        },
+      });
+    }
 
     // Story 1.11, spec 2 (D-4): reading and using a reset link, public operations with no gate. The
     // read writes nothing, so it may be retried. The use writes, and is never retried after a bare
