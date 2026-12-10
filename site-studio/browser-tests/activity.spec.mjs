@@ -1404,6 +1404,64 @@ test("Refused export over a pending read (mocked; pull request 26, review round 
   await page.unroute(isPath(ACTIVITY_READ));
 });
 
+test("Cancel while a date is refused (mocked; pull request 26, review round 3): an export with no dates applied, a From refused while it runs, then Cancel by keyboard: Export CSV stays unavailable and focus moves to the refused From", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "cancelrefused", testInfo);
+  let releaseExport = null;
+  const exportHeld = new Promise((resolve) => { releaseExport = resolve; });
+  await page.route(isPath(ACTIVITY_READ), async (route) => {
+    if (!isExportRead(route.request().url())) return route.fulfill(jsonReply({ entries: mockPage(1, 2), next: null }));
+    await exportHeld;
+    return route.fulfill(jsonReply({ entries: mockPage(1, 2), next: null })).catch(() => {});
+  });
+  const downloads = countDownloads(page);
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect(rows(page)).toHaveCount(2);
+  await exportButton(page).click();
+  await expect(exportStatus(page)).toHaveText("Exporting… 0 entries");
+  await setDateValue(fromField(page), "10000-01-01");
+  await applyButton(page).click();
+  await expect(page.getByText(BAD_FILTER, { exact: true })).toBeVisible();
+  await cancelExportButton(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(exportStatus(page)).toHaveText("Export cancelled. Nothing was saved.");
+  await expect(exportButton(page)).toBeDisabled();
+  await expect(fromField(page)).toBeFocused();
+  releaseExport();
+  await page.waitForTimeout(500);
+  expect(downloads.count, "nothing was saved").toBe(0);
+  await page.unroute(isPath(ACTIVITY_READ));
+});
+
+test("Export finished while a date is refused (mocked; pull request 26, review round 3): the export, started with no dates applied, finishes with focus on Cancel; Export CSV stays unavailable and focus moves to the refused From", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "donerefused", testInfo);
+  let releaseExport = null;
+  const exportHeld = new Promise((resolve) => { releaseExport = resolve; });
+  await page.route(isPath(ACTIVITY_READ), async (route) => {
+    if (!isExportRead(route.request().url())) return route.fulfill(jsonReply({ entries: mockPage(1, 2), next: null }));
+    await exportHeld;
+    return route.fulfill(jsonReply({ entries: mockPage(1, 2), next: null }));
+  });
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect(rows(page)).toHaveCount(2);
+  await exportButton(page).click();
+  await expect(exportStatus(page)).toHaveText("Exporting… 0 entries");
+  await setDateValue(fromField(page), "10000-01-01");
+  await applyButton(page).click();
+  await expect(page.getByText(BAD_FILTER, { exact: true })).toBeVisible();
+  await cancelExportButton(page).focus();
+  const downloading = page.waitForEvent("download");
+  releaseExport();
+  await downloading;
+  await expect(exportStatus(page)).toHaveText("Exported 2 entries.");
+  await expect(exportButton(page)).toBeDisabled();
+  await expect(fromField(page)).toBeFocused();
+  await page.unroute(isPath(ACTIVITY_READ));
+});
+
 test("Refused export, demoted (review round 1): an export read refused administrator_only puts the standard user's text in place of the section and reads the session; nothing is saved", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await administratorFor(playwright, origin, "exportdemoted", testInfo);
