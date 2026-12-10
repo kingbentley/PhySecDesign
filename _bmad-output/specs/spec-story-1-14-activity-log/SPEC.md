@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-14-activity-log
-status: frozen 2026-12-09, on the rulings of D-1 to D-20 (all option (a)): D-3, D-4, D-5, D-11, D-12, D-13 and D-17 Kevin's ("A", 2026-12-09), the rest Claude, accepted on Kevin's instruction, 2026-12-09; spec review applied (review-spec.md); ready for bmad-build
+status: done (built in specs 1 to 6, deployed run passed 2026-12-10, merged into develop by pull request 26 on 2026-12-10 after a whole-story review and four pull request rounds; the failure cap's limit after a backward clock step is SCRUM-345); frozen 2026-12-09, on the rulings of D-1 to D-20 (all option (a)): D-3, D-4, D-5, D-11, D-12, D-13 and D-17 Kevin's ("A", 2026-12-09), the rest Claude, accepted on Kevin's instruction, 2026-12-09; spec review applied (review-spec.md); ready for bmad-build
 companions:
   - acceptance-trace.md
   - brownfield.md
