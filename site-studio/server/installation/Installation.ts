@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Actor } from "../../shared/actor";
 import type { RouteId } from "../../shared/routes";
+import { ACTIVITY_SEED_MAX, ACTIVITY_SEED_ON, ACTIVITY_SEED_START_MAX } from "../../shared/activitySeed";
 import { TEST_ROUTES_ON, type TestRouteId } from "../../shared/testRoutes";
 import type { Env } from "../env";
 import { ObjectBase } from "../objects/ObjectBase";
@@ -10,6 +11,7 @@ import {
   parseOperationInput,
   setupAttemptInput,
   SetupStore,
+  USERS_TABLE,
   type FirstAdministratorCreated,
   type SetupAttemptCounted,
 } from "./setupStore";
@@ -81,6 +83,8 @@ import {
   type ProjectReply,
 } from "../../shared/projects";
 import { OperationRefusal } from "../objects/ObjectBase";
+import { ACTIVITY_GROUP_IDS, activityCursorField, ACTIVITY_READ_MAX, parseActivityCursor, type ActivityReadReply } from "../../shared/activity";
+import { ActivityLog } from "./activityLog";
 import {
   accountCheckInput,
   confirmTwoStepInput,
@@ -111,7 +115,8 @@ import {
 // sign out everywhere; from story 1.11 password reset links (resetLinkStore.ts) and cancelling one
 // invitation or reset link by its link id, and an administrator's two-step reset and requirement;
 // from story 1.13 the administrator recovery code's current, replaced and used fingerprints
-// (adminRecoveryStore.ts), counted in set-up's tables.
+// (adminRecoveryStore.ts), counted in set-up's tables; from story 1.14 the activity log
+// (activityLog.ts), its one writer and reader, given to every store that records an entry.
 
 /**
  * The routes `admit` serves (story 1.8, D-2): the gate's test routes (D-6). Story 2.1's project-room
@@ -256,6 +261,31 @@ export const INVITATION_ROUTES = {
   cancelInvitation: ["invitationCancel"],
 } as const satisfies Record<string, readonly RouteId[]>;
 
+/**
+ * The activity log's read and the one route it accepts (story 1.14, D-8): administrator only, naming
+ * no project; it writes nothing. No route writes the log (D-14).
+ */
+export const ACTIVITY_ROUTES = {
+  activityRead: ["activity"],
+} as const satisfies Record<string, readonly RouteId[]>;
+
+/**
+ * The read's operation input (D-8): the gate input, the filters (the person's account id, the group,
+ * the first time's range in milliseconds, `from` inclusive and `to` exclusive), the cursor and the
+ * number of entries. The route has checked the query string; the times arrive as milliseconds.
+ */
+export const activityReadOperationInput = z
+  .object({
+    gate: gateField,
+    person: accountIdField.optional(),
+    group: z.enum(ACTIVITY_GROUP_IDS).optional(),
+    from: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+    to: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+    before: activityCursorField.optional(),
+    limit: z.number().int().min(1).max(ACTIVITY_READ_MAX),
+  })
+  .strict();
+
 export interface InstallationStatus {
   dataFormat: number;
   createdAt: string;
@@ -284,6 +314,8 @@ export class Installation extends ObjectBase<Env> {
   readonly resetLinks: ResetLinkStore;
   /** The administrator recovery code (story 1.13, spec 2): fingerprints only, never a code. */
   readonly adminRecovery: AdminRecoveryStore;
+  /** The activity log (story 1.14, D-1): its one writer and reader. */
+  readonly activityLog: ActivityLog;
   /**
    * Test build only (story 1.8, D-6): the actors `admit` recorded for the `testProjectChange` route,
    * in order, in memory, so a test reads back what was stored (criterion 17). Always empty in a
@@ -293,25 +325,28 @@ export class Installation extends ObjectBase<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    // The activity log first (story 1.14, D-1): it reads no other table, and every store that records
+    // an entry receives it.
+    this.activityLog = new ActivityLog(ctx.storage);
     this.keyGuard = new KeyGuard(ctx.storage);
-    this.setup = new SetupStore(ctx.storage);
+    this.setup = new SetupStore(ctx.storage, this.activityLog);
     // After the set-up store, whose `users` and `settings` tables the sign-in store reads.
-    this.signIn = new SignInStore(ctx.storage);
+    this.signIn = new SignInStore(ctx.storage, this.activityLog);
     // Password reset links (story 1.11, D-1), after the sign-in store; they read `users` and
     // `settings` only when an operation runs.
-    this.resetLinks = new ResetLinkStore(ctx.storage, this.signIn);
+    this.resetLinks = new ResetLinkStore(ctx.storage, this.signIn, this.activityLog);
     // Project membership, beside the projects table (story 1.8, D-1), and the access gate after the
     // sign-in store, whose session cookie hash it uses (D-2). The gate reads `users`, `sessions`,
     // `projects` and `project_members` only when an operation decides, after every table exists.
-    this.memberships = new MembershipStore(ctx.storage);
+    this.memberships = new MembershipStore(ctx.storage, this.activityLog);
     this.gate = new Gate(ctx.storage, this.signIn, this.memberships);
     // After both: invitations read users, settings and sessions, and start sessions (story 1.4); the
     // gate decides who may invite (story 1.8); accepting adds the invited projects' memberships
     // (story 1.10, D-6).
-    this.invitations = new InvitationStore(ctx.storage, this.signIn, this.gate, this.memberships);
+    this.invitations = new InvitationStore(ctx.storage, this.signIn, this.gate, this.memberships, this.activityLog);
     // After the sign-in store, whose sessions and counting it uses, and the key guard.
     // The gate decides its account checks (story 1.8, spec 5).
-    this.twoStep = new TwoStepStore(ctx.storage, this.signIn, this.keyGuard, this.gate);
+    this.twoStep = new TwoStepStore(ctx.storage, this.signIn, this.keyGuard, this.gate, this.activityLog);
     // The second sign-in step reads and changes the two-step rows through this (story 1.5, spec 3).
     this.signIn.attachTwoStep(this.twoStep);
     // The session list and sign-out-others decide through the gate, built after this store (story 1.8, spec 5).
@@ -319,17 +354,17 @@ export class Installation extends ObjectBase<Env> {
     // After both: the password change completes the two-step store's counted check (story 1.6); the
     // gate decides each account operation (story 1.8, spec 5).
     // The password change cancels the account's reset links (story 1.11, D-22).
-    this.account = new AccountStore(ctx.storage, this.signIn, this.twoStep, this.gate, this.resetLinks);
+    this.account = new AccountStore(ctx.storage, this.signIn, this.twoStep, this.gate, this.resetLinks, this.activityLog);
     // After the gate, which decides who may list, create and read (story 1.8, D-2).
-    this.projects = new ProjectStore(ctx.storage, this.gate);
+    this.projects = new ProjectStore(ctx.storage, this.gate, this.activityLog);
     // After the set-up store, whose `users` table it reads and writes, and after the sign-in and
     // invitation stores, whose sessions a deactivation ends and whose invitations it cancels (story 1.9),
     // and the reset link store, whose links it issues and cancels (story 1.11).
     // The two-step store, whose rows a two-step reset deletes (story 1.11, D-13).
-    this.accountAdmin = new AccountAdminStore(ctx.storage, this.signIn, this.invitations, this.resetLinks, this.twoStep);
+    this.accountAdmin = new AccountAdminStore(ctx.storage, this.signIn, this.invitations, this.resetLinks, this.twoStep, this.activityLog);
     // The administrator recovery code (story 1.13, spec 2), after every store whose rows a use changes:
     // set-up's counting tables and users, sessions and markers, two-step rows and reset links.
-    this.adminRecovery = new AdminRecoveryStore(ctx.storage, this.setup, this.signIn, this.twoStep, this.resetLinks);
+    this.adminRecovery = new AdminRecoveryStore(ctx.storage, this.setup, this.signIn, this.twoStep, this.resetLinks, this.activityLog);
 
     this.ops.set("status", {
       run: (): InstallationStatus => {
@@ -382,7 +417,8 @@ export class Installation extends ObjectBase<Env> {
         const input = parseOperationInput(completeSignInInput, raw);
         // A fresh reading for the deciding step, so a ticket that expires while the session is
         // prepared is expired there (D-15).
-        return this.signIn.complete(input.ticket, input.outcome, Date.now(), () => Date.now(), input.client ?? null);
+        // The request's network address key for the activity entry (story 1.14, D-5).
+        return this.signIn.complete(input.ticket, input.outcome, Date.now(), () => Date.now(), input.client ?? null, input.address);
       },
     });
 
@@ -554,8 +590,8 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("changeProjectMemberRole", {
       run: (raw): Promise<ProjectMember> => {
         const input = parseOperationInput(changeProjectMemberRoleInput, raw);
-        return this.gated(input.gate, MEMBERSHIP_ROUTES.changeProjectMemberRole, (_admitted, projectId) =>
-          this.memberships.changeRole(projectId, input.memberId, input.role, input.version),
+        return this.gated(input.gate, MEMBERSHIP_ROUTES.changeProjectMemberRole, (admitted, projectId, decideAt) =>
+          this.memberships.changeRole(admitted.actor, projectId, input.memberId, input.role, input.version, decideAt),
         );
       },
     });
@@ -563,8 +599,8 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("removeProjectMember", {
       run: (raw): Promise<{ removed: true }> => {
         const input = parseOperationInput(removeProjectMemberInput, raw);
-        return this.gated(input.gate, MEMBERSHIP_ROUTES.removeProjectMember, (_admitted, projectId) => {
-          this.memberships.removeMember(projectId, input.memberId, input.version);
+        return this.gated(input.gate, MEMBERSHIP_ROUTES.removeProjectMember, (admitted, projectId, decideAt) => {
+          this.memberships.removeMember(admitted.actor, projectId, input.memberId, input.version, decideAt);
           return { removed: true as const };
         });
       },
@@ -596,8 +632,8 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("changeAccountRole", {
       run: (raw): Promise<AccountEntry> => {
         const input = parseOperationInput(changeAccountRoleInput, raw);
-        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.changeAccountRole, (_admitted, decideAt) =>
-          this.accountAdmin.changeRole(input.userId, input.role, input.version, decideAt),
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.changeAccountRole, (admitted, decideAt) =>
+          this.accountAdmin.changeRole(input.userId, input.role, input.version, admitted.actor, decideAt),
         );
       },
     });
@@ -605,8 +641,8 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("deactivateAccount", {
       run: (raw): Promise<AccountEntry> => {
         const input = parseOperationInput(accountStateOperationInput, raw);
-        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.deactivateAccount, (_admitted, decideAt) =>
-          this.accountAdmin.deactivate(input.userId, input.version, decideAt),
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.deactivateAccount, (admitted, decideAt) =>
+          this.accountAdmin.deactivate(input.userId, input.version, admitted.actor, decideAt),
         );
       },
     });
@@ -614,8 +650,8 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("reactivateAccount", {
       run: (raw): Promise<AccountEntry> => {
         const input = parseOperationInput(accountStateOperationInput, raw);
-        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.reactivateAccount, () =>
-          this.accountAdmin.reactivate(input.userId, input.version),
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.reactivateAccount, (admitted, decideAt) =>
+          this.accountAdmin.reactivate(input.userId, input.version, admitted.actor, decideAt),
         );
       },
     });
@@ -628,7 +664,9 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("renameAccount", {
       run: (raw): Promise<AccountEntry> => {
         const input = parseOperationInput(renameAccountInput, raw);
-        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.renameAccount, () => this.accountAdmin.rename(input.userId, input.name, input.version));
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.renameAccount, (admitted, decideAt) =>
+          this.accountAdmin.rename(input.userId, input.name, input.version, admitted.actor, decideAt),
+        );
       },
     });
 
@@ -636,8 +674,8 @@ export class Installation extends ObjectBase<Env> {
       run: (raw): Promise<AccountEntry> => {
         const input = parseOperationInput(changeAccountEmailInput, raw);
         const newEmailKey = () => this.signIn.emailKey(input.email);
-        const change = (_admitted: Admitted, decideAt: number, emailKey: string) =>
-          this.accountAdmin.changeEmail(input.userId, input.email, emailKey, input.version, decideAt);
+        const change = (admitted: Admitted, decideAt: number, emailKey: string) =>
+          this.accountAdmin.changeEmail(input.userId, input.email, emailKey, input.version, admitted.actor, decideAt);
         return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.changeAccountEmail, change, newEmailKey);
       },
     });
@@ -645,7 +683,9 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("signAccountOut", {
       run: (raw): Promise<AccountEntry> => {
         const input = parseOperationInput(signAccountOutInput, raw);
-        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.signAccountOut, () => this.accountAdmin.signOut(input.userId));
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.signAccountOut, (admitted, decideAt) =>
+          this.accountAdmin.signOut(input.userId, admitted.actor, decideAt),
+        );
       },
     });
 
@@ -665,14 +705,18 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("cancelResetLink", {
       run: (raw): Promise<{ cancelledAt: string }> => {
         const input = parseOperationInput(cancelLinkInput, raw);
-        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.cancelResetLink, (_admitted, decideAt) => this.resetLinks.cancel(input.linkId, decideAt));
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.cancelResetLink, (admitted, decideAt) =>
+          this.resetLinks.cancel(input.linkId, admitted.actor, decideAt),
+        );
       },
     });
 
     this.ops.set("cancelInvitation", {
       run: (raw): Promise<{ cancelledAt: string }> => {
         const input = parseOperationInput(cancelLinkInput, raw);
-        return this.gatedWithoutProject(input.gate, INVITATION_ROUTES.cancelInvitation, (_admitted, decideAt) => this.invitations.cancelOne(input.linkId, decideAt));
+        return this.gatedWithoutProject(input.gate, INVITATION_ROUTES.cancelInvitation, (admitted, decideAt) =>
+          this.invitations.cancelOne(input.linkId, admitted.actor, decideAt),
+        );
       },
     });
 
@@ -701,6 +745,62 @@ export class Installation extends ObjectBase<Env> {
         return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.requireAccountTwoStep, change, keyStatus);
       },
     });
+
+    // Story 1.14 (D-8): the activity log's read, decided by the gate for its route (administrator
+    // only, no project) in one synchronous step with the read, with one reading of the deciding clock
+    // after the cookie's hash (`gatedWithoutProject`). Writes nothing, so it may be retried once after
+    // a bare reset.
+    this.ops.set("activityRead", {
+      run: (raw): Promise<ActivityReadReply> => {
+        const input = parseOperationInput(activityReadOperationInput, raw);
+        const cursor = input.before === undefined ? null : parseActivityCursor(input.before);
+        if (input.before !== undefined && cursor === null) throw new OperationRefusal("invalid_input", "before");
+        const filters = { person: input.person, group: input.group, from: input.from, to: input.to };
+        return this.gatedWithoutProject(input.gate, ACTIVITY_ROUTES.activityRead, () => this.activityLog.read(filters, cursor, input.limit));
+      },
+    });
+
+    // Story 1.14, spec 6 (D-17): the acceptance seed, registered only in an acceptance build (a build
+    // made with SITE_STUDIO_ACTIVITY_SEED=1, or the seed's own server-test project); every other build
+    // has no such operation, and the bundler drops this block. Decided by the gate for the seed route
+    // alone (administrator only, the page bound to the session's account) in one synchronous step with
+    // the appends, at one deciding time: `count` `name_changed` entries of the admitted administrator,
+    // through Administration, from "Acceptance seed ‹n›" (n from `start`) to their name, so they read
+    // and export as ordinary entries (wording.md). The account's name is not changed. A refusal writes
+    // nothing. A write: never retried after a bare reset.
+    if (ACTIVITY_SEED_ON) {
+      const seedInput = z
+        .object({
+          gate: gateField,
+          count: z.number().int().min(1).max(ACTIVITY_SEED_MAX),
+          start: z.number().int().min(1).max(ACTIVITY_SEED_START_MAX),
+        })
+        .strict();
+      this.ops.set("activitySeed", {
+        run: (raw): Promise<{ appended: number }> => {
+          const input = parseOperationInput(seedInput, raw);
+          return this.gatedWithoutProject(input.gate, ["activitySeed"], (admitted, decideAt) => {
+            const { accountId, name, via } = admitted.actor;
+            const row = this.ctx.storage.sql.exec<{ email: string }>(`SELECT email FROM ${USERS_TABLE} WHERE id = ?`, accountId).toArray()[0];
+            // The gate admitted the account in this step, and accounts are never deleted.
+            if (!row) throw new OperationRefusal("internal_error");
+            const person = { id: accountId, name, email: row.email };
+            for (let n = input.start; n < input.start + input.count; n += 1) {
+              this.activityLog.append(
+                {
+                  kind: "name_changed",
+                  actor: { kind: "account", ...person, via },
+                  subject: person,
+                  detail: { from: `Acceptance seed ${n}`, to: name, viaAdministration: true },
+                },
+                decideAt,
+              );
+            }
+            return { appended: input.count };
+          });
+        },
+      });
+    }
 
     // Story 1.11, spec 2 (D-4): reading and using a reset link, public operations with no gate. The
     // read writes nothing, so it may be retried. The use writes, and is never retried after a bare

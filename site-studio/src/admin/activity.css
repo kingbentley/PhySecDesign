@@ -1,0 +1,53 @@
+/* Administration's Activity (S-36; story 1.14, spec 4; D-7, D-9). The Administration look
+   (administration.css): the lead, the filter form in a box, one status line that takes focus after
+   a read, the table in a region that scrolls sideways on its own, and Show older entries under it.
+   A mark is an icon and a label in status language, never colour alone (standing rule 3): Failed in
+   the error colour with a warning triangle, Administrative change in the teal accent with a shield.
+   Export CSV (spec 5) sits under the filters, its status line beside it. */
+.activity-lead{max-width:760px;color:#26322e}
+
+.activity-filters{align-self:stretch}
+.activity-filters fieldset{display:flex;flex-direction:column;align-items:flex-start;gap:10px;margin:0;padding:14px 16px 16px;border:1px solid #d9e0db;border-radius:10px;background:#fff;min-width:0}
+.activity-filters legend{padding:0 6px;font-weight:700;color:#17231f}
+.activity-fields{display:flex;flex-wrap:wrap;gap:12px 16px;max-width:100%}
+.activity-field{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0;max-width:100%}
+.activity-field label{font-weight:700;color:#17231f}
+.activity-field select,.activity-field input{min-height:40px;padding:0 10px;border:1px solid #6b7671;border-radius:8px;font:inherit;color:#17231f;background:#fff;max-width:100%}
+.activity-field select{width:min(320px,100%)}
+.activity-field select:focus-visible,.activity-field input:focus-visible{outline:2px solid #007e73;outline-offset:2px}
+.activity-field input[aria-invalid=true]{border-color:#8a1c12;border-width:2px}
+.activity-note,.activity-hint{color:#36413d;font-size:14px}
+.activity-note{max-width:320px;font-weight:600}
+.activity-error{color:#8a1c12;font-weight:600}
+.activity-buttons{display:flex;flex-wrap:wrap;gap:10px}
+
+.activity-export{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.activity-export .users-button:disabled{opacity:.6;cursor:default}
+.activity-export-status p{color:#26322e;font-weight:600}
+.activity-export-status.activity-export-failed p{color:#8a1c12}
+
+.activity-status-area{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.activity-status p{padding:8px 12px;border-radius:8px;background:#eaf6f1;color:#004d46;font-weight:600}
+.activity-status:empty{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.activity-status:focus{outline:none}
+.activity-status:focus-visible{outline:2px solid #007e73;outline-offset:4px}
+
+.users-table.activity-table td{vertical-align:top}
+.users-table.activity-table td.activity-time{white-space:nowrap}
+.users-table.activity-table td.activity-who{min-width:140px;overflow-wrap:anywhere;white-space:normal}
+.users-table.activity-table td.activity-what-cell{min-width:170px;white-space:normal}
+.users-table.activity-table td.activity-detail{min-width:260px;overflow-wrap:anywhere;white-space:normal}
+.activity-what{display:block;font-weight:700;color:#17231f}
+.activity-mark{display:inline-flex;align-items:center;gap:5px;margin-top:4px;min-height:24px;padding:1px 9px 1px 7px;border-radius:999px;font-size:13px;font-weight:700;white-space:nowrap}
+.activity-mark svg{flex:none}
+.activity-mark-failed{border:1px solid #8a1c12;background:#fdf1ef;color:#8a1c12}
+.activity-mark-administrative{border:1px solid #007e73;background:#eaf6f1;color:#004d46}
+.activity-mark + .activity-mark{margin-left:6px}
+
+.activity-more{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.activity-more .users-button[aria-disabled=true]{opacity:.6;cursor:default}
+
+@media(max-width:850px){
+ .activity-field,.activity-field select,.activity-field input{width:100%}
+ .activity-field select,.activity-field input{min-height:44px}
+}

@@ -32,6 +32,8 @@ const FILES = {
   "reset-page.spec.mjs": 9,
   // Story 1.13, spec 4: the recovery page (its read and use are counted attempts on the address).
   "recover.spec.mjs": 10,
+  // Story 1.14, spec 4: the Activity page (its failed sign-ins, made from a context of their own).
+  "activity.spec.mjs": 11,
 };
 
 /** This test's own address: `fd00:<file>:<repeat>:<line>::1`, distinct per file, test and repeat. */

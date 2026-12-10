@@ -6,6 +6,8 @@ import { OperationRefusal } from "../objects/ObjectBase";
 import { INVITATION_PROJECTS_TABLE } from "./invitationStore";
 import { NAME_ORDER, PROJECTS_TABLE } from "./projectStore";
 import { USERS_TABLE } from "./setupStore";
+// The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
+import type { ActivityLog } from "./activityLog";
 
 // Project membership in the installation object (story 1.8, D-1; AD-17). The table is created if
 // absent under data format 1, beside the projects table (standing rule 8), so Epic 9's fix for
@@ -33,6 +35,13 @@ import { USERS_TABLE } from "./setupStore";
 // - Members live only here: no operation of this object is on the revision restore path, so a
 //   restore leaves members and roles unchanged (standing rule 9, D-12). No revision restore exists
 //   yet; the story that builds one tests that it leaves them unchanged.
+// - Story 1.14 (spec 3b; D-2, D-6, D-7): an add, a role change and a removal each append their
+//   activity entry in their step, after the checks and the write, at the deciding time: the gate's
+//   actor acting through Administration (`viaAdministration`, the routes being administrator only),
+//   the member as the account acted on and the project by its id and name at the time; the role
+//   change's old role and the removed member's role are read before the write. A refusal, or a role
+//   change to the role already held, writes none. An invitation's memberships are named in its
+//   acceptance's entry (spec 2b), not here.
 //
 // No refusal carries a value; nothing here logs.
 
@@ -68,7 +77,10 @@ interface MemberAccount {
 }
 
 export class MembershipStore {
-  constructor(private readonly storage: DurableObjectStorage) {
+  constructor(
+    private readonly storage: DurableObjectStorage,
+    private readonly activityLog: ActivityLog,
+  ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }
 
@@ -153,6 +165,7 @@ export class MembershipStore {
       via,
       decideAt,
     );
+    this.record("member_added", actor, projectId, { id: memberId, name: account.name, email: account.email }, { role }, decideAt);
     return { accountId: memberId, name: account.name, email: account.email, role, version };
   }
 
@@ -161,9 +174,11 @@ export class MembershipStore {
    * still exists (story 1.10, D-6), with the role it names, version 1, at `at`, recorded as added by
    * `adder`: the inviter by the name stored when the invitation was sent (D-7, Kevin's, 2026-12-03).
    * A project gone since the invite adds nothing. The account is new, so no row exists for it.
-   * Synchronous: call it in the accepting step, after the account is inserted.
+   * Synchronous: call it in the accepting step, after the account is inserted. Answers the number of
+   * memberships it wrote, for the acceptance's activity entry (story 1.14, spec 2b, D-2): the account
+   * is new, so every membership row it holds is one written here.
    */
-  addFromInvitation(invitationHash: string, accountId: string, adder: { accountId: string; name: string; via: string | null }, at: number): void {
+  addFromInvitation(invitationHash: string, accountId: string, adder: { accountId: string; name: string; via: string | null }, at: number): number {
     this.sql.exec(
       `INSERT INTO ${PROJECT_MEMBERS_TABLE} (project_id, account_id, role, version, added_by, added_by_name, added_via, added_at)
          SELECT ip.project_id, ?, ip.role, 1, ?, ?, ?, ?
@@ -176,38 +191,74 @@ export class MembershipStore {
       at,
       invitationHash,
     );
+    return this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${PROJECT_MEMBERS_TABLE} WHERE account_id = ?`, accountId).one().n;
   }
 
   /**
    * Sets a member's role, given the version the page read (standing rule 1). Refuses
    * `membership_changed`, writing nothing, when there is no row, the row was removed or its version
    * differs. The same role as stored succeeds and keeps the version; a new role raises it by one.
-   * Synchronous, as `addMember`.
+   * Synchronous, as `addMember`. A new role appends `member_role_changed` for `actor`, the gate's,
+   * at `decideAt` (story 1.14, spec 3b); the same role writes no entry.
    */
-  changeRole(projectId: string, memberId: string, role: MembershipRole, baseVersion: number): ProjectMember {
+  changeRole(actor: Actor, projectId: string, memberId: string, role: MembershipRole, baseVersion: number, decideAt: number): ProjectMember {
     const current = this.currentRow(projectId, memberId, baseVersion);
-    const version = current.role === role ? current.version : current.version + 1;
-    if (version !== current.version) {
-      this.sql.exec(`UPDATE ${PROJECT_MEMBERS_TABLE} SET role = ?, version = ? WHERE project_id = ? AND account_id = ?`, role, version, projectId, memberId);
-    }
     const account = this.account(memberId);
     // Accounts are never deleted (D-1), so a membership row always has its account.
     if (!account) throw new OperationRefusal("internal_error");
+    const version = current.role === role ? current.version : current.version + 1;
+    if (version !== current.version) {
+      this.sql.exec(`UPDATE ${PROJECT_MEMBERS_TABLE} SET role = ?, version = ? WHERE project_id = ? AND account_id = ?`, role, version, projectId, memberId);
+      this.record("member_role_changed", actor, projectId, { id: memberId, name: account.name, email: account.email }, { from: current.role, to: role }, decideAt);
+    }
     return { accountId: memberId, name: account.name, email: account.email, role, version };
   }
 
   /**
    * Removes a member, given the version the page read: the row stays with no role and the next
    * version, so versions never repeat (D-1). Refuses `membership_changed` as `changeRole` does.
-   * Synchronous, as `addMember`.
+   * Synchronous, as `addMember`. Appends `member_removed` with the role it held, for `actor`, the
+   * gate's, at `decideAt` (story 1.14, spec 3b).
    */
-  removeMember(projectId: string, memberId: string, baseVersion: number): void {
+  removeMember(actor: Actor, projectId: string, memberId: string, baseVersion: number, decideAt: number): void {
     const current = this.currentRow(projectId, memberId, baseVersion);
+    const account = this.account(memberId);
+    if (!account) throw new OperationRefusal("internal_error");
     this.sql.exec(
       `UPDATE ${PROJECT_MEMBERS_TABLE} SET role = NULL, version = ? WHERE project_id = ? AND account_id = ?`,
       current.version + 1,
       projectId,
       memberId,
+    );
+    this.record("member_removed", actor, projectId, { id: memberId, name: account.name, email: account.email }, { role: current.role }, decideAt);
+  }
+
+  /**
+   * Appends a membership change (story 1.14, spec 3b; D-6, D-7) at `at`, in the caller's step, after
+   * its write: `actor`, the gate's, with the name the gate read and its row's email; the member as
+   * the account acted on; the project by its id and name now; the detail flagged `viaAdministration`.
+   */
+  private record(
+    kind: "member_added" | "member_role_changed" | "member_removed",
+    actor: Actor,
+    projectId: string,
+    subject: { id: string; name: string; email: string },
+    detail: Record<string, unknown>,
+    at: number,
+  ): void {
+    const acting = this.account(actor.accountId);
+    const project = this.sql.exec<{ name: string }>(`SELECT name FROM ${PROJECTS_TABLE} WHERE id = ?`, projectId).toArray()[0];
+    // The gate admitted the actor and the project in this step; accounts are never deleted.
+    if (!acting || !project) throw new OperationRefusal("internal_error");
+    this.activityLog.append(
+      {
+        kind,
+        actor: { kind: "account", id: actor.accountId, name: actor.name, email: acting.email, via: actor.via },
+        subject,
+        project: { id: projectId, name: project.name },
+        detail: { ...detail, viaAdministration: true },
+      },
+      at,
     );
   }
 

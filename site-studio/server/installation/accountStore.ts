@@ -7,6 +7,8 @@ import { passwordHashInput, USERS_TABLE } from "./setupStore";
 import type { ResetLinkStore } from "./resetLinkStore";
 import { hashIdentity, type SignInStore } from "./signInStore";
 import { ticketField, type TwoStepStore } from "./twoStepStore";
+// The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
+import type { ActivityLog } from "./activityLog";
 
 // The person's own account in the installation object (story 1.6, spec 3: D-5, D-6, D-7 and D-8
 // store side). Its own module beside the stores it builds on: the password change's counted check is
@@ -43,6 +45,9 @@ import { ticketField, type TwoStepStore } from "./twoStepStore";
 //   a difference refused `account_password_wrong` with the counts left as they are (D-23; deferred
 //   row R3), so a later writer of hashes that leaves tickets alive cannot have them complete; and a
 //   successful change cancels the account's live reset links in the same step (D-22).
+// - Story 1.14 (spec 3; D-2, D-6): a real name change appends `name_changed` and a password change
+//   `password_changed` to the activity log in their step, at its deciding time, the admitted account
+//   acting with no subject; a refusal or the same name writes no entry.
 //
 // No refusal carries a value; nothing here logs.
 
@@ -99,6 +104,7 @@ export class AccountStore {
     private readonly twoStep: TwoStepStore,
     private readonly gate: Gate,
     private readonly resetLinks: ResetLinkStore,
+    private readonly activityLog: ActivityLog,
   ) {}
 
   private get sql(): SqlStorage {
@@ -148,8 +154,25 @@ export class AccountStore {
     const decideAt = Math.max(now, decidingClock());
     return this.storage.transactionSync(() => {
       const { actor } = this.gate.decide(caller, decideAt, accepts);
+      const before = this.accountRow(actor.accountId);
+      if (!before) throw new OperationRefusal("internal_error");
       // The name the account already has is no change: nothing is written and the version is kept.
-      this.sql.exec(`UPDATE ${USERS_TABLE} SET name = ?, version = version + 1 WHERE id = ? AND name IS NOT ?`, input.name, actor.accountId, input.name);
+      const changed = this.sql
+        .exec(`UPDATE ${USERS_TABLE} SET name = ?, version = version + 1 WHERE id = ? AND name IS NOT ? RETURNING id`, input.name, actor.accountId, input.name)
+        .toArray();
+      // Story 1.14 (spec 3; D-2, D-6): a real change is logged in this step, at its deciding time, the
+      // account acting under the name it had, with no subject (its own page) and no
+      // `viaAdministration`. The same name writes nothing.
+      if (changed.length > 0) {
+        this.activityLog.append(
+          {
+            kind: "name_changed",
+            actor: { kind: "account", id: actor.accountId, name: before.name, email: before.email, via: actor.via },
+            detail: { from: before.name, to: input.name },
+          },
+          decideAt,
+        );
+      }
       return { name: input.name };
     });
   }
@@ -233,7 +256,17 @@ export class AccountStore {
       const sessionsEnded = this.signIn.endOthersAndRotate(accountId, tokenHash, session.tokenHash, decideAt);
       const floor = this.signIn.setMarkerFloor(accountId, decideAt);
       // Story 1.11 (D-22): the person's own new password cancels the account's live reset links.
-      this.resetLinks.cancelForAccount(accountId, decideAt);
+      const linksCancelled = this.resetLinks.cancelForAccount(accountId, decideAt);
+      // Story 1.14 (spec 3; D-2, D-6): the change, in this step at its deciding time, the account
+      // acting with no subject; its detail says only what this step did. A refusal above wrote nothing.
+      this.activityLog.append(
+        {
+          kind: "password_changed",
+          actor: { kind: "account", id: accountId, name: actor.name, email: account.email, via: actor.via },
+          detail: { sessionsEnded: sessionsEnded > 0, resetLinkCancelled: linksCancelled > 0 },
+        },
+        decideAt,
+      );
       return { sessionsEnded, accountId, markerId: ticket.marker_id ?? freshMarkerId, floor };
     });
 

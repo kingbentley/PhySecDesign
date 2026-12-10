@@ -214,7 +214,8 @@ test("List: the left-hand list holds Users then Projects; Projects opens /admini
   const admin = await administratorFor(playwright, origin, "list", testInfo, "Lis List");
   const [project] = await secondServerProjects(playwright, origin, namesFor(["List"], testInfo));
   await openAt(page, origin, admin, USERS_PATH);
-  await expect(leftList(page).getByRole("link")).toHaveText(["Users", "Projects"]);
+  // Story 1.14 (D-9) adds Activity after Projects.
+  await expect(leftList(page).getByRole("link")).toHaveText(["Users", "Projects", "Activity"]);
   const projectsItem = leftList(page).getByRole("link", { name: "Projects", exact: true });
   const usersItem = leftList(page).getByRole("link", { name: "Users", exact: true });
   await expect(projectsItem).toHaveAttribute("href", PROJECTS_PATH);

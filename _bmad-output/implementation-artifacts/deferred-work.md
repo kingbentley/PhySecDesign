@@ -182,6 +182,8 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-11-26, story 1.6 spec, draft, deferred-intake.md row 3): taken by draft specs 2 and 6: a session's address is stored as received and an unknown one is shown as "Address not known", pending D-4.
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 3): the draft line above is superseded. The address is stored and shown in canonical form, rebuilt from the parsed value; an unknown one is null and shown "Address not known" (D-4 as ruled, review finding 12).
   update (2026-11-26, story 1.6 spec, split of specs 2 and 4, deferred-intake.md row 3): spec 2 is now spec 2a (session limits, use and details): the canonical address is stored there.
+  update (2026-12-09, story 1.14 spec, frozen, deferred-intake.md row I13): taken in part by spec 2, D-4 and D-5 ruled (a) by Kevin, 2026-12-09: the unknown network address groups failed sign-ins like any other key and shows as "Network address not known", and D-4's installation cap bounds a client that changes its header; a trustworthy client address self-hosted stays with stories 2.21 and 2.22. Owners 1.17 and 1.19 keep theirs.
+  update (2026-12-10, story 1.14 built; story 1.14 whole-story review #6, Claude, accepted on Kevin's instruction): built as taken by spec 2 (`0651db5`): a failure without a readable client address is grouped under `unknown`, its Who reads "Network address not known", and D-4's installation cap bounds a client that changes its header; tested by `server-tests/activity-signin.test.ts` "Unknown network address (I13)". Story 1.14's part is closed; stories 2.21, 2.22, 1.17 and 1.19 keep theirs, so the entry stays open.
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md` (CAP-3, CAP-10, D-1)
   summary: Installations on one host name with different ports are not cookie-isolated (E-3): browsers send every cookie for the host to every port, so one installation (or any service on another port) receives, and can set, another's `__Host-` session cookie, a login CSRF that the origin rule does not see. D-1's identifier separates cookie names only. Proposal: state in CAP-3 and CAP-10 that isolation needs separate host names, rename the two-port test to what it proves, and put the rule in the self-hosting notes.
@@ -227,6 +229,8 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-11-26, story 1.6 spec, rulings applied, deferred-intake.md row 7): D-7 and D-14 were ruled on 2026-11-26 (Claude, accepted on Kevin's instruction), as recommended with the review's amendments; the verdict above stands; see story 1.6's decisions.md for the ruled text.
   update (2026-11-26, story 1.6 spec, split of specs 2 and 4, deferred-intake.md row 7): Sign out everywhere else is now taken by spec 2b (store) and spec 4b (route, criterion 7), not specs 2 and 4.
   update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 28): taken by story 1.8 spec 1: sign-out stays a public route (no live session needed), as do the session read, sign-in, the second step and the invitation read and accept.
+  update (2026-12-09, story 1.14 spec, frozen, deferred-intake.md row I6): taken by spec 2: `signed_out` when a live session is ended (a repeat writes none) and `signed_out_elsewhere`. Owners 1.6 (done) and 9.3 keep theirs.
+  update (2026-12-10, story 1.14 built; story 1.14 whole-story review #6, Claude, accepted on Kevin's instruction): built as taken by spec 2 (`0651db5`): `signed_out` when a live session is ended (a repeat and an unknown cookie write none) and `signed_out_elsewhere`; tested by `server-tests/activity-signin.test.ts` "Sign-out (I6)" and "Elsewhere (I12)". Story 1.14's part is closed; story 9.3 keeps its part (a session ended during an update), so the entry stays open.
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md` (D-7, CAP-2)
   summary: Smaller points. (a) Only a well-formed reviewer link should skip sign-in: `readReviewLink` returns `{}`, which is truthy, for a malformed `#review=` hash (`src/reviewClient.js:28`), and a review link opened by a hash change on the sign-in page is not noticed (A-23, E-21 hash-change part). (b) Emails are compared after trim and lower case only, without Unicode normalisation (E-18). (c) An open tab keeps showing the earlier account after a sign-in in another tab; proposal: re-read the session when the page becomes visible (E-16).
@@ -249,6 +253,8 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 33): taken by story 1.8 spec 1: route classes replace `appOriginOnly` on gated routes (D-4); every non-GET request authenticated by a session cookie is origin-checked whatever its class, and the declaration sweep keeps and widens the guarantee.
   update (2026-12-02, story 1.9 spec, rulings applied, deferred-intake.md row B3): item (1) taken for deactivation: story 1.9 spec 2 deletes the account's sign-in tickets and pending second-step rows in the deactivating step (D-1), and spec 3 tests that a completion after a deactivation answers `signin_failed` and a second step `second_step_expired` (D-9); no sign-in code change.
   update (2026-12-02, story 1.9 spec 2, built): the deletions are built: `SignInStore.endSessionsForDeactivation` deletes the account's sign-in tickets and pending second-step rows in the deactivating step; `account-deactivation.test.ts` "ends every session, pending second step, sign-in ticket, account check and set-up in the deactivating step, …". The completion and second-step tests remain spec 3's.
+  update (2026-12-09, story 1.14 spec, frozen, deferred-intake.md row I7): item (1)'s CA-32 part taken by spec 2, D-3 ruled (a) by Kevin, 2026-12-09: an unknown email's and a deactivated account's failed sign-in are recorded in the attempt's step, where the account is known; an active account's in the completion's.
+  update (2026-12-10, story 1.14 built; story 1.14 whole-story review #6, Claude, accepted on Kevin's instruction): item (1)'s CA-32 part built as taken by spec 2 (`0651db5`): an unknown email's and a deactivated account's failed sign-in are recorded in the attempt's step, an active account's in the completion's; tested by `server-tests/activity-signin.test.ts` "Unknown email (I7)" and "Deactivated (I7)". Story 1.14's part is closed; the other items keep their owners.
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/stories/1-sign-in-data-rules-and-storage.md`
   summary: Set-up's handler does not map the hash queue's `HashQueueBusy` to `signin_busy`; since spec 1, `hashPassword` runs through the queue, so a set-up request meeting a full queue would end as an unhandled error (500) after its attempt was counted.
@@ -513,6 +519,9 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: Ruled as a stated limit in story 1.6's D-4 (Claude, accepted on Kevin's instruction, 2026-11-26). GETs never record use (story 1.3's D-4 amended), so nothing writes on a read. Story 1.14's activity log is where reads by address would be recorded, if it records them.
   owner: story 1.14 (the activity log); its spec writer decides whether reads by address are logged, or records why not.
   Status: open, deferred.
+  update (2026-12-09, story 1.14 spec, frozen, deferred-intake.md row I14): closed by the story 1.14 spec, D-13 ruled (a) by Kevin, 2026-12-09: reads are not logged, because a GET writes nothing by design (story 1.3's D-4 amended) and logging reads would grow the log with ordinary use; story 1.6's limit 8 stands as a post-proof-of-concept limit (story 1.14's limit 7).
+  update (2026-12-10, story 1.14 built; story 1.14 whole-story review #6, Claude, accepted on Kevin's instruction): built as ruled: no read writes an entry; `server-tests/activity-routes.test.ts` "answers an administrator the entries newest first, with the reply's shape, and writes nothing" reads the log and finds it unchanged, and "Route sweep" shows the read is the only route under `/api/v1/activity`.
+  Status: closed (2026-12-10; D-13, Kevin's): reads are not logged; story 1.6's limit 8 stands as story 1.14's limit 7, a post-proof-of-concept limit (`accepted-limits.md`).
 
 - source_spec: `_bmad-output/specs/spec-story-1-6-my-account-and-sessions/review-spec.md` (finding 31)
   summary: Standing rule 1 (a base version for edits) is read in story 1.6 as covering shared project records; the account name is the person's own field, saved last write wins, with the page's accountId checked by the route.
@@ -901,6 +910,9 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.10's criterion 6 says an administrator's change of a user's email "is recorded in the activity log with the earlier and new address". The log is story 1.14's, built later, and its criteria already list "email changes". Story 1.14 records, for each email change, the time, the administrator, the account, and the earlier and new address. It also logs the other administrative events story 1.10 adds: an administrator's rename of a person, signing a person out everywhere (`accountSignOut`), and an invitation's chosen projects and the memberships its acceptance adds.
   owner: story 1.14.
   Status: open, deferred (2026-12-03; D-13 ruled by Kevin, "(a) for all six").
+  update (2026-12-09, story 1.14 spec, frozen, deferred-intake.md row I1): taken, D-2 ruled (a), Claude, accepted on Kevin's instruction, 2026-12-09: spec 3b logs the email change with the earlier and new address (`email_changed`), the administrator's rename (`name_changed`), sign out everywhere (`signed_out_everywhere`) and an invitation's projects (`invitation_issued`); spec 2b logs the memberships an acceptance adds (`invitation_accepted`).
+  update (2026-12-10, story 1.14 built; story 1.14 whole-story review #6, Claude, accepted on Kevin's instruction): built as taken by specs 3b (`54ac1f1`) and 2b (`c21acd3`): `email_changed` with both emails, `name_changed`, `signed_out_everywhere`, `invitation_issued` with its projects, `invitation_accepted` with the memberships added; tested by `server-tests/activity-administration.test.ts` "Email (I1)", "Rename (I1)", "Signed out everywhere (I1; supports criterion 2)", "Invitation issued (I1)" and `server-tests/activity-setup-and-acceptance.test.ts` "Accepted with two projects".
+  Status: closed (2026-12-10): built by story 1.14.
 
 - source_spec: `_bmad-output/specs/spec-story-1-10-administration-users/decisions.md` (D-14; CA-50)
   summary: CA-50 says an email change "cancels the user's unused links". Read as the account's own links: its invitation is always used (an account exists only after acceptance), and reset links do not exist before story 1.11. Story 1.11 makes an email change (`accountEmail`, story 1.10 spec 2) cancel the account's unused reset links, in the changing step. Invitations the person sent are not cancelled by an email change.
@@ -977,6 +989,9 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.11 adds credential and link events that story 1.14's log records (its criteria list them): a reset link issued, used and cancelled; an invitation cancelled; two-step verification reset, required and no longer required for a user. Each entry names the time, the administrator (or, for a use, the account), the account acted on and what changed, never the link, its secret or a password. Until story 1.14, none is logged (story 1.11's limit 7).
   owner: story 1.14.
   Status: open, deferred (2026-12-04; D-26 ruled Claude, accepted on Kevin's instruction).
+  update (2026-12-09, story 1.14 spec, frozen, deferred-intake.md row I2): taken by specs 3 and 3b, D-2 ruled (a), Claude, accepted on Kevin's instruction, 2026-12-09: `reset_link_issued`, `password_reset` (a link used, by its holder, with the network address), `reset_link_cancelled`, `invitation_cancelled`, `two_step_reset`, `two_step_required`, `two_step_not_required`, each with the actor and the account, never the link or its secret.
+  update (2026-12-10, story 1.14 built; story 1.14 whole-story review #6, Claude, accepted on Kevin's instruction): built as taken by specs 3 (`5bc33fd`) and 3b (`54ac1f1`): every event listed, never the link or its secret; tested by `server-tests/activity-administration.test.ts` "Reset link issued, cancelled (I2)", "Invitation cancelled (I2)", "Two-step reset (I2)", "Required (I2)" and `server-tests/activity-own-account.test.ts` "Reset link used (I2)".
+  Status: closed (2026-12-10): built by story 1.14.
 
 - source_spec: `_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/decisions.md` (D-26; limit 6)
   summary: Story 1.11's new administrator-only routes `accountResetLink`, `accountResetLinkCancel`, `invitationCancel`, `accountTwoStepReset` and `accountTwoStepRequire` are untested with tokens (none exists yet). Story 1.19 tests each refusing an administrator's token as standing rule 2 and its class require, and decides whether a token of an account that is required to set up two-step and has not (story 1.11's set-up-only state, D-16, decided in the gate for sessions) is refused too.
@@ -1044,6 +1059,9 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.12 lets an administrator create a project from Administration and add, change the role of and remove a project's members on its members page. Story 1.14's log records each (its criteria list "role and membership changes" and "project creation"): the time, the administrator, the project's name at the time, the person, and the role before and after. Until story 1.14, none is logged.
   owner: story 1.14.
   Status: open, deferred (2026-12-06; D-16 ruled Claude, accepted on Kevin's instruction).
+  update (2026-12-09, story 1.14 spec, frozen, deferred-intake.md row I3): taken by spec 3b, D-2 ruled (a), Claude, accepted on Kevin's instruction, 2026-12-09: `project_created`, `member_added`, `member_role_changed`, `member_removed`, with the project's name and the roles at the time.
+  update (2026-12-10, story 1.14 built; story 1.14 whole-story review #6, Claude, accepted on Kevin's instruction): built as taken by spec 3b (`54ac1f1`); tested by `server-tests/activity-administration.test.ts` "Project (I3)" and "Members (I3)".
+  Status: closed (2026-12-10): built by story 1.14.
 
 - source_spec: `_bmad-output/specs/spec-story-1-12-administration-projects-and-members/decisions.md` (D-16, D-9; limits 5 and 7)
   summary: Story 1.12 adds the administrator-only read `allProjects` (GET `/api/v1/projects/all`), untested with tokens. Story 1.19 shows it refuses every token, an administrator's included (standing rule 2). Story 1.19 also rewords the members page's line about administrators ("Administrators open every project as an Editor, member or not. A role given to an administrator here applies if they become a standard user."), since an administrator's stored role then decides what their read-and-draft token may change in that project (CG-10), and reconsiders the default role (Viewer for everyone, D-6, as Kevin accepted with D-9 on 2026-12-06) for an administrator added in Add a member.
@@ -1082,6 +1100,9 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.13 adds the administrator recovery command and its use. Story 1.14's log records both, as its criteria say: issuing, recorded as made from the host with the account it names (written when the installation object first sees a new code, the first request after the command, since the command cannot reach the object), and using the code. Until story 1.14, neither is logged.
   owner: story 1.14.
   Status: open, deferred (2026-12-07; D-17 ruled Claude, accepted on Kevin's instruction).
+  update (2026-12-09, story 1.14 spec, frozen, deferred-intake.md row I4, I5): taken by spec 2b, D-12 ruled (a) by Kevin, 2026-12-09: `admin_recovery_issued` (actor the host, written when the installation first sees a new code), `admin_recovery_used` (with the network address) and wrong codes and waits as `admin_recovery_failed`, one entry per network address a minute; a code nobody tries is never logged (limit 6).
+  update (2026-12-10, story 1.14 built; story 1.14 whole-story review #6, Claude, accepted on Kevin's instruction): built as taken by spec 2b (`c21acd3`); tested by `server-tests/activity-recovery.test.ts` "Recovery issue", "Issue, no account", "Recovery use (I5)", "Wrong recovery codes" and, after the whole-story review's #2, "No active administrator" through the routes. The review's #5 adds that a use which cancels a live reset link says so ("Their unused reset link was cancelled.").
+  Status: closed (2026-12-10): built by story 1.14.
 
 - source_spec: `_bmad-output/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/decisions.md` (D-17; limit 6)
   summary: Story 1.13's use of an administrator recovery code leaves the account's access tokens and any refresh grants (none exist yet). Story 1.19 decides whether a recovery revokes them (AD-22: "Recovery also ends refresh grants") and shows that the two public routes `adminRecoveryRead` and `adminRecoveryUse` ignore a bearer token, as every public route does.
@@ -1130,3 +1151,69 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Pull request 25's rounds changed D-5's effect: the password's rules run only for a matched administrator recovery code, and their refusal is answered by the installation object after its liveness refusals. A wrong code is counted whatever the password; a live correct code with a weak password still costs no attempt. The side effects no later story fixes (the rollout window, the transient error on an object reset, the answer while set-up is open) are items 10 to 12 of SCRUM-335.
   owner: none: recorded so a reader of the frozen `decisions.md` finds the change.
   Status: closed as recorded (2026-12-09; the round 1 fix pushed on Kevin's "Yes, fix and push", the round 2 fix on his "Yes, fix it"; the limits Claude's, accepted on Kevin's instruction).
+
+## Deferred from: story 1.14 spec, frozen (2026-12-09)
+
+- source_spec: `_bmad-output/specs/spec-story-1-14-activity-log/decisions.md` (D-20; limit 13)
+  summary: Story 1.14 adds the administrator-only read `activity` (GET `/api/v1/activity`), untested with tokens (none exists yet). Story 1.19 shows it refuses every token, an administrator's included (standing rule 2). The log's `actor_via` column is stored with `viaText` and null until then, so story 1.19's token entries, "via agent" and the Agent actions filter need no change of the log's shape.
+  owner: story 1.19.
+  Status: open, deferred (2026-12-09; D-20 ruled (a), Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-14-activity-log/deferred-intake.md` (rows I5 and I15; story 1.13's limit 10 and review A4)
+  summary: Story 1.13's limit 10 (whoever controls the Cloudflare account can take over any administrator with no trace in the app) and its review's A4 (no notice to other administrators) have no entries of their own. Story 1.14's spec 2b logs every use of an administrator recovery code with its network address (I5, taken, D-12 ruled (a) by Kevin); a notice to other administrators is not in story 1.14's criteria and none is added (I15, closed).
+  owner: story 1.14.
+  Status: recorded (2026-12-09; D-12 ruled (a) by Kevin): I5 taken by story 1.14 spec 2b, I15 closed.
+  update (2026-12-10, story 1.14 built; story 1.14 whole-story review #6, Claude, accepted on Kevin's instruction): I5 built by spec 2b (`c21acd3`), see the story 1.13 D-17 limit 7 entry above; I15 closed as ruled, no notice added.
+  Status: closed (2026-12-10): I5 built by story 1.14, I15 closed.
+
+- source_spec: `_bmad-output/specs/spec-story-1-14-activity-log/decisions.md` (D-16, D-20; criterion 18, limit 22)
+  summary: Story 1.14's criterion 18 says a revision restore leaves the activity log unchanged. No revision restore exists yet, so story 1.14 meets it by statement. Story 4.2 builds the revision restore: its restore must leave `activity_log` and `activity_failure_accounts` in the installation object unchanged, shown by a test that compares both tables before and after a restore (standing rule 9).
+  owner: story 4.2.
+  Status: open, deferred (2026-12-09; D-16 and D-20 ruled (a), Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-14-activity-log/stories/2-sign-in-events.md` (review finding E1)
+  summary: During a deploy on Cloudflare, a new Worker that sends `completeSignIn` the new `address` field to an installation object still running the old code (experiment R11: minutes) is refused by the old strict input schema, so password sign-ins can fail until the object runs the new code. Every operation input added since story 1.2 (for example story 1.6's `client` on the same input) has the same exposure.
+  evidence: medium, unverified on a deployed installation. Real by reading: `completeSignInInput` is `.strict()` and the Worker and the object are updated separately during R11's window. Not this spec's to fix (a rule for operation inputs across versions belongs to the update stories of Epic 9, AD-20); settle by deploying an operation-input change to a throwaway installation and signing in during the window.
+  owner: story 9.3 (one version at a time: the other version answers `updating`), with story 9.12 for the Cloudflare update workflow. Story 1.14 added an optional `address` field to five operation inputs, which widens the exposure; story 9.12 is the precedent for the same deploy window (the `--url` entry of story 1.5's review round 1). Added 2026-12-10 by story 1.14's whole-story review #7 (Claude, accepted on Kevin's instruction).
+  Status: open, deferred (2026-12-09; story 1.14 spec 2's build review).
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-14-seed-guard.md`
+  summary: The deploy command now refuses a seed build (SITE_STUDIO_ACTIVITY_SEED=1) for any Worker but site-studio-test-*, and checks the bundle after its own build, but paths outside it can still ship the activity seed route: a seed build followed by a manual `wrangler deploy` or `wrangler versions upload` (any name, or the configured `site-studio`), a seed build left in dist/ (by a guarded deploy to a test Worker, an export run whose rebuild failed, or a build or browser-test run with the variable set) later deployed by hand, a self-hosted installation served from such a dist/ (deploy/selfhost/config.capnp), and two runs in one checkout racing between the bundle check and Wrangler reading dist/.
+  evidence: medium. Found by the seed guard's review (2026-12-10, a reviewer on opus at medium effort, by reading Wrangler 4.164.0, vite.config.mjs and the deploy script). The guard lives in the deploy command only; nothing else checks dist/. Options for later: warn after a seeded deploy that dist/ holds a seed build, a lock on the checkout, or a check in the self-hosted start-up.
+  owner: story 9.2 (signed release bundles built in CI: check that a release bundle holds no seed route). A hand `wrangler deploy` of a seeded `dist/` stays a limit that matters only after the proof of concept. Added 2026-12-10 by story 1.14's whole-story review #7 (Claude, accepted on Kevin's instruction).
+  update (2026-12-10, pull request 26 review round 1, the reviewer's major finding on `SPEC.md:68`; ruling Kevin's): the self-hosted path was confirmed. No fix was made: the repository has no self-hosted start or packaging step to add the bundle check to (`deploy/selfhost/config.capnp` documents a hand `npx workerd serve`; `npm run smoke:selfhost` is a test; no container image exists). Story 2.21 (Run Site Survey Design on your own server over HTTPS) builds that start: its entrypoint must refuse to start when `dist/worker/index.js` holds `/api/v1/acceptance/`, as `scripts/deploy-cloudflare.mjs` does, with a test. Story 9.2 keeps the release-bundle check.
+  Status: open, deferred (2026-12-10; story 1.14 seed guard).
+
+## Deferred from: story 1.14 whole-story review (2026-12-10)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-14-whole-story-review-1.md` (whole-story review #8)
+  summary: The Activity page shows "Activity could not be loaded. Check the connection and try again." for a read the server refused (for example `updating` or `internal_error`), and "Older entries could not be loaded. Check the connection and try again." for a refused Show older read, while the export's failure line shows the refusal's own message, so during an update the table tells the reader to check the connection while Export says the installation is updating.
+  evidence: `src/admin/ActivityPage.jsx:164-180`: a `refused` outcome falls through to `TEXT.loadFailed`, and `:421` shows `TEXT.olderFailed` (`activityClient.js:49`) for any failed older read (found by this round's review); `exportFailedText` (`src/admin/activityClient.js`) uses `outcome.message`. `wording.md` gives one read-failed line, so the page follows its letter.
+  owner: story 9.8 (What people see while an update runs), which owns the `updating` experience across pages: it decides the Activity page's lines for a refused read and a refused older read.
+  Status: open, deferred (2026-12-10; ruling on the whole-story review's #8, Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-14-whole-story-review-1.md` (whole-story review #10)
+  summary: `server-tests/activity-secrets.test.ts` classifies tables, not columns: a new table must be classified, but a new column added to a table already listed as holding no secret, or a new secret column in a listed table, is never searched, so a future stored secret (story 1.19's token hashes) could reach the log while the test stays green.
+  evidence: `server-tests/activity-secrets.test.ts:118-163` and `:272-292` list tables only. Story 1.19 adds token columns and must extend this search anyway.
+  owner: story 1.19: classify columns, comparing each table's `PRAGMA table_info` against an expected column list, so a new column fails the test until it is classified.
+  Status: open, deferred (2026-12-10; ruling on the whole-story review's #10, Kevin's).
+
+## Deferred from: story 1.14 pull request 26 review (2026-12-10)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-14-pr-26-round-2.md` (leftover note; review round 2)
+  summary: While a refused date is not part of the applied filters, Export CSV on the Activity page is disabled with the `disabled` attribute and described by the refusal's line. A disabled button cannot take keyboard focus, so a keyboard or screen-reader user cannot move to it to hear why it is unavailable; they hear the reason only through the refusal line's `role="alert"` and the date field's description.
+  evidence: `site-studio/src/admin/ActivityPage.jsx`, `ExportControl` (`disabled={running || Boolean(blockedBy)}`, `aria-describedby={blockedBy}`). By reading; not tried with a screen reader.
+  owner: none named (a prototype accessibility pass, UX section 10): decide between `disabled` and an `aria-disabled` button that stays focusable.
+  Status: open, deferred (2026-12-10; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-14-pr-26-round-1.md` (review finding 11)
+  summary: A date field the Activity page refused (To before From, an unusable date, part of a date) keeps `aria-invalid` and its error line until the next Apply or Clear filters; editing the field does not clear them.
+  evidence: `site-studio/src/admin/ActivityPage.jsx`, `apply` and `setField`: `formError` is cleared only by `apply` and `clear`. To before From has behaved this way since spec 4.
+  owner: none named (a prototype accessibility pass, UX section 10): needs a UX ruling on when a field's refusal clears.
+  Status: open, deferred (2026-12-10; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-14-pr-26-round-2.md` (not verified)
+  summary: The Activity page's handling of a half-typed date (refused on Apply; emptied by Clear filters) is tested in Chromium only. On WebKit iPhone a date is set through the picker, the two tests are skipped there, and whether a date field can hold part of a date on that browser, and what the page then does, is not verified.
+  evidence: `site-studio/browser-tests/activity.spec.mjs`, "Part of a date" and "Clear after part of a date" (Chromium only).
+  owner: none named (a prototype accessibility pass, UX section 10, which tries the pages on a phone).
+  Status: open, deferred (2026-12-10; Claude, accepted on Kevin's instruction).

@@ -1,17 +1,20 @@
 import { z } from "zod";
 import type { UsersReadInvitation } from "../../shared/accounts";
-import { viaText } from "../../shared/actor";
+import { viaText, type Actor } from "../../shared/actor";
 import { INVITATION_TTL_MS, inviteInput, type InvitationRole } from "../../shared/invitation";
 import { normaliseEmail, personNameField } from "../../shared/setup";
 import { newMarkerId } from "../auth/marker";
 import { sha256Hex, TOKEN_HASH_PATTERN, toBase64Url } from "../auth/session";
+import { UNKNOWN_ADDRESS } from "../api/clientAddress";
 import { OperationRefusal } from "../objects/ObjectBase";
-import { insertUser, passwordHashInput, SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
+import { addressField, insertUser, passwordHashInput, SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 import { gateField, type Gate } from "./gate";
 import type { MembershipStore } from "./membershipStore";
 import { PROJECTS_TABLE } from "./projectStore";
 import { newLinkId } from "./resetLinkStore";
 import { cookiesField, sessionClientField, type AccountRole, type SignInStore } from "./signInStore";
+// The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
+import type { ActivityLog } from "./activityLog";
 
 // Invitation storage in the installation object (story 1.4, spec 1). The table is created if
 // absent under data format 1 (standing rule 8).
@@ -76,6 +79,13 @@ import { cookiesField, sessionClientField, type AccountRole, type SignInStore } 
 //   (`expires_at <= now`) is `invitation_unusable`.
 // - Expired rows are deleted at most INVITATION_PRUNE_BATCH per call, by a successful create or
 //   accept only; the read never prunes. A refused call writes nothing: its transaction is undone.
+// - Story 1.14 (spec 3b; D-2, D-6, D-7): creating and cancelling one invitation each append their
+//   activity entry in their step, after the checks and writes, the gate's actor acting through
+//   Administration (`viaAdministration`): `invitation_issued` with the email, role, projects by name
+//   and role, expiry and whether a live earlier invitation to the email (not cancelled, not expired)
+//   was replaced (the whole-story review's #1, 2026-12-10); `invitation_cancelled`
+//   with the email. A cancellation by the sender's deactivation or demotion is part of that change's
+//   entry (D-2), not an entry of its own.
 //
 // The Worker computes the secret's hash (`invitationSecretHash`) from the request body, so the
 // object receives the secret only when it makes it.
@@ -124,6 +134,8 @@ export const acceptInvitationInput = z
     cookies: cookiesField,
     /** The new session's details (story 1.6, D-3): passed by the route from spec 4a; without them, none ("Unknown device"). */
     client: sessionClientField.optional(),
+    /** The request's network address key for the acceptance's activity entry (story 1.14, spec 2b, D-5): `unknown` when omitted. */
+    address: addressField.optional(),
   })
   .strict();
 
@@ -188,6 +200,7 @@ export class InvitationStore {
     private readonly signIn: SignInStore,
     private readonly gate: Gate,
     private readonly memberships: MembershipStore,
+    private readonly activityLog: ActivityLog,
   ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }
@@ -226,6 +239,13 @@ export class InvitationStore {
 
   private projectExists(projectId: string): boolean {
     return this.sql.exec(`SELECT 1 FROM ${PROJECTS_TABLE} WHERE id = ? LIMIT 1`, projectId).toArray().length > 0;
+  }
+
+  /** A project's name, for an issue's activity entry (story 1.14, spec 3b); the caller checked it exists in this step. */
+  private projectName(projectId: string): string {
+    const row = this.sql.exec<{ name: string }>(`SELECT name FROM ${PROJECTS_TABLE} WHERE id = ?`, projectId).toArray()[0];
+    if (!row) throw new OperationRefusal("internal_error");
+    return row.name;
   }
 
   /**
@@ -301,7 +321,15 @@ export class InvitationStore {
       const settings = this.settings();
       if (!settings) throw new Error("The installation has an account but no settings row.");
       const expiresAt = decideAt + INVITATION_TTL_MS;
-      const earlier = this.sql.exec<{ secret_hash: string }>(`SELECT secret_hash FROM ${INVITATIONS_TABLE} WHERE email = ?`, email).toArray();
+      const earlier = this.sql
+        .exec<{ secret_hash: string; cancelled_at: number | null; expires_at: number }>(
+          `SELECT secret_hash, cancelled_at, expires_at FROM ${INVITATIONS_TABLE} WHERE email = ?`,
+          email,
+        )
+        .toArray();
+      // Story 1.14's whole-story review, #1: only a live earlier invitation (not cancelled, not
+      // expired at the deciding time) is one this replaces; every earlier row is deleted all the same.
+      const replacedLive = earlier.some((row) => row.cancelled_at === null && row.expires_at > decideAt);
       for (const { secret_hash } of earlier) this.deleteInvitation(secret_hash);
       this.sql.exec(
         `INSERT INTO ${INVITATIONS_TABLE} (secret_hash, link_id, email, name, role, inviter_id, inviter_name, inviter_via, issued_at, expires_at)
@@ -326,6 +354,26 @@ export class InvitationStore {
           project.role,
         );
       }
+      // Story 1.14 (spec 3b; D-2, D-6, D-7): the issue, in this step at its deciding time, the gate's
+      // actor acting through Administration: the email, the role, each project by its name now with
+      // its role, in the order given, the expiry, and whether a live earlier invitation to the email
+      // was replaced above (whole-story review #1). Never the secret, its hash or the link id.
+      const invited = projects.map((project) => ({ name: this.projectName(project.projectId), role: project.role }));
+      this.activityLog.append(
+        {
+          kind: "invitation_issued",
+          actor: this.actingAccount(actor),
+          detail: {
+            email,
+            role: input.role,
+            projects: invited,
+            expiresAt: new Date(expiresAt).toISOString(),
+            replaced: replacedLive,
+            viaAdministration: true,
+          },
+        },
+        decideAt,
+      );
       this.prune(decideAt);
       return { secret, expiresAt: new Date(expiresAt).toISOString(), publicAddress: settings.publicAddress };
     });
@@ -334,10 +382,19 @@ export class InvitationStore {
   /**
    * Marks every unused invitation `inviterId` sent cancelled at `now` (story 1.9, D-8), keeping each
    * row with its role and sender's name; one already cancelled keeps its time. Synchronous: call it
-   * inside the deactivating or demoting step's `transactionSync`.
+   * inside the deactivating or demoting step's `transactionSync`. Answers how many of those it marked
+   * were still live (not expired at `now`), for the step's activity entry (story 1.14, spec 3b, D-2):
+   * marking an expired one cancels nothing anyone could use.
    */
-  cancelSentBy(inviterId: string, now: number): void {
-    this.sql.exec(`UPDATE ${INVITATIONS_TABLE} SET cancelled_at = ? WHERE inviter_id = ? AND cancelled_at IS NULL`, now, inviterId);
+  cancelSentBy(inviterId: string, now: number): number {
+    return this.sql
+      .exec<{ expires_at: number }>(
+        `UPDATE ${INVITATIONS_TABLE} SET cancelled_at = ? WHERE inviter_id = ? AND cancelled_at IS NULL RETURNING expires_at`,
+        now,
+        inviterId,
+      )
+      .toArray()
+      .filter((row) => row.expires_at > now).length;
   }
 
   /**
@@ -345,19 +402,31 @@ export class InvitationStore {
    * row and its project rows, so its link answers `invitation_cancelled`; answers when. Refuses
    * `link_gone`, writing nothing, for an invitation accepted, replaced (both deleted, so unknown),
    * already cancelled, expired (`expires_at <= now`) or unknown. Synchronous: call it in the
-   * operation's deciding step, after the gate admitted it.
+   * operation's deciding step, after the gate admitted it. Story 1.14 (spec 3b; D-2, D-6, D-7): the
+   * cancellation appends `invitation_cancelled` with the invitation's email, `actor` (the gate's)
+   * acting through Administration; a refusal writes none.
    */
-  cancelOne(linkId: string, now: number): { cancelledAt: string } {
+  cancelOne(linkId: string, actor: Actor, now: number): { cancelledAt: string } {
     const cancelled = this.sql
-      .exec(
-        `UPDATE ${INVITATIONS_TABLE} SET cancelled_at = ? WHERE link_id = ? AND cancelled_at IS NULL AND expires_at > ? RETURNING link_id`,
+      .exec<{ email: string }>(
+        `UPDATE ${INVITATIONS_TABLE} SET cancelled_at = ? WHERE link_id = ? AND cancelled_at IS NULL AND expires_at > ? RETURNING email`,
         now,
         linkId,
         now,
       )
       .toArray();
-    if (cancelled.length === 0) throw new OperationRefusal("link_gone");
+    const email = cancelled[0]?.email;
+    if (email === undefined) throw new OperationRefusal("link_gone");
+    this.activityLog.append({ kind: "invitation_cancelled", actor: this.actingAccount(actor), detail: { email, viaAdministration: true } }, now);
     return { cancelledAt: new Date(now).toISOString() };
+  }
+
+  /** `actor`, the gate's, as an entry names it (D-6): with the name the gate read and its row's email. */
+  private actingAccount(actor: Actor): { kind: "account"; id: string; name: string; email: string; via: Actor["via"] } {
+    const row = this.sql.exec<{ email: string }>(`SELECT email FROM ${USERS_TABLE} WHERE id = ?`, actor.accountId).toArray()[0];
+    // The gate admitted the actor in this step, and accounts are never deleted.
+    if (!row) throw new OperationRefusal("internal_error");
+    return { kind: "account", id: actor.accountId, name: actor.name, email: row.email, via: actor.via };
   }
 
   /**
@@ -415,6 +484,7 @@ export class InvitationStore {
    * of each project the invitation names that still exists, recorded as the inviter's (story 1.10,
    * D-6, D-7), and the invitation's project rows are deleted with it. Refuses `invitation_unusable`,
    * `invitation_cancelled` (story 1.11, D-8) or `invitation_email_taken` (field `email`), writing nothing.
+   * The same step writes the activity entry `invitation_accepted` (story 1.14, spec 2b), at `now`.
    */
   async acceptInvitation(input: z.output<typeof acceptInvitationInput>, now: number): Promise<InvitationAccepted> {
     const { tokenHash: presentedHash } = await this.signIn.presentedSession(input.cookies);
@@ -429,7 +499,7 @@ export class InvitationStore {
       const role = invitation.role as AccountRole;
       const userId = insertUser(this.sql, { email: invitation.email, name: input.name, role, passwordHash: input.passwordHash }, now);
       // D-7 (Kevin's, 2026-12-03): the inviter, by the name stored when the invitation was sent.
-      this.memberships.addFromInvitation(
+      const projectsAdded = this.memberships.addFromInvitation(
         input.secretHash,
         userId,
         { accountId: invitation.inviter_id, name: invitation.inviter_name, via: invitation.inviter_via },
@@ -437,6 +507,18 @@ export class InvitationStore {
       );
       this.deleteInvitation(input.secretHash);
       this.signIn.writeSession(userId, presentedHash, session.tokenHash, now, input.client ?? null);
+      // Story 1.14 (spec 2b; D-1, D-2, D-5, D-6): the acceptance, in its own step with its `now`: the
+      // new account as actor, the role, the inviter's stored name, the memberships just added and the
+      // network address. An append that throws leaves no account, membership or session.
+      this.activityLog.append(
+        {
+          kind: "invitation_accepted",
+          actor: { kind: "account", id: userId, name: input.name, email: invitation.email, via: null },
+          networkAddress: input.address ?? UNKNOWN_ADDRESS,
+          detail: { role, inviterName: invitation.inviter_name, projectsAdded },
+        },
+        now,
+      );
       this.prune(now);
       return { id: userId, name: input.name, role };
     });

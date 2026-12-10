@@ -307,10 +307,18 @@ async function orphanedDetails(name: string): Promise<string[]> {
   ).map((row) => row.token_hash);
 }
 
-/** Every account, sign-in and two-step table, for "nothing changed". */
+/**
+ * The activity log's two tables (story 1.14), in every snapshot below, so each refusal checked here
+ * is checked for writing no entry too (story 1.14's whole-story review, #9).
+ */
+const ACTIVITY_TABLES = ["activity_log", "activity_failure_accounts"];
+
+/** Every account, sign-in, two-step and activity-log table, for "nothing changed". */
 function everything(name: string) {
   return runInDurableObject(stubFor(name), (_instance, state) =>
-    JSON.stringify([USERS_TABLE, ...SIGNIN_TABLES, ...TWO_STEP_TABLES].map((table) => state.storage.sql.exec(`SELECT * FROM ${table} ORDER BY 1`).toArray())),
+    JSON.stringify(
+      [USERS_TABLE, ...SIGNIN_TABLES, ...TWO_STEP_TABLES, ...ACTIVITY_TABLES].map((table) => state.storage.sql.exec(`SELECT * FROM ${table} ORDER BY 1`).toArray()),
+    ),
   );
 }
 
@@ -318,7 +326,7 @@ function everything(name: string) {
 function everythingButPasswordTickets(name: string) {
   return runInDurableObject(stubFor(name), (_instance, state) =>
     JSON.stringify(
-      [USERS_TABLE, ...SIGNIN_TABLES, ...TWO_STEP_TABLES.filter((table) => table !== ACCOUNT_PASSWORD_TICKETS_TABLE)].map((table) =>
+      [USERS_TABLE, ...SIGNIN_TABLES, ...TWO_STEP_TABLES.filter((table) => table !== ACCOUNT_PASSWORD_TICKETS_TABLE), ...ACTIVITY_TABLES].map((table) =>
         state.storage.sql.exec(`SELECT * FROM ${table} ORDER BY 1`).toArray(),
       ),
     ),
@@ -1227,6 +1235,7 @@ describe("restore (standing rule 9)", () => {
       "accountDetail",
       "accountProfile",
       "accountSessions",
+      "activityRead",
       "addProjectMember",
       "adminRecoveryAttempt",
       "adminRecoveryInfo",

@@ -14,6 +14,13 @@ declare global {
    * build without the define as off.
    */
   const __SITE_STUDIO_TEST_ROUTES__: boolean | undefined;
+  /**
+   * Whether this build serves the acceptance seed route (story 1.14, spec 6, D-17): `true` only in a
+   * build made with `SITE_STUDIO_ACTIVITY_SEED=1` (vite.config.mjs) and in the seed's own server-test
+   * project; `false` in every other build and server test. Read only through `ACTIVITY_SEED_ON` in
+   * shared/activitySeed.ts, which treats a build without the define as off.
+   */
+  const __SITE_STUDIO_ACTIVITY_SEED__: boolean | undefined;
 }
 
 export const RELEASE: string =

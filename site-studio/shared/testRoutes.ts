@@ -2,6 +2,7 @@ import { z } from "zod";
 import { actorSchema } from "./actor";
 import { INVITATION_ROLES } from "./invitation";
 import { MEMBERSHIP_ROLES, projectIdField } from "./projects";
+import { ACTIVITY_SEED_ROUTE } from "./activitySeed";
 import { accountIdField, declareRoute, ROUTE_LIST, type RouteDeclaration } from "./routes";
 
 // The access gate's test-only routes (story 1.8, D-6). They exist only in the server tests' build:
@@ -12,7 +13,8 @@ import { accountIdField, declareRoute, ROUTE_LIST, type RouteDeclaration } from 
 // The declarations are made inside functions called only when `TEST_ROUTES_ON` is true, so a build
 // with the constant `false` has no call to them and drops them with their paths. The router
 // (server/api/router.ts) and the gate (server/installation/gate.ts) find routes through
-// `SERVED_ROUTE_LIST` and `servedRoute`, which hold the test routes only when they are on.
+// `SERVED_ROUTE_LIST` and `servedRoute`, which hold the test routes only when they are on, and the
+// acceptance seed route (shared/activitySeed.ts) only in an acceptance build.
 
 /** Whether the test-only routes are on: only when the build defines the constant `true`. */
 export const TEST_ROUTES_ON: boolean = typeof __SITE_STUDIO_TEST_ROUTES__ === "boolean" && __SITE_STUDIO_TEST_ROUTES__;
@@ -124,8 +126,16 @@ export type TestRouteId = keyof ReturnType<typeof declareTestRoutes>;
 /** The six test routes by id, or null when they are off. */
 export const TEST_ROUTES: TestRoutes | null = TEST_ROUTES_ON ? { ...declareTestRoutes(), testUnclassified: unclassifiedTestRoute() } : null;
 
-/** Every route the router serves: the production declarations, plus the test routes when they are on. */
-export const SERVED_ROUTE_LIST: readonly ServedRoute[] = TEST_ROUTES_ON && TEST_ROUTES ? [...ROUTE_LIST, ...Object.values(TEST_ROUTES)] : ROUTE_LIST;
+/**
+ * Every route the router serves: the production declarations, plus the test routes when they are on,
+ * plus the acceptance seed route when it is declared (story 1.14, spec 6, D-17: an acceptance build
+ * only; shared/activitySeed.ts). The production `ROUTES` never holds either.
+ */
+export const SERVED_ROUTE_LIST: readonly ServedRoute[] = [
+  ...ROUTE_LIST,
+  ...(TEST_ROUTES_ON && TEST_ROUTES ? Object.values(TEST_ROUTES) : []),
+  ...(ACTIVITY_SEED_ROUTE ? [ACTIVITY_SEED_ROUTE] : []),
+];
 
 /** The served routes for a path, whatever their method. */
 export function servedRoutesForPath(path: string): ServedRoute[] {

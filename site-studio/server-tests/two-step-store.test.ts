@@ -1172,6 +1172,8 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       ["listProjects", async () => ({ gate: gateInputFor("projects", sessionCookies()) })],
       // Story 1.12, spec 1: the read of every project; it changes no two-step table.
       ["listAllProjects", async () => ({ gate: gateInputFor("allProjects", sessionCookies()) })],
+      // Story 1.14, spec 1: the activity log's read, which writes nothing.
+      ["activityRead", async () => ({ gate: gateInputFor("activity", sessionCookies()), limit: 100 })],
       ["createProject", async () => ({ gate: gateInputFor("projectCreate", sessionCookies(), { account: done!.account.id }), name: "Head office" })],
       [
         "projectRecord",

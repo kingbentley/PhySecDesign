@@ -4,9 +4,12 @@ import { LINK_ID_LENGTH, RESET_LINK_TTL_MS } from "../../shared/resetLink";
 import { sha256Hex, toBase64Url } from "../auth/session";
 import { z } from "zod";
 import { OperationRefusal } from "../objects/ObjectBase";
-import { passwordHashInput, SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
+import { UNKNOWN_ADDRESS } from "../api/clientAddress";
+import { addressField, passwordHashInput, SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 import type { SignInStore } from "./signInStore";
 import { TWO_STEP_TABLE } from "./twoStepStore";
+// The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
+import type { ActivityLog } from "./activityLog";
 
 // Password reset links in the installation object (story 1.11, spec 1; D-1, D-2, D-10, D-22, D-24).
 // The table is created if absent under data format 1 (standing rule 8): a new table, so every
@@ -130,8 +133,14 @@ export interface ResetLinkIssued {
 /** The read operation's input: the SHA-256 of the secret, as the Worker computed it (spec 2). */
 export const resetLinkInfoInput = z.object({ secretHash: z.string().regex(/^[0-9a-f]{64}$/) }).strict();
 
-/** The use operation's input: the secret's hash and the new password's hash, made by the Worker through the one queue. No password. */
-export const useResetLinkInput = z.object({ secretHash: z.string().regex(/^[0-9a-f]{64}$/), passwordHash: passwordHashInput }).strict();
+/**
+ * The use's input: the secret's hash, the new password's hash made by the Worker and, from story 1.14
+ * (spec 3, D-5), the request's network address key for the use's activity entry (`unknown` when
+ * omitted, so an object on this code accepts a Worker on the previous one during a rollout).
+ */
+export const useResetLinkInput = z
+  .object({ secretHash: z.string().regex(/^[0-9a-f]{64}$/), passwordHash: passwordHashInput, address: addressField.optional() })
+  .strict();
 
 export type UseResetLinkInput = z.output<typeof useResetLinkInput>;
 
@@ -156,6 +165,7 @@ export class ResetLinkStore {
   constructor(
     private readonly storage: DurableObjectStorage,
     private readonly signIn: SignInStore,
+    private readonly activityLog: ActivityLog,
   ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }
@@ -165,8 +175,10 @@ export class ResetLinkStore {
   }
 
   /**
-   * Issues a reset link for `accountId` by `issuer` at `now`, from `link` made before the step: marks
-   * every live link of the account cancelled, inserts the new row with the hash only, prunes at most
+   * Issues a reset link for `accountId` by `issuer` at `now` (its activity entry is written by the
+   * caller, `AccountAdminStore.issueResetLink`, which holds the account's row; story 1.14, spec 3b),
+   * from `link` made before the step: marks every live link of the account cancelled, inserts the new
+   * row with the hash only, prunes at most
    * RESET_LINK_PRUNE_BATCH expired rows, and answers the secret once with its expiry, its link id,
    * whether an earlier link was replaced and the public address. The caller has checked the account
    * (it exists, is active and is not the issuer's own, D-2, D-28). Password, sessions, two-step and
@@ -196,11 +208,34 @@ export class ResetLinkStore {
   /**
    * Cancels the live reset link `linkId` at `now` (D-10) and answers when; refuses `link_gone`,
    * writing nothing, for a link used, cancelled, replaced, expired (`expires_at <= now`) or unknown.
+   * Story 1.14 (spec 3b; D-2, D-6, D-7): the cancellation appends `reset_link_cancelled` in its step,
+   * naming the link's account as it is now, `actor` (the gate's) acting through Administration.
    */
-  cancel(linkId: string, now: number): { cancelledAt: string } {
-    const cancelled = this.sql.exec(`UPDATE ${PASSWORD_RESETS_TABLE} SET cancelled_at = ? WHERE link_id = ? AND ${LIVE} RETURNING link_id`, now, linkId, now).toArray();
-    if (cancelled.length === 0) throw new OperationRefusal("link_gone");
+  cancel(linkId: string, actor: Actor, now: number): { cancelledAt: string } {
+    const cancelled = this.sql
+      .exec<{ account_id: string }>(`UPDATE ${PASSWORD_RESETS_TABLE} SET cancelled_at = ? WHERE link_id = ? AND ${LIVE} RETURNING account_id`, now, linkId, now)
+      .toArray();
+    const accountId = cancelled[0]?.account_id;
+    if (accountId === undefined) throw new OperationRefusal("link_gone");
+    const subject = this.account(accountId);
+    const acting = this.account(actor.accountId);
+    // Accounts are never deleted, so the link's account and the gate's actor both have rows.
+    if (!subject || !acting) throw new OperationRefusal("internal_error");
+    this.activityLog.append(
+      {
+        kind: "reset_link_cancelled",
+        actor: { kind: "account", id: actor.accountId, name: actor.name, email: acting.email, via: actor.via },
+        subject,
+        detail: { viaAdministration: true },
+      },
+      now,
+    );
     return { cancelledAt: new Date(now).toISOString() };
+  }
+
+  /** An account's id, name and email as stored now (story 1.14, spec 3b), or null. */
+  private account(accountId: string): { id: string; name: string; email: string } | null {
+    return this.sql.exec<{ id: string; name: string; email: string }>(`SELECT id, name, email FROM ${USERS_TABLE} WHERE id = ?`, accountId).toArray()[0] ?? null;
   }
 
   /**
@@ -215,10 +250,10 @@ export class ResetLinkStore {
   /**
    * Marks every live reset link `issuerId` issued cancelled at `now` (D-22, as story 1.9's D-8 does for
    * invitations): called where `InvitationStore.cancelSentBy` is, by the issuer's deactivation and
-   * demotion, in their step.
+   * demotion, in their step. Answers how many, for that step's activity entry (story 1.14, spec 3b).
    */
-  cancelIssuedBy(issuerId: string, now: number): void {
-    this.sql.exec(`UPDATE ${PASSWORD_RESETS_TABLE} SET cancelled_at = ? WHERE issuer_id = ? AND ${LIVE}`, now, issuerId, now);
+  cancelIssuedBy(issuerId: string, now: number): number {
+    return this.sql.exec(`UPDATE ${PASSWORD_RESETS_TABLE} SET cancelled_at = ? WHERE issuer_id = ? AND ${LIVE} RETURNING link_id`, now, issuerId, now).toArray().length;
   }
 
   /**
@@ -346,6 +381,20 @@ export class ResetLinkStore {
       this.signIn.endAllSessions(link.accountId);
       this.signIn.clearEmailCount(emailKey);
       this.signIn.setMarkerFloor(link.accountId, decideAt);
+      // Story 1.14 (spec 3; D-2, D-5, D-6): the use, in its step at its deciding time: the link's
+      // holder acting (not known to be the account's owner), the account as the link row names it, the
+      // issuer's name stored at issue and the network address. A refusal above wrote nothing; an append
+      // that throws rolls the whole use back.
+      this.activityLog.append(
+        {
+          kind: "password_reset",
+          actor: { kind: "link_holder" },
+          subject: { id: link.accountId, name: link.name, email: link.email },
+          networkAddress: parsed.address ?? UNKNOWN_ADDRESS,
+          detail: { issuerName: link.issuerName },
+        },
+        decideAt,
+      );
       this.prune(decideAt);
       return {};
     });

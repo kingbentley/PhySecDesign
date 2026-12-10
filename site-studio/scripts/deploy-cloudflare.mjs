@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // The Cloudflare deploy command (story 1.2, CAP-1, and story 1.5, CAP-11; run by
-// `npm run deploy:cloudflare` after the build). Every run first says to run one deploy at a time
-// for a Worker (two at once can each generate a deployment key).
+// `npm run deploy:cloudflare`). It reads its options, refuses a seed build for any Worker but
+// `site-studio-test-*` (story 1.14, finding B9: see runDeployCommand), then runs `npm run build`
+// itself, so that refusal comes before anything is built; for any other Worker it then checks that
+// the built bundle holds no seed route before Wrangler starts. Every deploy then first says to run one
+// deploy at a time for a Worker (two at once can each generate a deployment key).
 //
 // The deployment key (story 1.5, D-17, D-18): an operator's key may be supplied in the
 // SITE_SURVEY_DEPLOYMENT_KEY environment variable; it is checked for its form (43 base64url
@@ -661,6 +664,126 @@ export function parseDeployArgs(argv) {
   return options;
 }
 
+/**
+ * The activity seed guard (story 1.14, build 6 review finding B9). A build made with
+ * SITE_STUDIO_ACTIVITY_SEED set to exactly "1" (the rule vite.config.mjs uses) carries the
+ * acceptance seed route, which must never reach a Worker other than a throwaway
+ * `site-studio-test-*` one. The name judged is the --name value as parseDeployArgs reads it (the
+ * last one given), which is the name Wrangler deploys under; with no --name the command does not
+ * read the configuration's name but treats it as not a test Worker, so a seed build is refused.
+ * The variable is read as `env[ACTIVITY_SEED_ENV]`: `main` passes `process.env`, which on Windows
+ * finds it in any letter case, as the build's own `process.env` does.
+ */
+export const ACTIVITY_SEED_ENV = "SITE_STUDIO_ACTIVITY_SEED";
+export const ACTIVITY_SEED_REFUSAL = "SITE_STUDIO_ACTIVITY_SEED is set to 1, and the activity seed route must never reach a Worker other than site-studio-test-*, so nothing was built or deployed. Unset SITE_STUDIO_ACTIVITY_SEED and run the command again.";
+/** The bundle check after the build: the seed route's paths all start here (shared/activitySeed.ts). */
+export const ACTIVITY_SEED_PATH_PREFIX = "/api/v1/acceptance/";
+export const ACTIVITY_SEED_IN_BUNDLE = "The build in dist/worker/ holds the activity seed route (another build may have run in this folder at the same time), and the seed route must never reach a Worker other than site-studio-test-*, so nothing was deployed. Unset SITE_STUDIO_ACTIVITY_SEED, let no other build run in this folder, and run the command again.";
+export const ACTIVITY_SEED_BUNDLE_UNREAD = "dist/worker/index.js could not be read to check that the build holds no activity seed route, so nothing was deployed. Run the command again.";
+
+/**
+ * Whether `name` is a throwaway acceptance Worker: `site-studio-test-` and at least one more
+ * lower-case letter, digit or hyphen. Cloudflare may still refuse some such names; the guard only
+ * decides which names may receive a seed build.
+ */
+export function isSeedTestWorker(name) {
+  return typeof name === "string" && /^site-studio-test-[a-z0-9-]+$/.test(name);
+}
+
+/** Whether `env` asks for a seed build while `name` (undefined for the configuration's default) is not a test Worker. */
+export function seedBuildRefused(env, name) {
+  return env?.[ACTIVITY_SEED_ENV] === "1" && !isSeedTestWorker(name);
+}
+
+/**
+ * The whole command as `npm run deploy:cloudflare` runs it: the options, then the seed guard, then
+ * `build()` (resolves to its exit code), then, for a Worker that is not `site-studio-test-*`,
+ * `readBundle()` (resolves to dist/worker/index.js's text, or throws), then `deploy({ url, name })`
+ * (resolves to the deploy's exit code). An option error or a seed refusal prints one line and
+ * resolves to 1 before anything is built or any Wrangler command starts. The bundle check after
+ * the build catches a seed build that another run wrote to the shared dist/ in the meantime; it
+ * narrows that window but cannot close it, since Wrangler reads dist/ after the check.
+ */
+export async function runDeployCommand({ argv, env, build, readBundle, deploy, printError }) {
+  const options = parseDeployArgs(argv);
+  if (options.error) {
+    printError(options.error);
+    return 1;
+  }
+  if (seedBuildRefused(env, options.name)) {
+    printError(ACTIVITY_SEED_REFUSAL);
+    return 1;
+  }
+  const built = await build();
+  if (built !== 0) return built;
+  if (!isSeedTestWorker(options.name)) {
+    let bundle;
+    try {
+      bundle = await readBundle();
+    } catch {
+      printError(ACTIVITY_SEED_BUNDLE_UNREAD);
+      return 1;
+    }
+    if (typeof bundle !== "string") {
+      printError(ACTIVITY_SEED_BUNDLE_UNREAD);
+      return 1;
+    }
+    if (bundle.includes(ACTIVITY_SEED_PATH_PREFIX)) {
+      printError(ACTIVITY_SEED_IN_BUNDLE);
+      return 1;
+    }
+  }
+  return deploy({ url: options.url, name: options.name });
+}
+
+/**
+ * The build, `npm run build` in `root` (one fixed command string with a shell, which npm needs on
+ * Windows), with the operator's environment less SITE_SURVEY_DEPLOYMENT_KEY. Resolves to its exit
+ * code, or 1 when it ends without one (a signal).
+ */
+export function runBuild(root, { env = process.env, spawnImpl = spawn } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawnImpl("npm run build", { cwd: root, shell: true, env: childEnvironment(env), stdio: "inherit", windowsHide: true });
+    child.once("error", reject);
+    child.once("close", (code) => resolve(typeof code === "number" ? code : 1));
+  });
+}
+
+/**
+ * The options `main` gives `runDeployCommand`, with every outside effect passed in so the wiring
+ * can be tested: the build (`runBuild`), the bundle read, and the deploy (`runDeploy` with
+ * `createMainOptions`, its Wrangler output file in a temporary folder made after the build and
+ * removed after the deploy).
+ */
+export function createDeployCommand({
+  root,
+  argv,
+  env = process.env,
+  spawnImpl = spawn,
+  fetchImpl = fetch,
+  sleep = delay,
+  now = Date.now,
+  readBundle = () => readFileSync(path.join(root, "dist", "worker", "index.js"), "utf8"),
+  print = (line) => console.log(line),
+  printError = (line) => console.error(line),
+}) {
+  return {
+    argv,
+    env,
+    build: () => runBuild(root, { env, spawnImpl }),
+    readBundle,
+    deploy: async ({ url, name }) => {
+      const outputDir = mkdtempSync(path.join(tmpdir(), "site-survey-deploy-"));
+      try {
+        return await runDeploy(createMainOptions({ root, name, outputDir, url, env, spawnImpl, fetchImpl, sleep, now, print, printError }));
+      } finally {
+        rmSync(outputDir, { recursive: true, force: true });
+      }
+    },
+    printError,
+  };
+}
+
 /** Wrangler's deploy arguments, with the Worker name when one was given. */
 export function wranglerDeployArgs(name) {
   return name === undefined ? ["deploy"] : ["deploy", "--name", name];
@@ -764,21 +887,11 @@ export function createMainOptions({ root, name, outputDir, url, env = process.en
 
 async function main() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-  const options = parseDeployArgs(process.argv.slice(2));
-  if (options.error) {
-    console.error(options.error);
-    process.exitCode = 1;
-    return;
-  }
-  const { url, name } = options;
-  const outputDir = mkdtempSync(path.join(tmpdir(), "site-survey-deploy-"));
   try {
-    process.exitCode = await runDeploy(createMainOptions({ root, name, outputDir, url }));
+    process.exitCode = await runDeployCommand(createDeployCommand({ root, argv: process.argv.slice(2) }));
   } catch (error) {
     console.error(`Deploy failed: ${error instanceof Error ? error.message : error}`);
     process.exitCode = 1;
-  } finally {
-    rmSync(outputDir, { recursive: true, force: true });
   }
 }
 

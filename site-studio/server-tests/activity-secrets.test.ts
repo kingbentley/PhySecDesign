@@ -1,0 +1,645 @@
+import { runInDurableObject } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import type { ActivityEntry } from "../shared/activity";
+import { ADMIN_RECOVERY_CODE_LENGTH } from "../shared/adminRecovery";
+import { ROUTES } from "../shared/routes";
+import { normaliseEmail, normalisePassword, normaliseSetupCode } from "../shared/setup";
+import { normaliseRecoveryCode, RECOVERY_CODE_ALPHABET } from "../shared/twoStep";
+import { toBase64 } from "../server/auth/password";
+import { COOKIE_PREFIX, sha256Hex, toBase64Url, toHex } from "../server/auth/session";
+import type { Env } from "../server/env";
+import { ADMIN_RECOVERY_CURRENT_TABLE, ADMIN_RECOVERY_REPLACED_TABLE, ADMIN_RECOVERY_USED_TABLE } from "../server/installation/adminRecoveryStore";
+import type { Installation } from "../server/installation/Installation";
+import { INVITATION_PROJECTS_TABLE, INVITATIONS_TABLE } from "../server/installation/invitationStore";
+import { DEPLOYMENT_KEY_TABLE } from "../server/installation/keyGuard";
+import { PROJECT_MEMBERS_TABLE } from "../server/installation/membershipStore";
+import { PROJECTS_TABLE } from "../server/installation/projectStore";
+import { PASSWORD_RESETS_TABLE } from "../server/installation/resetLinkStore";
+import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
+import {
+  ADDRESS_FAILURES_TABLE,
+  EMAIL_FAILURES_TABLE,
+  IDENTITY_TABLE,
+  MARKER_FAILURES_TABLE,
+  MARKER_FLOORS_TABLE,
+  PENDING_TABLE,
+  SESSION_DETAILS_TABLE,
+  SESSION_ROTATIONS_TABLE,
+  SESSIONS_DEACTIVATED_TABLE,
+  SESSIONS_TABLE,
+  TICKETS_TABLE,
+} from "../server/installation/signInStore";
+import {
+  ACCOUNT_CHECK_TICKETS_TABLE,
+  ACCOUNT_PASSWORD_TICKETS_TABLE,
+  RECOVERY_CODES_TABLE,
+  TWO_STEP_SETUPS_TABLE,
+  TWO_STEP_TABLE,
+} from "../server/installation/twoStepStore";
+import { ALARM_SCHEDULE_TABLE } from "../server/objects/alarmSchedule";
+import { META_TABLE } from "../server/objects/ObjectBase";
+import {
+  installationFor,
+  jarFrom,
+  post,
+  SECOND_STEP_PATH,
+  setCookiesOf,
+  SETUP_PATH,
+  signIn,
+  TWO_STEP_RECOVERY_CODES_PATH,
+  turnedOnByRoutes,
+  type Installed,
+} from "./signin-helpers";
+import { wrongCodeLive } from "./totp-codes";
+
+// No entry holds a password, token, code or link (story 1.14, spec 3c; D-1, D-15). Owns criterion 11.
+//
+// One installation runs every secret-bearing flow through the routes, in the spec's order: set-up
+// with its code; a sign-in; a failed sign-in with another password; a failed sign-in with an unknown
+// email; two-step set-up with the deployment key, a wrong code and a wrong recovery code at the
+// second step, a sign-in with a code and one with a recovery code, renewing codes; an invitation
+// issued and accepted; a reset link issued and used; a password change; a wrong administrator
+// recovery code and a use. It collects the search set (D-15):
+//
+// - every secret entered or answered: passwords (and each one's first 12 characters), the unknown
+//   email entered, the set-up code, the invitation and reset secrets and their full links, every
+//   session, pending and marker cookie value set, the two-step secret (and its authenticator
+//   address) and codes, recovery codes as shown, as entered and normalised, the administrator
+//   recovery code (wrong and right) and its secret, and the deployment key;
+// - the SHA-256 hex of each, and of each normalised form;
+// - the unknown email's HMAC key (`emailKey`);
+// - every value ever written to every secret-bearing column of the installation's other tables
+//   during the flows, captured by test-only triggers (AFTER INSERT and AFTER UPDATE) that copy each
+//   column's new value into a test-only capture table, so rows made and removed inside one request
+//   (tickets, pending rows, two-step set-ups) and values later overwritten (an old password hash)
+//   are in the set too. Every table the object holds must be classified below, so a new table
+//   cannot escape the search unseen.
+// Each value is also searched as it reads inside JSON text and in a URL, when those forms differ.
+//
+// It then reads every text column of every row of `activity_log` and `activity_failure_accounts`
+// straight from storage (`runInDurableObject`) and fails if any contains any value of the set, a
+// six-digit code only as a whole token. It also asserts the log holds each flow's entries, so an empty
+// log cannot pass, and that the same search finds a known non-secret value (an email the entries
+// name), so a broken read cannot pass either. A failure names only the table, column, row id and
+// kind of secret, never a value.
+// Every secret is made at run time, kept in memory only, and never printed or written to a file.
+
+const ORIGIN_ADDRESS = {
+  setup: "192.0.2.61",
+  signIn: "192.0.2.62",
+  failed: "192.0.2.63",
+  twoStep: "192.0.2.64",
+  wrongSecondStep: "192.0.2.68",
+  accept: "192.0.2.65",
+  reset: "192.0.2.66",
+  recovery: "192.0.2.67",
+} as const;
+
+const DANA = { email: "dana@acme.test", name: "Dana Admin" };
+const ROBIN = { email: "robin.new@acme.test", name: "Robin New" };
+const MINUTE = 60_000;
+const RECOVERY_SYMBOLS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const SIX_DIGITS = /^[0-9]{6}$/;
+
+// --- The installation's tables, classified ----------------------------------------------------------
+
+/** The test's own capture table (not part of the installation): every secret column's written values. */
+const CAPTURE_TABLE = "test_secret_capture";
+
+/** The two log tables: the search runs over them. */
+const LOG_TABLES = ["activity_log", "activity_failure_accounts"] as const;
+
+/**
+ * The secret-bearing columns of the other tables, read from the stores' schemas under `server/`:
+ * a stored password, a key, a token's or code's hash, a ticket, a ciphertext, a keyed email hash, a
+ * marker's identifier (part of the marker cookie) or a fingerprint of a code or key. Every value of
+ * each is in the search set.
+ */
+const SECRET_COLUMNS: Record<string, readonly string[]> = {
+  [USERS_TABLE]: ["password_salt", "password_hash"],
+  [IDENTITY_TABLE]: ["marker_key", "email_key"],
+  [SESSIONS_TABLE]: ["token_hash"],
+  [SESSION_ROTATIONS_TABLE]: ["old_hash", "new_hash"],
+  [SESSIONS_DEACTIVATED_TABLE]: ["token_hash"],
+  [SESSION_DETAILS_TABLE]: ["token_hash"],
+  [EMAIL_FAILURES_TABLE]: ["email_key"],
+  [MARKER_FAILURES_TABLE]: ["marker_id"],
+  [TICKETS_TABLE]: ["ticket", "email_key", "marker_id", "hash_identity", "presented_session_hash"],
+  [PENDING_TABLE]: ["token_hash", "email_key", "marker_id", "hash_identity", "presented_session_hash"],
+  [TWO_STEP_TABLE]: ["secret_ciphertext"],
+  [TWO_STEP_SETUPS_TABLE]: ["secret_ciphertext"],
+  [RECOVERY_CODES_TABLE]: ["code_hash"],
+  [ACCOUNT_CHECK_TICKETS_TABLE]: ["ticket", "session_hash", "email_key", "marker_id", "hash_identity"],
+  [ACCOUNT_PASSWORD_TICKETS_TABLE]: ["ticket", "session_hash", "email_key", "marker_id", "hash_identity"],
+  [INVITATIONS_TABLE]: ["secret_hash"],
+  [INVITATION_PROJECTS_TABLE]: ["invitation_hash"],
+  [PASSWORD_RESETS_TABLE]: ["secret_hash"],
+  setup_code: ["fingerprint"],
+  setup_code_replaced: ["fingerprint"],
+  setup_tickets: ["ticket", "fingerprint"],
+  [ADMIN_RECOVERY_CURRENT_TABLE]: ["fingerprint"],
+  [ADMIN_RECOVERY_REPLACED_TABLE]: ["fingerprint"],
+  [ADMIN_RECOVERY_USED_TABLE]: ["fingerprint"],
+  [DEPLOYMENT_KEY_TABLE]: ["fingerprint"],
+};
+
+/**
+ * Tables with no secret-bearing column, each with the reason. (The other columns of the tables
+ * above are ids, names, emails, roles, network addresses, counts, times and flags, which an entry
+ * may name by design, or public identifiers: `invitations.link_id` and `password_resets.link_id` are
+ * the public link ids an administrator's page shows, `two_step_setups.setup_id` grants nothing
+ * without the session and a code, and `signin_identity.installation_id` is in every cookie's name.)
+ */
+const NO_SECRET_TABLES: Record<string, string> = {
+  [SETTINGS_TABLE]: "the installation's name, public address and set-up time",
+  [PROJECTS_TABLE]: "project ids, names, creators and times",
+  [PROJECT_MEMBERS_TABLE]: "memberships: ids, roles, adders and times",
+  [MARKER_FLOORS_TABLE]: "an account id and a time",
+  [ADDRESS_FAILURES_TABLE]: "network address keys, which entries name by design (D-5), and times",
+  setup_failures_by_address: "network address keys and counts",
+  setup_failures: "times only",
+  [META_TABLE]: "the data format and times",
+  [ALARM_SCHEDULE_TABLE]: "alarm kinds and due times",
+};
+
+/** Secret-bearing columns none of the flows writes, each for the reason given. */
+const NOT_WRITTEN_BY_THE_FLOWS: readonly string[] = [
+  // No account is deactivated in the flows.
+  `${SESSIONS_DEACTIVATED_TABLE}.token_hash`,
+  // The set-up code is never replaced.
+  "setup_code_replaced.fingerprint",
+  // Only one administrator recovery code is used, so none is replaced.
+  `${ADMIN_RECOVERY_REPLACED_TABLE}.fingerprint`,
+];
+
+// --- The search set -------------------------------------------------------------------------------
+
+/** Values to search for, each with the kind of secret it is; the kind is all a failure prints. */
+class SearchSet {
+  /** Each value with the first kind it was added as (a stored hash can also be a secret's SHA-256). */
+  readonly kinds = new Map<string, string>();
+  /** Every kind ever added, including those whose value was already in the set under another kind. */
+  private readonly offered = new Set<string>();
+
+  add(kind: string, value: string): void {
+    // An empty value would match everything; a value shorter than a six-digit code could match by chance.
+    if (value.length < 6) throw new Error(`The search set was given a value of ${value.length} characters for ${kind}.`);
+    this.offered.add(kind);
+    // The value as it reads inside JSON text and in a URL, when either differs from it.
+    for (const form of [value, JSON.stringify(value).slice(1, -1), encodeURIComponent(value)]) {
+      if (!this.kinds.has(form)) this.kinds.set(form, kind);
+    }
+  }
+
+  /** The value, its SHA-256 hex, and the normalised form and its SHA-256 hex when it differs. */
+  async addWithHash(kind: string, value: string, normalised?: string | null): Promise<void> {
+    this.add(kind, value);
+    this.add(`SHA-256 of ${kind}`, await sha256Hex(value));
+    if (normalised != null && normalised !== value) {
+      this.add(`${kind}, normalised`, normalised);
+      this.add(`SHA-256 of ${kind}, normalised`, await sha256Hex(normalised));
+    }
+  }
+
+  /** A password: itself, normalised (NFKC), each one's SHA-256 hex, and its first 12 characters. */
+  async addPassword(kind: string, password: string): Promise<void> {
+    await this.addWithHash(kind, password, normalisePassword(password));
+    this.add(`first 12 characters of ${kind}`, password.slice(0, 12));
+  }
+
+  /** Every cookie value a reply sets, by the cookie's kind; cleared cookies (empty values) are skipped. */
+  async addCookies(response: Response): Promise<void> {
+    for (const cookie of setCookiesOf(response)) {
+      if (!cookie.value) continue;
+      const rest = cookie.name.slice(COOKIE_PREFIX.length);
+      const kind = rest.startsWith("m-") ? "marker cookie" : rest.startsWith("p-") ? "pending cookie" : "session cookie";
+      await this.addWithHash(kind, cookie.value);
+    }
+  }
+
+  has(kind: string): boolean {
+    return this.offered.has(kind);
+  }
+}
+
+/** A password made at run time: 32 random characters, so its first 12 are random too. */
+function madePassword(): string {
+  return toBase64Url(crypto.getRandomValues(new Uint8Array(24)));
+}
+
+/** A made-up two-step recovery code as a person might type it: four groups of four, in upper case. */
+function madeRecoveryCode(): string {
+  const code = [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => RECOVERY_CODE_ALPHABET[byte & 31]).join("");
+  return code.toUpperCase().match(/.{4}/gu)!.join("-");
+}
+
+/** A throwaway administrator recovery code of 24 symbols, made here at run time. */
+function throwawayRecoveryCode(): string {
+  return [...crypto.getRandomValues(new Uint8Array(ADMIN_RECOVERY_CODE_LENGTH))].map((byte) => RECOVERY_SYMBOLS[byte & 31]).join("");
+}
+
+/**
+ * A request sent and answered: its status, and for a refusal its error code, checked (a failure shows
+ * only the status and the error code), and its cookies added to the set.
+ */
+async function sent(search: SearchSet, what: string, request: Promise<Response>, refusal?: { status: number; code: string }): Promise<Response> {
+  const response = await request;
+  const code = response.status === 200 ? null : (((await response.clone().json().catch(() => null)) as { error?: { code?: string } } | null)?.error?.code ?? "no error code");
+  if (response.status !== (refusal?.status ?? 200) || (refusal && code !== refusal.code)) {
+    throw new Error(`${what} answered ${response.status} (${code ?? "no error"}), not ${refusal ? `${refusal.status} (${refusal.code})` : 200}.`);
+  }
+  await search.addCookies(response);
+  return response;
+}
+
+function secretOfLink(link: string): string {
+  return link.slice(link.indexOf("#") + 1);
+}
+
+/**
+ * Before the flows: checks every table the object holds is classified and every listed column
+ * exists, then creates the test-only capture table and, on each secret-bearing table, AFTER INSERT
+ * and AFTER UPDATE triggers that copy each listed column's new value into it.
+ */
+async function captureSecretColumns(installed: Installed): Promise<void> {
+  const found = await runInDurableObject(installed.stub, (_instance, state) => {
+    const sql = state.storage.sql;
+    const tables = sql
+      .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .toArray()
+      .map((row) => row.name)
+      .filter((name) => !name.startsWith("sqlite_") && !name.startsWith("_cf_"));
+    const unclassified = tables.filter((name) => !(name in SECRET_COLUMNS) && !(name in NO_SECRET_TABLES) && !(LOG_TABLES as readonly string[]).includes(name));
+    const missing: string[] = [];
+    sql.exec(`CREATE TABLE IF NOT EXISTS ${CAPTURE_TABLE} (kind TEXT NOT NULL, value TEXT NOT NULL)`);
+    for (const [table, columns] of Object.entries(SECRET_COLUMNS)) {
+      if (!tables.includes(table)) {
+        missing.push(table);
+        continue;
+      }
+      const present = sql.exec<{ name: string }>(`PRAGMA table_info(${table})`).toArray().map((row) => row.name);
+      missing.push(...columns.filter((column) => !present.includes(column)).map((column) => `${table}.${column}`));
+      const copies = columns
+        .filter((column) => present.includes(column))
+        .map((column) => `INSERT INTO ${CAPTURE_TABLE} (kind, value) SELECT 'stored ${table}.${column}', NEW.${column} WHERE NEW.${column} IS NOT NULL;`)
+        .join(" ");
+      for (const event of ["INSERT", "UPDATE"]) {
+        sql.exec(`CREATE TRIGGER IF NOT EXISTS test_capture_${table}_${event.toLowerCase()} AFTER ${event} ON ${table} BEGIN ${copies} END`);
+      }
+    }
+    return { unclassified, missing };
+  });
+  expect(found.unclassified, "tables not classified as secret-bearing or not").toEqual([]);
+  expect(found.missing, "secret-bearing tables or columns not found").toEqual([]);
+}
+
+/** After the flows: every value the triggers captured, and every value stored now, added to the set. */
+async function addStoredSecrets(installed: Installed, search: SearchSet): Promise<void> {
+  const values = await runInDurableObject(installed.stub, (_instance, state) => {
+    const sql = state.storage.sql;
+    const rows = sql.exec<{ kind: string; value: SqlStorageValue }>(`SELECT kind, value FROM ${CAPTURE_TABLE}`).toArray();
+    for (const [table, columns] of Object.entries(SECRET_COLUMNS)) {
+      for (const column of columns) {
+        rows.push(...sql.exec<{ kind: string; value: SqlStorageValue }>(`SELECT 'stored ${table}.${column}' AS kind, ${column} AS value FROM ${table} WHERE ${column} IS NOT NULL`).toArray());
+      }
+    }
+    return rows.map((row) => ({ kind: row.kind, value: String(row.value) }));
+  });
+  for (const { kind, value } of values) search.add(kind, value);
+}
+
+// --- The search -----------------------------------------------------------------------------------
+
+interface Finding {
+  table: string;
+  column: string;
+  rowId: number;
+  kind: string;
+}
+
+/** Whether `text` holds `value`: as a substring, or a six-digit code only as a whole token. */
+function holds(text: string, value: string): boolean {
+  if (!SIX_DIGITS.test(value)) return text.includes(value);
+  return new RegExp(`(?<![A-Za-z0-9])${value}(?![A-Za-z0-9])`).test(text);
+}
+
+/**
+ * Every text column of every row of both log tables that holds a value of the set: the table, the
+ * column, the row id and the secret's kind, never the value. Also answers how many rows it read.
+ */
+async function logFindings(installed: Installed, search: SearchSet): Promise<{ findings: Finding[]; rows: Record<string, number> }> {
+  const stored = await runInDurableObject(installed.stub, (_instance, state) =>
+    LOG_TABLES.map((table) => ({ table, rows: state.storage.sql.exec<Record<string, SqlStorageValue>>(`SELECT rowid AS row_id, * FROM ${table}`).toArray() })),
+  );
+  const findings: Finding[] = [];
+  const rows: Record<string, number> = {};
+  for (const { table, rows: tableRows } of stored) {
+    rows[table] = tableRows.length;
+    for (const row of tableRows) {
+      for (const [column, text] of Object.entries(row)) {
+        if (column === "row_id" || typeof text !== "string") continue;
+        for (const [value, kind] of search.kinds) {
+          if (holds(text, value)) findings.push({ table, column, rowId: Number(row.row_id), kind });
+        }
+      }
+    }
+  }
+  return { findings, rows };
+}
+
+function entriesOf(installed: Installed): Promise<ActivityEntry[]> {
+  return runInDurableObject(installed.stub, (instance: Installation) => instance.activityLog.read({}, null, 500).entries);
+}
+
+function accountIdOf(installed: Installed, email: string): Promise<string> {
+  return runInDurableObject(installed.stub, (_instance, state) => state.storage.sql.exec<{ id: string }>(`SELECT id FROM ${USERS_TABLE} WHERE email = ?`, email).one().id);
+}
+
+// --- The flows ------------------------------------------------------------------------------------
+
+describe("no secret in the log (D-1, D-15; criterion 11)", () => {
+  it("Secrets and Not empty: after every secret-bearing flow, no text column of either log table holds any value of the search set, and the log holds each flow's entries", { timeout: 300_000 }, async () => {
+    const installed = installationFor("activity-secrets:flows");
+    const search = new SearchSet();
+    const env = installed.env;
+
+    const deploymentKey = env.DEPLOYMENT_KEY;
+    if (typeof deploymentKey !== "string" || deploymentKey.length === 0) throw new Error("The server tests' deployment key binding is missing.");
+    await search.addWithHash("deployment key", deploymentKey);
+    await captureSecretColumns(installed);
+
+    // 1. Set-up with its code.
+    const danaPassword = madePassword();
+    // Entered in groups of four with spaces, so the entered, made and normalised forms all differ.
+    const enteredSetupCode = installed.setupCode.toLowerCase().match(/.{1,4}/gu)!.join(" ");
+    await search.addWithHash("set-up code", installed.setupCode, normaliseSetupCode(installed.setupCode));
+    await search.addWithHash("set-up code as entered", enteredSetupCode, normaliseSetupCode(enteredSetupCode));
+    await search.addPassword("set-up password", danaPassword);
+    await sent(
+      search,
+      "Set-up",
+      post(env, SETUP_PATH, { code: enteredSetupCode, installationName: "Acme Security", name: DANA.name, email: DANA.email, password: danaPassword }, { address: ORIGIN_ADDRESS.setup }),
+    );
+    const danaId = await accountIdOf(installed, DANA.email);
+
+    // 2. A sign-in.
+    const signedIn = await sent(search, "Sign-in", signIn(env, DANA.email, danaPassword, { address: ORIGIN_ADDRESS.signIn }));
+    let dana = jarFrom(signedIn);
+
+    // 3. A failed sign-in with another password.
+    const wrongPassword = madePassword();
+    await search.addPassword("wrong password", wrongPassword);
+    await sent(search, "Sign-in with another password", signIn(env, DANA.email, wrongPassword, { address: ORIGIN_ADDRESS.failed }), { status: 401, code: "signin_failed" });
+
+    // 4. A failed sign-in with an unknown email (in mixed case, so its normalised form differs).
+    const unknownEmail = `Nobody.${toHex(crypto.getRandomValues(new Uint8Array(6)))}@Elsewhere.test`;
+    await search.addWithHash("unknown email", unknownEmail, normaliseEmail(unknownEmail));
+    const unknownPassword = madePassword();
+    await search.addPassword("password entered with the unknown email", unknownPassword);
+    await sent(search, "Sign-in with an unknown email", signIn(env, unknownEmail, unknownPassword, { address: ORIGIN_ADDRESS.failed }), { status: 401, code: "signin_failed" });
+    search.add("the unknown email's HMAC key (emailKey)", await runInDurableObject(installed.stub, (instance: Installation) => instance.signIn.emailKey(unknownEmail)));
+
+    // 5. Two-step set-up with the deployment key (the Worker passes its binding), a sign-in with a
+    //    code, one with a recovery code, then renewing the codes.
+    const on = await turnedOnByRoutes(env, dana, danaPassword);
+    await search.addWithHash("two-step secret", on.secretText, on.secretText.toLowerCase());
+    search.add("two-step secret as hex", toHex(on.secret));
+    search.add("two-step secret as base64", toBase64(on.secret));
+    await search.addWithHash("two-step authenticator address", String(on.reply.otpauthUri));
+    await search.addWithHash("two-step code", on.confirmCode);
+    for (const code of on.recoveryCodes) await search.addWithHash("recovery code as shown", code, normaliseRecoveryCode(code));
+
+    // A wrong code and a wrong recovery code at the second step (D-3), then the right code, all on one
+    // pending sign-in: each sign-in's first step and each wrong code raise the email's count, and
+    // separate pending sign-ins would reach its fifth failure and a wait before the right code. Sent
+    // from the browser already signed in, so its marker and session hash reach the ticket and pending rows.
+    const pendingForCode = await sent(search, "Two-step sign-in, first step", signIn(env, DANA.email, danaPassword, { cookies: dana, address: ORIGIN_ADDRESS.twoStep }));
+    const pendingJar = jarFrom(pendingForCode, dana);
+    const wrongCode = await wrongCodeLive(on.secret);
+    await search.addWithHash("wrong two-step code", wrongCode);
+    await sent(
+      search,
+      "Second step with a wrong code",
+      post(env, SECOND_STEP_PATH, { method: "code", code: wrongCode }, { cookies: pendingJar, address: ORIGIN_ADDRESS.wrongSecondStep }),
+      { status: 401, code: "second_step_code_wrong" },
+    );
+    let wrongRecovery = madeRecoveryCode();
+    while (on.recoveryCodes.some((code) => normaliseRecoveryCode(code) === normaliseRecoveryCode(wrongRecovery))) wrongRecovery = madeRecoveryCode();
+    await search.addWithHash("wrong recovery code as entered", wrongRecovery, normaliseRecoveryCode(wrongRecovery));
+    await sent(
+      search,
+      "Second step with a wrong recovery code",
+      post(env, SECOND_STEP_PATH, { method: "recovery", code: wrongRecovery }, { cookies: pendingJar, address: ORIGIN_ADDRESS.wrongSecondStep }),
+      { status: 401, code: "second_step_recovery_code_wrong" },
+    );
+
+    const signInCode = await on.codes.next();
+    await search.addWithHash("two-step code", signInCode);
+    const withCode = await sent(
+      search,
+      "Second step with a code",
+      post(env, SECOND_STEP_PATH, { method: "code", code: signInCode }, { cookies: pendingJar, address: ORIGIN_ADDRESS.twoStep }),
+    );
+    dana = jarFrom(withCode, pendingJar);
+
+    const pendingForRecovery = await sent(search, "Two-step sign-in, first step again", signIn(env, DANA.email, danaPassword, { address: ORIGIN_ADDRESS.twoStep }));
+    const enteredRecovery = on.recoveryCodes[0]!.toUpperCase();
+    await search.addWithHash("recovery code as entered", enteredRecovery, normaliseRecoveryCode(enteredRecovery));
+    await sent(
+      search,
+      "Second step with a recovery code",
+      post(env, SECOND_STEP_PATH, { method: "recovery", code: enteredRecovery }, { cookies: jarFrom(pendingForRecovery), address: ORIGIN_ADDRESS.twoStep }),
+    );
+
+    const renewCode = await on.codes.next();
+    await search.addWithHash("two-step code", renewCode);
+    const renewed = await sent(search, "Renewing recovery codes", post(env, TWO_STEP_RECOVERY_CODES_PATH, { password: danaPassword, code: renewCode }, { cookies: dana }));
+    const { recoveryCodes: renewedCodes } = (await renewed.json()) as { recoveryCodes: string[] };
+    for (const code of renewedCodes) await search.addWithHash("renewed recovery code", code, normaliseRecoveryCode(code));
+
+    // 6. An invitation issued (with a project, so its project rows are searched too) and accepted.
+    const created = await sent(search, "Project", post(env, ROUTES.projectCreate.path, { accountId: danaId, name: "Head office" }, { cookies: dana }));
+    const { project } = (await created.json()) as { project: { id: string } };
+    const invitation = await sent(
+      search,
+      "Invitation",
+      post(env, ROUTES.invite.path, { accountId: danaId, email: ROBIN.email, name: ROBIN.name, role: "standard", projects: [{ projectId: project.id, role: "viewer" }] }, { cookies: dana }),
+    );
+    const { link: invitationLink } = (await invitation.json()) as { link: string };
+    const invitationSecret = secretOfLink(invitationLink);
+    await search.addWithHash("invitation link", invitationLink);
+    await search.addWithHash("invitation secret", invitationSecret);
+    const robinPassword = madePassword();
+    await search.addPassword("invitee's password", robinPassword);
+    await sent(search, "Acceptance", post(env, ROUTES.acceptInvite.path, { secret: invitationSecret, name: ROBIN.name, password: robinPassword }, { address: ORIGIN_ADDRESS.accept }));
+    const robinId = await accountIdOf(installed, ROBIN.email);
+
+    // 7. A reset link issued and used.
+    const issued = await sent(search, "Reset link", post(env, ROUTES.accountResetLink.path, { accountId: danaId, userId: robinId }, { cookies: dana }));
+    const { link: resetLink } = (await issued.json()) as { link: string };
+    const resetSecret = secretOfLink(resetLink);
+    await search.addWithHash("reset link", resetLink);
+    await search.addWithHash("reset secret", resetSecret);
+    const resetPassword = madePassword();
+    await search.addPassword("password set with the reset link", resetPassword);
+    await sent(search, "Reset link use", post(env, ROUTES.resetLinkUse.path, { secret: resetSecret, password: resetPassword }, { address: ORIGIN_ADDRESS.reset }));
+
+    // 8. A password change.
+    // With full-width letters, which NFKC changes, so the normalised form is a different value.
+    const changedPassword = `${madePassword()}\uFF30\uFF57`;
+    await search.addPassword("changed password", changedPassword);
+    const changed = await sent(
+      search,
+      "Password change",
+      post(env, ROUTES.accountPassword.path, { accountId: danaId, currentPassword: danaPassword, newPassword: changedPassword }, { cookies: dana }),
+    );
+    dana = jarFrom(changed, dana);
+
+    // 9. A wrong administrator recovery code, then a use.
+    const recoveryCode = throwawayRecoveryCode();
+    const recoveryCodeHash = await sha256Hex(normaliseSetupCode(recoveryCode));
+    const recoverySecret = JSON.stringify({ v: 1, email: normaliseEmail(DANA.email), codeHash: recoveryCodeHash, expiresAt: Date.now() + 55 * MINUTE });
+    await search.addWithHash("administrator recovery code", recoveryCode, normaliseSetupCode(recoveryCode));
+    await search.addWithHash("ADMIN_RECOVERY secret", recoverySecret);
+    let wrongRecoveryCode = throwawayRecoveryCode();
+    while (wrongRecoveryCode === recoveryCode) wrongRecoveryCode = throwawayRecoveryCode();
+    const enteredWrong = wrongRecoveryCode.toLowerCase();
+    await search.addWithHash("wrong administrator recovery code", enteredWrong, normaliseSetupCode(enteredWrong));
+    const recoveryEnv = { ...env, ADMIN_RECOVERY: recoverySecret } as Env;
+    await sent(search, "Wrong administrator recovery code", post(recoveryEnv, ROUTES.adminRecoveryRead.path, { code: enteredWrong }, { address: ORIGIN_ADDRESS.recovery }), { status: 403, code: "admin_recovery_code_wrong" });
+    const recoveredPassword = madePassword();
+    await search.addPassword("password set with the administrator recovery code", recoveredPassword);
+    await sent(search, "Administrator recovery use", post(recoveryEnv, ROUTES.adminRecoveryUse.path, { code: recoveryCode, password: recoveredPassword }, { address: ORIGIN_ADDRESS.recovery }));
+
+    await addStoredSecrets(installed, search);
+
+    // The search set holds every kind the spec lists (D-15), so a flow that set nothing cannot pass.
+    const kindsWanted = [
+      "deployment key",
+      "set-up code",
+      "set-up password",
+      "first 12 characters of set-up password",
+      "wrong password",
+      "unknown email",
+      "unknown email, normalised",
+      "the unknown email's HMAC key (emailKey)",
+      "session cookie",
+      "pending cookie",
+      "marker cookie",
+      "two-step secret",
+      "two-step code",
+      "recovery code as shown",
+      "recovery code as entered",
+      "wrong two-step code",
+      "wrong recovery code as entered",
+      "wrong recovery code as entered, normalised",
+      "set-up code as entered",
+      "set-up code as entered, normalised",
+      "changed password, normalised",
+      "renewed recovery code",
+      "invitation link",
+      "invitation secret",
+      "SHA-256 of invitation secret",
+      "reset link",
+      "reset secret",
+      "SHA-256 of reset secret",
+      "changed password",
+      "administrator recovery code",
+      "SHA-256 of administrator recovery code",
+      "wrong administrator recovery code",
+      "wrong administrator recovery code, normalised",
+      // Every secret-bearing column the flows write, rows made and removed within a request included.
+      ...Object.entries(SECRET_COLUMNS)
+        .flatMap(([table, columns]) => columns.map((column) => `${table}.${column}`))
+        .filter((column) => !NOT_WRITTEN_BY_THE_FLOWS.includes(column))
+        .map((column) => `stored ${column}`),
+    ];
+    expect(kindsWanted.filter((kind) => !search.has(kind)), "kinds of secret missing from the search set").toEqual([]);
+    // The SHA-256 hex of each secret D-15 names, and of each normalised form that differs, is in the set
+    // too, not only the raw value (pull request 26, review round 1): a column holding only a digest fails.
+    const digestsWanted = [
+      "deployment key",
+      "set-up code",
+      "set-up code as entered",
+      "set-up code as entered, normalised",
+      "set-up password",
+      "wrong password",
+      "unknown email",
+      "unknown email, normalised",
+      "password entered with the unknown email",
+      "session cookie",
+      "pending cookie",
+      "marker cookie",
+      "two-step secret",
+      "two-step secret, normalised",
+      "two-step authenticator address",
+      "two-step code",
+      "wrong two-step code",
+      "recovery code as shown",
+      "recovery code as shown, normalised",
+      "recovery code as entered",
+      "wrong recovery code as entered",
+      "wrong recovery code as entered, normalised",
+      "renewed recovery code",
+      "renewed recovery code, normalised",
+      "invitation link",
+      "invitation secret",
+      "invitee's password",
+      "reset link",
+      "reset secret",
+      "password set with the reset link",
+      "changed password",
+      "changed password, normalised",
+      "administrator recovery code",
+      "wrong administrator recovery code",
+      "wrong administrator recovery code, normalised",
+      "ADMIN_RECOVERY secret",
+      "password set with the administrator recovery code",
+    ].map((kind) => `SHA-256 of ${kind}`);
+    expect(digestsWanted.filter((kind) => !search.has(kind)), "SHA-256 forms missing from the search set").toEqual([]);
+
+    // Not empty: at least one entry of each flow's kind.
+    const entries = await entriesOf(installed);
+    const kinds = new Set(entries.map((entry) => entry.kind));
+    const flowKinds: ActivityEntry["kind"][] = [
+      "setup_completed",
+      "signed_in",
+      "signin_failed",
+      "two_step_on",
+      "recovery_codes_renewed",
+      "project_created",
+      "invitation_issued",
+      "invitation_accepted",
+      "reset_link_issued",
+      "password_reset",
+      "password_changed",
+      "admin_recovery_issued",
+      "admin_recovery_failed",
+      "admin_recovery_used",
+    ];
+    expect(flowKinds.filter((kind) => !kinds.has(kind)), "flow kinds with no entry").toEqual([]);
+    const methods = entries.flatMap((entry) => (entry.kind === "signed_in" ? [entry.detail.method] : []));
+    expect(new Set(methods)).toEqual(new Set(["password", "password_and_code", "password_and_recovery_code"]));
+    const reasons = entries.flatMap((entry) =>
+      entry.kind === "signin_failed" ? Object.entries(entry.detail.reasons).flatMap(([reason, count]) => ((count ?? 0) > 0 ? [reason] : [])) : [],
+    );
+    expect(reasons).toEqual(expect.arrayContaining(["wrong_password", "unknown_address", "wrong_code", "wrong_recovery_code"]));
+    const recoveryFailures = entries.flatMap((entry) => (entry.kind === "admin_recovery_failed" ? [entry.detail.reasons.wrong_code ?? 0] : []));
+    expect(recoveryFailures.some((count) => count > 0), "an admin_recovery_failed entry counting a wrong code").toBe(true);
+    const failure = entries.find((entry) => entry.kind === "signin_failed")!;
+    expect(failure.accounts.map((account) => account.id)).toContain(danaId);
+
+    // Control: the same read and search find a known non-secret value the entries name, so a read that
+    // saw no column could not pass. Kept apart from the real search set.
+    const control = new SearchSet();
+    control.add("control", DANA.email);
+    const controlFound = (await logFindings(installed, control)).findings.filter((finding) => finding.kind === "control").map((finding) => finding.column);
+    expect(controlFound.some((column) => column === "actor_email" || column === "subject_email"), "the control value found in an email column").toBe(true);
+
+    // Secrets: no text column of either log table holds any value of the set.
+    const { findings, rows } = await logFindings(installed, search);
+    expect(rows.activity_log).toBe(entries.length);
+    expect(rows.activity_failure_accounts).toBeGreaterThan(0);
+    expect(findings).toEqual([]);
+  });
+});

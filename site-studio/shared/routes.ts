@@ -13,6 +13,7 @@ import {
   accountTwoStepRequireInput,
   accountTwoStepResetInput,
 } from "./accounts";
+import { activityReadInput, activityReadReply } from "./activity";
 import { adminRecoveryReadInput, adminRecoveryReadReply, adminRecoveryUseInput, adminRecoveryUseReply } from "./adminRecovery";
 import { acceptInput, INVITATION_ROLES, invitationCancelInput, invitationSecretField, inviteInput } from "./invitation";
 import {
@@ -1045,6 +1046,20 @@ export const ROUTES = {
     class: "administratorOnly",
     bindsAccount: true,
     countsAsUse: true,
+  }),
+  // The activity log's read (story 1.14, D-8): administrator only, naming no project, a GET, so it
+  // records no use and takes no page binding; it writes nothing and is retried once after a bare
+  // reset. No route creates, changes or removes an entry (D-14).
+  activity: declareRoute({
+    id: "activity",
+    method: "GET",
+    path: "/api/v1/activity",
+    input: activityReadInput,
+    reply: activityReadReply,
+    summary:
+      "The installation's activity log, for a signed-in administrator: entries newest first, filtered by person, kind and " +
+      "time, at most 500 an answer with a cursor for the next. Changes nothing.",
+    class: "administratorOnly",
   }),
   // The deployment key's state (story 1.5, D-18 as ruled).
   deploymentKeyState: declareRoute({

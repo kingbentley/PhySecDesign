@@ -52,6 +52,7 @@ import type { AllProjectsReply, ProjectMember, ProjectMembersReply, ProjectReply
 import type { AccountDetailReply, AccountEntry, AccountsReply, UsersReadEntry, UsersReadInvitation, UsersReadResetLink } from "../../shared/accounts";
 import type { ResetLinkInfo, ResetLinkIssued } from "../installation/resetLinkStore";
 import type { AdminRecoveryAttemptCounted, AdminRecoveryInfo } from "../installation/adminRecoveryStore";
+import type { ActivityReadReply } from "../../shared/activity";
 import type {
   AccountSessionsListed,
   OtherSessionsEnded,
@@ -439,8 +440,11 @@ export const HANDLERS: RouteHandlers = {
 
     // The fingerprint of the CONFIGURED code, never of the entered one (server/auth/setupCode.ts).
     const fingerprint = await setupCodeFingerprint(configured);
+    // The request's network address key: counted by the attempt, and recorded on set-up's activity
+    // entry by the creation (story 1.14, spec 2b, D-5).
+    const address = clientAddressKey(context.request);
     const attempt = await callObject<SetupAttemptCounted>(namespace, id, "setupAttempt", {
-      address: clientAddressKey(context.request),
+      address,
       fingerprint,
     });
     if (!attempt.ok) return attempt;
@@ -468,6 +472,7 @@ export const HANDLERS: RouteHandlers = {
       name: input.name,
       email: input.email,
       passwordHash,
+      address,
     });
     if (!created.ok) return created;
     return { ok: true, value: { installationName: created.value.installationName, email: created.value.email } };
@@ -519,9 +524,12 @@ export const HANDLERS: RouteHandlers = {
   async signIn(input, env, context) {
     if (!hashQueue.hasRoom()) return { ...refused("signin_busy"), cookies: await discardPendingLines(env, context) };
     const { namespace, id } = installation(env);
+    // The request's network address key: counted by the attempt, and recorded on the sign-in's
+    // activity entry by the completion (story 1.14, D-5).
+    const address = clientAddressKey(context.request);
     const attempt = await callObject<SignInAttemptCounted>(namespace, id, "signInAttempt", {
       email: input.email,
-      address: clientAddressKey(context.request),
+      address,
       cookies: context.cookies,
     });
     if (!attempt.ok) return { ...attempt, cookies: await pendingClearLines(env, context) };
@@ -546,6 +554,7 @@ export const HANDLERS: RouteHandlers = {
       outcome: correct ? "success" : "failure",
       // The new session's details (story 1.6, D-4), recorded only when a session is written.
       client: sessionClient(context.request),
+      address,
     });
     if (!completed.ok) return { ...completed, cookies: await pendingClearLines(env, context, identifier) };
     const done = completed.value;
@@ -697,6 +706,8 @@ export const HANDLERS: RouteHandlers = {
       cookies: context.cookies,
       // The new session's details (story 1.6, D-4).
       client: sessionClient(context.request),
+      // The request's network address key for the acceptance's activity entry (story 1.14, spec 2b, D-5).
+      address: clientAddressKey(context.request),
     });
     if (!accepted.ok) return accepted;
     const done = accepted.value;
@@ -745,7 +756,12 @@ export const HANDLERS: RouteHandlers = {
       throw error;
     }
 
-    const usedLink = await callObject<Record<string, never>>(namespace, id, "useResetLink", { secretHash, passwordHash });
+    const usedLink = await callObject<Record<string, never>>(namespace, id, "useResetLink", {
+      secretHash,
+      passwordHash,
+      // The request's network address key for the use's activity entry (story 1.14, spec 3, D-5).
+      address: clientAddressKey(context.request),
+    });
     if (!usedLink.ok) return usedLink;
     return { ok: true, value: {} };
   },
@@ -792,6 +808,8 @@ export const HANDLERS: RouteHandlers = {
       email: secret.email,
       expiresAt: secret.expiresAt,
       passwordHash,
+      // The request's network address key for the use's activity entry (story 1.14, spec 2b, D-5).
+      address: clientAddressKey(context.request),
     });
     if (!used.ok) return used;
     return { ok: true, value: {} };
@@ -1249,6 +1267,30 @@ export const HANDLERS: RouteHandlers = {
     });
     if (!changed.ok) return changed;
     return { ok: true, value: accountDetailValue(changed.value) };
+  },
+
+  // The activity log's read (story 1.14, D-8): read-only, so retried once after a bare reset; a GET,
+  // so no use is recorded. The route checked the query string; the times go to the object as
+  // milliseconds, and the object answers the entries and the cursor as the reply declares them.
+  async activity(input, env, context) {
+    const { namespace, id } = installation(env);
+    const read = await callObject<ActivityReadReply>(
+      namespace,
+      id,
+      "activityRead",
+      {
+        gate: context.gate,
+        person: input.person,
+        group: input.group,
+        from: input.from === undefined ? undefined : Date.parse(input.from),
+        to: input.to === undefined ? undefined : Date.parse(input.to),
+        before: input.before,
+        limit: input.limit,
+      },
+      { idempotent: true },
+    );
+    if (!read.ok) return read;
+    return { ok: true, value: { entries: read.value.entries, next: read.value.next } };
   },
 
   // The public key-state read (D-18 as ruled): read-only, so retried once after a bare reset.

@@ -100,8 +100,10 @@ function addMember(name: string, adminId: string, projectId: string, memberId: s
 }
 
 /** Removes a member with the membership store's own function, leaving the row with no role. */
-function removeMember(name: string, projectId: string, memberId: string, version: number) {
-  return runInDurableObject(stubFor(name), (instance: Installation) => instance.memberships.removeMember(projectId, memberId, version));
+function removeMember(name: string, adminId: string, projectId: string, memberId: string, version: number) {
+  return runInDurableObject(stubFor(name), (instance: Installation) =>
+    instance.memberships.removeMember({ accountId: adminId, name: "Dana Admin", via: null }, projectId, memberId, version, T0),
+  );
 }
 
 type Outcome<T> = { ok: true; value: T } | { ok: false; code: string; field?: string };
@@ -356,7 +358,7 @@ describe("a standard member's list and record (story 1.8: criterion 15, supporti
     await addMember(name, adminId, p.id, member.userId, "viewer");
     await addMember(name, adminId, q.id, member.userId, "editor");
     await addMember(name, adminId, r.id, member.userId, "viewer");
-    await removeMember(name, r.id, member.userId, 1);
+    await removeMember(name, adminId, r.id, member.userId, 1);
     // Another member's row gives this member nothing.
     const other = await withStandard(name, "kim@acme.test", "Kim Other");
     await addMember(name, adminId, s.id, other.userId, "editor");
@@ -388,7 +390,7 @@ describe("a standard member's list and record (story 1.8: criterion 15, supporti
     await addMember(name, adminId, p.id, member.userId, "viewer");
     await addMember(name, adminId, q.id, member.userId, "editor");
     await addMember(name, adminId, r.id, member.userId, "editor");
-    await removeMember(name, r.id, member.userId, 1);
+    await removeMember(name, adminId, r.id, member.userId, 1);
     expect(await recordAt(name, member.cookies, p.id, T0)).toEqual({ ok: true, value: { id: p.id, name: "Plant P" } });
     expect(await recordAt(name, member.cookies, q.id, T0)).toEqual({ ok: true, value: { id: q.id, name: "Quay Q" } });
     expect(await recordAt(name, member.cookies, r.id, T0)).toEqual({ ok: false, code: "project_not_found" });

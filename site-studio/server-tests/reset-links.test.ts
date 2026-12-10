@@ -515,9 +515,9 @@ describe("expiry and pruning (D-24; criterion 20)", { timeout: 300_000 }, () => 
     expect(await listed(T + RESET_LINK_TTL_MS - 1)).toEqual({ ok: true, value: [first.value.linkId] });
     expect(await listed(T + RESET_LINK_TTL_MS)).toEqual({ ok: true, value: [] });
     expect(await outcome((instance) => instance.resetLinks.liveLinkOf(tess.accountId, T + RESET_LINK_TTL_MS))).toEqual({ ok: true, value: null });
-    expect(await outcome((instance) => instance.resetLinks.cancel(first.value.linkId, T + RESET_LINK_TTL_MS))).toEqual({ ok: false, code: "link_gone" });
+    expect(await outcome((instance) => instance.resetLinks.cancel(first.value.linkId, issuer, T + RESET_LINK_TTL_MS))).toEqual({ ok: false, code: "link_gone" });
     expect((await resetRows(installed))[0]!.cancelled_at).toBeNull();
-    expect(await outcome((instance) => instance.resetLinks.cancel(first.value.linkId, T + RESET_LINK_TTL_MS - 1))).toEqual({
+    expect(await outcome((instance) => instance.resetLinks.cancel(first.value.linkId, issuer, T + RESET_LINK_TTL_MS - 1))).toEqual({
       ok: true,
       value: { cancelledAt: new Date(T + RESET_LINK_TTL_MS - 1).toISOString() },
     });

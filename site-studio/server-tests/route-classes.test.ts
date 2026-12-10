@@ -89,6 +89,8 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   // Story 1.11, spec 3 (D-13, D-15): the two-step reset and the requirement.
   accountTwoStepReset: "administratorOnly",
   accountTwoStepRequire: "administratorOnly",
+  // Story 1.14, spec 1 (D-8): the activity log's read.
+  activity: "administratorOnly",
 };
 
 /** The input keys that would name an actor (criterion 17): the actor comes only from the gate (D-8). */
@@ -401,12 +403,14 @@ describe("declareRoute (story 1.8, D-5)", () => {
 });
 
 describe("the declarations in the source (story 1.8, D-4, D-6)", { timeout: 60_000 }, () => {
-  it("are made only in shared/routes.ts and shared/testRoutes.ts", () => {
-    // The read covers the JavaScript sources too (server/reviewApi.mjs among them).
+  it("are made only in shared/routes.ts, shared/testRoutes.ts and shared/activitySeed.ts", () => {
+    // The read covers the JavaScript sources too (server/reviewApi.mjs among them). The acceptance
+    // seed route (story 1.14, spec 6, D-17) is declared in shared/activitySeed.ts, only when its build
+    // constant is on (tests/activity-seed-absent.test.mjs).
     expect(Object.keys(SOURCES)).toContain("../server/reviewApi.mjs");
     const namers = declareRouteNamers(SOURCES);
     expect(namers).toContain("../shared/routes.ts");
-    for (const path of namers) expect(["../shared/routes.ts", "../shared/testRoutes.ts"], path).toContain(path);
+    for (const path of namers) expect(["../shared/routes.ts", "../shared/testRoutes.ts", "../shared/activitySeed.ts"], path).toContain(path);
   });
 
   it("would catch a declaration made anywhere else", () => {

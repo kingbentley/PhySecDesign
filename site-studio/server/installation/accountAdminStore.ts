@@ -7,9 +7,11 @@ import { NAME_ORDER, PROJECTS_TABLE, sortProjects } from "./projectStore";
 import { INVITATIONS_TABLE, type InvitationStore } from "./invitationStore";
 import type { PreparedResetLink, ResetLinkIssued, ResetLinkStore } from "./resetLinkStore";
 import { USERS_TABLE } from "./setupStore";
-import type { SignInStore } from "./signInStore";
+import { liveSessionBindings, liveSessionCondition, SESSIONS_TABLE, type SignInStore } from "./signInStore";
 import type { KeyStatus } from "./keyGuard";
 import { keyRefusal, TWO_STEP_TABLE, type TwoStepStore } from "./twoStepStore";
+// The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
+import type { ActivityAppend, ActivityLog } from "./activityLog";
 
 // Account administration in the installation object (story 1.9, D-3, D-4, D-5, D-6). It reads and
 // writes the `users` table (setupStore.ts) and keeps no table of its own.
@@ -62,7 +64,8 @@ import { keyRefusal, TWO_STEP_TABLE, type TwoStepStore } from "./twoStepStore";
 //     step); for an active account `SignInStore.endAllSessions` ends everything it had in flight,
 //     keeping no hash. A deactivated account's kept hashes stay, so its old cookies still answer
 //     `access_changed`. Two-step, recovery codes, the password, memberships, the invitations the
-//     account sent and markers are unchanged (D-14), and nothing is logged (D-13).
+//     account sent and markers are unchanged (D-14). Story 1.10's D-13 left the change's activity entry
+//     to story 1.14, which writes `email_changed` (below).
 //   - `signOut` ends everything an active account has in flight (`endAllSessions`), taking no version
 //     and leaving it; `account_not_found` for an unknown account; a deactivated account succeeds,
 //     ending nothing.
@@ -101,6 +104,15 @@ import { keyRefusal, TWO_STEP_TABLE, type TwoStepStore } from "./twoStepStore";
 //   rule 9, D-11): the two-step requirement and the set-up offer are installation records, which a
 //   revision restore leaves unchanged (story 1.11, D-25).
 //
+// - Story 1.14 (spec 3b; D-2, D-6, D-7): every change here appends its activity entry in its step,
+//   after the checks and writes, at the operation's deciding time: the gate's actor (its name as the
+//   gate read it, its email from its row), the account acted on always named (the administrator's own
+//   included) as it was before the change, and the detail flag `viaAdministration`. The detail states
+//   only what the step did, from counts read in it: sessions live before they ended, reset links and
+//   sent invitations cancelled. A refusal throws before the entry; a no-op (the same role, name, email
+//   or active state) returns before any write and writes no entry. `changeRole` checks the same role
+//   explicitly, before any write.
+//
 // No refusal carries a value; nothing here logs.
 
 type AccountRow = {
@@ -116,6 +128,11 @@ const ENTRY_COLUMNS = "id, name, email, role, active, version";
 
 function entryOf(row: AccountRow): AccountEntry {
   return { id: row.id, name: row.name, email: row.email, role: row.role as InstallationRole, active: row.active === 1, version: row.version };
+}
+
+/** The account acted on as an entry names it (D-6): its id, and its name and email before the change. */
+function subjectOf(row: AccountRow): { id: string; name: string; email: string } {
+  return { id: row.id, name: row.name, email: row.email };
 }
 
 type UsersReadRow = AccountRow & { last_signed_in_at: number | null; two_step_required: number; two_step: number; project_count: number };
@@ -148,6 +165,7 @@ export class AccountAdminStore {
     private readonly invitations: InvitationStore,
     private readonly resetLinks: ResetLinkStore,
     private readonly twoStep: TwoStepStore,
+    private readonly activityLog: ActivityLog,
   ) {}
 
   private get sql(): SqlStorage {
@@ -224,10 +242,11 @@ export class AccountAdminStore {
    * review's finding 12), so a link issued for a standard user cannot set an administrator's password.
    * Synchronous: call it in the operation's deciding step, after the gate admitted it.
    */
-  changeRole(userId: string, role: InstallationRole, baseVersion: number, now: number): AccountEntry {
-    const current = this.row(userId);
-    if (!current) throw new OperationRefusal("account_not_found");
-    if (current.version !== baseVersion) throw new OperationRefusal("user_changed");
+  changeRole(userId: string, role: InstallationRole, baseVersion: number, actor: Actor, now: number): AccountEntry {
+    const current = this.checked(userId, baseVersion);
+    // Story 1.14 (spec 3b; D-2): the role the account already has is no change: nothing is written,
+    // so no entry. Checked here, before any write, rather than left to the UPDATE's condition.
+    if (current.role === role) return entryOf(current);
     // D-5: the change demotes an active administrator when the target is one and the role asked for
     // is another; it is refused when no other active administrator exists. `demotesAny` is any
     // administrator, active or not, given another role (with two roles, the standard role): it
@@ -249,24 +268,32 @@ export class AccountAdminStore {
       )
       .one();
     if (demotes === 1 && others === 0) throw new OperationRefusal("last_administrator");
-    // Only a different role is written, with the next version; the same role writes nothing.
+    // Only a different role reaches here; it is written with the next version.
     this.sql.exec(`UPDATE ${USERS_TABLE} SET role = ?, version = version + 1 WHERE id = ? AND role != ?`, role, userId, role);
     // A demotion cancels every unused invitation the account sent, in this step, as a deactivation
     // does (D-8, extended by Kevin on 2026-12-03 after the whole-story review's finding 1): a demoted person
     // can no longer accept an administrator invitation they sent and so become one again.
     // Story 1.11 (D-22, Kevin's): the reset links the demoted administrator issued are cancelled with
     // them, so no link outlives its issuer's authority.
+    let sentLinksCancelled = 0;
     if (demotesAny === 1) {
-      this.invitations.cancelSentBy(userId, now);
-      this.resetLinks.cancelIssuedBy(userId, now);
+      sentLinksCancelled += this.invitations.cancelSentBy(userId, now);
+      sentLinksCancelled += this.resetLinks.cancelIssuedBy(userId, now);
     }
     // A promotion cancels the account's own live reset links in this step (D-22 extended, the
     // orchestrator's ruling of 2026-12-06): each then answers reset_link_cancelled.
-    if (promotes === 1) this.resetLinks.cancelForAccount(userId, now);
-    const stored = this.row(userId);
-    // Accounts are never deleted, and this step holds no await, so the row read above is still there.
-    if (!stored) throw new OperationRefusal("internal_error");
-    return entryOf(stored);
+    const resetLinksCancelled = promotes === 1 ? this.resetLinks.cancelForAccount(userId, now) : 0;
+    // Story 1.14 (spec 3b; D-2): the old role as read before the write, and what this step cancelled.
+    this.record(
+      {
+        kind: "role_changed",
+        subject: subjectOf(current),
+        detail: { from: current.role, to: role, sentLinksCancelled: sentLinksCancelled > 0, resetLinkCancelled: resetLinksCancelled > 0 },
+      },
+      actor,
+      now,
+    );
+    return this.stored(userId);
   }
 
   /**
@@ -278,7 +305,7 @@ export class AccountAdminStore {
    * live (story 1.11, D-22). An account already inactive, at the current version, writes nothing. Synchronous: call it
    * in the operation's deciding step, after the gate admitted it.
    */
-  deactivate(userId: string, baseVersion: number, now: number): AccountEntry {
+  deactivate(userId: string, baseVersion: number, actor: Actor, now: number): AccountEntry {
     const current = this.checked(userId, baseVersion);
     if (current.active === 0) return entryOf(current);
     // D-5: deactivating an active administrator is refused when no other active administrator exists.
@@ -292,13 +319,23 @@ export class AccountAdminStore {
       )
       .one();
     if (administrator === 1 && others === 0) throw new OperationRefusal("last_administrator");
+    // Story 1.14 (spec 3b): the sessions live before they end, for the entry's detail.
+    const sessionsLive = this.liveSessions(userId, now);
     this.sql.exec(`UPDATE ${USERS_TABLE} SET active = 0, version = version + 1 WHERE id = ? AND active = 1`, userId);
     this.signIn.endSessionsForDeactivation(userId, now);
     // Story 1.11 (D-22, Kevin's): after the sessions end, the account's own live reset links; where its
     // sent invitations are cancelled, the reset links it issued.
-    this.resetLinks.cancelForAccount(userId, now);
-    this.invitations.cancelSentBy(userId, now);
-    this.resetLinks.cancelIssuedBy(userId, now);
+    const resetLinksCancelled = this.resetLinks.cancelForAccount(userId, now);
+    const sentLinksCancelled = this.invitations.cancelSentBy(userId, now) + this.resetLinks.cancelIssuedBy(userId, now);
+    this.record(
+      {
+        kind: "account_deactivated",
+        subject: subjectOf(current),
+        detail: { sessionsEnded: sessionsLive > 0, resetLinkCancelled: resetLinksCancelled > 0, sentLinksCancelled: sentLinksCancelled > 0 },
+      },
+      actor,
+      now,
+    );
     return this.stored(userId);
   }
 
@@ -309,11 +346,12 @@ export class AccountAdminStore {
    * An account already active, at the current version, writes nothing. Synchronous: call it in the
    * operation's deciding step, after the gate admitted it.
    */
-  reactivate(userId: string, baseVersion: number): AccountEntry {
+  reactivate(userId: string, baseVersion: number, actor: Actor, now: number): AccountEntry {
     const current = this.checked(userId, baseVersion);
     if (current.active === 1) return entryOf(current);
     this.sql.exec(`UPDATE ${USERS_TABLE} SET active = 1, version = version + 1 WHERE id = ? AND active = 0`, userId);
     this.signIn.clearDeactivated(userId);
+    this.record({ kind: "account_reactivated", subject: subjectOf(current), detail: {} }, actor, now);
     return this.stored(userId);
   }
 
@@ -323,10 +361,12 @@ export class AccountAdminStore {
    * nothing, `account_not_found`, then `user_changed`. The name it already has writes nothing and
    * keeps the version. Synchronous: call it in the operation's deciding step, after the gate admitted it.
    */
-  rename(userId: string, name: string, baseVersion: number): AccountEntry {
+  rename(userId: string, name: string, baseVersion: number, actor: Actor, now: number): AccountEntry {
     const current = this.checked(userId, baseVersion);
     if (current.name === name) return entryOf(current);
     this.sql.exec(`UPDATE ${USERS_TABLE} SET name = ?, version = version + 1 WHERE id = ? AND name != ?`, name, userId, name);
+    // Story 1.14 (spec 3b; D-2, D-6): the account named as it was, even the administrator's own.
+    this.record({ kind: "name_changed", subject: subjectOf(current), detail: { from: current.name, to: name } }, actor, now);
     return this.stored(userId);
   }
 
@@ -337,7 +377,7 @@ export class AccountAdminStore {
    * Refuses, writing nothing, in the order at the top of this file. Synchronous: call it in the
    * operation's deciding step, after the gate admitted it.
    */
-  changeEmail(userId: string, email: string, emailKey: string, baseVersion: number, now: number): AccountEntry {
+  changeEmail(userId: string, email: string, emailKey: string, baseVersion: number, actor: Actor, now: number): AccountEntry {
     const current = this.checked(userId, baseVersion);
     if (current.email === email) return entryOf(current);
     const taken = this.sql.exec(`SELECT 1 FROM ${USERS_TABLE} WHERE email = ? AND id != ? LIMIT 1`, email, userId).toArray().length > 0;
@@ -345,11 +385,22 @@ export class AccountAdminStore {
     const invited =
       this.sql.exec(`SELECT 1 FROM ${INVITATIONS_TABLE} WHERE email = ? AND expires_at > ? AND cancelled_at IS NULL LIMIT 1`, email, now).toArray().length > 0;
     if (invited) throw new OperationRefusal("account_email_invited", "email");
+    // Story 1.14 (spec 3b): an active account's sessions live before they end, for the entry's detail.
+    const sessionsLive = current.active === 1 ? this.liveSessions(userId, now) : 0;
     this.sql.exec(`UPDATE ${USERS_TABLE} SET email = ?, version = version + 1 WHERE id = ?`, email, userId);
     this.signIn.clearEmailCount(emailKey);
     if (current.active === 1) this.signIn.endAllSessions(userId);
     // Story 1.11 (D-21, deferred row R2): the account's live reset links, active or deactivated.
-    this.resetLinks.cancelForAccount(userId, now);
+    const resetLinksCancelled = this.resetLinks.cancelForAccount(userId, now);
+    this.record(
+      {
+        kind: "email_changed",
+        subject: subjectOf(current),
+        detail: { from: current.email, to: email, sessionsEnded: sessionsLive > 0, resetLinkCancelled: resetLinksCancelled > 0 },
+      },
+      actor,
+      now,
+    );
     return this.stored(userId);
   }
 
@@ -359,10 +410,14 @@ export class AccountAdminStore {
    * deactivated account succeeds and nothing is ended (its kept hashes stay). Synchronous: call it
    * in the operation's deciding step, after the gate admitted it.
    */
-  signOut(userId: string): AccountEntry {
+  signOut(userId: string, actor: Actor, now: number): AccountEntry {
     const current = this.row(userId);
     if (!current) throw new OperationRefusal("account_not_found");
+    // Story 1.14 (spec 3b; D-2): logged as a request made, even when no session was live (a
+    // deactivated account's kept hashes are not live sessions).
+    const sessionsLive = current.active === 1 ? this.liveSessions(userId, now) : 0;
     if (current.active === 1) this.signIn.endAllSessions(userId);
+    this.record({ kind: "signed_out_everywhere", subject: subjectOf(current), detail: { sessionsEnded: sessionsLive > 0 } }, actor, now);
     return entryOf(current);
   }
 
@@ -379,7 +434,10 @@ export class AccountAdminStore {
     if (!current) throw new OperationRefusal("account_not_found");
     if (current.id === issuer.accountId) throw new OperationRefusal("account_is_yours");
     if (current.active !== 1) throw new OperationRefusal("account_deactivated");
-    return this.resetLinks.issue(userId, issuer, now, link);
+    const issued = this.resetLinks.issue(userId, issuer, now, link);
+    // Story 1.14 (spec 3b; D-2): the expiry only; never the link, its secret or its id.
+    this.record({ kind: "reset_link_issued", subject: subjectOf(current), detail: { expiresAt: issued.expiresAt } }, issuer, now);
+    return issued;
   }
 
   /**
@@ -396,6 +454,7 @@ export class AccountAdminStore {
     if (!on) throw new OperationRefusal("two_step_off");
     this.twoStep.resetForAccount(userId);
     this.sql.exec(`UPDATE ${USERS_TABLE} SET two_step_offer = 1 WHERE id = ?`, userId);
+    this.record({ kind: "two_step_reset", subject: subjectOf(current), detail: {} }, actor, now);
     return this.detail(userId, now);
   }
 
@@ -422,7 +481,36 @@ export class AccountAdminStore {
       }
     }
     this.sql.exec(`UPDATE ${USERS_TABLE} SET two_step_required = ?, version = version + 1 WHERE id = ?`, value, userId);
+    this.record({ kind: required ? "two_step_required" : "two_step_not_required", subject: subjectOf(current), detail: {} }, actor, now);
     return this.detail(userId, now);
+  }
+
+  /**
+   * Appends an administrator's change (story 1.14, spec 3b; D-6, D-7) at `at`, in the caller's step,
+   * after the change's checks and writes: `actor` is the gate's, with the name the gate read and its
+   * row's email, and the detail is flagged `viaAdministration`.
+   */
+  private record(entry: Omit<ActivityAppend, "actor" | "detail"> & { detail: Record<string, unknown> }, actor: Actor, at: number): void {
+    // On one's own account the row may already hold the new email: take it from the subject, read
+    // before the change.
+    const email = entry.subject && entry.subject.id === actor.accountId ? entry.subject.email : this.row(actor.accountId)?.email;
+    // The gate admitted the actor in this step, and accounts are never deleted.
+    if (email === undefined) throw new OperationRefusal("internal_error");
+    this.activityLog.append(
+      {
+        ...entry,
+        actor: { kind: "account", id: actor.accountId, name: actor.name, email, via: actor.via },
+        detail: { ...entry.detail, viaAdministration: true },
+      },
+      at,
+    );
+  }
+
+  /** How many of the account's sessions are live at `now` (story 1.14, spec 3b): read before a step ends them. */
+  private liveSessions(userId: string, now: number): number {
+    return this.sql
+      .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${SESSIONS_TABLE} s WHERE s.user_id = ? AND ${liveSessionCondition("s")}`, userId, ...liveSessionBindings(now))
+      .one().n;
   }
 
   /** The account, refused `account_not_found` when unknown and `user_changed` at another version. */

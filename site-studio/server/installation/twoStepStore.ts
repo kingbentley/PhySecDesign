@@ -11,6 +11,7 @@ import {
   TOTP_SECRET_BYTES,
   TWO_STEP_SETUP_TTL_MS,
 } from "../../shared/twoStep";
+import type { Actor } from "../../shared/actor";
 import type { RouteId } from "../../shared/routes";
 import { SIGNIN_TICKET_TTL_MS } from "../../shared/signin";
 import { PASSWORD_HASH_ALGORITHM, type PasswordHash } from "../auth/password";
@@ -21,6 +22,8 @@ import { deploymentKeyField, type KeyGuard, type KeyStatus, type PendingEncrypti
 import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 import { gateField, type Admitted, type Caller, type Gate } from "./gate";
 import { hashIdentity, type SignInStore, type TwoStepAccess } from "./signInStore";
+// The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
+import type { ActivityLog } from "./activityLog";
 
 // Two-step storage in the installation object (story 1.5, spec 2: D-5, D-6, D-9, D-10, D-12, D-15,
 // D-22). Tables are created if absent under data format 1 (standing rule 8).
@@ -321,6 +324,7 @@ export class TwoStepStore implements TwoStepAccess {
     private readonly signIn: SignInStore,
     private readonly keyGuard: KeyGuard,
     private readonly gate: Gate,
+    private readonly activityLog: ActivityLog,
   ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }
@@ -533,6 +537,15 @@ export class TwoStepStore implements TwoStepAccess {
       throw new OperationRefusal("two_step_password_wrong");
     }
     return account;
+  }
+
+  /**
+   * Records a person's own two-step change at `at` (story 1.14, spec 3; D-2, D-6): the admitted
+   * account acting, with its name as the gate read it and its email, no subject and an empty detail.
+   * Synchronous: call it inside the deciding step, after every refusal, so a refused change writes nothing.
+   */
+  private recordOwn(kind: "two_step_on" | "two_step_off" | "recovery_codes_renewed", actor: Actor, email: string, at: number): void {
+    this.activityLog.append({ kind, actor: { kind: "account", id: actor.accountId, name: actor.name, email, via: actor.via }, detail: {} }, at);
   }
 
   private clearCounts(row: TicketRow): void {
@@ -791,6 +804,8 @@ export class TwoStepStore implements TwoStepAccess {
       this.storeRecoveryCodes(account.id, hashes, decideAt);
       // Story 1.11 (D-14): turning two-step verification on clears the set-up offer.
       this.sql.exec(`UPDATE ${USERS_TABLE} SET two_step_offer = 0 WHERE id = ? AND two_step_offer != 0`, account.id);
+      // Story 1.14 (spec 3; D-2, D-6): logged in this step at its deciding time, the admitted account acting.
+      this.recordOwn("two_step_on", actor, account.email, decideAt);
       return { recoveryCodes: codes.map(formatRecoveryCode) };
     });
   }
@@ -828,6 +843,8 @@ export class TwoStepStore implements TwoStepAccess {
       this.sql.exec(`DELETE FROM ${TWO_STEP_SETUPS_TABLE} WHERE account_id = ?`, account.id);
       this.sql.exec(`DELETE FROM ${RECOVERY_CODES_TABLE} WHERE account_id = ?`, account.id);
       this.clearCounts(row!);
+      // Story 1.14 (spec 3; D-2, D-6): logged in this step at its deciding time, the admitted account acting.
+      this.recordOwn("two_step_off", admitted.actor, account.email, decideAt);
       return { enabled: false };
     });
   }
@@ -866,7 +883,8 @@ export class TwoStepStore implements TwoStepAccess {
     const row = this.consumeTicket(ACCOUNT_CHECK_TICKETS_TABLE, input.ticket, decideAt);
     return this.storage.transactionSync(() => {
       // The gate's decision that binds, then the ticket's integrity checks.
-      const account = this.checkedAccount(row, "fresh_codes", input.outcome, this.gate.decide(caller, decideAt, accepts));
+      const admitted = this.gate.decide(caller, decideAt, accepts);
+      const account = this.checkedAccount(row, "fresh_codes", input.outcome, admitted);
       if (!before || before.id !== account.id) throw new OperationRefusal("two_step_password_wrong");
       const current = this.twoStepRow(account.id);
       if (!current) throw new OperationRefusal("two_step_off");
@@ -878,6 +896,8 @@ export class TwoStepStore implements TwoStepAccess {
       this.sql.exec(`UPDATE ${TWO_STEP_TABLE} SET last_step = ? WHERE account_id = ?`, matched, account.id);
       this.storeRecoveryCodes(account.id, hashes, decideAt);
       this.clearCounts(row!);
+      // Story 1.14 (spec 3; D-2, D-6): logged in this step at its deciding time, the admitted account acting.
+      this.recordOwn("recovery_codes_renewed", admitted.actor, account.email, decideAt);
       // The checked account's email (story 1.6, D-9).
       return { recoveryCodes: codes.map(formatRecoveryCode), email: account.email };
     });

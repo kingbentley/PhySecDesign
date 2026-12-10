@@ -19,6 +19,10 @@ export default defineConfig({
     __SITE_STUDIO_RELEASE__: JSON.stringify(version),
     // The access gate's test-only routes are off in every build made here (shared/testRoutes.ts).
     __SITE_STUDIO_TEST_ROUTES__: JSON.stringify(false),
+    // The acceptance seed route (story 1.14, spec 6, D-17; shared/activitySeed.ts) is in a build only
+    // when its environment sets SITE_STUDIO_ACTIVITY_SEED to exactly 1, as the deployed export run
+    // does for its throwaway Worker; every other build leaves it out.
+    __SITE_STUDIO_ACTIVITY_SEED__: JSON.stringify(process.env.SITE_STUDIO_ACTIVITY_SEED === "1"),
   },
   environments: {
     // The app's files, also used by the Sites package (scripts/prepare-sites-build.mjs).

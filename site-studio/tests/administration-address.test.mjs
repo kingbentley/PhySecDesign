@@ -6,10 +6,14 @@
 // Story 1.12, spec 2 (D-1): /administration/projects shows the Projects table and
 // /administration/projects/<id>, the id decoded once and a project identifier, a project's members;
 // a segment there that is not a project identifier is replaced by /administration/projects.
+//
+// Story 1.14, spec 4 (D-9): /administration/activity shows the Activity section; an address under it
+// is replaced by /administration/users, as every other address is.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import {
+  ACTIVITY_PATH,
   ADMINISTRATION_PATH,
   PROJECTS_PATH,
   PROJECT_ID_PATTERN,
@@ -135,5 +139,26 @@ describe("the Projects addresses (story 1.12, D-1)", () => {
     for (const path of [PROJECTS_PATH, projectAdminPath(PROJECT_ID), "/administration/projects/"]) {
       assert.equal(isAdministrationPath(path), true, path);
     }
+  });
+});
+
+describe("the Activity address (story 1.14, D-9)", () => {
+  test("/administration/activity is the Activity section", () => {
+    assert.equal(ACTIVITY_PATH, "/administration/activity");
+    assert.deepEqual(administrationView("/administration/activity"), { view: "activity" });
+    assert.equal(isAdministrationPath(ACTIVITY_PATH), true);
+  });
+
+  test("an address under it, a trailing slash or a look-alike is replaced by /administration/users", () => {
+    const replaced = { view: "replace", path: "/administration/users" };
+    for (const path of ["/administration/activity/", "/administration/activity/x", "/administration/activityx", "/administration/Activity", "/administration/activity/a/b"]) {
+      assert.deepEqual(administrationView(path), replaced, path);
+    }
+  });
+
+  test("the other addresses keep their views", () => {
+    assert.deepEqual(administrationView("/administration/users"), { view: "users" });
+    assert.deepEqual(administrationView("/administration/projects"), { view: "projects" });
+    assert.deepEqual(administrationView(`/administration/projects/${PROJECT_ID}`), { view: "members", projectId: PROJECT_ID });
   });
 });

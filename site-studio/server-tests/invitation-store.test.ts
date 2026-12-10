@@ -840,6 +840,8 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       ["listProjects", async () => ({ gate: gateInputFor("projects", sessionCookies()) })],
       // Story 1.12, spec 1: the read of every project; it writes nothing.
       ["listAllProjects", async () => ({ gate: gateInputFor("allProjects", sessionCookies()) })],
+      // Story 1.14, spec 1: the activity log's read, which writes nothing.
+      ["activityRead", async () => ({ gate: gateInputFor("activity", sessionCookies()), limit: 100 })],
       ["createProject", async () => ({ gate: gateInputFor("projectCreate", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }), name: "Head office" })],
       [
         "projectRecord",
