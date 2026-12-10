@@ -26,8 +26,9 @@ import './activity.css';
 // "From" is stopped on the page, with its line, and nothing is read; so is a date field holding a
 // value the page cannot read as a day (a five-digit year), or only part of a date (the field then
 // answers an empty value and `validity.badInput`), with the refused-filter line on that field (pull
-// request 26, review round 1), so it is never read, or exported, as no date. Clear filters
-// empties the form and reads again. Apply and Clear reset the rows and the cursor.
+// request 26, review round 1), so it is never read, or exported, as no date. Clear filters empties the
+// form, the date fields themselves included (a half-typed one too; review round 2), and reads again.
+// Apply and Clear reset the rows and the cursor.
 //
 // The reads (D-8, D-9): 100 entries, then Show older entries reads the next 100 with the cursor. Every
 // read takes the next sequence number, and an answer that is not the latest is dropped, so a stale
@@ -51,7 +52,11 @@ import './activity.css';
 // and leaving the section, abort the running request through the signal `fetch` is given, and an abort
 // reads as cancelled, never as failed. Only a finished export is saved, through an object URL and a
 // temporary link, as `activity-log-‹YYYY-MM-DD›.csv`; a failure or a cancel saves nothing. Focus moves
-// to Cancel as the export starts, and back to Export CSV when it ends with focus on Cancel. An export
+// to Cancel as the export starts, and back to Export CSV when it ends with focus on Cancel. While a
+// refused date has no value in the filters applied (nothing applied, or only the other field; for "To"
+// before "From", either field), Export CSV is unavailable, described by the refusal's line, since its
+// export would ignore that date; an export of filters applied earlier and still shown stays available
+// (pull request 26, review round 2). An export
 // whose failed read waits on the session read changes nothing once a newer export has started; an
 // export answered `administrator_only` drops every pending table read as it replaces the section, so
 // none puts rows back (pull request 26, review round 1).
@@ -90,7 +95,8 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
   // { state: 'loading' } | { state: 'failed' } | { state: 'loaded', accounts, accountsTruncated }
   const [people, setPeople] = useState({ state: 'loading' });
   const [form, setForm] = useState(EMPTY_FORM);
-  // The form's refusal, { text, fields }: its line, and the date fields it is about.
+  // The form's refusal, { text, fields, blocksExport }: its line, the date fields it is about, and
+  // whether an export would ignore one of them (no value for it in the filters applied).
   const [formError, setFormError] = useState(null);
   // The date fields themselves: a field holding part of a date answers '' with `validity.badInput`.
   const dateInputs = { from: useRef(null), to: useRef(null) };
@@ -288,12 +294,15 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
     const result = appliedFilters(form);
     const unread = ['from', 'to'].filter((field) => dateInputs[field].current?.validity?.badInput
       || (!result.ok && result.reason === 'badDate' && result.fields.includes(field)));
+    // `fields` are marked on the page; `dates` are those an export would ignore unless applied.
+    const refuse = (text, fields, dates = fields) => setFormError({ text, fields, blocksExport: dates.some((field) => applied.current[field] === undefined) });
     if (unread.length > 0) {
-      setFormError({ text: TEXT.badFilter, fields: unread });
+      refuse(TEXT.badFilter, unread);
       return;
     }
     if (!result.ok) {
-      setFormError({ text: TEXT.toBeforeFrom, fields: ['to'] });
+      // To before From concerns both dates: an export would ignore whichever is not applied.
+      refuse(TEXT.toBeforeFrom, ['to'], ['from', 'to']);
       return;
     }
     setFormError(null);
@@ -301,6 +310,12 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
   }
 
   function clear() {
+    // A field holding part of a date already reads '', so the empty form would not reach it: it is
+    // emptied here (review round 2). This relies on EMPTY_FORM's dates being '', the value React then
+    // holds for both fields.
+    for (const input of [dateInputs.from.current, dateInputs.to.current]) {
+      if (input) input.value = '';
+    }
     setForm(EMPTY_FORM);
     setFormError(null);
     readFresh({});
@@ -319,7 +334,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
 
   /** Exports the log with a copy of the applied filters, and saves the file only when every read answered. */
   async function startExport() {
-    if (exportRun.current) return;
+    if (exportRun.current || formError?.blocksExport) return;
     const controller = new AbortController();
     exportRun.current = controller;
     const mine = ++exportCount.current;
@@ -445,6 +460,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
       </form>
       <ExportControl
         exported={exported} onExport={startExport} onCancel={cancelExport} exportRef={exportButton} cancelRef={cancelButton}
+        blockedBy={formError?.blocksExport ? fieldIds.error : null}
       />
       <div className="activity-status-area">
         <div ref={statusLine} className="activity-status" role="status" tabIndex={-1}>
@@ -479,7 +495,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
 }
 
 /** Export CSV, its Cancel while it runs, and its status line (wording.md, Export). */
-function ExportControl({ exported, onExport, onCancel, exportRef, cancelRef }) {
+function ExportControl({ exported, onExport, onCancel, exportRef, cancelRef, blockedBy }) {
   const running = exported.state === 'running';
   let status = '';
   if (running) status = exportingText(exported.count);
@@ -489,7 +505,12 @@ function ExportControl({ exported, onExport, onCancel, exportRef, cancelRef }) {
   return (
     <div className="activity-export">
       <div className="activity-buttons">
-        <button ref={exportRef} type="button" className="users-button secondary" onClick={onExport} disabled={running}>{TEXT.exportButton}</button>
+        <button
+          ref={exportRef} type="button" className="users-button secondary" onClick={onExport}
+          disabled={running || Boolean(blockedBy)} aria-describedby={blockedBy ?? undefined}
+        >
+          {TEXT.exportButton}
+        </button>
         {running && <button ref={cancelRef} type="button" className="users-button secondary" onClick={onCancel}>{TEXT.exportCancel}</button>}
       </div>
       <div className={`activity-export-status${exported.state === 'failed' ? ' activity-export-failed' : ''}`} role="status">

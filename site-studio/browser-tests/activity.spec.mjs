@@ -576,6 +576,66 @@ test("Part of a date (pull request 26, review round 1; Chromium, whose date fiel
   expect(reads).toEqual([]);
 });
 
+test("Refused date, nothing applied (pull request 26, review round 2): with no filters applied, a refused From or a To before From leaves Export CSV unavailable, described by the refusal's line, and no export read is sent", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "refusednoexport", testInfo);
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect(table(page)).toBeVisible();
+  const reads = watchReads(page, ACTIVITY_READ);
+  await setDateValue(fromField(page), "10000-01-01");
+  await applyButton(page).click();
+  await expect(page.getByText(BAD_FILTER, { exact: true })).toBeVisible();
+  await expect(exportButton(page)).toBeDisabled();
+  await expect(exportButton(page)).toHaveAccessibleDescription(BAD_FILTER);
+  // A To before From, with nothing applied either.
+  const { today, tomorrow } = await days(page);
+  await fromField(page).fill(tomorrow);
+  await toField(page).fill(today);
+  await applyButton(page).click();
+  await expect(page.getByText(TO_BEFORE_FROM, { exact: true })).toBeVisible();
+  await expect(exportButton(page)).toBeDisabled();
+  await expect(exportButton(page)).toHaveAccessibleDescription(TO_BEFORE_FROM);
+  await page.waitForLoadState("networkidle");
+  expect(reads).toEqual([]);
+  // A date Apply accepts makes Export CSV available again.
+  await fromField(page).fill("");
+  await toField(page).fill(today);
+  await applyAndWait(page);
+  await expect(exportButton(page)).toBeEnabled();
+  // Only To applied: a From after it is refused, and an export would ignore that From.
+  await fromField(page).fill(tomorrow);
+  await applyButton(page).click();
+  await expect(page.getByText(TO_BEFORE_FROM, { exact: true })).toBeVisible();
+  await expect(exportButton(page)).toBeDisabled();
+  // Only To applied, and To itself refused: the export of the To applied and shown stays available.
+  await fromField(page).fill("");
+  await setDateValue(toField(page), "10000-01-01");
+  await applyButton(page).click();
+  await expect(page.getByText(BAD_FILTER, { exact: true })).toBeVisible();
+  await expect(exportButton(page)).toBeEnabled();
+});
+
+test("Clear after part of a date (pull request 26, review round 2; Chromium): Clear filters empties a From holding only a month, so the next Apply reads", async ({ page, playwright }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "The iPhone's date field is set through its picker, never part by part.");
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "partclear", testInfo);
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect(table(page)).toBeVisible();
+  await fromField(page).click();
+  await page.keyboard.type("12");
+  await applyButton(page).click();
+  await expect(page.getByText(BAD_FILTER, { exact: true })).toBeVisible();
+  const cleared = page.waitForResponse((response) => isPath(ACTIVITY_READ)(response.url()));
+  await clearButton(page).click();
+  await cleared;
+  expect(await fromField(page).evaluate((input) => [input.value, input.validity.badInput])).toEqual(["", false]);
+  await applyAndWait(page);
+  await expect(page.getByText(BAD_FILTER, { exact: true })).toHaveCount(0);
+  await expect(fromField(page)).not.toHaveAttribute("aria-invalid", "true");
+});
+
 test("Clear: Clear filters empties the form and shows all entries again", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await administratorFor(playwright, origin, "clear", testInfo);
