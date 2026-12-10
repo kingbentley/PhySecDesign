@@ -588,8 +588,8 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("changeProjectMemberRole", {
       run: (raw): Promise<ProjectMember> => {
         const input = parseOperationInput(changeProjectMemberRoleInput, raw);
-        return this.gated(input.gate, MEMBERSHIP_ROUTES.changeProjectMemberRole, (_admitted, projectId) =>
-          this.memberships.changeRole(projectId, input.memberId, input.role, input.version),
+        return this.gated(input.gate, MEMBERSHIP_ROUTES.changeProjectMemberRole, (admitted, projectId, decideAt) =>
+          this.memberships.changeRole(admitted.actor, projectId, input.memberId, input.role, input.version, decideAt),
         );
       },
     });
@@ -597,8 +597,8 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("removeProjectMember", {
       run: (raw): Promise<{ removed: true }> => {
         const input = parseOperationInput(removeProjectMemberInput, raw);
-        return this.gated(input.gate, MEMBERSHIP_ROUTES.removeProjectMember, (_admitted, projectId) => {
-          this.memberships.removeMember(projectId, input.memberId, input.version);
+        return this.gated(input.gate, MEMBERSHIP_ROUTES.removeProjectMember, (admitted, projectId, decideAt) => {
+          this.memberships.removeMember(admitted.actor, projectId, input.memberId, input.version, decideAt);
           return { removed: true as const };
         });
       },
@@ -630,8 +630,8 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("changeAccountRole", {
       run: (raw): Promise<AccountEntry> => {
         const input = parseOperationInput(changeAccountRoleInput, raw);
-        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.changeAccountRole, (_admitted, decideAt) =>
-          this.accountAdmin.changeRole(input.userId, input.role, input.version, decideAt),
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.changeAccountRole, (admitted, decideAt) =>
+          this.accountAdmin.changeRole(input.userId, input.role, input.version, admitted.actor, decideAt),
         );
       },
     });
@@ -639,8 +639,8 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("deactivateAccount", {
       run: (raw): Promise<AccountEntry> => {
         const input = parseOperationInput(accountStateOperationInput, raw);
-        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.deactivateAccount, (_admitted, decideAt) =>
-          this.accountAdmin.deactivate(input.userId, input.version, decideAt),
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.deactivateAccount, (admitted, decideAt) =>
+          this.accountAdmin.deactivate(input.userId, input.version, admitted.actor, decideAt),
         );
       },
     });
@@ -648,8 +648,8 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("reactivateAccount", {
       run: (raw): Promise<AccountEntry> => {
         const input = parseOperationInput(accountStateOperationInput, raw);
-        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.reactivateAccount, () =>
-          this.accountAdmin.reactivate(input.userId, input.version),
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.reactivateAccount, (admitted, decideAt) =>
+          this.accountAdmin.reactivate(input.userId, input.version, admitted.actor, decideAt),
         );
       },
     });
@@ -662,7 +662,9 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("renameAccount", {
       run: (raw): Promise<AccountEntry> => {
         const input = parseOperationInput(renameAccountInput, raw);
-        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.renameAccount, () => this.accountAdmin.rename(input.userId, input.name, input.version));
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.renameAccount, (admitted, decideAt) =>
+          this.accountAdmin.rename(input.userId, input.name, input.version, admitted.actor, decideAt),
+        );
       },
     });
 
@@ -670,8 +672,8 @@ export class Installation extends ObjectBase<Env> {
       run: (raw): Promise<AccountEntry> => {
         const input = parseOperationInput(changeAccountEmailInput, raw);
         const newEmailKey = () => this.signIn.emailKey(input.email);
-        const change = (_admitted: Admitted, decideAt: number, emailKey: string) =>
-          this.accountAdmin.changeEmail(input.userId, input.email, emailKey, input.version, decideAt);
+        const change = (admitted: Admitted, decideAt: number, emailKey: string) =>
+          this.accountAdmin.changeEmail(input.userId, input.email, emailKey, input.version, admitted.actor, decideAt);
         return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.changeAccountEmail, change, newEmailKey);
       },
     });
@@ -679,7 +681,9 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("signAccountOut", {
       run: (raw): Promise<AccountEntry> => {
         const input = parseOperationInput(signAccountOutInput, raw);
-        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.signAccountOut, () => this.accountAdmin.signOut(input.userId));
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.signAccountOut, (admitted, decideAt) =>
+          this.accountAdmin.signOut(input.userId, admitted.actor, decideAt),
+        );
       },
     });
 
@@ -699,14 +703,18 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("cancelResetLink", {
       run: (raw): Promise<{ cancelledAt: string }> => {
         const input = parseOperationInput(cancelLinkInput, raw);
-        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.cancelResetLink, (_admitted, decideAt) => this.resetLinks.cancel(input.linkId, decideAt));
+        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.cancelResetLink, (admitted, decideAt) =>
+          this.resetLinks.cancel(input.linkId, admitted.actor, decideAt),
+        );
       },
     });
 
     this.ops.set("cancelInvitation", {
       run: (raw): Promise<{ cancelledAt: string }> => {
         const input = parseOperationInput(cancelLinkInput, raw);
-        return this.gatedWithoutProject(input.gate, INVITATION_ROUTES.cancelInvitation, (_admitted, decideAt) => this.invitations.cancelOne(input.linkId, decideAt));
+        return this.gatedWithoutProject(input.gate, INVITATION_ROUTES.cancelInvitation, (admitted, decideAt) =>
+          this.invitations.cancelOne(input.linkId, admitted.actor, decideAt),
+        );
       },
     });
 

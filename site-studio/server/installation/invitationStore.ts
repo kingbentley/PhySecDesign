@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { UsersReadInvitation } from "../../shared/accounts";
-import { viaText } from "../../shared/actor";
+import { viaText, type Actor } from "../../shared/actor";
 import { INVITATION_TTL_MS, inviteInput, type InvitationRole } from "../../shared/invitation";
 import { normaliseEmail, personNameField } from "../../shared/setup";
 import { newMarkerId } from "../auth/marker";
@@ -79,6 +79,12 @@ import type { ActivityLog } from "./activityLog";
 //   (`expires_at <= now`) is `invitation_unusable`.
 // - Expired rows are deleted at most INVITATION_PRUNE_BATCH per call, by a successful create or
 //   accept only; the read never prunes. A refused call writes nothing: its transaction is undone.
+// - Story 1.14 (spec 3b; D-2, D-6, D-7): creating and cancelling one invitation each append their
+//   activity entry in their step, after the checks and writes, the gate's actor acting through
+//   Administration (`viaAdministration`): `invitation_issued` with the email, role, projects by name
+//   and role, expiry and whether an earlier invitation to the email was replaced; `invitation_cancelled`
+//   with the email. A cancellation by the sender's deactivation or demotion is part of that change's
+//   entry (D-2), not an entry of its own.
 //
 // The Worker computes the secret's hash (`invitationSecretHash`) from the request body, so the
 // object receives the secret only when it makes it.
@@ -234,6 +240,13 @@ export class InvitationStore {
     return this.sql.exec(`SELECT 1 FROM ${PROJECTS_TABLE} WHERE id = ? LIMIT 1`, projectId).toArray().length > 0;
   }
 
+  /** A project's name, for an issue's activity entry (story 1.14, spec 3b); the caller checked it exists in this step. */
+  private projectName(projectId: string): string {
+    const row = this.sql.exec<{ name: string }>(`SELECT name FROM ${PROJECTS_TABLE} WHERE id = ?`, projectId).toArray()[0];
+    if (!row) throw new OperationRefusal("internal_error");
+    return row.name;
+  }
+
   /**
    * The live invitation for `secretHash` at `now`, or the refusal D-8's order gives: unknown (used and
    * replaced rows are deleted) `invitation_unusable`; cancelled `invitation_cancelled`, expired or
@@ -332,6 +345,26 @@ export class InvitationStore {
           project.role,
         );
       }
+      // Story 1.14 (spec 3b; D-2, D-6, D-7): the issue, in this step at its deciding time, the gate's
+      // actor acting through Administration: the email, the role, each project by its name now with
+      // its role, in the order given, the expiry, and whether an earlier invitation to the email was
+      // deleted above. Never the secret, its hash or the link id.
+      const invited = projects.map((project) => ({ name: this.projectName(project.projectId), role: project.role }));
+      this.activityLog.append(
+        {
+          kind: "invitation_issued",
+          actor: this.actingAccount(actor),
+          detail: {
+            email,
+            role: input.role,
+            projects: invited,
+            expiresAt: new Date(expiresAt).toISOString(),
+            replaced: earlier.length > 0,
+            viaAdministration: true,
+          },
+        },
+        decideAt,
+      );
       this.prune(decideAt);
       return { secret, expiresAt: new Date(expiresAt).toISOString(), publicAddress: settings.publicAddress };
     });
@@ -340,10 +373,19 @@ export class InvitationStore {
   /**
    * Marks every unused invitation `inviterId` sent cancelled at `now` (story 1.9, D-8), keeping each
    * row with its role and sender's name; one already cancelled keeps its time. Synchronous: call it
-   * inside the deactivating or demoting step's `transactionSync`.
+   * inside the deactivating or demoting step's `transactionSync`. Answers how many of those it marked
+   * were still live (not expired at `now`), for the step's activity entry (story 1.14, spec 3b, D-2):
+   * marking an expired one cancels nothing anyone could use.
    */
-  cancelSentBy(inviterId: string, now: number): void {
-    this.sql.exec(`UPDATE ${INVITATIONS_TABLE} SET cancelled_at = ? WHERE inviter_id = ? AND cancelled_at IS NULL`, now, inviterId);
+  cancelSentBy(inviterId: string, now: number): number {
+    return this.sql
+      .exec<{ expires_at: number }>(
+        `UPDATE ${INVITATIONS_TABLE} SET cancelled_at = ? WHERE inviter_id = ? AND cancelled_at IS NULL RETURNING expires_at`,
+        now,
+        inviterId,
+      )
+      .toArray()
+      .filter((row) => row.expires_at > now).length;
   }
 
   /**
@@ -351,19 +393,31 @@ export class InvitationStore {
    * row and its project rows, so its link answers `invitation_cancelled`; answers when. Refuses
    * `link_gone`, writing nothing, for an invitation accepted, replaced (both deleted, so unknown),
    * already cancelled, expired (`expires_at <= now`) or unknown. Synchronous: call it in the
-   * operation's deciding step, after the gate admitted it.
+   * operation's deciding step, after the gate admitted it. Story 1.14 (spec 3b; D-2, D-6, D-7): the
+   * cancellation appends `invitation_cancelled` with the invitation's email, `actor` (the gate's)
+   * acting through Administration; a refusal writes none.
    */
-  cancelOne(linkId: string, now: number): { cancelledAt: string } {
+  cancelOne(linkId: string, actor: Actor, now: number): { cancelledAt: string } {
     const cancelled = this.sql
-      .exec(
-        `UPDATE ${INVITATIONS_TABLE} SET cancelled_at = ? WHERE link_id = ? AND cancelled_at IS NULL AND expires_at > ? RETURNING link_id`,
+      .exec<{ email: string }>(
+        `UPDATE ${INVITATIONS_TABLE} SET cancelled_at = ? WHERE link_id = ? AND cancelled_at IS NULL AND expires_at > ? RETURNING email`,
         now,
         linkId,
         now,
       )
       .toArray();
-    if (cancelled.length === 0) throw new OperationRefusal("link_gone");
+    const email = cancelled[0]?.email;
+    if (email === undefined) throw new OperationRefusal("link_gone");
+    this.activityLog.append({ kind: "invitation_cancelled", actor: this.actingAccount(actor), detail: { email, viaAdministration: true } }, now);
     return { cancelledAt: new Date(now).toISOString() };
+  }
+
+  /** `actor`, the gate's, as an entry names it (D-6): with the name the gate read and its row's email. */
+  private actingAccount(actor: Actor): { kind: "account"; id: string; name: string; email: string; via: Actor["via"] } {
+    const row = this.sql.exec<{ email: string }>(`SELECT email FROM ${USERS_TABLE} WHERE id = ?`, actor.accountId).toArray()[0];
+    // The gate admitted the actor in this step, and accounts are never deleted.
+    if (!row) throw new OperationRefusal("internal_error");
+    return { kind: "account", id: actor.accountId, name: actor.name, email: row.email, via: actor.via };
   }
 
   /**

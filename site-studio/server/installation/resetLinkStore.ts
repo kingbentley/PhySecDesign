@@ -175,8 +175,10 @@ export class ResetLinkStore {
   }
 
   /**
-   * Issues a reset link for `accountId` by `issuer` at `now`, from `link` made before the step: marks
-   * every live link of the account cancelled, inserts the new row with the hash only, prunes at most
+   * Issues a reset link for `accountId` by `issuer` at `now` (its activity entry is written by the
+   * caller, `AccountAdminStore.issueResetLink`, which holds the account's row; story 1.14, spec 3b),
+   * from `link` made before the step: marks every live link of the account cancelled, inserts the new
+   * row with the hash only, prunes at most
    * RESET_LINK_PRUNE_BATCH expired rows, and answers the secret once with its expiry, its link id,
    * whether an earlier link was replaced and the public address. The caller has checked the account
    * (it exists, is active and is not the issuer's own, D-2, D-28). Password, sessions, two-step and
@@ -206,11 +208,34 @@ export class ResetLinkStore {
   /**
    * Cancels the live reset link `linkId` at `now` (D-10) and answers when; refuses `link_gone`,
    * writing nothing, for a link used, cancelled, replaced, expired (`expires_at <= now`) or unknown.
+   * Story 1.14 (spec 3b; D-2, D-6, D-7): the cancellation appends `reset_link_cancelled` in its step,
+   * naming the link's account as it is now, `actor` (the gate's) acting through Administration.
    */
-  cancel(linkId: string, now: number): { cancelledAt: string } {
-    const cancelled = this.sql.exec(`UPDATE ${PASSWORD_RESETS_TABLE} SET cancelled_at = ? WHERE link_id = ? AND ${LIVE} RETURNING link_id`, now, linkId, now).toArray();
-    if (cancelled.length === 0) throw new OperationRefusal("link_gone");
+  cancel(linkId: string, actor: Actor, now: number): { cancelledAt: string } {
+    const cancelled = this.sql
+      .exec<{ account_id: string }>(`UPDATE ${PASSWORD_RESETS_TABLE} SET cancelled_at = ? WHERE link_id = ? AND ${LIVE} RETURNING account_id`, now, linkId, now)
+      .toArray();
+    const accountId = cancelled[0]?.account_id;
+    if (accountId === undefined) throw new OperationRefusal("link_gone");
+    const subject = this.account(accountId);
+    const acting = this.account(actor.accountId);
+    // Accounts are never deleted, so the link's account and the gate's actor both have rows.
+    if (!subject || !acting) throw new OperationRefusal("internal_error");
+    this.activityLog.append(
+      {
+        kind: "reset_link_cancelled",
+        actor: { kind: "account", id: actor.accountId, name: actor.name, email: acting.email, via: actor.via },
+        subject,
+        detail: { viaAdministration: true },
+      },
+      now,
+    );
     return { cancelledAt: new Date(now).toISOString() };
+  }
+
+  /** An account's id, name and email as stored now (story 1.14, spec 3b), or null. */
+  private account(accountId: string): { id: string; name: string; email: string } | null {
+    return this.sql.exec<{ id: string; name: string; email: string }>(`SELECT id, name, email FROM ${USERS_TABLE} WHERE id = ?`, accountId).toArray()[0] ?? null;
   }
 
   /**
@@ -225,10 +250,10 @@ export class ResetLinkStore {
   /**
    * Marks every live reset link `issuerId` issued cancelled at `now` (D-22, as story 1.9's D-8 does for
    * invitations): called where `InvitationStore.cancelSentBy` is, by the issuer's deactivation and
-   * demotion, in their step.
+   * demotion, in their step. Answers how many, for that step's activity entry (story 1.14, spec 3b).
    */
-  cancelIssuedBy(issuerId: string, now: number): void {
-    this.sql.exec(`UPDATE ${PASSWORD_RESETS_TABLE} SET cancelled_at = ? WHERE issuer_id = ? AND ${LIVE}`, now, issuerId, now);
+  cancelIssuedBy(issuerId: string, now: number): number {
+    return this.sql.exec(`UPDATE ${PASSWORD_RESETS_TABLE} SET cancelled_at = ? WHERE issuer_id = ? AND ${LIVE} RETURNING link_id`, now, issuerId, now).toArray().length;
   }
 
   /**
