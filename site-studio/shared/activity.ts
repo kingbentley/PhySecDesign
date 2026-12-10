@@ -492,9 +492,11 @@ function detailSentences(entry: KnownActivityEntry, formatTime: (iso: string) =>
     case "signin_failed": {
       const named = entry.accounts.map((tried) => `${tried.name} (${tried.email}) ×${tried.count}`);
       const others = entry.detail.otherAccounts;
+      // "and 1 other account" in the singular (story 1.14 spec 2's build, the orchestrator's ruling of 2026-12-09).
+      const othersText = others === 1 ? "and 1 other account" : `and ${others} other accounts`;
       let tried: string;
       if (named.length === 0 && others === 0) tried = "Accounts tried: none.";
-      else tried = `Accounts tried: ${[named.join(", "), others > 0 ? `and ${others} other accounts` : ""].filter(Boolean).join("; ")}.`;
+      else tried = `Accounts tried: ${[named.join(", "), others > 0 ? othersText : ""].filter(Boolean).join("; ")}.`;
       return [failedSentence("signin", entry.count, entry.detail.reasons), tried, ...attemptsSentence(entry, formatTime)];
     }
     case "admin_recovery_failed":

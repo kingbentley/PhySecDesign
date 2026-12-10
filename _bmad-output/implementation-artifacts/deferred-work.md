@@ -1155,3 +1155,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.14's criterion 18 says a revision restore leaves the activity log unchanged. No revision restore exists yet, so story 1.14 meets it by statement. Story 4.2 builds the revision restore: its restore must leave `activity_log` and `activity_failure_accounts` in the installation object unchanged, shown by a test that compares both tables before and after a restore (standing rule 9).
   owner: story 4.2.
   Status: open, deferred (2026-12-09; D-16 and D-20 ruled (a), Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-14-activity-log/stories/2-sign-in-events.md` (review finding E1)
+  summary: During a deploy on Cloudflare, a new Worker that sends `completeSignIn` the new `address` field to an installation object still running the old code (experiment R11: minutes) is refused by the old strict input schema, so password sign-ins can fail until the object runs the new code. Every operation input added since story 1.2 (for example story 1.6's `client` on the same input) has the same exposure.
+  evidence: medium, unverified on a deployed installation. Real by reading: `completeSignInInput` is `.strict()` and the Worker and the object are updated separately during R11's window. Not this spec's to fix (a rule for operation inputs across versions belongs to the update stories of Epic 9, AD-20); settle by deploying an operation-input change to a throwaway installation and signing in during the window.
+  Status: open, deferred (2026-12-09; story 1.14 spec 2's build review).

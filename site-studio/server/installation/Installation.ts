@@ -415,7 +415,8 @@ export class Installation extends ObjectBase<Env> {
         const input = parseOperationInput(completeSignInInput, raw);
         // A fresh reading for the deciding step, so a ticket that expires while the session is
         // prepared is expired there (D-15).
-        return this.signIn.complete(input.ticket, input.outcome, Date.now(), () => Date.now(), input.client ?? null);
+        // The request's network address key for the activity entry (story 1.14, D-5).
+        return this.signIn.complete(input.ticket, input.outcome, Date.now(), () => Date.now(), input.client ?? null, input.address);
       },
     });
 

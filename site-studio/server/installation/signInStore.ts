@@ -34,6 +34,8 @@ import {
 } from "../auth/session";
 import { matchingStep } from "../auth/totp";
 import { canonicalAddress, sessionPlace, UNKNOWN_ADDRESS } from "../api/clientAddress";
+import type { Actor } from "../../shared/actor";
+import type { ActivityDetails, FailureReason } from "../../shared/activity";
 import { OperationRefusal } from "../objects/ObjectBase";
 // Type only: gate.ts imports values from this module, so a value import back would be a load-order cycle.
 import type { Gate, GateInput } from "./gate";
@@ -125,6 +127,26 @@ import type { ActivityLog } from "./activityLog";
 // deletes the pending row of the pending cookie it presents, before its wait check (D-3). The
 // two-step rows are reached through `TwoStepAccess`, which the two-step store implements and the
 // installation object attaches, so this module imports nothing at run time from twoStepStore.ts.
+//
+// The activity log (story 1.14, spec 2; D-2 to D-6): each sign-in event is written through
+// `activityLog.ts` in the step that decides it, with that step's deciding clock (D-1):
+// - `attempt`: in its `transactionSync`, after counting, an email matching no account is a failure
+//   `unknown_address` naming no account, and a deactivated account's email a failure `deactivated`
+//   naming it; the entered email, its key and its hash are never passed to the log (CA-32). A wait
+//   (`signin_wait`, thrown by `countAttempt`) rolls that step back, so `attempt` catches exactly that
+//   refusal, writes the failure `wait` in a `transactionSync` of its own, and throws it again (D-3).
+// - `complete`: a wrong outcome on an active, unchanged account whose ticket was live is a failure
+//   `wrong_password`, written in a `transactionSync` before `signin_failed` is thrown; an expired or
+//   stand-in ticket and an account changed between the calls write nothing (limit 1). A written
+//   session is `signed_in` (method password) with the request's network address, in the session's
+//   step; a pending row (two-step) writes nothing.
+// - `secondStep`: in its step, a wait found first is `wait`; a wrong code `wrong_code` and a wrong
+//   recovery code `wrong_recovery_code`, also when that failure starts a wait; a success `signed_in`
+//   with method code or recovery code and the network address.
+// - `endSession` writes `signed_out` only when it ended a live session; `endOtherSessions` writes
+//   `signed_out_elsewhere` whether or not another session was live.
+// - While set-up is open (no account exists) nothing here writes an entry (D-2).
+// The network address is the counting key (`clientAddressKey`), `unknown` when absent (D-5).
 //
 // Pruning (A-14, E-17): every row kind has an indexed expiry or clearing time, and expired rows are
 // deleted at most PRUNE_BATCH per table per call, during attempts, completions and second steps only.
@@ -339,8 +361,18 @@ export const accountIdField = z.string().min(1).max(100);
 // (story 1.8, spec 5): `gateField` is gate.ts's, which this module cannot import as a value.
 
 export const signInAttemptInput = z.object({ email: signInEmailField, address: addressField, cookies: cookiesField }).strict();
+/**
+ * A completion as the Worker passes it: the ticket, the outcome, the new session's details and, from
+ * story 1.14 (spec 2, D-5), the request's network address key for its activity entry (`unknown`
+ * when omitted).
+ */
 export const completeSignInInput = z
-  .object({ ticket: z.string().regex(/^[0-9a-f]{64}$/), outcome: z.enum(["success", "failure"]), client: sessionClientField.optional() })
+  .object({
+    ticket: z.string().regex(/^[0-9a-f]{64}$/),
+    outcome: z.enum(["success", "failure"]),
+    client: sessionClientField.optional(),
+    address: addressField.optional(),
+  })
   .strict();
 export const cookiesInput = z.object({ cookies: cookiesField }).strict();
 /**
@@ -529,6 +561,7 @@ export interface StoreWork {
 interface UserRow {
   id: string;
   name: string;
+  email: string;
   active: number;
   password_algorithm: string;
   password_n: number;
@@ -772,11 +805,46 @@ export class SignInStore {
   private findUser(email: string): UserRow | null {
     return (
       this.exec<UserRow & Record<string, SqlStorageValue>>(
-        `SELECT id, name, active, password_algorithm, password_n, password_r, password_p, password_key_length, password_salt,
+        `SELECT id, name, email, active, password_algorithm, password_n, password_r, password_p, password_key_length, password_salt,
            password_hash FROM ${USERS_TABLE} WHERE email = ?`,
         email,
       )[0] ?? null
     );
+  }
+
+  /** Synchronous and read-only: set-up is open while no account exists (story 1.2), when nothing here is logged (story 1.14, D-2). */
+  private setUpOpen(): boolean {
+    return this.exec(`SELECT 1 FROM ${USERS_TABLE} LIMIT 1`).length === 0;
+  }
+
+  /** Synchronous and read-only: an account as an entry names it, with its name and email now (story 1.14, D-6). Throws when there is none. */
+  private accountNamed(accountId: string): { id: string; name: string; email: string } {
+    const row = this.exec<{ id: string; name: string; email: string }>(`SELECT id, name, email FROM ${USERS_TABLE} WHERE id = ?`, accountId)[0];
+    if (!row) throw new Error("The account to record is not stored.");
+    return { id: row.id, name: row.name, email: row.email };
+  }
+
+  /** An account as the actor of its own sign-in or sign-out entry (story 1.14, D-6): `via` null unless the gate's actor says otherwise. */
+  private accountActor(accountId: string, via: Actor["via"] = null) {
+    return { kind: "account" as const, ...this.accountNamed(accountId), via };
+  }
+
+  /**
+   * Records one failed sign-in at `at` from the network address key `address` (story 1.14, D-3, D-4),
+   * naming the account only when the email matched one. Synchronous: call it inside the deciding step.
+   */
+  private recordSignInFailure(
+    address: string,
+    reason: FailureReason<"signin">,
+    account: { id: string; name: string; email: string } | null,
+    at: number,
+  ): void {
+    this.activityLog.recordFailure({ event: "signin", networkAddress: address, reason, account }, at);
+  }
+
+  /** Records a sign-in at `at` (story 1.14, D-2, D-5): the account, the method and the network address key. */
+  private recordSignedIn(accountId: string, method: ActivityDetails["signed_in"]["method"], address: string, at: number): void {
+    this.activityLog.append({ kind: "signed_in", actor: this.accountActor(accountId), networkAddress: address, detail: { method } }, at);
   }
 
   // The counting of an attempt, callable for another kind of attempt (story 1.5, D-5): a two-step
@@ -916,22 +984,41 @@ export class SignInStore {
     // The marker's floor is read here, in the deciding step, after the last await (D-6).
     const markerId = marker && account && marker.accountId === account.id && this.markerAboveFloor(marker) ? marker.markerId : null;
 
+    // The activity log (story 1.14, D-2, D-3): nothing while set-up is open; the account the email
+    // matched, active or deactivated, is named; an email matching none is never passed on (CA-32).
+    const logging = !this.setUpOpen();
+    const tried = user ? { id: user.id, name: user.name, email: user.email } : null;
+
     const ticket = randomHex(TICKET_BYTES);
-    this.storage.transactionSync(() => {
-      const counted = this.countAttempt({ emailKey, markerId, address: input.address }, decideAt);
-      this.exec(
-        `INSERT INTO ${TICKETS_TABLE} (ticket, user_id, email_key, address_failure_id, marker_id, hash_identity,
-           presented_session_hash, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        ticket,
-        account?.id ?? null,
-        emailKey,
-        counted.addressFailureId,
-        counted.usableMarker,
-        account ? hashIdentity(account) : null,
-        presentedSessionHash,
-        decideAt + SIGNIN_TICKET_TTL_MS,
-      );
-    });
+    try {
+      this.storage.transactionSync(() => {
+        const counted = this.countAttempt({ emailKey, markerId, address: input.address }, decideAt);
+        this.exec(
+          `INSERT INTO ${TICKETS_TABLE} (ticket, user_id, email_key, address_failure_id, marker_id, hash_identity,
+             presented_session_hash, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          ticket,
+          account?.id ?? null,
+          emailKey,
+          counted.addressFailureId,
+          counted.usableMarker,
+          account ? hashIdentity(account) : null,
+          presentedSessionHash,
+          decideAt + SIGNIN_TICKET_TTL_MS,
+        );
+        // The outcome is certain here for an unknown email and a deactivated account (D-3), so they
+        // are logged in this step, even if the request later answers busy; an active account's
+        // wrong password is logged by `complete`.
+        if (logging && user === null) this.recordSignInFailure(input.address, "unknown_address", null, decideAt);
+        else if (logging && account === null) this.recordSignInFailure(input.address, "deactivated", tried, decideAt);
+      });
+    } catch (error) {
+      // A wait rolls the counting step back, entry and all, so the wait's failure is written in a
+      // step of its own, then the same refusal is thrown again (D-3).
+      if (error instanceof OperationRefusal && error.code === "signin_wait" && logging) {
+        this.storage.transactionSync(() => this.recordSignInFailure(input.address, "wait", tried, decideAt));
+      }
+      throw error;
+    }
 
     return {
       identifier: keys.identifier,
@@ -968,7 +1055,8 @@ export class SignInStore {
    * expiry, the session, the marker and the answered sign-in time all use that reading (never
    * earlier than `now`; story 1.6's D-15). It defaults to `now`; the installation object passes the
    * real clock. `client` is the new session's details (story 1.6, D-3), or null when the Worker
-   * passed none; a pending sign-in records none (the second step passes its own).
+   * passed none; a pending sign-in records none (the second step passes its own). `address` is the
+   * request's network address key for the activity entry (story 1.14, D-5), `unknown` when absent.
    */
   async complete(
     ticket: string,
@@ -976,6 +1064,7 @@ export class SignInStore {
     now: number,
     decidingClock: () => number = () => now,
     client: SessionDetails | null = null,
+    address: string = UNKNOWN_ADDRESS,
   ): Promise<SignInCompletion> {
     this.work = { rowsRead: 0, rowsWritten: 0 };
     const session = await this.prepareSession();
@@ -997,13 +1086,23 @@ export class SignInStore {
           decideAt,
         )[0] ?? null,
     );
-    if (!row || outcome !== "success" || row.user_id === null) throw new OperationRefusal("signin_failed");
-    const user = this.exec<{ id: string; name: string; active: number; password_salt: string; password_hash: string }>(
-      `SELECT id, name, active, password_salt, password_hash FROM ${USERS_TABLE} WHERE id = ?`,
+    // An expired, reused or stand-in ticket: nothing more is logged here (the stand-in's failure was
+    // written by `attempt`; an expired ticket's is limit 1).
+    if (!row || row.user_id === null) throw new OperationRefusal("signin_failed");
+    const user = this.exec<{ id: string; name: string; email: string; active: number; password_salt: string; password_hash: string }>(
+      `SELECT id, name, email, active, password_salt, password_hash FROM ${USERS_TABLE} WHERE id = ?`,
       row.user_id,
     )[0];
-    // The account was made inactive, or its hash replaced, between the attempt and now (E-22).
-    if (!user || user.active !== 1 || hashIdentity(user) !== row.hash_identity) throw new OperationRefusal("signin_failed");
+    // The account was made inactive, or its hash replaced, between the attempt and now (E-22): the
+    // completion writes nothing; that change's own entry is written by its operation (story 1.14,
+    // specs 3 and 3b; D-3).
+    const unchanged = user !== undefined && user.active === 1 && hashIdentity(user) === row.hash_identity;
+    if (outcome !== "success") {
+      // A wrong password on an active account whose ticket was live (story 1.14, D-3).
+      if (unchanged) this.storage.transactionSync(() => this.recordSignInFailure(address, "wrong_password", { id: user.id, name: user.name, email: user.email }, decideAt));
+      throw new OperationRefusal("signin_failed");
+    }
+    if (!unchanged) throw new OperationRefusal("signin_failed");
 
     if (this.twoStep?.secretRow(user.id)) {
       this.storage.transactionSync(() => {
@@ -1027,6 +1126,9 @@ export class SignInStore {
     const notices = this.storage.transactionSync(() => {
       this.clearCounts({ emailKey: row.email_key, markerId: row.marker_id, addressFailureId: row.address_failure_id });
       this.writeSession(user.id, row.presented_session_hash, session.tokenHash, decideAt, client);
+      // Story 1.14 (D-2, D-5): the sign-in, in the step that writes its session, so an append that
+      // throws leaves no session (D-1).
+      this.recordSignedIn(user.id, "password", address, decideAt);
       // Story 1.11 (D-6, D-14): the notice and the offer, read and cleared in the step that writes the session.
       return this.takeNotices(user.id);
     });
@@ -1162,8 +1264,8 @@ export class SignInStore {
         discard();
         return { refusal: { code: "second_step_expired" } };
       }
-      const user = this.exec<{ id: string; name: string; active: number; password_salt: string; password_hash: string }>(
-        `SELECT id, name, active, password_salt, password_hash FROM ${USERS_TABLE} WHERE id = ?`,
+      const user = this.exec<{ id: string; name: string; email: string; active: number; password_salt: string; password_hash: string }>(
+        `SELECT id, name, email, active, password_salt, password_hash FROM ${USERS_TABLE} WHERE id = ?`,
         row.user_id,
       )[0];
       // Two-step verification must still be on, for either method (orchestrator ruling, 2026-11-22).
@@ -1180,9 +1282,13 @@ export class SignInStore {
       }
 
       const counting = { emailKey: row.email_key, markerId: row.marker_id, address: input.address };
+      // The account a failure here names (story 1.14, D-3): the pending sign-in's, active and unchanged.
+      const tried = { id: user.id, name: user.name, email: user.email };
       const state = this.countState(counting, decideAt);
       if (state.wait > 0) {
         discard();
+        // A wait found first (D-3); this step's refusals are returned, so the entry commits.
+        this.recordSignInFailure(input.address, "wait", tried, decideAt);
         return { refusal: { code: "signin_wait", seconds: state.wait } };
       }
 
@@ -1192,6 +1298,8 @@ export class SignInStore {
           : recoveryHash !== null && access.useRecoveryCode(row.user_id, recoveryHash);
       if (!right) {
         this.raiseCounts(counting, state, decideAt);
+        // The wrong code's own reason, also when this failure starts a wait (D-3).
+        this.recordSignInFailure(input.address, input.method === "code" ? "wrong_code" : "wrong_recovery_code", tried, decideAt);
         const after = this.countState(counting, decideAt);
         if (after.wait > 0) {
           discard();
@@ -1205,6 +1313,8 @@ export class SignInStore {
       this.clearCounts({ emailKey: row.email_key, markerId: row.marker_id, addressFailureId: row.address_failure_id });
       if (presentedNow !== null && presentedNow !== row.presented_session_hash) this.replaceSession(presentedNow, decideAt, session.tokenHash);
       this.writeSession(row.user_id, row.presented_session_hash, session.tokenHash, decideAt, input.client ?? null);
+      // Story 1.14 (D-2, D-5): the sign-in, in the step that writes its session.
+      this.recordSignedIn(row.user_id, input.method === "code" ? "password_and_code" : "password_and_recovery_code", input.address, decideAt);
       // Story 1.11 (D-6, D-14): the notice and the offer, read and cleared in the step that writes the session.
       return { userId: user.id, name: user.name, markerId: row.marker_id ?? freshMarkerId, notices: this.takeNotices(user.id) };
     });
@@ -1505,7 +1615,8 @@ export class SignInStore {
    * "Sign out everywhere else" (story 1.6, D-7 store side): in one synchronous step after the new
    * token is made, the gate decides for `accepts` (story 1.8, D-2, D-9: `not_signed_in` without a
    * live presented session, `account_changed` when the page binding names another account, both
-   * changing nothing); then `endOthersAndRotate`.
+   * changing nothing); then `endOthersAndRotate`, and one `signed_out_elsewhere` entry, whether or not
+   * another session was live (story 1.14, D-2).
    * Answers the live sessions ended, the identifier and the current session's new token.
    *
    * `decidingClock` is read once, after the cryptography, and the checks, the deletes and the
@@ -1525,7 +1636,13 @@ export class SignInStore {
     const decideAt = Math.max(now, decidingClock());
     const sessionsEnded = this.storage.transactionSync(() => {
       const admitted = gate.decide(caller, decideAt, accepts);
-      return this.endOthersAndRotate(admitted.actor.accountId, admitted.session.tokenHash, session.tokenHash, decideAt);
+      const ended = this.endOthersAndRotate(admitted.actor.accountId, admitted.session.tokenHash, session.tokenHash, decideAt);
+      // Story 1.14 (D-2): logged as a request made, with "No other session was live." when it ended none.
+      this.activityLog.append(
+        { kind: "signed_out_elsewhere", actor: this.accountActor(admitted.actor.accountId, admitted.actor.via), detail: { sessionsEnded: ended > 0 } },
+        decideAt,
+      );
+      return ended;
     });
     return { sessionsEnded, identifier: caller.identifier, sessionToken: session.sessionToken };
   }
@@ -1704,7 +1821,8 @@ export class SignInStore {
    * cookie, so a sign-in started before this sign-out cannot complete after it (review round 2,
    * finding 7 and its review). Without a well-formed session cookie nothing is ended, but the
    * pending sign-in of the presented pending cookie is still deleted (review round 3). Answers
-   * whether any session was ended.
+   * whether any session was ended. When a live session was ended, one `signed_out` entry names its
+   * account (story 1.14, D-2); a repeat or an unknown cookie writes none.
    *
    * `decidingClock` is read once, after the cookie's hash is made (never earlier than `now`; D-15).
    * Both default to the real clock; the installation object passes it.
@@ -1723,9 +1841,18 @@ export class SignInStore {
     // From here to the return there is no await: the deletes are one step.
     const decideAt = Math.max(now, decidingClock());
     const ended = this.storage.transactionSync(() => {
+      // The account of the first live session this sign-out ends, for its one entry (story 1.14, D-2):
+      // a session already ended, past its limits or unknown is not live, so a repeat writes none.
+      let signedOut: string | null = null;
+      const end = (hash: string): boolean => {
+        const live = signedOut === null ? this.liveSessionAccount(hash, decideAt) : null;
+        const gone = this.endSessionByHash(hash);
+        if (gone && live && signedOut === null) signedOut = live.id;
+        return gone;
+      };
       // Every cookie hash this sign-out reaches: the presented one and each successor the walk meets.
       const reached = new Set([presentedHash]);
-      let any = this.endSessionByHash(presentedHash);
+      let any = end(presentedHash);
       let frontier = any ? [] : [presentedHash];
       for (let step = 0; frontier.length > 0 && step < SUCCESSOR_CHAIN_LIMIT; step += 1) {
         const next: string[] = [];
@@ -1733,7 +1860,7 @@ export class SignInStore {
           const rows = this.exec<{ new_hash: string }>(`SELECT new_hash FROM ${SESSION_ROTATIONS_TABLE} WHERE old_hash = ? AND until > ?`, hash, decideAt);
           for (const row of rows) {
             reached.add(row.new_hash);
-            if (this.endSessionByHash(row.new_hash)) any = true;
+            if (end(row.new_hash)) any = true;
             else next.push(row.new_hash);
           }
         }
@@ -1766,6 +1893,7 @@ export class SignInStore {
         this.exec(`DELETE FROM ${PENDING_TABLE} WHERE presented_session_hash = ?`, hash);
       }
       if (pendingHash !== null) this.exec(`DELETE FROM ${PENDING_TABLE} WHERE token_hash = ?`, pendingHash);
+      if (signedOut !== null) this.activityLog.append({ kind: "signed_out", actor: this.accountActor(signedOut), detail: {} }, decideAt);
       return any;
     });
     return { identifier: keys.identifier, ended };

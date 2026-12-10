@@ -520,9 +520,12 @@ export const HANDLERS: RouteHandlers = {
   async signIn(input, env, context) {
     if (!hashQueue.hasRoom()) return { ...refused("signin_busy"), cookies: await discardPendingLines(env, context) };
     const { namespace, id } = installation(env);
+    // The request's network address key: counted by the attempt, and recorded on the sign-in's
+    // activity entry by the completion (story 1.14, D-5).
+    const address = clientAddressKey(context.request);
     const attempt = await callObject<SignInAttemptCounted>(namespace, id, "signInAttempt", {
       email: input.email,
-      address: clientAddressKey(context.request),
+      address,
       cookies: context.cookies,
     });
     if (!attempt.ok) return { ...attempt, cookies: await pendingClearLines(env, context) };
@@ -547,6 +550,7 @@ export const HANDLERS: RouteHandlers = {
       outcome: correct ? "success" : "failure",
       // The new session's details (story 1.6, D-4), recorded only when a session is written.
       client: sessionClient(context.request),
+      address,
     });
     if (!completed.ok) return { ...completed, cookies: await pendingClearLines(env, context, identifier) };
     const done = completed.value;

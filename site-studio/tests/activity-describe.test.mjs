@@ -135,6 +135,18 @@ const CASES = [
     ["failed"],
   ],
   [
+    "signin_failed, one other account (singular)",
+    entry(
+      "signin_failed",
+      { reasons: { wrong_password: 2 }, otherAccounts: 1 },
+      { ...network("192.0.2.7"), count: 2, lastAt: LATER, accounts: [{ ...ANA, count: 1 }] },
+    ),
+    "192.0.2.7",
+    "Failed sign-in",
+    "2 failed: wrong password ×2. " + `Accounts tried: Ana Admin (ana@acme.test) ×1; and 1 other account. 2 attempts, the last at <${LATER}>.`,
+    ["failed"],
+  ],
+  [
     "signin_failed, second-step reasons and waits, unknown network address",
     entry(
       "signin_failed",
