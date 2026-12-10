@@ -328,7 +328,7 @@ describe("failures grouped by network address and minute (D-4; criterion 12's cl
     // The person filter finds the entry through a named account, and not through one only counted.
     expect((await read(name, { person: "account-19" })).entries.length).toBe(1);
     expect((await read(name, { person: "account-20" })).entries.length).toBe(0);
-    expect(describeEntry(entry, (value) => value).detail).toContain("; and 5 other accounts.");
+    expect(describeEntry(entry, (value) => value).detail).toContain("; and 5 more failures on other accounts.");
   });
 
   it("Cap: after 100 failure entries started in a minute, the 101st and 102nd network addresses raise one overflow entry, Who \"Many network addresses\"", async () => {

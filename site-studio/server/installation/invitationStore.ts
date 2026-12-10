@@ -82,7 +82,8 @@ import type { ActivityLog } from "./activityLog";
 // - Story 1.14 (spec 3b; D-2, D-6, D-7): creating and cancelling one invitation each append their
 //   activity entry in their step, after the checks and writes, the gate's actor acting through
 //   Administration (`viaAdministration`): `invitation_issued` with the email, role, projects by name
-//   and role, expiry and whether an earlier invitation to the email was replaced; `invitation_cancelled`
+//   and role, expiry and whether a live earlier invitation to the email (not cancelled, not expired)
+//   was replaced (the whole-story review's #1, 2026-12-10); `invitation_cancelled`
 //   with the email. A cancellation by the sender's deactivation or demotion is part of that change's
 //   entry (D-2), not an entry of its own.
 //
@@ -320,7 +321,15 @@ export class InvitationStore {
       const settings = this.settings();
       if (!settings) throw new Error("The installation has an account but no settings row.");
       const expiresAt = decideAt + INVITATION_TTL_MS;
-      const earlier = this.sql.exec<{ secret_hash: string }>(`SELECT secret_hash FROM ${INVITATIONS_TABLE} WHERE email = ?`, email).toArray();
+      const earlier = this.sql
+        .exec<{ secret_hash: string; cancelled_at: number | null; expires_at: number }>(
+          `SELECT secret_hash, cancelled_at, expires_at FROM ${INVITATIONS_TABLE} WHERE email = ?`,
+          email,
+        )
+        .toArray();
+      // Story 1.14's whole-story review, #1: only a live earlier invitation (not cancelled, not
+      // expired at the deciding time) is one this replaces; every earlier row is deleted all the same.
+      const replacedLive = earlier.some((row) => row.cancelled_at === null && row.expires_at > decideAt);
       for (const { secret_hash } of earlier) this.deleteInvitation(secret_hash);
       this.sql.exec(
         `INSERT INTO ${INVITATIONS_TABLE} (secret_hash, link_id, email, name, role, inviter_id, inviter_name, inviter_via, issued_at, expires_at)
@@ -347,8 +356,8 @@ export class InvitationStore {
       }
       // Story 1.14 (spec 3b; D-2, D-6, D-7): the issue, in this step at its deciding time, the gate's
       // actor acting through Administration: the email, the role, each project by its name now with
-      // its role, in the order given, the expiry, and whether an earlier invitation to the email was
-      // deleted above. Never the secret, its hash or the link id.
+      // its role, in the order given, the expiry, and whether a live earlier invitation to the email
+      // was replaced above (whole-story review #1). Never the secret, its hash or the link id.
       const invited = projects.map((project) => ({ name: this.projectName(project.projectId), role: project.role }));
       this.activityLog.append(
         {
@@ -359,7 +368,7 @@ export class InvitationStore {
             role: input.role,
             projects: invited,
             expiresAt: new Date(expiresAt).toISOString(),
-            replaced: earlier.length > 0,
+            replaced: replacedLive,
             viaAdministration: true,
           },
         },

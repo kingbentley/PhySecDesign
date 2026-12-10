@@ -56,14 +56,17 @@ export const ACTIVITY_MESSAGES = {
 /** A count as the page writes numbers (wording.md's "2,000"). */
 const countText = (count) => count.toLocaleString('en-GB');
 
-/** The export's status while it reads (wording.md): "Exporting… ‹n› entries". */
+/** "1 entry" or "‹n› entries" (wording.md's amendment of 2026-12-10, the whole-story review's #3). */
+const entriesText = (count) => (count === 1 ? '1 entry' : `${countText(count)} entries`);
+
+/** The export's status while it reads (wording.md): "Exporting… ‹n› entries", "Exporting… 1 entry". */
 export function exportingText(count) {
-  return `Exporting… ${countText(count)} entries`;
+  return `Exporting… ${entriesText(count)}`;
 }
 
-/** The export's status once the file is saved (wording.md): "Exported ‹n› entries.". */
+/** The export's status once the file is saved (wording.md): "Exported ‹n› entries.", "Exported 1 entry.". */
 export function exportedText(count) {
-  return `Exported ${countText(count)} entries.`;
+  return `Exported ${entriesText(count)}.`;
 }
 
 /** A message without its closing full stop, to sit inside a sentence. */

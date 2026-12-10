@@ -366,18 +366,21 @@ export class AdminRecoveryStore {
       this.signIn.endAllSessions(account.id);
       this.signIn.clearEmailCount(emailKey);
       this.signIn.setMarkerFloor(account.id, decideAt);
-      this.resetLinks.cancelForAccount(account.id, decideAt);
+      // Story 1.14's whole-story review, #5: whether a live reset link was cancelled, for the entry.
+      const resetLinkCancelled = this.resetLinks.cancelForAccount(account.id, decideAt) > 0;
       this.sql.exec(`INSERT INTO ${ADMIN_RECOVERY_USED_TABLE} (fingerprint, account_id, used_at) VALUES (?, ?, ?)`, input.fingerprint, account.id, decideAt);
       // Story 1.14 (spec 2b; D-1, D-5, D-12): the use, in its step at its deciding time: the code's
       // holder as actor, the recovered account, the network address, and two-step verification's reset
-      // only when it was on. An append that throws rolls the whole use back.
+      // only when it was on; `resetLinkCancelled` only when a live reset link was cancelled above (the
+      // whole-story review's #5), so an entry without it reads as before. An append that throws rolls
+      // the whole use back.
       this.activityLog.append(
         {
           kind: "admin_recovery_used",
           actor: { kind: "code_holder" },
           subject: account,
           networkAddress: input.address ?? UNKNOWN_ADDRESS,
-          detail: { twoStepReset: twoStepWasOn },
+          detail: { twoStepReset: twoStepWasOn, ...(resetLinkCancelled ? { resetLinkCancelled: true as const } : {}) },
         },
         decideAt,
       );

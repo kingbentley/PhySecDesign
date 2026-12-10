@@ -125,7 +125,7 @@ export type FailureReason<E extends FailureEvent = FailureEvent> = Extract<(type
 /** The kind of each event's failure entries. */
 export const FAILURE_KIND_OF_EVENT = { signin: "signin_failed", admin_recovery: "admin_recovery_failed" } as const satisfies Record<FailureEvent, ActivityKind>;
 
-/** The most accounts a failure entry names in its account rows (D-4); failures beyond them are counted as other accounts. */
+/** The most accounts a failure entry names in its account rows (D-4); failures on accounts beyond them are counted, not named. */
 export const FAILURE_ACCOUNTS_MAX = 20;
 
 /** The most entries one read answers (D-8), and the number it answers when none is asked for. */
@@ -145,6 +145,9 @@ export const ACTIVITY_VIA_MAX = 1000;
 
 /** The network address key of a request with no readable client address (`server/api/clientAddress.ts`). */
 export const UNKNOWN_NETWORK_ADDRESS = "unknown";
+
+/** How the page and the export word that key (wording.md, Who and Export; D-5), written once here. */
+export const NETWORK_ADDRESS_NOT_KNOWN = "Network address not known";
 
 const nameText = z.string().max(ACTIVITY_NAME_MAX);
 const emailText = z.string().max(ACTIVITY_EMAIL_MAX);
@@ -180,6 +183,8 @@ export const ACTIVITY_DETAILS = {
   signed_out: none,
   signed_out_elsewhere: z.object({ sessionsEnded: z.boolean() }).strict(),
   signed_out_everywhere: z.object({ sessionsEnded: z.boolean(), viaAdministration }).strict(),
+  // `otherAccounts` counts failed attempts on accounts beyond the named ones, not accounts (D-4; the
+  // whole-story review's #4): Detail words it "‹n› more failures on other accounts".
   signin_failed: z.object({ reasons: signinReasons, otherAccounts: count }).strict(),
   admin_recovery_failed: z.object({ reasons: adminRecoveryReasons }).strict(),
   password_changed: z.object({ sessionsEnded: z.boolean(), resetLinkCancelled: z.boolean() }).strict(),
@@ -227,7 +232,9 @@ export const ACTIVITY_DETAILS = {
   member_role_changed: z.object({ from: memberRoleValue, to: memberRoleValue, viaAdministration }).strict(),
   member_removed: z.object({ role: memberRoleValue, viaAdministration }).strict(),
   admin_recovery_issued: z.object({ expiresAt: time, email: emailText.optional() }).strict(),
-  admin_recovery_used: z.object({ twoStepReset: z.boolean() }).strict(),
+  // `resetLinkCancelled` is present, true, only when the use cancelled a live reset link (story 1.14's
+  // whole-story review, #5); entries written before it have none and read as before.
+  admin_recovery_used: z.object({ twoStepReset: z.boolean(), resetLinkCancelled: z.literal(true).optional() }).strict(),
 } as const satisfies Record<ActivityKind, z.ZodType>;
 
 export type ActivityDetails = { [K in ActivityKind]: z.infer<(typeof ACTIVITY_DETAILS)[K]> };
@@ -464,7 +471,7 @@ function whoOf(entry: ActivityEntry): string {
       return "Holder of an administrator recovery code";
     case "network":
       if (entry.networkAddress === null) return "Many network addresses";
-      return entry.networkAddress === UNKNOWN_NETWORK_ADDRESS ? "Network address not known" : entry.networkAddress;
+      return entry.networkAddress === UNKNOWN_NETWORK_ADDRESS ? NETWORK_ADDRESS_NOT_KNOWN : entry.networkAddress;
     case UNKNOWN_ACTOR_KIND:
       return entry.actor.name ?? "";
   }
@@ -492,8 +499,9 @@ function detailSentences(entry: KnownActivityEntry, formatTime: (iso: string) =>
     case "signin_failed": {
       const named = entry.accounts.map((tried) => `${tried.name} (${tried.email}) ×${tried.count}`);
       const others = entry.detail.otherAccounts;
-      // "and 1 other account" in the singular (story 1.14 spec 2's build, the orchestrator's ruling of 2026-12-09).
-      const othersText = others === 1 ? "and 1 other account" : `and ${others} other accounts`;
+      // A count of failed attempts on accounts beyond the named ones, not of accounts (D-4): wording.md's
+      // amendment of 2026-12-10 (the whole-story review's #4, Kevin's), which also gives the singular.
+      const othersText = others === 1 ? "and 1 more failure on another account" : `and ${others} more failures on other accounts`;
       let tried: string;
       if (named.length === 0 && others === 0) tried = "Accounts tried: none.";
       else tried = `Accounts tried: ${[named.join(", "), others > 0 ? othersText : ""].filter(Boolean).join("; ")}.`;
@@ -589,6 +597,7 @@ function detailSentences(entry: KnownActivityEntry, formatTime: (iso: string) =>
         "Password set.",
         ...(entry.detail.twoStepReset ? ["Two-step verification reset."] : []),
         "Every session ended.",
+        ...(entry.detail.resetLinkCancelled ? ["Their unused reset link was cancelled."] : []),
         ...networkSentence(entry.networkAddress),
       ];
   }

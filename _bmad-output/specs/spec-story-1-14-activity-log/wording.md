@@ -142,3 +142,15 @@ Mark: F = Failed, A = Administrative change. Each variant is a whole Detail cell
 | `activitySeed` | Acceptance build only: appends up to 1,000 numbered entries for the export check. Absent from every other build. |
 
 Seeded entries are `name_changed` entries of the signed-in administrator through Administration, from "Acceptance seed ‹n›" to their name, so they read and export as ordinary entries; no new text (D-17).
+
+## Amendment of 2026-12-10 (story 1.14's whole-story review, #3, #4 and #5)
+
+Added after the freeze; the text above is unchanged and these lines take precedence where they differ. Each ruling is Kevin's (he accepted Claude's recommendation on each, 2026-12-10).
+
+| Where | Text | Ruling |
+|---|---|---|
+| Export, while exporting, one entry (status) | Exporting… 1 entry | #3 |
+| Export, done, one entry (status) | Exported 1 entry. | #3 |
+| `signin_failed` Detail, failures on accounts beyond the 20 named | Accounts tried: ‹name› (‹email›) ×‹count›, …; and ‹n› more failures on other accounts. It replaces "and ‹n› other accounts": the number counts failed attempts, not accounts (D-4), and what is counted or stored is unchanged, so entries already written read the new words with their stored count. | #4 |
+| `signin_failed` Detail, one such failure | …; and 1 more failure on another account. It replaces #3's singular "and 1 other account". | #3, #4 |
+| `admin_recovery_used` Detail, when the use cancelled a live reset link for the account | Account: ‹account›. Password set. [Two-step verification reset.] Every session ended. Their unused reset link was cancelled. ‹network›. The sentence follows "Every session ended.", as in `email_changed` and `account_deactivated`, and only when the entry's detail flag `resetLinkCancelled` is set; an entry without it (every entry written before this amendment) reads as before. | #5 |
