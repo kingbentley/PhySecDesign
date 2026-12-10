@@ -2,7 +2,7 @@
 title: "Story 1.14, spec 6: The export on Cloudflare"
 type: 'feature'
 created: '2026-12-09'
-status: 'in-progress'
+status: 'done'
 route: 'dispatch'
 baseline_commit: 'f51009d'
 story_key: '1-14-activity-log'
@@ -59,7 +59,7 @@ context:
 **Execution:**
 - [x] Tests first, run failing.
 - [x] The constant, route and operation; the script and record; the fakes.
-- [ ] With Kevin's go-ahead: one deployed run; the record committed.
+- [x] With Kevin's go-ahead: one deployed run; the record committed.
 
 **Acceptance Criteria:**
 - Criterion 17: → "Deployed".
@@ -77,6 +77,8 @@ The fakes pass; the record shows 100,000 rows exported on Cloudflare and the Wor
 ## Build Record
 
 Built 2026-12-10 with `bmad-build` on branch `claude/story-1-14-build-6-a325b2` (cut from `story/1.14` at `0cd6211`, builds 1 to 5 merged). **Only the first two tasks are built. The deployed run (task 3, criterion 17) is pending Kevin's go-ahead at the time; nothing was run against Cloudflare, no Wrangler command was run, and no file under `deploy/acceptance/runs/` was written.** Status is `in-progress`, not `done`, for that reason. Implemented directly in this session rather than by an implementation subagent: the orchestrator's brief asked this session to write the tests first, run the breakages and report. The three review layers ran on `opus` at medium effort (Kevin's instruction). The sprint-status sync was skipped: the brief and SPEC.md forbid a spec build to change `sprint-status.yaml`. `baseline_commit` (`f51009d`) predates the story's own commits, so the reviewed diff was taken against `0cd6211` and holds `site-studio/` only.
+
+**The deployed run (task 3, criterion 17), 2026-12-10.** With Kevin's go-ahead that day, the orchestrator ran `node deploy/acceptance/activity-export.mjs --confirm-cloudflare` once, from `story/1.14` at `b9a0a74` (after the seed guard, `spec-1-14-seed-guard.md`). Result PASS: 100,003 rows exported, equal to the log's size, in 12.5 s against a limit of 15 minutes; the seed took 19.2 s for 100 calls; the Worker `site-studio-test-114` was deleted and confirmed gone, and `dist/` was rebuilt without the seed. The record is `site-studio/deploy/acceptance/runs/activity-export-2026-12-10.md`. Status is now `done`.
 
 - **What was built** (all under `site-studio/`): `__SITE_STUDIO_ACTIVITY_SEED__` declared in `shared/release.ts`; `vite.config.mjs` defines it `process.env.SITE_STUDIO_ACTIVITY_SEED === "1"`; `server-tests/vitest.config.mjs` defines it false and runs two projects, "server" (every server test but the seed's) and "activity-seed" (the seed's test, constant true). New `shared/activitySeed.ts` (`ACTIVITY_SEED_ON`, the route and its schemas declared inside `declareActivitySeed`, `ACTIVITY_SEED_ROUTE` null when off); `shared/testRoutes.ts` adds it to `SERVED_ROUTE_LIST` only when declared. New `server/api/activitySeedHandler.ts` (`ACTIVITY_SEED_HANDLERS`, null when off) and `router.ts`'s `handlerFor` consults it. `Installation.ts` registers `activitySeed` inside `if (ACTIVITY_SEED_ON) { … }`: gate decided for that route alone, then `count` `name_changed` entries appended at one deciding time in the gate's `transactionSync`. New `deploy/acceptance/activity-export.mjs` and `activity-export-record.mjs`; tests `tests/activity-seed-absent.test.mjs`, `tests/acceptance-activity-export.test.mjs`, `server-tests/activity-seed.test.ts`. `server-tests/route-classes.test.ts`'s declaration sweep now allows `shared/activitySeed.ts` (it named only `routes.ts` and `testRoutes.ts`).
 - **Tests first.** Before any code: the seed's server test failed to load (`Cannot find module '../shared/activitySeed'`); the absence test failed 11 of 13 (no define, no module, no registration; the two passing checked the Vitest configuration, already written, and the browser harness files); the fakes' test failed to load (`activity-export.mjs` not found).
