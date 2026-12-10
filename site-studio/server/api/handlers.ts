@@ -440,8 +440,11 @@ export const HANDLERS: RouteHandlers = {
 
     // The fingerprint of the CONFIGURED code, never of the entered one (server/auth/setupCode.ts).
     const fingerprint = await setupCodeFingerprint(configured);
+    // The request's network address key: counted by the attempt, and recorded on set-up's activity
+    // entry by the creation (story 1.14, spec 2b, D-5).
+    const address = clientAddressKey(context.request);
     const attempt = await callObject<SetupAttemptCounted>(namespace, id, "setupAttempt", {
-      address: clientAddressKey(context.request),
+      address,
       fingerprint,
     });
     if (!attempt.ok) return attempt;
@@ -469,6 +472,7 @@ export const HANDLERS: RouteHandlers = {
       name: input.name,
       email: input.email,
       passwordHash,
+      address,
     });
     if (!created.ok) return created;
     return { ok: true, value: { installationName: created.value.installationName, email: created.value.email } };
@@ -702,6 +706,8 @@ export const HANDLERS: RouteHandlers = {
       cookies: context.cookies,
       // The new session's details (story 1.6, D-4).
       client: sessionClient(context.request),
+      // The request's network address key for the acceptance's activity entry (story 1.14, spec 2b, D-5).
+      address: clientAddressKey(context.request),
     });
     if (!accepted.ok) return accepted;
     const done = accepted.value;
@@ -797,6 +803,8 @@ export const HANDLERS: RouteHandlers = {
       email: secret.email,
       expiresAt: secret.expiresAt,
       passwordHash,
+      // The request's network address key for the use's activity entry (story 1.14, spec 2b, D-5).
+      address: clientAddressKey(context.request),
     });
     if (!used.ok) return used;
     return { ok: true, value: {} };
