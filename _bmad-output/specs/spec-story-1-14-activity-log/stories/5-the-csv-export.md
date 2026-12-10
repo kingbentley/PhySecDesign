@@ -2,7 +2,7 @@
 title: "Story 1.14, spec 5: The CSV export"
 type: 'feature'
 created: '2026-12-09'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: 'f51009d'
 story_key: '1-14-activity-log'
@@ -65,8 +65,8 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] Tests first, run failing.
-- [ ] The builder; the paging; the button and status; the browser rows.
+- [x] Tests first, run failing.
+- [x] The builder; the paging; the button and status; the browser rows.
 
 **Acceptance Criteria:**
 - Criterion 10: → "Filters", "Filtered download" (filters: spec 4). Criterion 15: → "Guard", "Guard then quote", "Download". Criterion 16: → "Old entry", "Old entry through the route" (listed: spec 1).
@@ -81,3 +81,34 @@ context:
 ## Done looks like
 
 The matrix passes, in Chromium and WebKit iPhone for the browser rows.
+
+## Build Record
+
+Built 2026-12-10 with `bmad-build` on branch `claude/story-1-14-build-5-c1a1bc` (cut from `story/1.14` at `d5ae2f6`, builds 1 to 4 merged). Implemented directly in this session rather than by an implementation subagent: the orchestrator's brief asked this session to write the tests first, run the breakages and report, and Kevin's standing rule keeps each spec's build in its own session. The three review layers ran on `opus` at medium effort (Kevin's instruction). The sprint-status sync was skipped: the brief and SPEC.md forbid a spec build to change `sprint-status.yaml`. `baseline_commit` (`f51009d`) predates the story's own commits, so the reviewed diff was taken against `d5ae2f6` and holds `site-studio/` only.
+
+- **What was built** (all under `site-studio/`): new `src/admin/activityExport.js` (`csvCell`, `csvRow`, `csvFile`, `exportFileName`, `exportActivity`, `ACTIVITY_CSV_HEADER`, `ACTIVITY_EXPORT_PAGE_SIZE`), importing only `shared/activity.ts`; `activityClient.js` gains `limit` and `signal` on `readActivity` (the signal aborts the request and answers at once), the export's words and `exportingText`, `exportedText`, `exportFailedText`; `ActivityPage.jsx` gains Export CSV, Cancel and the export's status line under the filters; `activity.css` styles them. Nothing under `server/` or `shared/` changed.
+- **Tests first.** `tests/activity-export.test.mjs` ran against a stub module: 22 of 23 failed ("not built", or `exportFailedText` missing; the 23rd checks only that its fixture entries are valid read answers). `server-tests/activity-export-route.test.ts` failed against the same stub ("not built").
+- **Choices where the spec was silent.** `exportActivity` passes `{ limit: 500, signal }` to the reader, so the page hands it `readActivity` itself; a `next` that repeats the cursor, or a page with no entries but a `next`, stops the export as failed; a failed read's message is the refusal's own, `invalid_input` gives the page's refused-filter line, and anything the page shows as its failure line (a 5xx, `updating`, a changed account, no answer) gives the no-answer sentence; counts are written with `en-GB` grouping ("1,037"), as wording.md writes "2,000"; focus moves to Cancel as the export starts and back to Export CSV when it ends while focus was on Cancel; a refused export read is handled as the table's read handles it (the session-ended dialog for a lost session, the standard user's text and the session read for `administrator_only`); the standard user's text replacing the section aborts a running export, as leaving the section does.
+- **Deliberate breakages** (each planted, run, then restored, checksum compared): quoting before guarding (unit: Guard and Guard then quote failed); dropping the byte-order mark (unit: File and Paging failed); ignoring `next` (unit: Paging, Filters, Snapshot, Failure failed); saving after a failure, in `exportActivity` (unit: Failure failed) and in the page (browser: Failure (mocked) failed, one download).
+
+## Review Triage Log
+
+Layers: Blind Hunter (B, 13 findings), Edge Case Hunter (E, 6), Verification Gap (V, 1 gap), each on `opus` at medium effort (Kevin's instruction). None was skipped. Nothing was deferred, so `deferred-work.md` is unchanged.
+
+| # | Layer | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|---|
+| B2, E1 | Blind, Edge | An export read refused `administrator_only` left the section, its rows and Export CSV in place | medium | the table's read sets `adminOnly` for the same refusal; the export only read the session | patch: the export sets `adminOnly` too; browser test "Refused export, demoted" |
+| V1, B9 | Verification Gap, Blind | The page's handling of a refused export read (session-ended dialog, session read) was untested, and `exportFailedText` was never tested with the session read's line or a changed account | medium | no browser test answered an export read with a refusal; the unit test called `exportFailedText` with one argument only | patch: browser tests "Refused export, signed out" and "Refused export, demoted"; unit assertions added |
+| E3 | Edge | While a lost session was read, the status stayed `running`, so Cancel showed and did nothing | low | `exportRun` was cleared before the `sessionLostNow` await, with the state still `running` | patch: the failed status is set before the await, and replaced by the session read's line if it gives one |
+| B6, B13 | Blind | No test paged through the real route, and the route test's row check failed as a bare `undefined` | low | only mocked readers paged; `rows.find(...)` repeated the expected value | patch: route test "Paging through the route" (1,001 entries, three reads of 500, each entry once); `toContain` used |
+| B1 | Blind | The spec file's change is not in the reviewed diff | false | the diff is deliberately `site-studio/` only; the spec file's change is its status and this record | rejected |
+| B3 | Blind | Export CSV stays enabled when the applied filters were refused | low | the export then stops with "The filters could not be used. Clear them and try again.", which says what to do | rejected: low, and the fix adds a state rule |
+| B4 | Blind | The export's last status stays after a later Apply | low | the line reports the last export truthfully ("Exported 3 entries.") and sits with Export CSV, not the table | rejected: low |
+| B5 | Blind | "1 entries" for a count of one | low | wording.md gives only "‹n› entries"; a builder adds no text | rejected here; raised for the wording owner |
+| B7, E4 | Blind, Edge | A cursor cycle longer than one step would loop | false | spec 1's cursor is `‹at›.‹id›` of the last entry and each answer reads only older entries, so the route cannot cycle | rejected |
+| B8, E5 | Blind, Edge | No cap on the export's memory | false | accepted limit 15 (D-11): the browser holds the whole filtered file | rejected |
+| B10 | Blind | "Nothing was saved" is checked after a fixed one-second wait | low | the page decides to save before it sets the status the tests wait for, so a save would already have begun | rejected: low |
+| B11 | Blind | The object URL is revoked after a fixed second | maybe-false | the download starts on the synchronous `click()`; the same one-second revoke is used by `TwoStepSetup.jsx` | rejected: low if real |
+| B12 | Blind | Progress updates a live status region after each read; the empty export status has no hidden rule | low | polite announcements every 500 entries; an empty block takes no visible space | rejected: low |
+| E2 | Edge | A section replaced mid-export and restored by a promotion shows "Export cancelled. Nothing was saved." | low | the export was stopped and nothing was saved, so the line is true | rejected: low |
+| E6 | Edge | The Account cells omit a failure entry's count of other accounts | false | wording.md's Account cells are "the named accounts' names, or emails"; the Detail cell carries "and ‹n› other accounts" | rejected |

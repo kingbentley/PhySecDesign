@@ -2,7 +2,10 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { Shield, Warning } from '@phosphor-icons/react';
 import { ACTIVITY_GROUPS, ACTIVITY_MARK_LABELS, describeEntry, marksOf } from '../../shared/activity.ts';
 import { activityTimeText, appliedFilters } from './activityRules.js';
-import { ACTIVITY_MESSAGES as TEXT, personChoice, readActivity } from './activityClient.js';
+import {
+  ACTIVITY_MESSAGES as TEXT, exportedText, exportFailedText, exportingText, personChoice, readActivity,
+} from './activityClient.js';
+import { exportActivity, exportFileName } from './activityExport.js';
 import { readUsers } from './usersClient.js';
 import './activity.css';
 
@@ -37,10 +40,33 @@ import './activity.css';
 // region, which its caption names; after older entries, to Show older entries while more remain,
 // else to the table; after older entries fail, to their Try again. On a phone the table scrolls
 // sideways in its own region, as the Users table does.
+//
+// Export CSV (spec 5; D-11; criteria 10, 15 and 16): beside the filters, it exports with a copy of
+// the filters applied when it is pressed (never the form being edited, and a later Apply does not
+// reach it), through activityExport.js's `exportActivity` and this page's own read at 500 entries a
+// request. While it runs it is disabled, its status counts the entries read, and Cancel shows; Cancel,
+// and leaving the section, abort the running request through the signal `fetch` is given, and an abort
+// reads as cancelled, never as failed. Only a finished export is saved, through an object URL and a
+// temporary link, as `activity-log-‹YYYY-MM-DD›.csv`; a failure or a cancel saves nothing. Focus moves
+// to Cancel as the export starts, and back to Export CSV when it ends with focus on Cancel.
 
 const EMPTY_FORM = { person: '', group: '', from: '', to: '' };
 
 const MARK_ICONS = { failed: Warning, administrative: Shield };
+
+/** Saves `text` as `name` through an object URL and a temporary link, revoked once the download has started. */
+function saveFile(text, name) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.rel = 'noopener';
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 /** Whether any filter is applied (the empty table's line differs, wording.md). */
 const isFiltered = (filters) => Object.keys(filters).length > 0;
@@ -59,6 +85,13 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
   const [people, setPeople] = useState({ state: 'loading' });
   const [form, setForm] = useState(EMPTY_FORM);
   const [formError, setFormError] = useState('');
+  // The export: { state: 'idle' } | { state: 'running', count } | { state: 'done', count }
+  // | { state: 'cancelled' } | { state: 'failed', message }.
+  const [exported, setExported] = useState({ state: 'idle' });
+  // The running export's controller: Cancel and leaving the section abort it.
+  const exportRun = useRef(null);
+  const exportButton = useRef(null);
+  const cancelButton = useRef(null);
   // The filters the shown rows were read with; Show older entries reads with them.
   const applied = useRef({});
   const generation = useRef(0);
@@ -89,7 +122,11 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
 
   useEffect(() => {
     live.current = true;
-    return () => { live.current = false; };
+    return () => {
+      live.current = false;
+      // Leaving the section aborts a running export: its request is aborted and nothing is saved.
+      exportRun.current?.abort();
+    };
   }, []);
 
   /**
@@ -186,6 +223,12 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
     read(applied.current);
   }, [isAdministrator, table.state, read]);
 
+  // The standard user's text replaces the section, Export CSV with it: a running export stops, as on
+  // leaving the section.
+  useEffect(() => {
+    if (table.state === 'adminOnly') exportRun.current?.abort();
+  }, [table.state]);
+
   // Focus after a read the person started: a layout effect, as the element appears, never behind an
   // open dialog.
   useLayoutEffect(() => {
@@ -196,7 +239,9 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
       return;
     }
     let element = null;
-    if (target === 'olderRetry') element = olderRetry.current;
+    if (target === 'exportCancel') element = cancelButton.current;
+    else if (target === 'export') element = exportButton.current;
+    else if (target === 'olderRetry') element = olderRetry.current;
     else if (target === 'older') element = olderButton.current ?? tableRegion.current;
     else element = statusLine.current?.textContent ? statusLine.current : tableRegion.current ?? statusLine.current;
     // Nothing to focus (the section was replaced, as by the standard user's text): the request is
@@ -239,6 +284,50 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
     const outcome = await read(applied.current, table.next);
     if (!live.current || !outcome) return;
     requestFocus(outcome.kind === 'entries' ? 'older' : outcome.kind === 'signedOut' || outcome.kind === 'adminOnly' ? 'status' : 'olderRetry');
+  }
+
+  /** Exports the log with a copy of the applied filters, and saves the file only when every read answered. */
+  async function startExport() {
+    if (exportRun.current) return;
+    const controller = new AbortController();
+    exportRun.current = controller;
+    const filters = { ...applied.current };
+    setExported({ state: 'running', count: 0 });
+    requestFocus('exportCancel');
+    const progress = (count) => {
+      if (live.current && !controller.signal.aborted) setExported({ state: 'running', count });
+    };
+    const result = await exportActivity(filters, readActivity, progress, controller.signal);
+    if (exportRun.current === controller) exportRun.current = null;
+    if (!live.current) return;
+    // Focus was on Cancel, which goes: it moves back to Export CSV. Anywhere else, it stays.
+    const focusBack = document.activeElement === cancelButton.current || document.activeElement === document.body;
+    if (result.kind === 'done') {
+      saveFile(result.file, exportFileName());
+      setExported({ state: 'done', count: result.count });
+    } else if (result.kind === 'cancelled') {
+      setExported({ state: 'cancelled' });
+    } else {
+      const { outcome } = result;
+      // The status leaves `running` at once, so Cancel goes while the session is read.
+      setExported({ state: 'failed', message: exportFailedText(outcome) });
+      if (outcome.kind === 'signedOut') {
+        // As the table's read (story 1.6's E1): the session is read, and a lost one opens its dialog;
+        // a read that cannot be checked gives its own line.
+        const lost = await (sessionLostNow.current?.(outcome.message) ?? Promise.resolve(null));
+        if (!live.current) return;
+        if (lost) setExported({ state: 'failed', message: exportFailedText(outcome, lost) });
+      }
+      // As the table's read (story 1.10's D-18): administrator_only puts the standard user's text in
+      // place of the section, and both it and a changed account bring the session read.
+      if (outcome.kind === 'adminOnly') setTable({ state: 'adminOnly' });
+      if (outcome.kind === 'adminOnly' || outcome.kind === 'accountChanged') accountChangedNow.current?.();
+    }
+    if (focusBack) requestFocus('export');
+  }
+
+  function cancelExport() {
+    exportRun.current?.abort();
   }
 
   const setField = (field) => (event) => {
@@ -312,6 +401,9 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
           </div>
         </fieldset>
       </form>
+      <ExportControl
+        exported={exported} onExport={startExport} onCancel={cancelExport} exportRef={exportButton} cancelRef={cancelButton}
+      />
       <div className="activity-status-area">
         <div ref={statusLine} className="activity-status" role="status" tabIndex={-1}>
           {statusText && <p>{statusText}</p>}
@@ -341,6 +433,27 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
         </>
       )}
     </section>
+  );
+}
+
+/** Export CSV, its Cancel while it runs, and its status line (wording.md, Export). */
+function ExportControl({ exported, onExport, onCancel, exportRef, cancelRef }) {
+  const running = exported.state === 'running';
+  let status = '';
+  if (running) status = exportingText(exported.count);
+  else if (exported.state === 'done') status = exportedText(exported.count);
+  else if (exported.state === 'cancelled') status = TEXT.exportCancelled;
+  else if (exported.state === 'failed') status = exported.message;
+  return (
+    <div className="activity-export">
+      <div className="activity-buttons">
+        <button ref={exportRef} type="button" className="users-button secondary" onClick={onExport} disabled={running}>{TEXT.exportButton}</button>
+        {running && <button ref={cancelRef} type="button" className="users-button secondary" onClick={onCancel}>{TEXT.exportCancel}</button>}
+      </div>
+      <div className={`activity-export-status${exported.state === 'failed' ? ' activity-export-failed' : ''}`} role="status">
+        {status && <p>{status}</p>}
+      </div>
+    </div>
   );
 }
 

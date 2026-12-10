@@ -47,7 +47,44 @@ export const ACTIVITY_MESSAGES = {
   showOlder: 'Show older entries',
   loadingOlder: 'Loading…',
   olderFailed: 'Older entries could not be loaded. Check the connection and try again.',
+  // The export (wording.md, Export; spec 5, D-11).
+  exportButton: 'Export CSV',
+  exportCancel: 'Cancel',
+  exportCancelled: 'Export cancelled. Nothing was saved.',
 };
+
+/** A count as the page writes numbers (wording.md's "2,000"). */
+const countText = (count) => count.toLocaleString('en-GB');
+
+/** The export's status while it reads (wording.md): "Exporting… ‹n› entries". */
+export function exportingText(count) {
+  return `Exporting… ${countText(count)} entries`;
+}
+
+/** The export's status once the file is saved (wording.md): "Exported ‹n› entries.". */
+export function exportedText(count) {
+  return `Exported ${countText(count)} entries.`;
+}
+
+/** A message without its closing full stop, to sit inside a sentence. */
+const withoutFullStop = (message) => message.replace(/\.$/, '');
+
+/**
+ * The export's failure status (wording.md): "The export stopped: ‹the read's message›. Nothing was
+ * saved.", the read's message being the refusal's own (`administrator_only`'s for that refusal, the
+ * page's refused-filter line for `invalid_input`); with no answer, and for any reply the page shows as
+ * its failure line (a changed account among them), "Activity could not be loaded" and the sentence
+ * ends "Check the connection and try again. Nothing was saved." `message` is the session read's own
+ * line, when the page has one for a lost session.
+ */
+export function exportFailedText(outcome, message) {
+  let read;
+  if (outcome.kind === 'refused' || outcome.kind === 'signedOut') read = message ?? outcome.message;
+  else if (outcome.kind === 'adminOnly') read = REFUSALS.administrator_only.message;
+  else if (outcome.kind === 'invalidInput') read = ACTIVITY_MESSAGES.badFilter;
+  else read = ACTIVITY_MESSAGES.loadFailed;
+  return `The export stopped: ${withoutFullStop(read)}. Nothing was saved.`;
+}
 
 /** A Person choice (wording.md): "‹name› (‹email›)". */
 export function personChoice(account) {
@@ -123,15 +160,20 @@ async function readJson(response) {
  * off, its rules could not be loaded, or the deadline passed (the request is then abandoned, as it is
  * once the read has ended).
  */
-async function getJson(url, map, { fetcher, timeoutMs, loadRules }) {
+async function getJson(url, map, { fetcher, timeoutMs, loadRules, signal }) {
   const controller = new AbortController();
   let timer;
+  let stop;
   const deadline = new Promise((resolve) => {
-    timer = setTimeout(() => {
+    stop = () => {
       controller.abort();
       resolve(NO_ANSWER);
-    }, timeoutMs);
+    };
+    timer = setTimeout(stop, timeoutMs);
   });
+  // The caller's signal (the export's Cancel) aborts the request itself and answers at once.
+  if (signal?.aborted) stop();
+  else signal?.addEventListener('abort', stop, { once: true });
   const attempt = (async () => {
     const [rules, response] = await Promise.all([
       loadRules(),
@@ -148,6 +190,7 @@ async function getJson(url, map, { fetcher, timeoutMs, loadRules }) {
     return outcome === NO_ANSWER ? { kind: 'noAnswer' } : outcome;
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', stop);
     controller.abort();
   }
 }
@@ -155,9 +198,13 @@ async function getJson(url, map, { fetcher, timeoutMs, loadRules }) {
 /**
  * One read of the log with the applied `filters` (`{ person?, group?, from?, to? }`, as
  * activityRules.js's `appliedFilters` gives them) and the cursor `before` (null for the newest
- * entries); resolves as `activityOutcome` does, or `{ kind: 'noAnswer' }`.
+ * entries), `limit` entries (the page's 100, the export's 500); resolves as `activityOutcome` does,
+ * or `{ kind: 'noAnswer' }`, which is also the answer, at once, when `signal` fires (the request is
+ * aborted).
  */
-export function readActivity(filters, before, { fetcher = fetch, timeoutMs = ACTIVITY_TIMEOUT_MS, loadRules = loadActivityRules } = {}) {
-  const url = `${ACTIVITY_URL}?${activityQuery(filters, before)}`;
-  return getJson(url, (status, body, rules) => activityOutcome(status, body, rules.activityReadReply), { fetcher, timeoutMs, loadRules });
+export function readActivity(filters, before, {
+  fetcher = fetch, timeoutMs = ACTIVITY_TIMEOUT_MS, loadRules = loadActivityRules, limit = ACTIVITY_PAGE_SIZE, signal,
+} = {}) {
+  const url = `${ACTIVITY_URL}?${activityQuery(filters, before, limit)}`;
+  return getJson(url, (status, body, rules) => activityOutcome(status, body, rules.activityReadReply), { fetcher, timeoutMs, loadRules, signal });
 }
