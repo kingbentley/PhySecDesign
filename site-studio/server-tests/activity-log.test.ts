@@ -418,6 +418,21 @@ describe("the cap's overflow entries (D-4)", { timeout: 120_000 }, () => {
     ]);
   });
 
+  it("does not count entries dated after the failure towards its cap (pull request 26, review round 2): after 100 addresses at T, one of them failing again at T - 5 s starts its own entry with its network address", async () => {
+    const name = "cap-backward";
+    await inStep(name, (log) => {
+      for (let index = 0; index < 100; index += 1) log.recordFailure(failure(`198.51.100.${index}`, "wrong_password"), T0);
+      log.recordFailure(failure("198.51.100.7", "unknown_address"), T0 - 5 * SECOND);
+    });
+    const { entries } = await read(name, {}, null, 500);
+    expect(entries.length).toBe(101);
+    expect(entries.filter((entry) => entry.networkAddress === null)).toEqual([]);
+    expect(entries.at(-1)).toMatchObject({ at: iso(T0 - 5 * SECOND), networkAddress: "198.51.100.7", count: 1, detail: { reasons: { unknown_address: 1 } } });
+    // The address's entry at T0 is unchanged.
+    const atT0 = entries.filter((entry) => entry.networkAddress === "198.51.100.7" && entry.at === iso(T0));
+    expect(atT0.map((entry) => [entry.count, entry.detail])).toEqual([[1, { reasons: { wrong_password: 1 }, otherAccounts: 0 }]]);
+  });
+
   it("gives an administrator recovery failure past the cap its own overflow entry, apart from the sign-in one", async () => {
     const name = "cap-admin-recovery";
     await inStep(name, (log) => {

@@ -275,8 +275,9 @@ export class ActivityLog {
    * The newest entry with the key `‹event›|‹network address key›` started less than 60 seconds before
    * `at`, and not after it, is raised: its count, its last time (never moved back), the reason's count, and the account
    * tried (its row raised or added while fewer than 20 exist, else the detail's "other accounts").
-   * Otherwise a new entry is started, if fewer than 100 failure entries were started in the last 60
-   * seconds; otherwise the event's overflow entry of that minute is raised, or started.
+   * Otherwise a new entry is started, if fewer than 100 failure entries were started in the 60
+   * seconds up to `at` (an entry dated after `at`, after the clock stepped back, is not counted; pull
+   * request 26, review round 2); otherwise the event's overflow entry of that minute is raised, or started.
    */
   recordFailure<E extends FailureEvent>(failure: ActivityFailure<E>, at: number): void {
     checkTime(at);
@@ -301,9 +302,10 @@ export class ActivityLog {
     const started = this.sql
       .exec<{ started: number }>(
         `SELECT COUNT(*) AS started FROM ${ACTIVITY_LOG_TABLE}
-          WHERE failure_key IS NOT NULL AND failure_key NOT IN (${overflowKeys.map(() => "?").join(", ")}) AND at > ?`,
+          WHERE failure_key IS NOT NULL AND failure_key NOT IN (${overflowKeys.map(() => "?").join(", ")}) AND at > ? AND at <= ?`,
         ...overflowKeys,
         windowStart,
+        at,
       )
       .one().started;
     if (started < FAILURE_ENTRIES_PER_MINUTE) {
