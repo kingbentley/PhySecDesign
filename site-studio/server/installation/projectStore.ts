@@ -1,7 +1,9 @@
 import { viaText } from "../../shared/actor";
 import { PROJECTS_READ_LIMIT, type AllProjectsReply, type MembershipRole, type ProjectReply, type ProjectsReply } from "../../shared/projects";
+import { servedRoute } from "../../shared/testRoutes";
 import { OperationRefusal } from "../objects/ObjectBase";
 import type { Gate, GateInput } from "./gate";
+import { USERS_TABLE } from "./setupStore";
 // membershipStore.ts imports this file's collator; each reads the other's export only when called.
 import { PROJECT_MEMBERS_TABLE } from "./membershipStore";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
@@ -25,6 +27,9 @@ import type { ActivityLog } from "./activityLog";
 //   `seesAllProjects` and membership (D-11).
 // - No project room is made (story 2.1). Project records live only here; no operation of this
 //   object is on the revision restore path, so a restore leaves them unchanged (standing rule 9).
+// - Story 1.14 (spec 3b; D-2, D-6, D-7): a creation appends `project_created` in its step, the gate's
+//   actor acting, with the project's id and name; it is marked `viaAdministration` while its route is
+//   administrator only. A refusal writes none.
 //
 // No refusal carries a value; nothing here logs.
 
@@ -185,6 +190,24 @@ export class ProjectStore {
         actor.accountId,
         actor.name,
         viaText(actor.via),
+        decideAt,
+      );
+      // Story 1.14 (spec 3b; D-2, D-6, D-7): the creation, in this step at its deciding time, the gate's
+      // actor acting and the project by its id and name. Marked `viaAdministration` when the route the
+      // gate admitted is administrator only (the flag follows the route, as story 1.15 may open
+      // creation to standard users).
+      const acting = this.sql.exec<{ email: string }>(`SELECT email FROM ${USERS_TABLE} WHERE id = ?`, actor.accountId).toArray()[0];
+      // The gate admitted the actor in this step, and accounts are never deleted.
+      if (!acting) throw new OperationRefusal("internal_error");
+      const admittedRoute = caller.gate ? servedRoute(caller.gate.route) : undefined;
+      const viaAdministration = admittedRoute?.class === "administratorOnly";
+      this.activityLog.append(
+        {
+          kind: "project_created",
+          actor: { kind: "account", id: actor.accountId, name: actor.name, email: acting.email, via: actor.via },
+          project: { id, name: input.name },
+          detail: viaAdministration ? { viaAdministration: true } : {},
+        },
         decideAt,
       );
       return { id, name: input.name };

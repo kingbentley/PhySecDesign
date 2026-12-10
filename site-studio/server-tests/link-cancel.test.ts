@@ -314,8 +314,9 @@ describe("the cancelled refusal and its order (D-8, D-9; criterion 18; deferred 
       });
     expect(await outcome((instance) => instance.invitations.invitationInfo(secretHash, expiresAt - 1))).toMatchObject({ ok: true });
     expect(await outcome((instance) => instance.invitations.invitationInfo(secretHash, expiresAt))).toEqual({ ok: false, code: "invitation_unusable" });
-    expect(await outcome((instance) => instance.invitations.cancelOne(linkId, expiresAt))).toEqual({ ok: false, code: "link_gone" });
-    expect(await outcome((instance) => instance.invitations.cancelOne(linkId, expiresAt - 1))).toEqual({ ok: true, value: { cancelledAt: new Date(expiresAt - 1).toISOString() } });
+    const actor = { accountId: ann.accountId, name: "Ann Admin", via: null };
+    expect(await outcome((instance) => instance.invitations.cancelOne(linkId, actor, expiresAt))).toEqual({ ok: false, code: "link_gone" });
+    expect(await outcome((instance) => instance.invitations.cancelOne(linkId, actor, expiresAt - 1))).toEqual({ ok: true, value: { cancelledAt: new Date(expiresAt - 1).toISOString() } });
     expect(await outcome((instance) => instance.invitations.invitationInfo(secretHash, expiresAt - 2))).toEqual({ ok: false, code: "invitation_cancelled" });
     expect(await outcome((instance) => instance.invitations.invitationInfo(secretHash, expiresAt + 1))).toEqual({ ok: false, code: "invitation_cancelled" });
   });
