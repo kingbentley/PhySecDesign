@@ -166,9 +166,11 @@ export class MembershipStore {
    * still exists (story 1.10, D-6), with the role it names, version 1, at `at`, recorded as added by
    * `adder`: the inviter by the name stored when the invitation was sent (D-7, Kevin's, 2026-12-03).
    * A project gone since the invite adds nothing. The account is new, so no row exists for it.
-   * Synchronous: call it in the accepting step, after the account is inserted.
+   * Synchronous: call it in the accepting step, after the account is inserted. Answers the number of
+   * memberships it wrote, for the acceptance's activity entry (story 1.14, spec 2b, D-2): the account
+   * is new, so every membership row it holds is one written here.
    */
-  addFromInvitation(invitationHash: string, accountId: string, adder: { accountId: string; name: string; via: string | null }, at: number): void {
+  addFromInvitation(invitationHash: string, accountId: string, adder: { accountId: string; name: string; via: string | null }, at: number): number {
     this.sql.exec(
       `INSERT INTO ${PROJECT_MEMBERS_TABLE} (project_id, account_id, role, version, added_by, added_by_name, added_via, added_at)
          SELECT ip.project_id, ?, ip.role, 1, ?, ?, ?, ?
@@ -181,6 +183,7 @@ export class MembershipStore {
       at,
       invitationHash,
     );
+    return this.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${PROJECT_MEMBERS_TABLE} WHERE account_id = ?`, accountId).one().n;
   }
 
   /**

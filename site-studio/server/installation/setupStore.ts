@@ -10,6 +10,7 @@ import {
   SCRYPT_R,
   SCRYPT_SALT_BYTES,
 } from "../auth/password";
+import { UNKNOWN_ADDRESS } from "../api/clientAddress";
 import { OperationRefusal } from "../objects/ObjectBase";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
 import type { ActivityLog } from "./activityLog";
@@ -205,6 +206,8 @@ export const createFirstAdministratorInput = z
     name: personNameField,
     email: emailField,
     passwordHash: passwordHashInput,
+    /** The request's network address key for set-up's activity entry (story 1.14, spec 2b, D-5): `unknown` when omitted. */
+    address: addressField.optional(),
   })
   .strict();
 
@@ -453,6 +456,17 @@ export class SetupStore {
         input.installationName,
         input.publicAddress,
         at,
+      );
+      // Story 1.14 (spec 2b; D-2, D-5, D-6): set-up's completion, in its own step, so an append that
+      // throws leaves no administrator (D-1). The actor is the new administrator; no code is passed.
+      this.activityLog.append(
+        {
+          kind: "setup_completed",
+          actor: { kind: "account", id: userId, name: input.name, email: input.email, via: null },
+          networkAddress: input.address ?? UNKNOWN_ADDRESS,
+          detail: { installationName: input.installationName },
+        },
+        now,
       );
       clearCounts(this.sql);
       clearTickets(this.sql);

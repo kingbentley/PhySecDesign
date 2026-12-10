@@ -5,8 +5,9 @@ import { INVITATION_TTL_MS, inviteInput, type InvitationRole } from "../../share
 import { normaliseEmail, personNameField } from "../../shared/setup";
 import { newMarkerId } from "../auth/marker";
 import { sha256Hex, TOKEN_HASH_PATTERN, toBase64Url } from "../auth/session";
+import { UNKNOWN_ADDRESS } from "../api/clientAddress";
 import { OperationRefusal } from "../objects/ObjectBase";
-import { insertUser, passwordHashInput, SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
+import { addressField, insertUser, passwordHashInput, SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 import { gateField, type Gate } from "./gate";
 import type { MembershipStore } from "./membershipStore";
 import { PROJECTS_TABLE } from "./projectStore";
@@ -126,6 +127,8 @@ export const acceptInvitationInput = z
     cookies: cookiesField,
     /** The new session's details (story 1.6, D-3): passed by the route from spec 4a; without them, none ("Unknown device"). */
     client: sessionClientField.optional(),
+    /** The request's network address key for the acceptance's activity entry (story 1.14, spec 2b, D-5): `unknown` when omitted. */
+    address: addressField.optional(),
   })
   .strict();
 
@@ -418,6 +421,7 @@ export class InvitationStore {
    * of each project the invitation names that still exists, recorded as the inviter's (story 1.10,
    * D-6, D-7), and the invitation's project rows are deleted with it. Refuses `invitation_unusable`,
    * `invitation_cancelled` (story 1.11, D-8) or `invitation_email_taken` (field `email`), writing nothing.
+   * The same step writes the activity entry `invitation_accepted` (story 1.14, spec 2b), at `now`.
    */
   async acceptInvitation(input: z.output<typeof acceptInvitationInput>, now: number): Promise<InvitationAccepted> {
     const { tokenHash: presentedHash } = await this.signIn.presentedSession(input.cookies);
@@ -432,7 +436,7 @@ export class InvitationStore {
       const role = invitation.role as AccountRole;
       const userId = insertUser(this.sql, { email: invitation.email, name: input.name, role, passwordHash: input.passwordHash }, now);
       // D-7 (Kevin's, 2026-12-03): the inviter, by the name stored when the invitation was sent.
-      this.memberships.addFromInvitation(
+      const projectsAdded = this.memberships.addFromInvitation(
         input.secretHash,
         userId,
         { accountId: invitation.inviter_id, name: invitation.inviter_name, via: invitation.inviter_via },
@@ -440,6 +444,18 @@ export class InvitationStore {
       );
       this.deleteInvitation(input.secretHash);
       this.signIn.writeSession(userId, presentedHash, session.tokenHash, now, input.client ?? null);
+      // Story 1.14 (spec 2b; D-1, D-2, D-5, D-6): the acceptance, in its own step with its `now`: the
+      // new account as actor, the role, the inviter's stored name, the memberships just added and the
+      // network address. An append that throws leaves no account, membership or session.
+      this.activityLog.append(
+        {
+          kind: "invitation_accepted",
+          actor: { kind: "account", id: userId, name: input.name, email: invitation.email, via: null },
+          networkAddress: input.address ?? UNKNOWN_ADDRESS,
+          detail: { role, inviterName: invitation.inviter_name, projectsAdded },
+        },
+        now,
+      );
       this.prune(now);
       return { id: userId, name: input.name, role };
     });

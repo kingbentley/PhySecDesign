@@ -5,7 +5,9 @@ import {
   adminRecoveryCodeHashField as fingerprintField,
   adminRecoveryExpiresAtField as expiresAtField,
 } from "../../shared/adminRecovery";
+import type { FailureReason } from "../../shared/activity";
 import { emailField } from "../../shared/setup";
+import { UNKNOWN_ADDRESS } from "../api/clientAddress";
 import { OperationRefusal } from "../objects/ObjectBase";
 import type { ResetLinkStore } from "./resetLinkStore";
 import {
@@ -82,6 +84,19 @@ import type { ActivityLog } from "./activityLog";
 // cleared. A refusal there rolls back everything. It creates no session. Other administrators, the
 // role, memberships, version, the requirement and the sign-in address counts are untouched.
 //
+// The activity log (story 1.14, spec 2b; D-4, D-12), through `activityLog.ts`, never with a code or
+// fingerprint:
+// - `admin_recovery_issued` in the new-code step of the attempt (actor the host; subject the active
+//   administrator the secret's email names, or that email alone; the expiry). A fingerprint recorded
+//   replaced, or refused before it becomes current, writes none.
+// - After the code is live, an unmatched counted attempt is a failure `wrong_code` (event
+//   `admin_recovery`, naming no account), written in the counting step; an attempt refused
+//   `admin_recovery_wait` is a failure `wait`, written in a step of its own after the refused
+//   counting step rolls back, before the refusal is thrown. The refusals before counting (set-up open,
+//   clock, replaced, not issued, the password's) write nothing.
+// - `admin_recovery_used` in the use's step (actor the code's holder, the account, the network
+//   address; two-step verification's reset only when it was on).
+//
 // Restore (standing rule 9, D-16): the current, replaced and used fingerprints are installation
 // records; a revision restore leaves them unchanged. No revision restore exists yet.
 
@@ -127,9 +142,20 @@ export const adminRecoveryAttemptInput = z
 /** The info's input, after the Worker matched the code: the secret's hash, email and expiry. */
 export const adminRecoveryInfoInput = z.object({ fingerprint: fingerprintField, email: emailField, expiresAt: expiresAtField }).strict();
 
-/** The use's input: the secret's hash, email and expiry, the attempt's ticket, and the new password's hash made by the Worker. No code, no password. */
+/**
+ * The use's input: the secret's hash, email and expiry, the attempt's ticket, the new password's hash
+ * made by the Worker and, from story 1.14 (spec 2b, D-5), the request's network address key for the
+ * use's activity entry (`unknown` when omitted). No code, no password.
+ */
 export const adminRecoveryUseInput = z
-  .object({ fingerprint: fingerprintField, ticket: ticketField, email: emailField, expiresAt: expiresAtField, passwordHash: passwordHashInput })
+  .object({
+    fingerprint: fingerprintField,
+    ticket: ticketField,
+    email: emailField,
+    expiresAt: expiresAtField,
+    passwordHash: passwordHashInput,
+    address: addressField.optional(),
+  })
   .strict();
 
 export type AdminRecoveryAttemptInput = z.output<typeof adminRecoveryAttemptInput>;
@@ -249,10 +275,42 @@ export class AdminRecoveryStore {
           input.email,
           input.expiresAt,
         );
+        // Story 1.14 (spec 2b, D-12): the code's issue, recorded as made from the host when the
+        // installation first sees it, naming the active administrator its email names, or the email
+        // alone (it comes from the operator's secret, never from a request); never the fingerprint.
+        const named = this.administrator(input.email);
+        this.activityLog.append(
+          {
+            kind: "admin_recovery_issued",
+            actor: { kind: "host" },
+            subject: named,
+            detail: named ? { expiresAt: new Date(input.expiresAt).toISOString() } : { expiresAt: new Date(input.expiresAt).toISOString(), email: input.email },
+          },
+          now,
+        );
       });
     }
 
-    return { ticket: countAttempt(this.sql, input.address, fingerprint, now, "admin_recovery_wait", !input.matched) };
+    // The counting, and an unmatched counted attempt's failure entry, in one step (story 1.14, D-4,
+    // D-12). A wait refuses only an unmatched attempt and rolls that step back, so its failure is
+    // written in a step of its own after the refusal is decided, then the same refusal is thrown.
+    try {
+      return this.storage.transactionSync(() => {
+        const ticket = countAttempt(this.sql, input.address, fingerprint, now, "admin_recovery_wait", !input.matched);
+        if (!input.matched) this.recordRecoveryFailure(input.address, "wrong_code", now);
+        return { ticket };
+      });
+    } catch (error) {
+      if (error instanceof OperationRefusal && error.code === "admin_recovery_wait") {
+        this.storage.transactionSync(() => this.recordRecoveryFailure(input.address, "wait", now));
+      }
+      throw error;
+    }
+  }
+
+  /** Records one failed administrator recovery attempt at `at` from the network address key `address` (story 1.14, D-4, D-12). It names no account. */
+  private recordRecoveryFailure(address: string, reason: FailureReason<"admin_recovery">, at: number): void {
+    this.activityLog.recordFailure({ event: "admin_recovery", networkAddress: address, reason, account: null }, at);
   }
 
   /** What the recovery page shows after the Worker matched the code (D-7, D-9), at `now`. Writes nothing. */
@@ -302,12 +360,27 @@ export class AdminRecoveryStore {
         hash.hash,
         account.id,
       );
+      // Read before the reset, for the activity entry: two-step verification was on (story 1.14, D-12).
+      const twoStepWasOn = this.twoStep.secretRow(account.id) !== null;
       this.twoStep.resetForAccount(account.id);
       this.signIn.endAllSessions(account.id);
       this.signIn.clearEmailCount(emailKey);
       this.signIn.setMarkerFloor(account.id, decideAt);
       this.resetLinks.cancelForAccount(account.id, decideAt);
       this.sql.exec(`INSERT INTO ${ADMIN_RECOVERY_USED_TABLE} (fingerprint, account_id, used_at) VALUES (?, ?, ?)`, input.fingerprint, account.id, decideAt);
+      // Story 1.14 (spec 2b; D-1, D-5, D-12): the use, in its step at its deciding time: the code's
+      // holder as actor, the recovered account, the network address, and two-step verification's reset
+      // only when it was on. An append that throws rolls the whole use back.
+      this.activityLog.append(
+        {
+          kind: "admin_recovery_used",
+          actor: { kind: "code_holder" },
+          subject: account,
+          networkAddress: input.address ?? UNKNOWN_ADDRESS,
+          detail: { twoStepReset: twoStepWasOn },
+        },
+        decideAt,
+      );
       clearCounts(this.sql);
       clearTickets(this.sql);
       return {};
