@@ -16,7 +16,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "smoke:selfhost": "node deploy/selfhost/smoke.mjs",
     "test:browser": "npm run build && playwright test --config browser-tests/playwright.config.mjs",
-    "deploy:cloudflare": "npm run build && node scripts/deploy-cloudflare.mjs",
+    "deploy:cloudflare": "node scripts/deploy-cloudflare.mjs",
     "recover:cloudflare": "node scripts/recover-administrator.mjs",
     "predev": "node scripts/copy-pdf-assets.mjs",
     "prebuild": "node scripts/copy-pdf-assets.mjs"

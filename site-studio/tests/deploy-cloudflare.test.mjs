@@ -2,8 +2,18 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  ACTIVITY_SEED_BUNDLE_UNREAD,
+  ACTIVITY_SEED_ENV,
+  ACTIVITY_SEED_IN_BUNDLE,
+  ACTIVITY_SEED_PATH_PREFIX,
+  ACTIVITY_SEED_REFUSAL,
   childEnvironment,
   chooseAddress,
+  isSeedTestWorker,
+  runBuild,
+  runDeployCommand,
+  seedBuildRefused,
+  createDeployCommand,
   createKeyStateActions,
   createMainOptions,
   createWranglerActions,
@@ -36,7 +46,7 @@ import {
   wranglerSpawn,
 } from "../scripts/deploy-cloudflare.mjs";
 import { EventEmitter } from "node:events";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -1532,5 +1542,287 @@ describe("deployment key helpers", () => {
     });
     assert.equal(settled, null);
     assert.equal(clock, KEY_SETTLE_TIMEOUT_MS);
+  });
+});
+
+// Story 1.14, build 6 review finding B9: a shell left with SITE_STUDIO_ACTIVITY_SEED=1 must not
+// build and deploy the acceptance seed route to any Worker but a throwaway site-studio-test-*
+// Worker. The guard runs before the build and before any Wrangler command; every outside effect
+// here is a fake.
+describe("the activity seed guard (story 1.14, finding B9)", () => {
+  const TEST_WORKER = "site-studio-test-114";
+
+  /** One command run against a fake build and a fake deploy that record their calls. */
+  async function guardRun({ argv, env, buildCode = 0, deployCode = 0, bundle = "export default {};" }) {
+    const calls = { build: 0, deploy: [], err: [], order: [], bundleReads: 0 };
+    const exitCode = await runDeployCommand({
+      argv,
+      env,
+      build: async () => {
+        calls.build += 1;
+        calls.order.push("build");
+        return buildCode;
+      },
+      readBundle: async () => {
+        calls.bundleReads += 1;
+        if (bundle instanceof Error) throw bundle;
+        return bundle;
+      },
+      deploy: async (options) => {
+        calls.deploy.push(options);
+        calls.order.push("deploy");
+        return deployCode;
+      },
+      printError: (line) => calls.err.push(line),
+    });
+    return { exitCode, ...calls };
+  }
+
+  /**
+   * A fake `spawn` for both the build (one command string with a shell) and Wrangler (Node with an
+   * argument list): records each child and closes it with `closeCode(record)`.
+   */
+  function anySpawn(closeCode = () => 0) {
+    const children = [];
+    const spawnImpl = (command, argsOrOptions, maybeOptions) => {
+      const args = Array.isArray(argsOrOptions) ? argsOrOptions : [];
+      const options = Array.isArray(argsOrOptions) ? maybeOptions : argsOrOptions;
+      const record = { command, args, options };
+      children.push(record);
+      const child = new EventEmitter();
+      child.stdout = new EventEmitter();
+      child.stdin = Object.assign(new EventEmitter(), { end: () => {} });
+      setImmediate(() => child.emit("close", closeCode(record)));
+      return child;
+    };
+    return { children, spawn: spawnImpl };
+  }
+
+  const noFetch = async () => {
+    throw new Error("no fetch");
+  };
+
+  it("the refusal is one plain line that names the variable, the only Workers allowed and the fix", () => {
+    assert.equal(ACTIVITY_SEED_ENV, "SITE_STUDIO_ACTIVITY_SEED");
+    assert.ok(!ACTIVITY_SEED_REFUSAL.includes("\n"), "one line");
+    assert.match(ACTIVITY_SEED_REFUSAL, /SITE_STUDIO_ACTIVITY_SEED is set to 1/);
+    assert.match(ACTIVITY_SEED_REFUSAL, /never reach a Worker other than site-studio-test-\*/);
+    assert.match(ACTIVITY_SEED_REFUSAL, /Unset SITE_STUDIO_ACTIVITY_SEED/);
+  });
+
+  it("with the variable set to 1, refuses a production-like name before any build or deploy, exit 1", async () => {
+    for (const name of ["site-studio", "site-studio-prod", "physec-site-survey"]) {
+      const run = await guardRun({ argv: ["--name", name], env: { [ACTIVITY_SEED_ENV]: "1" } });
+      assert.equal(run.exitCode, 1, name);
+      assert.deepEqual(run.err, [ACTIVITY_SEED_REFUSAL], name);
+      assert.equal(run.build, 0, `${name}: nothing is built`);
+      assert.deepEqual(run.deploy, [], `${name}: nothing is deployed`);
+    }
+  });
+
+  it("with the variable set to 1 and no --name (the configuration's default Worker), refuses", async () => {
+    for (const argv of [[], ["--url", "https://survey.example.com"]]) {
+      const run = await guardRun({ argv, env: { [ACTIVITY_SEED_ENV]: "1" } });
+      assert.equal(run.exitCode, 1, argv.join(" "));
+      assert.deepEqual(run.err, [ACTIVITY_SEED_REFUSAL]);
+      assert.equal(run.build, 0);
+      assert.deepEqual(run.deploy, []);
+    }
+  });
+
+  it("refuses names that only look like a test Worker", async () => {
+    for (const name of ["site-studio-test-", "site-studio-test", "xsite-studio-test-1", "site-studio-tests-1", "my-site-studio-test-1", "Site-Studio-Test-1", "site-studio-test-1 ", "site-studio-test-1\nsite-studio"]) {
+      assert.equal(isSeedTestWorker(name), false, JSON.stringify(name));
+      const run = await guardRun({ argv: ["--name", name], env: { [ACTIVITY_SEED_ENV]: "1" } });
+      assert.equal(run.exitCode, 1, JSON.stringify(name));
+      assert.equal(run.build, 0, JSON.stringify(name));
+      assert.deepEqual(run.deploy, [], JSON.stringify(name));
+    }
+    assert.equal(isSeedTestWorker(undefined), false, "no name is the configuration's default");
+  });
+
+  it("judges the name the deploy really uses: the last --name given", async () => {
+    const run = await guardRun({ argv: ["--name", TEST_WORKER, "--name", "site-studio"], env: { [ACTIVITY_SEED_ENV]: "1" } });
+    assert.equal(run.exitCode, 1);
+    assert.equal(run.build, 0);
+    const allowed = await guardRun({ argv: ["--name", "site-studio", "--name", TEST_WORKER], env: { [ACTIVITY_SEED_ENV]: "1" } });
+    assert.equal(allowed.exitCode, 0);
+    assert.deepEqual(allowed.deploy, [{ url: undefined, name: TEST_WORKER }]);
+  });
+
+  it("with the variable set to 1 and site-studio-test-114 (the export run), builds then deploys that Worker", async () => {
+    assert.equal(isSeedTestWorker(TEST_WORKER), true);
+    assert.equal(isSeedTestWorker("site-studio-test-16a"), true);
+    const run = await guardRun({ argv: ["--name", TEST_WORKER], env: { [ACTIVITY_SEED_ENV]: "1" } });
+    assert.equal(run.exitCode, 0);
+    assert.deepEqual(run.err, []);
+    assert.deepEqual(run.order, ["build", "deploy"]);
+    assert.deepEqual(run.deploy, [{ url: undefined, name: TEST_WORKER }]);
+  });
+
+  it("with the variable unset, empty or anything but exactly 1, any name builds and deploys as before", async () => {
+    for (const value of [undefined, "", "0", "true", " 1", "1 ", "01", "yes"]) {
+      for (const argv of [[], ["--name", "site-studio"], ["--name", TEST_WORKER], ["--url", "https://survey.example.com", "--name", "w"]]) {
+        const env = value === undefined ? {} : { [ACTIVITY_SEED_ENV]: value };
+        assert.equal(seedBuildRefused(env, parseDeployArgs(argv).name), false, `${JSON.stringify(value)} ${argv.join(" ")}`);
+        const run = await guardRun({ argv, env, deployCode: 7 });
+        assert.equal(run.exitCode, 7, "the deploy's own exit code");
+        assert.deepEqual(run.err, []);
+        assert.deepEqual(run.order, ["build", "deploy"]);
+        assert.deepEqual(run.deploy, [parseDeployArgs(argv)]);
+      }
+    }
+  });
+
+  it("a failed build stops the command with the build's exit code and deploys nothing", async () => {
+    const run = await guardRun({ argv: ["--name", "site-studio"], env: {}, buildCode: 2 });
+    assert.equal(run.exitCode, 2);
+    assert.deepEqual(run.deploy, []);
+  });
+
+  it("an option error is reported before anything is built", async () => {
+    const run = await guardRun({ argv: ["--nmae", "w"], env: { [ACTIVITY_SEED_ENV]: "1" } });
+    assert.equal(run.exitCode, 1);
+    assert.equal(run.err.length, 1);
+    assert.match(run.err[0], /Unknown option --nmae/);
+    assert.equal(run.build, 0);
+    assert.deepEqual(run.deploy, []);
+  });
+
+  it("the refusal prints no secret from the environment", async () => {
+    const supplied = generateDeploymentKey();
+    const run = await guardRun({ argv: ["--name", "site-studio"], env: { [ACTIVITY_SEED_ENV]: "1", [DEPLOYMENT_KEY_ENV]: supplied } });
+    assert.equal(run.exitCode, 1);
+    assert.equal(occurrences(run.err, supplied), 0);
+  });
+
+  it("a missing environment is not a seed build", async () => {
+    assert.equal(seedBuildRefused(undefined, "site-studio"), false);
+    const run = await guardRun({ argv: ["--name", "site-studio"], env: undefined });
+    assert.equal(run.exitCode, 0);
+    assert.deepEqual(run.order, ["build", "deploy"]);
+  });
+
+  it("after the build, a bundle holding the seed route is not deployed to a Worker other than site-studio-test-*", async () => {
+    const seeded = 'routes.push({ path: "/api/v1/acceptance/activity-seed" });';
+    for (const argv of [[], ["--name", "site-studio"]]) {
+      // The variable is unset here: the seed build came from another run in the same folder.
+      const run = await guardRun({ argv, env: {}, bundle: seeded });
+      assert.equal(run.exitCode, 1, argv.join(" "));
+      assert.deepEqual(run.err, [ACTIVITY_SEED_IN_BUNDLE]);
+      assert.equal(run.build, 1);
+      assert.deepEqual(run.deploy, [], "nothing is deployed");
+    }
+    assert.equal(ACTIVITY_SEED_PATH_PREFIX, "/api/v1/acceptance/");
+    assert.ok(!ACTIVITY_SEED_IN_BUNDLE.includes("\n"), "one line");
+  });
+
+  it("after the build, an unreadable bundle stops a deploy to a Worker other than site-studio-test-*", async () => {
+    for (const bundle of [new Error("ENOENT"), null]) {
+      const run = await guardRun({ argv: ["--name", "site-studio"], env: {}, bundle });
+      assert.equal(run.exitCode, 1);
+      assert.deepEqual(run.err, [ACTIVITY_SEED_BUNDLE_UNREAD]);
+      assert.deepEqual(run.deploy, []);
+    }
+  });
+
+  it("a site-studio-test-* Worker takes the seed build without the bundle check", async () => {
+    const run = await guardRun({ argv: ["--name", TEST_WORKER], env: { [ACTIVITY_SEED_ENV]: "1" }, bundle: new Error("not read") });
+    assert.equal(run.exitCode, 0);
+    assert.equal(run.bundleReads, 0);
+    assert.deepEqual(run.deploy, [{ url: undefined, name: TEST_WORKER }]);
+  });
+
+  it("main's wiring (createDeployCommand) on one fake spawn: a refused run starts no child and reads no bundle", async () => {
+    const env = { PATH: "/usr/bin", [ACTIVITY_SEED_ENV]: "1" };
+    const fake = anySpawn();
+    const err = [];
+    let reads = 0;
+    const exitCode = await runDeployCommand(createDeployCommand({
+      root: "/repo",
+      argv: ["--name", "site-studio"],
+      env,
+      spawnImpl: fake.spawn,
+      fetchImpl: noFetch,
+      readBundle: () => {
+        reads += 1;
+        return "";
+      },
+      print: () => {},
+      printError: (line) => err.push(line),
+    }));
+    assert.equal(exitCode, 1);
+    assert.deepEqual(err, [ACTIVITY_SEED_REFUSAL]);
+    assert.deepEqual(fake.children, [], "no build and no Wrangler command was started");
+    assert.equal(reads, 0);
+  });
+
+  it("main's wiring with site-studio-test-114: the build first, then wrangler deploy --name site-studio-test-114", async () => {
+    const supplied = generateDeploymentKey();
+    const env = { PATH: "/usr/bin", [ACTIVITY_SEED_ENV]: "1", [DEPLOYMENT_KEY_ENV]: supplied };
+    // The deploy child fails, so the run stops there with nothing listed, put or asked.
+    const fake = anySpawn((record) => (record.args[1] === "deploy" ? 1 : 0));
+    await assert.rejects(
+      runDeployCommand(createDeployCommand({ root: "/repo", argv: ["--name", TEST_WORKER], env, spawnImpl: fake.spawn, fetchImpl: noFetch, print: () => {}, printError: () => {} })),
+      /wrangler deploy exited with 1/,
+    );
+    assert.equal(fake.children.length, 2);
+    const [build, deploy] = fake.children;
+    assert.equal(build.command, "npm run build");
+    assert.equal(build.options.shell, true);
+    assert.equal(build.options.cwd, "/repo");
+    assert.equal(build.options.env[ACTIVITY_SEED_ENV], "1", "the build sees the seed variable");
+    assert.equal(build.options.env[DEPLOYMENT_KEY_ENV], undefined, "the build is not given the deployment key");
+    assert.deepEqual(deploy.args.slice(1), ["deploy", "--name", TEST_WORKER]);
+  });
+
+  it("main's wiring without the variable: build, bundle check, then wrangler deploy under the configured name", async () => {
+    const fake = anySpawn((record) => (record.args[1] === "deploy" ? 1 : 0));
+    let reads = 0;
+    await assert.rejects(
+      runDeployCommand(createDeployCommand({
+        root: "/repo",
+        argv: [],
+        env: { PATH: "/usr/bin" },
+        spawnImpl: fake.spawn,
+        fetchImpl: noFetch,
+        readBundle: () => {
+          reads += 1;
+          return "export default {};";
+        },
+        print: () => {},
+        printError: () => {},
+      })),
+      /wrangler deploy exited with 1/,
+    );
+    assert.equal(reads, 1);
+    assert.deepEqual(fake.children.map((child) => child.command === "npm run build" ? "build" : child.args.slice(1).join(" ")), ["build", "deploy"]);
+  });
+
+  it("main's wiring reads dist/worker/index.js under its root by default", async () => {
+    const root = mkdtempSync(path.join(tmpdir(), "site-survey-deploy-test-"));
+    try {
+      const fake = anySpawn();
+      const err = [];
+      // No dist/ under root: the bundle cannot be read, so nothing is deployed.
+      const exitCode = await runDeployCommand(createDeployCommand({ root, argv: ["--name", "site-studio"], env: {}, spawnImpl: fake.spawn, fetchImpl: noFetch, print: () => {}, printError: (line) => err.push(line) }));
+      assert.equal(exitCode, 1);
+      assert.deepEqual(err, [ACTIVITY_SEED_BUNDLE_UNREAD]);
+      assert.equal(fake.children.length, 1, "only the build ran");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("runBuild resolves to the build's exit code, and 1 when it ends without one", async () => {
+    assert.equal(await runBuild("/repo", { env: {}, spawnImpl: anySpawn(() => 0).spawn }), 0);
+    assert.equal(await runBuild("/repo", { env: {}, spawnImpl: anySpawn(() => 3).spawn }), 3);
+    assert.equal(await runBuild("/repo", { env: {}, spawnImpl: anySpawn(() => null).spawn }), 1);
+  });
+
+  it("npm run deploy:cloudflare starts this command first, with no predeploy script, so the guard runs before the build", () => {
+    const scripts = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).scripts;
+    assert.equal(scripts["deploy:cloudflare"], "node scripts/deploy-cloudflare.mjs");
+    assert.equal(scripts["predeploy:cloudflare"], undefined);
   });
 });
