@@ -405,8 +405,8 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
     await search.addWithHash("two-step secret", on.secretText, on.secretText.toLowerCase());
     search.add("two-step secret as hex", toHex(on.secret));
     search.add("two-step secret as base64", toBase64(on.secret));
-    search.add("two-step authenticator address", String(on.reply.otpauthUri));
-    search.add("two-step code", on.confirmCode);
+    await search.addWithHash("two-step authenticator address", String(on.reply.otpauthUri));
+    await search.addWithHash("two-step code", on.confirmCode);
     for (const code of on.recoveryCodes) await search.addWithHash("recovery code as shown", code, normaliseRecoveryCode(code));
 
     // A wrong code and a wrong recovery code at the second step (D-3), then the right code, all on one
@@ -416,7 +416,7 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
     const pendingForCode = await sent(search, "Two-step sign-in, first step", signIn(env, DANA.email, danaPassword, { cookies: dana, address: ORIGIN_ADDRESS.twoStep }));
     const pendingJar = jarFrom(pendingForCode, dana);
     const wrongCode = await wrongCodeLive(on.secret);
-    search.add("wrong two-step code", wrongCode);
+    await search.addWithHash("wrong two-step code", wrongCode);
     await sent(
       search,
       "Second step with a wrong code",
@@ -434,7 +434,7 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
     );
 
     const signInCode = await on.codes.next();
-    search.add("two-step code", signInCode);
+    await search.addWithHash("two-step code", signInCode);
     const withCode = await sent(
       search,
       "Second step with a code",
@@ -452,7 +452,7 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
     );
 
     const renewCode = await on.codes.next();
-    search.add("two-step code", renewCode);
+    await search.addWithHash("two-step code", renewCode);
     const renewed = await sent(search, "Renewing recovery codes", post(env, TWO_STEP_RECOVERY_CODES_PATH, { password: danaPassword, code: renewCode }, { cookies: dana }));
     const { recoveryCodes: renewedCodes } = (await renewed.json()) as { recoveryCodes: string[] };
     for (const code of renewedCodes) await search.addWithHash("renewed recovery code", code, normaliseRecoveryCode(code));
@@ -467,7 +467,7 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
     );
     const { link: invitationLink } = (await invitation.json()) as { link: string };
     const invitationSecret = secretOfLink(invitationLink);
-    search.add("invitation link", invitationLink);
+    await search.addWithHash("invitation link", invitationLink);
     await search.addWithHash("invitation secret", invitationSecret);
     const robinPassword = madePassword();
     await search.addPassword("invitee's password", robinPassword);
@@ -478,7 +478,7 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
     const issued = await sent(search, "Reset link", post(env, ROUTES.accountResetLink.path, { accountId: danaId, userId: robinId }, { cookies: dana }));
     const { link: resetLink } = (await issued.json()) as { link: string };
     const resetSecret = secretOfLink(resetLink);
-    search.add("reset link", resetLink);
+    await search.addWithHash("reset link", resetLink);
     await search.addWithHash("reset secret", resetSecret);
     const resetPassword = madePassword();
     await search.addPassword("password set with the reset link", resetPassword);
@@ -500,7 +500,7 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
     const recoveryCodeHash = await sha256Hex(normaliseSetupCode(recoveryCode));
     const recoverySecret = JSON.stringify({ v: 1, email: normaliseEmail(DANA.email), codeHash: recoveryCodeHash, expiresAt: Date.now() + 55 * MINUTE });
     await search.addWithHash("administrator recovery code", recoveryCode, normaliseSetupCode(recoveryCode));
-    search.add("ADMIN_RECOVERY secret", recoverySecret);
+    await search.addWithHash("ADMIN_RECOVERY secret", recoverySecret);
     let wrongRecoveryCode = throwawayRecoveryCode();
     while (wrongRecoveryCode === recoveryCode) wrongRecoveryCode = throwawayRecoveryCode();
     const enteredWrong = wrongRecoveryCode.toLowerCase();
@@ -555,6 +555,48 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
         .map((column) => `stored ${column}`),
     ];
     expect(kindsWanted.filter((kind) => !search.has(kind)), "kinds of secret missing from the search set").toEqual([]);
+    // The SHA-256 hex of each secret D-15 names, and of each normalised form that differs, is in the set
+    // too, not only the raw value (pull request 26, review round 1): a column holding only a digest fails.
+    const digestsWanted = [
+      "deployment key",
+      "set-up code",
+      "set-up code as entered",
+      "set-up code as entered, normalised",
+      "set-up password",
+      "wrong password",
+      "unknown email",
+      "unknown email, normalised",
+      "password entered with the unknown email",
+      "session cookie",
+      "pending cookie",
+      "marker cookie",
+      "two-step secret",
+      "two-step secret, normalised",
+      "two-step authenticator address",
+      "two-step code",
+      "wrong two-step code",
+      "recovery code as shown",
+      "recovery code as shown, normalised",
+      "recovery code as entered",
+      "wrong recovery code as entered",
+      "wrong recovery code as entered, normalised",
+      "renewed recovery code",
+      "renewed recovery code, normalised",
+      "invitation link",
+      "invitation secret",
+      "invitee's password",
+      "reset link",
+      "reset secret",
+      "password set with the reset link",
+      "changed password",
+      "changed password, normalised",
+      "administrator recovery code",
+      "wrong administrator recovery code",
+      "wrong administrator recovery code, normalised",
+      "ADMIN_RECOVERY secret",
+      "password set with the administrator recovery code",
+    ].map((kind) => `SHA-256 of ${kind}`);
+    expect(digestsWanted.filter((kind) => !search.has(kind)), "SHA-256 forms missing from the search set").toEqual([]);
 
     // Not empty: at least one entry of each flow's kind.
     const entries = await entriesOf(installed);

@@ -23,8 +23,11 @@ import './activity.css';
 // `readUsers`; if that read fails or is refused, only Everyone, with its line, and the table still
 // loads), Kind (D-7's groups), From and To (date fields: From the start of its day, To the start of
 // the day after, by calendar arithmetic in the viewer's time zone, activityRules.js). "To" before
-// "From" is stopped on the page, with its line, and nothing is read. Clear filters empties the form
-// and reads again. Apply and Clear reset the rows and the cursor.
+// "From" is stopped on the page, with its line, and nothing is read; so is a date field holding a
+// value the page cannot read as a day (a five-digit year), or only part of a date (the field then
+// answers an empty value and `validity.badInput`), with the refused-filter line on that field (pull
+// request 26, review round 1), so it is never read, or exported, as no date. Clear filters
+// empties the form and reads again. Apply and Clear reset the rows and the cursor.
 //
 // The reads (D-8, D-9): 100 entries, then Show older entries reads the next 100 with the cursor. Every
 // read takes the next sequence number, and an answer that is not the latest is dropped, so a stale
@@ -48,7 +51,10 @@ import './activity.css';
 // and leaving the section, abort the running request through the signal `fetch` is given, and an abort
 // reads as cancelled, never as failed. Only a finished export is saved, through an object URL and a
 // temporary link, as `activity-log-‹YYYY-MM-DD›.csv`; a failure or a cancel saves nothing. Focus moves
-// to Cancel as the export starts, and back to Export CSV when it ends with focus on Cancel.
+// to Cancel as the export starts, and back to Export CSV when it ends with focus on Cancel. An export
+// whose failed read waits on the session read changes nothing once a newer export has started; an
+// export answered `administrator_only` drops every pending table read as it replaces the section, so
+// none puts rows back (pull request 26, review round 1).
 
 const EMPTY_FORM = { person: '', group: '', from: '', to: '' };
 
@@ -84,12 +90,17 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
   // { state: 'loading' } | { state: 'failed' } | { state: 'loaded', accounts, accountsTruncated }
   const [people, setPeople] = useState({ state: 'loading' });
   const [form, setForm] = useState(EMPTY_FORM);
-  const [formError, setFormError] = useState('');
+  // The form's refusal, { text, fields }: its line, and the date fields it is about.
+  const [formError, setFormError] = useState(null);
+  // The date fields themselves: a field holding part of a date answers '' with `validity.badInput`.
+  const dateInputs = { from: useRef(null), to: useRef(null) };
   // The export: { state: 'idle' } | { state: 'running', count } | { state: 'done', count }
   // | { state: 'cancelled' } | { state: 'failed', message }.
   const [exported, setExported] = useState({ state: 'idle' });
   // The running export's controller: Cancel and leaving the section abort it.
   const exportRun = useRef(null);
+  // The number of the latest export started: an earlier one's late session check changes nothing.
+  const exportCount = useRef(0);
   const exportButton = useRef(null);
   const cancelButton = useRef(null);
   // The filters the shown rows were read with; Show older entries reads with them.
@@ -254,24 +265,44 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
   /** Reads from the newest entry with `filters` and moves focus to what the read shows. */
   async function readFresh(filters) {
     applied.current = filters;
-    const outcome = await read(filters);
+    const reading = read(filters);
+    // `read` has taken its sequence number before its first wait.
+    const mine = generation.current;
+    let outcome = null;
+    try {
+      outcome = await reading;
+    } catch {
+      // Not expected: `readActivity` answers every failure as an outcome, so only the session read
+      // could throw. The table shows the failure line rather than loading for ever (Codacy, pull
+      // request 26, review round 1).
+      if (live.current && mine === generation.current) {
+        setTable({ state: 'failed', message: TEXT.loadFailed });
+        requestFocus('status');
+      }
+    }
     if (live.current && outcome) requestFocus('status');
   }
 
   function apply(event) {
     event.preventDefault();
     const result = appliedFilters(form);
-    if (!result.ok) {
-      setFormError(TEXT.toBeforeFrom);
+    const unread = ['from', 'to'].filter((field) => dateInputs[field].current?.validity?.badInput
+      || (!result.ok && result.reason === 'badDate' && result.fields.includes(field)));
+    if (unread.length > 0) {
+      setFormError({ text: TEXT.badFilter, fields: unread });
       return;
     }
-    setFormError('');
+    if (!result.ok) {
+      setFormError({ text: TEXT.toBeforeFrom, fields: ['to'] });
+      return;
+    }
+    setFormError(null);
     readFresh(result.filters);
   }
 
   function clear() {
     setForm(EMPTY_FORM);
-    setFormError('');
+    setFormError(null);
     readFresh({});
   }
 
@@ -291,6 +322,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
     if (exportRun.current) return;
     const controller = new AbortController();
     exportRun.current = controller;
+    const mine = ++exportCount.current;
     const filters = { ...applied.current };
     setExported({ state: 'running', count: 0 });
     requestFocus('exportCancel');
@@ -315,12 +347,18 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
         // As the table's read (story 1.6's E1): the session is read, and a lost one opens its dialog;
         // a read that cannot be checked gives its own line.
         const lost = await (sessionLostNow.current?.(outcome.message) ?? Promise.resolve(null));
-        if (!live.current) return;
+        // A newer export started meanwhile owns the status, Cancel and focus (pull request 26, review round 1).
+        if (!live.current || mine !== exportCount.current) return;
         if (lost) setExported({ state: 'failed', message: exportFailedText(outcome, lost) });
       }
       // As the table's read (story 1.10's D-18): administrator_only puts the standard user's text in
       // place of the section, and both it and a changed account bring the session read.
-      if (outcome.kind === 'adminOnly') setTable({ state: 'adminOnly' });
+      // A table read still pending is dropped first, so its rows never come back over the text (pull
+      // request 26, review round 1).
+      if (outcome.kind === 'adminOnly') {
+        generation.current += 1;
+        setTable({ state: 'adminOnly' });
+      }
       if (outcome.kind === 'adminOnly' || outcome.kind === 'accountChanged') accountChangedNow.current?.();
     }
     if (focusBack) requestFocus('export');
@@ -353,7 +391,8 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
   const peopleFailed = people.state === 'failed';
   const peopleCapped = people.state === 'loaded' && people.accountsTruncated;
   const personHelp = [peopleFailed ? fieldIds.people : null, peopleCapped ? fieldIds.capped : null].filter(Boolean).join(' ') || undefined;
-  const dateHelp = (withError) => [fieldIds.hint, withError && formError ? fieldIds.error : null].filter(Boolean).join(' ');
+  const refused = (field) => Boolean(formError?.fields.includes(field));
+  const dateHelp = (field) => [fieldIds.hint, refused(field) ? fieldIds.error : null].filter(Boolean).join(' ');
 
   return (
     <section className="administration-section activity" aria-labelledby={headingId}>
@@ -383,18 +422,21 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
             </div>
             <div className="activity-field">
               <label htmlFor={fieldIds.from}>{TEXT.fromLabel}</label>
-              <input id={fieldIds.from} type="date" value={form.from} onChange={setField('from')} aria-describedby={dateHelp(false)}/>
+              <input
+                ref={dateInputs.from} id={fieldIds.from} type="date" value={form.from} onChange={setField('from')}
+                aria-describedby={dateHelp('from')} aria-invalid={refused('from') ? 'true' : undefined}
+              />
             </div>
             <div className="activity-field">
               <label htmlFor={fieldIds.to}>{TEXT.toLabel}</label>
               <input
-                id={fieldIds.to} type="date" value={form.to} onChange={setField('to')}
-                aria-describedby={dateHelp(true)} aria-invalid={formError ? 'true' : undefined}
+                ref={dateInputs.to} id={fieldIds.to} type="date" value={form.to} onChange={setField('to')}
+                aria-describedby={dateHelp('to')} aria-invalid={refused('to') ? 'true' : undefined}
               />
             </div>
           </div>
           <p id={fieldIds.hint} className="activity-hint">{TEXT.datesHint}</p>
-          {formError && <p id={fieldIds.error} className="activity-error" role="alert">{formError}</p>}
+          {formError && <p id={fieldIds.error} className="activity-error" role="alert">{formError.text}</p>}
           <div className="activity-buttons">
             <button type="submit" className="users-button">{TEXT.apply}</button>
             <button type="button" className="users-button secondary" onClick={clear}>{TEXT.clear}</button>

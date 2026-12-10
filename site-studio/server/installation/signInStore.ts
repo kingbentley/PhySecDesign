@@ -42,7 +42,7 @@ import type { Gate, GateInput } from "./gate";
 import { deploymentKeyField } from "./keyGuard";
 import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
-import type { ActivityLog } from "./activityLog";
+import { writeWaitEntry, type ActivityLog } from "./activityLog";
 
 // Sign-in storage in the installation object (story 1.3): sessions, the failure counts by email
 // key, by known address and by marker, the one-time sign-in tickets, and the identity row holding
@@ -1015,7 +1015,12 @@ export class SignInStore {
       // A wait rolls the counting step back, entry and all, so the wait's failure is written in a
       // step of its own, then the same refusal is thrown again (D-3).
       if (error instanceof OperationRefusal && error.code === "signin_wait" && logging) {
-        this.storage.transactionSync(() => this.recordSignInFailure(input.address, "wait", tried, decideAt));
+        // If that step fails, the wait refusal is still the answer (pull request 26, review round 1).
+        writeWaitEntry("signin", () => {
+          this.storage.transactionSync(() => {
+            this.recordSignInFailure(input.address, "wait", tried, decideAt);
+          });
+        });
       }
       throw error;
     }
@@ -1099,7 +1104,11 @@ export class SignInStore {
     const unchanged = user !== undefined && user.active === 1 && hashIdentity(user) === row.hash_identity;
     if (outcome !== "success") {
       // A wrong password on an active account whose ticket was live (story 1.14, D-3).
-      if (unchanged) this.storage.transactionSync(() => this.recordSignInFailure(address, "wrong_password", { id: user.id, name: user.name, email: user.email }, decideAt));
+      if (unchanged) {
+        this.storage.transactionSync(() => {
+          this.recordSignInFailure(address, "wrong_password", { id: user.id, name: user.name, email: user.email }, decideAt);
+        });
+      }
       throw new OperationRefusal("signin_failed");
     }
     if (!unchanged) throw new OperationRefusal("signin_failed");

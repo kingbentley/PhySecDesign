@@ -90,9 +90,8 @@ describe("the CSV export through the read route (criterion 16)", { timeout: 120_
     const rows = result.file.slice(1).split("\r\n").slice(1, -1);
     expect(rows).toHaveLength(1001);
     const named = rows.map((row) => /to Paged (\d+)\.,/.exec(row)?.[1]);
-    expect(new Set(named).size).toBe(1001);
-    // Newest first: the last entry appended is the first row.
-    expect(named[0]).toBe("1000");
-    expect(named[1000]).toBe("0");
+    // Newest first, each entry once and in its place, across both page boundaries: "1000" down to "0"
+    // (pull request 26, review round 1: two rows swapped at a boundary fail this).
+    expect(named).toEqual(Array.from({ length: 1001 }, (_, index) => String(1000 - index)));
   });
 });

@@ -304,8 +304,29 @@ describe("failures grouped by network address and minute (D-4; criterion 12's cl
       log.recordFailure(failure("192.0.2.7", "wrong_password"), T0 + 10 * SECOND);
       log.recordFailure(failure("192.0.2.7", "wrong_password"), T0 - 5 * SECOND);
     });
-    const [entry] = (await read(name)).entries;
-    expect(entry).toMatchObject({ at: iso(T0), lastAt: iso(T0 + 30 * SECOND), count: 4 });
+    // The step back to T0 + 10 s is within the entry's minute: it is raised and keeps its last time.
+    // The failure at T0 - 5 s is before the entry's first time: it is not grouped into that
+    // future-dated entry, but starts its own (pull request 26, review round 1), so a read to T0 finds it.
+    const { entries } = await read(name);
+    expect(entries.map((entry) => [entry.at, entry.lastAt, entry.count])).toEqual([
+      [iso(T0), iso(T0 + 30 * SECOND), 3],
+      [iso(T0 - 5 * SECOND), iso(T0 - 5 * SECOND), 1],
+    ]);
+    expect((await read(name, { to: T0 })).entries.map((entry) => entry.at)).toEqual([iso(T0 - 5 * SECOND)]);
+  });
+
+  it("Backward clock, then on (pull request 26, review round 1): after a failure dated before the open entry, a later one in the open entry's minute raises that entry, not the earlier one", async () => {
+    const name = "backward-then-on";
+    await inStep(name, (log) => {
+      log.recordFailure(failure("192.0.2.7", "wrong_password"), T0);
+      log.recordFailure(failure("192.0.2.7", "wrong_password"), T0 - 5 * SECOND);
+      log.recordFailure(failure("192.0.2.7", "wrong_password"), T0 + 40 * SECOND);
+    });
+    const { entries } = await read(name);
+    expect(entries.map((entry) => [entry.at, entry.lastAt, entry.count])).toEqual([
+      [iso(T0), iso(T0 + 40 * SECOND), 2],
+      [iso(T0 - 5 * SECOND), iso(T0 - 5 * SECOND), 1],
+    ]);
   });
 
   it("Accounts tried: 25 accounts and 3 unknown emails failing from one network address in a minute are one entry naming 20 accounts, counting 5 other accounts and 3 unknown addresses", async () => {
@@ -380,6 +401,21 @@ describe("the cap's overflow entries (D-4)", { timeout: 120_000 }, () => {
     expect(entries[0]).toMatchObject({ networkAddress: "203.0.113.9", count: 1, at: iso(T0 + 60_050), detail: { reasons: { unknown_address: 1 } } });
     const overflow = entries.filter((entry) => entry.networkAddress === null);
     expect(overflow.map((entry) => entry.count)).toEqual([1]);
+  });
+
+  it("does not raise an overflow entry dated after the failure (pull request 26, review round 1): a failure past the cap at an earlier time starts its own overflow entry; a later one raises the newest at or before it", async () => {
+    const name = "cap-overflow-backward";
+    await inStep(name, (log) => {
+      fillToCap(log);
+      log.recordFailure(failure("203.0.113.5", "wrong_password"), T0 + 15 * SECOND);
+      log.recordFailure(failure("203.0.113.6", "wrong_password"), T0 + 25 * SECOND);
+    });
+    const { entries } = await read(name, {}, null, 500);
+    const overflow = entries.filter((entry) => entry.networkAddress === null);
+    expect(overflow.map((entry) => [entry.at, entry.lastAt, entry.count])).toEqual([
+      [iso(T0 + 20 * SECOND), iso(T0 + 25 * SECOND), 2],
+      [iso(T0 + 15 * SECOND), iso(T0 + 15 * SECOND), 1],
+    ]);
   });
 
   it("gives an administrator recovery failure past the cap its own overflow entry, apart from the sign-in one", async () => {

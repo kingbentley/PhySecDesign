@@ -203,6 +203,22 @@ function refusedEntry(what: string): Error {
   return new Error(`The activity entry was refused: ${what}.`);
 }
 
+/**
+ * Writes a wait refusal's failure entry of `failure` (`signin` or `admin_recovery`) with `write`, in a
+ * step of its own (D-3, D-12), and keeps the refusal the answer when that write throws (pull request
+ * 26, review round 1): the wait was decided and nothing was changed, so the caller still gets its code
+ * and seconds. The failed write is logged as one line naming the event and the error's class only,
+ * never an entered value, an address or the error's text.
+ */
+export function writeWaitEntry(failure: FailureEvent, write: () => void): void {
+  try {
+    write();
+  } catch (error) {
+    const errorClass = error instanceof Error ? error.name : "unknown";
+    console.error(JSON.stringify({ event: "activity_entry_failed", object: "installation", failure, reason: "wait", error: errorClass }));
+  }
+}
+
 /** The latest time a JavaScript date holds (and so the read can answer). */
 const MAX_TIME_MS = 8_640_000_000_000_000;
 
@@ -257,7 +273,7 @@ export class ActivityLog {
   /**
    * Records one failed sign-in or administrator recovery attempt at `at` (D-4), in the caller's step.
    * The newest entry with the key `‹event›|‹network address key›` started less than 60 seconds before
-   * `at` is raised: its count, its last time (never moved back), the reason's count, and the account
+   * `at`, and not after it, is raised: its count, its last time (never moved back), the reason's count, and the account
    * tried (its row raised or added while fewer than 20 exist, else the detail's "other accounts").
    * Otherwise a new entry is started, if fewer than 100 failure entries were started in the last 60
    * seconds; otherwise the event's overflow entry of that minute is raised, or started.
@@ -276,7 +292,7 @@ export class ActivityLog {
     const tried = account?.success ? account.data : null;
 
     const windowStart = at - FAILURE_WINDOW_MS;
-    const open = this.openEntry(failureKey(failure.event, failure.networkAddress), windowStart);
+    const open = this.openEntry(failureKey(failure.event, failure.networkAddress), windowStart, at);
     if (open !== null) {
       this.raise(open, failure.reason, tried, at, windowStart);
       return;
@@ -294,15 +310,24 @@ export class ActivityLog {
       this.startFailure(failure.event, failure.networkAddress, failure.reason, tried, at);
       return;
     }
-    const overflow = this.openEntry(failureKey(failure.event, OVERFLOW_KEY), windowStart);
+    const overflow = this.openEntry(failureKey(failure.event, OVERFLOW_KEY), windowStart, at);
     if (overflow !== null) this.raise(overflow, failure.reason, tried, at, windowStart);
     else this.startFailure(failure.event, null, failure.reason, tried, at);
   }
 
-  /** The newest entry with the key first written after `windowStart`, or null. */
-  private openEntry(key: string, windowStart: number): number | null {
+  /**
+   * The newest entry with the key first written after `windowStart` and not after `at`, or null. An
+   * entry dated after `at` (the clock stepped back past its start) is not raised: the earlier failure
+   * starts its own entry, so a read up to its time finds it (pull request 26, review round 1).
+   */
+  private openEntry(key: string, windowStart: number, at: number): number | null {
     const row = this.sql
-      .exec<{ id: number }>(`SELECT id FROM ${ACTIVITY_LOG_TABLE} WHERE failure_key = ? AND at > ? ORDER BY at DESC, id DESC LIMIT 1`, key, windowStart)
+      .exec<{ id: number }>(
+        `SELECT id FROM ${ACTIVITY_LOG_TABLE} WHERE failure_key = ? AND at > ? AND at <= ? ORDER BY at DESC, id DESC LIMIT 1`,
+        key,
+        windowStart,
+        at,
+      )
       .toArray()[0];
     return row?.id ?? null;
   }

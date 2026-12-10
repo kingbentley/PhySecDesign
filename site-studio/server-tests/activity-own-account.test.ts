@@ -58,12 +58,28 @@ function ofKind(entries: ActivityEntry[], kind: ActivityEntry["kind"]): Activity
 
 const plainTime = (value: string) => `<${value}>`;
 
-/** The values among `values` that any stored column of either log table contains: none is the answer wanted. */
+const SIX_DIGITS = /^\d{6}$/;
+
+/**
+ * Whether `text` holds `value`: as a substring, or a six-digit code only as a whole token (D-15), so a
+ * code never matches inside an id by chance.
+ */
+function holds(text: string, value: string): boolean {
+  if (!SIX_DIGITS.test(value)) return text.includes(value);
+  return new RegExp(`(?<![A-Za-z0-9])${value}(?![A-Za-z0-9])`).test(text);
+}
+
+/**
+ * The values among `values` that any stored column of either log table contains: none is the answer
+ * wanted. A text cell is searched with `holds`; a number cell (ids, times, counts) matches only a
+ * value it equals whole, so a six-digit code never matches inside a time by chance (pull request 26,
+ * review round 1; D-15), yet a code stored as a number is still found.
+ */
 function storedValuesFound(stub: Installed["stub"], values: string[]): Promise<string[]> {
   return runInDurableObject(stub, (_instance, state) => {
     const sql = state.storage.sql;
-    const stored = JSON.stringify([sql.exec("SELECT * FROM activity_log").toArray(), sql.exec("SELECT * FROM activity_failure_accounts").toArray()]);
-    return values.filter((value) => stored.includes(value));
+    const cells = [...sql.exec("SELECT * FROM activity_log").toArray(), ...sql.exec("SELECT * FROM activity_failure_accounts").toArray()].flatMap((row) => Object.values(row));
+    return values.filter((value) => cells.some((cell) => (typeof cell === "string" ? holds(cell, value) : typeof cell === "number" && String(cell) === value)));
   });
 }
 
@@ -127,6 +143,24 @@ async function internalError(response: Response): Promise<void> {
   expect(response.status).toBe(500);
   expect(((await response.json()) as { error: { code: string } }).error.code).toBe("internal_error");
 }
+
+describe("The stored-value search (pull request 26, review round 1)", { timeout: 60_000 }, () => {
+  it("finds a six-digit code written in a text column, and not one that only an entry's time or id contains", async () => {
+    const dana = await gateAdministrator("activity-own:search");
+    // A time whose digits hold one code, and a name holding another as a word.
+    const at = 1_796_812_345_600;
+    await runInDurableObject(dana.installed.stub, (instance: Installation, state) =>
+      state.storage.transactionSync(() => {
+        instance.activityLog.append({ kind: "name_changed", actor: actorOf(dana) as never, detail: { from: dana.name, to: "Dana 654321" } }, at);
+      }),
+    );
+    expect(String(at)).toContain("123456");
+    expect(await storedValuesFound(dana.installed.stub, ["123456", "654321"])).toEqual(["654321"]);
+    // A longer value is still found as a substring, and a number cell's whole value as itself.
+    expect(await storedValuesFound(dana.installed.stub, ["Dana 6543"])).toEqual(["Dana 6543"]);
+    expect(await storedValuesFound(dana.installed.stub, [String(at)])).toEqual([String(at)]);
+  });
+});
 
 describe("My account's name (D-2, D-6; supports criterion 1)", { timeout: 60_000 }, () => {
   it("Own name: a change writes one name_changed entry, unmarked, the account acting with no subject and no viaAdministration, old and new names; the same name again writes nothing", async () => {
