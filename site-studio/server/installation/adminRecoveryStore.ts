@@ -25,7 +25,7 @@ import {
 import type { SignInStore } from "./signInStore";
 import type { TwoStepStore } from "./twoStepStore";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
-import type { ActivityLog } from "./activityLog";
+import { writeWaitEntry, type ActivityLog } from "./activityLog";
 
 // The administrator recovery code in the installation object (story 1.13, spec 2; D-3, D-4, D-5, D-6,
 // D-7, D-16, D-19). The object never receives or stores a code: the Worker compares the entered code
@@ -302,7 +302,12 @@ export class AdminRecoveryStore {
       });
     } catch (error) {
       if (error instanceof OperationRefusal && error.code === "admin_recovery_wait") {
-        this.storage.transactionSync(() => this.recordRecoveryFailure(input.address, "wait", now));
+        // If that step fails, the wait refusal is still the answer (pull request 26, review round 1).
+        writeWaitEntry("admin_recovery", () => {
+          this.storage.transactionSync(() => {
+            this.recordRecoveryFailure(input.address, "wait", now);
+          });
+        });
       }
       throw error;
     }

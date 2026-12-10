@@ -154,3 +154,5 @@ Layers: Blind Hunter (B), Edge Case Hunter (E), Verification Gap (V), each on `o
 | B10 (part) | Blind | No test of a deactivated administrator demoted (`demotesAny` without `demotes`) | low | This is existing story 1.9 and 1.11 behaviour, and the entry's flags use the same counts that "Sent links alone" tests | rejected |
 
 Patched 7 entries (B1 with E1, B4 with E3, V1, V2, B5, B8, B9's line width). Nothing deferred. No intent gap or bad spec, so no loopback.
+
+**Later ruling, 2026-12-10 (note added in pull request 26's review round 1; the frozen section above is unchanged):** the `invitation_issued` replacement sentence ("It replaces the earlier invitation to this email.") is now written only when a *live* earlier invitation to the email existed (not cancelled, not expired at the deciding time); every earlier row is still deleted. This overturns the triage ruling B2/E2 above and the frozen text's "when an earlier invitation to the email was deleted". See ruling #1 of story 1.14's whole-story review, `_bmad-output/implementation-artifacts/spec-1-14-whole-story-review-1.md` (Claude's, accepted on Kevin's instruction, 2026-12-10).

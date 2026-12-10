@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ADMIN_RECOVERY_CODE_LENGTH } from "../shared/adminRecovery";
 import { describeEntry, marksOf, type ActivityEntry } from "../shared/activity";
 import { ROUTES } from "../shared/routes";
@@ -272,6 +272,45 @@ describe("wrong codes and waits (D-4, D-12)", { timeout: 60_000 }, () => {
     // A matched attempt during the wait is counted and is no failure.
     await ticketAt(stub, code, T0 + 62 * SECOND, { matched: true });
     expect(ofKind(await entriesOf(stub), "admin_recovery_failed")).toHaveLength(2);
+  });
+
+  it("Recovery wait whose failure entry cannot be written (pull request 26, review round 1): the answer is still admin_recovery_wait with its seconds, and the log line names no entered value", async () => {
+    const stub = stubFor("wait-unwritten");
+    await seedUser(stub);
+    const code = secret();
+    for (let n = 0; n < 5; n += 1) await ticketAt(stub, code, T0 + n * SECOND);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const refused = await runInDurableObject(stub, async (instance: Installation) => {
+        const log = instance.activityLog;
+        const original = log.recordFailure.bind(log);
+        log.recordFailure = (failure, at) => {
+          if (failure.reason === "wait") throw new Error("disk full");
+          original(failure, at);
+        };
+        try {
+          await instance.adminRecovery.attempt(adminRecoveryAttemptInput.parse({ address: ADDRESS, matched: false, ...code }), T0 + 5 * SECOND);
+          return null;
+        } catch (error) {
+          const { code: refusal, retryAfterSeconds } = error as { code?: unknown; retryAfterSeconds?: unknown };
+          return { refusal, retryAfterSeconds };
+        } finally {
+          log.recordFailure = original;
+        }
+      });
+      expect(refused).not.toBeNull();
+      expect(refused!.refusal).toBe("admin_recovery_wait");
+      expect(typeof refused!.retryAfterSeconds).toBe("number");
+      expect(refused!.retryAfterSeconds as number).toBeGreaterThan(0);
+      const lines = logged.mock.calls.map((call) => call.map(String).join(" "));
+      expect(lines).toEqual([JSON.stringify({ event: "activity_entry_failed", object: "installation", failure: "admin_recovery", reason: "wait", error: "Error" })]);
+      for (const value of [ADDRESS, EMAIL, code.fingerprint, "disk full"]) expect(lines.join(" ")).not.toContain(value);
+    } finally {
+      logged.mockRestore();
+    }
+    // The refusal was not counted, and no wait entry was written.
+    const [entry] = ofKind(await entriesOf(stub), "admin_recovery_failed");
+    expect(entry).toMatchObject({ count: 5, detail: { reasons: { wrong_code: 5 } } });
   });
 });
 

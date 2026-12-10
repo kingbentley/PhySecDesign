@@ -3,8 +3,9 @@
 // The log's tables, and the constants that hold their names, appear only in
 // server/installation/activityLog.ts, which exports neither; that file holds, per table, exactly one
 // INSERT (no ON CONFLICT, OR REPLACE or REPLACE), only D-4's UPDATEs (each targeting one entry by id
-// and requiring its first time within the last minute), and no DELETE, DROP or ALTER. Each rule is
-// also shown to catch a planted breakage. The route sweep is in server-tests/activity-routes.test.ts.
+// and requiring its first time within the last minute: its whole predicate one of D-4's, and each
+// assignment one of the raise's), and no DELETE, DROP or ALTER. Each rule is also shown to catch a
+// planted breakage. The route sweep is in server-tests/activity-routes.test.ts.
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -48,6 +49,48 @@ function stringLiterals(text) {
   return code.match(/`(?:[^`\\]|\\.)*`|'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/gs) ?? [];
 }
 
+/**
+ * D-4's raises, whole (pull request 26, review round 1): per table, the only assignments an UPDATE may
+ * make and the only complete predicate it may have, whitespace collapsed. A predicate that merely
+ * begins with the right bound, or an assignment to any other column, is a finding.
+ */
+const PERMITTED_UPDATES = {
+  log: {
+    assignments: [
+      "count = count + 1",
+      "last_at = MAX(last_at, ?)",
+      "detail = json_set(detail, ?, COALESCE(json_extract(detail, ?), 0) + 1)",
+      "detail = json_set(detail, '$.otherAccounts', COALESCE(json_extract(detail, '$.otherAccounts'), 0) + 1)",
+    ],
+    predicate: "id = ? AND at > ?",
+  },
+  accounts: {
+    assignments: ["count = count + 1"],
+    predicate: "entry_id = ? AND account_id = ? AND entry_id IN (SELECT id FROM ${ACTIVITY_LOG_TABLE} WHERE id = ? AND at > ?)",
+  },
+};
+
+/** A literal's text without its quotes, whitespace collapsed. */
+const collapsed = (literal) => literal.slice(1, -1).replace(/\s+/g, " ").trim();
+
+/** The top-level comma-separated parts of an assignment list (commas inside parentheses are not split). */
+function assignmentsOf(list) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < list.length; index += 1) {
+    const char = list[index];
+    if (char === "(") depth += 1;
+    else if (char === ")") depth -= 1;
+    else if (char === "," && depth === 0) {
+      parts.push(list.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  parts.push(list.slice(start).trim());
+  return parts;
+}
+
 /** What the log's file breaks of D-14's rules, as a list of findings; empty when it keeps them all. */
 function logFileFindings(text) {
   const findings = [];
@@ -79,11 +122,20 @@ function logFileFindings(text) {
     }
     if (/\bUPDATE\b/i.test(statement)) {
       if (!/\bUPDATE\s+\$\{ACTIVITY_(LOG|FAILURE_ACCOUNTS)_TABLE\}/.test(statement)) findings.push("an UPDATE of an unnamed table");
-      // D-4's raise: one entry by its id, and only while its first time is within the last minute.
-      if (!/\bWHERE\b[\s\S]*\bid\s*=\s*\?\s+AND\s+at\s*>\s*\?/.test(statement)) findings.push("an UPDATE without the entry's id and the minute's bound");
-      // An account row is raised only as one account's row of one entry.
       const accountRows = /\bUPDATE\s+(\$\{ACTIVITY_FAILURE_ACCOUNTS_TABLE\}|activity_failure_accounts\b)/.test(statement);
-      if (accountRows && !/\bentry_id\s*=\s*\?\s+AND\s+account_id\s*=\s*\?/.test(statement)) findings.push("an account-rows UPDATE not by its entry and account");
+      const permitted = PERMITTED_UPDATES[accountRows ? "accounts" : "log"];
+      const parts = /^UPDATE\s+\S+\s+SET\s+(.+?)(?:\s+WHERE\s+(.+))?$/i.exec(collapsed(statement));
+      const predicate = parts?.[2] ?? null;
+      if (accountRows) {
+        // An account row is raised only as one account's row of one entry, that entry by its id within its minute.
+        if (predicate !== permitted.predicate) findings.push("an account-rows UPDATE not by its entry and account");
+      } else if (predicate !== permitted.predicate) {
+        // D-4's raise: one entry by its id, and only while its first time is within the last minute.
+        findings.push("an UPDATE without the entry's id and the minute's bound");
+      }
+      // Only the raise's own assignments: the counts, the last time and the detail's counters.
+      const assignments = parts ? assignmentsOf(parts[1]) : [""];
+      if (assignments.some((assignment) => !permitted.assignments.includes(assignment))) findings.push("an UPDATE assigning what D-4 does not raise");
     }
   }
   // The bound passed to every UPDATE is the deciding time less one minute (D-4).
@@ -153,5 +205,30 @@ describe("The activity log is append-only: the sources (D-14, criterion 12)", ()
     assert.ok(!everyAccountFindings.includes("an UPDATE without the entry's id and the minute's bound"));
     const longer = logFile.replace(/const\s+FAILURE_WINDOW_MS\s*=\s*60_000\s*;/, "const FAILURE_WINDOW_MS = 3_600_000;");
     assert.ok(logFileFindings(longer).includes("a failure window other than 60 seconds"));
+  });
+
+  it("would catch a raise that assigns another column, though no UPDATE is added (pull request 26, review round 1)", () => {
+    const updates = (text) => stringLiterals(text).filter((statement) => /\bUPDATE\b/i.test(statement)).length;
+    // The entry's raise also editing its project name.
+    const renamed = logFile.replace("SET count = count + 1, last_at = MAX(last_at, ?)", "SET count = count + 1, project_name = ?, last_at = MAX(last_at, ?)");
+    assert.notEqual(renamed, logFile);
+    assert.equal(updates(renamed), 3);
+    assert.deepEqual(logFileFindings(renamed), ["an UPDATE assigning what D-4 does not raise"]);
+    // An account row's raise also editing its name.
+    const accountRenamed = logFile.replace("UPDATE ${ACTIVITY_FAILURE_ACCOUNTS_TABLE} SET count = count + 1", "UPDATE ${ACTIVITY_FAILURE_ACCOUNTS_TABLE} SET count = count + 1, name = ?");
+    assert.notEqual(accountRenamed, logFile);
+    assert.equal(updates(accountRenamed), 3);
+    assert.deepEqual(logFileFindings(accountRenamed), ["an UPDATE assigning what D-4 does not raise"]);
+  });
+
+  it("would catch a predicate widened after the right bound, on an entry's raise or an account row's (pull request 26, review round 1)", () => {
+    // `OR failure_key IS NULL` also selects every entry that is not a failure (D-14).
+    const widened = logFile.replace("WHERE id = ? AND at > ?`", "WHERE id = ? AND at > ? OR failure_key IS NULL`");
+    assert.notEqual(widened, logFile);
+    assert.deepEqual(logFileFindings(widened), ["an UPDATE without the entry's id and the minute's bound"]);
+    // The account rows' subquery widened to every entry.
+    const widenedRows = logFile.replace("WHERE id = ? AND at > ?)`", "WHERE id = ? AND at > ? OR 1 = 1)`");
+    assert.notEqual(widenedRows, logFile);
+    assert.deepEqual(logFileFindings(widenedRows), ["an account-rows UPDATE not by its entry and account"]);
   });
 });

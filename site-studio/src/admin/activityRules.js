@@ -49,13 +49,19 @@ export function dayAfter(value) {
 /**
  * The filters the read is sent with, from the form `{ person, group, from, to }` (the select values,
  * empty for Everyone and All kinds, and the date fields' values): `{ ok: true, filters }`, holding
- * only what is set, with `from` and `to` as ISO 8601 instants; or `{ ok: false, reason:
- * 'toBeforeFrom' }` when To's day is before From's, so the page shows its line and reads nothing.
+ * only what is set, with `from` and `to` as ISO 8601 instants; `{ ok: false, reason: 'badDate',
+ * fields }` when a date field holds a value that is not a day this page reads (a year of five digits,
+ * which a date field can hold; pull request 26, review round 1), naming the fields, `from` before
+ * `to`: an empty field is no date, but a value the page cannot use is never read as none; or
+ * `{ ok: false, reason: 'toBeforeFrom' }` when To's day is before From's. Either refusal shows its
+ * line, and nothing is read.
  */
 export function appliedFilters(form) {
   const filters = {};
   if (form.person) filters.person = form.person;
   if (form.group) filters.group = form.group;
+  const unusable = ['from', 'to'].filter((field) => typeof form[field] === 'string' && form[field] !== '' && fieldDate(form[field]) === null);
+  if (unusable.length > 0) return { ok: false, reason: 'badDate', fields: unusable };
   const from = dayStart(form.from);
   const to = dayAfter(form.to);
   if (from && to && to <= from) return { ok: false, reason: 'toBeforeFrom' };

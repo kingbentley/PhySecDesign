@@ -282,16 +282,39 @@ async function failedSignIn(browser, origin, testInfo, email, password) {
   return address.replace(/::1$/, "::/64");
 }
 
-/** The viewer's today and tomorrow as date fields take them (YYYY-MM-DD), and today as the Time cell writes it. */
-function days(page) {
-  return page.evaluate(() => {
+/**
+ * The viewer's today and tomorrow as date fields take them (YYYY-MM-DD), and today as the Time cell
+ * writes it; with `at` (an ISO 8601 instant), that instant's day and the day after it instead, in the
+ * browser's time zone.
+ */
+function days(page, at = null) {
+  return page.evaluate((instant) => {
     const field = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-    const now = new Date();
+    const now = instant === null ? new Date() : new Date(instant);
     const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
     const parts = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" }).formatToParts(now);
     const part = (type) => parts.find((item) => item.type === type).value;
     return { today: field(now), tomorrow: field(tomorrow), todayText: `${part("day")} ${part("month")} ${part("year")}` };
-  });
+  }, at);
+}
+
+/** The first time of the newest `signed_in` entry of the browser's own account, through the read route. */
+async function ownSignInAt(page, origin) {
+  const { accountId } = await (await page.request.get(`${origin}/api/v1/session`, { headers: APP })).json();
+  const reply = await page.request.get(`${origin}${ACTIVITY_READ}?person=${encodeURIComponent(accountId)}&limit=100`, { headers: APP });
+  expect(reply.status(), "the log read for the browser's own account").toBe(200);
+  const signedIn = (await reply.json()).entries.find((entry) => entry.kind === "signed_in" && entry.actor.id === accountId);
+  expect(signedIn, "the browser's own sign-in entry").toBeTruthy();
+  return signedIn.at;
+}
+
+/** Sets a date field's value as a person's entry would, a value the field holds but Playwright's fill would refuse. */
+function setDateValue(field, value) {
+  return field.evaluate((input, next) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, next);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }, value);
 }
 
 // Mocked entries (D-8's reply shape, shared/activity.ts): `name_changed` entries one second apart.
@@ -466,7 +489,9 @@ test("Dates: From today and To today show today's entries; From tomorrow shows N
   const admin = await administratorFor(playwright, origin, "dates", testInfo);
   await signIn(page, origin, admin);
   await openActivity(page, origin);
-  const { today, tomorrow, todayText } = await days(page);
+  // The day of this sign-in's entry, and the day after it, in the browser's time zone: not the day
+  // this line runs, which is later than the entry's after a midnight (pull request 26, review round 1).
+  const { today, tomorrow, todayText } = await days(page, await ownSignInAt(page, origin));
   await fromField(page).fill(today);
   await toField(page).fill(today);
   await applyAndWait(page);
@@ -494,6 +519,58 @@ test("To before From: Apply shows the page's line and sends no read", async ({ p
   await expect(page.getByText(TO_BEFORE_FROM, { exact: true })).toBeVisible();
   await expect(toField(page)).toHaveAttribute("aria-invalid", "true");
   // The table already shown stays, and nothing is read.
+  await expect(table(page)).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(reads).toEqual([]);
+});
+
+test("Unusable date (pull request 26, review round 1): a From holding a five-digit year shows the refused-filter line on From and sends no read; Export CSV still exports with the filters applied before", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "baddate", testInfo);
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect(table(page)).toBeVisible();
+  const { today } = await days(page);
+  const applies = watchReads(page, ACTIVITY_READ);
+  await fromField(page).fill(today);
+  await applyAndWait(page);
+  const appliedFrom = applies.at(-1).get("from");
+  expect(appliedFrom).toBeTruthy();
+  const reads = watchReads(page, ACTIVITY_READ);
+  await setDateValue(fromField(page), "10000-01-01");
+  await expect(fromField(page)).toHaveValue("10000-01-01");
+  await applyButton(page).click();
+  await expect(page.getByText(BAD_FILTER, { exact: true })).toBeVisible();
+  await expect(fromField(page)).toHaveAttribute("aria-invalid", "true");
+  await expect(toField(page)).not.toHaveAttribute("aria-invalid", "true");
+  // The table already shown stays, and nothing is read.
+  await expect(table(page)).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(reads).toEqual([]);
+  // The export reads with the filters applied before, never without a date.
+  const downloading = page.waitForEvent("download");
+  await exportButton(page).click();
+  await downloading;
+  await expect(exportStatus(page)).toHaveText(/^Exported [\d,]+ entr(y|ies)\.$/);
+  const exports = reads.filter((query) => query.get("limit") === "500");
+  expect(exports.length).toBeGreaterThan(0);
+  expect(exports.map((query) => query.get("from"))).toEqual(exports.map(() => appliedFrom));
+});
+
+test("Part of a date (pull request 26, review round 1; Chromium, whose date field takes typed parts): a From holding only a month answers no value; Apply shows the refused-filter line on From and sends no read", async ({ page, playwright }, testInfo) => {
+  test.skip(testInfo.project.name !== "chromium", "The iPhone's date field is set through its picker, never part by part.");
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "partdate", testInfo);
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect(table(page)).toBeVisible();
+  await fromField(page).click();
+  await page.keyboard.type("12");
+  expect(await fromField(page).evaluate((input) => [input.value, input.validity.badInput])).toEqual(["", true]);
+  const reads = watchReads(page, ACTIVITY_READ);
+  await applyButton(page).click();
+  await expect(page.getByText(BAD_FILTER, { exact: true })).toBeVisible();
+  await expect(fromField(page)).toHaveAttribute("aria-invalid", "true");
   await expect(table(page)).toBeVisible();
   await page.waitForLoadState("networkidle");
   expect(reads).toEqual([]);
@@ -995,9 +1072,13 @@ test("Download (criteria 10 and 15): an account renamed to begin with = and filt
   await expect(rows(page)).toHaveCount(3);
   const shown = await tableRows(page);
   const reads = watchReads(page, ACTIVITY_READ);
+  // The file is named on the browser's day as the download starts: the day before the click and the
+  // day after the download are both allowed, and they differ only when midnight fell between them
+  // (pull request 26, review round 1).
+  const before = (await days(page)).today;
   const { name, records } = await exportAndRead(page);
-  const { today } = await days(page);
-  expect(name).toBe(`activity-log-${today}.csv`);
+  const after = (await days(page)).today;
+  expect([...new Set([before, after])].map((day) => `activity-log-${day}.csv`)).toContain(name);
   await expect(exportStatus(page)).toHaveText("Exported 3 entries.");
   await expect(exportButton(page)).toBeEnabled();
   // The export read with the filters applied, 500 entries a request.
@@ -1176,6 +1257,91 @@ test("Refused export, signed out (review round 1): an export read refused not_si
   await expect(exportStatus(page)).toHaveText(/^The export stopped: .+\. Nothing was saved\.$/);
   await expect(page.locator(".activity-export button", { hasText: "Cancel" })).toHaveCount(0);
   expect(downloads.count, "nothing was saved").toBe(0);
+});
+
+test("Two exports (mocked; pull request 26, review round 1): a refused export's session read that answers late, after a second export started, leaves the second running with its Cancel, and it finishes", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "twoexports", testInfo);
+  const entries = mockPage(1, 2);
+  let exportReads = 0;
+  let releaseSecond = null;
+  const secondHeld = new Promise((resolve) => { releaseSecond = resolve; });
+  await page.route(isPath(ACTIVITY_READ), async (route) => {
+    if (!isExportRead(route.request().url())) return route.fulfill(jsonReply({ entries, next: null }));
+    exportReads += 1;
+    // The first export is refused as signed out; the second is held, then answered.
+    if (exportReads === 1) return route.fulfill(jsonReply({ error: { code: "not_signed_in", message: "Sign in again to continue." } }, 401));
+    await secondHeld;
+    return route.fulfill(jsonReply({ entries, next: null }));
+  });
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect(rows(page)).toHaveCount(2);
+  // The refusal's session read is held, then gets no answer: the read cannot be checked, so the first
+  // export's line is set again with the refusal's own message, and no dialog opens.
+  let holdSession = true;
+  let releaseSession = null;
+  const sessionHeld = new Promise((resolve) => { releaseSession = resolve; });
+  let sessionSeen = false;
+  await page.route(isPath("/api/v1/session"), async (route) => {
+    if (!holdSession) return route.continue();
+    sessionSeen = true;
+    await sessionHeld;
+    return route.abort("connectionreset");
+  });
+  const downloads = countDownloads(page);
+  await exportButton(page).click();
+  await expect(exportStatus(page)).toHaveText(/^The export stopped: .+\. Nothing was saved\.$/);
+  await expect.poll(() => sessionSeen, { message: "the refusal's session read was sent" }).toBe(true);
+  // The second export starts while the first one's session read is still out.
+  await exportButton(page).click();
+  await expect(exportStatus(page)).toHaveText("Exporting… 0 entries");
+  await expect(cancelExportButton(page)).toBeVisible();
+  holdSession = false;
+  const sessionFailed = page.waitForEvent("requestfailed", (request) => isPath("/api/v1/session")(request.url()));
+  releaseSession();
+  await sessionFailed;
+  // The page's handler of that failure runs after the event; give it time to have run.
+  await page.waitForTimeout(1_000);
+  await expect(endedDialog(page)).toHaveCount(0);
+  // The first export's late line changed nothing of the second's.
+  await expect(exportStatus(page)).toHaveText("Exporting… 0 entries");
+  await expect(cancelExportButton(page)).toBeVisible();
+  releaseSecond();
+  await expect(exportStatus(page)).toHaveText("Exported 2 entries.");
+  await expect.poll(() => downloads.count, { message: "the second export was saved" }).toBe(1);
+  await page.unroute(isPath("/api/v1/session"));
+  await page.unroute(isPath(ACTIVITY_READ));
+});
+
+test("Refused export over a pending read (mocked; pull request 26, review round 1): an export refused administrator_only while Apply's read is out keeps the standard user's text when that read answers later", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "exportoverread", testInfo);
+  let holdTable = false;
+  let releaseTable = null;
+  const tableHeld = new Promise((resolve) => { releaseTable = resolve; });
+  await page.route(isPath(ACTIVITY_READ), async (route) => {
+    if (isExportRead(route.request().url())) return route.fulfill(jsonReply({ error: { code: "administrator_only", message: ADMIN_ONLY } }, 403));
+    if (holdTable) await tableHeld;
+    return route.fulfill(jsonReply({ entries: [mockEntry(1, "Late rows")], next: null }));
+  });
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect(rows(page)).toHaveCount(1);
+  // Apply's read is held; the export is refused meanwhile.
+  holdTable = true;
+  const tableAnswered = page.waitForResponse((response) => isPath(ACTIVITY_READ)(response.url()) && !isExportRead(response.url()));
+  await applyButton(page).click();
+  await expect(statusLine(page)).toHaveText("Loading activity…");
+  await exportButton(page).click();
+  await expect(activitySection(page).getByText(STANDARD_ONLY, { exact: true })).toBeVisible();
+  // Apply's read answers now, with rows: they are not shown.
+  releaseTable();
+  await tableAnswered;
+  await page.waitForTimeout(500);
+  await expect(activitySection(page).getByText(STANDARD_ONLY, { exact: true })).toBeVisible();
+  await expect(table(page)).toHaveCount(0);
+  await page.unroute(isPath(ACTIVITY_READ));
 });
 
 test("Refused export, demoted (review round 1): an export read refused administrator_only puts the standard user's text in place of the section and reads the session; nothing is saved", async ({ page, playwright }, testInfo) => {

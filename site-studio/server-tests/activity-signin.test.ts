@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { describeEntry, type ActivityEntry } from "../shared/activity";
 import { ROUTES } from "../shared/routes";
 import { normalisePassword } from "../shared/setup";
@@ -279,6 +279,44 @@ describe("failed sign-ins in the store (D-3, D-4; criteria 7, 8, 14)", { timeout
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({ count: 6, accounts: [], detail: { reasons: { unknown_address: 5, wait: 1 } } });
     expect((await storedLogText(stubFor(name))).toLowerCase()).not.toContain("guess");
+  });
+
+  it("Wait whose failure entry cannot be written (pull request 26, review round 1): the answer is still signin_wait with its seconds, and the log line names no entered value", async () => {
+    const name = "wait-unwritten";
+    await seedUser(name, ANA);
+    for (let index = 0; index < 5; index += 1) await triedAt(name, ANA.email, "failure", T0 + index * SECOND);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const refused = await runInDurableObject(stubFor(name), async (instance: Installation) => {
+        const log = instance.activityLog;
+        const original = log.recordFailure.bind(log);
+        log.recordFailure = (failure, at) => {
+          if (failure.reason === "wait") throw new Error("disk full");
+          original(failure, at);
+        };
+        try {
+          await instance.signIn.attempt({ email: ANA.email, address: OTHER_ADDRESS, cookies: {} }, T0 + 5 * SECOND);
+          return null;
+        } catch (error) {
+          const { code, retryAfterSeconds } = error as { code?: unknown; retryAfterSeconds?: unknown };
+          return { code, retryAfterSeconds };
+        } finally {
+          log.recordFailure = original;
+        }
+      });
+      expect(refused).not.toBeNull();
+      expect(refused!.code).toBe("signin_wait");
+      expect(typeof refused!.retryAfterSeconds).toBe("number");
+      expect(refused!.retryAfterSeconds as number).toBeGreaterThan(0);
+      const lines = logged.mock.calls.map((call) => call.map(String).join(" "));
+      expect(lines).toEqual([JSON.stringify({ event: "activity_entry_failed", object: "installation", failure: "signin", reason: "wait", error: "Error" })]);
+      for (const value of [ANA.email, ANA.name, OTHER_ADDRESS, "disk full"]) expect(lines.join(" ")).not.toContain(value);
+    } finally {
+      logged.mockRestore();
+    }
+    // No wait entry: only the five wrong passwords' entry.
+    const entries = await entriesOf(stubFor(name));
+    expect(entries.map((entry) => [entry.networkAddress, entry.count])).toEqual([[ADDRESS, 5]]);
   });
 
   it("The pairing recordFailure is given (it enforces none itself): unknown_address and an unknown email's wait pass account null; wrong_password, deactivated and a matched email's wait, deactivated included, pass the matched account", async () => {

@@ -488,16 +488,21 @@ describe("describeEntry and marksOf (D-7, D-10): every kind and variant of wordi
 
 describe("the kinds, groups and reasons (D-4, D-7)", () => {
   it("are the seven groups, in the Kind filter's order, each kind in exactly one", () => {
+    // Each group's kinds, as wording.md's table of entries assigns them (D-7), in that table's order;
+    // not only each group's size (pull request 26, review round 1).
     assert.deepEqual(
-      ACTIVITY_GROUPS.map((group) => [group.label, group.kinds.length]),
+      ACTIVITY_GROUPS.map((group) => [group.label, group.kinds]),
       [
-        ["Sign-ins and sign-outs", 4],
-        ["Failed sign-ins", 1],
-        ["Passwords and two-step verification", 8],
-        ["Invitations and reset links", 5],
-        ["Accounts and roles", 6],
-        ["Projects and members", 4],
-        ["Administrator recovery", 3],
+        ["Sign-ins and sign-outs", ["signed_in", "signed_out", "signed_out_elsewhere", "signed_out_everywhere"]],
+        ["Failed sign-ins", ["signin_failed"]],
+        [
+          "Passwords and two-step verification",
+          ["password_changed", "password_reset", "recovery_codes_renewed", "two_step_on", "two_step_off", "two_step_reset", "two_step_required", "two_step_not_required"],
+        ],
+        ["Invitations and reset links", ["invitation_issued", "invitation_accepted", "invitation_cancelled", "reset_link_issued", "reset_link_cancelled"]],
+        ["Accounts and roles", ["setup_completed", "name_changed", "email_changed", "role_changed", "account_deactivated", "account_reactivated"]],
+        ["Projects and members", ["project_created", "member_added", "member_role_changed", "member_removed"]],
+        ["Administrator recovery", ["admin_recovery_failed", "admin_recovery_issued", "admin_recovery_used"]],
       ],
     );
     const grouped = ACTIVITY_GROUPS.flatMap((group) => group.kinds);

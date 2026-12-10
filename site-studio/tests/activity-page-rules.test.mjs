@@ -73,6 +73,18 @@ describe("Daylight saving (unit): From and To on a 23-hour and a 25-hour day are
   });
 });
 
+describe("A date the page cannot use (unit; pull request 26, review round 1)", () => {
+  test("a five-digit year, which a date field can hold, is refused, never read as no date; an empty field is no date", () => {
+    inZone("America/New_York");
+    assert.deepEqual(appliedFilters({ person: "", group: "", from: "10000-01-01", to: "" }), { ok: false, reason: "badDate", fields: ["from"] });
+    assert.deepEqual(appliedFilters({ person: "", group: "", from: "", to: "10000-01-01" }), { ok: false, reason: "badDate", fields: ["to"] });
+    assert.deepEqual(appliedFilters({ person: "acct-1", group: "", from: "10000-01-01", to: "2026-02-30" }), { ok: false, reason: "badDate", fields: ["from", "to"] });
+    // Before To-before-From: a later unusable From is refused for what it is.
+    assert.deepEqual(appliedFilters({ person: "", group: "", from: "2026-12-10", to: "10000-01-01" }), { ok: false, reason: "badDate", fields: ["to"] });
+    assert.deepEqual(appliedFilters({ person: "", group: "", from: "", to: "" }), { ok: true, filters: {} });
+  });
+});
+
 describe("To before From (unit)", () => {
   test("stopped on the page: no filters to read with", () => {
     inZone("America/New_York");
