@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import { SECOND, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
@@ -875,4 +876,321 @@ test("Promoted before a refusal, refused again (mocked): when the read after a s
   expect(held, "no further read").toBe(2);
   await expect(section.getByText(STANDARD_ONLY, { exact: true })).toBeVisible();
   await page.unroute(isPath(ACTIVITY_READ));
+});
+
+// The CSV export (story 1.14, spec 5; D-11, D-18, D-19; criteria 10 and 15). Real entries reach the
+// downloaded file through the real read; the paging, a failure, a cancel and a slow read are answered
+// by `page.route`. The file's times are UTC (D-19) and the table's the viewer's, so rows are matched
+// by each row's instant and the Detail with its times set aside.
+const EXPORT_HEADER = ["Time (UTC)", "Last time (UTC)", "Who", "Via", "What", "Detail", "Account", "Account's email", "Project", "Network address", "Count", "Marks"];
+const EXPORT_CANCELLED = "Export cancelled. Nothing was saved.";
+const EXPORT_FAILED = "The export stopped: Activity could not be loaded. Check the connection and try again. Nothing was saved.";
+const exportButton = (page) => page.getByRole("button", { name: "Export CSV" });
+const cancelExportButton = (page) => page.getByRole("button", { name: "Cancel", exact: true });
+const exportStatus = (page) => page.locator(".activity-export-status");
+const isExportRead = (url) => isPath(ACTIVITY_READ)(url) && new URL(url).searchParams.get("limit") === "500";
+
+/** RFC 4180's records: quoted cells, doubled quotes, CRLF between records. */
+function parseCsv(text) {
+  const records = [];
+  let record = [];
+  let cell = "";
+  let quoted = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (quoted) {
+      if (char === "\"" && text[index + 1] === "\"") {
+        cell += "\"";
+        index += 1;
+      } else if (char === "\"") quoted = false;
+      else cell += char;
+    } else if (char === "\"") quoted = true;
+    else if (char === ",") {
+      record.push(cell);
+      cell = "";
+    } else if (char === "\r" && text[index + 1] === "\n") {
+      record.push(cell);
+      records.push(record);
+      record = [];
+      cell = "";
+      index += 1;
+    } else cell += char;
+  }
+  if (cell !== "" || record.length > 0) {
+    record.push(cell);
+    records.push(record);
+  }
+  return records;
+}
+
+/** Presses Export CSV and answers the download's name and records; checks the byte-order mark, CRLF and the header. */
+async function exportAndRead(page) {
+  const downloading = page.waitForEvent("download");
+  await exportButton(page).click();
+  const download = await downloading;
+  const bytes = await readFile(await download.path());
+  expect([...bytes.subarray(0, 3)], "UTF-8's byte-order mark").toEqual([0xef, 0xbb, 0xbf]);
+  const text = bytes.subarray(3).toString("utf8");
+  expect(text.endsWith("\r\n")).toBe(true);
+  expect(/[^\r]\n/.test(text), "every line ends with CRLF").toBe(false);
+  const [header, ...records] = parseCsv(text);
+  expect(header).toEqual(EXPORT_HEADER);
+  return { name: download.suggestedFilename(), records };
+}
+
+/** Every row of the table: its instant, Who, What, marks and Detail. */
+async function tableRows(page) {
+  const count = await rows(page).count();
+  const read = [];
+  for (let index = 0; index < count; index += 1) {
+    const row = rows(page).nth(index);
+    read.push({ at: await row.locator("time").getAttribute("datetime"), ...(await rowText(row)) });
+  }
+  return read;
+}
+
+const localTimes = /\d{1,2} [A-Z][a-z]+ \d{4}, \d{2}:\d{2}:\d{2}/g;
+const utcTimes = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z/g;
+const utcSeconds = (iso) => new Date(iso).toISOString().replace(/\.\d{3}Z$/, "Z");
+
+/** Counts the page's downloads from now on. */
+function countDownloads(page) {
+  const seen = { count: 0 };
+  page.on("download", () => {
+    seen.count += 1;
+  });
+  return seen;
+}
+
+/** Keeps the signal of each export read the page sends (`limit=500`), so a test can see it aborted. */
+async function watchExportSignals(page) {
+  await page.addInitScript(() => {
+    const original = window.fetch;
+    window.__exportSignals = [];
+    window.fetch = (input, init) => {
+      if (String(input).includes("/api/v1/activity?") && String(input).includes("limit=500")) window.__exportSignals.push(init?.signal);
+      return original(input, init);
+    };
+  });
+}
+
+const exportSignalsAborted = (page) => page.evaluate(() => window.__exportSignals.map((signal) => Boolean(signal?.aborted)));
+
+test("Download (criteria 10 and 15): an account renamed to begin with = and filtered to; the file's rows match the table's, in UTC, and its cells beginning = begin '=", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "download", testInfo);
+  const person = { email: emailFor("downloadperson", testInfo), name: nameFor("Download Person", testInfo) };
+  const formula = `=HYPERLINK("x") ${nameFor("Formula", testInfo)}`;
+  await signIn(page, origin, admin);
+  const api = await browserApi(page, origin);
+  const link = await api.invite({ ...person, role: "standard" });
+  await accept(playwright, origin, link, person.name);
+  await api.rename(person.email, formula);
+  // Recorded with the new name: its Account cell, and its Detail's account, begin with =.
+  await api.setRole(person.email, "administrator");
+  await openActivity(page, origin);
+  await expect.poll(() => rows(page).count()).toBeGreaterThan(1);
+  await personField(page).selectOption({ label: `${formula} (${person.email})` });
+  await applyAndWait(page);
+  await expect(rows(page)).toHaveCount(3);
+  const shown = await tableRows(page);
+  const reads = watchReads(page, ACTIVITY_READ);
+  const { name, records } = await exportAndRead(page);
+  const { today } = await days(page);
+  expect(name).toBe(`activity-log-${today}.csv`);
+  await expect(exportStatus(page)).toHaveText("Exported 3 entries.");
+  await expect(exportButton(page)).toBeEnabled();
+  // The export read with the filters applied, 500 entries a request.
+  const personId = await api.idOf(person.email);
+  expect(reads.map((query) => [query.get("person"), query.get("limit")])).toEqual([[personId, "500"]]);
+  expect(records).toHaveLength(shown.length);
+  records.forEach((record, index) => {
+    const row = shown[index];
+    expect(record).toHaveLength(EXPORT_HEADER.length);
+    const [at, , who, , what, detail, , , , , , marks] = record;
+    expect(at).toBe(utcSeconds(row.at));
+    expect(who.replace(/^'(?=[=+\-@])/, "")).toBe(row.who);
+    expect(what).toBe(row.what);
+    expect(marks).toBe(row.marks.join("; "));
+    expect(detail.replace(utcTimes, "‹time›")).toBe(row.detail.replace(localTimes, "‹time›"));
+  });
+  // The role change, newest: its Account cell is the formula name, guarded.
+  const [role] = records;
+  expect(role[4]).toBe("Installation role changed");
+  expect(role[6]).toBe(`'${formula}`);
+  expect(role[7]).toBe(person.email);
+  expect(role[11]).toBe("Administrative change");
+  // No cell of the file begins with a formula character unguarded.
+  for (const record of records) for (const cell of record) expect(/^[=+\-@\t\r]/.test(cell), cell).toBe(false);
+});
+
+test("Filtered download (criterion 10): Kind = Failed sign-ins exports only failures", async ({ page, browser, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "filtereddownload", testInfo);
+  const address = await failedSignIn(browser, origin, testInfo, admin.email, WRONG_PASSWORD);
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect.poll(() => rows(page).count()).toBeGreaterThan(1);
+  const reads = watchReads(page, ACTIVITY_READ);
+  await kindField(page).selectOption({ label: "Failed sign-ins" });
+  await applyAndWait(page);
+  const group = reads.at(-1).get("group");
+  expect(group).not.toBeNull();
+  // An edit to the form that is not applied does not reach the export.
+  await kindField(page).selectOption({ label: "Accounts and roles" });
+  const { records } = await exportAndRead(page);
+  expect(records.length).toBeGreaterThan(0);
+  expect(new Set(records.map((record) => record[4]))).toEqual(new Set(["Failed sign-in"]));
+  expect(new Set(records.map((record) => record[11]))).toEqual(new Set(["Failed"]));
+  expect(records.some((record) => record[2] === address && record[6] === admin.name && record[7] === admin.email)).toBe(true);
+  const exportReads = reads.filter((query) => query.get("limit") === "500");
+  expect(exportReads.length).toBeGreaterThan(0);
+  for (const query of exportReads) expect(query.get("group")).toBe(group);
+});
+
+test("Snapshot (mocked): Apply pressed during an export; every export read carries the filters of the start, and the file holds every page", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "snapshot", testInfo);
+  const first = mockPage(1, 2);
+  const second = mockPage(3, 3);
+  const firstHeld = gate();
+  await page.route(isPath(ACTIVITY_READ), async (route) => {
+    const url = route.request().url();
+    if (!isExportRead(url)) return route.fulfill(jsonReply({ entries: [mockEntry(1)], next: null }));
+    const before = new URL(url).searchParams.get("before");
+    if (before === null) {
+      await firstHeld.held;
+      return route.fulfill(jsonReply({ entries: first, next: cursorOf(first.at(-1)) }));
+    }
+    return route.fulfill(jsonReply({ entries: second, next: null }));
+  });
+  const reads = watchReads(page, ACTIVITY_READ);
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await kindField(page).selectOption({ label: "Failed sign-ins" });
+  await applyAndWait(page);
+  const started = reads.at(-1).get("group");
+  expect(started).not.toBeNull();
+  const downloading = page.waitForEvent("download");
+  await exportButton(page).click();
+  await expect(exportStatus(page)).toHaveText("Exporting… 0 entries");
+  await expect(exportButton(page)).toBeDisabled();
+  await expect(cancelExportButton(page)).toBeFocused();
+  await kindField(page).selectOption({ label: "Accounts and roles" });
+  await applyAndWait(page);
+  expect(reads.at(-1).get("group")).not.toBe(started);
+  firstHeld.release();
+  const download = await downloading;
+  await expect(exportStatus(page)).toHaveText("Exported 3 entries.");
+  const [, ...records] = parseCsv((await readFile(await download.path(), "utf8")).replace(/^\uFEFF/, ""));
+  expect(records.map((record) => record[5])).toEqual(["From Old 1 to New 1.", "From Old 2 to New 2.", "From Old 3 to New 3."]);
+  const exportReads = reads.filter((query) => query.get("limit") === "500");
+  expect(exportReads.map((query) => [query.get("group"), query.get("before")])).toEqual([[started, null], [started, cursorOf(first.at(-1))]]);
+  await page.unroute(isPath(ACTIVITY_READ));
+});
+
+test("Abort and accessibility (mocked): Cancel during a slow read aborts the request and reads as cancelled; the section replaced while an export runs aborts it too; nothing is saved; an export running has no serious or critical axe violation", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "abort", testInfo);
+  await watchExportSignals(page);
+  // Export reads are never answered: only an abort ends them. The table's read is refused
+  // administrator_only once `demoted` is set.
+  let demoted = false;
+  await page.route(isPath(ACTIVITY_READ), (route) => {
+    if (isExportRead(route.request().url())) return undefined;
+    if (demoted) return route.fulfill(jsonReply({ error: { code: "administrator_only", message: ADMIN_ONLY } }, 403));
+    return route.fulfill(jsonReply({ entries: [mockEntry(1)], next: null }));
+  });
+  const downloads = countDownloads(page);
+  const failedExports = [];
+  page.on("requestfailed", (request) => { if (isExportRead(request.url())) failedExports.push(request.url()); });
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect(rows(page)).toHaveCount(1);
+  await exportButton(page).click();
+  await expect(exportStatus(page)).toHaveText("Exporting… 0 entries");
+  await expect(exportButton(page)).toBeDisabled();
+  await expect(cancelExportButton(page)).toBeFocused();
+  await expect.poll(() => exportSignalsAborted(page)).toEqual([false]);
+  await expectAccessible(page);
+  await cancelExportButton(page).click();
+  await expect(exportStatus(page)).toHaveText(EXPORT_CANCELLED);
+  await expect.poll(() => exportSignalsAborted(page)).toEqual([true]);
+  await expect(cancelExportButton(page)).toHaveCount(0);
+  await expect(exportButton(page)).toBeEnabled();
+  // Focus was on Cancel, which went: it is on Export CSV again.
+  await expect(exportButton(page)).toBeFocused();
+  await expect.poll(() => failedExports.length, { message: "the cancelled read failed as aborted" }).toBe(1);
+  // The section replaced in the page (a read refused administrator_only shows the standard user's
+  // text) while an export runs: its request is aborted, as on leaving the section. (The left-hand
+  // list loads a new page, which ends the document and its requests.)
+  await exportButton(page).click();
+  await expect.poll(() => exportSignalsAborted(page)).toEqual([true, false]);
+  demoted = true;
+  await applyButton(page).click();
+  await expect(activitySection(page).getByText(STANDARD_ONLY, { exact: true })).toBeVisible();
+  await expect.poll(() => exportSignalsAborted(page)).toEqual([true, true]);
+  await expect.poll(() => failedExports.length, { message: "the running read failed as aborted" }).toBe(2);
+  await page.waitForTimeout(1_000);
+  expect(downloads.count, "nothing was saved").toBe(0);
+  await page.unroute(isPath(ACTIVITY_READ));
+});
+
+test("Failure (mocked): the second read gets no answer; the export stops with its line and nothing is saved", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "exportfailed", testInfo);
+  const first = mockPage(1, 2);
+  await page.route(isPath(ACTIVITY_READ), (route) => {
+    const url = route.request().url();
+    if (!isExportRead(url)) return route.fulfill(jsonReply({ entries: first, next: null }));
+    if (new URL(url).searchParams.get("before") === null) return route.fulfill(jsonReply({ entries: first, next: cursorOf(first.at(-1)) }));
+    return route.abort("connectionreset");
+  });
+  const downloads = countDownloads(page);
+  const reads = watchReads(page, ACTIVITY_READ);
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect(rows(page)).toHaveCount(2);
+  await exportButton(page).click();
+  await expect(exportStatus(page)).toHaveText(EXPORT_FAILED);
+  await expect(exportButton(page)).toBeEnabled();
+  expect(reads.filter((query) => query.get("limit") === "500")).toHaveLength(2);
+  await page.waitForTimeout(1_000);
+  expect(downloads.count, "nothing was saved").toBe(0);
+  // The table is untouched.
+  await expect(rows(page)).toHaveCount(2);
+  await page.unroute(isPath(ACTIVITY_READ));
+});
+
+test("Refused export, signed out (review round 1): an export read refused not_signed_in opens the session-ended dialog; the export stops with its line and nothing is saved", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "exportsignedout", testInfo);
+  const downloads = countDownloads(page);
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect.poll(() => rows(page).count()).toBeGreaterThan(0);
+  await asSecond(playwright, origin, (api) => api.signOutEverywhere(admin.email));
+  await exportButton(page).click();
+  await expect(endedDialog(page)).toBeVisible();
+  // Beneath the dialog (hidden from assistive technology, so found by its selector).
+  await expect(exportStatus(page)).toHaveText(/^The export stopped: .+\. Nothing was saved\.$/);
+  await expect(page.locator(".activity-export button", { hasText: "Cancel" })).toHaveCount(0);
+  expect(downloads.count, "nothing was saved").toBe(0);
+});
+
+test("Refused export, demoted (review round 1): an export read refused administrator_only puts the standard user's text in place of the section and reads the session; nothing is saved", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "exportdemoted", testInfo);
+  const downloads = countDownloads(page);
+  await signIn(page, origin, admin);
+  await openActivity(page, origin);
+  await expect.poll(() => rows(page).count()).toBeGreaterThan(0);
+  await asSecond(playwright, origin, (api) => api.setRole(admin.email, "standard"));
+  const sessionReads = watchReads(page, "/api/v1/session");
+  await exportButton(page).click();
+  await expect(activitySection(page).getByText(STANDARD_ONLY, { exact: true })).toBeVisible();
+  await expect(table(page)).toHaveCount(0);
+  await expect(exportButton(page)).toHaveCount(0);
+  await expect.poll(() => sessionReads.length, { message: "the refusal brought a session read" }).toBeGreaterThan(0);
+  expect(downloads.count, "nothing was saved").toBe(0);
 });

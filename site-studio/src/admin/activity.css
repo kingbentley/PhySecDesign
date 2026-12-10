@@ -2,7 +2,8 @@
    (administration.css): the lead, the filter form in a box, one status line that takes focus after
    a read, the table in a region that scrolls sideways on its own, and Show older entries under it.
    A mark is an icon and a label in status language, never colour alone (standing rule 3): Failed in
-   the error colour with a warning triangle, Administrative change in the teal accent with a shield. */
+   the error colour with a warning triangle, Administrative change in the teal accent with a shield.
+   Export CSV (spec 5) sits under the filters, its status line beside it. */
 .activity-lead{max-width:760px;color:#26322e}
 
 .activity-filters{align-self:stretch}
@@ -19,6 +20,11 @@
 .activity-note{max-width:320px;font-weight:600}
 .activity-error{color:#8a1c12;font-weight:600}
 .activity-buttons{display:flex;flex-wrap:wrap;gap:10px}
+
+.activity-export{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.activity-export .users-button:disabled{opacity:.6;cursor:default}
+.activity-export-status p{color:#26322e;font-weight:600}
+.activity-export-status.activity-export-failed p{color:#8a1c12}
 
 .activity-status-area{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .activity-status p{padding:8px 12px;border-radius:8px;background:#eaf6f1;color:#004d46;font-weight:600}
