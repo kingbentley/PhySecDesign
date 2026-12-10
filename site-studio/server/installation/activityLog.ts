@@ -42,7 +42,10 @@ import {
 // - `append` parses an entry's detail by its kind's schema (`shared/activity.ts`), strict and bounded,
 //   so a request's free text cannot reach the log (D-1, criterion 11).
 // - `recordFailure` groups failures by event and network address key, one entry a minute, with an
-//   installation-wide cap of 100 new failure entries a minute and an overflow entry beyond it (D-4).
+//   installation-wide cap of 100 new failure entries started in the 60 seconds up to each failure's
+//   time and an overflow entry beyond it (D-4). The count leaves out entries dated after the failure,
+//   so a backward step of the clock allows up to 100 more (those started within the step's span); it
+//   is not a maximum per real minute (pull request 26, review rounds 2 and 3).
 // - `read` answers entries newest first by first time, then id, paged by a `‹at›.‹id›` cursor, with
 //   `limit + 1` rows asked so `next` is given only when an older entry exists (D-8). An entry whose
 //   kind or detail this version does not know is answered as kind `unknown`.
@@ -51,14 +54,15 @@ import {
 //   revision restore exists yet; story 4.2 builds one and tests that the log is unchanged by it.
 //   Epic 8 includes the log in the installation's backups.
 //
-// No secret, password, code, token or link is ever written here; nothing here logs.
+// No secret, password, code, token or link is ever written here. The one log line is
+// `writeWaitEntry`'s, when a wait's entry fails, naming no entered value, address or error text.
 
 const ACTIVITY_LOG_TABLE = "activity_log";
 const ACTIVITY_FAILURE_ACCOUNTS_TABLE = "activity_failure_accounts";
 
 /** A failure entry is open, and raised, only during the first minute after its first time (D-4). */
 const FAILURE_WINDOW_MS = 60_000;
-/** The most new failure entries started a minute across the installation before the overflow entry (D-4). */
+/** The most new failure entries started across the installation in the 60 seconds up to a failure's time before the overflow entry (D-4). */
 const FAILURE_ENTRIES_PER_MINUTE = 100;
 /** The failure key's network part for the overflow entry (D-4). */
 const OVERFLOW_KEY = "many";

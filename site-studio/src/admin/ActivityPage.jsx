@@ -52,7 +52,9 @@ import './activity.css';
 // and leaving the section, abort the running request through the signal `fetch` is given, and an abort
 // reads as cancelled, never as failed. Only a finished export is saved, through an object URL and a
 // temporary link, as `activity-log-‹YYYY-MM-DD›.csv`; a failure or a cancel saves nothing. Focus moves
-// to Cancel as the export starts, and back to Export CSV when it ends with focus on Cancel. While a
+// to Cancel as the export starts, and back to Export CSV when it ends with focus on Cancel; while Export
+// CSV is unavailable, to the first refused date field instead, else as after a read (pull request 26,
+// review round 3). While a
 // refused date has no value in the filters applied (nothing applied, or only the other field; for "To"
 // before "From", either field), Export CSV is unavailable, described by the refusal's line, since its
 // export would ignore that date; an export of filters applied earlier and still shown stays available
@@ -257,7 +259,17 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
     }
     let element = null;
     if (target === 'exportCancel') element = cancelButton.current;
-    else if (target === 'export') element = exportButton.current;
+    else if (target === 'export') {
+      // Export CSV is disabled while a refused date blocks it, and a disabled button takes no focus:
+      // focus goes to the first refused date field (a blocking refusal always names one), else as
+      // after a read (pull request 26, review round 3).
+      element = exportButton.current;
+      if (element?.disabled) {
+        const refusedField = formError?.fields[0];
+        element = refusedField ? dateInputs[refusedField].current : null;
+        if (!element) element = statusLine.current?.textContent ? statusLine.current : tableRegion.current ?? statusLine.current;
+      }
+    }
     else if (target === 'olderRetry') element = olderRetry.current;
     else if (target === 'older') element = olderButton.current ?? tableRegion.current;
     else element = statusLine.current?.textContent ? statusLine.current : tableRegion.current ?? statusLine.current;
