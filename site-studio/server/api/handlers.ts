@@ -756,7 +756,12 @@ export const HANDLERS: RouteHandlers = {
       throw error;
     }
 
-    const usedLink = await callObject<Record<string, never>>(namespace, id, "useResetLink", { secretHash, passwordHash });
+    const usedLink = await callObject<Record<string, never>>(namespace, id, "useResetLink", {
+      secretHash,
+      passwordHash,
+      // The request's network address key for the use's activity entry (story 1.14, spec 3, D-5).
+      address: clientAddressKey(context.request),
+    });
     if (!usedLink.ok) return usedLink;
     return { ok: true, value: {} };
   },
