@@ -124,6 +124,14 @@ export const ALLOWED = [
     count: 1,
     reason: "The counted use (story 1.6, D-1): kept ungated so a request the gate then refuses still counts (D-7).",
   },
+  {
+    file: "server/installation/signInStore.ts",
+    within: "endSession",
+    rule: "live session read",
+    count: 1,
+    reason:
+      "The sign-out (story 1.3, D-13), the session's own ungated function (D-7): it refuses nothing and always succeeds; the read only tells whether a live session was ended, so one signed_out entry names its account and a repeat writes none (story 1.14, spec 2, D-2).",
+  },
 ];
 
 const SOURCE = /\.(?:ts|mts|mjs|js)$/;

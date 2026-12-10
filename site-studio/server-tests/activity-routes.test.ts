@@ -13,7 +13,9 @@ import { gateAccountOn, gateAdministrator, get, post, refusalOf, type GateBrowse
 // before anything is read, the retry after a bare reset, an entry five years old, and the route sweep:
 // no production route but this GET reads or writes the log. Owns criterion 12's route sweep and
 // criterion 13; supports criteria 10 and 16. Entries are written through `activityLog.ts`'s `append`
-// in the object (D-16; no operation writes one yet). Every name and email is made up for the test.
+// in the object (D-16). From spec 2 each account's sign-in through the route writes a `signed_in`
+// entry; those set-up entries are read first and left out of the comparisons. Every name and email
+// is made up for the test.
 
 const PATH = ROUTES.activity.path;
 const SECOND = 1000;
@@ -48,6 +50,19 @@ function rename(who: { accountId: string; name: string; email: string }, to: str
   return { kind: "name_changed", actor: { kind: "account", id: who.accountId, name: who.name, email: who.email, via: null }, detail: { from: who.name, to } };
 }
 
+/**
+ * The ids of the entries already in the log: the test accounts' own sign-ins through the route
+ * (story 1.14, spec 2), left out of the comparisons of the entries a test appends.
+ */
+function setUpIds(installed: Installed): Promise<Set<number>> {
+  return runInDurableObject(installed.stub, (instance: Installation) => new Set(instance.activityLog.read({}, null, 500).entries.map((entry) => entry.id)));
+}
+
+/** The ids of a reply's entries, newest first, without the set-up entries. */
+function idsWithout(reply: ActivityReadReply, setUp: Set<number>): number[] {
+  return reply.entries.map((entry) => entry.id).filter((id) => !setUp.has(id));
+}
+
 /** The log's row count, read directly (no route can). */
 function logRows(installed: Installed): Promise<number> {
   return runInDurableObject(installed.stub, (_instance, state) => state.storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM activity_log").one().n);
@@ -63,6 +78,7 @@ function fiveYearsBefore(at: number): number {
 describe("the activity route (D-8)", { timeout: 120_000 }, () => {
   it("answers an administrator the entries newest first, with the reply's shape, and writes nothing", async () => {
     const admin = await gateAdministrator("activity:read");
+    const setUp = await setUpIds(admin.installed);
     const now = Date.now();
     const ids = await appendAll(admin.installed, [
       [rename(admin, "First"), now - 3 * SECOND],
@@ -71,8 +87,8 @@ describe("the activity route (D-8)", { timeout: 120_000 }, () => {
     ]);
     const before = await logRows(admin.installed);
     const reply = await readOk(admin);
-    expect(reply.entries.map((entry) => entry.id)).toEqual([...ids].reverse());
-    expect(reply.entries[0]).toMatchObject({ kind: "name_changed", detail: { from: admin.name, to: "Third" }, actor: { id: admin.accountId, name: admin.name } });
+    expect(idsWithout(reply, setUp)).toEqual([...ids].reverse());
+    expect(reply.entries.find((entry) => entry.id === ids[2])).toMatchObject({ kind: "name_changed", detail: { from: admin.name, to: "Third" }, actor: { id: admin.accountId, name: admin.name } });
     expect(reply.next).toBeNull();
     expect(await logRows(admin.installed)).toBe(before);
     expect(admin.installed.calls.get("activityRead")).toBe(1);
@@ -81,13 +97,15 @@ describe("the activity route (D-8)", { timeout: 120_000 }, () => {
   it("filters by person, group and time, and pages by limit and cursor, through the query string", async () => {
     const admin = await gateAdministrator("activity:filters");
     const other = await gateAccountOn(admin.installed, { email: "ben@acme.test", name: "Ben Builder" });
-    const base = Date.UTC(2026, 11, 9, 9, 0, 0);
+    const setUp = await setUpIds(admin.installed);
+    // An hour before the real clock, so the set-up sign-ins (on the real clock) are newer than every page.
+    const base = Date.now() - 60 * 60 * SECOND;
     const [early, mid, late] = await appendAll(admin.installed, [
       [rename(admin, "Early"), base],
       [rename(other, "Mid"), base + 60 * SECOND],
       [{ kind: "signed_in", actor: { kind: "account", id: other.accountId, name: other.name, email: other.email, via: null }, networkAddress: "192.0.2.7", detail: { method: "password" } }, base + 120 * SECOND],
     ]);
-    const ids = (reply: ActivityReadReply) => reply.entries.map((entry) => entry.id);
+    const ids = (reply: ActivityReadReply) => idsWithout(reply, setUp);
     expect(ids(await readOk(admin, { person: other.accountId }))).toEqual([late, mid]);
     expect(ids(await readOk(admin, { group: "accounts" }))).toEqual([mid, early]);
     expect(ids(await readOk(admin, { from: new Date(base + 60 * SECOND).toISOString(), to: new Date(base + 120 * SECOND).toISOString() }))).toEqual([mid]);
@@ -102,13 +120,14 @@ describe("the activity route (D-8)", { timeout: 120_000 }, () => {
 
   it("Old entry (criterion 16): an entry five years old is listed with no filter, and with from five years and a day back", async () => {
     const admin = await gateAdministrator("activity:old");
+    const setUp = await setUpIds(admin.installed);
     const now = Date.now();
     const old = fiveYearsBefore(now);
     const [oldId] = await appendAll(admin.installed, [[rename(admin, "Long ago"), old]]);
-    expect((await readOk(admin)).entries.map((entry) => entry.id)).toEqual([oldId]);
+    expect(idsWithout(await readOk(admin), setUp)).toEqual([oldId]);
     const from = new Date(old - 24 * 60 * 60 * SECOND).toISOString();
     const reply = await readOk(admin, { from });
-    expect(reply.entries.map((entry) => [entry.id, entry.at])).toEqual([[oldId, new Date(old).toISOString()]]);
+    expect(reply.entries.filter((entry) => !setUp.has(entry.id)).map((entry) => [entry.id, entry.at])).toEqual([[oldId, new Date(old).toISOString()]]);
   });
 
   it("Bad filter: from equal to or after to, a limit of 501, an unknown group and a malformed cursor are refused invalid_input before anything is read", async () => {
@@ -179,8 +198,9 @@ function resetOnce(operation: string): Wrap {
 describe("a bare reset (D-8: a read)", { timeout: 120_000 }, () => {
   it("Retry: the read is retried once and answers", async () => {
     const admin = await gateAdministrator("activity:reset", resetOnce("activityRead"));
+    const setUp = await setUpIds(admin.installed);
     const [id] = await appendAll(admin.installed, [[rename(admin, "Kept"), Date.now()]]);
-    expect((await readOk(admin)).entries.map((entry) => entry.id)).toEqual([id]);
+    expect(idsWithout(await readOk(admin), setUp)).toEqual([id]);
     expect(admin.installed.calls.get("activityRead")).toBe(2);
   });
 });
