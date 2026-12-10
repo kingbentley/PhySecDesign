@@ -1181,6 +1181,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The deploy command now refuses a seed build (SITE_STUDIO_ACTIVITY_SEED=1) for any Worker but site-studio-test-*, and checks the bundle after its own build, but paths outside it can still ship the activity seed route: a seed build followed by a manual `wrangler deploy` or `wrangler versions upload` (any name, or the configured `site-studio`), a seed build left in dist/ (by a guarded deploy to a test Worker, an export run whose rebuild failed, or a build or browser-test run with the variable set) later deployed by hand, a self-hosted installation served from such a dist/ (deploy/selfhost/config.capnp), and two runs in one checkout racing between the bundle check and Wrangler reading dist/.
   evidence: medium. Found by the seed guard's review (2026-12-10, a reviewer on opus at medium effort, by reading Wrangler 4.164.0, vite.config.mjs and the deploy script). The guard lives in the deploy command only; nothing else checks dist/. Options for later: warn after a seeded deploy that dist/ holds a seed build, a lock on the checkout, or a check in the self-hosted start-up.
   owner: story 9.2 (signed release bundles built in CI: check that a release bundle holds no seed route). A hand `wrangler deploy` of a seeded `dist/` stays a limit that matters only after the proof of concept. Added 2026-12-10 by story 1.14's whole-story review #7 (Claude, accepted on Kevin's instruction).
+  update (2026-12-10, pull request 26 review round 1, the reviewer's major finding on `SPEC.md:68`; ruling Kevin's): the self-hosted path was confirmed. No fix was made: the repository has no self-hosted start or packaging step to add the bundle check to (`deploy/selfhost/config.capnp` documents a hand `npx workerd serve`; `npm run smoke:selfhost` is a test; no container image exists). Story 2.21 (Run Site Survey Design on your own server over HTTPS) builds that start: its entrypoint must refuse to start when `dist/worker/index.js` holds `/api/v1/acceptance/`, as `scripts/deploy-cloudflare.mjs` does, with a test. Story 9.2 keeps the release-bundle check.
   Status: open, deferred (2026-12-10; story 1.14 seed guard).
 
 ## Deferred from: story 1.14 whole-story review (2026-12-10)
@@ -1196,3 +1197,23 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: `server-tests/activity-secrets.test.ts:118-163` and `:272-292` list tables only. Story 1.19 adds token columns and must extend this search anyway.
   owner: story 1.19: classify columns, comparing each table's `PRAGMA table_info` against an expected column list, so a new column fails the test until it is classified.
   Status: open, deferred (2026-12-10; ruling on the whole-story review's #10, Kevin's).
+
+## Deferred from: story 1.14 pull request 26 review (2026-12-10)
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-14-pr-26-round-2.md` (leftover note; review round 2)
+  summary: While a refused date is not part of the applied filters, Export CSV on the Activity page is disabled with the `disabled` attribute and described by the refusal's line. A disabled button cannot take keyboard focus, so a keyboard or screen-reader user cannot move to it to hear why it is unavailable; they hear the reason only through the refusal line's `role="alert"` and the date field's description.
+  evidence: `site-studio/src/admin/ActivityPage.jsx`, `ExportControl` (`disabled={running || Boolean(blockedBy)}`, `aria-describedby={blockedBy}`). By reading; not tried with a screen reader.
+  owner: none named (a prototype accessibility pass, UX section 10): decide between `disabled` and an `aria-disabled` button that stays focusable.
+  Status: open, deferred (2026-12-10; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-14-pr-26-round-1.md` (review finding 11)
+  summary: A date field the Activity page refused (To before From, an unusable date, part of a date) keeps `aria-invalid` and its error line until the next Apply or Clear filters; editing the field does not clear them.
+  evidence: `site-studio/src/admin/ActivityPage.jsx`, `apply` and `setField`: `formError` is cleared only by `apply` and `clear`. To before From has behaved this way since spec 4.
+  owner: none named (a prototype accessibility pass, UX section 10): needs a UX ruling on when a field's refusal clears.
+  Status: open, deferred (2026-12-10; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-1-14-pr-26-round-2.md` (not verified)
+  summary: The Activity page's handling of a half-typed date (refused on Apply; emptied by Clear filters) is tested in Chromium only. On WebKit iPhone a date is set through the picker, the two tests are skipped there, and whether a date field can hold part of a date on that browser, and what the page then does, is not verified.
+  evidence: `site-studio/browser-tests/activity.spec.mjs`, "Part of a date" and "Clear after part of a date" (Chromium only).
+  owner: none named (a prototype accessibility pass, UX section 10, which tries the pages on a phone).
+  Status: open, deferred (2026-12-10; Claude, accepted on Kevin's instruction).
