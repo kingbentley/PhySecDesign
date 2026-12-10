@@ -2,7 +2,7 @@
 title: "Story 1.14, spec 4: The Activity page"
 type: 'feature'
 created: '2026-12-09'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: 'f51009d'
 story_key: '1-14-activity-log'
@@ -72,8 +72,8 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] Tests first, run failing.
-- [ ] The address and list; the client; the page; the browser tests.
+- [x] Tests first, run failing.
+- [x] The address and list; the client; the page; the browser tests.
 
 **Acceptance Criteria:**
 - Criterion 1: → "Open", "Entries". Criterion 9: → "Marks".
@@ -88,3 +88,39 @@ No server change, so `npm run test:server` is not needed: `npm run typecheck`, `
 ## Done looks like
 
 The matrix passes in Chromium and WebKit iPhone; the older Administration files pass.
+
+## Build Record
+
+Built 2026-12-09 and 2026-12-10 with `bmad-build` on branch `claude/story-1-14-build-4-2d3850` (cut from `story/1.14` at `36a1c3f`, spec 3c merged). Implementation by a subagent on `opus` (the session's model), re-engaged for the review's patches; the three review layers on `opus` at medium effort (Kevin's instruction). The sprint-status sync was skipped: SPEC.md forbids a spec build to change `sprint-status.yaml`. `baseline_commit` (`f51009d`) predates the spec's own commits, so the reviewed diff was taken against `36a1c3f` and holds `site-studio/` only. Beside the workflow's handoff, the dispatch carried the orchestrator's binding constraints (no server or shared change, tests first, browser runs one file and one project at a time with output outside the repository, no commit).
+
+- **What was built** (all under `site-studio/`): `ACTIVITY_PATH` and `{ view: 'activity' }` in `administrationAddress.js`; the list Users, Projects, Activity in `AdministrationPage.jsx` (`aria-current="page"` on the current one; the page's own Users read unchanged); new `activityClient.js` (the GET with filters, cursor and `limit=100`, outcomes mapped as the other admin clients map theirs, the page's words from `wording.md`); new `activityRules.js`, a module the spec's file list does not name, holding the pure date and time rules so they can be unit-tested (From and To by `setFullYear` on a local midnight, To as day + 1; time text from `formatToParts`); new `ActivityPage.jsx` and `activity.css`. Every word of an entry comes from `describeEntry`, `marksOf` and `ACTIVITY_MARK_LABELS`; the Kind choices from `ACTIVITY_GROUPS`. `test-addresses.mjs` gives `activity.spec.mjs` address number 11. Nothing under `server/` or `shared/` changed; no sweep allowance was needed.
+- **Tests first.** Both unit files failed (`ERR_MODULE_NOT_FOUND`, missing `ACTIVITY_PATH`) and the Open and Empty browser tests timed out on the heading before any page code existed.
+- **Matrix rows and their tests.** Browser (`activity.spec.mjs`, each named after its row): Open; Entries (criterion 1); Marks (criterion 9); Unknown address (criterion 8); Person; Kind; Dates; To before From; Clear; Older (mocked); Read failed (mocked); Bad filter (mocked); Standard user; Empty (mocked); Stale answer (mocked); People unavailable (mocked); Unknown kind (mocked); Accessibility (axe). Unit (`tests/activity-page-rules.test.mjs`): Daylight saving (New York 8 March and 1 November 2026, London 29 March and 25 October 2026, `TZ` set and checked); Time text (Chromium's and WebKit's parts give "9 December 2026, 14:03:22"). Added at review: Older failed, People capped, Signed out then the dialog closes, Demoted Try again, Promoted before a stale refusal, Promoted before a refusal refused again; focus assertions; the phone region scroll; the client's outcomes and transport.
+- **Focus after a read.** To the status line when it holds a line; when rows load it is empty, so to the table's region, named by its caption; after older entries, to Show older entries while more remain, else the region; after older entries fail, to their Try again. The spec does not say where focus goes when the status line is empty; this is the builder's reading.
+- **Deliberate breakages.** Each planted by this session, run, then restored with checksums compared, before and again after the review's patches: dates read as UTC (unit: 4 then 6 tests failed); names from today's Users read instead of the entry's (Person failed: the role change's detail showed the new name); the label dropped from a mark (Marks failed); older entries loaded without the cursor (Older (mocked) failed: row 200 held entry 100).
+- **Checks after the review's patches** (in `site-studio/`, one at a time, after `npm ci`): `npm run typecheck` passed; `npm test` 907 of 907; `npm run build` passed with the usual chunk-size warning; `activity administration admin-projects project-members` 101 of 101 in `chromium` (24, 13, 24, 41) and 101 of 101 in `webkit-iphone`, no retries, nothing flaky; `npm run test:server` 1,349 of 1,349 in 80 files (not required by the spec; run to confirm nothing server-side moved).
+
+## Review Triage Log
+
+Layers: Blind Hunter (B, 13 findings), Edge Case Hunter (E, 3), Verification Gap (V, 4 gaps and 2 others), each on `opus` at medium effort (Kevin's instruction). None was skipped. Nothing was deferred, so `deferred-work.md` is unchanged.
+
+| # | Layer | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|---|
+| V-other1 | Verification Gap | The promotion effect lacked ProjectsAdmin's stale-refusal fix: a promotion seen while a standard user's read is out, then answered `administrator_only`, left the standard user's text until a reload | medium | `ProjectsAdmin.jsx` keeps `promotedUnseen` (pull request 24, review round 1); the page reacted only to a rise while already showing `adminOnly` | patch: `promotedUnseen` copied; browser tests "Promoted before a stale refusal" and "Promoted before a refusal, refused again (mocked)" |
+| B7, E1 | Blind, Edge | A focus request whose element is not drawn (after an `adminOnly` answer) stayed pending and fired on a later render | low | the layout effect returned without clearing `focusAfter` when no element was found | patch: the request is cleared whenever the effect runs |
+| V1, B8 | Verification Gap, Blind | No test ran the page's session-lost, administrator-only and `refresh` branches | gap | pre-verified; no test sent `not_signed_in` or raised `refresh` | patch: "Signed out, then the dialog closes" (real sign out everywhere; re-read carries the applied filters) and "Demoted, Try again" |
+| V2, B8 | Verification Gap, Blind | A failed Show older entries read was never tested | gap | pre-verified | patch: "Older failed (mocked)" (rows stay, line, focus on Try again, Try again appends) |
+| V3, B8 | Verification Gap, Blind | Focus after a successful read was never asserted | gap | pre-verified | patch: `toBeFocused` on the table region after Clear and Try again, on Show older entries while more remain, on the region when `next` is null |
+| V4, B4, B8 | Verification Gap, Blind | The 2,000-people line was untested and not in the Person field's accessible description | low | no `id`, not in `aria-describedby` | patch: id and `aria-describedby`; "People capped (mocked)" test. V4's filed disposition was defer; patched instead because the fix was one line and a mocked test |
+| B4 (second part) | Blind | "2,000" hard-coded rather than taken from the server's cap | false | the sentence is frozen text in `wording.md`; the page may not compose it | reject |
+| E2 | Edge | Years 0000 to 0099 read as 19xx by `new Date(y, m, d)`, so a chosen date was dropped | low | `fieldDate` rejected them as not real dates | patch: `setFullYear` on a local midnight; unit cases. Five-digit years: rejected, as showing them needs text `wording.md` lacks and date fields rarely give them |
+| B11 | Blind | The Person test did not check which person was sent | low | it asserted only a truthy `person` | patch: equals the account's id from the accounts answer |
+| B10 | Blind | The phone layout was untested | low | the Open test runs in `webkit-iphone` and checked the page does not scroll sideways, but not that the table's region does | patch: on a narrow viewport the region's `scrollWidth` exceeds its `clientWidth` |
+| B2 | Blind | No unit test for the `refused` branch or the client's transport | low | the injectable `fetcher`, `loadRules` and `timeoutMs` were unused by tests | patch: cases modelled on `users-client.test.mjs` |
+| B12 | Blind | Stale `signIn` JSDoc in the browser file; `administrationView` JSDoc wrapped mid-phrase | low | as described | patch |
+| B1, E3, V-other2 | all | A known refusal other than the mapped ones shows the generic failure line, not its own message | low | real, but `wording.md` gives the read only its failure line ("anything missing is raised, not invented"), and `ProjectsAdmin.jsx` does the same | reject: kept consistent with the Projects section and the frozen wording |
+| B3 | Blind | `getJson` copied a third time | low | the house pattern (`projectsAdminClient.js` copies `usersClient.js`'s); moving it touches files outside this spec | reject |
+| B5 | Blind | The Person list does not re-read after a failure until a reload | low | the spec's rule (only Everyone with the line, the table still loads) is met; a reload recovers | reject |
+| B6 | Blind | Focus stays on Apply filters on "To" before "From"; the line stays until the next Apply | low | the line is `role="alert"` and To is `aria-invalid` and described by it, so it is announced | reject |
+| B9 | Blind | The viewer's time zone is not varied in a browser test; the Dates test could fail across midnight | low | the rules are unit-tested in fixed zones (New York, London) and the page calls them; a run across midnight is rare | reject |
+| B13 | Blind | The viewer's-zone formatter is cached, so a zone change mid-session could make Time cells and date limits disagree | low | needs the device's zone to change while the page is open | reject |
