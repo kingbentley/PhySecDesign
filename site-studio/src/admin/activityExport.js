@@ -13,17 +13,15 @@
 //
 // An entry's Who, What and Detail come from `describeEntry`, and its marks from `marksOf` and
 // `ACTIVITY_MARK_LABELS`, in shared/activity.ts (D-10): the export never writes an entry's words
-// itself. It imports nothing else, so `tests/` loads it under `node --test`.
-import { ACTIVITY_MARK_LABELS, UNKNOWN_NETWORK_ADDRESS, describeEntry, marksOf } from '../../shared/activity.ts';
+// itself; the read's most and the not-known network address words come from there too (story
+// 1.14's whole-story review, #14). It imports nothing else, so `tests/` loads it under `node --test`.
+import { ACTIVITY_MARK_LABELS, ACTIVITY_READ_MAX, NETWORK_ADDRESS_NOT_KNOWN, UNKNOWN_NETWORK_ADDRESS, describeEntry, marksOf } from '../../shared/activity.ts';
 
-/** The entries an export asks for in each read (D-11), the read's most. */
-export const ACTIVITY_EXPORT_PAGE_SIZE = 500;
+/** The entries an export asks for in each read (D-11): the read's most, from shared/activity.ts. */
+export const ACTIVITY_EXPORT_PAGE_SIZE = ACTIVITY_READ_MAX;
 
 /** The header row (wording.md, Export). */
 export const ACTIVITY_CSV_HEADER = ['Time (UTC)', 'Last time (UTC)', 'Who', 'Via', 'What', 'Detail', 'Account', "Account's email", 'Project', 'Network address', 'Count', 'Marks'];
-
-/** The Network address cell of an entry whose address was not known (wording.md, Export; D-5). */
-const NETWORK_ADDRESS_NOT_KNOWN = 'Network address not known';
 
 /** UTF-8's byte-order mark, so a spreadsheet reads the file as UTF-8. */
 const BYTE_ORDER_MARK = '\uFEFF';

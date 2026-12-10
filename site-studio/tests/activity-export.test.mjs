@@ -21,7 +21,7 @@ const hook = `export async function resolve(specifier, context, nextResolve) {
   }
 }`;
 register(`data:text/javascript,${encodeURIComponent(hook)}`);
-const { activityEntry } = await import("../shared/activity.ts");
+const { ACTIVITY_READ_MAX, NETWORK_ADDRESS_NOT_KNOWN, activityEntry } = await import("../shared/activity.ts");
 const { ACTIVITY_CSV_HEADER, ACTIVITY_EXPORT_PAGE_SIZE, csvCell, csvFile, csvRow, exportActivity, exportFileName } = await import("../src/admin/activityExport.js");
 const { ACTIVITY_URL, exportFailedText, exportedText, exportingText, readActivity } = await import("../src/admin/activityClient.js");
 
@@ -169,6 +169,28 @@ describe("File: a byte-order mark, wording.md's header row, a row an entry, CRLF
     assert.equal(b, "2026-12-09T14:03:20Z,2026-12-09T14:03:20Z,Mocked Actor,,Unknown entry,Recorded by a later version of the software.,,,,,1,");
   });
 
+  test("the whole-story review's new sentences reach the Detail cell from shared/activity.ts (#4, #5), and the export's shared values are shared/activity.ts's (#14)", () => {
+    const many = { ...failure, networkAddress: "192.0.2.7", detail: { ...failure.detail, otherAccounts: 4 } };
+    const one = { ...failure, networkAddress: "192.0.2.7", detail: { ...failure.detail, otherAccounts: 1 } };
+    const recovered = {
+      ...resetLink,
+      kind: "admin_recovery_used",
+      actor: { kind: "code_holder", id: null, name: null, email: null, via: null },
+      networkAddress: "192.0.2.7",
+      detail: { twoStepReset: false, resetLinkCancelled: true },
+    };
+    for (const entry of [many, one, recovered]) assert.equal(activityEntry.safeParse(entry).success, true, entry.kind);
+    const [, a, b, c] = lines(csvFile([many, one, recovered]));
+    assert.match(a, /×1; and 4 more failures on other accounts\. 3 attempts/);
+    assert.match(b, /×1; and 1 more failure on another account\. 3 attempts/);
+    assert.ok(c.includes(",Administrator access recovered,\"Account: Sam \"\"Ace\"\" Smith (sam@harbourside.example). Password set. Every session ended. Their unused reset link was cancelled. From 192.0.2.7.\","), c);
+    assert.equal(ACTIVITY_EXPORT_PAGE_SIZE, ACTIVITY_READ_MAX);
+    // The Network address cell (the export's own use of the words) and the Who cell (describeEntry's).
+    const [, unknownAddress] = lines(csvFile([failure]));
+    assert.ok(unknownAddress.startsWith(`2026-12-09T14:03:22Z,2026-12-09T14:03:50Z,${NETWORK_ADDRESS_NOT_KNOWN},`), unknownAddress);
+    assert.ok(unknownAddress.endsWith(`,${NETWORK_ADDRESS_NOT_KNOWN},3,Failed`), unknownAddress);
+  });
+
   test("no entries make the mark and the header alone", () => {
     assert.equal(csvFile([]), `${BOM}${HEADER}${CRLF}`);
   });
@@ -280,6 +302,11 @@ describe("Failure: a refused read stops the export with nothing to save, and its
     assert.equal(exportFailedText({ kind: "accountChanged" }), noAnswer);
     assert.equal(exportingText(1037), "Exporting… 1,037 entries");
     assert.equal(exportedText(1037), "Exported 1,037 entries.");
+    // The singulars (wording.md's amendment of 2026-12-10, whole-story review #3).
+    assert.equal(exportingText(1), "Exporting… 1 entry");
+    assert.equal(exportedText(1), "Exported 1 entry.");
+    assert.equal(exportingText(0), "Exporting… 0 entries");
+    assert.equal(exportedText(0), "Exported 0 entries.");
   });
 });
 

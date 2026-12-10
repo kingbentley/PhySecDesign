@@ -130,12 +130,12 @@ const CASES = [
     "2001:db8:1:2::/64",
     "Failed sign-in",
     "6 failed: wrong password ×3, unknown address ×2, deactivated account ×1. " +
-      "Accounts tried: Ana Admin (ana@acme.test) ×2, Ben Builder (ben@acme.test) ×1; and 5 other accounts. " +
+      "Accounts tried: Ana Admin (ana@acme.test) ×2, Ben Builder (ben@acme.test) ×1; and 5 more failures on other accounts. " +
       `6 attempts, the last at <${LATER}>.`,
     ["failed"],
   ],
   [
-    "signin_failed, one other account (singular)",
+    "signin_failed, one more failure on another account (singular)",
     entry(
       "signin_failed",
       { reasons: { wrong_password: 2 }, otherAccounts: 1 },
@@ -143,7 +143,7 @@ const CASES = [
     ),
     "192.0.2.7",
     "Failed sign-in",
-    "2 failed: wrong password ×2. " + `Accounts tried: Ana Admin (ana@acme.test) ×1; and 1 other account. 2 attempts, the last at <${LATER}>.`,
+    "2 failed: wrong password ×2. " + `Accounts tried: Ana Admin (ana@acme.test) ×1; and 1 more failure on another account. 2 attempts, the last at <${LATER}>.`,
     ["failed"],
   ],
   [
@@ -448,6 +448,18 @@ const CASES = [
     "Holder of an administrator recovery code",
     "Administrator access recovered",
     "Account: Ana Admin (ana@acme.test). Password set. Every session ended. From 192.0.2.7.",
+    ["administrative"],
+  ],
+  [
+    "admin_recovery_used, a live reset link cancelled (whole-story review #5)",
+    entry(
+      "admin_recovery_used",
+      { twoStepReset: true, resetLinkCancelled: true },
+      { ...about(ANA), ...from("192.0.2.7"), actor: { kind: "code_holder", id: null, name: null, email: null, via: null } },
+    ),
+    "Holder of an administrator recovery code",
+    "Administrator access recovered",
+    "Account: Ana Admin (ana@acme.test). Password set. Two-step verification reset. Every session ended. Their unused reset link was cancelled. From 192.0.2.7.",
     ["administrative"],
   ],
   // An entry this version does not know (D-8).

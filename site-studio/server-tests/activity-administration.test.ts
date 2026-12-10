@@ -247,6 +247,38 @@ describe("invitations and reset links (D-2; I1, I2, I10; criterion 4)", { timeou
     expect(await storedValuesFound(dana.installed.stub, [first.secret, second.secret, await sha256Hex(first.secret), await sha256Hex(second.secret), ...linkIds])).toEqual([]);
   });
 
+  it("Invitation issued after a cancelled earlier invitation (whole-story review #1): no replacement sentence, and the cancelled row is still deleted", async () => {
+    const dana = await gateAdministrator("activity-admin:invite-after-cancel");
+    await invite(dana, "ivy@acme.test");
+    const [listed] = await liveInvitations(dana);
+    await ok(await send(dana, ROUTES.invitationCancel.path, { linkId: listed!.linkId }));
+    const before = await entriesOf(dana.installed.stub);
+    const again = await invite(dana, "ivy@acme.test");
+    const [issued] = await since(dana.installed.stub, before);
+    expect(issued).toMatchObject({ kind: "invitation_issued", detail: { email: "ivy@acme.test", replaced: false } });
+    expect(describeEntry(issued!, plainTime).detail).toBe(`To ivy@acme.test as Standard user. Projects: none. Expires <${again.expiresAt}>.`);
+    const rows = await runInDurableObject(dana.installed.stub, (_instance, state) =>
+      state.storage.sql.exec<{ link_id: string }>(`SELECT link_id FROM ${INVITATIONS_TABLE} WHERE email = ?`, "ivy@acme.test").toArray(),
+    );
+    expect(rows.map((row) => row.link_id)).not.toContain(listed!.linkId);
+    expect(rows).toHaveLength(1);
+  });
+
+  it("Invitation issued after an expired earlier invitation (whole-story review #1): no replacement sentence, and the expired row is still deleted", async () => {
+    const dana = await gateAdministrator("activity-admin:invite-after-expiry");
+    await invite(dana, "ivy@acme.test");
+    await runInDurableObject(dana.installed.stub, (_instance, state) => void state.storage.sql.exec(`UPDATE ${INVITATIONS_TABLE} SET expires_at = ? WHERE email = ?`, Date.now() - 60_000, "ivy@acme.test"));
+    const before = await entriesOf(dana.installed.stub);
+    const again = await invite(dana, "ivy@acme.test");
+    const [issued] = await since(dana.installed.stub, before);
+    expect(issued).toMatchObject({ kind: "invitation_issued", detail: { email: "ivy@acme.test", replaced: false } });
+    expect(describeEntry(issued!, plainTime).detail).toBe(`To ivy@acme.test as Standard user. Projects: none. Expires <${again.expiresAt}>.`);
+    const rows = await runInDurableObject(dana.installed.stub, (_instance, state) =>
+      state.storage.sql.exec<{ expires_at: number }>(`SELECT expires_at FROM ${INVITATIONS_TABLE} WHERE email = ?`, "ivy@acme.test").toArray(),
+    );
+    expect(rows).toEqual([{ expires_at: Date.parse(again.expiresAt) }]);
+  });
+
   it("Invitation refused: an email an account holds writes no entry", async () => {
     const dana = await gateAdministrator("activity-admin:invite-refused");
     await gateAccountOn(dana.installed, ROBIN);

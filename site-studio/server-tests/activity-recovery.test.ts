@@ -10,8 +10,9 @@ import { sha256Hex } from "../server/auth/session";
 import type { Env } from "../server/env";
 import { adminRecoveryAttemptInput, adminRecoveryInfoInput, adminRecoveryUseInput } from "../server/installation/adminRecoveryStore";
 import type { Installation } from "../server/installation/Installation";
+import { PASSWORD_RESETS_TABLE } from "../server/installation/resetLinkStore";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
-import { GATE_PASSWORD, gateAdministrator, post, refusalOf, turnedOnByRoutes, type Installed } from "./signin-helpers";
+import { GATE_PASSWORD, gateAccountOn, gateAdministrator, post, refusalOf, turnedOnByRoutes, type Installed } from "./signin-helpers";
 
 // The administrator recovery code in the activity log (story 1.14, spec 2b; D-4, D-5, D-12). Owns
 // criterion 6 (the code's issue, from the host with the account it names, and its use each add an
@@ -296,6 +297,51 @@ describe("the code's use (D-5, D-12; criterion 6, I5)", { timeout: 60_000 }, () 
       detail: `Account: Dana Admin (${EMAIL}). Password set. Every session ended. From ${ADDRESS}.`,
     });
     expect(marksOf(used[0]!)).toEqual(["administrative"]);
+    // No reset link was live, so the entry carries no flag (whole-story review #5).
+    expect(used[0]!.detail).not.toHaveProperty("resetLinkCancelled");
+  });
+
+  it("Recovery use with a live reset link (whole-story review #5): the use cancels it and its entry says Their unused reset link was cancelled.; a used, cancelled or expired link only sets no flag", async () => {
+    const insertLink = (stub: Stub, accountId: string, link: { expiresAt: number; usedAt?: number; cancelledAt?: number }) =>
+      runInDurableObject(stub, (_instance, state) => {
+        state.storage.sql.exec(
+          `INSERT INTO ${PASSWORD_RESETS_TABLE} (link_id, secret_hash, account_id, issuer_id, issuer_name, issuer_via, issued_at, expires_at, used_at, cancelled_at)
+           VALUES (?, ?, ?, ?, 'Robin Admin', NULL, ?, ?, ?, ?)`,
+          hex(16),
+          hex(),
+          accountId,
+          crypto.randomUUID(),
+          T0 - HOUR,
+          link.expiresAt,
+          link.usedAt ?? null,
+          link.cancelledAt ?? null,
+        );
+      });
+
+    const live = stubFor("use-live-link");
+    const id = await seedUser(live);
+    await insertLink(live, id, { expiresAt: T0 + HOUR });
+    const code = secret();
+    const ticket = await ticketAt(live, code, T0, { matched: true });
+    expect(await useAt(live, code, ticket, T0 + SECOND, ADDRESS)).toEqual({ ok: true, value: {} });
+    const [used] = ofKind(await entriesOf(live), "admin_recovery_used");
+    expect(used!.detail).toEqual({ twoStepReset: false, resetLinkCancelled: true });
+    expect(describeEntry(used!, plainTime).detail).toBe(
+      `Account: Dana Admin (${EMAIL}). Password set. Every session ended. Their unused reset link was cancelled. From ${ADDRESS}.`,
+    );
+    expect(await rowsOf(live, `SELECT cancelled_at FROM ${PASSWORD_RESETS_TABLE} WHERE account_id = ?`, id)).toEqual([{ cancelled_at: T0 + SECOND }]);
+
+    const spent = stubFor("use-spent-links");
+    const spentId = await seedUser(spent);
+    await insertLink(spent, spentId, { expiresAt: T0 + HOUR, usedAt: T0 - MINUTE });
+    await insertLink(spent, spentId, { expiresAt: T0 + HOUR, cancelledAt: T0 - MINUTE });
+    await insertLink(spent, spentId, { expiresAt: T0 });
+    const spentCode = secret();
+    const spentTicket = await ticketAt(spent, spentCode, T0, { matched: true });
+    expect(await useAt(spent, spentCode, spentTicket, T0 + SECOND, ADDRESS)).toEqual({ ok: true, value: {} });
+    const [none] = ofKind(await entriesOf(spent), "admin_recovery_used");
+    expect(none!.detail).toEqual({ twoStepReset: false });
+    expect(describeEntry(none!, plainTime).detail).toBe(`Account: Dana Admin (${EMAIL}). Password set. Every session ended. From ${ADDRESS}.`);
   });
 
   it("Refused use: a wrong ticket and a used code write no use entry", async () => {
@@ -468,6 +514,30 @@ describe("through the routes (D-5, D-12)", { timeout: 300_000 }, () => {
     expect(failed[0]).toMatchObject({ networkAddress: "198.51.100.93", count: 3, subject: null, accounts: [], detail: { reasons: { wrong_code: 3 } } });
     const stored = await routeLogText(ann.installed);
     for (const value of [...wrongs, issued.code, issued.codeHash]) expect(stored.includes(value)).toBe(false);
+  });
+
+  it("No active administrator (whole-story review #2): a code naming an unknown email, or a standard user, answers admin_recovery_account_unusable on read and use and writes exactly one admin_recovery_issued entry with no subject and the email, and no used or failed entry", async () => {
+    for (const [n, named] of ["unknown", "standard"].entries()) {
+      const ann = await gateAdministrator(`activity-recovery:no-administrator-${named}`, undefined, { name: "Ann Admin", email: "ann@acme.test" });
+      const email = named === "unknown" ? "nobody@acme.test" : (await gateAccountOn(ann.installed, { email: "tess@acme.test", name: "Tess Standard" })).email;
+      const before = await routeEntries(ann.installed);
+      const issued = await issue(email);
+      const target = withSecret(ann.installed, issued.text);
+      const read = await post(target, ROUTES.adminRecoveryRead.path, { code: issued.code }, { address: `198.51.100.${95 + n}` });
+      expect((await refusalOf(read, [issued.code])).code, named).toBe("admin_recovery_account_unusable");
+      const newPassword = password();
+      const use = await post(target, ROUTES.adminRecoveryUse.path, { code: issued.code, password: newPassword }, { address: `198.51.100.${95 + n}` });
+      expect((await refusalOf(use, [issued.code, newPassword])).code, named).toBe("admin_recovery_account_unusable");
+      const known = new Set(before.map((entry) => entry.id));
+      const written = (await routeEntries(ann.installed)).filter((entry) => !known.has(entry.id));
+      expect(
+        written.map((entry) => entry.kind),
+        named,
+      ).toEqual(["admin_recovery_issued"]);
+      expect(written[0], named).toMatchObject({ actor: { kind: "host" }, subject: null, detail: { email } });
+      const stored = await routeLogText(ann.installed);
+      for (const value of [issued.code, issued.codeHash, newPassword]) expect(stored.includes(value), named).toBe(false);
+    }
   });
 
   it("Refused, uncounted: no secret (not issued) and a code of the wrong shape write no entry", async () => {

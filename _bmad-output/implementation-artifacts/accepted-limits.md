@@ -266,7 +266,7 @@ D-1 to D-22 are all Claude/K (`S5\decisions.md` L3).
 | # | Limit | What and why | Ref | Source | Ruled | Owner | DW | Conf. |
 |---|---|---|---|---|---|---|---|---|
 | 7 | Self-hosted, a client can choose the address its session shows | See story 1.2 row 5. | D-4 | S6 `decisions.md` L12, 43 | Claude/K | Stories 2.21 and 2.22 | DW 67 | high |
-| 8 | The list shows where a session last acted, not where it was last seen, so a copied cookie used only to read is invisible | | D-4, finding 28 | S6 `decisions.md` L14, 46; `SPEC.md` L124 | Claude/K | Story 1.14 | DW 499 | high |
+| 8 | **Post-proof-of-concept limit 2026-12-10.** The list shows where a session last acted, not where it was last seen, so a copied cookie used only to read is invisible | Story 1.14 does not log reads (its D-13, Kevin's, 2026-12-09: a GET writes nothing by design, and logging reads would grow the log with ordinary use); the limit stands as story 1.14's limit 7, after the proof of concept. Updated by story 1.14's whole-story review #6 (Claude, accepted on Kevin's instruction). | D-4, finding 28 | S6 `decisions.md` L14, 46; `SPEC.md` L124 | Claude/K | None (story 1.14's limit 7) | DW 499 | high |
 | 9 | Most iPads show as "Safari on macOS" | | 2a row 6 | S6 st 2a L160 | Claude/K | None | Not tracked | high |
 | 10 | IPv4-mapped addresses are shown in hex | | 2a row 7 | S6 st 2a L161 | Claude/K | None | Not tracked | medium |
 | 11 | "Last used now" depends on the browser's clock | | Spec 6 row 12 | S6 st 6 L138, 189 | Claude/K | None | Not tracked | medium |
@@ -446,7 +446,7 @@ The "Limits recorded" list is at `S10\decisions.md` L165–174. Rows 1, 2 and 4 
 | 3 | An invitation can carry at most 200 projects | | D-6 | S10 `decisions.md` L83; `review-spec.md` L24, 26 | Claude/K (new value) | None | Not tracked | high |
 | 4 | "Last sign-in" is "Never" until the first sign-in after this build | | D-3 | S10 `decisions.md` L168, 65 | Claude/K | None | Not tracked | high |
 | 5 | Every existing installation must be re-created, or every sign-in fails | | D-3 cost | S10 `decisions.md` L67, 184, 204; st 1 L135, 149 | Claude/K | None | Not tracked | high |
-| 6 | An email change before story 1.14 leaves no log entry | | D-13 | S10 `decisions.md` L169, 122–123; `SPEC.md` L113 | Kevin | Story 1.14 | DW 877 | high |
+| 6 | **Closed 2026-12-10.** An email change before story 1.14 leaves no log entry | Fixed by story 1.14 (spec 3b, `54ac1f1`): an email change writes `email_changed` with the earlier and new address; tested by `server-tests/activity-administration.test.ts` "Email (I1)". Changes made before the log existed have no entry: the log is not backfilled. Updated by story 1.14's whole-story review #6 (Claude, accepted on Kevin's instruction). | D-13 | S10 `decisions.md` L169, 122–123; `SPEC.md` L113 | Kevin | Story 1.14 | DW 877 | high |
 | 7 | A sign-in under way when an email change or administrator sign-out lands fails with `signin_failed`, and its counts rise | | D-11, D-16; E22 | S10 `decisions.md` L170, 112, 135; `review-spec.md` L59 | Claude/K | None | Not tracked | high |
 | 8 | The old address's failure counts lapse on their own, so a later holder of that address may meet a wait | | D-11 | S10 `decisions.md` L171; st 2 L149, 160 | Claude/K | None | Not tracked | high |
 | 9 | An email change is refused while a live invitation exists for the new address | | D-11 cost | S10 `decisions.md` L112 | Claude/K | Story 1.11 | Not tracked | medium |
