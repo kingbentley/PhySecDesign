@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { checkInput } from "../../shared/routes";
 import { emailField, installationNameField, personNameField } from "../../shared/setup";
+import { publicAddressValue } from "../../shared/settings";
 import {
   fromBase64,
   PASSWORD_HASH_ALGORITHM,
@@ -166,18 +167,12 @@ function decodedLength(text: string): number {
   }
 }
 
-/** An origin such as `https://survey.example.com`: what the installation records as its public address (CA-57). */
-export const publicAddressField = z
-  .string()
-  .max(2048)
-  .refine((value) => {
-    try {
-      const url = new URL(value);
-      return (url.protocol === "https:" || url.protocol === "http:") && url.origin === value;
-    } catch {
-      return false;
-    }
-  });
+/**
+ * An origin such as `https://survey.example.com`: what the installation records as its public address
+ * (CA-57). The loose rule shared with Settings (story 1.15, D-4): an `http:` or `https:` origin of at
+ * most 2,048 characters.
+ */
+export const publicAddressField = publicAddressValue;
 
 export const setupAttemptInput = z.object({ address: addressField, fingerprint: fingerprintField }).strict();
 

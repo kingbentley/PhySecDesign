@@ -651,6 +651,8 @@ describe("accounts and the installation's name are outside project revisions (CA
       "resetLinkInfo",
       "secondStep",
       "sessionInfo",
+      // Story 1.15, spec 2 (D-2): the Installation group's save.
+      "settingsInstallation",
       // Story 1.15, spec 1 (D-2): the settings read.
       "settingsRead",
       "setupAttempt",

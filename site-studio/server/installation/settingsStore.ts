@@ -2,12 +2,18 @@ import {
   DEFAULT_INVITATION_DAYS,
   DEFAULT_SESSION_IDLE_MINUTES,
   DEFAULT_STANDARD_USERS_CREATE,
+  isStrictPublicAddress,
+  type InstallationGroup,
   type SavedSecretState,
   type SecretSettingName,
+  type SettingChange,
+  type SettingsInstallationReply,
   type SettingsReadReply,
 } from "../../shared/settings";
+import type { Actor } from "../../shared/actor";
 import { OperationRefusal } from "../objects/ObjectBase";
-import { SETTINGS_TABLE } from "./setupStore";
+import type { ActivityLog } from "./activityLog";
+import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 
 // The installation's settings (story 1.15; D-1, D-2, D-10, D-16): the one writer of the settings an
 // administrator changes in Administration's Settings, and the one reader every other store uses.
@@ -23,12 +29,22 @@ import { SETTINGS_TABLE } from "./setupStore";
 //     removed secret's row is deleted (spec 5).
 //   - The installation's name and public address stay in `settings` (story 1.2), changed by the
 //     Installation save (spec 2) with `UPDATE … WHERE id = 1`.
-// - It reads only its own tables and `settings`, so it is built right after the set-up store and
+// - It reads only its own tables and set-up's (`settings`, and `users` for an entry's actor), and
+//   writes the activity log through `ActivityLog`, so it is built right after the set-up store and
 //   before the sign-in store, which with the gate and the invitation and project stores reads values
 //   through it (D-2, spec 3).
 // - `read` answers the settings read (D-2, D-10): each group's values and version, and each secret
 //   only as null or its last 4 characters, when and by whom it was saved by name; never the key or
 //   its ciphertext. It writes nothing.
+// - The saves (D-2), each called in its operation's `gatedWithoutProject` step after the gate admitted
+//   the caller, check in this order: the version the page read (`settings_changed`, nothing written),
+//   then the group's rules beyond the route's schema (the Installation group: D-4's strict address
+//   rule, for a changed address only), then whether anything changed (no change answers
+//   `changes: []`, raises no version and writes no entry). Otherwise they write the values, raise the
+//   group's version (writing the `installation_settings` row with the other groups' defaults if absent)
+//   and append one `setting_changed` entry per changed value at the deciding time, the gate's actor
+//   acting, marked `viaAdministration` (D-11). Spec 2 adds the Installation save; specs 3 and 5 the
+//   Sign-in and Maps saves.
 // - `idleMinutes`, `invitationDays` and `standardUsersCreate` are synchronous, for a caller inside its
 //   own step, and answer the default when no row is saved. No value is cached between requests: each
 //   call reads the row.
@@ -80,7 +96,10 @@ const DEFAULT_ROW: InstallationSettingsRow = {
 };
 
 export class SettingsStore {
-  constructor(private readonly storage: DurableObjectStorage) {
+  constructor(
+    private readonly storage: DurableObjectStorage,
+    private readonly activityLog: ActivityLog,
+  ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }
 
@@ -116,13 +135,10 @@ export class SettingsStore {
    * been set up, so no administrator can have been admitted: `internal_error`.
    */
   read(): SettingsReadReply {
-    const installation = this.sql
-      .exec<{ installation_name: string; public_address: string }>(`SELECT installation_name, public_address FROM ${SETTINGS_TABLE} WHERE id = 1`)
-      .toArray()[0];
-    if (!installation) throw new OperationRefusal("internal_error");
+    const installation = this.installationGroup();
     const row = this.row();
     return {
-      installation: { version: row.installation_version, installationName: installation.installation_name, publicAddress: installation.public_address },
+      installation,
       signIn: {
         version: row.sign_in_version,
         sessionIdleMinutes: row.session_idle_minutes,
@@ -131,6 +147,87 @@ export class SettingsStore {
       },
       maps: { version: row.maps_version, googleMapsKey: this.secretState("google_maps_key") },
     };
+  }
+
+  /** The Installation group as stored (D-3): set-up's `settings` row and the group's version. */
+  private installationGroup(): InstallationGroup {
+    const installation = this.sql
+      .exec<{ installation_name: string; public_address: string }>(`SELECT installation_name, public_address FROM ${SETTINGS_TABLE} WHERE id = 1`)
+      .toArray()[0];
+    if (!installation) throw new OperationRefusal("internal_error");
+    return { version: this.row().installation_version, installationName: installation.installation_name, publicAddress: installation.public_address };
+  }
+
+  /**
+   * Saves the Installation group (spec 2; D-2, D-3, D-4, D-11, D-12): `input.installationName` is
+   * set-up's field's output (trimmed, NFC), `input.publicAddress` the normalised origin by the loose
+   * rule. Refuses, writing nothing, `settings_changed` for a version other than the stored one, then
+   * `invalid_input` on `publicAddress` for a changed address the strict rule refuses. Compares the
+   * parsed values with the stored ones: no change answers the group and `changes: []`, raising no
+   * version and writing no entry. Otherwise updates the `settings` row, raises `installation_version`
+   * and appends one `setting_changed` entry per changed value at `decideAt`, name first. Answers the
+   * group as stored and the changes. Synchronous: call it in the operation's deciding step, after the
+   * gate admitted `actor`.
+   */
+  saveInstallation(
+    input: { version: number; installationName: string; publicAddress: string },
+    actor: Actor,
+    decideAt: number,
+  ): SettingsInstallationReply {
+    const current = this.installationGroup();
+    if (input.version !== current.version) throw new OperationRefusal("settings_changed");
+    const addressChanged = input.publicAddress !== current.publicAddress;
+    if (addressChanged && !isStrictPublicAddress(input.publicAddress)) throw new OperationRefusal("invalid_input", "publicAddress");
+    const changes: SettingChange[] = [];
+    if (input.installationName !== current.installationName) {
+      changes.push({ setting: "installation_name", from: current.installationName, to: input.installationName });
+    }
+    if (addressChanged) changes.push({ setting: "public_address", from: current.publicAddress, to: input.publicAddress });
+    if (changes.length === 0) return { installation: current, changes };
+    this.sql.exec(`UPDATE ${SETTINGS_TABLE} SET installation_name = ?, public_address = ? WHERE id = 1`, input.installationName, input.publicAddress);
+    this.raiseVersion("installation_version");
+    this.recordChanges(changes, actor, decideAt);
+    return { installation: this.installationGroup(), changes };
+  }
+
+  /**
+   * Raises one group's version by 1 (D-12), writing the row with every default and that version at 2
+   * when none is saved, so the other groups keep their defaults and versions.
+   */
+  private raiseVersion(column: "installation_version" | "sign_in_version" | "maps_version"): void {
+    const first = { ...DEFAULT_ROW, [column]: DEFAULT_ROW[column] + 1 };
+    this.sql.exec(
+      `INSERT INTO ${INSTALLATION_SETTINGS_TABLE} (id, installation_version, sign_in_version, maps_version, session_idle_minutes, invitation_days, standard_users_create)
+       VALUES (1, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (id) DO UPDATE SET ${column} = ${column} + 1`,
+      first.installation_version,
+      first.sign_in_version,
+      first.maps_version,
+      first.session_idle_minutes,
+      first.invitation_days,
+      first.standard_users_create,
+    );
+  }
+
+  /**
+   * One `setting_changed` entry per change (D-11), in the save's step at the deciding time, the gate's
+   * actor acting with their email as stored, marked `viaAdministration` (Administrative change). The
+   * values are those this step stores, never other request text.
+   */
+  private recordChanges(changes: readonly SettingChange[], actor: Actor, at: number): void {
+    const acting = this.sql.exec<{ email: string }>(`SELECT email FROM ${USERS_TABLE} WHERE id = ?`, actor.accountId).toArray()[0];
+    // The gate admitted the actor in this step, and accounts are never deleted.
+    if (!acting) throw new OperationRefusal("internal_error");
+    for (const change of changes) {
+      this.activityLog.append(
+        {
+          kind: "setting_changed",
+          actor: { kind: "account", id: actor.accountId, name: actor.name, email: acting.email, via: actor.via },
+          detail: { ...change, viaAdministration: true },
+        },
+        at,
+      );
+    }
   }
 
   /** The session period in whole minutes, read in the caller's step (D-5): 1,440 with no saved row. */

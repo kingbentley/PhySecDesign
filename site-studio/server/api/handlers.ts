@@ -53,7 +53,7 @@ import type { AccountDetailReply, AccountEntry, AccountsReply, UsersReadEntry, U
 import type { ResetLinkInfo, ResetLinkIssued } from "../installation/resetLinkStore";
 import type { AdminRecoveryAttemptCounted, AdminRecoveryInfo } from "../installation/adminRecoveryStore";
 import type { ActivityReadReply } from "../../shared/activity";
-import type { SettingsReadReply } from "../../shared/settings";
+import type { SettingsInstallationReply, SettingsReadReply } from "../../shared/settings";
 import type {
   AccountSessionsListed,
   OtherSessionsEnded,
@@ -1301,6 +1301,24 @@ export const HANDLERS: RouteHandlers = {
     const read = await callObject<SettingsReadReply>(namespace, id, "settingsRead", { gate: context.gate }, { idempotent: true });
     if (!read.ok) return read;
     return { ok: true, value: { installation: read.value.installation, signIn: read.value.signIn, maps: read.value.maps } };
+  },
+
+  // The Installation group's save (story 1.15, spec 2; D-2, D-3, D-4): the router has already checked
+  // the origin and the app's header, then the input (the name trimmed, the address normalised to its
+  // origin by the loose rule), and recorded the use. The object's gate refuses another account's page
+  // (`account_changed`) and a standard account (`administrator_only`); the save's step checks the
+  // version, then the strict rule for a changed address, then whether anything changed. The page's
+  // account travels only in the gate input. A write: never retried after a bare reset.
+  async settingsInstallation(input, env, context) {
+    const { namespace, id } = installation(env);
+    const saved = await callObject<SettingsInstallationReply>(namespace, id, "settingsInstallation", {
+      gate: context.gate,
+      version: input.version,
+      installationName: input.installationName,
+      publicAddress: input.publicAddress,
+    });
+    if (!saved.ok) return saved;
+    return { ok: true, value: { installation: saved.value.installation, changes: saved.value.changes } };
   },
 
   // The public key-state read (D-18 as ruled): read-only, so retried once after a bare reset.

@@ -103,7 +103,7 @@ describe("the tables (D-1)", { timeout: 120_000 }, () => {
     expect(await columnsOf(admin.installed, SETTINGS_TABLE)).toEqual(SETTINGS_COLUMNS);
     await exec(admin.installed, `INSERT INTO ${INSTALLATION_SETTINGS_TABLE} (id, installation_version, sign_in_version, maps_version, session_idle_minutes, invitation_days, standard_users_create) VALUES (1, 2, 3, 4, 90, 2, 1)`);
     const before = await snapshot(admin.installed);
-    await runInDurableObject(admin.installed.stub, (_instance, state) => void new SettingsStore(state.storage));
+    await runInDurableObject(admin.installed.stub, (instance: Installation, state) => void new SettingsStore(state.storage, instance.activityLog));
     expect(await columnsOf(admin.installed, SETTINGS_TABLE)).toEqual(SETTINGS_COLUMNS);
     expect(await snapshot(admin.installed)).toBe(before);
   });

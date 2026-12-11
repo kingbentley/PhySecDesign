@@ -86,7 +86,8 @@ import { OperationRefusal } from "../objects/ObjectBase";
 import { ACTIVITY_GROUP_IDS, activityCursorField, ACTIVITY_READ_MAX, parseActivityCursor, type ActivityReadReply } from "../../shared/activity";
 import { ActivityLog } from "./activityLog";
 import { SettingsStore } from "./settingsStore";
-import type { SettingsReadReply } from "../../shared/settings";
+import { publicAddressValue, settingsVersionField, type SettingsInstallationReply, type SettingsReadReply } from "../../shared/settings";
+import { installationNameField } from "../../shared/setup";
 import {
   accountCheckInput,
   confirmTwoStepInput,
@@ -292,14 +293,25 @@ export const activityReadOperationInput = z
 
 /**
  * The settings operations and the route each accepts (story 1.15, D-2): administrator only, naming no
- * project. The read writes nothing; the saves join in specs 2, 3 and 5.
+ * project. The read writes nothing; the Installation save is spec 2's, the other saves join in specs
+ * 3 and 5.
  */
 export const SETTINGS_ROUTES = {
   settingsRead: ["settings"],
+  settingsInstallation: ["settingsInstallation"],
 } as const satisfies Record<string, readonly RouteId[]>;
 
 /** The settings read's operation input (D-2): the gate input only. */
 export const settingsReadInput = z.object({ gate: gateField }).strict();
+
+/**
+ * The Installation save's operation input (spec 2; D-2, D-3, D-4): the gate input (which carries the
+ * page's account), the version the page read, the name (set-up's field) and the public address as the
+ * route normalised it (an origin by the loose rule; the strict rule is the save's).
+ */
+export const settingsInstallationOperationInput = z
+  .object({ gate: gateField, version: settingsVersionField, installationName: installationNameField, publicAddress: publicAddressValue })
+  .strict();
 
 export interface InstallationStatus {
   dataFormat: number;
@@ -349,7 +361,7 @@ export class Installation extends ObjectBase<Env> {
     this.setup = new SetupStore(ctx.storage, this.activityLog);
     // The settings (story 1.15, D-2) right after the set-up store, whose `settings` row they read, and
     // before the sign-in store: they read only their own tables and `settings`.
-    this.settings = new SettingsStore(ctx.storage);
+    this.settings = new SettingsStore(ctx.storage, this.activityLog);
     // After the set-up store, whose `users` and `settings` tables the sign-in store reads.
     this.signIn = new SignInStore(ctx.storage, this.activityLog);
     // Password reset links (story 1.11, D-1), after the sign-in store; they read `users` and
@@ -787,6 +799,23 @@ export class Installation extends ObjectBase<Env> {
       run: (raw): Promise<SettingsReadReply> => {
         const input = parseOperationInput(settingsReadInput, raw);
         return this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsRead, () => this.settings.read());
+      },
+    });
+
+    // Story 1.15, spec 2 (D-2, D-3, D-4, D-11, D-12): the Installation group's save, decided by the gate
+    // for its route (administrator only, the page's account, no project) in one synchronous step with
+    // the version check, the strict address rule, the write and its entries, after the cookie's hash
+    // (`gatedWithoutProject`). A write: never retried after a bare reset.
+    this.ops.set("settingsInstallation", {
+      run: (raw): Promise<SettingsInstallationReply> => {
+        const input = parseOperationInput(settingsInstallationOperationInput, raw);
+        return this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsInstallation, (admitted, decideAt) =>
+          this.settings.saveInstallation(
+            { version: input.version, installationName: input.installationName, publicAddress: input.publicAddress },
+            admitted.actor,
+            decideAt,
+          ),
+        );
       },
     });
 
