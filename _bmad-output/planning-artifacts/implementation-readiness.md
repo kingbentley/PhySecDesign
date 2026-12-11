@@ -151,4 +151,4 @@ On 2026-12-11 Kevin approved the [sprint change proposal on shared component cla
 - a row in UX section 11;
 - Notes in story 1.20 and in story 3.1 and story 3.3 to story 3.7.
 
-The assembler reports 0 problems: 11 epics and 177 stories. Tracking gains one line, with every other key unchanged. The gate was not run again. The change adds no requirement. Story 1.21 depends on story 1.20 and blocks nothing; stories 1.16 to 1.19 are built after it. Whether each kind of control later gets one size is left to story 3.4's own spec, and the Jira item for story 1.21 is still Kevin's call.
+The assembler reports 0 problems: 11 epics and 177 stories. Tracking gains one line, with every other key unchanged. The gate was not run again. The change adds no requirement. Story 1.21 depends on story 1.20, and stories 1.16 to 1.19 are built after it (Kevin's ruling on placement). Whether each kind of control later gets one size is left to story 3.4's own spec, and the story's Jira item is SCRUM-353, created on Kevin's instruction on 2026-12-11.
