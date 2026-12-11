@@ -543,11 +543,19 @@ This is the text of section 5.9, numbered 17. In `front.md` the rule is written 
 Notes: Uses the shared classes and components of story 1.10g under standing rule 17; a part this story adds becomes shared only when a second screen needs it.
 ```
 
-In story 3.4 and story 3.6, also append:
+In story 3.4, also append:
 
 ```markdown
- Parts this story introduces, such as the tool menu, the layers tree and the inspector's tabs, are not shared in advance.
+ Parts this story introduces, such as the tool menu and the layers tree, are not shared in advance.
 ```
+
+In story 3.6, also append:
+
+```markdown
+ Parts this story introduces, such as the inspector's tabs, are not shared in advance.
+```
+
+*Corrected after approval (Claude, accepted on Kevin's instruction, 2026-12-11).* As approved, one sentence was appended to both stories: "Parts this story introduces, such as the tool menu, the layers tree and the inspector's tabs, are not shared in advance." But the plan workspace story (part 3.4) introduces the tool menu and the layers tree, and the device inspector story (part 3.6) introduces the tabs. Each story now names only its own. No rule or scope changed. This was finding 2 of the review of the applied text (section 11).
 
 **Story 3.2** (published 3.3, status language). Its Notes begin "The component takes its colours from the status tokens of story 1.10f and adds any it needs as tokens." After that sentence, insert:
 
@@ -764,7 +772,7 @@ One review subagent compared commit `b1b2235` with the approved text at `fbb79b5
 Its findings:
 
 1. Section 11 wrongly said that none of the assembler's notes concerned the new text. Corrected above.
-2. **Not applied, because it departs from the approved text.** The sentence appended to the Notes of story 3.5 (part 3.4) and story 3.7 (part 3.6) lists the same three examples in both: the tool menu, the layers tree and the inspector's tabs. In fact the plan workspace story introduces the tool menu and the layers tree, and the device inspector story introduces the tabs. The proposed fix is "such as the tool menu and the layers tree" for part 3.4, and "such as the inspector's tabs" for part 3.6, then reassemble. It waits for approval.
+2. **Held at first, because it departs from the approved text.** The sentence appended to the Notes of story 3.5 (part 3.4) and story 3.7 (part 3.6) lists the same three examples in both: the tool menu, the layers tree and the inspector's tabs. In fact the plan workspace story introduces the tool menu and the layers tree, and the device inspector story introduces the tabs. The proposed fix is "such as the tool menu and the layers tree" for part 3.4, and "such as the inspector's tabs" for part 3.6, then reassemble. It was then applied in a later commit, as Claude's correction accepted on Kevin's instruction on 2026-12-11 (section 6.5).
 3. CA-64's ruling text now matches CA-59 to CA-61, not section 6.2's "in the same form as CA-64". This is recorded above.
 4. The `<date>` placeholders in section 6 were filled. This is recorded above.
 5. The root `AGENTS.md` lacked the date of architecture 3.2, and still said that nothing is built. Fixed: 3.2 is dated 2026-11-20, and both sentences now point to `sprint-status.yaml` for build progress.

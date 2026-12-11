@@ -758,7 +758,7 @@ Covers: UX 7.1, decision D5, audit findings A7, A8, A9, A12. Screens: S-03.
 **Limits and values**
 - At 1440 × 900 and at 1280 × 720 the analysis strip overlaps neither the dock nor the scale bar. (CB-40)
 
-Notes: Uses the shared classes and components of story 1.10g under standing rule 17; a part this story adds becomes shared only when a second screen needs it. Left to later stories: attention marks on floors (story 5.9b); Awaiting placement in Place and the left panel (story 6.4); the annotation tools in the Annotate group (story 7.4). Parts this story introduces, such as the tool menu, the layers tree and the inspector's tabs, are not shared in advance.
+Notes: Uses the shared classes and components of story 1.10g under standing rule 17; a part this story adds becomes shared only when a second screen needs it. Left to later stories: attention marks on floors (story 5.9b); Awaiting placement in Place and the left panel (story 6.4); the annotation tools in the Annotate group (story 7.4). Parts this story introduces, such as the tool menu and the layers tree, are not shared in advance.
 
 ### Story 3.5: Equipment as a full page
 
@@ -804,4 +804,4 @@ Covers: UX 7.2. Screens: S-04.
 - Work and Checks each say plainly that the feature is not available yet.
 - The device menu offers Delete draft where story 2.11b allows it, and otherwise the "Why can't I delete this?" link.
 
-Notes: Uses the shared classes and components of story 1.10g under standing rule 17; a part this story adds becomes shared only when a second screen needs it. Left to later stories: the other device-menu actions (story 4.9 and story 6.8a); the Work tab, filled with marks (story 5.3a), the planned action (story 6.6a) and port assignments (story 7.5a); the Checks tab (story 5.4a and story 5.5a); flag chips in the header (story 5.6a); condition in the header (story 6.1). Parts this story introduces, such as the tool menu, the layers tree and the inspector's tabs, are not shared in advance.
+Notes: Uses the shared classes and components of story 1.10g under standing rule 17; a part this story adds becomes shared only when a second screen needs it. Left to later stories: the other device-menu actions (story 4.9 and story 6.8a); the Work tab, filled with marks (story 5.3a), the planned action (story 6.6a) and port assignments (story 7.5a); the Checks tab (story 5.4a and story 5.5a); flag chips in the header (story 5.6a); condition in the header (story 6.1). Parts this story introduces, such as the inspector's tabs, are not shared in advance.
