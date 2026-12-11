@@ -1,0 +1,65 @@
+- id: "1"
+  title: Shared rules, storage and the read
+  description: >-
+    shared/settings.ts (bounds, defaults, units, schemas), the installation_settings and settings_secrets tables with
+    their one owner SettingsStore, the administrator-only settings read, the two activity kinds in a Settings group,
+    and the settings_changed refusal. Owns criterion 18.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Draft, not ruled: build only after the freeze. Builds to D-1, D-2, D-11 (kinds and words), D-12 (refusal), D-13,
+    D-16. No save and no behaviour change in this spec. New tables only, created if absent; settings' columns
+    unchanged. The route-class, declaration and operations-list tests gain the read.
+- id: "2"
+  title: The Installation group
+  description: >-
+    The administrator-only save of the installation name and public address, versioned, with one activity entry per
+    changed value, and the public-address rule. Owns criterion 4.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Draft, not ruled. Builds to D-2, D-3, D-4 (Kevin's), D-11, D-12, D-13. Needs spec 1. The cookie identifier and
+    live sessions must be unchanged by an address change (deferred I6).
+- id: "3"
+  title: The Sign-in group
+  description: >-
+    The administrator-only save of the session period, invitation life and project-creation value; the period read in
+    every live-session check, the invitation life at issue. Owns criteria 5, 6, 7, 14 and 15.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Draft, not ruled. Builds to D-2, D-5 (Kevin's), D-6, D-11, D-12, D-13. Needs spec 2. IDLE_LIMIT_MS and
+    INVITATION_TTL_MS stay as defaults; older session, gate and invitation tests must pass unchanged. A lengthened
+    period deletes already-ended sessions in the save's step.
+- id: "4"
+  title: Projects created by standard users
+  description: >-
+    projectCreate becomes person only with one gate rule reading the setting; a standard creator becomes Editor; the
+    list's canCreate and project_created's mark follow; the projects list's two new lines. Owns criteria 8 and 13.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Draft, not ruled. Builds to D-7, D-8 (Kevin's), D-11. Needs spec 3. Browser files projects-standard-create,
+    projects, membership and admin-projects in both projects.
+- id: "5"
+  title: The Maps key and the settings entries
+  description: >-
+    The Google Maps key saved, replaced and removed through KeyGuard, its last 4 characters shown, one entry per change,
+    a test of every settings entry, and the secrets search extended. Owns criteria 9, 10, 11 and 16.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Draft, not ruled. Builds to D-9, D-10 (Kevin's), D-11, D-12, D-15. Needs spec 4. Test keys are generated, never
+    real, never printed; the secrets test prints no secret on failure.
+- id: "6"
+  title: The Settings page
+  description: >-
+    Administration's Settings section at /administration/settings: the list item, three groups each with its own Save
+    and status line, the bounds sentences, the stale-save line, the Maps notice and key state. Owns criteria 1, 2, 3, 12
+    and 17.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Draft, not ruled. Builds to D-12, D-13, D-14, D-18 (Kevin's), D-19. Needs spec 5. Changes no server file. Browser
+    files settings, administration, admin-projects, project-members, activity and signin together in one invocation
+    per browser project, alone on the machine.
