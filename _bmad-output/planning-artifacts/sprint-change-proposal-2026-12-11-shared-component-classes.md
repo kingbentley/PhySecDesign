@@ -2,13 +2,13 @@
 title: "Sprint change proposal: shared classes and components for the app's screens"
 date: 2026-12-11
 workflow: BMAD Correct Course (bmad-correct-course), batch mode, run without stopping for answers
-status: proposed, awaiting Kevin's approval; four of its choices carry Kevin's rulings of 2026-12-11 (section 8), the rest are open; reviewed in two rounds (section 10); nothing in it is applied
+status: approved by Kevin on 2026-12-11 with Claude's recommendation on every open decision except decision 9 (the Jira item), which stays open; rulings R1 to R4 given earlier the same day; reviewed in two rounds (section 10); applied the same day (section 11)
 inputs: "PRD 1.2 with amendments 1.3 and 1.4; UX 0.6; architecture 3.3; epics draft 0.7 (176 stories); sprint-status.yaml; the sprint change proposal on theme tokens (2026-12-10, finding F2); site-studio at origin/develop da87d8e"
 ---
 
 # Sprint change proposal: shared classes and components for the app's screens
 
-This proposal changes plans only, and only once Kevin approves it. Until then no planning document other than this file has been changed. No file under `site-studio/` is changed by it at any point.
+This proposal changes plans only. Kevin approved it on 2026-12-11 with Claude's recommendation on each decision in section 8 except decision 9, and its edits were applied the same day, as section 11 records. No file under `site-studio/` is changed by it at any point.
 
 **Story numbers.** Numbers in prose are the published numbers in `epics.md`. Inside the epics parts, stories carry their part ids, so the quoted edits in section 6 use those:
 
@@ -518,13 +518,13 @@ This is the text of section 5.9, numbered 17. In `front.md` the rule is written 
 `front.md`, a status bullet after "Theme tokens added (K25)":
 
 ```markdown
-- **Shared classes and components added (K26):** on <date> Kevin approved the [sprint change proposal on shared component classes](../../sprint-change-proposal-2026-12-11-shared-component-classes.md), having ruled on 2026-12-11 on its scope (classes plus stateless components), on what "stateless" means, on sharing only what repeats, and on its placement. Story 1.10g gives every Epic 1 screen shared `ui-` classes and shared stateless components with no change in appearance or behaviour; standing rule 17 binds later stories; the Notes of story 1.10f and of story 3.1a to story 3.6 were adjusted. Choices CA-62 to CA-66 carry Kevin's rulings. No story was renumbered.
+- **Shared classes and components added (K26):** on 2026-12-11 Kevin approved the [sprint change proposal on shared component classes](../../sprint-change-proposal-2026-12-11-shared-component-classes.md), having ruled on 2026-12-11 on its scope (classes plus stateless components), on what "stateless" means, on sharing only what repeats, and on its placement. Story 1.10g gives every Epic 1 screen shared `ui-` classes and shared stateless components with no change in appearance or behaviour; standing rule 17 binds later stories; the Notes of story 1.10f and of story 3.1a to story 3.6 were adjusted. Choices CA-62 to CA-66 carry Kevin's rulings. No story was renumbered.
 ```
 
 `back.md`, a history line after the theme-tokens line:
 
 ```markdown
-- **Draft 0.7, revised <date> for shared classes and components:** through `bmad-correct-course` Kevin approved shared classes and stateless shared components (architecture K26): story 1.10g, standing rule 17, and Notes in story 1.10f and story 3.1a to story 3.6.
+- **Draft 0.7, revised 2026-12-11 for shared classes and components:** through `bmad-correct-course` Kevin approved shared classes and stateless shared components (architecture K26): story 1.10g, standing rule 17, and Notes in story 1.10f and story 3.1a to story 3.6.
 ```
 
 `old-to-new.json`: add `"1.10g": "1.21"` after `"1.10f": "1.20"`.
@@ -576,7 +576,7 @@ Add to the status line: "section 11 gains shared classes and components (sprint 
 **Status line and a version note:**
 
 ```markdown
-**Version 3.4 (<date>).** Adds shared classes and components (K26): `components.css` and the `ui/` folder in section 10's layout, one rule for implementers, and K26 in section 13. Kevin approved the change through the [sprint change proposal on shared component classes](../../sprint-change-proposal-2026-12-11-shared-component-classes.md).
+**Version 3.4 (2026-12-11).** Adds shared classes and components (K26): `components.css` and the `ui/` folder in section 10's layout, one rule for implementers, and K26 in section 13. Kevin approved the change through the [sprint change proposal on shared component classes](../../sprint-change-proposal-2026-12-11-shared-component-classes.md).
 ```
 
 **Section 10, code layout.** The `theme/` line becomes the first line below, and a `ui/` line follows it:
@@ -595,7 +595,7 @@ Add to the status line: "section 11 gains shared classes and components (sprint 
 **Section 13, decisions table**, after K25:
 
 ```markdown
-| K26 | **Shared classes and components.** One stylesheet of `ui-` classes styles every button, field, chip, panel, notice, alert and dialog, with shared focus rules; a folder of stateless components writes the repeated mechanics once (field wiring, the two kinds of dialog and their focus traps, the page frame, the alert hidden while empty, focus on arrival, the page title). Shared parts carry generic mechanics, never business rules; they hold no page data; a part is shared only once two screens need it. Chosen for consistency and correctness; it does not make the app measurably smaller or faster. Set up in story 1.21 (epics part id 1.10g); required of every later screen. Approved by Kevin on <date> through the [sprint change proposal on shared component classes](../../sprint-change-proposal-2026-12-11-shared-component-classes.md); its scope, the meaning of "stateless", sharing only what repeats and its placement were his rulings of 2026-12-11. |
+| K26 | **Shared classes and components.** One stylesheet of `ui-` classes styles every button, field, chip, panel, notice, alert and dialog, with shared focus rules; a folder of stateless components writes the repeated mechanics once (field wiring, the two kinds of dialog and their focus traps, the page frame, the alert hidden while empty, focus on arrival, the page title). Shared parts carry generic mechanics, never business rules; they hold no page data; a part is shared only once two screens need it. Chosen for consistency and correctness; it does not make the app measurably smaller or faster. Set up in story 1.21 (epics part id 1.10g); required of every later screen. Approved by Kevin on 2026-12-11 through the [sprint change proposal on shared component classes](../../sprint-change-proposal-2026-12-11-shared-component-classes.md); its scope, the meaning of "stateless", sharing only what repeats and its placement were his rulings of 2026-12-11. |
 ```
 
 ### 6.8 `sprint-status.yaml`
@@ -633,9 +633,9 @@ It is regenerated with `bmad-sprint-planning` after `epics.md` is reassembled. T
 | R3 | What gets shared | Only what several Epic 1 screens repeat today; options only for a use that exists |
 | R4 | Placement | Its own story, 1.21, right after 1.20 and before 1.16 |
 
-**Open, with Claude's recommendations:**
+**Ruled by Kevin on 2026-12-11.** He approved the proposal at `fbb79b5` "with its recommendations", answering "Yes" through the orchestrator session. Each recommendation below is therefore his ruling, except decision 9, which was not among the recommendations and stays open.
 
-| # | Decision | Recommendation |
+| # | Decision | Recommendation, now Kevin's ruling |
 |---|---|---|
 | 1 | Approve the proposal as a whole | **Yes** |
 | 2 | Which classes make the list (CA-62, section 5.2) | **As proposed**: the seven class families, no sizes, chips' colours left to story 3.3 |
@@ -645,7 +645,7 @@ It is regenerated with `bmad-sprint-planning` after `epics.md` is reassembled. T
 | 6 | A new standing rule 17, leaving rule 16's wording alone, rather than extending rule 16 | **New rule 17** |
 | 7 | How the rules are checked (CA-66, section 5.9) | **All four**: the style-test case, the boundary test over `src/ui/`, the browser-test helper, and the review question |
 | 8 | Proof: DOM, accessibility-tree and computed-style comparisons, run once, plus the browser tests; no screenshot tests | **As proposed** |
-| 9 | Creating the Jira item for story 1.21 | Kevin's call, through the orchestrator |
+| 9 | Creating the Jira item for story 1.21 | **Still open.** Kevin's call, through the orchestrator; not created. |
 | 10 | Should each kind of control (primary button, field, chip and so on) later have one size on every screen? (a) Yes, in story 3.4. (b) No: screens keep their own sizes, held to story 3.4's minimums. (c) Decide in story 3.4's own spec, with Kevin ruling there. | **(c)**. See below. |
 
 **Decision 10 in more detail.** Today primary buttons run from 32 to 48 px high, fields from 40 to 46 px, and chips 24 or 28 px. Story 3.4's criteria set minimum sizes only (32 px desktop buttons, 24 px dense actions, 16 px field text on a narrow screen). UX section 10 likewise sets minimums, not one size.
@@ -653,7 +653,7 @@ It is regenerated with `bmad-sprint-planning` after `epics.md` is reassembled. T
 - **(b) No.** For: nothing changes, and the minimums still guarantee usable targets. Against: screens stay inconsistent, and each new screen picks its own size from the range.
 - **(c) Decide in story 3.4's spec.** For: decided with that story's design in front of Kevin, when the prototype's screens are being regrouped and their sizes are measured anyway; story 1.21 does not depend on the answer, because sizes stay on the screens' classes either way. Against: the question stays open for a while, and new screens in stories 1.16 to 1.19 and Epic 2 choose from today's sizes meanwhile.
 
-Recommendation: **(c)**. Story 1.21 keeps every size where it is whatever the answer. Until the ruling, rule 17 asks new screens to copy the size of the nearest existing control of the same kind.
+Recommendation: **(c)**, ruled by Kevin on 2026-12-11. Story 1.21 keeps every size where it is whatever the answer. Until the ruling, rule 17 asks new screens to copy the size of the nearest existing control of the same kind.
 
 ## 9. What was not read, run or verified
 
@@ -727,3 +727,23 @@ The review confirmed:
 **Also changed in this round, at the orchestrator's request:**
 - Uniform sizes per control are no longer presumed in the Notes of story 3.4 or elsewhere. They are now open decision 10, where the recommendation is to decide in story 3.4's spec.
 - The story's Notes have the build session recount with story 1.15's Settings page, and say how a new control kind is handled under ruling R3 without a new proposal.
+
+## 11. Applied (2026-12-11)
+
+Kevin approved the proposal at `fbb79b5` on 2026-12-11 with Claude's recommendations, answering "Yes" through the orchestrator session. Decision 9 (the Jira item) stays open, and no Jira item was created. Section 6 was applied as written:
+
+- **Epics parts** in `draft-0.7-working/`:
+  - story 1.10g at the end of `partA.md`;
+  - choices CA-62 to CA-66 in `choicesA.md`, each ruled "Yes (Kevin, sprint change proposal on shared component classes, 2026-12-11)";
+  - standing rule 17 and the status bullet in `front.md`;
+  - the history line in `back.md`;
+  - `"1.10g": "1.21"` in `old-to-new.json`;
+  - the Notes of story 1.10f and of parts 3.1a and 3.2 to 3.6.
+- **`epics.md`** was reassembled with `assemble.py --write`: 0 problems, 11 epics, 177 stories, 2,462 criteria, and 9 notes, none of them about the new text. The new story is published as 1.21.
+- **UX 0.6**, section 11: the shared classes and components row, and the status line.
+- **Architecture 3.4**: the status line, the version note, the `theme/` and `ui/` lines in section 10, the rule for implementers, and K26 in section 13.
+- **`implementation-readiness.md`**: an addendum on shared classes and components. The gate was not run again.
+- **`sprint-status.yaml`** was regenerated with `bmad-sprint-planning` (`sprint_plan.py generate`, through `uv run`). It gained one line, `1-21-shared-classes-and-components-for-the-app-s-screens: backlog`, and the generator's `last_updated` timestamp changed. No status changed, nothing was dropped, and 198 entries were kept.
+- **The root `AGENTS.md`**, planning notes: architecture version 3.4, 177 stories, and stories 1.20 and 1.21. These notes had not been updated for the theme-tokens change either: they still said version 3.1 and 175 stories, with every story in backlog. All three facts were brought up to date.
+
+Nothing under `site-studio/` was changed.
