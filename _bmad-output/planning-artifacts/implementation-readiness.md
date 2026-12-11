@@ -128,3 +128,15 @@ Later on 2026-11-19 a second review of the agent-access and external-ticket mate
 ### Fourth addendum: rulings on the open agent-access choices
 
 On 2026-11-19 Kevin accepted Claude's recommended rulings on the twelve open agent-access choices: eleven as written, and CG-16 changed to the PRD's 10 MiB inventory limit with no separate row limit. Concern H is closed for agent access. The verdict is unchanged: CONCERNS, nothing blocking story 1.1.
+
+### Addendum: theme tokens
+
+On 2026-12-10 Kevin approved the [sprint change proposal on theme tokens](sprint-change-proposal-2026-12-10-theme-tokens.md) with Claude's recommendations. It adds:
+
+- story 1.20, which defines shared style tokens and converts Epic 1's stylesheets with no visual change;
+- standing rule 16;
+- architecture K25 (version 3.3);
+- a row in UX section 10;
+- Notes in story 3.3 and story 3.4.
+
+The assembler reports 0 problems: 11 epics and 176 stories. Tracking gains one line, with every other key unchanged. The gate was not run again. The change adds no requirement and blocks nothing.

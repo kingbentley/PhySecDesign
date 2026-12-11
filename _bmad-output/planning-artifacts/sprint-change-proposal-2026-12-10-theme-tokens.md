@@ -2,13 +2,13 @@
 title: "Sprint change proposal: theme tokens for the app's styles"
 date: 2026-12-10
 workflow: BMAD Correct Course (bmad-correct-course), batch mode, run without stopping for answers
-status: proposed; not approved and not applied. Every decision in section 8 is open for Kevin.
+status: approved by Kevin on 2026-12-10 with Claude's recommendations for all nine decisions; applied the same day (section 11)
 inputs: "PRD 1.2 with amendments 1.3 and 1.4; UX 0.6; architecture 3.2; epics draft 0.7 (175 stories); sprint-status.yaml; site-studio at origin/develop 15bd21a"
 ---
 
 # Sprint change proposal: theme tokens for the app's styles
 
-This proposal changes plans only, and only once Kevin approves it. No file under `site-studio/` and no planning document has been changed. Section 6 gives the exact edits, to be applied after approval.
+This proposal changes plans only. Kevin approved it on 2026-12-10 with Claude's recommendation for every decision in section 8, and its edits were applied the same day, as section 11 records. No file under `site-studio/` has been changed.
 
 Story numbers in prose are the published numbers in `epics.md`. Inside the epics parts, stories carry their part ids, so the quoted edits use those: published 1.15 is part 1.10a, published 3.3 is part 3.2, published 3.4 is part 3.3.
 
@@ -609,3 +609,26 @@ It made 12 findings. All were checked against the files and applied:
 | 12 | Low | The Jira item had no owner; decision 2 rests on story 1.15's unread state | Owner named in section 7; dependency stated in decision 2 |
 
 Not rechecked: the `::backdrop` browser versions, which come from the reviewer's memory and were not verified.
+
+## 11. Applied (2026-12-10)
+
+Kevin approved the proposal with Claude's recommendation for each of the nine decisions in section 8.
+
+- **Epics.**
+  - Story 1.10f was added at the end of `partA.md`, and the assembler published it as story 1.20.
+  - CA-59 to CA-61 were added to `choicesA.md`, each ruled "Yes (Kevin, sprint change proposal on theme tokens, 2026-12-10)".
+  - Standing rule 16, a status bullet in `front.md` and a history line in `back.md` were added.
+  - The Notes of part 3.2 and part 3.3 (published 3.3 and 3.4) were adjusted.
+  - `old-to-new.json` maps 1.10f to 1.20.
+  - The assembler reports 0 problems: 11 epics, 176 stories and 2,441 criteria.
+- **Architecture.** Version 3.3: the token file in section 10's layout, one rule for implementers, K25 in section 13, and the version note and status line.
+- **UX.** A "Theme tokens" row in section 10, and the status line.
+- **Tracking.**
+  - `sprint-status.yaml` gains `1-20-theme-tokens-for-the-app-s-styles: backlog`. The line was added by hand rather than by rerunning `bmad-sprint-planning`, so no other key or status could change.
+  - `implementation-readiness.md` gains an addendum. The gate was not run again.
+
+**Not done.**
+- Jira: the SCRUM item for story 1.20 is for the orchestrator to create, after asking Kevin.
+- Building the story, which waits for story 1.15 to merge.
+- An independent review of the text as applied.
+- Finding F1 (loading the map workspace on demand), which Kevin's ruling on decision 9 sends to its own change.

@@ -12,7 +12,7 @@ This document breaks [final PRD 1.2 with amendments 1.3 and 1.4](../../prds/prd-
 
 ## Status
 
-- **Draft 0.7**, 2026-11-18, last changed 2026-11-19. 11 epics, 175 stories, 2427 acceptance criteria. Nothing here has been built.
+- **Draft 0.7**, 2026-11-18, last changed 2026-11-19. 11 epics, 176 stories, 2441 acceptance criteria. Nothing here has been built.
 - **Confirmed by Kevin:** the epic order, and the twelve decisions listed under [Decisions made](#decisions-made).
 - **Ruled on Kevin's instruction:** on 2026-11-19 Kevin asked Claude to recommend a ruling on every open choice and to proceed with its recommendations. Every choice below now carries one in its decision column, marked as Claude's and accepted on that instruction: all 16 decisions yes, 207 values and readings as written, and two values changed (CB-07 and CB-17). Kevin can overrule any of them.
 - **Not confirmed:** the story boundaries and the acceptance criteria.
@@ -24,13 +24,14 @@ This document breaks [final PRD 1.2 with amendments 1.3 and 1.4](../../prds/prd-
 - **Epic 11 reviewed:** on 2026-11-19 Epic 11 and story 1.19 were reviewed with two lenses ([review of Epic 11](review-epic-11.md)): 28 adversarial findings and 37 edge cases. Kevin asked for all of them to be applied, including three new rules (CG-10 to CG-12). Story 1.1, standing rules 2 and 12, Epic 10's introduction, story 1.19 and every Epic 11 story were revised. A second review of all the agent-access and external-ticket material found 63 more problems, applied in full on Kevin's instruction with seven new rules (CG-27 to CG-31, CE-48 and CE-49). The material has not been reviewed a third time. On 2026-11-19 Kevin also ruled on the remaining open choices of agent access: CG-04 to CG-09, CG-13, CG-15, CG-19, CG-26 and CG-36 as written, and CG-16 changed to the PRD's 10 MiB inventory limit with no separate row limit.
 - **Epic 1 reviewed:** on 2026-11-19 Epic 1 was reviewed with the adversarial lens ([review of Epic 1](review-epic-1.md)): 21 findings, mostly on sign-in, set-up, tokens and recovery. Kevin asked for all of them to be applied with Claude's recommendations. Fourteen stories from story 1.2 to story 1.19 were revised (all of Epic 1 except story 1.1, story 1.9, story 1.12, story 1.16 and story 1.18), standing rule 2 extended, standing rules 13 and 14 added, CA-13 widened and CA-43 to CA-58 added, each marked as Claude's recommendation accepted on Kevin's instruction. Not reviewed a second time.
 - **Browser tests added (K24):** on 2026-11-20 Kevin approved the [sprint change proposal on browser tests](../../sprint-change-proposal-2026-11-20-browser-tests.md). Standing rule 15 and the definition of done now require Playwright browser tests, in desktop Chromium and in WebKit with an iPhone viewport, with an axe check on each new screen. Story 1.2 sets them up; story 1.1's wording, and the Notes of story 3.4 and story 10.6, were adjusted. No story was added or renumbered. Not independently reviewed.
+- **Theme tokens added (K25):** on 2026-12-10 Kevin approved the [sprint change proposal on theme tokens](../../sprint-change-proposal-2026-12-10-theme-tokens.md). Story 1.20 defines the tokens and converts Epic 1's stylesheets with no visual change; standing rule 16 binds later stories; the Notes of story 3.3 and story 3.4 were adjusted. Choices CA-59 to CA-61 carry Kevin's rulings. No story was renumbered. The proposal was reviewed once before approval; the applied text was not reviewed again.
 - Stories were split and renumbered in this draft. [Numbering changes from draft 0.6](#numbering-changes-from-draft-06) maps old numbers to new.
 
 ## Decisions needed from Kevin
 
 Where no source document gave a rule or a value, the stories state one so that they can be built and tested. Each is marked on its criterion with an ID in brackets. Each now has a ruling in its decision column (see Status); the section keeps its name so that links to it still work.
 
-**1. New behaviour or restrictions that no source states (34).** Each needed a yes or a no.
+**1. New behaviour or restrictions that no source states (35).** Each needed a yes or a no.
 
 | ID | Story | Choice | Alternative | Why | Kevin's decision |
 | --- | --- | --- | --- | --- | --- |
@@ -44,6 +45,7 @@ Where no source document gave a rule or a value, the stories state one so that t
 | CG-10 | 1.19 | An administrator's token reaches only projects the administrator is a member of | Every project, as the administrator's role allows | A stolen administrator token would otherwise reach every project (review A12) | Yes (Kevin, applying the review of Epic 11, 2026-11-19) |
 | CG-27 | 1.19 | Deactivating an account revokes its tokens for good | Suspend them and restore on reactivation | A reactivated account should not silently regain forgotten tokens (second review F14) | Yes (Kevin, applying the second review, 2026-11-19) |
 | CG-28 | 1.19 | Removing the owner from a project drops it from tokens limited to chosen projects | Restore access when the owner is added back | A forgotten token should not silently regain a project (second review F15) | Yes (Kevin, applying the second review, 2026-11-19) |
+| CA-61 | 1.20 | A Node test with the unit tests refuses colour literals outside the token file; the prototype's stylesheets are listed with their current counts, which may only fall | Stylelint; or convert the prototype's stylesheets now | No new dependency; the prototype's 624 near-duplicate colours are recoloured by story 3.3 and rebuilt in later epics (proposal, section 5.1) | Yes (Kevin, sprint change proposal on theme tokens, 2026-12-10) |
 | CB-19 | 2.16 | A saved survey entry cannot be edited or deleted; a correction is a new entry | Let the author edit an entry, keeping its history | NFR-1 keeps prior evidence unchanged and FR-21 protects evidence from undo | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
 | CB-26 | 2.21 | Bundled web server gets and renews its certificate automatically, or uses operator-supplied files | Operator-supplied certificate files only | The architecture leaves the certificate method open; the two ways cover public and private servers | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
 | CB-35 | 2.26 | A storage-full notice naming the volume is shown to administrators in Administration | Show the reason only on the failed save | Only an administrator can free space, and Administration is their one surface at this point | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
@@ -69,7 +71,7 @@ Where no source document gave a rule or a value, the stories state one so that t
 | CG-31 | 11.2 | An agent may request a review; its assignee must be a person | Requesting a review is person only | A request decides nothing; the decision stays with a person (second review B33) | Yes (Kevin, applying the second review, 2026-11-19) |
 | CG-09 | 11.3 | Where a calculation does not fit one request, agents get it as a job with a second route for the result | Refuse the calculation to agents | FR-77 requires the same results; AD-13's job pattern already exists | Yes (Kevin, 2026-11-19) |
 
-**2. Values nobody specified (96).** Durations, sizes, counts and wording, set to conventional defaults. They can be confirmed as a group; changing one changes only the criterion that carries its ID. They are listed in [Values and readings](#values-and-readings) at the end.
+**2. Values nobody specified (98).** Durations, sizes, counts and wording, set to conventional defaults. They can be confirmed as a group; changing one changes only the criterion that carries its ID. They are listed in [Values and readings](#values-and-readings) at the end.
 
 **3. Readings of a source (159).** Places where a requirement could be read two ways and the stories follow one. Also listed at the end, grouped by epic, each with a column for Kevin's decision. They can be confirmed as a group or epic by epic; changing one changes only the criterion that carries its ID.
 
@@ -105,7 +107,7 @@ Kevin, 2026-11-18. These are no longer open and are written into the stories.
 
 | Epic | Outcome | Stories |
 | --- | --- | --- |
-| 1. Install, sign in and manage people | An organisation can deploy Site Survey Design on Cloudflare, set it up, invite people, and control who can see and change each project. | 19 |
+| 1. Install, sign in and manage people | An organisation can deploy Site Survey Design on Cloudflare, set it up, invite people, and control who can see and change each project. | 20 |
 | 2. One shared project online | The existing design tool runs as one shared project, on Cloudflare and on your own server. Two members can edit different things at once, see each other's changes within seconds and resolve a clash without losing work. | 26 |
 | 3. A workspace that holds the whole job | The app has the frame, the eight areas and the status language from the UX specification, and the prototype's measured readability problems are fixed. Later epics add their screens into this structure. | 7 |
 | 4. Design, estimate and issue | A design can be saved as a named revision, estimated, reviewed or bypassed, issued as the fixed installation reference and exported as a retained package. | 18 |
@@ -145,6 +147,7 @@ Each epic's own section states what it depends on.
 13. Every request that changes anything with a session cookie, and every request made before a session exists that creates a session or changes an account (sign-in, set-up, accepting an invitation, using a reset link, using a recovery code), is refused unless it comes from the app's own origin and carries the header the app adds (AD-12). Each story that adds such a request tests the refusal. Token requests are exempt, as story 1.19 states.
 14. A secret carried in a link (an invitation or a reset link) holds at least 32 random bytes, and the administrator recovery code of story 1.13 at least 20 random characters. The server stores only its SHA-256 hash. The page that opens a link is served with `Referrer-Policy: no-referrer` and removes the secret from the address bar once it is read, and no log, record or export contains it. (CA-55)
 15. From story 1.2 on, a story that adds or changes a screen adds browser tests with Playwright, in `site-studio/browser-tests/`. They cover its Core behaviour flows on that screen and at least one refusal or error that the screen shows. They run against the built app served locally by Cloudflare's runtime, in desktop Chromium and in WebKit with an iPhone viewport, on every push and pull request. Each screen a story adds also passes an axe accessibility check with no serious or critical violations. Rules and edge cases stay in the server tests. A criterion that names a real device, another browser or a deployed installation is still checked there (story 10.6). (Architecture K24.)
+16. In every story built after story 1.20, including story 1.16 to story 1.19 when they are built after it, stylesheets take every colour and shadow from the theme tokens in `site-studio/src/theme/tokens.css`, and radii, type sizes, the focus ring, target sizes and layers from the token whose role fits the use, never from a token that only happens to have the same value. A story that needs a value the tokens lack adds a token named for its role. A story that rebuilds a prototype screen converts that screen's stylesheet and removes it from the token test's list. Colour literals in JavaScript are kept to what CSS cannot reach (story 1.20). (Architecture K25.)
 
 ### Definition of done
 
@@ -823,6 +826,36 @@ Covers: FR-73, FR-74, FR-75 (refusal of person-only routes), FR-76 (agent-access
 - On a deployed Cloudflare test installation, requests with one token sent at once over several connections above 300 a minute receive HTTP 429. (CA-43 · reading)
 
 Notes: Story 1.1 declares every route with its schema, and story 1.8 gives every route its class and adds the `via` field; this story adds the caller kind that uses them. It builds on Administration's Users (story 1.10), the activity log (story 1.14) and Settings (story 1.15), all earlier in this epic. The API description and the MCP endpoint come in Epic 11. From Epic 2 on, standing rule 2 makes each story test its routes with both kinds of token.
+
+### Story 1.20: Theme tokens for the app's styles
+
+As a designer, I want the app's colours and shared style values defined once, so that a change made in one place reaches every screen and new screens match the old ones.
+
+Covers: UX section 10 (visual foundation), NFR-3 (makes story 3.4's contrast fixes value changes), architecture K25. Screens: every screen of story 1.2 to story 1.15, unchanged in appearance.
+
+**Core behaviour**
+- One stylesheet, `site-studio/src/theme/tokens.css`, defines the theme tokens as custom properties on `:root` and `::backdrop`: colour roles, status colours, shadows, radii, type sizes, the focus ring, target sizes and layers. (CA-59 · value)
+- The stylesheets of every screen built in story 1.2 to story 1.15, and of the account menu, take every colour and shadow from the tokens, and their radii, type sizes, focus ring, targets and layers from the token whose role fits the use. Converted stylesheets keep no colour fallback inside `var()`.
+- The prototype's five variables (`--teal`, `--deep`, `--mint`, `--line`, `--muted`) move to the token file with their present values.
+- `site-studio/AGENTS.md` states standing rule 16 for new styles.
+
+**Refusals and edge cases**
+- A test over every stylesheet under `site-studio/src` fails when a stylesheet other than the token file contains a colour literal, a named colour or a colour fallback inside `var()`, unless it is on the test's list of prototype stylesheets. (CA-61 · decision)
+- The same test fails when a listed prototype stylesheet holds more of them than the count recorded for it. (CA-61 · decision)
+- The same test fails when a stylesheet uses a token that the token file does not define, with or without a fallback.
+- The opaque backdrop of the session-ended sign-in dialog, and the two-step-required dialog's backdrop, keep their colour in desktop Chromium and in WebKit with an iPhone viewport.
+- This story converts no colour in JavaScript. Map, device-type, DORI and cable colours in the drawing modules, PDF and report output, the QR code, the logo, SVG fills and inline styles in the prototype's components, and the load-failure message in `main.jsx` keep their literals.
+
+**Limits and values**
+- Every token's value is one the app used before the story, so no screen changes appearance. (CA-60 · value)
+- No spacing tokens are added. (CA-59 · value)
+
+**Evidence to record**
+- The static equivalence check: the built CSS after the story, with every token replaced by its value, equals the built CSS before it, apart from the token file. (CA-60 · value)
+- A computed-style comparison in desktop Chromium of each converted screen in its usual state, including each dialog's `::backdrop`, before and after, with no difference. (CA-60 · value)
+- The size of the built CSS before and after, raw and compressed.
+
+Notes: Built after story 1.15 merges, so that its stylesheets are included. Left to later stories: the prototype's stylesheets, each converted when a story rebuilds its screen and then removed from the test's list (standing rule 16); merging near-duplicate colours, and the contrast fixes, made through token values (story 3.4); status colours the status language needs beyond today's (story 3.3). No dark or high-contrast theme is planned; the tokens make one possible.
 
 ## Epic 2: One shared project online
 
@@ -1537,7 +1570,7 @@ Covers: UX section 6, NFR-3.
 - The incomplete-total component is never styled as a pass.
 - Two different families are never combined into one badge.
 
-Notes: Left to later stories, which use these components: totals with unknown inputs (story 4.5 and story 4.6); approval states (story 4.9); condition on devices (story 6.1).
+Notes: The component takes its colours from the status tokens of story 1.20 and adds any it needs as tokens. Left to later stories, which use these components: totals with unknown inputs (story 4.5 and story 4.6); approval states (story 4.9); condition on devices (story 6.1).
 
 ### Story 3.4: Readable text, contrast, targets and focus
 
@@ -1562,7 +1595,7 @@ Covers: NFR-3, UX section 10, audit findings A2, A3, A5, A6.
 - The text contrast measurements are recorded for every screen that exists at this story.
 - The marker, icon and focus-ring contrast measurements are recorded against both the plan and aerial imagery.
 
-Notes: Left to later stories: the 44 px touch targets of the field shell (story 5.1). Screens added later meet these rules under standing rule 5. The axe checks of standing rule 15 cover each new screen from story 1.2 on; this story makes the full pass, including the prototype's existing screens.
+Notes: Colours are changed through the theme tokens of story 1.20: a failing text colour is fixed by changing a token's value, and near-duplicate colours, including the prototype's `--mint` and `--muted`, are merged into one token each. Left to later stories: the 44 px touch targets of the field shell (story 5.1). Screens added later meet these rules under standing rule 5. The axe checks of standing rule 15 cover each new screen from story 1.2 on; this story makes the full pass, including the prototype's existing screens.
 
 ### Story 3.5: Plan workspace regrouped
 
@@ -5083,7 +5116,7 @@ Generated from each story's Covers line. Where a requirement is split, the first
 | FR-78 | 6.20 |
 | NFR-1 Record integrity | 4.1, 5.24, 6.11, 6.12, 6.13, 8.4, 8.5, 8.11 |
 | NFR-2 Shared-save clarity | 2.2, 2.3, 2.9, 2.17, 2.25, 2.26, 5.11, 5.12, 5.28, 9.8 |
-| NFR-3 Browser, field and accessibility | 3.3, 3.4, 5.1, 5.2, 5.9, 5.11, 5.12, 5.28, 10.6 |
+| NFR-3 Browser, field and accessibility | 1.20, 3.3, 3.4, 5.1, 5.2, 5.9, 5.11, 5.12, 5.28, 10.6 |
 | NFR-4 Honest analysis and responsiveness | 2.11, 2.12, 2.13, 2.14, 10.1, 10.2, 10.3, 10.4, 11.3 |
 | NFR-5 Access boundary | 1.2, 1.3, 1.8, 1.9, 1.19, 2.16, 2.22, 4.10, 4.11, 5.11, 6.20, 8.1, 8.7, 8.8, 8.10, 11.5 |
 | NFR-6 Consistent deliverables | 3.6, 4.16, 4.17, 5.27 |
@@ -5148,9 +5181,9 @@ Generated from each story's Covers line. Where a requirement is split, the first
 
 ## Values and readings
 
-**Values nobody specified (96).**
+**Values nobody specified (98).**
 
-*Epic 1: Install, sign in and manage people (34)*
+*Epic 1: Install, sign in and manage people (36)*
 
 | ID | Story | Choice | Alternative | Why | Kevin's decision |
 | --- | --- | --- | --- | --- | --- |
@@ -5188,6 +5221,8 @@ Generated from each story's Covers line. Where a requirement is split, the first
 | CG-13 | 1.19 | All of one person's tokens together: 600 requests a minute; at most 10 active tokens per person | No cap per person | Stops the per-token limit being multiplied (review E33, A20) | Yes (Kevin, 2026-11-19) |
 | CG-14 | 1.19 | 20 refused token requests a minute from one address, then 429 | No limit on failed tokens | Throttles token guessing (review E32) | Yes (Kevin, applying the review of Epic 11, 2026-11-19) |
 | CG-33 | 1.19 | Operation identifiers kept 24 hours per token; reuse with a different request refused; an identifier carries its time, measured on the server's clock: more than 5 minutes ahead is refused, older than 24 hours is refused as expired, and a result is kept until 24 hours after its identifier's time | Kept for ever | Bounds storage while covering any retry (second review F22) | Yes (Kevin, applying the second review, 2026-11-19) |
+| CA-59 | 1.20 | One token file, `src/theme/tokens.css`, holding 36 colour tokens (every distinct colour of the Epic 1 stylesheets, near-duplicates kept apart), 4 shadows, 6 radii, 7 type sizes, the focus ring, 3 target sizes and 6 layers, named by role, with today's values; no spacing tokens | Spacing tokens too; or merge near-duplicates now | Exact values keep every screen as it is; Epic 1 spacing is not on a scale (sprint change proposal 2026-12-10, section 5.3) | Yes (Kevin, sprint change proposal on theme tokens, 2026-12-10) |
+| CA-60 | 1.20 | "No visual change" is shown by a static equivalence check of the built CSS and a one-off computed-style comparison in desktop Chromium; no screenshot tests | Screenshot comparison | Screenshots differ between Windows and CI fonts and must be maintained; the two checks are exact (proposal, section 5.5) | Yes (Kevin, sprint change proposal on theme tokens, 2026-12-10) |
 
 *Epic 2: One shared project online (12)*
 
@@ -5535,6 +5570,7 @@ Stories that were split, added or moved down by a split. A story not listed kept
 | 1.10 (part) | 1.17 | Optional email and forgotten passwords |
 | 1.10 (part) | 1.18 | Experiment R13: email by SMTP on both hosts |
 | 1.10 (part) | 1.19 | Personal access tokens for agents |
+| 1.10 (part) | 1.20 | Theme tokens for the app's styles |
 | 2.2 (part) | 2.2 | Save edits to the shared project and show the save state |
 | 2.2 (part) | 2.3 | Keep unsaved edits through a lost connection, lost access or an ended session |
 | 2.3 | 2.4 | See other people's changes within seconds |
@@ -5689,3 +5725,4 @@ Stories that were split, added or moved down by a split. A story not listed kept
 - **Draft 0.7** applies the second independent review and Kevin's twelve decisions: contradictions between stories removed, hidden dependencies fixed, the update path on Cloudflare corrected, criteria grouped under five labels, large stories split and renumbered, and the choices reduced to those that are really open, each with an ID.
 - **Draft 0.7, revised 2026-11-19 for the review of Epic 1:** an adversarial review of Epic 1 ([review of Epic 1](review-epic-1.md), 21 findings) was applied in full on Kevin's instruction. Sign-in, set-up, two-step verification, sessions, reset and recovery, the activity log, email and tokens were tightened; standing rule 2 gained token and account management as person-only routes; standing rules 13 and 14 were added; and CA-13 was widened and CA-43 to CA-58 added, each Claude's recommendation accepted on Kevin's instruction.
 - **Draft 0.7, revised 2026-11-20 for browser tests:** through `bmad-correct-course` Kevin approved automated browser tests with Playwright (architecture K24): standing rule 15, the definition of done, and evidence in story 1.2 that sets them up.
+- **Draft 0.7, revised 2026-12-10 for theme tokens:** through `bmad-correct-course` Kevin approved shared theme tokens (architecture K25): story 1.20, standing rule 16, and Notes in story 3.3 and story 3.4.

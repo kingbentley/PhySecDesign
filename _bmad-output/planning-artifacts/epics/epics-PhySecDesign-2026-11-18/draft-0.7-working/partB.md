@@ -711,7 +711,7 @@ Covers: UX section 6, NFR-3.
 - The incomplete-total component is never styled as a pass.
 - Two different families are never combined into one badge.
 
-Notes: Left to later stories, which use these components: totals with unknown inputs (story 4.4 and story 4.5); approval states (story 4.6c); condition on devices (story 6.1).
+Notes: The component takes its colours from the status tokens of story 1.10f and adds any it needs as tokens. Left to later stories, which use these components: totals with unknown inputs (story 4.4 and story 4.5); approval states (story 4.6c); condition on devices (story 6.1).
 
 ### Story 3.3: Readable text, contrast, targets and focus
 
@@ -736,7 +736,7 @@ Covers: NFR-3, UX section 10, audit findings A2, A3, A5, A6.
 - The text contrast measurements are recorded for every screen that exists at this story.
 - The marker, icon and focus-ring contrast measurements are recorded against both the plan and aerial imagery.
 
-Notes: Left to later stories: the 44 px touch targets of the field shell (story 5.1a). Screens added later meet these rules under standing rule 5. The axe checks of standing rule 15 cover each new screen from story 1.2 on; this story makes the full pass, including the prototype's existing screens.
+Notes: Colours are changed through the theme tokens of story 1.10f: a failing text colour is fixed by changing a token's value, and near-duplicate colours, including the prototype's `--mint` and `--muted`, are merged into one token each. Left to later stories: the 44 px touch targets of the field shell (story 5.1a). Screens added later meet these rules under standing rule 5. The axe checks of standing rule 15 cover each new screen from story 1.2 on; this story makes the full pass, including the prototype's existing screens.
 
 ### Story 3.4: Plan workspace regrouped
 
