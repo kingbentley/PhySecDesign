@@ -671,3 +671,33 @@ Covers: FR-73, FR-74, FR-75 (refusal of person-only routes), FR-76 (agent-access
 - On a deployed Cloudflare test installation, requests with one token sent at once over several connections above 300 a minute receive HTTP 429. (CA-43)
 
 Notes: Story 1.1 declares every route with its schema, and story 1.7a gives every route its class and adds the `via` field; this story adds the caller kind that uses them. It builds on Administration's Users (story 1.8a), the activity log (story 1.9) and Settings (story 1.10a), all earlier in this epic. The API description and the MCP endpoint come in Epic 11. From Epic 2 on, standing rule 2 makes each story test its routes with both kinds of token.
+
+### Story 1.10f: Theme tokens for the app's styles
+
+As a designer, I want the app's colours and shared style values defined once, so that a change made in one place reaches every screen and new screens match the old ones.
+
+Covers: UX section 10 (visual foundation), NFR-3 (makes story 3.3's contrast fixes value changes), architecture K25. Screens: every screen of story 1.2 to story 1.10a, unchanged in appearance.
+
+**Core behaviour**
+- One stylesheet, `site-studio/src/theme/tokens.css`, defines the theme tokens as custom properties on `:root` and `::backdrop`: colour roles, status colours, shadows, radii, type sizes, the focus ring, target sizes and layers. Every entry point that loads the app's stylesheets imports it: `src/main.jsx` and the PDF import harness `qa/pdf-import-harness.jsx`. (CA-59)
+- The stylesheets of every screen built in story 1.2 to story 1.10a, and of the account menu, take every colour and shadow from the tokens, and their radii, type sizes, focus ring, targets and layers from the token whose role fits the use, where there is one. Type sizes with no token (15, 17, 20, 21, 24 and 26 px), and other values whose role no token names, stay as written. Converted stylesheets keep no colour fallback inside `var()`.
+- The prototype's five variables (`--teal`, `--deep`, `--mint`, `--line`, `--muted`) move to the token file with their present values.
+- `site-studio/AGENTS.md` states standing rule 16 for new styles.
+
+**Refusals and edge cases**
+- A test over every stylesheet under `site-studio/src` fails when a stylesheet other than the token file contains a colour literal, a named colour or a colour fallback inside `var()`, unless it is on the test's list of prototype stylesheets. (CA-61)
+- The same test fails when a listed prototype stylesheet holds more of them than the count recorded for it. (CA-61)
+- The same test fails when a stylesheet uses a token that the token file does not define, with or without a fallback.
+- The opaque backdrop of the session-ended sign-in dialog, and the two-step-required dialog's backdrop, keep their colour in desktop Chromium and in WebKit with an iPhone viewport.
+- This story converts no colour in JavaScript. Map, device-type, DORI and cable colours in the drawing modules, PDF and report output, the QR code, the logo, SVG fills and inline styles in the prototype's components, and the load-failure message in `main.jsx` keep their literals.
+
+**Limits and values**
+- Every token's value is one the app used before the story, so no screen changes appearance. (CA-60)
+- No spacing tokens are added. (CA-59)
+
+**Evidence to record**
+- The static equivalence check: with every `var()` in each build resolved by that build's own definitions, and custom-property declarations set aside, the built CSS after the story equals the built CSS before it, rule by rule; and the five prototype variables moved out of `styles.css` resolve to the same values before and after. (CA-60)
+- A computed-style comparison in desktop Chromium of each converted screen in its usual state, including each dialog's `::backdrop`, before and after, with no difference. (CA-60)
+- The size of the built CSS before and after, raw and compressed.
+
+Notes: Built after story 1.10a merges, so that its stylesheets are included. Left to later stories: the prototype's stylesheets, each converted when a story rebuilds its screen and then removed from the test's list (standing rule 16); merging near-duplicate colours, and the contrast fixes, made through token values (story 3.3); status colours the status language needs beyond today's (story 3.2). No dark or high-contrast theme is planned; the tokens make one possible.

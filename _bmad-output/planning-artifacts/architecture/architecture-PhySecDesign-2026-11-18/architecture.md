@@ -1,6 +1,6 @@
 ---
 title: "Site Survey Design — Architecture"
-status: 3.0, revised on 2026-11-18 after the early experiments and on 2026-11-19 for password hashing (K19); and for updates (K20, AD-20 and AD-21); decisions K1-K3 and K5-K21 confirmed by Kevin, K20 with seven fixes and K21 refining it after the epics review; K22 added on his instruction to proceed with Claude's recommendations; version 3.1 on 2026-11-19 adds agent access (AD-22, K23) for PRD amendment 1.3, and one rule for external tickets (PRD amendment 1.4); version 3.2 on 2026-11-20 adds automated browser tests (K24); story 1.1 built
+status: 3.0, revised on 2026-11-18 after the early experiments and on 2026-11-19 for password hashing (K19); and for updates (K20, AD-20 and AD-21); decisions K1-K3 and K5-K21 confirmed by Kevin, K20 with seven fixes and K21 refining it after the epics review; K22 added on his instruction to proceed with Claude's recommendations; version 3.1 on 2026-11-19 adds agent access (AD-22, K23) for PRD amendment 1.3, and one rule for external tickets (PRD amendment 1.4); version 3.2 on 2026-11-20 adds automated browser tests (K24); version 3.3 on 2026-12-10 adds theme tokens (K25); story 1.1 built
 created: 2026-11-18
 inputs: "final PRD 1.2 with amendments 1.3 and 1.4; UX design specification; the site-studio prototype; experiments R1, R2, R6, R7, R8 and R10"
 method: BMAD Create Architecture, followed by hand (the BMAD skills were not installed in the cloud checkout when this was first written)
@@ -17,6 +17,8 @@ This document decides how Site Survey Design is built, hosted and updated so tha
 3. **A Cloudflare update is started through a GitHub Actions run**, because it can name the release to install.
 
 Versions 1.0 to 2.1 are in the repository history.
+
+**Version 3.3 (2026-12-10).** Adds theme tokens (K25): the token file in section 10's layout, one rule for implementers, and K25 in section 13. Kevin approved the change through the [sprint change proposal on theme tokens](../../sprint-change-proposal-2026-12-10-theme-tokens.md).
 
 **Version 3.2 (2026-11-20).** Adds automated browser tests (K24): Playwright in desktop Chromium and in WebKit with an iPhone viewport, with an axe check on each new screen, in sections 5, 9, 10, 11 and 13. Kevin approved the change through the [sprint change proposal on browser tests](../../sprint-change-proposal-2026-11-20-browser-tests.md).
 
@@ -486,6 +488,7 @@ This decision was rewritten on 2026-11-19 after the first part of experiment R11
 ```
 site-studio/
   src/              React application (JavaScript, existing)
+    theme/          tokens.css: the theme tokens every stylesheet uses (K25)
     areas/          one folder per area, the field shell, the reviewer view
     admin/          sign-in, set-up, account, administrator screens
     sync/           sync store, operation queue, polling, upload in parts
@@ -517,6 +520,7 @@ Rules for implementers:
 - A domain rule is written once, in `shared/`, and called from both sides.
 - Times are stored as UTC and shown in local time. Lengths are stored in metres with their basis; money as integer minor units with a currency. Unknown is an explicit value.
 - Nothing in file storage is overwritten. No secret enters records or logs.
+- Stylesheets take colours and shadows only from `src/theme/tokens.css`, which defines them on `:root` and `::backdrop`; a unit test refuses a colour literal anywhere else, apart from the listed prototype stylesheets, whose counts may only fall (K25).
 - The actor of any action comes from the access gate, never from the request body.
 - Every route is under `/api/v1/`, apart from the application's pages and files, `/mcp` and `/.well-known/` discovery addresses, and declares its input, reply and class in `shared/` (AD-22). A route that declares no class is refused.
 - Only `server/files/` and `server/update/` contain host-specific code. No platform feature outside the list in AD-16 is used.
@@ -612,6 +616,7 @@ All confirmed by Kevin on 2026-11-18.
 | K22 | **Twelve additions to K21 from a second review of the update stories**, listed in AD-20: kept attempt outcomes, deadlines on every state, timers tied to an attempt, a command to clear a stuck record, an update secret shown once, and recovery paths for the self-hosted updater. Claude's recommendations, accepted on Kevin's instruction of 2026-11-19 to proceed with them. |
 | K23 | **AI agents can use Site Survey Design** (PRD amendment 1.3, AD-22): outside agents act for a person with personal access tokens; agents draft and people decide; one declared API serves the app and agents, with an MCP endpoint generated from it; it works on Cloudflare and on a private network with no outside service; access is settled in Epic 1 and the agent tools come in a later epic. Approved by Kevin on 2026-11-19 through the sprint change proposal, with Claude's recommendations for its five choices. |
 | K24 | **Automated browser tests.** Playwright against the built bundle served locally by Cloudflare's runtime, in desktop Chromium and in WebKit with an iPhone viewport, on every push and pull request, with an axe check on each new screen. Set up in story 1.2; required of every later story that adds or changes a screen. Approved by Kevin on 2026-11-20 through the [sprint change proposal on browser tests](../../sprint-change-proposal-2026-11-20-browser-tests.md). |
+| K25 | **Theme tokens.** One token file of CSS custom properties holds the app's colours, shadows, radii, type sizes, focus ring, target sizes and layers; stylesheets use it, checked by a unit test. Chosen for one place to change a value and for consistency; it does not make the app smaller or faster. Set up in story 1.20 (epics part id 1.10f); required of every later stylesheet. Approved by Kevin on 2026-12-10 through the [sprint change proposal on theme tokens](../../sprint-change-proposal-2026-12-10-theme-tokens.md). |
 
 K4, the permanent administrator key of version 1.0, was replaced in version 2.0 by administrator accounts and a one-time set-up code.
 
