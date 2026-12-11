@@ -35,7 +35,6 @@ const projectLink = (page, id) => page.locator(`a[href="/projects/${id}"]`);
 const projectRow = (page, id) => page.locator(".projects-list li", { has: projectLink(page, id) });
 const createButton = (page) => page.getByRole("button", { name: "Create project" });
 const nameField = (page) => page.getByLabel("Project name");
-const isPath = (path) => (url) => new URL(url).pathname === path;
 // The projects page's own status line (the reset notice's live region is a status too).
 const projectsStatus = (page) => page.getByRole("status").and(page.locator(".projects-status"));
 
@@ -175,7 +174,7 @@ test("Allowed (criterion 8): a standard user sees the new empty line and Create 
   await expect(page.locator(".studio-label")).toHaveText("Site Survey Design");
 });
 
-test("Turned off meanwhile: Create project shown, the setting turned off through the API, the user creates: the form shows the line, the list is read again and Create project goes; nothing is created", async ({ page, playwright }, testInfo) => {
+test("Turned off meanwhile: Create project shown, the setting turned off through the API, the user creates: the line is shown, the list is read again, Create project and the form go and the page's status line keeps the line; nothing is created", async ({ page, playwright }, testInfo) => {
   const [, second] = servers(testInfo);
   await setCreation(playwright, second.origin, true);
   const person = await standardThroughApi(playwright, second.origin, { email: emailFor("meanwhile", testInfo), name: "Robin Refused" });
@@ -187,30 +186,24 @@ test("Turned off meanwhile: Create project shown, the setting turned off through
 
   await setCreation(playwright, second.origin, false);
 
-  // The list read after the refusal is held until the line has been seen; the session read is not.
-  let release;
-  const released = new Promise((resolve) => { release = resolve; });
-  let heldReads = 0;
-  await page.route(isPath(PROJECTS_PATH), async (route) => {
-    if (route.request().method() !== "GET") return route.fallback();
-    heldReads += 1;
-    await released;
-    return route.fallback();
-  });
   const sessionRead = page.waitForResponse((response) => response.request().method() === "GET" && new URL(response.url()).pathname === SESSION_PATH);
   const createReply = page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === PROJECTS_PATH);
+  // The list read after the refusal (the session read comes first).
+  const listRead = page.waitForResponse((response) => response.request().method() === "GET" && new URL(response.url()).pathname === PROJECTS_PATH);
   await page.getByRole("button", { name: "Create", exact: true }).click();
   const refused = await createReply;
   expect(refused.status()).toBe(403);
   expect((await refused.json()).error.code).toBe("administrator_only");
   expect((await sessionRead).status(), "the session read after the refusal").toBe(200);
-  await expect(page.locator(".projects-form").getByRole("alert")).toHaveText(CREATION_OFF);
-  await expect.poll(() => heldReads, { message: "the list read again" }).toBe(1);
-  release();
+  expect(await (await listRead).json(), "the list read again").toEqual({ canCreate: false, projects: [] });
+
+  // The form has gone with Create project, and the page's own status line keeps the line (ruling on
+  // review finding B1 / E2, 2026-12-11).
   await expect(createButton(page)).toHaveCount(0);
   await expect(nameField(page)).toHaveCount(0);
+  await expect(projectsStatus(page)).toHaveText(CREATION_OFF);
   await expect(page.getByText(STANDARD_EMPTY)).toBeVisible();
-  await page.unroute(isPath(PROJECTS_PATH));
+  await expectAccessible(page);
 
   // Nothing was created for them.
   const list = await page.request.get(`${second.origin}${PROJECTS_PATH}`, { headers: APP });

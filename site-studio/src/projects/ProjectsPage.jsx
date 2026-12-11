@@ -82,6 +82,12 @@ export default function ProjectsPage({
     };
   }, []);
 
+  // Story 1.15 (spec 4; ruling on review finding B1 / E2, 2026-12-11): set while a standard user's
+  // create, refused because the installation no longer allows it, has the list read again; when a
+  // read then closes the form, the page's status line repeats the form's line, so it outlives the
+  // form. A read that answers `canCreate: true` clears it (the form stays, so nothing closed for it).
+  const creationClosing = useRef(false);
+
   /**
    * Reads the list. With `landing`, the reply decides where the page goes (D-5). `added`, from a
    * create whose list read failed, is shown from the create's reply. Answers the outcome, or null
@@ -100,6 +106,7 @@ export default function ProjectsPage({
       lastProjects.current = outcome.projects;
       setList({ state: 'loaded', projects: outcome.projects });
       setCanCreate(outcome.canCreate);
+      if (outcome.canCreate) creationClosing.current = false;
       return outcome;
     }
     if (added && outcome.kind !== 'signedOut') {
@@ -155,11 +162,20 @@ export default function ProjectsPage({
     read();
   }, [account.role, read]);
 
+  function creationClosed() {
+    creationClosing.current = true;
+    read();
+  }
+
   // Create project went with the form open: the form closes and what was typed is dropped. Focus,
   // left on nothing as the form went, moves to the heading (the button it would return to is gone).
   useLayoutEffect(() => {
     if (canCreate || !formOpen) return;
     setFormOpen(false);
+    if (creationClosing.current) {
+      creationClosing.current = false;
+      setStatus({ message: TEXT.creationOff, at: Date.now() });
+    }
     const focused = document.activeElement;
     if (!focused || focused === document.body) requestFocus({ heading: true });
   }, [canCreate, formOpen, requestFocus]);
@@ -202,11 +218,13 @@ export default function ProjectsPage({
   }
 
   function openForm() {
+    creationClosing.current = false;
     setStatus(null);
     setFormOpen(true);
   }
 
   function closeForm() {
+    creationClosing.current = false;
     setFormOpen(false);
     requestFocus({ create: true });
   }
@@ -283,7 +301,7 @@ export default function ProjectsPage({
         {canCreate && formOpen && (
           <CreateProjectForm
             accountId={account.accountId} role={account.role} onCancel={closeForm} onCreated={created} onUnsettled={() => read()} onLateSuccess={() => read()}
-            onSessionLost={sessionLost} onAccountChanged={onAccountChanged} onCreationClosed={() => read()}
+            onSessionLost={sessionLost} onAccountChanged={onAccountChanged} onCreationClosed={creationClosed}
           />
         )}
         <Line line={status} role="status" className="projects-status"/>
