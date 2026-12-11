@@ -1,0 +1,77 @@
+- id: "1"
+  title: The token file, its imports and the style test
+  description: >-
+    src/theme/tokens.css as token-map.md section 1, imported second in main.jsx and before styles.css in the PDF
+    harness, the five prototype variables moved, tests/style-tokens.test.mjs with every stylesheet listed at its
+    count, the static check script, and rule 16 in site-studio/AGENTS.md. Owns criteria 1, 3, 4, 5, 6, 7 and 11.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Draft for rulings; not ready for bmad-build until the orchestrator freezes the spec. Builds to D-1, D-2 (Kevin's),
+    D-6, D-7, D-8, D-9, D-10, D-14, D-15. Converts no stylesheet. Base build of 1b92e24 in a temporary worktree outside
+    the repository; static check 0 differences. Every refusal kind shown failing in scratch files, then reverted.
+- id: "2"
+  title: The computed-style capture and the base capture
+  description: >-
+    browser-tests/style-capture.spec.mjs (skipped unless STYLE_CAPTURE_OUT is set; chromium only), the comparer
+    qa/style-equivalence/compare-computed.mjs, and a control run of two base captures with zero differences; the base
+    capture kept for spec 7. Supports criterion 13.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Draft for rulings. Builds to D-11, D-15. Needs spec 1. Changes no application file and no existing browser file.
+    Fixed test names and emails in the capture; any state not reached is reported, never dropped silently.
+- id: "3"
+  title: Convert sign-in, set-up, the account menu, the reset notice and the two-step dialog
+  description: >-
+    signin.css, resetNotice.css, account-menu.css, twoStepRequired.css and setup.css take values from token-map.md;
+    they leave the style test's list; the session-ended and two-step-required backdrops are asserted exactly in both
+    browser projects. Owns criterion 8.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Draft for rulings. Builds to D-2 (Kevin's), D-3, D-4, D-5, D-6, D-12, D-13. Needs spec 2. Edits declaration values
+    only, by the D-13 exception; whole diff read against the map; static check 0. Browser files signin, setup,
+    session-in-place, account, account-state, pending-input, two-step-required and reset-page, each project alone.
+- id: "4"
+  title: Convert My account and the invitation pages
+  description: >-
+    account.css and invitation.css take values from token-map.md and leave the style test's list.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Draft for rulings. Builds to D-3, D-4, D-5, D-13. Needs spec 3. Static check 0. Browser files account, two-step,
+    second-step, invitation, users-invite, recover and reset-page, each project alone.
+- id: "5"
+  title: Convert Administration and Activity
+  description: >-
+    administration.css and activity.css take values from token-map.md and leave the style test's list.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Draft for rulings. Builds to D-3, D-4, D-5, D-13. Needs spec 4. Check every row's media context against the map.
+    Static check 0. Browser files administration, user-detail, user-detail-security, users-links, admin-projects,
+    project-members, membership and activity, each project alone.
+- id: "6"
+  title: Convert Settings and the projects pages
+  description: >-
+    settings.css, projects.css, projectsList.css and project-page.css take values from token-map.md; the style test
+    then lists only the 16 prototype stylesheets; the Settings dialog's backdrop is asserted in both projects. Owns
+    criterion 2.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Draft for rulings. Builds to D-2 (Kevin's), D-3, D-4, D-5, D-12, D-13. Needs spec 5. Static check 0 under D-2 (a).
+    Browser files settings, projects, projects-standard-create, project-page and project-data, each project alone. No
+    real key anywhere.
+- id: "7"
+  title: The evidence
+  description: >-
+    The final static check, the computed-style comparison against spec 2's base capture, the PDF harness's
+    variables, the CSS sizes before and after, and the diff check, all in evidence.md. Owns criteria 9, 10, 12, 13
+    and 14.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Draft for rulings. Builds to D-10, D-11, D-15. Needs spec 6. Changes no application, test or stylesheet file; any
+    difference is reported, not fixed here.
