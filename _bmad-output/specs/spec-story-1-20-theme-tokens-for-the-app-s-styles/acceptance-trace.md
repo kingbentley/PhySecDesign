@@ -7,7 +7,7 @@ Specs, in build order: 1 `1-tokens-and-the-style-test`; 2 `2-computed-style-capt
 | # | Group | Criterion (shortened) | Capability | Owner | Supporting | Where checked | Decisions |
 |---|---|---|---|---|---|---|---|
 | 1 | Core | `src/theme/tokens.css` defines the tokens on `:root` and `::backdrop`; `main.jsx` and the PDF harness import it (CA-59) | CAP-1 | 1 | 7 (the harness read) | U, S, R | D-1, D-2, D-7 |
-| 2 | Core | Every Epic 1 stylesheet and the account menu take colours and shadows from tokens, and radii, type sizes, focus ring, targets and layers by role where a token fits; other values stay; no colour fallback | CAP-2 | 6 | 3, 4, 5 (their files) | U, S | D-3, D-4, D-5, D-13 |
+| 2 | Core | Every Epic 1 stylesheet and the account menu take colours and shadows from tokens, and radii, type sizes, focus ring, targets and layers by role where a token fits; other values stay; no colour fallback | CAP-2 | 6 | 3, 4, 5 (their files) | U, S | D-3, D-4, D-5, D-6, D-13 |
 | 3 | Core | The five prototype variables move to the token file with their present values | CAP-1 | 1 | 7 (final check) | S, R | D-6 |
 | 4 | Core | `site-studio/AGENTS.md` states rule 16 | CAP-5 | 1 | | R | D-14 |
 | 5 | Refusals | The test fails on a colour literal, named colour or `var()` fallback outside the token file, unless listed (CA-61) | CAP-3 | 1 | 3–6 (list shrinks) | U | D-8 |
@@ -22,3 +22,22 @@ Specs, in build order: 1 `1-tokens-and-the-style-test`; 2 `2-computed-style-capt
 | 14 | Evidence | Size of the built CSS before and after, raw and compressed | CAP-6 | 7 | 1 (the script prints it) | S, R | D-10 |
 
 Deliberate breakages each spec must show failing (and then revert): spec 1, one per refusal kind of D-8 and both directions of D-9 in a scratch copy of the test's input, plus a wrong token value in `tokens.css` failing the static check; specs 3 to 6, one wrong token in one of its files failing the static check; spec 2, a planted style difference in a scratch capture failing the comparer.
+
+## Owners by spec
+
+- Spec 1: criteria 1, 3, 4, 5, 6, 7, 11. Spec 2: none (supports 13; deferred I1). Spec 3: 8. Specs 4 and 5: none (support 2). Spec 6: 2. Spec 7: 9, 10, 12, 13, 14.
+
+## Criteria read in a particular way
+
+- Criterion 5 speaks of "the test's list of prototype stylesheets"; by D-9 the list also holds the Epic 1 files until each is converted, and after spec 6 holds only the prototype's.
+- Criterion 8's "keep their colour" is read as an exact-colour assertion of the element and its `::backdrop` (D-12); the Settings dialog's `::backdrop` is added, though the criterion names two.
+- Criterion 9 is shown by reading the story's diff (spec 7), not by a test.
+- Criterion 10 is shown for used tokens by the static check and for every token, used or not, by the style test's token-value case (spec 1).
+
+## Capabilities with no criterion of their own
+
+- CAP-7 (deferred items and hand-offs): `deferred-intake.md` and D-17.
+
+## Deferred items taken
+
+- I1, in part, by spec 2: the capture fails at once on a failed stylesheet request.

@@ -110,7 +110,7 @@ Every colour literal takes the token of its value, wherever it is used: `#ffffff
 
 | Value | Token | Uses | As | Files |
 |---|---|---:|---|---:|
-| `#ffffff` | `--color-surface` | 55 | background 45, color 10 | 13 |
+| `#ffffff` (written `#fff` in every use) | `--color-surface` | 55 | background 45, color 10 | 13 |
 | `#fafbf9` | `--color-page` | 3 | background 3 | 3 |
 | `#f6f8f6` | `--color-surface-sunken` | 6 | background 6 | 3 |
 | `#eef3f1` | `--color-backdrop-solid` | 4 | background 4 | 2 |
@@ -177,7 +177,7 @@ Each `box-shadow` value is replaced whole by its token.
 340 declarations, one row each. The rules that produced the table:
 
 - Radii take the scale token of their value; the radius tokens name a scale, not roles (76 rows).
-- `12px`, `13px` and `14px` text take `--text-xs`, `--text-sm` and `--text-base`, UX section 10's desktop sizes (43 rows). `18px`, `22px` and `28px` take `--text-h3`, `--text-h2` and `--text-h1` only on a heading of that level (11 rows). Every other type size stays literal (70 rows: 15, 16, 17, 19, 20, 21, 24 and 26 px, and 22 px on the two brand lines).
+- `12px`, `13px` and `14px` text take `--text-xs`, `--text-sm` and `--text-base`, UX section 10's desktop sizes (43 rows). `18px`, `22px` and `28px` take `--text-h3`, `--text-h2` and `--text-h1` only on a selector that is always a heading of that level (10 rows). Every other type size stays literal (71 rows: 15, 16, 17, 19, 20, 21, 24 and 26 px, 22 px on the two brand lines, and 18 px on `.two-step-heading`, which the markup renders at levels 1 to 4: `TwoStepOffer.jsx` 34, `TwoStepRequiredDialog.jsx` 147 and 247, `MyAccount.jsx` 960 and 970).
 - Every `outline` other than `none` is a focus ring and takes `--focus-ring` (48 rows); offsets of 2 px and 4 px take `--focus-offset` and `--focus-offset-wide` (47); the 3 px offset of the sign-out warning heading stays literal, story 1.21's listed exception (1).
 - `min-height:32px` outside a narrow-screen query takes `--target-desktop` (8); `min-height:44px` inside a `max-width` query takes `--target-field` (13); other 24, 32 and 44 px sizes stay literal (16).
 - The seven `z-index` declarations take their layer (7).
@@ -277,7 +277,7 @@ Each `box-shadow` value is replaced whole by its token.
 | `account/account.css` | 47 | — | `.two-step-chip` | border-radius | `999px` | `var(--radius-pill)` | radius scale by value (D-4) |
 | `account/account.css` | 47 | — | `.two-step-chip` | font-size | `14px` | `var(--text-base)` | desktop body (UX 10) |
 | `account/account.css` | 51 | — | `.two-step-notice` | border-radius | `8px` | `var(--radius)` | radius scale by value (D-4) |
-| `account/account.css` | 55 | — | `.two-step-heading` | font-size | `18px` | `var(--text-h3)` | h3-level heading |
+| `account/account.css` | 55 | — | `.two-step-heading` | font-size | `18px` | `18px` | literal: rendered at heading levels 1 to 4 (review A9) |
 | `account/account.css` | 60 | — | `.two-step-field input` | border-radius | `8px` | `var(--radius)` | radius scale by value (D-4) |
 | `account/account.css` | 60 | — | `.two-step-field input` | font-size | `16px` | `16px` | literal: no token names this role (D-4, D-5) |
 | `account/account.css` | 62 | — | `.two-step-hint` | font-size | `14px` | `var(--text-base)` | desktop body (UX 10) |

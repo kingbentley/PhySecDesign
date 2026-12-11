@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-20-theme-tokens-for-the-app-s-styles
-status: draft for rulings (2026-12-11); D-1 to D-17 open (D-2 Kevin's, the rest the orchestrator's); spec review pending; not frozen, not ready for bmad-build
+status: draft for rulings (2026-12-11); D-1 to D-18 open (D-2 Kevin's, the rest the orchestrator's); spec review applied (review-spec.md: 53 findings, 51 accepted, 1 rejected, 1 no change); not frozen, not ready for bmad-build
 companions:
   - acceptance-trace.md
   - brownfield.md
@@ -23,11 +23,11 @@ sources: []
 
 The acceptance contract is story 1.20 of epics draft 0.7 (`epics.md`, "### Story 1.20: Theme tokens for the app's styles", 837–865), read with standing rules 5, 15, 16 and 17, the definition of done, the choices CA-59 to CA-61 (each "Yes (Kevin, sprint change proposal on theme tokens, 2026-12-10)"), architecture K25, UX section 10's "Theme tokens" row, and the approved proposal's sections 5.3 to 5.5. Story 1.21 (867–905, CA-62 to CA-66) follows and owns shared `ui-` classes, shared components, focus rules and markup; this story changes no markup and no class. Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers its 14 criteria and maps each to a capability and the one build spec that owns it. Jira: SCRUM-352 (label `1-20-theme-tokens-for-the-app-s-styles`).
 
-**Status: draft for rulings.** D-1 to D-17 in `decisions.md` each recommend an option and are open: D-2 is Kevin's (it decides whether three values would change on screen), the other sixteen the orchestrator's. Nothing is built. Code references are to `site-studio/` at `1b92e24` (`develop`, story 1.15 merged).
+Nothing is built. Code references are to `site-studio/` at `1b92e24` (`develop`, story 1.15 merged).
 
 ## Why
 
-The app has no shared style values. The 13 stylesheets of Epic 1's screens type 451 colour literals (42 distinct values) and their radii, type sizes, focus ring, targets and layers by hand; the prototype's 16 stylesheets type 883 more. Changing the teal or fixing a contrast reading means editing many files, and each new screen copies the last. Kevin asked for theme tokens (2026-12-10, CA-59 to CA-61): one place for each value, with Epic 1 converted now while it is small, and no change on screen.
+The app has no shared style values. The 13 stylesheets of Epic 1's screens type 451 colour literals (42 distinct values) and their radii, type sizes, focus ring, targets and layers by hand; the prototype's 16 stylesheets type 883 more (at `1b92e24`; 878 once the five variables leave `styles.css`). Changing the teal or fixing a contrast reading means editing many files, and each new screen copies the last. Kevin asked for theme tokens (2026-12-10, CA-59 to CA-61): one place for each value, with Epic 1 converted now while it is small, and no change on screen.
 
 ## Capabilities
 
@@ -42,7 +42,7 @@ The app has no shared style values. The 13 stylesheets of Epic 1's screens type 
   - **success:** `tests/style-tokens.test.mjs` in `npm test` fails on each kind of D-8 with file and line, on a count that differs from the list (D-9) and on an undefined token, and passes on the finished tree; a deliberate breakage of each kind is shown to fail (criteria 5, 6, 7).
 - **CAP-4**
   - **intent:** Nothing changes in appearance.
-  - **success:** the static check reports zero differences between the base build and the finished build, and equal values for the five variables (D-10); the computed-style comparison of 26 states at two widths reports zero differences after a zero-difference control (D-11); the three backdrops keep their colours in Chromium and WebKit iPhone (D-12); the existing browser tests pass unchanged (criteria 8, 10, 12, 13).
+  - **success:** the static check reports zero differences between the base build and the finished build, and equal values for the five variables (D-10); the computed-style comparison of 28 states at two widths reports zero differences after a zero-difference control (D-11); the three backdrops keep their colours in Chromium and WebKit iPhone (D-12); the existing browser tests pass unchanged apart from D-12's backdrop assertions, which are first run on the unconverted files (criteria 8, 10, 12, 13).
 - **CAP-5**
   - **intent:** People and agents working in `site-studio/` find rule 16 where they work.
   - **success:** `site-studio/AGENTS.md` has D-14's "Styles" section (criterion 4).
@@ -65,10 +65,10 @@ The app has no shared style values. The 13 stylesheets of Epic 1's screens type 
 
 ### Always
 
-- Build to the decisions in `decisions.md` as ruled; a change to a ruling is recorded in `.memlog.md` first.
-- One `bmad-build` session per spec file, in the order of `stories.yaml` (1 → 7). Files, in that order (a later spec edits an earlier spec's file only for its own rows):
-  - spec 1: `src/theme/tokens.css` (new), `src/main.jsx` (one import line and its comment), `qa/pdf-import-harness.jsx` (one import line), `src/styles.css` (line 2: the five declarations removed), `tests/style-tokens.test.mjs` (new), `qa/style-equivalence/static-check.mjs` and `README.md` (new), `.gitignore` (the `.out/` folder), `site-studio/AGENTS.md`;
-  - spec 2: `browser-tests/style-capture.spec.mjs` (new), `qa/style-equivalence/compare-computed.mjs` (new), `qa/style-equivalence/README.md`, `evidence.md` (this folder);
+- Build to the decisions in `decisions.md` as ruled (D-1 to D-18); a change to a ruling is recorded in `.memlog.md` first.
+- One `bmad-build` session per spec file, in the order of `stories.yaml` (1 → 7). Files, in that order (a later spec edits an earlier spec's file only for its own rows). This list governs; each build spec's Code Map must equal its entry:
+  - spec 1: `src/theme/tokens.css` (new), `src/main.jsx` (one import line and its comment), `qa/pdf-import-harness.jsx` (one import line), `src/styles.css` (line 2: the five declarations removed), `tests/style-tokens.test.mjs` (new), `qa/style-equivalence/static-check.mjs` and `README.md` (new), `.gitignore` (the `.out/` folder), `site-studio/AGENTS.md`, `evidence.md` (this folder, new);
+  - spec 2: `browser-tests/style-capture.spec.mjs` (new), `qa/style-equivalence/compare-computed.mjs` and `leave-out.txt` (new), `qa/style-equivalence/README.md`, `evidence.md` (this folder);
   - spec 3: `src/admin/signin.css`, `src/admin/resetNotice.css`, `src/account-menu.css`, `src/account/twoStepRequired.css`, `src/admin/setup.css`, `tests/style-tokens.test.mjs` (list), `browser-tests/session-in-place.spec.mjs`, `browser-tests/account.spec.mjs`, `browser-tests/two-step-required.spec.mjs` (backdrop assertions), `evidence.md`;
   - spec 4: `src/account/account.css`, `src/admin/invitation.css`, `tests/style-tokens.test.mjs` (list), `evidence.md`;
   - spec 5: `src/admin/administration.css`, `src/admin/activity.css`, `tests/style-tokens.test.mjs` (list), `evidence.md`;
@@ -76,6 +76,13 @@ The app has no shared style values. The 13 stylesheets of Epic 1's screens type 
   - spec 7: `evidence.md`, `qa/style-equivalence/README.md` (corrections only).
 - Every spec runs the static check against the same base build (`1b92e24`, or the base the orchestrator names) and records its summary in `evidence.md`.
 - Local checks are targeted (Kevin's standing rule, 2026-11-29): `npm run typecheck`, `npm test`, `npm run build`, plus each spec's browser files in both projects. The whole browser suite runs in CI on the story's pull request.
+
+### Conversion specs (3 to 6)
+
+- Ask First: a value with no row in `token-map.md`; a row that looks wrong (report it; do not change the map).
+- Never: change a selector, a value a row marks literal, a comment, another stylesheet, markup or an assertion other than D-12's; leave a `var()` fallback or a prototype variable in a converted file.
+- Edit by D-13 (a): a throwaway script (not committed) changing declaration values only, then the whole diff of each file read line by line against the map; layout kept (one rule per line, no added spaces).
+- Each records the static check's summary against the base in `evidence.md` and shows one planted wrong token failing it, then reverts it.
 
 ### Ask First
 
@@ -107,13 +114,13 @@ No record, route or access rule is added or changed. Nothing is restored.
 
 ## Limits recorded
 
-As listed at the end of `decisions.md` (nine).
+As listed at the end of `decisions.md` (eleven).
 
 ## Success signal
 
 - Unit tests: `style-tokens.test.mjs` passes on the finished tree and fails on a planted colour literal, named colour, fallback, undefined token, custom property, shadow literal, layer literal, a count above or below the list, and a missing token-file import.
 - The static check: zero differences between the base and finished production builds; the five prototype variables equal; sizes recorded.
-- The computed-style comparison: zero differences in 26 states at 1280 and 390 px after a clean control run.
+- The computed-style comparison: zero differences in 28 states at 1280 and 390 px after a clean control run.
 - Browser tests in Chromium and WebKit iPhone: the three backdrops' exact colours; the files of each converted screen pass unchanged.
 
 ## Assumptions
@@ -124,5 +131,5 @@ As listed at the end of `decisions.md` (nine).
 
 ## Open Questions
 
-- D-1 to D-17 (`decisions.md`), D-2 for Kevin.
+- D-1 to D-18 (`decisions.md`), D-2 for Kevin.
 - D-13: whether "never edit by bulk search-and-replace" is Kevin's own instruction (its origin is not recorded in the spec folders read); if it is, D-13 is his.

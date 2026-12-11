@@ -4,7 +4,7 @@ What exists that this story converts, guards or must leave as it is. Paths under
 
 ## 1. Every stylesheet under `src/`
 
-| File | Bytes | Gzip | Colour literals | Distinct | `var()` uses | Fallbacks | Imported by | Built into |
+| File | Bytes | Gzip | Colour literals | Distinct | `var()` uses | Fallbacks | Imported by | Built into (expected; only `index`, `account`, `invitation` and `SetupPage` seen in a real build, the main checkout's of 2026-11-29; D-10 pairs files from the two builds, never from this column) |
 |---|---:|---:|---:|---:|---:|---:|---|---|
 | **Epic 1 (converted by this story)** | | | | | | | | |
 | `admin/administration.css` | 15,718 | 3,689 | 115 | 23 | 0 | 0 | `AdministrationPage.jsx` | `AdministrationPage-*.css` (lazy) |
@@ -60,7 +60,7 @@ Differences from the proposal's section 2.1 (12 Epic 1 files at `15bd21a`): stor
 | Colour (outside shadows) | 444 | 37 values; table in `token-map.md` section 2 | One token per value (D-3) |
 | Box shadow | 7 | `0 18px 48px #183c2240` (2), `0 10px 30px #183c2224` (2), `0 10px 30px #183c2230` (1), `0 6px 20px rgba(23,35,31,.18)` (1), `0 24px 80px #102f2438` (1, `settings.css`) | Five shadow tokens |
 | Radius | 76 | 8px (48), 10px (10), 6px (7), 14px (4), 999px (4), 12px (3) | Six radius tokens |
-| Font size | 124 | 14px (30), 16px (25), 15px (18), 13px (12), 24px (9), 18px (5), 17px (4), 20px (4), 21px (4), 22px (4), 28px (4), 26px (3), 12px (1), 19px (1, `settings.css` `.settings-dialog h3`) | 54 to tokens, 70 literal |
+| Font size | 124 | 14px (30), 16px (25), 15px (18), 13px (12), 24px (9), 18px (5), 17px (4), 20px (4), 21px (4), 22px (4), 28px (4), 26px (3), 12px (1), 19px (1, `settings.css` `.settings-dialog h3`) | 53 to tokens, 71 literal |
 | Font weight | 140 | 700 (74), 600 (65), 650 (1) | none (no token kind) |
 | Focus outline | 48 | `2px solid #007e73` (45), `2px solid var(--teal)` (2), `2px solid var(--teal,#007e73)` (1); all in `:focus-visible` rules | `--focus-ring` |
 | Outline offset | 48 | 2px (28), 4px (19), 3px (1, the sign-out warning heading) | 47 to tokens |
@@ -117,7 +117,7 @@ None asserts a token or a stylesheet; all read computed values, which this story
 | Dialog | Element | Backdrop colour | `::backdrop` rule | Layer |
 |---|---|---|---|---|
 | Session ended (sign in again in place) | native `<dialog>` `.signin-dialog-backdrop`, full-screen, `signin.css` 38–40 | element `#eef3f1` (opaque) | `#eef3f1` | `z-index:5000` (used only if not opened as a modal) |
-| Two-step required and the two-step offer | native `<dialog>` `.two-step-modal-backdrop`, full-screen, `twoStepRequired.css` 4–6 | element `#eef3f1` | `#eef3f1` | 4900 |
+| Two-step required and the two-step offer | native `<dialog>` `.two-step-modal-backdrop`, full-screen, `twoStepRequired.css` 5–7 | element `#eef3f1` | `#eef3f1` | 4900 |
 | Settings' Remove key | native `<dialog>` `.settings-dialog`, `settings.css` 40–41 | — | `#17312665` (translucent) | none (top layer) |
 | My account, invite panel | `div` backdrops `.my-account-backdrop`, `.invite-backdrop` | `#17231f66` | none | 4000 |
 

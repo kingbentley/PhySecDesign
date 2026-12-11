@@ -10,10 +10,11 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/SPEC.md'
   - '{project-root}/_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/decisions.md'
   - '{project-root}/_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/token-map.md'
+  - '{project-root}/_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/acceptance-trace.md'
   - '{project-root}/_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/brownfield.md'
 ---
 
-> Builds to D-3, D-4, D-5, D-13. Needs spec 4. Supports criteria 2, 10. **Draft for rulings: not ready for `bmad-build` until frozen.**
+> Builds to D-3, D-4, D-5, D-13. Needs spec 4. Supports criteria 2, 10, and 5, 6, 12 (the list shrinks; a partial static check). **Draft for rulings: not ready for `bmad-build` until frozen.**
 >
 > Touches outside stylesheets: the style test's list only. No secret, access rule, route, server file or gate.
 
@@ -21,17 +22,20 @@ context:
 
 **Problem:** `administration.css` (Users, user detail, reset links, Projects, members, the frame) and `activity.css` hold 139 colour literals.
 
-**Approach:** As spec 3: values from `token-map.md`, list shortened, static check at zero.
+**Approach:** Replace the values exactly as `token-map.md` says (D-13 (a): declaration values only, by a throwaway script, then the whole diff read against the map), remove the files from the style test's list, and show the static check at zero.
 
 ## Boundaries & Constraints
 
 **Always:**
 - `src/admin/administration.css` (115 colours, 72 role rows of which 14 stay literal) and `src/admin/activity.css` (24 colours, 12 role rows of which 1 stays literal): colours by value (section 2), every section 5 row for these files; literal rows untouched. Neither file has a shadow.
 - Edit by D-13 (a) and read each whole diff against the map; keep the layout. `administration.css` has rules inside `@media(max-width:850px)` and `(max-width:500px)` blocks written over several lines: the 44 px `min-height` rows there take `--target-field` (D-4); check each against the map's Context column.
+- White is written `#fff` in the files and `#ffffff` in the map: expand 3- and 4-digit hex before lookup, and check each file's replacement count per value against the map (D-13, review E5).
 - `tests/style-tokens.test.mjs`: remove these two files from the list.
 - Static check against the base; summary in `evidence.md`.
 
-**Ask First / Never:** as spec 3.
+**Ask First:** a value with no row in `token-map.md`; a row that looks wrong (report it; do not change the map).
+
+**Never:** change a selector, a value a row marks literal, a comment, another stylesheet, markup or any assertion not named here; leave a `var()` fallback or a prototype variable in these files. (The same rules as SPEC.md "Conversion specs (3 to 6)".)
 
 ## I/O & Edge-Case Matrix
 
