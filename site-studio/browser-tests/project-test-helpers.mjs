@@ -3,7 +3,11 @@
 //
 // Each project's second sign-in server (`signInServers(project)[1]`) is where the projects tests
 // make real projects, and where signin.spec.mjs's test of two installations on one host signs in.
-// Whichever file runs first sets it up, so it is set up only here, with one administrator. The first
+// Whichever file runs first sets it up, so it is set up only here, with one administrator. No route
+// removes a project, so how many SECOND sees (an administrator sees every project) depends on which
+// files ran before: a sign-in there that is a landing (story 1.7, D-5) opens the project when there is
+// exactly one, so a test that needs the projects list loads /projects after signing in, which is never
+// a landing. The first
 // sign-in server never holds a project: its administrators land on the empty projects list, and a
 // test that needs the prototype there opens a fixed project address whose reads are answered by
 // `page.route`. Every password here is made up for the test; none is printed.

@@ -378,7 +378,14 @@ test("an 80-character name is cut short in the header and shown in full in the m
   // On desktop, 200% zoom is a 640 px wide window; the iPhone profile keeps its own viewport.
   if (testInfo.project.name !== "webkit-iphone") await page.setViewportSize({ width: 640, height: 900 });
   await signIn(page, second.origin, SECOND);
+  // The sign-in is a landing (story 1.7, D-5): should the server hold exactly one project, as it does
+  // after projects-standard-create.spec.mjs alone (projects cannot be removed), the app opens it, and
+  // while the project page loads React hides the list with display:none, where the name measures 0.
+  // A signed-in load of /projects is not a landing, so the header is measured on the list, shown.
+  await page.goto(`${second.origin}/projects`);
+  await expect(page.getByRole("heading", { name: "Projects", exact: true, level: 1 })).toBeVisible();
   const name = page.getByTestId("account-name");
+  await expect(name).toBeVisible();
   expect(await name.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
   const box = await page.locator(".account-trigger").boundingBox();
   expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize().width);

@@ -327,8 +327,9 @@ test("Demoted, re-read, while the invite panel's code is loading: Users stays as
 test("Demoted, re-read, with the Create project form open: the form closes with its typed name dropped, focus goes to the heading, and the list is read again without projects the person is not a member of (D-10; deferred row A5)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const person = await accountThroughApi(playwright, origin, { email: emailFor("formopen", testInfo), name: "Flo Form Open", role: "administrator" });
-  // Two, never one: a sign-in landing with exactly one project opens it (story 1.7's D-5), and other
-  // files' tests that sign SECOND in at / expect the list (signin.spec.mjs's long-name test).
+  // Two, never one: a sign-in landing with exactly one project opens it (story 1.7's D-5), so an
+  // administrator signing in on this server still lands on the list. (signin.spec.mjs's long-name
+  // test no longer relies on this: it loads /projects itself.)
   const [project] = await secondServerProjects(playwright, origin, [`Not a member ${testInfo.project.name}`, `Not a member either ${testInfo.project.name}`]);
   const row = page.locator(`.projects-list a[href="/projects/${project.id}"]`);
   await openList(page, origin, person);
