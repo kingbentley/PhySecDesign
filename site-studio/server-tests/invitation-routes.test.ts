@@ -796,6 +796,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       accountTwoStepRequire: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.userId, required: true, version: 1 }),
       // Story 1.14, spec 1: the activity log's read, with no filter.
       activity: () => ({}),
+      // Story 1.15, spec 1: the settings read, which takes no input.
+      settings: () => ({}),
     };
 
     const reached: Record<string, string[]> = {};

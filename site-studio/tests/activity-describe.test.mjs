@@ -462,6 +462,87 @@ const CASES = [
     "Account: Ana Admin (ana@acme.test). Password set. Two-step verification reset. Every session ended. Their unused reset link was cancelled. From 192.0.2.7.",
     ["administrative"],
   ],
+  // Settings (story 1.15, spec 1; D-11): one entry per changed setting, each value in wording.md's words.
+  [
+    "setting_changed, the installation name",
+    entry("setting_changed", { setting: "installation_name", from: "Acme Security", to: "Acme Surveys", ...admin }),
+    "Ana Admin",
+    "Setting changed",
+    "Installation name: from Acme Security to Acme Surveys.",
+    ["administrative"],
+  ],
+  [
+    "setting_changed, the public address (a stored http: address by the loose rule)",
+    entry("setting_changed", { setting: "public_address", from: "http://survey.acme.test", to: "https://survey.acme.test", ...admin }),
+    "Ana Admin",
+    "Setting changed",
+    "Public address: from http://survey.acme.test to https://survey.acme.test.",
+    ["administrative"],
+  ],
+  [
+    "setting_changed, the session period",
+    entry("setting_changed", { setting: "session_idle_minutes", from: 1440, to: 480, ...admin }),
+    "Ana Admin",
+    "Setting changed",
+    "Session period: from 1 day to 8 hours.",
+    ["administrative"],
+  ],
+  [
+    "setting_changed, the session period in minutes",
+    entry("setting_changed", { setting: "session_idle_minutes", from: 90, to: 43_200, ...admin }),
+    "Ana Admin",
+    "Setting changed",
+    "Session period: from 90 minutes to 30 days.",
+    ["administrative"],
+  ],
+  [
+    "setting_changed, the invitation life",
+    entry("setting_changed", { setting: "invitation_days", from: 7, to: 1, ...admin }),
+    "Ana Admin",
+    "Setting changed",
+    "Invitation life: from 7 days to 1 day.",
+    ["administrative"],
+  ],
+  [
+    "setting_changed, project creation allowed",
+    entry("setting_changed", { setting: "standard_users_create", from: false, to: true, ...admin }),
+    "Ana Admin",
+    "Setting changed",
+    "Project creation by standard users: from Not allowed to Allowed.",
+    ["administrative"],
+  ],
+  [
+    "setting_changed, project creation no longer allowed",
+    entry("setting_changed", { setting: "standard_users_create", from: true, to: false, ...admin }),
+    "Ana Admin",
+    "Setting changed",
+    "Project creation by standard users: from Allowed to Not allowed.",
+    ["administrative"],
+  ],
+  [
+    "setting_secret_changed, saved",
+    entry("setting_secret_changed", { setting: "google_maps_key", change: "saved", ...admin }),
+    "Ana Admin",
+    "Secret setting changed",
+    "Google Maps key saved.",
+    ["administrative"],
+  ],
+  [
+    "setting_secret_changed, replaced",
+    entry("setting_secret_changed", { setting: "google_maps_key", change: "replaced", ...admin }),
+    "Ana Admin",
+    "Secret setting changed",
+    "Google Maps key replaced.",
+    ["administrative"],
+  ],
+  [
+    "setting_secret_changed, removed",
+    entry("setting_secret_changed", { setting: "google_maps_key", change: "removed", ...admin }),
+    "Ana Admin",
+    "Secret setting changed",
+    "Google Maps key removed.",
+    ["administrative"],
+  ],
   // An entry this version does not know (D-8).
   ["unknown", entry("unknown", null), "Ana Admin", "Unknown entry", "Recorded by a later version of the software.", []],
 ];
@@ -475,10 +556,11 @@ describe("describeEntry and marksOf (D-7, D-10): every kind and variant of wordi
     });
   }
 
-  it("cover all 31 kinds", () => {
+  it("cover all 33 kinds", () => {
     const covered = new Set(CASES.map(([, value]) => value.kind));
     for (const kind of ACTIVITY_KINDS) assert.ok(covered.has(kind), kind);
-    assert.equal(ACTIVITY_KINDS.length, 31);
+    // Story 1.15 (D-11): the two settings kinds join story 1.14's 31.
+    assert.equal(ACTIVITY_KINDS.length, 33);
   });
 
   it("label the marks as wording.md does", () => {
@@ -487,7 +569,7 @@ describe("describeEntry and marksOf (D-7, D-10): every kind and variant of wordi
 });
 
 describe("the kinds, groups and reasons (D-4, D-7)", () => {
-  it("are the seven groups, in the Kind filter's order, each kind in exactly one", () => {
+  it("are the eight groups, in the Kind filter's order, each kind in exactly one", () => {
     // Each group's kinds, as wording.md's table of entries assigns them (D-7), in that table's order;
     // not only each group's size (pull request 26, review round 1).
     assert.deepEqual(
@@ -503,8 +585,14 @@ describe("the kinds, groups and reasons (D-4, D-7)", () => {
         ["Accounts and roles", ["setup_completed", "name_changed", "email_changed", "role_changed", "account_deactivated", "account_reactivated"]],
         ["Projects and members", ["project_created", "member_added", "member_role_changed", "member_removed"]],
         ["Administrator recovery", ["admin_recovery_failed", "admin_recovery_issued", "admin_recovery_used"]],
+        // Story 1.15 (D-11): the eighth group, the Kind filter's last choice.
+        ["Settings", ["setting_changed", "setting_secret_changed"]],
       ],
     );
+    assert.equal(ACTIVITY_GROUPS.length, 8);
+    assert.equal(ACTIVITY_GROUPS.at(-1).id, "settings");
+    // The read's group filter accepts the new group.
+    assert.equal(activityReadInput.safeParse({ group: "settings" }).success, true);
     const grouped = ACTIVITY_GROUPS.flatMap((group) => group.kinds);
     assert.deepEqual([...grouped].sort(), [...ACTIVITY_KINDS].sort());
     assert.equal(new Set(grouped).size, grouped.length);
@@ -542,6 +630,38 @@ describe("the detail schemas (D-1)", () => {
     assert.equal(ACTIVITY_DETAILS.invitation_issued.safeParse(many).success, false);
     assert.equal(ACTIVITY_DETAILS.signed_in.safeParse({ method: "magic" }).success, false);
     assert.equal(ACTIVITY_DETAILS.two_step_reset.safeParse({ viaAdministration: false }).success, false);
+  });
+
+  it("type a setting's from and to by the setting, and hold nothing of a secret (story 1.15, D-11)", () => {
+    const changed = (detail) => ACTIVITY_DETAILS.setting_changed.safeParse(detail).success;
+    assert.equal(changed({ setting: "installation_name", from: "A", to: "B", viaAdministration: true }), true);
+    assert.equal(changed({ setting: "installation_name", from: "A", to: "N".repeat(81), viaAdministration: true }), false);
+    assert.equal(changed({ setting: "installation_name", from: "A", to: "", viaAdministration: true }), false);
+    // The address by set-up's loose rule: a stored http: address can be logged; a path cannot.
+    assert.equal(changed({ setting: "public_address", from: "http://survey.acme.test", to: "https://survey.acme.test", viaAdministration: true }), true);
+    assert.equal(changed({ setting: "public_address", from: "https://survey.acme.test", to: "https://survey.acme.test/path", viaAdministration: true }), false);
+    assert.equal(changed({ setting: "session_idle_minutes", from: 1440, to: 15, viaAdministration: true }), true);
+    assert.equal(changed({ setting: "session_idle_minutes", from: 1440, to: 14, viaAdministration: true }), false);
+    assert.equal(changed({ setting: "session_idle_minutes", from: 1440, to: 90.5, viaAdministration: true }), false);
+    assert.equal(changed({ setting: "invitation_days", from: 7, to: 30, viaAdministration: true }), true);
+    assert.equal(changed({ setting: "invitation_days", from: 7, to: 31, viaAdministration: true }), false);
+    assert.equal(changed({ setting: "standard_users_create", from: false, to: true, viaAdministration: true }), true);
+    assert.equal(changed({ setting: "standard_users_create", from: 0, to: 1, viaAdministration: true }), false);
+    // A value typed as another setting's, an unknown setting, a secret's name and an extra field.
+    assert.equal(changed({ setting: "invitation_days", from: "Acme", to: "Acme Surveys", viaAdministration: true }), false);
+    assert.equal(changed({ setting: "google_maps_key", from: "a", to: "b", viaAdministration: true }), false);
+    assert.equal(changed({ setting: "installation_name", from: "A", to: "B", note: "typed text", viaAdministration: true }), false);
+    assert.equal(changed({ setting: "installation_name", from: "A", to: "B", viaAdministration: false }), false);
+    // Every settings entry carries the Administrative change mark: one without the flag is refused.
+    assert.equal(changed({ setting: "installation_name", from: "A", to: "B" }), false);
+
+    const secret = (detail) => ACTIVITY_DETAILS.setting_secret_changed.safeParse(detail).success;
+    for (const change of ["saved", "replaced", "removed"]) assert.equal(secret({ setting: "google_maps_key", change, viaAdministration: true }), true, change);
+    assert.equal(secret({ setting: "google_maps_key", change: "shown", viaAdministration: true }), false);
+    assert.equal(secret({ setting: "google_maps_key", change: "saved" }), false);
+    assert.equal(secret({ setting: "installation_name", change: "saved", viaAdministration: true }), false);
+    assert.equal(secret({ setting: "google_maps_key", change: "saved", last4: "Ab3~", viaAdministration: true }), false);
+    assert.equal(secret({ setting: "google_maps_key", change: "saved", key: "k".repeat(39), viaAdministration: true }), false);
   });
 
   it("make the reply refuse a known kind with a detail that does not match it, and an unknown entry with a detail", () => {

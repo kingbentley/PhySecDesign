@@ -879,6 +879,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "resetLinkInfo",
       "secondStep",
       "sessionInfo",
+      // Story 1.15, spec 1 (D-2): the settings read.
+      "settingsRead",
       "setupAttempt",
       "setupState",
       "signAccountOut",
@@ -985,6 +987,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       listAllProjects: async () => ({ gate: gateInputFor("allProjects", live.cookies) }),
       // Story 1.14, spec 1: the activity log's read, which writes nothing.
       activityRead: async () => ({ gate: gateInputFor("activity", live.cookies), limit: 100 }),
+      // Story 1.15, spec 1 (D-2): the settings read writes nothing.
+      settingsRead: async () => ({ gate: gateInputFor("settings", live.cookies) }),
       createProject: async () => ({ gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Head office" }),
       projectRecord: async () => {
         const made = await call("createProject", { gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Record fixture" });

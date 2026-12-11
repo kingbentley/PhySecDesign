@@ -22,7 +22,7 @@ export const ACTIVITY_PAGE_SIZE = 100;
 export const ACTIVITY_MESSAGES = {
   activityItem: 'Activity',
   heading: 'Activity',
-  lead: 'Sign-ins and changes to accounts, links and projects on this installation, newest first. Entries are never removed. A failed sign-in\'s count can still rise during its first minute.',
+  lead: 'Sign-ins and changes to accounts, links, projects and settings on this installation, newest first. Entries are never removed. A failed sign-in\'s count can still rise during its first minute.',
   filtersLabel: 'Filter the log',
   personLabel: 'Person',
   everyone: 'Everyone',

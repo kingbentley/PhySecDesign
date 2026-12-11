@@ -1275,6 +1275,8 @@ describe("restore (standing rule 9)", () => {
       "resetLinkInfo",
       "secondStep",
       "sessionInfo",
+      // Story 1.15, spec 1 (D-2): the settings read; settings are installation records off the restore path (D-16).
+      "settingsRead",
       "setupAttempt",
       "setupState",
       "signAccountOut",
