@@ -14,7 +14,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-15-settings-installation-sign-in-and-maps/brownfield.md'
 ---
 
-> Builds to D-1, D-2, D-11 (the kinds and words), D-12 (the refusal), D-13 (the shared bounds), D-16. Owns criterion 18; supports 1, 4, 11, 12, 14, 15. No save exists after this spec; no setting changes behaviour. **Draft: not ruled; build only after the freeze.**
+> Builds to D-1, D-2 (Kevin's), D-11 (the kinds and words), D-12 (the refusal), D-13 (the shared bounds), D-16, D-19. Owns criterion 18; supports 1, 4, 11, 12, 14, 15. No save exists after this spec; no setting changes behaviour. **Draft: not ruled; build only after the freeze.**
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 
@@ -27,12 +27,12 @@ context:
 ## Boundaries & Constraints
 
 **Always:**
-- `shared/settings.ts`: setting names (`installation_name`, `public_address`, `session_idle_minutes`, `invitation_days`, `standard_users_create`; secret `google_maps_key`); defaults equal to `IDLE_LIMIT_MS` / 60,000 and `INVITATION_TTL_MS` / 86,400,000 (imported, not copied) and `false`; bounds (period 15–43,200 minutes; invitation 1–30 days; key 20–200 visible ASCII without spaces); `toMinutes(n, unit)`, `largestUnit(minutes)`; the read's reply schema; value words for `wording.md`'s ‹duration›.
-- `server/installation/settingsStore.ts`: creates `installation_settings` and `settings_secrets` if absent (D-1); `read()` (the `settings` row's name and address, every value or its default, the three versions, each secret as `null` or `{ last4, savedAt, savedByName }`); `idleMinutes()`, `invitationDays()`, `standardUsersCreate()`, synchronous, defaults when no row. Built in the constructor after the key guard and set-up store.
+- `shared/settings.ts`: setting names (`installation_name`, `public_address`, `session_idle_minutes`, `invitation_days`, `standard_users_create`; secret `google_maps_key`); defaults equal to `IDLE_LIMIT_MS` / 60,000 and `INVITATION_TTL_MS` / 86,400,000 (imported, not copied) and `false`; bounds (period 15–43,200 minutes; invitation 1–30 days; key 20–200 visible ASCII without spaces); `toMinutes(n, unit)` (null unless `n` is a safe integer above 0), `largestUnit(minutes)`; the server schemas are whole numbers (`z.number().int()`); `normalisePublicAddress(text)` and the loose and strict address rules (D-4; spec 2 uses them); the read's reply schema; value words for `wording.md`'s ‹duration›.
+- `server/installation/settingsStore.ts`: creates `installation_settings` and `settings_secrets` if absent (D-1); `read()` (the `settings` row's name and address, every value or its default, the three versions, each secret as `null` or `{ last4, savedAt, savedByName }`); `idleMinutes()`, `invitationDays()`, `standardUsersCreate()`, synchronous, defaults when no row. Built in the constructor right after the set-up store and before the sign-in store (it reads only its own tables and `settings`).
 - Route `settings` (GET `/api/v1/settings`, `administratorOnly`, summary from `wording.md`); operation `settingsRead` through `gatedWithoutProject`, writes nothing, `idempotent` in its handler.
-- `shared/activity.ts`: `setting_changed`, `setting_secret_changed` with strict detail schemas (D-11), the eighth group `settings` labelled "Settings", their `describeEntry` words and the Administrative change mark (`viaAdministration`).
+- `shared/activity.ts`: `setting_changed`, `setting_secret_changed` with strict detail schemas (D-11; `public_address`'s `from` and `to` by set-up's loose rule, never the strict one), the eighth group `settings` labelled "Settings", their `describeEntry` words and the Administrative change mark (`viaAdministration`).
 - `shared/refusal.ts`: `settings_changed` (409) with `wording.md`'s text.
-- Tests first: `tests/settings-rules.test.mjs`, `tests/activity-describe.test.mjs` rows, `server-tests/settings-store.test.ts`; the route-class, declaration and operations-list tests gain the route and operation.
+- Tests first: `tests/settings-rules.test.mjs`, `tests/activity-describe.test.mjs` rows, `server-tests/settings-store.test.ts`; the route-class, declaration and operations-list tests (`route-classes.test.ts`, `signin-declarations.test.ts`, `account-store.test.ts`) gain the route and operation; `browser-tests/activity.spec.mjs`' Kind list (38–41, seven labels) gains Settings, so that file stays green.
 
 **Ask First:** a third table; caching a value.
 
@@ -50,6 +50,8 @@ context:
 | Signed out | no session | `not_signed_in` | not_signed_in |
 | No change of shape (criterion 18 support) | the `settings` table's columns before and after the constructor | unchanged | N/A |
 | Units | `toMinutes(1, 'days')`, `largestUnit(90)`, `largestUnit(1440)`, `largestUnit(43200)` | 1,440; 90 minutes; 1 day; 30 days | N/A |
+| Not whole | `toMinutes(1.5, 'hours')`, `toMinutes(0, 'minutes')`, `toMinutes(NaN, 'days')`, `toMinutes(1e400, 'days')`; a server period of 90.5 | null each; the server refuses the field | invalid_input |
+| Address normalised | ` HTTPS://Survey.Example.test:443/ `; `https://bücher.example`; `https://a.test/path` | `https://survey.example.test`; the punycode origin; not an origin (null) | N/A |
 | Bounds | 14, 15, 43,200, 43,201 minutes; 0, 1, 30, 31 days; a 19-, 20-, 200-, 201-character key; a key with a space | accepted exactly at 15, 43,200, 1, 30, 20 and 200 characters | N/A |
 | Words | each new kind and variant through `describeEntry` | `wording.md`'s What and Detail; Administrative change mark | N/A |
 | Kinds and groups | `ACTIVITY_KINDS`, `ACTIVITY_GROUPS` | 33 kinds, 8 groups, each kind in exactly one; the read's `group` filter accepts `settings` | N/A |
@@ -75,7 +77,7 @@ context:
 
 ## Verification
 
-`npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`.
+`npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`; `npx playwright test --config browser-tests/playwright.config.mjs activity` in each project (the Kind list).
 
 ## Done looks like
 

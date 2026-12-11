@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-15-settings-installation-sign-in-and-maps
-status: draft 2026-12-10, not ruled; D-1 to D-19 each recommend option (a) with an open ruling line; Kevin's to rule D-4, D-5, D-7, D-8, D-9, D-10, D-18, the orchestrator the rest; spec review applied (review-spec.md); not ready for bmad-build until ruled and frozen
+status: draft 2026-12-10, reviewed, not ruled; D-1 to D-19 each recommend option (a) with an open ruling line; Kevin's to rule D-2, D-4, D-5, D-6, D-7, D-8, D-9, D-10, D-18, the orchestrator the rest; spec review (three lenses, 53 findings and 7 minor notes) applied as review-spec.md records; not ready for bmad-build until ruled and frozen
 companions:
   - acceptance-trace.md
   - brownfield.md
@@ -12,8 +12,11 @@ companions:
   - ../spec-story-1-14-activity-log/wording.md
   - ../spec-story-1-10-administration-users/wording.md
   - ../spec-story-1-8-project-membership-and-the-access-gate/decisions.md
+  - ../spec-story-1-7-projects-list-and-creating-a-project/wording.md
+  - ../spec-story-1-12-administration-projects-and-members/wording.md
   - ../spec-story-1-6-my-account-and-sessions/decisions.md
   - ../spec-story-1-5-two-step-verification/decisions.md
+  - ../spec-story-1-3-sign-in-and-sign-out/SPEC.md
   - ../../planning-artifacts/epics/epics-PhySecDesign-2026-11-18/epics.md
   - ../../planning-artifacts/ux/ux-PhySecDesign-2026-11-18/ux-design-specification.md
   - ../../planning-artifacts/architecture/architecture-PhySecDesign-2026-11-18/architecture.md
@@ -29,7 +32,7 @@ sources: []
 
 The acceptance contract is story 1.15 of epics draft 0.7 (`epics.md`, "### Story 1.15: Settings: installation, sign-in and maps", 632–664), read with standing rules 1–15, the definition of done, FR-70 (the Settings row and its secrets sentence), FR-67 (session period, invitation life), FR-68 (project creation by standard users), FR-71 (settings changes), AD-17 (settings secrets encrypted with the deployment key, shown only masked), AD-12's refinement on the public address, UX S-33 (section 17.4), and the choices CA-33 to CA-37 and CA-57. Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers its 18 criteria and maps each to a capability and the one build spec that owns it. The decisions of stories 1.2 to 1.14 hold; "story 1.n's D-n" names one of them, a bare "D-n" one of this story's. Jira: SCRUM-139 (label `1-15-settings-installation-sign-in-and-maps`).
 
-**Status: draft, not ruled.** Every D-n in `decisions.md` (D-1 to D-19) recommends its option (a); none is ruled. Seven are Kevin's to rule (D-4, D-5, D-7, D-8, D-9, D-10, D-18: security, accounts and access, wording); twelve are the orchestrator's. The sixteen limits are accepted only with the rulings. The spec review is applied as `review-spec.md` records. The build order is strictly 1, 2, 3, 4, 5, 6. Nothing is built.
+**Status: draft, reviewed, not ruled.** Every D-n in `decisions.md` (D-1 to D-19) recommends its option (a); none is ruled. Nine are Kevin's to rule (D-2, D-4, D-5, D-6, D-7, D-8, D-9, D-10, D-18: security, accounts and access, wording); ten are the orchestrator's. The eighteen limits are accepted only with the rulings. The spec review (three lenses on `opus` at medium effort: 53 findings and 7 minor notes) is applied as `review-spec.md` records. The build order is strictly 1, 2, 3, 4, 5, 6. Nothing is built.
 
 ## Why
 
@@ -39,7 +42,7 @@ An administrator cannot rename the installation, correct the address its links u
 
 - **CAP-1**
   - **intent:** An administrator changes the installation's name and public address; the new name shows where the name appears and later links use the new address.
-  - **success:** As D-3, D-4: after a save the sign-in page reads "Sign in to ‹new name›"; an invitation issued afterwards starts with the new address; a non-`https:` address other than a loopback one is refused; the session cookie's identifier and live sessions are unchanged (criteria 3, 4, 18).
+  - **success:** As D-3, D-4, D-16: after a save the sign-in page reads "Sign in to ‹new name›"; an invitation issued afterwards starts with the new address; a new non-`https:` address other than a loopback one is refused, the stored one kept; the session cookie's identifier and live sessions are unchanged; no revision restore path touches settings, by statement until story 4.2 tests it (criteria 3, 4, 18).
 - **CAP-2**
   - **intent:** An administrator sets the idle period, the invitation life and whether standard users may create projects.
   - **success:** As D-5, D-6: 15 minutes and 30 days are accepted, 14 minutes and 30 days plus a minute refused; a session idle 2 hours survives under 1 day and ends on its next request after the period becomes 1 hour; a session ended under the old period stays ended after lengthening; an invitation issued after a change to 2 days expires 2 days later while an earlier one keeps 7 (criteria 5, 6, 7, 14, 15).
@@ -51,10 +54,10 @@ An administrator cannot rename the installation, correct the address its links u
   - **success:** As D-9, D-10: the stored row holds `v1.…` ciphertext that decrypts under the key with the setting's associated data and its last 4 characters; no route answer holds the key; without a deployment key the save is refused `deployment_key_missing` and writes nothing (criteria 9, 10, 16).
 - **CAP-5**
   - **intent:** Administration's Settings shows the three groups, each saved on its own, saying what changed, refusing values out of bounds with the bounds shown, with the Maps notice.
-  - **success:** As D-12 to D-14: in Chromium and WebKit iPhone an administrator changes each group and reads `wording.md`'s status; a stale save reads "Not saved: …"; an out-of-bounds value shows its bounds sentence and sends nothing; the notice is beside the key; axe finds no serious or critical violation (criteria 1, 2, 3, 12, 17).
+  - **success:** As D-12 to D-14: in Chromium and WebKit iPhone an administrator changes each group and reads `wording.md`'s status; a stale save reads "Not saved: …"; an out-of-bounds value shows its bounds sentence and sends nothing; the notice is beside the key; axe finds no serious or critical violation (criteria 1, 2, 12, 17).
 - **CAP-6**
   - **intent:** Every settings change is in the activity log with its earlier and new value, a secret only as changed.
-  - **success:** As D-11, D-15: each changed setting writes one `setting_changed` entry with from and to; a key save, replace and remove each write one `setting_secret_changed`; a no-op or refused save writes none; the secrets search finds no key, ciphertext or last 4 in either log table (criterion 11).
+  - **success:** As D-11, D-15: each changed setting writes one `setting_changed` entry with from and to; a key save, replace and remove each write one `setting_secret_changed`; a no-op or refused save writes none; the secrets search finds no key, ciphertext or key's last 4 characters in either log table (criterion 11).
 - **CAP-7**
   - **intent:** The deferred items that bind this story are met and recorded.
   - **success:** Every row of `deferred-intake.md` marked Taken or Taken in part is met by the spec it names; its dated lines are in `deferred-work.md` after the freeze.
@@ -63,7 +66,9 @@ An administrator cannot rename the installation, correct the address its links u
 
 - One server build for both hosts (standing rule 7): settings are ordinary tables in the installation object; no new binding, no new dependency; encryption only through `KeyGuard`.
 - New tables only, created if absent under data format 1 (standing rule 8): `installation_settings`, `settings_secrets`. No existing column changes. With no saved row every value equals today's constant (1 day, 7 days, creation off), so behaviour before the first save is unchanged (D-1).
-- One writer: `server/installation/settingsStore.ts` (D-2). Other stores read settings through it, synchronously, in their own deciding step; no value is cached between requests.
+- One writer: `server/installation/settingsStore.ts` (D-2), built after the set-up store and before the sign-in store. Other stores read settings through it, synchronously, in their own deciding step; no value is cached between requests. Sessions stay the sign-in store's (`endIdleSessions`, D-5).
+- Each save checks the version, then the rules, then whether anything changed (D-2); a key refusal is raised only after the gate admits (D-9).
+- Browser tests share one server per project: every setting a test changes is put back (D-19).
 - Each save is one `gatedWithoutProject` operation: the only await is the gate's `identify` (and, for a key, its encryption in `prepare`); the version check, the write and its activity entries are one `transactionSync` (D-2, D-9, D-11, D-12; story 1.14's D-1).
 - Rules shared by the page and the server live once in `shared/settings.ts` (standing rule 6): bounds, defaults, units, schemas, setting names and value words.
 - The access rule for creating a project is in the gate (D-7; story 1.8's criterion 2).
@@ -73,10 +78,10 @@ An administrator cannot rename the installation, correct the address its links u
 
 - Build to the decisions in `decisions.md` as ruled; a change to a ruling is recorded in `.memlog.md` first.
 - One `bmad-build` session per spec file, in the order of `stories.yaml` (1 → 2 → 3 → 4 → 5 → 6). Files, in that order (a later spec edits an earlier spec's file only for its own rows):
-  - spec 1: `shared/settings.ts`, `server/installation/settingsStore.ts` (tables, `read`, the value readers), `shared/routes.ts` (`settings`), `server/api/handlers.ts` (`settings`), `Installation.ts` (constructor, `settingsRead`), `shared/activity.ts` (the two kinds, the Settings group, `describeEntry`), `shared/refusal.ts` (`settings_changed`), `tests/settings-rules.test.mjs`, `tests/activity-describe.test.mjs`, `server-tests/settings-store.test.ts`, the route-class, declaration and operations-list tests;
+  - spec 1: `shared/settings.ts`, `server/installation/settingsStore.ts` (tables, `read`, the value readers), `shared/routes.ts` (`settings`), `server/api/handlers.ts` (`settings`), `Installation.ts` (constructor, `settingsRead`), `shared/activity.ts` (the two kinds, the Settings group, `describeEntry`), `shared/refusal.ts` (`settings_changed`), `tests/settings-rules.test.mjs`, `tests/activity-describe.test.mjs`, `server-tests/settings-store.test.ts`, `browser-tests/activity.spec.mjs` (its Kind list), and in specs 1, 2, 3 and 5 the route-class, declaration and operations-list tests (`route-classes.test.ts`, `signin-declarations.test.ts`, `account-store.test.ts`) for their routes;
   - spec 2: `settingsStore.ts` (the Installation save), `routes.ts`, `handlers.ts`, `Installation.ts` (`settingsInstallation`), `shared/settings.ts` (the address rule), `server-tests/settings-installation.test.ts`;
-  - spec 3: `settingsStore.ts` (the Sign-in save), `signInStore.ts` (`liveSessionBindings` and its callers, the prune), `gate.ts` (its session read's bindings only), `invitationStore.ts` (`createInvitation`'s expiry), `routes.ts`, `handlers.ts`, `Installation.ts` (`settingsSignIn`), `server-tests/settings-sign-in.test.ts`;
-  - spec 4: `routes.ts` (`projectCreate`'s class and summary), `gate.ts` (the creation rule), `projectStore.ts` (`canCreate`, the creator's Editor row, the entry's mark and flag), `membershipStore.ts` (the creator's row, if its insert lives there), `shared/activity.ts` (`project_created`'s detail), `src/projects/ProjectsPage.jsx` and its client (the two lines), `server-tests/project-creation-setting.test.ts`, the older project tests, `browser-tests/projects-standard-create.spec.mjs`;
+  - spec 3: `settingsStore.ts` (the Sign-in save), `signInStore.ts` (`liveSessionBindings` and its callers, the prune, `endIdleSessions`), `accountAdminStore.ts` (`liveSessions`), `gate.ts` (its settings store and its session read's bindings), `invitationStore.ts` (`createInvitation`'s expiry), `routes.ts`, `handlers.ts`, `Installation.ts` (the constructor's order and `settingsSignIn`), `server-tests/settings-sign-in.test.ts`;
+  - spec 4: `routes.ts` (`projectCreate`'s class and summary), `gate.ts` (the creation rule), `projectStore.ts` (`canCreate`, the creator's Editor row, the entry's mark and flag), `membershipStore.ts` (`addCreator`), `shared/activity.ts` (`project_created`'s detail), `src/projects/ProjectsPage.jsx`, `CreateProjectForm.jsx`, `projectsClient.js`, `server-tests/project-creation-setting.test.ts`, `tests/activity-describe.test.mjs`, `route-classes.test.ts`, `activity-administration.test.ts`, the older project tests, `browser-tests/projects-standard-create.spec.mjs`;
   - spec 5: `settingsStore.ts` (the Maps save and removal), `routes.ts`, `handlers.ts` (`deploymentKeyInput`), `Installation.ts` (`settingsMaps`), `server-tests/settings-maps.test.ts`, `server-tests/settings-activity.test.ts`, `server-tests/activity-secrets.test.ts`;
   - spec 6: `src/admin/SettingsPage.jsx`, `settingsClient.js`, `settingsRules.js` (if the page needs rules beyond `shared/settings.ts`), `settings.css`, `administrationAddress.js`, `AdministrationPage.jsx`, `tests/administration-address.test.mjs`, `browser-tests/settings.spec.mjs`, the older Administration browser files.
 - Local checks are targeted (Kevin's standing rule, 2026-11-29): `npm run typecheck`, `npm test`, `npm run test:server` (specs that change or add a server test), `npm run build`, plus each spec's browser files in both projects. The whole browser suite runs in CI on the story's pull request.
@@ -110,7 +115,7 @@ Settings are installation records; a revision restore leaves them unchanged (sta
 
 ## Limits recorded
 
-As listed at the end of `decisions.md` (sixteen); accepted only with the rulings.
+As listed at the end of `decisions.md` (eighteen); accepted only with the rulings.
 
 ## Success signal
 

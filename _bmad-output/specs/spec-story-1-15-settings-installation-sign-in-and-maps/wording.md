@@ -28,10 +28,12 @@ Reused, text unchanged: `administrator_only` (a standard user's settings read or
 | Group headings, in order | Installation; Sign-in; Maps | D-14 |
 | Save button (each group but Maps) | Save | D-14 |
 | While saving | Saving… | D-14 |
-| Saved, with changes (status) | Saved. ‹one sentence per change, below, in the group's field order› | D-14 |
+| Saved, with changes (status) | Saved. ‹one sentence per change, below, in the group's field order›. The Maps group uses the same form: "Saved. Google Maps key removed." | D-14 |
 | Saved, nothing changed (status) | Nothing changed. | D-14 |
 | Not saved, someone else saved (status; button) | Not saved: these settings were changed by someone else since you opened them.; Reload | D-12 |
-| Not saved, no answer (status) | Not saved: there was no answer. Check the connection and try again. | D-14 |
+| No answer to a save (status; button) | Not known whether this was saved: there was no answer. Reload to check before saving again.; Reload | D-12 |
+| Reload failed (status) | Settings could not be loaded. Check the connection and try again. (the read's failure line, under the group) | D-12 |
+| Not saved, an unknown refusal | treated as no answer (the line above) | D-12 |
 | Not saved, other refusal (status) | Not saved: ‹the refusal's message› | D-14 |
 
 ### Installation
@@ -71,9 +73,9 @@ Reused, text unchanged: `administrator_only` (a standard user's settings read or
 | Group lead | OpenStreetMap and USGS imagery need no key. A Google Maps key lets members use Google's street and satellite maps. | D-9 |
 | Notice beside the key (CA-37; status language: an information icon and the label "Visible to signed-in users") | Visible to signed-in users: this key is sent to the browsers of signed-in users so they can load Google maps, so anyone signed in can read it. Restrict it in Google Cloud to this installation's public address. | D-9, D-18 |
 | Key state, none | No Google Maps key is saved. | D-10 |
-| Key state, saved | Saved key ending in ‹last4›, saved by ‹name› on ‹date and time›. | D-10 |
+| Key state, saved | Saved key ending in ‹last4›, saved by ‹name› on ‹date and time›. (‹date and time› as story 1.10's wording) | D-10 |
 | Key field label; hint | Google Maps key; Paste a Maps JavaScript API key. It is stored encrypted and never shown again in full. | D-9 |
-| Key out of bounds | Enter a key of 20 to 200 characters with no spaces. | D-9, D-13 |
+| Key out of bounds (after trimming) | Enter a key of 20 to 200 characters with no spaces. | D-9, D-13 |
 | Buttons | Save key (none saved); Replace key (one saved); Remove key | D-9 |
 | Remove confirmation (dialog: heading; text; buttons) | Remove the Google Maps key?; Members will no longer be offered Google maps once keys are delivered to browsers. You can save a key again later.; Remove key; Keep it | D-9 |
 | Change sentence: saved; replaced; removed | Google Maps key saved.; Google Maps key replaced.; Google Maps key removed. | D-14 |
@@ -83,8 +85,9 @@ Reused, text unchanged: `administrator_only` (a standard user's settings read or
 
 | Where | Text | Decision |
 |---|---|---|
-| A standard user's empty list when creation is allowed | No projects yet. Create one, or ask an administrator to add you to a project. | D-7 |
-| A standard user's Create project refused (`administrator_only`, the setting turned off meanwhile; the form's status) | Not created: only an administrator can create projects on this installation now. | D-7 |
+| A standard user's empty list when creation is allowed (chosen by the account's role and `canCreate`; an administrator keeps story 1.7's text) | No projects yet. Create one, or ask an administrator to add you to a project. | D-7 |
+| A standard user's Create project refused `administrator_only` while the session read still answers a standard user (the setting turned off meanwhile; the form's status; the list is read again, so Create project goes) | Not created: only an administrator can create projects on this installation now. | D-7 |
+| A demoted administrator's create refused | story 1.9's D-10 behaviour, unchanged | D-7 |
 
 Create project, its form and its other lines are story 1.7's and story 1.12's, unchanged.
 
@@ -98,7 +101,9 @@ Create project, its form and its other lines are story 1.7's and story 1.12's, u
 
 ‹setting name› and its values: Installation name, ‹name›; Public address, ‹address›; Session period, ‹duration›; Invitation life, ‹n› days ("1 day" for 1); Project creation by standard users, Allowed / Not allowed.
 
-Kind filter: the eighth choice, after Administrator recovery: **Settings**. CSV export: the same What and Detail text; Marks "Administrative change".
+Kind filter: the eighth choice, after Administrator recovery: **Settings**.
+
+Activity's lead (story 1.14's, amended): Sign-ins and changes to accounts, links, projects and settings on this installation, newest first. Entries are never removed. A failed sign-in's count can still rise during its first minute. CSV export: the same What and Detail text; Marks "Administrative change".
 
 ## Route summaries (`shared/routes.ts`, specs 1 to 5)
 

@@ -23,7 +23,7 @@ Specs, in build order: 1 `1-shared-rules-storage-and-read`; 2 `2-installation-gr
 | 15 | Limits | The invitation life accepts 1 to 30 days (CA-33) | CAP-2 | 3 | 1 (bounds) | S, U | D-6 |
 | 16 | Limits | A saved secret shows its last 4 characters (CA-35) | CAP-4 | 5 | 6 (shown) | S, B | D-10 |
 | 17 | Limits | Maps states beside the Google key that it is visible in signed-in users' browsers (CA-37) | CAP-5 | 6 | | B | D-9, D-18 |
-| 18 | Access and restore | A revision restore leaves settings unchanged | CAP-1 | 1 | | statement (no revision restore exists; story 4.2 tests it) | D-16, D-17 |
+| 18 | Access and restore | A revision restore leaves settings unchanged | CAP-1 | 1 | | statement (no revision restore exists; story 4.2 tests it; evidence deferred, limit 12) | D-16, D-17 |
 
 ## Owners by spec
 
@@ -36,7 +36,7 @@ Specs, in build order: 1 `1-shared-rules-storage-and-read`; 2 `2-installation-gr
 
 ## Criteria that are ambiguous, contradict a ruling, or cannot be met as written
 
-- **Criterion 4, "recorded at set-up from the address the set-up page was opened on".** Built by story 1.2 (`handlers.ts` 471) and tested there; this story reads it and makes it changeable. D-4 makes the address Settings accepts stricter than the one set-up records.
+- **Criterion 4, "recorded at set-up from the address the set-up page was opened on".** Built by story 1.2 (`handlers.ts` 471) and tested there; this story reads it and makes it changeable. D-4 makes a new address Settings accepts stricter than the one set-up records. CA-57's row in `epics.md` (5326) names story 1.17, though story 1.15's criterion 4 carries it.
 - **Criterion 9, "optional provider keys" (plural).** Only Google needs a key today; D-9 offers that one.
 - **Criterion 10, "never again in full".** No route answers the key; story 2.7 must deliver it to browsers, which is CA-37's stated exception (D-9, D-10, limit 7).
 - **Criterion 11, "each change … with the earlier and new value".** Read as one entry per changed setting (D-11).
