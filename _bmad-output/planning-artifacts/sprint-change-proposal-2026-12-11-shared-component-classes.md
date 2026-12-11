@@ -2,7 +2,7 @@
 title: "Sprint change proposal: shared classes and components for the app's screens"
 date: 2026-12-11
 workflow: BMAD Correct Course (bmad-correct-course), batch mode, run without stopping for answers
-status: proposed, awaiting Kevin's approval; four of its choices carry Kevin's rulings of 2026-12-11 (section 8), the rest are open; nothing in it is applied
+status: proposed, awaiting Kevin's approval; four of its choices carry Kevin's rulings of 2026-12-11 (section 8), the rest are open; reviewed in two rounds (section 10); nothing in it is applied
 inputs: "PRD 1.2 with amendments 1.3 and 1.4; UX 0.6; architecture 3.3; epics draft 0.7 (176 stories); sprint-status.yaml; the sprint change proposal on theme tokens (2026-12-10, finding F2); site-studio at origin/develop da87d8e"
 ---
 
@@ -131,14 +131,16 @@ These counts are what ruling R3 asks for. The table says how many Epic 1 screens
 
 | Mechanic | Where it repeats today | Count |
 |---|---|---:|
-| **A labelled field**: a label, an input with `aria-invalid` when in error, `aria-describedby` joining the error and hint ids, and the hint and error lines | A local `Field` component is defined three times, nearly identically: `SignInPage.jsx:53`, `SetupPage.jsx:12` and `InvitationPage.jsx:106`. A local `FieldError` is defined twice (`MyAccount.jsx`, `TwoStepSetup.jsx`). The same wiring is written inline elsewhere. | 3 + 2 definitions; `aria-describedby` 33 times and `aria-invalid` 21 times in 12 files |
-| **A modal dialog's keyboard mechanics**: a list of focusable elements, Tab and Shift+Tab kept inside, Escape handed to the dialog, focus returned on close, a layer opened in `modalLayer.js` | Four copies: the invite panel (`InvitePanel.jsx:23`, `:340` to `:363`), My account (`MyAccount.jsx:37`, `:868` to `:926`), the two-step-required dialog (`TwoStepRequiredDialog.jsx:25`, `:65` to `:106`) and the session-ended sign-in dialog (`main.jsx:219`, `:243` to `:293`). The `FOCUSABLE` list is written four times, in two versions: two of them leave out `select` and `textarea`. | 4 copies |
-| **Focus on a heading when a view appears** | A hook `useFocusOnMount` is defined three times, identically: `SetupPage.jsx:51`, `InvitationPage.jsx` and `ResetPasswordPage.jsx`. | 3 definitions |
-| **Page title and body class while a page is shown**, restored on leaving | A hook `useDocumentTitle` is defined four times: `SignInPage.jsx:40`, `InvitationPage.jsx:26`, `RecoverPage.jsx:22` and `ResetPasswordPage.jsx`. Each sets `document.title` and a class on `<body>`, and puts both back. | 4 definitions |
-| **The brand-and-card page frame** of the pages outside a project | A local `Frame` is defined five times. Three are identical: `InvitationPage.jsx:47`, `RecoverPage.jsx:34` and `ResetPasswordPage.jsx:43`. Set-up (`SetupPage.jsx:36`) has the same shape with its own classes. Sign-in (`SignInPage.jsx:67`) has a side panel and differs. | 4 alike, 1 different |
-| **A message the app can focus**: an element with `role="alert"` or `role="status"`, `tabIndex={-1}`, and an `-empty` class that hides it while it has no text | `role="alert"` 26 times in 19 files; `role="status"` 25 times in 15 files; `tabIndex={-1}` 53 times in 20 files. The hidden-when-empty alert (`signin-alert-empty`, `setup-alert-empty`, `invite-alert-empty`, `invitation-alert-empty`, `two-step-alert-empty`) appears in five screens. | 5 screens with the same alert; dozens of focusable messages |
-| **A busy button**: `aria-disabled` while a request runs, and the click ignored | `aria-disabled` 41 times in 17 files | 17 files |
-| **Copy to the clipboard**, then report success or failure | `copyLink` in `InvitePanel.jsx` and `ResetLinkPanel.jsx`; the clipboard is also used in `TwoStepSetup.jsx` | 3 files |
+| **A labelled field**: a label, an input with `aria-invalid` when in error, `aria-describedby` joining the error and hint ids, and the hint and error lines | A local `Field` component is defined three times: `SignInPage.jsx:53`, `SetupPage.jsx:12` and `InvitationPage.jsx:106`. They differ in small ways: sign-in puts the hint before the error and set-up after it; invitation has no hint and takes extra described-by ids. A local `FieldError` is defined twice (`MyAccount.jsx`, `TwoStepSetup.jsx`). `TwoStepSetup.jsx`'s `CodeField` and `PasswordField` are the same wiring with a set label and input attributes. | 3 + 2 definitions, plus 2 wrappers |
+| **A native modal dialog that isolates the page**: a `<dialog>` opened with `showModal()` and reopened if closed, `closedby="none"` and its cancel event refused, the rest of the page made inert through `modalLayer.js`, keys contained, Escape doing nothing, the Tab trap (including focus that has got outside) | `AccountModal` in `TwoStepRequiredDialog.jsx:55-135`, already shared and used twice (the two-step-required dialog at `:242` and the offer after sign-in at `:146`); and the session-ended sign-in dialog, written separately in `main.jsx:219-304` | 3 uses, 2 copies of the code |
+| **A panel dialog over the page**: a backdrop `div` with an inner `role="dialog"`, not isolating, Escape asking the page to close, a Tab trap, a layer in `modalLayer.js` | The invite panel (`InvitePanel.jsx:23`, `:340-390`) and My account (`MyAccount.jsx:37`, `:868-1015`). The two traps differ: My account handles focus that has got outside the panel, and the invite panel does not; one runs its key handler as a layout effect, the other as a passive effect. | 2 copies |
+| **Focus on an element when a view appears** | A hook `useFocusOnMount` is defined three times, identically: `SetupPage.jsx:51`, `InvitationPage.jsx` and `ResetPasswordPage.jsx`. The same effect, `useLayoutEffect(() => { ref.current?.focus(); }, [])`, is also written inline about 20 times, for example `InvitePanel.jsx:263`, `TwoStepSetup.jsx:173` and `MyAccount.jsx:850`. | 3 definitions, about 20 inline |
+| **Page title and body class while a page is shown**, restored on leaving | A hook `useDocumentTitle` is defined four times: `SignInPage.jsx:40`, `InvitationPage.jsx:26`, `RecoverPage.jsx:22` and `ResetPasswordPage.jsx`. Sign-in's takes an `enabled` option, so that it stays off inside the session-ended dialog. The same effect is written inline in `SetupPage.jsx:201-209`, `ProjectsPage.jsx:75-82` and `AdministrationPage.jsx:140-153`, and, for the title only, in `ProjectPage.jsx:108-114`. | 4 definitions, 4 inline |
+| **The brand-and-card page frame** of the pages outside a project | A local `Frame` is defined five times. Three are identical: `InvitationPage.jsx:47`, `RecoverPage.jsx:34` and `ResetPasswordPage.jsx:43`. Set-up (`SetupPage.jsx:36`) has the same elements and nesting with its own classes. Sign-in (`SignInPage.jsx:67`) has a side panel and differs. | 4 alike, 1 different |
+| **An alert that is hidden while empty**: a focusable element with `role="alert"`, `tabIndex={-1}`, its class, and the same class with `-empty` added while it has no text | `SignInPage.jsx:586`, `SetupPage.jsx:167`, `InvitationPage.jsx:212`, `InvitePanel.jsx:247`, `RecoverPage.jsx:46`, `ResetPasswordPage.jsx:131` and `TwoStepSetup.jsx:42` (the `Alert` that `MyAccount.jsx` imports) | 7 uses in 7 files |
+| Other focusable messages | Status lines that are always shown, with no `-empty` class, as a `<p>` (`UnusedLinks.jsx:29`, `UserDetail.jsx:841`, `MyAccount.jsx:84`) or a `<div>` (`ActivityPage.jsx:478`, `ProjectMembers.jsx:479`, `ProjectsAdmin.jsx:284`); most other `role="alert"` uses are `<p>` elements shown on a condition, without `tabIndex`, or failure blocks with buttons | several patterns, none repeated exactly |
+| A busy button: `aria-disabled` while a request runs | Busy `aria-disabled` in 15 files. Most are `type="submit"` with no click handler, and pages guard against double sends with refs (`MyAccount.jsx:545`, `:705`, `AccountMenu.jsx:204`, `SignInPage.jsx:423`), which a prop could not replace. | 15 files, one attribute each |
+| **Copy to the clipboard** | `copyLink` in `InvitePanel.jsx` and `ResetLinkPanel.jsx`, and the clipboard in `TwoStepSetup.jsx:123-148`: the same check and `writeText` in all three. What happens after a failure differs and stays in each page. | 3 files |
 | A status chip | `StateChip` in `MyAccount.jsx` and `UsersTable.jsx` | 2 |
 | Sign-out confirmation when there are unsaved changes | `confirmSignOut` in `AccountMenu.jsx`, `SignInPage.jsx` and `TwoStepRequiredDialog.jsx` | 3 |
 | Password rule icons | `RuleIcon` in `InvitationPage.jsx`, `MyAccount.jsx` and `NewPasswordForm.jsx` | 3 |
@@ -148,7 +150,8 @@ These counts are what ruling R3 asks for. The table says how many Epic 1 screens
 **Already shared.**
 - `modalLayer.js` (91 lines) is imported by three files. It keeps the stack of open dialogs at module level, so that only the top dialog handles keys. It also makes the rest of the page inert while an isolating dialog is open.
 - `NewPasswordForm.jsx` is used by two pages.
-- `TwoStepSetup.jsx` exports `Alert`, `CodeField`, `PasswordField` and `Heading`, which `MyAccount.jsx` imports. These are the first shared field and message parts, and the shared `Field` and `Message` take them over.
+- `TwoStepSetup.jsx` exports `Alert`, `CodeField`, `PasswordField` and `Heading`, which `MyAccount.jsx` imports. `Alert` becomes a use of the shared `Message`; its own focusing effect stays in its wrapper. `CodeField` and `PasswordField` become thin wrappers over `Field`, still passing the value to their callers' handlers as they do today. `Heading` fits no shared part and stays.
+- `AccountModal` in `TwoStepRequiredDialog.jsx` is already a shared native modal, used twice.
 - `BrandMark.jsx` is used by eight files.
 
 ## 3. Size and speed, answered plainly
@@ -176,9 +179,10 @@ This was **estimated, not measured**:
 
 This was **estimated, not measured**. The components of section 5.3 replace the following, an estimated 250 to 400 lines of JavaScript, or 8 to 15 KB of source:
 - 3 `Field` and 2 `FieldError` definitions;
-- 4 copies of the dialog's keyboard mechanics;
-- 3 `useFocusOnMount` and 4 `useDocumentTitle` definitions;
+- 2 copies of the native modal's mechanics and 2 of the panel dialog's;
+- 3 `useFocusOnMount` definitions and about 20 inline copies, and 4 `useDocumentTitle` definitions and 4 inline copies;
 - 4 `Frame` definitions;
+- 7 hidden-when-empty alerts;
 - the copy-link functions.
 
 After minifying and compression, that is perhaps 1 to 3 KB less in the Epic 1 page chunks and in the main script. That is under 1% of the 323 KB compressed main script.
@@ -191,7 +195,7 @@ After minifying and compression, that is perhaps 1 to 3 KB less in the Epic 1 pa
 
 **Answer.** Shared classes and components do not make the app measurably smaller or faster: the change is within a few kilobytes either way. Their value is consistency and correctness:
 - There is one place to change a button.
-- There is one dialog whose focus trap is right, rather than four copies whose focusable lists already differ.
+- There are two dialog shells with one focus trap each, rather than four copies whose focusable lists and traps already differ.
 - New screens match the old ones without copying code.
 
 The change that would make the app faster is still F1 of the theme-tokens proposal: loading the map workspace only when a project opens.
@@ -205,10 +209,10 @@ The change that would make the app faster is still F1 of the theme-tokens propos
 | 1.3 Evidence | Section 2. |
 | 2.1 Current epic | Epic 1 is in progress: stories 1.1 to 1.14 are done. Stories 1.15 to 1.20 are in backlog in `sprint-status.yaml`, and story 1.15's build is under way on its own branch. The new story is published 1.21 (part 1.10g), the next free number at the end of Epic 1. It is built right after story 1.20 (ruling R4). |
 | 2.2 Epic-level changes | One story added to Epic 1. No story removed or renumbered. |
-| 2.3 Later epics | Epic 3 follows the same two rules. Story 3.3 (status language) takes its chip's look from `ui-chip`, and it alone owns which statuses exist and what they mean. Story 3.4 makes its focus, label and error-naming fixes through the shared focus rule and `Field`, and gives each control one size. Stories 3.1 and 3.5 to 3.7 use the shared parts and add a shared part only on a second use. Notes change in those six stories; no criterion moves. |
+| 2.3 Later epics | Epic 3 follows the same two rules. Story 3.3 (status language) takes its chip's look from `ui-chip`, and it alone owns which statuses exist and what they mean. Story 3.4 makes its focus, label and error-naming fixes through the shared focus rule and `Field`. Whether it also gives each kind of control one size is an open choice for Kevin (decision 10); the Notes do not presume it. Stories 3.1 and 3.5 to 3.7 use the shared parts and add a shared part only on a second use. Notes change in those six stories; no criterion moves. |
 | 2.4 Epics invalidated or new | None invalidated. No new epic. |
 | 2.5 Order | Story 1.15, then 1.20, then 1.21, then 1.16 to 1.19 (section 5.1). |
-| 3.1 PRD | No change. No functional requirement is affected. NFR-3 (accessibility) is served by the one focus rule and the one dialog. |
+| 3.1 PRD | No change. No functional requirement is affected. NFR-3 (accessibility) is served by the shared focus rules and the two dialog shells. |
 | 3.2 Architecture | Version 3.4: decision K26, two lines in the code layout (`theme/components.css` and `ui/`) and one rule for implementers. |
 | 3.3 UX | Section 11 gains a row for the shared classes and components. Section 10 is unchanged. |
 | 3.4 Other artifacts | `sprint-status.yaml` gains one story, regenerated by `bmad-sprint-planning`. `site-studio/AGENTS.md` gains rule 17 when the story is built, not now. Kevin approves the Jira item for the story. |
@@ -225,7 +229,7 @@ The change that would make the app faster is still F1 of the theme-tokens propos
 
 The alternative considered was (a), CSS classes only:
 - **For:** markup gains only class names, so it carries less risk, and the proof of no change is simpler.
-- **Against:** the four copies of the dialog focus trap, the three `Field` components and the four title hooks would stay. The four trap copies already disagree on what can be focused. The first new screen of stories 1.16 to 1.19 would copy one of them again.
+- **Against:** the four copies of the dialog focus trap, the three `Field` components and the four title hooks would stay. The trap copies already disagree on what can be focused and on focus that has got outside. The first new screen of stories 1.16 to 1.19 would copy one of them again.
 
 **Placement (R4): its own story in Epic 1, published 1.21 (part 1.10g).**
 - It is built right after story 1.20 and before story 1.16.
@@ -256,7 +260,7 @@ Each class carries what every copy shares (section 2.2):
 - The sizes differ between screens, so any default would be overridden on most screens anyway.
 - Story 1.20 gives the target tokens to roles: `--target-field` (44 px) is the field-shell target, `--target-desktop` (32 px) the desktop minimum and `--target-dense` (24 px) the dense table actions. No token names "a 40 to 48 px desktop button", and rule 16 forbids taking a token whose value only happens to match.
 
-Story 3.4 gives each class one size from the target tokens and deletes the screens' size rules.
+Whether each kind of control later gets one size is not decided (decision 10 in section 8). Story 3.4's criteria today set minimum sizes only. If Kevin rules for one size, it moves into the shared class from the target tokens and the screens' size rules are deleted. Until then, sizes stay where they are.
 
 One exception: where every copy has the same spacing today, the shared class carries it. This applies to the dialog's padding (28/28/24 px) and gap (18 px). Spacing has no tokens (CA-59), so the values stay as written. The narrow-screen overrides in `signin.css` and `twoStepRequired.css` still win, because those stylesheets load after `components.css`.
 
@@ -281,16 +285,31 @@ They live in a new folder, `site-studio/src/ui/`. Each one renders the same elem
 
 | Component | Replaces | Count today | What the page passes in | What the component holds |
 |---|---|---:|---|---|
-| `Field` | The local `Field` and `FieldError` components and the inline label, input, hint and error wiring | 3 + 2 definitions, 12 files | `id`, label, value and change handler (or any input attributes), error text, hint text, a ref to the input, extra described-by ids, the screen's class names | Nothing. The error and hint ids are made from the `id` the page passes. |
-| `DialogShell` | The four copies of the dialog's keyboard mechanics | 4 | Whether it is open (the page renders it or not); `onRequestClose`, called on Escape, with the page deciding whether to close; whether it isolates the page (`isolate`); `onResume`; the labelling id; the element to focus first; the content; the screen's class names | Mechanics only: the element that had focus before it opened (to return focus on close), its layer in `modalLayer.js`, and the trap's list of focusable elements, read when Tab is pressed |
-| `useFocusOnMount` | The three identical hooks | 3 | Nothing: the page puts the returned ref on its heading | A ref |
-| `usePageTitle(title, bodyClass)` | The four `useDocumentTitle` hooks | 4 | The title and the body class | The title it replaced, to put back on leaving |
+| `Field` | The local `Field` and `FieldError` components; `CodeField` and `PasswordField` become thin wrappers over it | 3 + 2 definitions, plus 2 wrappers | `id`, label, input attributes and handlers (passed through unchanged), error text, hint text, extra described-by ids, a ref to the input, the screen's class names, and `hintAfterError`, an option used by set-up only, which keeps its order | Nothing. The error and hint ids are made from the `id` the page passes. |
+| `ModalDialog` | `AccountModal`, generalised to cover the session-ended sign-in dialog in `main.jsx` | 3 uses, 2 copies | The labelling (a labelling id, or `aria-label` as the offer after sign-in uses), the content, the screen's class names, `data-testid`, and the element to focus first; whether it is shown (the page renders it or not) | Mechanics only: its layer in `modalLayer.js`, and the `<dialog>` element's own open state, which it keeps open as today |
+| `PanelDialog` | The panel-dialog mechanics of the invite panel and My account | 2 | The labelling id, the content, the screen's class names, `onRequestClose` (called on Escape; the page decides whether to close, as My account refuses while busy), `onResume` (used by My account), and the element to focus first; whether it is shown | Mechanics only: its layer in `modalLayer.js` |
+| `useFocusOnMount` | The three identical hooks, and the inline copies that are the same effect with no dependencies | 3 definitions, about 20 inline | Nothing: the page puts the returned ref on the element | A ref |
+| `usePageTitle(title, bodyClass, { enabled })` | The four `useDocumentTitle` hooks and the four inline copies; `bodyClass` is left out by the project page, and `enabled` is used by sign-in | 4 + 4 | The title, the body class when there is one, and `enabled` | The title it replaced, to put back on leaving |
 | `CardPage` | The brand-and-card `Frame` of invitation, recovery, password reset and set-up | 4 (sign-in differs and keeps its own) | The content and the screen's three class names | Nothing |
-| `Message` | The focusable alert or status line that is hidden while empty | 5 screens with the same alert; `role="alert"` in 19 files | Kind (`alert` or `status`), text, a ref for the page to focus it, the screen's class names | Nothing |
-| `Button` | The busy-button pattern | 17 files | Variant, `busy`, `disabled`, the click handler, the content, the screen's class names | Nothing. While `busy` is true it sets `aria-disabled` and does not call the handler. |
-| `copyText(text)`, a function | The copy-link functions | 3 files | The text | Nothing. It returns whether the copy worked; the page shows "Copied" or the failure in its own words. |
+| `Message` | The alert that is hidden while empty | 7 uses in 7 files | Text, a ref for the page to focus it, the screen's class name (from which the `-empty` class is made), and pass-through attributes such as `data-testid` | Nothing |
+| `copyText(text)`, a function | The clipboard check and `writeText` in three files | 3 | The text | Nothing. It returns whether the copy worked; the page shows "Copied" or the failure in its own words, and keeps its own fallback. |
 
-The components set no visual style beyond the `ui-` classes they add. Everything else comes from the screen's classes passed in. A component gains an option only when a screen today needs it, as ruling R3 requires.
+The components set no visual style beyond the `ui-` classes they add; everything else comes from the screen's classes passed in. A component gains an option only for a use that exists today, as ruling R3 requires. Each option above names its use.
+
+**Neither dialog returns focus on close.** Each page moves focus itself today, to a different place:
+- the session-ended dialog returns it to where it was (`main.jsx:243`, `:268`);
+- My account's parent focuses the menu trigger (`AccountMenu.jsx:163-166`);
+- the invite panel's parent focuses the Invite button or the Users heading (`AdministrationPage.jsx:182-184`), and a browser test checks this;
+- `AccountModal` focuses the page heading only when it closed on success (`TwoStepRequiredDialog.jsx:36-42`, `:85`).
+
+Where focus goes is the page's decision (section 5.4), so that code stays in each page.
+
+**Deliberate changes inside the dialogs, which change nothing a user can see or do:**
+- One focusable list for all four dialogs, the longer one that includes `select` and `textarea`. Neither panel contains either element.
+- One Tab trap per shell, the more complete of its copies. The invite panel gains My account's handling of focus that has got outside the panel. The session-ended dialog's fallback to its heading when nothing is focusable becomes the modal's.
+- One timing per shell for the key handler. Which one is chosen is listed in the story's spec and checked by the browser tests.
+
+`closesOthers`, which sends a business event from `twoStepRequired.js`, stays in the page.
 
 ### 5.4 Candidates left out, and why
 
@@ -302,7 +321,9 @@ The components set no visual style beyond the `ui-` classes they add. Everything
 | Password rule icons (`RuleIcon`) | 3 | They belong to the password rules (`invitationRules.js`), which are business rules. If they are shared, it is with the password form, not as generic UI. |
 | Retry after a failed load (`retry`) | 11 | Each retry reloads its own page's data: business, not mechanics. |
 | A popover menu (open, outside click, `aria-expanded`) | 1 | Only the account menu has one. It is shared on a second use. |
-| Focus moved after an action (`activeElement`, `focus()`) | 9 and 22 files | Where focus goes after an action is the page's decision. Only the dialog's return of focus, which is the same everywhere, is shared. |
+| A `Button` component for the busy state | 15 files | Each use is one `aria-disabled` attribute. Most busy buttons are submit buttons with no click handler, and the pages' guards against double sends use refs, which a prop could not replace. A component would add almost nothing beyond the `ui-button` class, which every button gets anyway. |
+| Other focusable messages (status lines, failure blocks) | several | They are written in several different ways (a `<p>` or a `<div>`, always shown or shown on a condition, with or without `tabIndex`); no two screens write exactly the same thing. |
+| Focus moved after an action or when a dialog closes (`activeElement`, `focus()`) | 9 and 22 files | Where focus goes is the page's decision, and the four dialogs each send it somewhere different (section 5.3). |
 | Tables | 2 | They differ; the "Data table" component is designed later. |
 | Tabs, tree, tool menu | 0 | These do not exist in Epic 1. Epic 3 introduces them and shares them only on a second use. |
 
@@ -311,17 +332,18 @@ The components set no visual style beyond the `ui-` classes they add. Everything
 **The rule.** A shared component holds no business or page data. The page owns open or closed, field values, error and hint text, busy and disabled, and anything else it could need to know or change. A shared component may hold only state that is generic mechanics and of no interest to the page.
 
 **The cases that look as if they need state:**
-- **A dialog that is open or closed.** The page decides by rendering `DialogShell` or not. The shell never closes itself. On Escape it calls `onRequestClose`, and the page closes it or not; for example, a page may refuse while a request is running. What the shell holds:
-  - the element that had focus before it opened, which is mechanics: the page never needs it, and the shell returns focus to it on close;
+- **A dialog that is open or closed.** The page decides by rendering the dialog or not. Neither shell ever closes itself. `PanelDialog` calls `onRequestClose` on Escape, and the page closes it or not; for example, My account refuses while a request is running. `ModalDialog` does nothing on Escape, as today. What a shell holds:
   - its layer handle;
+  - for `ModalDialog`, the `<dialog>` element's own open state, which it reopens if the browser closes it, as today;
   - the focusable list, read afresh when Tab is pressed.
-- **The dialog stack in `modalLayer.js`.** This is module-level state: the list of open dialogs, and which parts of the page were made inert. It is mechanics of no interest to any page, so ruling R2 allows it. It stays as it is, and `DialogShell` uses it.
-- **A busy button.** The page holds `busy` and passes it in. The button holds nothing; it only refuses the click while `busy` is true.
+
+  Where focus goes on close stays with the page (section 5.3).
+- **The dialog stack in `modalLayer.js`.** This is module-level state: the list of open dialogs, and which parts of the page were made inert. It is mechanics of no interest to any page, so ruling R2 allows it. It stays as it is, and both shells use it.
 - **A field.** The page holds the value, the error and the hint. The field holds nothing, not even its own ids.
 - **The account menu's open or closed state** is left out (section 5.4). When a second popover makes it shared, the page will own open or closed, and the component will hold only the outside-click listener.
 - **A focus trap's bookkeeping**, such as which element is first and which is last, is computed when Tab is pressed and kept nowhere.
 
-**Where a strict reading would cost more than it gains.** If "stateless" meant no state at all, the page would have to remember the element to return focus to and pass it back to the shell. That would add the same three lines to all four dialogs, which is exactly the repetition this story removes. Ruling R2 already settles this in favour of the shell holding it, so it is not a choice. No other case was found where the line is unclear.
+**Where a strict reading would cost more than it gains.** If "stateless" meant no state at all, the shells could not hold their layer handle in `modalLayer.js`, or keep the native `<dialog>` open. Every page would then open and close its own layer and repeat the code the shells exist to remove. Ruling R2 allows this mechanics state, so it is not a choice. No other case was found where the line is unclear. In particular, no shell needs to remember which element had focus, because the pages decide where focus goes.
 
 ### 5.6 The one focus rule
 
@@ -337,7 +359,7 @@ There are three parts, reproducing today's 64 or 65 focus rules exactly:
 3. **No ring after a mouse click.** Today's 19 `:focus { outline: none }` rules on those same elements become one rule, `.ui-focus-target:focus:not(:focus-visible) { outline: none }`. It gives the same result as today's pair, where `:focus-visible` later in the same file won.
 
 **The one element that differs.** The account menu's sign-out warning heading has a 3 px offset, the only one. There are two ways to handle it (decision 5 in section 8):
-- **Recommended:** keep it exactly, as the one listed exception in the style test. It stays in `account-menu.css`, so nothing changes, and story 3.4, which unifies focus, removes the exception.
+- **Recommended:** keep it exactly, as the one listed exception in the style test. It stays in `account-menu.css`, so nothing changes. It is removed when Kevin rules on uniform sizes and offsets (decision 10), or when a story changes the account menu.
 - Give it `ui-focus-target` and accept a 1 px change.
 
 The build session draws the full lists of elements for parts 1 and 2 from today's rules, rule by rule. After the story, no screen stylesheet of Epic 1 declares an outline in a `:focus` or `:focus-visible` rule, apart from that one exception.
@@ -346,7 +368,7 @@ The build session draws the full lists of elements for parts 1 and 2 from today'
 
 - Every button, field, chip, panel, notice, alert and dialog on the screens of stories 1.2 to 1.15 and in the account menu gains its shared class, directly or through a shared component. No class is removed or renamed. For example, `className="signin-button"` becomes `className="ui-button ui-button-primary signin-button"`.
 - The shared components render the same elements, in the same order, with the same attributes, as the code they replace. Because the page passes the screen's class names, the DOM after the story equals the DOM before it, apart from the added `ui-` classes.
-  - One deliberate exception: the four dialogs now share one focusable list, the longer one that includes `select` and `textarea`. Neither the invite panel nor My account contains a `select` or a `textarea` today, so nothing changes for a user. The build session confirms this.
+  - The one deliberate set of exceptions is inside the dialogs' keyboard handling (section 5.3): one focusable list, one Tab trap and one handler timing per shell. None of these changes what a user can see or do, and the browser tests check them.
 - Each screen stylesheet keeps only what differs from the shared class:
   - its size, for example `.signin-button { min-height: 48px; padding: 0 22px; font-size: 16px }`;
   - its placement, such as `align-self`, `width` and `margin`;
@@ -377,7 +399,10 @@ The build session writes the list down screen by screen. Every state is captured
    - `:focus-visible` is forced on every element that can take focus or that the app focuses: buttons, fields, links, alerts, headings, status messages and scroll regions.
    - Disabled, busy (`aria-disabled`) and invalid are set on each button and field.
    - The expected difference is none.
-3. **Behaviour.** The existing browser tests pass unchanged, in desktop Chromium and in WebKit with an iPhone viewport. The build session lists which of the four dialogs' Tab trap, Escape and return of focus they already test, and adds a test for any that is not tested.
+3. **Behaviour.** The existing browser tests pass, with their existing assertions unchanged, in desktop Chromium and in WebKit with an iPhone viewport. The story only adds calls, such as the helper of section 5.9. For each of the four dialogs, the build session lists which of these the tests already cover, and adds a test for any that is not covered:
+   - the Tab trap, including focus that has got outside;
+   - Escape;
+   - where focus goes on close.
 4. **Size.** The built CSS and JavaScript are measured before and after, raw and compressed, so that the estimates in sections 3.2 and 3.3 are replaced by measurements.
 
 No screenshot tests are added, for the reasons recorded in CA-60.
@@ -387,11 +412,11 @@ No screenshot tests are added, for the reasons recorded in CA-60.
 **Standing rule 17** (recommended as a new rule; rule 16's approved wording is left as it is):
 
 > In every story built after story 1.10g, including story 1.10b to story 1.10e when they are built after it:
-> - A button, text field, select, chip, panel, notice, alert or dialog on a new or changed screen uses the shared class for its kind from `site-studio/src/theme/components.css`, and the shared component from `site-studio/src/ui/` where there is one. Its screen's stylesheet adds only size, placement and layout.
+> - A button, text field, select, chip, panel, notice, alert or dialog on a new or changed screen uses the shared class for its kind from `site-studio/src/theme/components.css`, and the shared component from `site-studio/src/ui/` where there is one. Its screen's stylesheet adds only size, placement and layout. Its size matches an existing control of the same kind until a ruling sets one size per kind.
 > - Shared parts carry stable, generic mechanics (focus handling, layout, core utilities), never business rules. The page passes in content, handlers and state.
-> - Shared parts are stateless: they hold no business or page data. The page owns open or closed, field values, error text and anything else it could need to know or change. A shared component may hold only generic mechanics of no interest to the page, such as the element to return focus to.
+> - Shared parts are stateless: they hold no business or page data. The page owns open or closed, field values, error text and anything else it could need to know or change. A shared component may hold only generic mechanics of no interest to the page, such as a dialog's layer or a focus trap's bookkeeping.
 > - A part becomes shared only when a second screen needs the same thing, and gains an option only for a use that exists.
-> - An element that can take focus and is not a button or field carries `ui-focus-ring`; an element the app moves focus to carries `ui-focus-target`. No stylesheet other than `components.css` declares an outline in a `:focus` or `:focus-visible` rule, apart from the prototype's listed stylesheets.
+> - An element that can take focus and is not a button or field carries `ui-focus-ring`; an element the app moves focus to carries `ui-focus-target`. No stylesheet other than `components.css` declares an outline in a `:focus` or `:focus-visible` rule, apart from the prototype's listed stylesheets and the one listed exception of story 1.10g.
 > - A story that rebuilds a prototype screen uses the shared parts.
 >
 > (Story 1.10g; architecture K26.)
@@ -401,9 +426,9 @@ No screenshot tests are added, for the reasons recorded in CA-60.
 | Check | What it catches | Recommendation |
 |---|---|---|
 | One more case in story 1.20's style test: a stylesheet other than `components.css` that declares `outline` in a `:focus` or `:focus-visible` rule fails, unless it is a listed prototype stylesheet or the one listed exception of section 5.6 | A second focus rule | **Yes**: no new list, a few lines of test |
-| A Node test over `src/ui/`. It fails when a shared component imports from a screen folder (`admin/`, `account/`, `projects/`, later `areas/`), from a `*Client.js` module or from `shared/`, or calls `fetch`. It also fails when a shared component calls `useState` or `useReducer`, unless the component is on a short list, kept in the test, of mechanics state with a reason. The list is empty at the start, because `DialogShell` needs only refs. | Business rules or page data creeping into shared parts (Kevin's two rules) | **Yes**: the import boundary is the honest, testable form of "no business rules"; "no page state" is checked by the hook calls |
+| A Node test over `src/ui/`, written as an allow-list. A file in `src/ui/` imports only `react`, `react-dom`, other files in `src/ui/`, and listed generic modules: at the start, `modalLayer.js` (both dialogs) and `BrandMark.jsx` (`CardPage`). It calls no network or storage API (`fetch`, XHR, `sendBeacon`, `localStorage`, `sessionStorage`, `indexedDB`) and declares no module-level mutable binding. It calls `useState`, `useReducer`, `useContext` or `useSyncExternalStore` only if the test lists it with a reason; the list is empty at the start. | Business rules or page data creeping into shared parts (Kevin's two rules) | **Yes**: an allow-list also catches business modules at the root of `src/`, such as `twoStepRequired.js`, which a deny-list would miss. It is a stand-in, not a proof, because a ref could still hold page data, so the review question below covers what it cannot. |
 | A browser-test helper, `expectSharedClasses(page)`. It checks that every visible `button`, text `input`, `select` and dialog carries its `ui-` class. Each converted and new screen's browser test calls it once in desktop Chromium, like the axe check. | A new screen that copies a control instead of using the shared one | **Yes**. It cannot judge chips, panels or notices, which have no element of their own; review covers those. |
-| A review question in the story's review step: is each new shared part used by two screens today, and does each option have a use? | Designing ahead of need (R3) | **Yes**: this cannot be tested mechanically |
+| A review question in the story's review step: is each new shared part used by two screens today, does each option have a use, and does any ref or prop carry page data? | Designing ahead of need (R3), and page data that the test cannot see (R2) | **Yes**: this cannot be tested mechanically |
 
 A lint rule over JSX was considered and set aside. Class names are often built in code, such as `className={busy ? … : …}`, so a static check would give false alarms, while the browser sees the final classes.
 
@@ -411,7 +436,7 @@ A lint rule over JSX was considered and set aside. Class names are often built i
 
 **Effort**, estimated, is somewhat larger than story 1.20:
 - Markup: an estimated 150 to 200 class additions in 23 files.
-- Components: eight shared components, replacing the copies listed in section 5.3.
+- Components: eight shared parts (six components and hooks, two shells), replacing the copies listed in section 5.3, about 30 inline effects among them.
 - Styles: the shared declarations removed from 13 stylesheets.
 - New files: `components.css`, of an estimated 150 to 250 lines, and the `ui/` folder.
 - Tests: the style-test case, the boundary test and the helper.
@@ -423,7 +448,7 @@ A lint rule over JSX was considered and set aside. Class names are often built i
 
 The main risks are:
 - **Style order:** a screen rule that loses to a shared rule it should override. The computed-style comparison catches it.
-- **Behaviour:** a dialog whose focus trap or return of focus differs after the change. The browser tests, plus the added tests of section 5.8, catch it.
+- **Behaviour:** a dialog whose focus trap, Escape handling or focus on close differs after the change. The browser tests, plus the added tests of section 5.8, catch it.
 
 ## 6. Detailed change proposals
 
@@ -441,18 +466,18 @@ Covers: UX section 10 (focus) and section 11 (components), NFR-3, architecture K
 **Core behaviour**
 - One stylesheet, `site-studio/src/theme/components.css`, defines shared classes named with the prefix `ui-`: buttons (primary, secondary, quiet, danger, danger outline and link), fields (with control, hint and error), chips (the shape only), panels (plain and raised), notices, alerts and dialogs with their backdrop. It takes every value from the theme tokens of story 1.10f and sets no size: height, padding, type size and width stay on each screen's class. `src/main.jsx` imports it immediately after the token file, before any screen's stylesheet. (CA-62)
 - All focus styling of the converted screens moves to that file, on classes only: the 2 px ring on buttons, field controls and elements marked `ui-focus-ring`, and the 4 px ring on elements the app moves focus to, marked `ui-focus-target`, with no ring after a mouse click, as today. No other stylesheet of a converted screen declares an outline in a `:focus` or `:focus-visible` rule, apart from one listed exception, the account menu's sign-out warning heading. (CA-62)
-- A folder, `site-studio/src/ui/`, holds the shared components: `Field`, `DialogShell`, `Message`, `Button`, `CardPage`, the hooks `useFocusOnMount` and `usePageTitle`, and the function `copyText`. Each replaces code that several Epic 1 screens write today. (CA-63)
+- A folder, `site-studio/src/ui/`, holds the shared components: `Field`, `ModalDialog` (the two-step dialogs' `AccountModal`, generalised to cover the session-ended sign-in dialog), `PanelDialog` (the invite panel and My account), `Message` (the alert hidden while empty), `CardPage`, the hooks `useFocusOnMount` and `usePageTitle`, and the function `copyText`. Each replaces code that several Epic 1 screens write today, and has only the options those uses need. (CA-63)
 - Shared parts carry generic mechanics only (focus handling, layout, core utilities); the page passes in content, handlers and state, and owns every business rule. (Kevin, 2026-12-11)
-- Shared parts hold no business or page data. The page owns open or closed, field values, error and hint text, busy and disabled. A shared component holds only mechanics of no interest to the page: `DialogShell` holds the element to return focus to and its dialog layer, and never closes itself; on Escape it asks the page. (CA-64)
+- Shared parts hold no business or page data. The page owns open or closed, field values, error and hint text, busy and disabled. A shared component holds only mechanics of no interest to the page, such as a dialog's layer in `modalLayer.js`. Neither dialog closes itself: `PanelDialog` asks the page on Escape, and `ModalDialog` ignores Escape, as today. Where focus goes when a dialog closes stays with each page. (CA-64)
 - A part is shared only where several Epic 1 screens write the same thing today, and has only the options those screens use. (Kevin, 2026-12-11)
 - Every button, field, chip, panel, notice, alert and dialog on the screens of story 1.2 to story 1.10a and in the account menu uses its shared class, and its shared component where there is one. Each screen's stylesheet keeps only size, placement and layout. No class the screens have today is removed or renamed. (CA-65)
 - `site-studio/AGENTS.md` states standing rule 17.
 
 **Refusals and edge cases**
 - The style test of story 1.10f also fails when a stylesheet other than `components.css` declares an outline in a `:focus` or `:focus-visible` rule, unless it is on the test's list of prototype stylesheets or is the listed exception. (CA-66)
-- A test over `src/ui/` fails when a shared component imports from a screen folder, a client module or `shared/`, calls `fetch`, or calls `useState` or `useReducer` without being on the test's list of mechanics state. (CA-66)
+- A test over `src/ui/` fails when a file there imports anything other than `react`, `react-dom`, another file in `src/ui/` or a listed generic module (`modalLayer.js`, `BrandMark.jsx`); calls a network or storage API; declares a module-level mutable binding; or calls `useState`, `useReducer`, `useContext` or `useSyncExternalStore` without being listed with a reason. (CA-66)
 - A browser-test helper fails when a visible button, text field, select or dialog on the page lacks its shared class; each converted screen's browser tests call it in desktop Chromium. (CA-66)
-- The four dialogs share one list of focusable elements; the invite panel and My account, whose list lacked `select` and `textarea`, contain neither, so their behaviour is unchanged.
+- Inside the dialogs, the only differences are deliberate and invisible to a user: one focusable list (the invite panel and My account, whose list lacked `select` and `textarea`, contain neither), one Tab trap per shell (the invite panel gains handling of focus that has got outside it) and one key-handler timing per shell, each listed in the story's spec.
 - Every element that shows a focus ring for keyboard users today still shows it, at the same offset, and still hides it after a mouse click.
 - No status chip component is built; chips get the `ui-chip` shape and keep their colours.
 - The prototype's own `.button`, `.primary`, `.secondary`, `.danger` and `.field-hint` classes, its focus rule in `styles.css`, and its screens are left as they are.
@@ -464,10 +489,10 @@ Covers: UX section 10 (focus) and section 11 (components), NFR-3, architecture K
 - The list of states captured for each converted screen: usual, with its alert and field errors shown, with each dialog and panel open, with the account menu open and with the pending-changes bar shown; each at 1280 px and 390 px wide in desktop Chromium. (CA-65)
 - A DOM and accessibility-tree comparison of each state, before and after: the same elements, roles, names and ARIA attributes, apart from added `ui-` classes. (CA-65)
 - A computed-style comparison of every element in each state, before and after, including pseudo-elements and each dialog's `::backdrop`, with hover forced on each button, focus-visible forced on every element that can take focus or that the app focuses, and disabled, busy and invalid set on each button and field, with no difference. (CA-65)
-- The existing browser tests pass unchanged; a test is added for any of the four dialogs' Tab trap, Escape and return of focus that had none.
+- The existing browser tests pass with their assertions unchanged; a test is added for any of the four dialogs' Tab trap, Escape handling and focus on close that had none.
 - The size of the built CSS and JavaScript before and after, raw and compressed.
 
-Notes: Built right after story 1.10f merges and before story 1.10b (Kevin, 2026-12-11); depends on story 1.10f's tokens, and through it on story 1.10a. Left to later stories: one size for each kind of control, made by deleting the screens' size rules, and one focus offset, removing the listed exception (story 3.3); the status chip of the status language, which takes its look from `ui-chip` (story 3.2); tables, page layouts and headers; a popover component, when a second screen needs one; the prototype's screens, which use the shared parts when a story rebuilds them (standing rule 17).
+Notes: Built right after story 1.10f merges and before story 1.10b (Kevin, 2026-12-11); depends on story 1.10f's tokens, and through it on story 1.10a. Story 1.10a's Settings page exists by the time this story is built but was not in the proposal's counts. The build session recounts with it included. If it adds a control kind, such as a toggle or a radio group, or a further copy of a repeated mechanic, the lists of shared classes and components follow the share-only-what-repeats rule: a kind used on two or more screens joins the shared parts, and one used once stays on its screen. The build session records the change in the story's spec and in its evidence, with no new proposal, unless the change would alter appearance or behaviour. Not decided here: whether each kind of control later gets one size (sizes stay on each screen's class meanwhile), and with it the listed focus exception. Left to later stories: the status chip of the status language, which takes its look from `ui-chip` (story 3.2); tables, page layouts and headers; a popover component, when a second screen needs one; the prototype's screens, which use the shared parts when a story rebuilds them (standing rule 17).
 ```
 
 ### 6.2 Epics: choices (`choicesA.md`, after CA-61)
@@ -476,9 +501,9 @@ The rationales name stories by their published numbers, because the assembler co
 
 ```text
 CA-62 | 1.10g | decide | One stylesheet, `src/theme/components.css`, imported in `main.jsx` right after the token file, holding `ui-` classes for buttons (primary, secondary, quiet, danger, danger outline, link), fields, chips (shape only), panels, notices, alerts and dialogs, and all focus styling on classes only (`ui-focus-ring`, `ui-focus-target`), with the 3 px sign-out warning heading as the one listed exception; no sizes; tables, layouts, the account menu's popover and the pending-changes bar left out | Plain names such as `.button`; sizes in the shared classes now | The prototype already defines `.button`, `.primary`, `.secondary`, `.danger` and `.field-hint`; sizes differ between screens and no token names them (proposal 2026-12-11, sections 2.5 and 5.2) | (open: Kevin)
-CA-63 | 1.10g | decide | Shared components in `src/ui/`: Field, DialogShell, Message, Button, CardPage, useFocusOnMount, usePageTitle and copyText, each replacing code that several Epic 1 screens repeat; no status chip, panel, popover, sign-out confirmation, rule icon or retry component | More components now; or fewer | Kevin's ruling to share only what repeats; story 3.3 owns statuses (proposal, sections 2.6, 5.3 and 5.4) | (open: Kevin)
-CA-64 | 1.10g | decide | Stateless means no business or page data: the page owns open or closed, values, errors, busy; a shared component holds only mechanics of no interest to the page, such as the element to return focus to and a focus trap's bookkeeping | No state at all in shared components | A strict reading would make every page remember where focus was, repeating the code the story removes (proposal, section 5.5) | Yes (Kevin, 2026-12-11)
-CA-65 | 1.10g | decide | Shared classes and components are added beside the screens' own classes, which stay; sizes stay on the screen's class; nothing changes in appearance or behaviour, shown by DOM, accessibility-tree and computed-style comparisons and the browser tests; one size per control is left to story 3.4 | Replace the screens' classes; or make sizes uniform now | 264 class lookups in the browser tests and two in the code depend on today's classes; deliberate size changes would make a no-change refactor unverifiable (proposal, sections 2.4, 5.7 and 5.8) | (open: Kevin)
+CA-63 | 1.10g | decide | Shared components in `src/ui/`: Field, ModalDialog, PanelDialog, Message (the alert hidden while empty), CardPage, useFocusOnMount, usePageTitle and copyText, each replacing code that several Epic 1 screens repeat; no button, status chip, panel, popover, sign-out confirmation, rule icon or retry component | More components now; or fewer | Kevin's ruling to share only what repeats; story 3.3 owns statuses (proposal, sections 2.6, 5.3 and 5.4) | (open: Kevin)
+CA-64 | 1.10g | decide | Stateless means no business or page data: the page owns open or closed, values, errors, busy; a shared component holds only mechanics of no interest to the page, such as a dialog's layer, a native dialog's open state, or a focus trap's bookkeeping | No state at all in shared components | A strict reading would make every page open and close its own dialog layer, repeating the code the story removes (proposal, section 5.5) | Yes (Kevin, 2026-12-11)
+CA-65 | 1.10g | decide | Shared classes and components are added beside the screens' own classes, which stay; sizes stay on the screen's class; nothing changes in appearance or behaviour, shown by DOM, accessibility-tree and computed-style comparisons and the browser tests; whether each kind of control later gets one size is not decided here | Replace the screens' classes; or make sizes uniform now | 264 class lookups in the browser tests and two in the code depend on today's classes; deliberate size changes would make a no-change refactor unverifiable (proposal, sections 2.4, 5.7 and 5.8) | (open: Kevin)
 CA-66 | 1.10g | decide | Standing rule 17, checked by a case in story 1.20's style test, a boundary test over `src/ui/`, a browser-test helper on each screen, and a review question on reuse | Review only; or a lint rule over JSX | The tests are cheap and exist in kind already; class names built in code defeat a static JSX check; reuse cannot be tested (proposal, section 5.9) | (open: Kevin)
 ```
 
@@ -527,13 +552,13 @@ In story 3.4 and story 3.6, also append:
 **Story 3.2** (published 3.3, status language). Its Notes begin "The component takes its colours from the status tokens of story 1.10f and adds any it needs as tokens." After that sentence, insert:
 
 ```markdown
- It follows standing rule 17: its chip takes its look from the shared `ui-chip` class of story 1.10g, and the Epic 1 chips are moved onto it. This story alone owns which statuses exist and what they mean; story 1.10g builds no status component.
+ It follows standing rule 17: its chip takes its look from the shared `ui-chip` class of story 1.10g. Whether the Epic 1 chips (account, role, two-step state, activity marks) move onto the status component is decided in this story's spec. This story alone owns which statuses exist and what they mean; story 1.10g builds no status component.
 ```
 
 **Story 3.3** (published 3.4, readable text and focus). Its Notes begin "Colours are changed through the theme tokens of story 1.10f: …". After the sentence that ends "…are merged into one token each.", insert:
 
 ```markdown
- Its focus, label and error-naming fixes are made through the shared focus rule and the shared `Field` of story 1.10g where they apply. Sizes are made uniform through the shared classes: each kind of control gets one size, set in `components.css` from the target tokens, and the screens' size rules are deleted. The one focus offset that differs, the account menu's sign-out warning heading, is brought into line and its exception removed from the style test.
+ Its focus, label and error-naming fixes are made through the shared focus rule and the shared `Field` of story 1.10g where they apply. The sizes this story requires are minimums; where a screen's size rule falls below a minimum, it is raised on that screen's class or in the shared class, as the story's spec decides.
 ```
 
 ### 6.6 UX specification 0.6, section 11
@@ -541,7 +566,7 @@ In story 3.4 and story 3.6, also append:
 Add a row at the end of the components table:
 
 ```markdown
-| Shared classes and components | Buttons, fields, chips, panels, notices, alerts and dialogs drawn by one set of `ui-` classes built on the theme tokens, with one focus rule; field wiring, the dialog's focus trap, the page frame, focusable messages and busy buttons written once as stateless components. Screens pass in content and state; a part is shared once a second screen needs it. |
+| Shared classes and components | Buttons, fields, chips, panels, notices, alerts and dialogs drawn by one set of `ui-` classes built on the theme tokens, with one focus rule; field wiring, the two kinds of dialog and their focus traps, the page frame, the alert hidden while empty, focus on arrival and the page title written once as stateless components. Screens pass in content and state; a part is shared once a second screen needs it. |
 ```
 
 Add to the status line: "section 11 gains shared classes and components (sprint change proposal on shared component classes, 2026-12-11)".
@@ -558,7 +583,7 @@ Add to the status line: "section 11 gains shared classes and components (sprint 
 
 ```text
     theme/          tokens.css: the theme tokens every stylesheet uses (K25); components.css: the shared ui- classes and the one focus rule (K26)
-    ui/             shared stateless components: Field, DialogShell, Message, Button, CardPage, their hooks (K26)
+    ui/             shared stateless components: Field, ModalDialog, PanelDialog, Message, CardPage, their hooks (K26)
 ```
 
 **Rules for implementers**, after the K25 rule:
@@ -570,7 +595,7 @@ Add to the status line: "section 11 gains shared classes and components (sprint 
 **Section 13, decisions table**, after K25:
 
 ```markdown
-| K26 | **Shared classes and components.** One stylesheet of `ui-` classes styles every button, field, chip, panel, notice, alert and dialog, with one focus rule; a folder of stateless components writes the repeated mechanics once (field wiring, the dialog's focus trap, the page frame, focusable messages, busy buttons). Shared parts carry generic mechanics, never business rules; they hold no page data; a part is shared only once two screens need it. Chosen for consistency and correctness; it does not make the app measurably smaller or faster. Set up in story 1.21 (epics part id 1.10g); required of every later screen. Approved by Kevin on <date> through the [sprint change proposal on shared component classes](../../sprint-change-proposal-2026-12-11-shared-component-classes.md); its scope, the meaning of "stateless", sharing only what repeats and its placement were his rulings of 2026-12-11. |
+| K26 | **Shared classes and components.** One stylesheet of `ui-` classes styles every button, field, chip, panel, notice, alert and dialog, with shared focus rules; a folder of stateless components writes the repeated mechanics once (field wiring, the two kinds of dialog and their focus traps, the page frame, the alert hidden while empty, focus on arrival, the page title). Shared parts carry generic mechanics, never business rules; they hold no page data; a part is shared only once two screens need it. Chosen for consistency and correctness; it does not make the app measurably smaller or faster. Set up in story 1.21 (epics part id 1.10g); required of every later screen. Approved by Kevin on <date> through the [sprint change proposal on shared component classes](../../sprint-change-proposal-2026-12-11-shared-component-classes.md); its scope, the meaning of "stateless", sharing only what repeats and its placement were his rulings of 2026-12-11. |
 ```
 
 ### 6.8 `sprint-status.yaml`
@@ -614,13 +639,21 @@ It is regenerated with `bmad-sprint-planning` after `epics.md` is reassembled. T
 |---|---|---|
 | 1 | Approve the proposal as a whole | **Yes** |
 | 2 | Which classes make the list (CA-62, section 5.2) | **As proposed**: the seven class families, no sizes, chips' colours left to story 3.3 |
-| 3 | Which components make the list (CA-63, sections 5.3 and 5.4) | **As proposed**: `Field`, `DialogShell`, `Message`, `Button`, `CardPage`, `useFocusOnMount`, `usePageTitle`, `copyText`; the candidates of section 5.4 left out |
+| 3 | Which components make the list (CA-63, sections 5.3 and 5.4) | **As proposed**: `Field`, `ModalDialog`, `PanelDialog`, `Message`, `CardPage`, `useFocusOnMount`, `usePageTitle`, `copyText`; the candidates of section 5.4 left out, including a `Button` component |
 | 4 | Keep the screens' classes, add the shared ones, sizes on the screen's class, with nothing changing in appearance or behaviour (CA-65) | **As proposed**. The alternative is uniform sizes now: primary buttons from 32 to 48 px would become one or two sizes, a visible change on most Epic 1 screens, proven only by review. |
-| 5 | Focus: all focus styling in `components.css` on classes only, with today's rings kept exactly. The account menu's 3 px sign-out warning heading stays as the one listed exception until story 3.4, or takes the 4 px ring now, a 1 px visible change. | **Keep the exception**, so that nothing changes |
+| 5 | Focus: all focus styling in `components.css` on classes only, with today's rings kept exactly. The account menu's 3 px sign-out warning heading stays as the one listed exception until decision 10 is settled or the menu is changed, or takes the 4 px ring now, a 1 px visible change. | **Keep the exception**, so that nothing changes |
 | 6 | A new standing rule 17, leaving rule 16's wording alone, rather than extending rule 16 | **New rule 17** |
 | 7 | How the rules are checked (CA-66, section 5.9) | **All four**: the style-test case, the boundary test over `src/ui/`, the browser-test helper, and the review question |
 | 8 | Proof: DOM, accessibility-tree and computed-style comparisons, run once, plus the browser tests; no screenshot tests | **As proposed** |
 | 9 | Creating the Jira item for story 1.21 | Kevin's call, through the orchestrator |
+| 10 | Should each kind of control (primary button, field, chip and so on) later have one size on every screen? (a) Yes, in story 3.4. (b) No: screens keep their own sizes, held to story 3.4's minimums. (c) Decide in story 3.4's own spec, with Kevin ruling there. | **(c)**. See below. |
+
+**Decision 10 in more detail.** Today primary buttons run from 32 to 48 px high, fields from 40 to 46 px, and chips 24 or 28 px. Story 3.4's criteria set minimum sizes only (32 px desktop buttons, 24 px dense actions, 16 px field text on a narrow screen). UX section 10 likewise sets minimums, not one size.
+- **(a) Yes, in story 3.4.** For: the most consistent look; the shared classes would then carry the size, and the screens' size rules would go. Against: a visible change on most Epic 1 screens that nobody has designed, and some sizes look deliberate (the 48 px main action on sign-in). Ruling it now commits story 3.4 before its design work.
+- **(b) No.** For: nothing changes, and the minimums still guarantee usable targets. Against: screens stay inconsistent, and each new screen picks its own size from the range.
+- **(c) Decide in story 3.4's spec.** For: decided with that story's design in front of Kevin, when the prototype's screens are being regrouped and their sizes are measured anyway; story 1.21 does not depend on the answer, because sizes stay on the screens' classes either way. Against: the question stays open for a while, and new screens in stories 1.16 to 1.19 and Epic 2 choose from today's sizes meanwhile.
+
+Recommendation: **(c)**. Story 1.21 keeps every size where it is whatever the answer. Until the ruling, rule 17 asks new screens to copy the size of the nearest existing control of the same kind.
 
 ## 9. What was not read, run or verified
 
@@ -632,12 +665,13 @@ It is regenerated with `bmad-sprint-planning` after `epics.md` is reassembled. T
 **Counts in section 2.6:**
 - They are text searches over the 23 component files and `main.jsx`. A pattern written differently, for example a focus trap written without a constant named `FOCUSABLE`, would be missed.
 - The `Field`, `Frame`, `useFocusOnMount` and `useDocumentTitle` definitions were read side by side; the dialog copies were read at the lines cited.
-- The `Button` and `Message` patterns were counted by attribute (`aria-disabled`, `role="alert"`), not read one by one. Some of those uses may not fit the shared component, and the build session may find fewer than the counts suggest.
+- After the second review, the `Message`, dialog, title and busy-button counts were corrected by reading the uses. About 20 inline focus-on-mount copies are an estimate: the build session converts only those that are the same effect with no dependencies.
 
 **Not seen or not checked:**
 - Story 1.15's Settings page has not merged, so it was not seen. It may add a kind of control, such as a toggle or a radio group.
 - That the invite panel and My account contain no `select` or `textarea` was checked by search at `da87d8e`, not in the running app.
-- Whether the browser tests already cover each dialog's Tab trap, Escape and return of focus was not checked; section 5.8 leaves that to the build session.
+- Whether the browser tests already cover each dialog's Tab trap, Escape handling and focus on close was not checked fully. The review found one check, the invite panel's focus on close (`users-invite.spec.mjs:166`, `:170`), and section 5.8 leaves the rest to the build session.
+- Story 1.15's Settings page will exist when story 1.21 is built. The story's Notes have the build session recount with it, under ruling R3.
 
 **Not verified as written:**
 - The focus-rule selector and its specificity were reasoned, not tried in a browser.
@@ -646,7 +680,7 @@ It is regenerated with `bmad-sprint-planning` after `epics.md` is reassembled. T
 
 **Not run:** the app and its tests. Nothing under `site-studio/` was changed.
 
-**Review:** this proposal was reviewed once, as section 10 records. The text that will be applied after approval is not reviewed again.
+**Review:** this proposal was reviewed in two rounds, as section 10 records. The first round covered the classes; the second covered the components half, as revised before round two. The round-two fixes themselves, and the edits for decision 10 and the Settings recount, were checked by Claude but not by a further subagent. The text that will be applied after approval is not reviewed again.
 
 ## 10. Review
 
@@ -665,4 +699,31 @@ An independent review subagent read the first draft, the classes-only version, a
 | 9 | Low | Story 1.15's status; the `my-account-panel` count; the specificity wording. | Corrected in sections 2.3, 2.4 and 4. |
 | 10 | Low | CA-62 is a structural choice. | Its class is now `decide`. |
 
-The review saw the classes-only draft. Kevin's rulings R1 to R4, and the components of sections 2.6 and 5.3 to 5.5, were added afterwards and were not reviewed by a subagent. Claude checked the component counts against the code: the `Field`, `Frame` and hook definitions and the four dialog copies were read at the cited lines, and the absence of `select` and `textarea` from the invite panel and My account was checked by search.
+The first round saw the classes-only draft. Kevin's rulings R1 to R4, and the components of sections 2.6 and 5.3 to 5.5, were added afterwards.
+
+### Round two (2026-12-11)
+
+The orchestrator asked for a review of the components half. A second review subagent read sections 2.6, 5.3 to 5.5, 5.7 to 5.9 and 6.1 to 6.7 against the code at `da87d8e`, reading each use. It ran on Opus 5.5 at medium effort, as Kevin instructed. It returned 11 findings, all applied:
+
+| # | Severity | Finding | What changed |
+|---|---|---|---|
+| 1 | High | Only the session-ended dialog returns focus to where it was. My account's and the invite panel's parents send focus elsewhere (`AccountMenu.jsx:163-166`, `AdministrationPage.jsx:182-184`, checked by a browser test), and `AccountModal` focuses the page heading only on success. A shell that returned focus would have changed three dialogs. | No shell returns focus; it stays with each page. The rationale of CA-64 and section 5.5 was corrected: the mechanics state is the dialog layer and the native dialog's open state. |
+| 2 | High | The four dialogs are two kinds. Two are native, isolating `<dialog>`s (`AccountModal`, already shared and used twice, and the session-ended dialog), and two are non-isolating panels. They also differ in Escape handling, in how they treat focus that has got outside, and in effect timing. | `DialogShell` was replaced by `ModalDialog` (generalising `AccountModal`, 3 uses) and `PanelDialog` (2 uses), each with only options that have a use. The unified traps and timing are listed as deliberate, invisible changes. `closesOthers` stays in the page. |
+| 3 | Medium | `Message` was miscounted: the hidden-when-empty alert has 7 uses in 7 files, and the status lines are a different pattern. | `Message` was narrowed to that alert, with no `kind`; the status lines are left out (section 5.4). |
+| 4 | Medium | A `Button` component adds almost nothing. The busy state is one attribute in 15 files (not 17), most are submit buttons, and pages guard with refs. | `Button` was dropped; buttons get the `ui-button` class only. |
+| 5 | Medium | `Field` cannot keep today's DOM without a hint-position option, because set-up puts its hint after the error. `CodeField` and `PasswordField` fit as wrappers; `Heading` does not. | `hintAfterError` was added (used by set-up). The `TwoStepSetup.jsx` parts are described accordingly. |
+| 6 | Medium | `usePageTitle` would lose sign-in's `enabled` option, and four inline copies were not counted. | It is now `usePageTitle(title, bodyClass, { enabled })`, counted 4 + 4. |
+| 7 | Low | `useFocusOnMount` also has about 20 inline copies. | They are counted, and the inline copies that are the same effect convert. |
+| 8 | Medium | The boundary test's deny-list missed root-level business modules, other state hooks, module-level bindings and storage APIs. | It is now an allow-list (section 5.9, story 1.10g), with the review question also asking about page data in refs. |
+| 9 | Medium | The focus exception was worded differently in rule 17, the story and section 5.6. | Aligned: rule 17 names the one listed exception, and its removal waits for decision 10 or a change to the account menu. |
+| 10 | Low | "Existing browser tests pass unchanged" conflicts with adding helper calls. | Now "existing assertions unchanged". |
+| 11 | Low | The Note on story 3.3 (part 3.2) added scope: "the Epic 1 chips are moved onto it". | Softened: whether they move is decided in that story's spec. |
+
+The review confirmed:
+- `CardPage`: set-up's frame has the same elements and nesting as the other three.
+- The `copyText` mechanics are the same in all three files.
+- No part of `src/ui/` needs `shared/`.
+
+**Also changed in this round, at the orchestrator's request:**
+- Uniform sizes per control are no longer presumed in the Notes of story 3.4 or elsewhere. They are now open decision 10, where the recommendation is to decide in story 3.4's spec.
+- The story's Notes have the build session recount with story 1.15's Settings page, and say how a new control kind is handled under ruling R3 without a new proposal.
