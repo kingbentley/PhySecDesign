@@ -139,7 +139,30 @@ jobs:
       - name: Install from the lock file
         run: npm ci
       - name: Install the browser
-        run: npx playwright install --with-deps ${{ matrix.browser }}
+        # Up to three tries. Some runners have had no Ubuntu package source when this step ran
+        # (apt-get update fetched only packages.microsoft.com), so the install could not find the
+        # fonts and libraries it needs (three AWS-hosted runners, 2026-12-09 and 2026-12-10); whether
+        # the source arrives late or never is not known. Each try refreshes the package lists first.
+        # A failed try, and a pass after one, print the apt sources and mirror list the runner had,
+        # which shows whether the missing source appeared between tries
+        # (_bmad-output/implementation-artifacts/spec-ci-browser-install-retry.md).
+        env:
+          BROWSER: ${{ matrix.browser }}
+        run: |
+          sources() {
+            echo "apt sources on this runner: $(grep -rhsE '^(deb |URIs:|Enabled:)' /etc/apt/sources.list /etc/apt/sources.list.d/ | tr '\n' ' ')"
+            echo "apt mirror list: $(tr '\n' ' ' 2>/dev/null < /etc/apt/apt-mirrors.txt || echo 'missing')"
+          }
+          for try in 1 2 3; do
+            if sudo apt-get update && npx playwright install --with-deps "$BROWSER"; then
+              if [ "$try" -gt 1 ]; then echo "::notice::Browser install passed on try $try of 3."; sources; fi
+              exit 0
+            fi
+            echo "::warning::Browser install try $try of 3 failed."
+            sources
+            if [ "$try" -lt 3 ]; then sleep $((try * 20)); fi
+          done
+          exit 1
       - name: Browser tests (build, then ${{ matrix.project }} shard ${{ matrix.shard }} of 5)
         run: npm run test:browser -- --project ${{ matrix.project }} --shard=${{ matrix.shard }}/5
       - name: Keep the traces of failed tests
