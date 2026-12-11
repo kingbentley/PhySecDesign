@@ -101,7 +101,7 @@ const DEFAULT_ROW: InstallationSettingsRow = {
   maps_version: 1,
   session_idle_minutes: DEFAULT_SESSION_IDLE_MINUTES,
   invitation_days: DEFAULT_INVITATION_DAYS,
-  standard_users_create: DEFAULT_STANDARD_USERS_CREATE ? 1 : 0,
+  standard_users_create: Number(DEFAULT_STANDARD_USERS_CREATE),
 };
 
 export class SettingsStore {

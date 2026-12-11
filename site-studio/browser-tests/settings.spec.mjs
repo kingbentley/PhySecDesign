@@ -766,6 +766,67 @@ test("Session lost while Settings is open: a Sign-in save refused not_signed_in 
   expect(installationSaves[0].version).toBe(before.installation.version);
 });
 
+test("Re-read racing a save (pull request 30, round 1): the read after the session-ended dialog, answered by the server before an Installation save but held until that save is saved, leaves the saved name, its version and its Saved line, and the next Installation save is saved; Sign-in is still replaced by the read", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "reread-race", testInfo);
+  const before = await settingsOf(playwright, origin);
+  const installationSaves = watchRequests(page, SAVES.installation);
+  await openSettings(page, origin, admin);
+  // Another session changes Sign-in, then this account's sessions end.
+  await saveThroughApi(playwright, origin, "signIn", { ...SIGN_IN_DEFAULTS, invitationDays: 4 });
+  await signOutEverywhere(playwright, origin, admin.email);
+
+  // The first read after this point is answered by the server at once, and its reply held here.
+  let arrived;
+  const readArrived = new Promise((resolve) => { arrived = resolve; });
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let holding = true;
+  await page.route(isPath(SETTINGS_READ), async (route) => {
+    if (route.request().method() !== "GET" || !holding) return route.continue();
+    holding = false;
+    const response = await route.fetch();
+    arrived();
+    await held;
+    return route.fulfill({ response });
+  });
+
+  await saveIn(page, "Sign-in").click();
+  const dialog = page.getByRole("dialog", { name: "Your session has ended" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("Email").fill(admin.email);
+  await dialog.getByLabel("Password").fill(admin.password);
+  await dialog.getByRole("button", { name: "Sign in" }).click();
+  await expect(dialog).toHaveCount(0);
+  await readArrived;
+
+  // While the read's reply is held, Installation is renamed and saved.
+  const renamed = `Raced ${testInfo.project.name} ${testInfo.repeatEachIndex}`;
+  await nameField(page).fill(renamed);
+  await saveIn(page, "Installation").click();
+  const saved = `Saved. Installation name changed from ${installationAtStart.installationName} to ${renamed}.`;
+  await expect(statusOf(page, "Installation")).toHaveText(saved);
+
+  const reread = page.waitForResponse((response) => response.request().method() === "GET" && isPath(SETTINGS_READ)(response.url()));
+  release();
+  expect((await reread).status(), "the held read").toBe(200);
+  // Sign-in, saved by no one on this page since the read started, takes the read's values.
+  await expect(invitationField(page)).toHaveValue("4");
+  await expect(statusOf(page, "Sign-in")).toHaveText(NOT_SAVED_SIGNED_OUT);
+  // Installation keeps what its save answered.
+  await expect(nameField(page)).toHaveValue(renamed);
+  await expect(statusOf(page, "Installation")).toHaveText(saved);
+
+  // The next Installation save carries the version the first one answered, and is saved.
+  const renamedAgain = `${renamed} again`;
+  await nameField(page).fill(renamedAgain);
+  await saveIn(page, "Installation").click();
+  await expect(statusOf(page, "Installation")).toHaveText(`Saved. Installation name changed from ${renamed} to ${renamedAgain}.`);
+  expect(installationSaves).toHaveLength(2);
+  expect(installationSaves[1].version).toBe(before.installation.version + 1);
+  expect((await settingsOf(playwright, origin)).installation.installationName, "the stored name").toBe(renamedAgain);
+});
+
 test("No deployment key (mocked refusal): the save reads Not saved and story 1.5's message, and the key field is emptied", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await administratorFor(playwright, origin, "deployment-key", testInfo);

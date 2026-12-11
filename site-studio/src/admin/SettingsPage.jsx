@@ -20,9 +20,10 @@ import './settings.css';
 // `administrator_only` (the standard user's text, then the session read), a lost session (story
 // 1.6's dialog) and `account_changed` (the session read) as the Activity and Projects sections
 // handle them. When a dialog over the page closes as the same account (`refresh`), the settings are
-// read again and replace only the groups holding nothing entered, so entered values are kept. A save
-// lost to an ended session reads "Not saved: " and the refusal's message, and that line stays through
-// the read after the same account signs back in.
+// read again and replace only the groups holding nothing entered, so entered values are kept; a group
+// saved while any read was on its way keeps what its save answered, unless the read answers a newer
+// version. A save lost to an ended session reads "Not saved: " and the refusal's message, and that
+// line stays through the read after the same account signs back in.
 //
 // Three groups, Installation, Sign-in and Maps, each its own form with its own Save and its own status
 // line (`role="status"`), each sending only its own save with its own version (D-2, D-14; never one
@@ -186,6 +187,9 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
   const generation = useRef(0);
   const live = useRef(true);
   const busy = useRef({ installation: false, signIn: false, maps: false });
+  // Each group's count of saves answered `saved`: a read that started before one, and answers no newer
+  // version than that save's, never replaces the values, version and line that save answered.
+  const savedCount = useRef({ installation: 0, signIn: 0, maps: 0 });
   const headingId = useId();
   const heading = useRef(null);
   const retryButton = useRef(null);
@@ -212,11 +216,13 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
 
   /**
    * Reads the settings. With `merge`, a group holding anything entered, or being saved, keeps its
-   * fields and version; the others take the read's. Answers the outcome, or null when a newer read
-   * replaced it.
+   * fields and version; the others take the read's. A group saved since the read started keeps what
+   * its save answered, merge or not, unless the read answers a newer version. Answers the outcome, or
+   * null when a newer read replaced it.
    */
   const read = useCallback(async ({ merge = false } = {}) => {
     const mine = ++generation.current;
+    const savedAtStart = { ...savedCount.current };
     const outcome = await readSettings();
     if (!live.current || mine !== generation.current) return null;
     if (outcome.kind === 'settings') {
@@ -225,7 +231,8 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
         const next = {};
         for (const group of ['installation', 'signIn', 'maps']) {
           const shown = current?.[group];
-          if (merge && shown && (shown.busy || isEntered(group, shown))) {
+          const savedSince = savedCount.current[group] !== savedAtStart[group] && shown?.version >= settings[group].version;
+          if (shown && (savedSince || (merge && (shown.busy || isEntered(group, shown))))) {
             next[group] = shown;
           } else {
             // A save's line kept through an ended session (`kept`, below) stays over the values read
@@ -329,6 +336,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
     if (result.kind === 'saved' && result.changes.some((change) => change.setting === 'installation_name')) accountChangedNow.current?.();
     switch (result.kind) {
       case 'saved':
+        savedCount.current[group] += 1;
         patchGroup(group, (shown) => {
           const stored = storedOf(group, result.group);
           // Fields edited while the save was on its way keep the edit; the others show the values as stored.
@@ -420,6 +428,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
     if (busy.current[group]) return;
     busy.current[group] = true;
     patchGroup(group, { busy: true });
+    const savedAtStart = savedCount.current[group];
     let outcome;
     try {
       outcome = await readSettings();
@@ -429,7 +438,11 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
     }
     if (!live.current) return;
     if (outcome.kind === 'settings') {
-      patchGroup(group, groupFrom(group, outcome.settings[group]));
+      // A save answered while the read was on its way keeps its values, version and line, unless the read
+      // answers a newer version. A defence only: while the read is on its way the group is busy, so
+      // neither save nor removeKey sends, and the count cannot change unless that rule does.
+      const savedSince = savedCount.current[group] !== savedAtStart && groupsNow.current?.[group]?.version >= outcome.settings[group].version;
+      if (!savedSince) patchGroup(group, groupFrom(group, outcome.settings[group]));
       requestFocus({ group });
       return;
     }
