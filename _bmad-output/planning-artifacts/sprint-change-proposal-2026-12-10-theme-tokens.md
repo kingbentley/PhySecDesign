@@ -337,7 +337,7 @@ Those in prototype components are converted, where CSS can reach them, when thei
 
 | Method | What it proves | Cost | Recommended |
 |---|---|---|---|
-| **Static equivalence** | A script builds the app before and after. It replaces every `var(--x)` in the new CSS with the token's value from the token file, normalises (for example `#fff` and `#ffffff`), and compares rule by rule with the old CSS. They must be identical, apart from the token file itself. | A short script, under an hour. Exact and fast. It catches every wrong token. | Yes, as the main proof. |
+| **Static equivalence** | A script builds the app before and after. In each build it resolves every `var(--x)` with that build's own definitions: before, the five prototype variables on `styles.css`'s `:root`; after, the token file. It follows aliases such as `--teal: var(--color-accent)` and normalises values (for example `#fff` and `#ffffff`). It then sets every custom-property declaration aside and compares the two builds rule by rule: they must be identical. Separately, it checks that the five prototype variables (`--teal`, `--deep`, `--mint`, `--line`, `--muted`), which move from `styles.css`'s `:root` rule to the token file, resolve to the same values in both builds. Their declarations are the only change excluded from the rule comparison. | A short script, under an hour. Exact and fast. It catches every wrong token. | Yes, as the main proof. |
 | **Computed-style check** | A one-off Playwright run in desktop Chromium, against the build before and after. It opens each Epic 1 screen in its usual state and records each element's computed colours, borders, outline, shadow, radius, font and spacing. The two records must match. | About half a day: one helper, reusing the existing browser-test sign-in helpers. Run once; not kept. | Yes, as a check on what the static proof cannot see: the order of imports and the cascade. |
 | Screenshots (`toHaveScreenshot`) | Pixels match. | Baselines differ between Windows and CI's Linux fonts. They must be kept up to date with every later screen change, and they fail on noise. | No. |
 
@@ -379,7 +379,7 @@ Covers: UX section 10 (visual foundation), NFR-3 (makes story 3.3's contrast fix
 
 **Core behaviour**
 - One stylesheet, `site-studio/src/theme/tokens.css`, defines the theme tokens as custom properties on `:root` and `::backdrop`: colour roles, status colours, shadows, radii, type sizes, the focus ring, target sizes and layers. (CA-59)
-- The stylesheets of every screen built in story 1.2 to story 1.10a, and of the account menu, take every colour and shadow from the tokens, and their radii, type sizes, focus ring, targets and layers from the token whose role fits the use. Converted stylesheets keep no colour fallback inside `var()`.
+- The stylesheets of every screen built in story 1.2 to story 1.10a, and of the account menu, take every colour and shadow from the tokens, and their radii, type sizes, focus ring, targets and layers from the token whose role fits the use, where there is one. Type sizes with no token (15, 17, 20, 21, 24 and 26 px), and other values whose role no token names, stay as written. Converted stylesheets keep no colour fallback inside `var()`.
 - The prototype's five variables (`--teal`, `--deep`, `--mint`, `--line`, `--muted`) move to the token file with their present values.
 - `site-studio/AGENTS.md` states standing rule 16 for new styles.
 
@@ -395,7 +395,7 @@ Covers: UX section 10 (visual foundation), NFR-3 (makes story 3.3's contrast fix
 - No spacing tokens are added. (CA-59)
 
 **Evidence to record**
-- The static equivalence check: the built CSS after the story, with every token replaced by its value, equals the built CSS before it, apart from the token file. (CA-60)
+- The static equivalence check: with every `var()` in each build resolved by that build's own definitions, and custom-property declarations set aside, the built CSS after the story equals the built CSS before it, rule by rule; and the five prototype variables moved out of `styles.css` resolve to the same values before and after. (CA-60)
 - A computed-style comparison in desktop Chromium of each converted screen in its usual state, including each dialog's `::backdrop`, before and after, with no difference. (CA-60)
 - The size of the built CSS before and after, raw and compressed.
 
@@ -632,3 +632,17 @@ Kevin approved the proposal with Claude's recommendation for each of the nine de
 - Building the story, which waits for story 1.15 to merge.
 - An independent review of the text as applied.
 - Finding F1 (loading the map workspace on demand), which Kevin's ruling on decision 9 sends to its own change.
+
+### Pull request 28, review round 1 (2026-12-10)
+
+Kevin asked for all four open findings to be fixed in one round. Each was checked against the files.
+
+1. **Static equivalence check (section 5.5 and story 1.20's evidence).** Valid. `styles.css` already uses `var(--teal)` and the other prototype variables. Replacing tokens by values only in the new build would therefore compare literals against unchanged references, and moving the five declarations out of `styles.css` changes a rule outside the token file. The check now:
+   - resolves every `var()` in each build with that build's own definitions;
+   - sets custom-property declarations aside before comparing rule by rule;
+   - checks separately that the five moved variables resolve to the same values.
+2. **The same check, in `epics.md`.** Valid, and fixed by the same change in `partA.md`, then reassembled.
+3. **Type sizes in story 1.20.** Valid. The story said converted stylesheets take their type sizes from tokens, while section 5.3 keeps 15, 17, 20, 21, 24 and 26 px as written. The story now says tokens are used "where there is one", and names those sizes, and other values whose role no token names, as staying as written. This matches what Kevin approved (7 named sizes and the listed exceptions), so no new decision was needed.
+4. **`sprint-status.yaml` edited by hand.** Valid as a process point. The file was regenerated with `bmad-sprint-planning`'s script (`sprint_plan.py generate`). It reported `in_sync: true`, 0 changed, 0 new, 0 dropped and 198 preserved. The result is identical to the hand-edited file apart from `last_updated`. The skill's readiness gate was not run again.
+
+The assembler reports 0 problems: 11 epics and 176 stories.

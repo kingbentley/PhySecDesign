@@ -835,7 +835,7 @@ Covers: UX section 10 (visual foundation), NFR-3 (makes story 3.4's contrast fix
 
 **Core behaviour**
 - One stylesheet, `site-studio/src/theme/tokens.css`, defines the theme tokens as custom properties on `:root` and `::backdrop`: colour roles, status colours, shadows, radii, type sizes, the focus ring, target sizes and layers. (CA-59 · value)
-- The stylesheets of every screen built in story 1.2 to story 1.15, and of the account menu, take every colour and shadow from the tokens, and their radii, type sizes, focus ring, targets and layers from the token whose role fits the use. Converted stylesheets keep no colour fallback inside `var()`.
+- The stylesheets of every screen built in story 1.2 to story 1.15, and of the account menu, take every colour and shadow from the tokens, and their radii, type sizes, focus ring, targets and layers from the token whose role fits the use, where there is one. Type sizes with no token (15, 17, 20, 21, 24 and 26 px), and other values whose role no token names, stay as written. Converted stylesheets keep no colour fallback inside `var()`.
 - The prototype's five variables (`--teal`, `--deep`, `--mint`, `--line`, `--muted`) move to the token file with their present values.
 - `site-studio/AGENTS.md` states standing rule 16 for new styles.
 
@@ -851,7 +851,7 @@ Covers: UX section 10 (visual foundation), NFR-3 (makes story 3.4's contrast fix
 - No spacing tokens are added. (CA-59 · value)
 
 **Evidence to record**
-- The static equivalence check: the built CSS after the story, with every token replaced by its value, equals the built CSS before it, apart from the token file. (CA-60 · value)
+- The static equivalence check: with every `var()` in each build resolved by that build's own definitions, and custom-property declarations set aside, the built CSS after the story equals the built CSS before it, rule by rule; and the five prototype variables moved out of `styles.css` resolve to the same values before and after. (CA-60 · value)
 - A computed-style comparison in desktop Chromium of each converted screen in its usual state, including each dialog's `::backdrop`, before and after, with no difference. (CA-60 · value)
 - The size of the built CSS before and after, raw and compressed.
 
