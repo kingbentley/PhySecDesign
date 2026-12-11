@@ -2,7 +2,7 @@
 title: "Story 1.15, spec 1: Shared rules, storage and the read"
 type: 'feature'
 created: '2026-12-10'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '15bd21a'
 story_key: '1-15-settings-installation-sign-in-and-maps'
@@ -62,11 +62,15 @@ context:
 
 - `server/installation/setupStore.ts` 100–129 (`SETTINGS_TABLE`), `Installation.ts` 326–366 (constructor), 978 (`gatedWithoutProject`), `shared/routes.ts` 1054 (`activity`, the pattern), `shared/activity.ts` (kinds, groups, details, `describeEntry` 611), `shared/signin.ts` 48, `shared/invitation.ts` 34.
 
+**Files in scope, added 2026-12-10 (orchestrator, for the lead text of D-11):** `src/admin/activityClient.js` (the `lead` line only) and `browser-tests/activity.spec.mjs`' `LEAD` constant, for Activity's amended lead in `wording.md`.
+
+**Files touched at build time beyond the list (2026-12-10, build session; one entry each, so existing sweeps pass):** `server-tests/activity-secrets.test.ts` (`settings_secrets`' `ciphertext` and `last4` classified secret-bearing and not yet written by its flows, `installation_settings` secret-free, as D-15 classifies them; spec 5 adds the flow and drops the not-written lines), `invitation-routes.test.ts`, `two-step-routes.test.ts`, `invitation-store.test.ts`, `two-step-store.test.ts`, `setup-store.test.ts`, `signin-store.test.ts` (the route or operation sweeps).
+
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] Tests first, run failing.
-- [ ] `shared/settings.ts`; the store and tables; the route, handler and operation; the kinds, group and words; the refusal.
+- [x] Tests first, run failing.
+- [x] `shared/settings.ts`; the store and tables; the route, handler and operation; the kinds, group and words; the refusal.
 
 **Acceptance Criteria:**
 - Criterion 18: statement in `settingsStore.ts`'s header (no operation on a revision restore path; story 4.2 tests it); "No change of shape".
@@ -82,3 +86,26 @@ context:
 ## Done looks like
 
 The matrix passes; the route sweeps list `settings` as administrator only; nothing else changes behaviour.
+
+## Review Triage Log
+
+Review of 2026-12-10, three layers, each a subagent on `opus` at medium effort (Kevin's instruction): Blind Hunter (B, 12 findings), Edge Case Hunter (E, 3), Verification Gap (no gaps).
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| B1 | `setting_changed` and `setting_secret_changed` take `viaAdministration` as optional, so an entry without it parses and gets no Administrative change mark | medium | `settingChange` and `settingSecretChanged` reuse `z.literal(true).optional()`; `marksOf` marks only on the flag; D-11 says every settings entry is marked, and specs 2, 3 and 5 write them | patch: flag required in both kinds, tests for an entry without it |
+| B2, E1 | `setting_changed` accepts `from` equal to `to` | low | True of the schema, but D-2 has the save write no entry when nothing changed (specs 2, 3 test it); a refine on a discriminated union's members adds a guard for a state no writer reaches | rejected (low, unreached, adds a guard); spec 2 and 3 sessions should test the no-op writes no entry |
+| B3 | `savedSecretState.savedByName` is `max(200)` with no minimum | low | It equals the log's `ACTIVITY_NAME_MAX`; the value is an account name stored by the save, never empty (`personNameField` is 1–80) | rejected |
+| B4 | `installationNameValue` does not trim, unlike set-up's field | low | It is a reply and log schema over a value already normalised when stored (set-up, and spec 2's save with `installationNameField`); a transforming schema in a reply would change what is answered | rejected |
+| B5 | The secret kind is fixed to Google Maps | false | D-9 rules one secret, `google_maps_key`, and D-11 gives the detail as `setting: "google_maps_key"` and the words "Google Maps key …"; a later provider's story adds its own | rejected |
+| B6, E3 | `installation_settings` has no CHECK on the period, invitation life or versions; `settings_secrets` none on name or `last4` | low | Reachable only by a direct database write: no save exists in spec 1, and specs 2, 3 and 5 validate through the shared schemas before writing; an out-of-bounds row would make the read fail loudly at the reply schema, not silently | rejected (unreached); noted for specs 2, 3, 5 |
+| B7 | Untested branches: no `settings` row, an unknown secret name, a secret with no settings row | low | No `settings` row means no administrator exists, so the gate admits nobody; `secretState` selects by name, so other names are never read; "Stored secret" runs with no `installation_settings` row and answers version 1 | rejected |
+| B8 | Nothing pins `settings_changed`'s 409 and its `wording.md` text | low | `api.test.ts` checks only that every refusal has a status of 400 or more and some text; the refusal is a deliverable of this spec | patch: assertion in `tests/settings-rules.test.mjs` |
+| B9 | `largestUnit` and `durationWords` accept 0, negative or fractional minutes | low | Every caller passes a value bounded by `sessionIdleMinutesField` (the reply schema and the log detail); the page's entry goes through `toMinutes` | rejected |
+| B10, E2 | `isLoopbackHost` refuses `localhost.` (trailing dot) | false | D-4 lists the loopback hosts exactly: `localhost`, a name ending `.localhost`, `127.0.0.1`, `[::1]`; `localhost.` is not among them, so refusing it is the ruled behaviour | rejected |
+| B11 | The handler rebuilds the reply field by field | false | The same pattern as the `activity` and `accounts` handlers; a group missing from the reply fails the router's strict reply schema loudly, not silently | rejected |
+| B12 | The build-time note says "one entry each" and lists files in one parenthesis | low | Cosmetic; its fix edits this build's spec | rejected (edits this spec) |
+
+## Build Record
+
+Built 2026-12-10 by `bmad-build` (BMAD 6.12.4) on branch `claude/story-1-15-build-1-bd9fbb`, from `story/1.15` at `8651e43`. Implementation by a step-03 subagent, review fixes B1 and B8 by the same subagent. Checks in `site-studio/` after the fixes: `npm run typecheck` clean; `npm test` 1,047 passed; `npm run test:server` 83 files, 1,382 tests passed; `npm run build` passed; `browser-tests/activity.spec.mjs` alone, Chromium 39 passed, WebKit iPhone 37 passed and 2 skipped. `sprint-status.yaml` was not changed (Kevin's rule for spec builds).

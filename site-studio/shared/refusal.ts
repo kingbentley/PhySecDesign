@@ -193,6 +193,12 @@ export const REFUSALS = {
     status: 409,
     message: "This person's account was changed since this page read it. Nothing was changed. Read it again.",
   },
+  // Settings (story 1.15, D-12; wording.md): a save carrying a group version other than the stored
+  // one, checked first, so a stale save is refused even when it would change nothing. Writes nothing.
+  settings_changed: {
+    status: 409,
+    message: "These settings were changed by someone else since you opened them. Reload to see them. Nothing was changed.",
+  },
   last_administrator: {
     status: 409,
     message: "This is the only active administrator. Make another person an administrator first. Nothing was changed.",

@@ -53,6 +53,7 @@ import type { AccountDetailReply, AccountEntry, AccountsReply, UsersReadEntry, U
 import type { ResetLinkInfo, ResetLinkIssued } from "../installation/resetLinkStore";
 import type { AdminRecoveryAttemptCounted, AdminRecoveryInfo } from "../installation/adminRecoveryStore";
 import type { ActivityReadReply } from "../../shared/activity";
+import type { SettingsReadReply } from "../../shared/settings";
 import type {
   AccountSessionsListed,
   OtherSessionsEnded,
@@ -1291,6 +1292,15 @@ export const HANDLERS: RouteHandlers = {
     );
     if (!read.ok) return read;
     return { ok: true, value: { entries: read.value.entries, next: read.value.next } };
+  },
+
+  // The settings read (story 1.15, D-2, D-10): read-only, so retried once after a bare reset; a GET,
+  // so no use is recorded. The object answers each group and each secret's state only.
+  async settings(_input, env, context) {
+    const { namespace, id } = installation(env);
+    const read = await callObject<SettingsReadReply>(namespace, id, "settingsRead", { gate: context.gate }, { idempotent: true });
+    if (!read.ok) return read;
+    return { ok: true, value: { installation: read.value.installation, signIn: read.value.signIn, maps: read.value.maps } };
   },
 
   // The public key-state read (D-18 as ruled): read-only, so retried once after a bare reset.

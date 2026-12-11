@@ -42,6 +42,7 @@ import {
   projectsReply,
 } from "./projects";
 import { passwordField, personNameField, SETUP_STATES, setupInput } from "./setup";
+import { settingsReadReply } from "./settings";
 import { signInInput, signInPasswordField } from "./signin";
 import { RECOVERY_CODE_COUNT, secondStepInput, twoStepConfirmInput, twoStepPasswordInput, twoStepRecoveryCodesInput } from "./twoStep";
 
@@ -1059,6 +1060,20 @@ export const ROUTES = {
     summary:
       "The installation's activity log, for a signed-in administrator: entries newest first, filtered by person, kind and " +
       "time, at most 500 an answer with a cursor for the next. Changes nothing.",
+    class: "administratorOnly",
+  }),
+  // The settings read (story 1.15, D-2, D-10): administrator only, naming no project, a GET, so it
+  // records no use and takes no page binding; it writes nothing and is retried once after a bare
+  // reset. A saved secret is answered only as its last 4 characters, who saved it and when.
+  settings: declareRoute({
+    id: "settings",
+    method: "GET",
+    path: "/api/v1/settings",
+    input: z.object({}).strict(),
+    reply: settingsReadReply,
+    summary:
+      "The installation's settings, for a signed-in administrator: each group's values and version, and for each secret only " +
+      "whether one is saved, its last 4 characters, who saved it and when. Changes nothing.",
     class: "administratorOnly",
   }),
   // The deployment key's state (story 1.5, D-18 as ruled).

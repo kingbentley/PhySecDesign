@@ -16,6 +16,7 @@ import { PROJECT_MEMBERS_TABLE } from "../server/installation/membershipStore";
 import { PROJECTS_TABLE } from "../server/installation/projectStore";
 import { PASSWORD_RESETS_TABLE } from "../server/installation/resetLinkStore";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
+import { INSTALLATION_SETTINGS_TABLE, SETTINGS_SECRETS_TABLE } from "../server/installation/settingsStore";
 import {
   ADDRESS_FAILURES_TABLE,
   EMAIL_FAILURES_TABLE,
@@ -141,6 +142,8 @@ const SECRET_COLUMNS: Record<string, readonly string[]> = {
   [ADMIN_RECOVERY_REPLACED_TABLE]: ["fingerprint"],
   [ADMIN_RECOVERY_USED_TABLE]: ["fingerprint"],
   [DEPLOYMENT_KEY_TABLE]: ["fingerprint"],
+  // Story 1.15 (D-10, D-15): a saved secret's ciphertext and its last 4 characters.
+  [SETTINGS_SECRETS_TABLE]: ["ciphertext", "last4"],
 };
 
 /**
@@ -152,6 +155,8 @@ const SECRET_COLUMNS: Record<string, readonly string[]> = {
  */
 const NO_SECRET_TABLES: Record<string, string> = {
   [SETTINGS_TABLE]: "the installation's name, public address and set-up time",
+  // Story 1.15 (D-15): whole numbers, a flag and the groups' versions.
+  [INSTALLATION_SETTINGS_TABLE]: "the session period, the invitation life, the project-creation flag and the groups' versions",
   [PROJECTS_TABLE]: "project ids, names, creators and times",
   [PROJECT_MEMBERS_TABLE]: "memberships: ids, roles, adders and times",
   [MARKER_FLOORS_TABLE]: "an account id and a time",
@@ -170,6 +175,9 @@ const NOT_WRITTEN_BY_THE_FLOWS: readonly string[] = [
   "setup_code_replaced.fingerprint",
   // Only one administrator recovery code is used, so none is replaced.
   `${ADMIN_RECOVERY_REPLACED_TABLE}.fingerprint`,
+  // No map key is saved until story 1.15's spec 5 adds the save and its flow here (D-15).
+  `${SETTINGS_SECRETS_TABLE}.ciphertext`,
+  `${SETTINGS_SECRETS_TABLE}.last4`,
 ];
 
 // --- The search set -------------------------------------------------------------------------------

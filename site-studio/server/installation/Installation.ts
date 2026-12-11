@@ -85,6 +85,8 @@ import {
 import { OperationRefusal } from "../objects/ObjectBase";
 import { ACTIVITY_GROUP_IDS, activityCursorField, ACTIVITY_READ_MAX, parseActivityCursor, type ActivityReadReply } from "../../shared/activity";
 import { ActivityLog } from "./activityLog";
+import { SettingsStore } from "./settingsStore";
+import type { SettingsReadReply } from "../../shared/settings";
 import {
   accountCheckInput,
   confirmTwoStepInput,
@@ -116,7 +118,9 @@ import {
 // invitation or reset link by its link id, and an administrator's two-step reset and requirement;
 // from story 1.13 the administrator recovery code's current, replaced and used fingerprints
 // (adminRecoveryStore.ts), counted in set-up's tables; from story 1.14 the activity log
-// (activityLog.ts), its one writer and reader, given to every store that records an entry.
+// (activityLog.ts), its one writer and reader, given to every store that records an entry; from
+// story 1.15 the settings an administrator changes and the saved secrets (settingsStore.ts), their
+// one writer and reader.
 
 /**
  * The routes `admit` serves (story 1.8, D-2): the gate's test routes (D-6). Story 2.1's project-room
@@ -286,6 +290,17 @@ export const activityReadOperationInput = z
   })
   .strict();
 
+/**
+ * The settings operations and the route each accepts (story 1.15, D-2): administrator only, naming no
+ * project. The read writes nothing; the saves join in specs 2, 3 and 5.
+ */
+export const SETTINGS_ROUTES = {
+  settingsRead: ["settings"],
+} as const satisfies Record<string, readonly RouteId[]>;
+
+/** The settings read's operation input (D-2): the gate input only. */
+export const settingsReadInput = z.object({ gate: gateField }).strict();
+
 export interface InstallationStatus {
   dataFormat: number;
   createdAt: string;
@@ -316,6 +331,8 @@ export class Installation extends ObjectBase<Env> {
   readonly adminRecovery: AdminRecoveryStore;
   /** The activity log (story 1.14, D-1): its one writer and reader. */
   readonly activityLog: ActivityLog;
+  /** The installation's settings and saved secrets (story 1.15, D-1, D-2): their one writer and reader. */
+  readonly settings: SettingsStore;
   /**
    * Test build only (story 1.8, D-6): the actors `admit` recorded for the `testProjectChange` route,
    * in order, in memory, so a test reads back what was stored (criterion 17). Always empty in a
@@ -330,6 +347,9 @@ export class Installation extends ObjectBase<Env> {
     this.activityLog = new ActivityLog(ctx.storage);
     this.keyGuard = new KeyGuard(ctx.storage);
     this.setup = new SetupStore(ctx.storage, this.activityLog);
+    // The settings (story 1.15, D-2) right after the set-up store, whose `settings` row they read, and
+    // before the sign-in store: they read only their own tables and `settings`.
+    this.settings = new SettingsStore(ctx.storage);
     // After the set-up store, whose `users` and `settings` tables the sign-in store reads.
     this.signIn = new SignInStore(ctx.storage, this.activityLog);
     // Password reset links (story 1.11, D-1), after the sign-in store; they read `users` and
@@ -757,6 +777,16 @@ export class Installation extends ObjectBase<Env> {
         if (input.before !== undefined && cursor === null) throw new OperationRefusal("invalid_input", "before");
         const filters = { person: input.person, group: input.group, from: input.from, to: input.to };
         return this.gatedWithoutProject(input.gate, ACTIVITY_ROUTES.activityRead, () => this.activityLog.read(filters, cursor, input.limit));
+      },
+    });
+
+    // Story 1.15 (D-2, D-10): the settings read, decided by the gate for its route (administrator only,
+    // no project) in one synchronous step with the read, after the cookie's hash
+    // (`gatedWithoutProject`). Writes nothing, so it may be retried once after a bare reset.
+    this.ops.set("settingsRead", {
+      run: (raw): Promise<SettingsReadReply> => {
+        const input = parseOperationInput(settingsReadInput, raw);
+        return this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsRead, () => this.settings.read());
       },
     });
 

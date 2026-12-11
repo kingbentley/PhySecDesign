@@ -91,6 +91,8 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   accountTwoStepRequire: "administratorOnly",
   // Story 1.14, spec 1 (D-8): the activity log's read.
   activity: "administratorOnly",
+  // Story 1.15, spec 1 (D-2): the settings read.
+  settings: "administratorOnly",
 };
 
 /** The input keys that would name an actor (criterion 17): the actor comes only from the gate (D-8). */

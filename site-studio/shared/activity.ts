@@ -1,15 +1,28 @@
 import { z } from "zod";
 import { accountIdField, INSTALLATION_ROLES } from "./accounts";
 import { MEMBERSHIP_ROLES } from "./projects";
+import {
+  installationNameValue,
+  invitationDaysField,
+  publicAddressValue,
+  sessionIdleMinutesField,
+  SETTING_LABELS,
+  settingValueWords,
+  standardUsersCreateField,
+  type SettingName,
+  type SettingValues,
+} from "./settings";
 
 // The activity log's shared rules and words (story 1.14, spec 1; D-1, D-4, D-6, D-7, D-8, D-10),
 // written once for the server, the Activity page and the CSV export (standing rule 6). The log
 // itself, its tables and its one writer and reader are in `server/installation/activityLog.ts`.
 //
-// - ACTIVITY_KINDS: the 31 kinds of `wording.md`; each has a detail schema (`ACTIVITY_DETAILS`),
-//   strict and bounded as D-1 says, so a request's free text cannot reach the log: only names,
-//   emails, roles, project names, counts, times, fixed choices and flags.
-// - ACTIVITY_GROUPS: D-7's seven groups the Kind filter offers, each with its kinds.
+// - ACTIVITY_KINDS: the 31 kinds of `wording.md`, and story 1.15's two settings kinds (D-11); each
+//   has a detail schema (`ACTIVITY_DETAILS`), strict and bounded as D-1 says, so a request's free
+//   text cannot reach the log: only names, emails, roles, project names, counts, times, fixed
+//   choices and flags, and a setting's value as the save stored it (story 1.15's D-11).
+// - ACTIVITY_GROUPS: D-7's seven groups the Kind filter offers, each with its kinds, and story 1.15's
+//   eighth, Settings (D-11).
 // - FAILURE_REASONS: the reasons a failure entry counts (D-3, D-12), by event.
 // - `marksOf`: D-7's two marks. Failed by kind; Administrative change by the detail flag
 //   `viaAdministration` (every entry made through an administrator-only route), set-up's completion
@@ -21,7 +34,7 @@ import { MEMBERSHIP_ROLES } from "./projects";
 //
 // "Address" alone is an email address; a machine's address is always the network address.
 
-/** The 31 kinds of `wording.md`, in its order. */
+/** The 31 kinds of `wording.md`, in its order, then story 1.15's two (its `wording.md`, D-11). */
 export const ACTIVITY_KINDS = [
   "signed_in",
   "signed_out",
@@ -54,6 +67,9 @@ export const ACTIVITY_KINDS = [
   "member_removed",
   "admin_recovery_issued",
   "admin_recovery_used",
+  // Story 1.15 (D-11): one entry per changed setting, and a secret's save, replacement or removal.
+  "setting_changed",
+  "setting_secret_changed",
 ] as const;
 
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
@@ -61,7 +77,10 @@ export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
 /** The kind an entry is answered as when this version does not know its kind or detail (D-8). */
 export const UNKNOWN_KIND = "unknown";
 
-/** D-7's seven groups, in the Kind filter's order, each with its label (`wording.md`) and its kinds. */
+/**
+ * D-7's seven groups, in the Kind filter's order, each with its label (`wording.md`) and its kinds,
+ * and story 1.15's eighth, Settings, the filter's last choice (D-11).
+ */
 export const ACTIVITY_GROUPS = [
   { id: "sign_ins", label: "Sign-ins and sign-outs", kinds: ["signed_in", "signed_out", "signed_out_elsewhere", "signed_out_everywhere"] },
   { id: "failed_sign_ins", label: "Failed sign-ins", kinds: ["signin_failed"] },
@@ -91,6 +110,7 @@ export const ACTIVITY_GROUPS = [
   },
   { id: "projects", label: "Projects and members", kinds: ["project_created", "member_added", "member_role_changed", "member_removed"] },
   { id: "admin_recovery", label: "Administrator recovery", kinds: ["admin_recovery_failed", "admin_recovery_issued", "admin_recovery_used"] },
+  { id: "settings", label: "Settings", kinds: ["setting_changed", "setting_secret_changed"] },
 ] as const satisfies readonly { id: string; label: string; kinds: readonly ActivityKind[] }[];
 
 export type ActivityGroupId = (typeof ACTIVITY_GROUPS)[number]["id"];
@@ -177,6 +197,28 @@ const adminRecoveryReasons = z.object({ wrong_code: count.optional(), wait: coun
 const none = z.object({}).strict();
 const administrative = z.object({ viaAdministration }).strict();
 
+/**
+ * One changed setting (story 1.15, D-11): its earlier and new value, each typed by the setting. A
+ * name is bounded as set-up's; an address takes set-up's loose rule, never the strict one, so
+ * correcting a stored `http:` address can be logged; the period and the invitation life take their
+ * bounds; creation is a flag. No secret is ever a `setting_changed`. Every settings entry is made
+ * through an administrator-only route, so `viaAdministration` is required (the Administrative change mark).
+ */
+const settingChange = <S extends SettingName>(setting: S, value: z.ZodType<SettingValues[S]>) =>
+  z.object({ setting: z.literal(setting), from: value, to: value, viaAdministration: z.literal(true) }).strict();
+
+const settingChanged = z.discriminatedUnion("setting", [
+  settingChange("installation_name", installationNameValue),
+  settingChange("public_address", publicAddressValue),
+  settingChange("session_idle_minutes", sessionIdleMinutesField),
+  settingChange("invitation_days", invitationDaysField),
+  settingChange("standard_users_create", standardUsersCreateField),
+]);
+
+/** A secret's save, replacement or removal (story 1.15, D-11): nothing of the key, not its last 4 characters. */
+const SECRET_CHANGES = ["saved", "replaced", "removed"] as const;
+const settingSecretChanged = z.object({ setting: z.literal("google_maps_key"), change: z.enum(SECRET_CHANGES), viaAdministration: z.literal(true) }).strict();
+
 /** Each kind's detail (D-1): strict, bounded, and only what `describeEntry` words. */
 export const ACTIVITY_DETAILS = {
   signed_in: z.object({ method: z.enum(["password", "password_and_code", "password_and_recovery_code"]) }).strict(),
@@ -235,6 +277,8 @@ export const ACTIVITY_DETAILS = {
   // `resetLinkCancelled` is present, true, only when the use cancelled a live reset link (story 1.14's
   // whole-story review, #5); entries written before it have none and read as before.
   admin_recovery_used: z.object({ twoStepReset: z.boolean(), resetLinkCancelled: z.literal(true).optional() }).strict(),
+  setting_changed: settingChanged,
+  setting_secret_changed: settingSecretChanged,
 } as const satisfies Record<ActivityKind, z.ZodType>;
 
 export type ActivityDetails = { [K in ActivityKind]: z.infer<(typeof ACTIVITY_DETAILS)[K]> };
@@ -423,6 +467,8 @@ export const ACTIVITY_WHAT: Record<ActivityKind | typeof UNKNOWN_KIND, string> =
   member_removed: "Member removed",
   admin_recovery_issued: "Administrator recovery code issued",
   admin_recovery_used: "Administrator access recovered",
+  setting_changed: "Setting changed",
+  setting_secret_changed: "Secret setting changed",
   unknown: "Unknown entry",
 };
 
@@ -600,6 +646,14 @@ function detailSentences(entry: KnownActivityEntry, formatTime: (iso: string) =>
         ...(entry.detail.resetLinkCancelled ? ["Their unused reset link was cancelled."] : []),
         ...networkSentence(entry.networkAddress),
       ];
+    // Story 1.15 (D-11; its wording.md, Activity).
+    case "setting_changed": {
+      const { setting, from, to } = entry.detail;
+      const words = (value: SettingValues[typeof setting]) => settingValueWords(setting, value);
+      return [`${SETTING_LABELS[setting]}: from ${words(from)} to ${words(to)}.`];
+    }
+    case "setting_secret_changed":
+      return [`Google Maps key ${entry.detail.change}.`];
   }
 }
 

@@ -32,12 +32,12 @@ const ADMIN_ONLY = "Only an administrator can do this.";
 const ENDED_HEADING = "Your session has ended";
 const PEOPLE_CAPPED = "Only the first 2,000 people are listed here.";
 const OLDER_FAILED = "Older entries could not be loaded. Check the connection and try again.";
-const LEAD = "Sign-ins and changes to accounts, links and projects on this installation, newest first. Entries are never removed. A failed sign-in's count can still rise during its first minute.";
+const LEAD = "Sign-ins and changes to accounts, links, projects and settings on this installation, newest first. Entries are never removed. A failed sign-in's count can still rise during its first minute.";
 const CAPTION = "Activity on this installation, newest first";
 const COLUMNS = ["Time", "Who", "What", "Detail"];
 const KINDS = [
   "All kinds", "Sign-ins and sign-outs", "Failed sign-ins", "Passwords and two-step verification", "Invitations and reset links",
-  "Accounts and roles", "Projects and members", "Administrator recovery",
+  "Accounts and roles", "Projects and members", "Administrator recovery", "Settings",
 ];
 const DATES_HINT = "Dates are in your time zone.";
 const TO_BEFORE_FROM = "\"To\" must be on or after \"From\".";
