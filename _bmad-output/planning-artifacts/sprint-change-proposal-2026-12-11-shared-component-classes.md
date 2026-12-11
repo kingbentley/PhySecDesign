@@ -739,11 +739,32 @@ Kevin approved the proposal at `fbb79b5` on 2026-12-11 with Claude's recommendat
   - the history line in `back.md`;
   - `"1.10g": "1.21"` in `old-to-new.json`;
   - the Notes of story 1.10f and of parts 3.1a and 3.2 to 3.6.
-- **`epics.md`** was reassembled with `assemble.py --write`: 0 problems, 11 epics, 177 stories, 2,462 criteria, and 9 notes, none of them about the new text. The new story is published as 1.21.
+- **`epics.md`** was reassembled with `assemble.py --write`: 0 problems, 11 epics, 177 stories and 2,462 criteria, with 9 notes. One note is about the new story: a chained-bullet note on story 1.21's `src/ui/` test bullet, the same kind the assembler gives stories 3.5, 7.2, 8.4, 9.4, 9.7, 9.10, 9.14 and 11.2. That bullet was left as written in section 6.1. The new story is published as 1.21.
 - **UX 0.6**, section 11: the shared classes and components row, and the status line.
 - **Architecture 3.4**: the status line, the version note, the `theme/` and `ui/` lines in section 10, the rule for implementers, and K26 in section 13.
 - **`implementation-readiness.md`**: an addendum on shared classes and components. The gate was not run again.
 - **`sprint-status.yaml`** was regenerated with `bmad-sprint-planning` (`sprint_plan.py generate`, through `uv run`). It gained one line, `1-21-shared-classes-and-components-for-the-app-s-screens: backlog`, and the generator's `last_updated` timestamp changed. No status changed, nothing was dropped, and 198 entries were kept.
 - **The root `AGENTS.md`**, planning notes: architecture version 3.4, 177 stories, and stories 1.20 and 1.21. These notes had not been updated for the theme-tokens change either: they still said version 3.1 and 175 stories, with every story in backlog. All three facts were brought up to date.
 
+Also changed in this proposal while applying it:
+- The status line, the opening paragraph and section 8 now record the approval.
+- The `<date>` placeholders in sections 6.4 and 6.7 were filled with 2026-12-11.
+- CA-62 to CA-66 were all given the ruling text used by CA-59 to CA-61, "Yes (Kevin, sprint change proposal on shared component classes, 2026-12-11)". CA-64 included, so all five match.
+
 Nothing under `site-studio/` was changed.
+
+### Review of the applied text (2026-12-11)
+
+One review subagent compared commit `b1b2235` with the approved text at `fbb79b5`. It ran on Opus 5.5 at medium effort, as Kevin instructed. It found section 6 applied verbatim at the right anchors, and confirmed:
+- the renumbering in `epics.md`;
+- that the check run would write the same `epics.md` that is on disk;
+- the `sprint-status.yaml` diff;
+- the `AGENTS.md` facts.
+
+Its findings:
+
+1. Section 11 wrongly said that none of the assembler's notes concerned the new text. Corrected above.
+2. **Not applied, because it departs from the approved text.** The sentence appended to the Notes of story 3.5 (part 3.4) and story 3.7 (part 3.6) lists the same three examples in both: the tool menu, the layers tree and the inspector's tabs. In fact the plan workspace story introduces the tool menu and the layers tree, and the device inspector story introduces the tabs. The proposed fix is "such as the tool menu and the layers tree" for part 3.4, and "such as the inspector's tabs" for part 3.6, then reassemble. It waits for approval.
+3. CA-64's ruling text now matches CA-59 to CA-61, not section 6.2's "in the same form as CA-64". This is recorded above.
+4. The `<date>` placeholders in section 6 were filled. This is recorded above.
+5. The root `AGENTS.md` lacked the date of architecture 3.2, and still said that nothing is built. Fixed: 3.2 is dated 2026-11-20, and both sentences now point to `sprint-status.yaml` for build progress.
