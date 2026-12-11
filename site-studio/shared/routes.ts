@@ -42,7 +42,7 @@ import {
   projectsReply,
 } from "./projects";
 import { passwordField, personNameField, SETUP_STATES, setupInput } from "./setup";
-import { settingsInstallationInput, settingsInstallationReply, settingsReadReply } from "./settings";
+import { settingsInstallationInput, settingsInstallationReply, settingsReadReply, settingsSignInInput, settingsSignInReply } from "./settings";
 import { signInInput, signInPasswordField } from "./signin";
 import { RECOVERY_CODE_COUNT, secondStepInput, twoStepConfirmInput, twoStepPasswordInput, twoStepRecoveryCodesInput } from "./twoStep";
 
@@ -1087,6 +1087,22 @@ export const ROUTES = {
     input: settingsInstallationInput,
     reply: settingsInstallationReply,
     summary: "Saves the installation's name and public address, given the group's version; answers the group as stored and what changed.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  // The Sign-in group's save (story 1.15, spec 3; D-2, D-5, D-6, D-7, D-12): administrator only,
+  // binding the page's account and counting as use; a write, never retried after a bare reset. The
+  // period is whole minutes from 15 to 43,200 and the invitation life whole days from 1 to 30.
+  settingsSignIn: declareRoute({
+    id: "settingsSignIn",
+    method: "POST",
+    path: "/api/v1/settings/sign-in",
+    input: settingsSignInInput,
+    reply: settingsSignInReply,
+    summary:
+      "Saves the session period, the invitation life and whether standard users may create projects, given the group's " +
+      "version; answers the group as stored and what changed.",
     class: "administratorOnly",
     bindsAccount: true,
     countsAsUse: true,

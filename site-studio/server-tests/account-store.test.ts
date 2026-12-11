@@ -1279,6 +1279,8 @@ describe("restore (standing rule 9)", () => {
       "settingsInstallation",
       // Story 1.15, spec 1 (D-2): the settings read; settings are installation records off the restore path (D-16).
       "settingsRead",
+      // Story 1.15, spec 3 (D-2): the Sign-in group's save; settings are installation records off the restore path (D-16).
+      "settingsSignIn",
       "setupAttempt",
       "setupState",
       "signAccountOut",

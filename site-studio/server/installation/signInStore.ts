@@ -6,7 +6,6 @@ import {
   addressWaitMs,
   emailClearsAt,
   emailWaitMs,
-  IDLE_LIMIT_MS,
   markerClearsAt,
   markerWaitMs,
   secondsLeft,
@@ -37,6 +36,7 @@ import { canonicalAddress, sessionPlace, UNKNOWN_ADDRESS } from "../api/clientAd
 import type { Actor } from "../../shared/actor";
 import type { ActivityDetails, FailureReason } from "../../shared/activity";
 import { OperationRefusal } from "../objects/ObjectBase";
+import type { SettingsStore } from "./settingsStore";
 // Type only: gate.ts imports values from this module, so a value import back would be a load-order cycle.
 import type { Gate, GateInput } from "./gate";
 import { deploymentKeyField } from "./keyGuard";
@@ -77,9 +77,12 @@ import { writeWaitEntry, type ActivityLog } from "./activityLog";
 // completed sign-in.
 //
 // Story 1.6, spec 2a (D-1 store side, D-2, D-3, D-4 store side):
-// - A session is live only while `now < expires_at` and `now < last_used_at + IDLE_LIMIT_MS`
-//   (24 hours), in the one condition `liveSessionAccount` uses, which the session read and every
-//   operation that finds an account by its session go through.
+// - A session is live only while `now < expires_at` and `now < last_used_at + period`, in the one
+//   condition `liveSessionAccount` uses, which the session read and every operation that finds an
+//   account by its session go through. The period was `IDLE_LIMIT_MS` (24 hours); from story 1.15
+//   (D-5) it is the stored session period, read from `SettingsStore.idleMinutes()` in the caller's
+//   step (`IDLE_LIMIT_MS` is its default), and a lengthened period first ends, through
+//   `endIdleSessions`, every session already ended under the old one, so none revives.
 // - `recordUse` is the only writer of `last_used_at` after sign-in: for a live session it moves it
 //   to the deciding time (never backward) and replaces the address and place of its details row,
 //   both only for a use deciding at or after the stored last use, so the time and the place come
@@ -232,8 +235,9 @@ const SCHEMA = [
   // For the sign-out's walk back from a successor (review round 2, finding 7's review).
   `CREATE INDEX IF NOT EXISTS session_rotations_new_hash ON ${SESSION_ROTATIONS_TABLE} (new_hash)`,
   // Story 1.9, D-1: the hash of each session and live tombstone a deactivation ended, never a token,
-  // with the account and the time that cookie would have stopped working anyway (at most 24 hours
-  // after the session's last use). A new table, created if absent under data format 1 (standing
+  // with the account and the time that cookie would have stopped working anyway (at most the
+  // session period at deactivation after the session's last use; 24 hours by default, story 1.15,
+  // D-5). A new table, created if absent under data format 1 (standing
   // rule 8); it grants nothing. Rows go with the bounded prune, and reactivation deletes the account's.
   `CREATE TABLE IF NOT EXISTS ${SESSIONS_DEACTIVATED_TABLE} (
      token_hash TEXT PRIMARY KEY,
@@ -624,16 +628,23 @@ interface Keys {
 
 /**
  * The one live-session condition on a `sessions` row (story 1.6, D-2): before 30 days after its
- * sign-in and before 24 hours after its last use, at `now`. `liveSessionAccount`, the session list
- * and the count of sessions ended all use it (review round 1), with `liveSessionBindings(now)`; so
- * does the access gate's own session read (story 1.8, D-2; server/installation/gate.ts).
+ * sign-in and before the session period after its last use, at `now`. `liveSessionAccount`, the
+ * session list and the count of sessions ended all use it (review round 1), with
+ * `liveSessionBindings(now, idleMs)`; so does the access gate's own session read (story 1.8, D-2;
+ * server/installation/gate.ts).
  */
 export function liveSessionCondition(alias: string): string {
   return `${alias}.expires_at > ? AND ${alias}.last_used_at > ?`;
 }
 
-export function liveSessionBindings(now: number): [number, number] {
-  return [now, now - IDLE_LIMIT_MS];
+/**
+ * The bindings of `liveSessionCondition` at `now` for a session period of `idleMs` (story 1.15, D-5).
+ * The period is required, with no default, so no live-session check can stay on the constant by
+ * omission: every caller passes the stored period, reading `SettingsStore.idleMinutes()` in its own
+ * deciding step, directly (the gate) or through `SignInStore.idleLimitMs()`.
+ */
+export function liveSessionBindings(now: number, idleMs: number): [number, number] {
+  return [now, now - idleMs];
 }
 
 export class SignInStore {
@@ -654,6 +665,8 @@ export class SignInStore {
   constructor(
     private readonly storage: DurableObjectStorage,
     private readonly activityLog: ActivityLog,
+    /** The installation's settings (story 1.15, D-2), for the session period (D-5). */
+    private readonly settings: SettingsStore,
   ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
     // The identifier and the keys are made once, when the object is first created, and never
@@ -697,6 +710,25 @@ export class SignInStore {
     return rows;
   }
 
+  /**
+   * The session period in milliseconds (story 1.15, D-5): the stored setting, read now, so a caller
+   * reads it in its own deciding step, after its last await. No value is kept between requests.
+   */
+  idleLimitMs(): number {
+    return this.settings.idleMinutes() * 60_000;
+  }
+
+  /**
+   * Ends every session last used at or before `cutoff`, with its details (`deleteSessions`, as the
+   * prune's own deletion does), for a lengthened session period (story 1.15, D-5): the Sign-in save's
+   * step calls it with its deciding time less the old period, so exactly the sessions the old period
+   * already counted as ended are deleted and none revives under the new one. Not batched (limit 17).
+   * Synchronous: call it inside the saving step. Answers how many sessions were deleted.
+   */
+  endIdleSessions(cutoff: number): number {
+    return this.deleteSessions("last_used_at <= ?", cutoff).length;
+  }
+
   /** The installation's identifier, in every cookie name (D-1). */
   identifier(): string {
     return this.sql.exec<{ installation_id: string }>(`SELECT installation_id FROM ${IDENTITY_TABLE} WHERE id = 1`).one().installation_id;
@@ -733,7 +765,8 @@ export class SignInStore {
   /**
    * Deletes expired rows, at most PRUNE_BATCH per table (A-14). Attempts, completions and second
    * steps only. Story 1.6 (D-2, D-3): sessions are deleted through `deleteSessions`, at most
-   * PRUNE_BATCH 30 days after sign-in and at most PRUNE_BATCH 24 hours after last use; and first,
+   * PRUNE_BATCH 30 days after sign-in and at most PRUNE_BATCH the session period after last use (the
+   * stored period, read in this step; story 1.15, D-5); and first,
    * the orphan sweep looks at the next PRUNE_BATCH details rows (by rowid, from where the last sweep
    * stopped) and deletes those with no session, so both its reads and its deletes are bounded
    * (review round 1). The sweep runs before the session deletes, so it removes only what an earlier
@@ -758,7 +791,7 @@ export class SignInStore {
     this.deleteSessions(`rowid IN (SELECT rowid FROM ${SESSIONS_TABLE} WHERE expires_at <= ? ORDER BY expires_at LIMIT ?)`, now, PRUNE_BATCH);
     this.deleteSessions(
       `rowid IN (SELECT rowid FROM ${SESSIONS_TABLE} WHERE last_used_at <= ? ORDER BY last_used_at LIMIT ?)`,
-      now - IDLE_LIMIT_MS,
+      now - this.idleLimitMs(),
       PRUNE_BATCH,
     );
     const batches: [string, string][] = [
@@ -1476,7 +1509,7 @@ export class SignInStore {
       `SELECT COUNT(*) AS n FROM ${SESSIONS_TABLE} s WHERE s.user_id = ? AND s.token_hash != ? AND ${liveSessionCondition("s")}`,
       accountId,
       keptHash,
-      ...liveSessionBindings(now),
+      ...liveSessionBindings(now, this.idleLimitMs()),
     )[0]!.n;
     this.deleteSessions("user_id = ? AND token_hash != ?", accountId, keptHash);
     this.exec(`DELETE FROM ${PENDING_TABLE} WHERE user_id = ?`, accountId);
@@ -1501,13 +1534,15 @@ export class SignInStore {
    */
   endSessionsForDeactivation(accountId: string, now: number): void {
     if (!this.twoStep) throw new Error("The two-step rows are not attached to the sign-in store.");
-    const [liveAt, idleAfter] = liveSessionBindings(now);
+    // The period at deactivation (story 1.15, D-5; limit 6), read once for both the condition and `until`.
+    const idleMs = this.idleLimitMs();
+    const [liveAt, idleAfter] = liveSessionBindings(now, idleMs);
     this.exec(
       `INSERT INTO ${SESSIONS_DEACTIVATED_TABLE} (token_hash, user_id, until)
          SELECT s.token_hash, s.user_id, MIN(s.expires_at, s.last_used_at + ?) FROM ${SESSIONS_TABLE} s
           WHERE s.user_id = ? AND ${liveSessionCondition("s")}
        ON CONFLICT (token_hash) DO UPDATE SET until = MAX(${SESSIONS_DEACTIVATED_TABLE}.until, excluded.until)`,
-      IDLE_LIMIT_MS,
+      idleMs,
       accountId,
       liveAt,
       idleAfter,
@@ -1518,7 +1553,7 @@ export class SignInStore {
            JOIN ${SESSIONS_TABLE} s ON s.token_hash = r.new_hash
           WHERE s.user_id = ? AND r.until > ? AND ${liveSessionCondition("s")}
        ON CONFLICT (token_hash) DO UPDATE SET until = MAX(${SESSIONS_DEACTIVATED_TABLE}.until, excluded.until)`,
-      IDLE_LIMIT_MS,
+      idleMs,
       accountId,
       now,
       liveAt,
@@ -1603,7 +1638,7 @@ export class SignInStore {
          ORDER BY current DESC, s.last_used_at DESC, s.signed_in_at DESC, s.token_hash`,
         session.tokenHash,
         actor.accountId,
-        ...liveSessionBindings(decideAt),
+        ...liveSessionBindings(decideAt, this.idleLimitMs()),
       )
       .toArray();
     return {
@@ -1700,7 +1735,8 @@ export class SignInStore {
 
   /**
    * The account of a live session: one stored under this hash, before 30 days after its sign-in and
-   * before 24 hours after its last use (story 1.6, D-2), for an active account. Synchronous and
+   * before the session period after its last use (story 1.6, D-2; the stored period, story 1.15, D-5),
+   * for an active account. Synchronous and
    * read-only, so a caller can decide and write in one step. The session read, `recordUse` and every
    * operation that finds an account by its session use it; its time condition is
    * `liveSessionCondition`, which the session list and the count of sessions ended share.
@@ -1712,7 +1748,7 @@ export class SignInStore {
         `SELECT u.id AS id, u.name AS name, u.role AS role, s.signed_in_at AS signed_in_at FROM ${SESSIONS_TABLE} s
            JOIN ${USERS_TABLE} u ON u.id = s.user_id WHERE s.token_hash = ? AND ${liveSessionCondition("s")} AND u.active = 1`,
         tokenHash,
-        ...liveSessionBindings(now),
+        ...liveSessionBindings(now, this.idleLimitMs()),
       )
       .toArray()[0];
     if (!found) return null;
@@ -1722,7 +1758,7 @@ export class SignInStore {
   /**
    * Reads the session named with this installation's identifier, writing nothing (D-4 amended):
    * no pruning, no last-use update. A session is live before 30 days after its sign-in and before
-   * 24 hours after its last use (story 1.6, D-2), for an active account. Anything else, including a
+   * the session period after its last use (story 1.6, D-2; story 1.15, D-5), for an active account. Anything else, including a
    * cookie that is ended, unknown or malformed, is "not signed in"; a presented but dead cookie is
    * flagged for clearing, except a replaced or rotated-away one before its tombstone's `until`
    * (story 1.6, C1 as ruled), so a read in flight on the old cookie does not clear the new one. A

@@ -86,7 +86,16 @@ import { OperationRefusal } from "../objects/ObjectBase";
 import { ACTIVITY_GROUP_IDS, activityCursorField, ACTIVITY_READ_MAX, parseActivityCursor, type ActivityReadReply } from "../../shared/activity";
 import { ActivityLog } from "./activityLog";
 import { SettingsStore } from "./settingsStore";
-import { publicAddressValue, settingsVersionField, type SettingsInstallationReply, type SettingsReadReply } from "../../shared/settings";
+import {
+  invitationDaysField,
+  publicAddressValue,
+  sessionIdleMinutesField,
+  settingsVersionField,
+  standardUsersCreateField,
+  type SettingsInstallationReply,
+  type SettingsReadReply,
+  type SettingsSignInReply,
+} from "../../shared/settings";
 import { installationNameField } from "../../shared/setup";
 import {
   accountCheckInput,
@@ -293,12 +302,13 @@ export const activityReadOperationInput = z
 
 /**
  * The settings operations and the route each accepts (story 1.15, D-2): administrator only, naming no
- * project. The read writes nothing; the Installation save is spec 2's, the other saves join in specs
- * 3 and 5.
+ * project. The read writes nothing; the Installation save is spec 2's, the Sign-in save spec 3's, the
+ * Maps save joins in spec 5.
  */
 export const SETTINGS_ROUTES = {
   settingsRead: ["settings"],
   settingsInstallation: ["settingsInstallation"],
+  settingsSignIn: ["settingsSignIn"],
 } as const satisfies Record<string, readonly RouteId[]>;
 
 /** The settings read's operation input (D-2): the gate input only. */
@@ -311,6 +321,21 @@ export const settingsReadInput = z.object({ gate: gateField }).strict();
  */
 export const settingsInstallationOperationInput = z
   .object({ gate: gateField, version: settingsVersionField, installationName: installationNameField, publicAddress: publicAddressValue })
+  .strict();
+
+/**
+ * The Sign-in save's operation input (spec 3; D-2, D-5, D-6, D-7): the gate input (which carries the
+ * page's account), the version the page read, the session period in whole minutes, the invitation life
+ * in whole days and whether standard users may create projects, each within the route's bounds.
+ */
+export const settingsSignInOperationInput = z
+  .object({
+    gate: gateField,
+    version: settingsVersionField,
+    sessionIdleMinutes: sessionIdleMinutesField,
+    invitationDays: invitationDaysField,
+    standardUsersCreate: standardUsersCreateField,
+  })
   .strict();
 
 export interface InstallationStatus {
@@ -363,7 +388,8 @@ export class Installation extends ObjectBase<Env> {
     // before the sign-in store: they read only their own tables and `settings`.
     this.settings = new SettingsStore(ctx.storage, this.activityLog);
     // After the set-up store, whose `users` and `settings` tables the sign-in store reads.
-    this.signIn = new SignInStore(ctx.storage, this.activityLog);
+    // The sign-in store reads the session period through the settings (story 1.15, spec 3; D-5).
+    this.signIn = new SignInStore(ctx.storage, this.activityLog, this.settings);
     // Password reset links (story 1.11, D-1), after the sign-in store; they read `users` and
     // `settings` only when an operation runs.
     this.resetLinks = new ResetLinkStore(ctx.storage, this.signIn, this.activityLog);
@@ -371,11 +397,13 @@ export class Installation extends ObjectBase<Env> {
     // sign-in store, whose session cookie hash it uses (D-2). The gate reads `users`, `sessions`,
     // `projects` and `project_members` only when an operation decides, after every table exists.
     this.memberships = new MembershipStore(ctx.storage, this.activityLog);
-    this.gate = new Gate(ctx.storage, this.signIn, this.memberships);
+    // The gate reads the session period through the settings, in its deciding step (story 1.15, D-5).
+    this.gate = new Gate(ctx.storage, this.signIn, this.memberships, this.settings);
     // After both: invitations read users, settings and sessions, and start sessions (story 1.4); the
     // gate decides who may invite (story 1.8); accepting adds the invited projects' memberships
     // (story 1.10, D-6).
-    this.invitations = new InvitationStore(ctx.storage, this.signIn, this.gate, this.memberships, this.activityLog);
+    // The invitation life is read through the settings when an invitation is issued (story 1.15, D-6).
+    this.invitations = new InvitationStore(ctx.storage, this.signIn, this.gate, this.memberships, this.activityLog, this.settings);
     // After the sign-in store, whose sessions and counting it uses, and the key guard.
     // The gate decides its account checks (story 1.8, spec 5).
     this.twoStep = new TwoStepStore(ctx.storage, this.signIn, this.keyGuard, this.gate, this.activityLog);
@@ -816,6 +844,33 @@ export class Installation extends ObjectBase<Env> {
             decideAt,
           ),
         );
+      },
+    });
+
+    // Story 1.15, spec 3 (D-2, D-5, D-6, D-7, D-11, D-12): the Sign-in group's save, decided by the gate
+    // for its route (administrator only, the page's account, no project) in one synchronous step with
+    // the version check, the write and its entries, after the cookie's hash (`gatedWithoutProject`).
+    // When the period grows, the same step ends every session the old period already counted as ended
+    // (last used at or before the deciding time less the old period), so none revives (D-5). The old
+    // period is read in this step, after the gate's await. A write: never retried after a bare reset.
+    this.ops.set("settingsSignIn", {
+      run: (raw): Promise<SettingsSignInReply> => {
+        const input = parseOperationInput(settingsSignInOperationInput, raw);
+        return this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsSignIn, (admitted, decideAt) => {
+          const oldMinutes = this.settings.idleMinutes();
+          const saved = this.settings.saveSignIn(
+            {
+              version: input.version,
+              sessionIdleMinutes: input.sessionIdleMinutes,
+              invitationDays: input.invitationDays,
+              standardUsersCreate: input.standardUsersCreate,
+            },
+            admitted.actor,
+            decideAt,
+          );
+          if (saved.signIn.sessionIdleMinutes > oldMinutes) this.signIn.endIdleSessions(decideAt - oldMinutes * 60_000);
+          return saved;
+        });
       },
     });
 

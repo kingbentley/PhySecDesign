@@ -2,7 +2,7 @@
 title: "Story 1.15, spec 3: The Sign-in group"
 type: 'feature'
 created: '2026-12-10'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '15bd21a'
 story_key: '1-15-settings-installation-sign-in-and-maps'
@@ -64,11 +64,16 @@ context:
 
 - `accountAdminStore.ts` 10, 510–513; `signInStore.ts` 631–637, 1409 (`deleteSessions`, private) (`liveSessionCondition`, `liveSessionBindings`), 761 (prune), 1476, 1504–1525, 1602, 1713, 1781–1800 (`recordUse`); `gate.ts` 203; `invitationStore.ts` 323; `shared/signin.ts` 48; `shared/invitation.ts` 34.
 
+**Files in scope, added 2026-12-10 (orchestrator, from builds 1 and 2's notes):**
+- Spec 2's patterns to reuse: `SettingsStore` takes `(storage, activityLog)`; its private `raiseVersion(column)` (inserts the row with defaults, raising only that group's version) and `recordChanges(changes, actor, at)` (one `setting_changed` per change, `viaAdministration`, the actor's email from `users`) serve the Sign-in save; `saveInstallation` shows the order. `shared/settings.ts`' `settingChangeReply` already types `session_idle_minutes`, `invitation_days` and `standard_users_create`; the reply is `{ signIn: <the group as the read answers it>, changes }`, as `settingsInstallationReply` is `{ installation, changes }`. `server-tests/settings-installation.test.ts` has helpers to copy (`snapshot`, `entriesOf`, the whole log's length for no-ops, `stored`).
+- The sweeps that enumerate every route or operation and fail on a new one, for one entry each per new route or operation (`settingsSignIn`) and nothing else in them: `route-classes.test.ts` (class list and `bindsAccount` list), `signin-declarations.test.ts` (three lists), `account-store.test.ts`, `setup-store.test.ts`, `signin-store.test.ts`, `invitation-store.test.ts`, `two-step-store.test.ts`, `invitation-routes.test.ts` (input and `prepare`), `two-step-routes.test.ts`.
+- An existing test that must change only because a signature this spec changes (a store constructor, `liveSessionBindings`) may be adjusted minimally without weakening it; each such change is listed in the Build Record.
+
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] Tests first, run failing.
-- [ ] The save; the period through `liveSessionBindings`; the deletion on lengthening; the invitation's expiry.
+- [x] Tests first, run failing.
+- [x] The save; the period through `liveSessionBindings`; the deletion on lengthening; the invitation's expiry.
 
 **Acceptance Criteria:**
 - Criterion 5: "Group values". Criterion 6: "Shorter period", "Longer period", "Gate and list agree". Criterion 7: "Invitation life". Criterion 14: "Period bounds". Criterion 15: "Invitation bounds".
@@ -84,3 +89,34 @@ context:
 ## Done looks like
 
 The matrix passes and every older session, gate and invitation test passes unchanged.
+
+## Review Triage Log
+
+Review of 2026-12-10 against `bfcd11a` (the story branch where this build started; the frontmatter's `15bd21a` would include specs 1 and 2's reviewed code), three layers, each a subagent on `opus` at medium effort (Kevin's instruction): Blind Hunter (B, 12 findings), Edge Case Hunter (E, 1), Verification Gap (V, 1 gap and 1 other note).
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| V1 / B4 | No test sits on `endIdleSessions`' cutoff; `<=` changed to `<` would revive a session ended exactly at the old period's end | low | real: the "Longer period" sessions sit at 20 and 30 hours, far from the 24-hour edge | **patched**: test "endIdleSessions' cutoff" (cutoff deleted with its details, cutoff + 1 kept, answers 1) |
+| B3 | No test shortens then lengthens, so reading the default instead of the old stored period is unchecked | low | real gap; the code reads `idleMinutes()` before the save, which is correct | **patched**: test "Shorter then longer" (60 minutes, then 1 day: a session idle 2 hours stays ended) |
+| B1 | Comments in `shared/signin.ts`, `shared/invitation.ts` and the `sessions_deactivated` schema still state 24 hours and 7 days as the rule | low | real; a direct correction | **patched**: comments now call the constants the defaults of the stored settings |
+| B2 | `liveSessionBindings`' comment says every caller goes through `idleLimitMs()`; the gate reads `SettingsStore.idleMinutes()` directly; the conversion is written in several places | low | the comment was wrong; the value is the same in every caller (one `idleMinutes()` read in the step) | **patched** (the comment); a shared conversion helper rejected: no caller diverges |
+| B5 / V-other | `endSessionsForDeactivation`'s second insert (rotation tombstones) is untested under a stored period | low | its `MIN(r.until, …)` is bounded by the tombstone's own short `until`, so the period rarely decides it; the first insert, tested, takes the same `idleMs` variable | rejected |
+| E1 / B6 | A deactivated session's kept `until` stays computed with the period at deactivation after a later change | low | this is decisions.md limit 6, accepted with the rulings | rejected (accepted limit 6) |
+| B7 | `settingsSignInReply.changes` accepts other groups' settings | low | the store builds the reply; unreached state (as spec 2's B8) | rejected |
+| B8 | The stale tests compare too few tables to prove nothing was written | low | the version check throws before any write in the same step; the tests compare the settings row, the whole log and the sessions | rejected |
+| B9 | Invitation life untested on re-invite, acceptance after 2 days, and the entry's expiry text | low | re-invite uses the same `expiresAt`; acceptance reads the stored `expires_at`, covered by the older invitation tests | rejected |
+| B10 | No route-level cases for a missing or extra field or a malformed version | low | shared schemas (`.strict()`, `settingsVersionField`) tested by spec 2 and the router tests | rejected |
+| B11 | `endIdleSessions` deletes details row by row, unbounded; its count is discarded | low | decisions.md limit 17 (unbatched, accepted); the count is used by its test | rejected (accepted limit 17) |
+| B12 | The spec file is left out of the review diff and reads as not started | false | the spec was excluded from the diff on purpose; its status was `in-review` and both tasks ticked when reviewed | rejected |
+
+No intent or spec gap was found; no loopback. Nothing deferred.
+
+## Build Record
+
+Built 2026-12-10 by `bmad-build` on branch `claude/story-1-15-build-3-9022cd`, from `story/1.15` = `bfcd11a`. Code by the step-03 implementation subagent (Opus 5.5), which also applied the review patches; the diff was read in full against this spec and its matrix by the build session, which ran the final checks.
+- Tests first: `server-tests/settings-sign-in.test.ts` (26 tests after review), 21 of 24 failing `not_found` before the operation existed.
+- Deliberate breakages (run by the subagent, each restored): the gate on the constant (2 tests fail), no deletion on lengthening (1), the invitation expiry from the constant (1), `accountAdminStore.liveSessions` on the constant (1), `<` for `<=` in `endIdleSessions` (1), the default period instead of the stored one in the save (1).
+- Sweeps: one `settingsSignIn` entry each in the nine files listed above, nothing else. The `signin-store.test.ts` sweep sends the period unchanged (1,440), so later operations in that sweep see the same live sessions.
+- No existing test changed for a signature: no test constructs `SignInStore`, `Gate` or `InvitationStore`, or calls `liveSessionBindings`.
+- `accountAdminStore.ts` reads the period through `SignInStore.idleLimitMs()` (which reads `SettingsStore.idleMinutes()` in the same step); its constructor is unchanged.
+- Checks: `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`, and browser files `signin`, `session-use`, `session-in-place`, `invitation`, `users-invite` in Chromium and WebKit iPhone (130 passed each).

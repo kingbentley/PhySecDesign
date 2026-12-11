@@ -768,6 +768,15 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
           { accountId: "another-account", version: 1, installationName: "X", publicAddress: "https://survey.example.test" },
           { cookies },
         ),
+      // Story 1.15, spec 3: the Sign-in group's save, refused account_changed (nothing written); it holds
+      // no secret or code.
+      settingsSignIn: () =>
+        post(
+          installed.env,
+          ROUTES.settingsSignIn.path,
+          { accountId: "another-account", version: 1, sessionIdleMinutes: 480, invitationDays: 14, standardUsersCreate: true },
+          { cookies },
+        ),
       // Story 1.11, spec 2: an unknown, well-formed reset link, refused by both.
       resetLinkRead: () => post(installed.env, ROUTES.resetLinkRead.path, { secret: "a".repeat(43) }),
       resetLinkUse: () => post(installed.env, ROUTES.resetLinkUse.path, { secret: "a".repeat(43), password: `pw-${crypto.randomUUID()}` }),

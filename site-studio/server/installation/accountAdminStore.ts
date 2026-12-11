@@ -506,10 +506,18 @@ export class AccountAdminStore {
     );
   }
 
-  /** How many of the account's sessions are live at `now` (story 1.14, spec 3b): read before a step ends them. */
+  /**
+   * How many of the account's sessions are live at `now` (story 1.14, spec 3b): read before a step ends
+   * them, under the stored session period read in the same step (story 1.15, D-5), so it counts what
+   * the gate counts.
+   */
   private liveSessions(userId: string, now: number): number {
     return this.sql
-      .exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${SESSIONS_TABLE} s WHERE s.user_id = ? AND ${liveSessionCondition("s")}`, userId, ...liveSessionBindings(now))
+      .exec<{ n: number }>(
+        `SELECT COUNT(*) AS n FROM ${SESSIONS_TABLE} s WHERE s.user_id = ? AND ${liveSessionCondition("s")}`,
+        userId,
+        ...liveSessionBindings(now, this.signIn.idleLimitMs()),
+      )
       .one().n;
   }
 

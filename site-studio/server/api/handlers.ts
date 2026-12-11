@@ -53,7 +53,7 @@ import type { AccountDetailReply, AccountEntry, AccountsReply, UsersReadEntry, U
 import type { ResetLinkInfo, ResetLinkIssued } from "../installation/resetLinkStore";
 import type { AdminRecoveryAttemptCounted, AdminRecoveryInfo } from "../installation/adminRecoveryStore";
 import type { ActivityReadReply } from "../../shared/activity";
-import type { SettingsInstallationReply, SettingsReadReply } from "../../shared/settings";
+import type { SettingsInstallationReply, SettingsReadReply, SettingsSignInReply } from "../../shared/settings";
 import type {
   AccountSessionsListed,
   OtherSessionsEnded,
@@ -1319,6 +1319,25 @@ export const HANDLERS: RouteHandlers = {
     });
     if (!saved.ok) return saved;
     return { ok: true, value: { installation: saved.value.installation, changes: saved.value.changes } };
+  },
+
+  // The Sign-in group's save (story 1.15, spec 3; D-2, D-5, D-6, D-7): the router has already checked
+  // the origin and the app's header, then the input (whole minutes and days within their bounds), and
+  // recorded the use. The object's gate refuses another account's page (`account_changed`) and a
+  // standard account (`administrator_only`); the save's step checks the version, then whether anything
+  // changed, and, when the period grows, ends the sessions already ended under the old one (D-5). The
+  // page's account travels only in the gate input. A write: never retried after a bare reset.
+  async settingsSignIn(input, env, context) {
+    const { namespace, id } = installation(env);
+    const saved = await callObject<SettingsSignInReply>(namespace, id, "settingsSignIn", {
+      gate: context.gate,
+      version: input.version,
+      sessionIdleMinutes: input.sessionIdleMinutes,
+      invitationDays: input.invitationDays,
+      standardUsersCreate: input.standardUsersCreate,
+    });
+    if (!saved.ok) return saved;
+    return { ok: true, value: { signIn: saved.value.signIn, changes: saved.value.changes } };
   },
 
   // The public key-state read (D-18 as ruled): read-only, so retried once after a bare reset.
