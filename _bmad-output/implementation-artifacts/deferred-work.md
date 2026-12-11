@@ -383,6 +383,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   update (2026-11-30, story 1.7 spec 3, built): playwright.config.mjs and serve.mjs unchanged; the browser files were run alone on the machine, one run at a time. Owner unchanged, story 10.1.
   update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 44): taken by story 1.8 (constraint): no spec changes `playwright.config.mjs` or `serve.mjs`; spec 7 runs its browser files alone on the machine.
   update (2026-12-09, story 1.13's pull request 25 review round 1): the same failure in CI. In `browser (chromium, shard 1 of 5)` on `549bb46`, `browser-tests/invitation.spec.mjs` "a malformed fragment says the link no longer works without asking the server" (line 392) failed: its trace shows Chromium's request for `/assets/account-*.css` failing with `net::ERR_TOO_MANY_RETRIES` while the local server logged its usual `CertificateUnknown` handshake lines, so the invitation page showed "The invitation page could not be loaded" and 18 tests after it did not run. The same test passed in WebKit in CI and alone locally. Not caused by story 1.13: its changes leave the `/invite` path's handling as it was (`carriesSecret` is the old `isLinkPath` for that path) and the test's wait is not at fault (the page had already shown its load failure). Unlike the recovery, projects, project and administration pages, the invitation and reset pages have no one-time retry of their code (`loadPage` in `main.jsx`); giving them one would let this pass; proposed to the orchestrator in this round's report, and until it rules, that fix belongs with this entry. Owner unchanged, story 10.1.
+  update (2026-12-11, story 1.20 spec, frozen, deferred-intake.md row I1): taken in part by spec 2, D-11 ruled (a), Claude, accepted on Kevin's instruction, 2026-12-11: the computed-style capture fails at once, naming the file, when a same-origin `/assets/*.css` request fails or is answered other than 200 or 304, so a failed load cannot pass or fail as a style difference. The machine limit itself is unchanged. Owner unchanged, story 10.1.
 
 - source_spec: `_bmad-output/specs/spec-story-1-5-two-step-verification/stories/2-two-step-storage-and-account-actions.md` (Review Triage Log row 17)
   summary: Two Workers with different keys racing on an installation's first encryption.
@@ -1259,3 +1260,20 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.17's Email group joins Settings as a fourth group with its own version and save; an HTTP email service key or SMTP password is a `settings_secrets` row, encrypted and shown by its last 4 characters; emailed links use the public address stored by story 1.15 (normalised origin, `https:` for a changed address), never a request header (CA-57).
   owner: story 1.17.
   Status: open, deferred (2026-12-10; D-4, D-9 and D-17 ruled (a), D-4 and D-9 by Kevin; D-17 Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.20 spec, frozen (2026-12-11)
+
+- source_spec: `_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/decisions.md` (D-4, D-5, D-8, D-15, D-17, D-18)
+  summary: Story 1.21 builds on story 1.20's tokens and tools. Its focus-outline case goes into `tests/style-tokens.test.mjs`, which refuses custom properties outside `src/theme/tokens.css` (D-18): if `components.css` or per-screen `--ui-` properties are needed, story 1.21 widens that allow-list. Its DOM, accessibility-tree and computed-style comparisons extend `browser-tests/style-capture.spec.mjs` and `qa/style-equivalence/` (D-15). Its size ruling starts from D-4 and D-5: `--target-field` is used only by 44 px heights inside narrow-screen queries, `--text-field` and `--target-dense` are unused, and 16 px control text and other sizes are literal.
+  owner: story 1.21.
+  Status: open, deferred (2026-12-11; D-17 ruled (a), Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/decisions.md` (D-2, D-3, D-12, D-17; brownfield.md sections 4, 5, 9)
+  summary: Story 3.4 merges near-duplicate colours and fixes contrast through token values. Near-duplicates kept apart by story 1.20 include D-2's three (`--color-backdrop-alt`, `--shadow-dialog-alt`, `--color-accent-tint`, the last also the prototype's `--mint`) and `--muted` (`#71807d`); one token per value means a change to `--color-surface` or `--color-accent` moves every role sharing it (white button text, focus ring, borders; D-3); known readings: teal on `--color-accent-soft` 4.48:1, `--muted` 4.13:1 on white. The exact-colour backdrop assertions of D-12 (`session-in-place`, `account`, `two-step-required`, `settings` browser files) change with `--color-backdrop-solid` and `--color-backdrop-alt`.
+  owner: story 3.4.
+  Status: open, deferred (2026-12-11; D-17 ruled (a), Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/decisions.md` (D-1, D-17)
+  summary: Story 3.3's status language takes its colours from the success, danger and warning tokens of `src/theme/tokens.css` and adds any it needs (for example the overlap purple) as tokens named for their role.
+  owner: story 3.3.
+  Status: open, deferred (2026-12-11; D-17 ruled (a), Claude, accepted on Kevin's instruction).
