@@ -9,6 +9,9 @@
 //
 // Story 1.14, spec 4 (D-9): /administration/activity shows the Activity section; an address under it
 // is replaced by /administration/users, as every other address is.
+//
+// Story 1.15, spec 6 (D-14): /administration/settings shows the Settings section; an address under it
+// is replaced by /administration/users, as every other address is.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
@@ -17,6 +20,7 @@ import {
   ADMINISTRATION_PATH,
   PROJECTS_PATH,
   PROJECT_ID_PATTERN,
+  SETTINGS_PATH,
   USERS_PATH,
   administrationView,
   isAdministrationPath,
@@ -160,5 +164,26 @@ describe("the Activity address (story 1.14, D-9)", () => {
     assert.deepEqual(administrationView("/administration/users"), { view: "users" });
     assert.deepEqual(administrationView("/administration/projects"), { view: "projects" });
     assert.deepEqual(administrationView(`/administration/projects/${PROJECT_ID}`), { view: "members", projectId: PROJECT_ID });
+  });
+});
+
+describe("the Settings address (story 1.15, D-14)", () => {
+  test("/administration/settings is the Settings section", () => {
+    assert.equal(SETTINGS_PATH, "/administration/settings");
+    assert.deepEqual(administrationView("/administration/settings"), { view: "settings" });
+    assert.equal(isAdministrationPath(SETTINGS_PATH), true);
+  });
+
+  test("an address under it, a trailing slash or a look-alike is replaced by /administration/users", () => {
+    const replaced = { view: "replace", path: "/administration/users" };
+    for (const path of ["/administration/settings/", "/administration/settings/x", "/administration/settingsx", "/administration/Settings", "/administration/settings/a/b"]) {
+      assert.deepEqual(administrationView(path), replaced, path);
+    }
+  });
+
+  test("the other addresses keep their views", () => {
+    assert.deepEqual(administrationView("/administration/users"), { view: "users" });
+    assert.deepEqual(administrationView("/administration/projects"), { view: "projects" });
+    assert.deepEqual(administrationView("/administration/activity"), { view: "activity" });
   });
 });

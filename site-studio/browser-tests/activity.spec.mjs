@@ -340,7 +340,8 @@ test("Open: an administrator opens Activity from the list; the heading, lead, fi
   await signIn(page, origin, admin);
   await page.goto(`${origin}${USERS_PATH}`);
   await expect(page.getByTestId("account-name")).toHaveText(admin.name);
-  await expect(leftList(page).getByRole("link")).toHaveText(["Users", "Projects", "Activity"]);
+  // Story 1.15 (D-14) adds Settings before Activity.
+  await expect(leftList(page).getByRole("link")).toHaveText(["Users", "Projects", "Settings", "Activity"]);
   const activityItem = leftList(page).getByRole("link", { name: "Activity", exact: true });
   await expect(activityItem).toHaveAttribute("href", ACTIVITY_PATH);
   await expect(activityItem).not.toHaveAttribute("aria-current", /.*/);
@@ -349,7 +350,7 @@ test("Open: an administrator opens Activity from the list; the heading, lead, fi
   await expect(page).toHaveTitle("Administration · Site Survey Design");
   await expect(activityHeading(page)).toBeVisible();
   await expect(activityItem).toHaveAttribute("aria-current", "page");
-  for (const other of ["Users", "Projects"]) await expect(leftList(page).getByRole("link", { name: other, exact: true })).not.toHaveAttribute("aria-current", /.*/);
+  for (const other of ["Users", "Projects", "Settings"]) await expect(leftList(page).getByRole("link", { name: other, exact: true })).not.toHaveAttribute("aria-current", /.*/);
   await expect(page.getByText(LEAD, { exact: true })).toBeVisible();
   await expect(filters(page)).toBeVisible();
   await expect(personField(page).locator("option").first()).toHaveText("Everyone");

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { BrandMark } from '../BrandMark.jsx';
 import { AccountMenu, PendingNotice } from '../AccountMenu.jsx';
 import { LIST_PATH, replaceAddress } from '../projects/projectAddress.js';
-import { ACTIVITY_PATH, PROJECTS_PATH, USERS_PATH, administrationView } from './administrationAddress.js';
+import { ACTIVITY_PATH, PROJECTS_PATH, SETTINGS_PATH, USERS_PATH, administrationView } from './administrationAddress.js';
 import { USERS_MESSAGES as TEXT, UNUSED_LINKS_MESSAGES, cancelChangeFor, readUsers, sendSecurityChange } from './usersClient.js';
 import { UsersTable } from './UsersTable.jsx';
 import { UnusedLinks } from './UnusedLinks.jsx';
@@ -12,6 +12,8 @@ import { ProjectMembers } from './ProjectMembers.jsx';
 import { PROJECTS_ADMIN_MESSAGES } from './projectsAdminClient.js';
 import { ActivityPage } from './ActivityPage.jsx';
 import { ACTIVITY_MESSAGES } from './activityClient.js';
+import { SettingsPage } from './SettingsPage.jsx';
+import { SETTINGS_MESSAGES } from './settingsClient.js';
 import './administration.css';
 
 // Administration (S-30; story 1.10, spec 4; CAP-1, CAP-2; D-1, D-17, D-18). Shown by main.jsx's
@@ -42,6 +44,12 @@ import './administration.css';
 // (`ActivityPage.jsx`), which reads the log, and the people for its Person filter (through
 // `readUsers`), itself; the page's own Users read still runs only at the Users and detail views. The
 // latch and the standard user's text apply there too, so a standard user sends no read of the log.
+//
+// Settings (story 1.15, spec 6; D-14): the left-hand list becomes Users, Projects, Settings, Activity,
+// the current one marked `aria-current="page"`. /administration/settings shows the Settings section
+// (`SettingsPage.jsx`), which reads the settings and sends each group's save itself; the page's own
+// Users read still runs only at the Users and detail views. The latch and the standard user's text
+// apply there too, so a standard user sends no read of the settings.
 //
 // The latch (D-17, Kevin's ruling): the page decides whether it was opened by an administrator when
 // it mounts, from the session's role, and keeps that while it stays mounted. A promotion seen on a
@@ -95,6 +103,7 @@ export default function AdministrationPage({
   const readsUsers = view.view === 'users' || view.view === 'detail';
   const inProjects = view.view === 'projects' || view.view === 'members';
   const inActivity = view.view === 'activity';
+  const inSettings = view.view === 'settings';
   // Any other address under /administration is replaced before anything is drawn or read.
   useLayoutEffect(() => {
     if (replacement) replaceAddress(replacement);
@@ -357,12 +366,20 @@ export default function AdministrationPage({
                 </a>
               </li>
               <li>
+                <a href={SETTINGS_PATH} aria-current={inSettings ? 'page' : undefined}>{SETTINGS_MESSAGES.settingsItem}</a>
+              </li>
+              <li>
                 <a href={ACTIVITY_PATH} aria-current={inActivity ? 'page' : undefined}>{ACTIVITY_MESSAGES.activityItem}</a>
               </li>
             </ul>
           </nav>
           {view.view === 'projects' ? (
             <ProjectsAdmin
+              account={account} refresh={detailRefresh} standardOnly={standardOnly}
+              onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}
+            />
+          ) : inSettings ? (
+            <SettingsPage
               account={account} refresh={detailRefresh} standardOnly={standardOnly}
               onSessionLost={onSessionLost} onAccountChanged={onAccountChanged}
             />

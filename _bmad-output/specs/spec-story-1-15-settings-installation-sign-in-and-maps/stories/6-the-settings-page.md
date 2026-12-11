@@ -2,7 +2,7 @@
 title: "Story 1.15, spec 6: The Settings page"
 type: 'feature'
 created: '2026-12-10'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '15bd21a'
 story_key: '1-15-settings-installation-sign-in-and-maps'
@@ -74,8 +74,8 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] Tests first, run failing.
-- [ ] The address; the list item; the page, client and styles; the browser file.
+- [x] Tests first, run failing (in part: the address unit test failed first; the browser file was written after the page).
+- [x] The address; the list item; the page, client and styles; the browser file.
 
 **Acceptance Criteria:**
 - Criterion 1: "List". Criterion 2: "Saves on its own", "Nothing changed". Criterion 3: "Name on sign-in". Criterion 12: "Bounds", "Server bounds". Criterion 17: "Notice".
@@ -91,3 +91,33 @@ context:
 ## Done looks like
 
 The matrix passes in Chromium and WebKit iPhone, the older Administration files still pass, and axe finds no serious or critical violation.
+
+## Review Triage Log
+
+Review run 2026-12-11 on the diff against `3b9ec0b` (`site-studio/` only, untracked files included): Blind Hunter (B), Edge Case Hunter (E) and Verification Gap (V), each a subagent on `opus` at medium effort. Same-root findings are grouped in the route column.
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| V1 / B1 | `settingsClient.js`'s `readOutcome`, `saveOutcome`, `readSettings`, `sendSettingsSave` have no unit test; several kinds (adminOnly, accountChanged, signedOut, field outside group, malformed 2xx, deadline) are reached by no test | medium | No file in `tests/` imports `settingsClient.js`; the mocked browser replies use none of these codes or shapes | patch: `tests/settings-client.test.mjs` |
+| V2 / B7 | The session-lost save path and the `refresh` merge re-read have no test | medium | No test in `settings.spec.mjs` ends the session or raises `refresh`; dropping `merge` or `isEntered` passes every test | patch: one browser test |
+| B4 / E5 | A focus request whose element is missing stays pending and fires on a later render | low | The layout effect returns without clearing `focusAfter.current` when `element` is null; the fix is a direct correction | patch |
+| E1 | Changing only the unit after a period out of bounds leaves the bounds sentence and `aria-invalid` | low | `edit('signIn', 'periodUnit', …)` deletes `errors.periodUnit`, not `errors.periodN`; direct correction | patch |
+| B15 / E9 | `afterEach` throws a TypeError when `beforeAll` failed, hiding the real failure | low | `installationAtStart` stays null; a one-line guard | patch |
+| B9 (part) | Escape on the remove dialog and Replace key are not exercised | low | No test presses Escape or saves over a saved key; adding them to the key test is direct | patch |
+| B9 (rest) | Stale save on Installation and Maps, adminOnly/accountChanged saves, field outside the group untested in the browser | low | One stale path is tested in the browser; the mapping of the others is covered by V1's unit tests | rejected: covered by the V1 patch |
+| B2 | A server `invalid_input` on `googleMapsKey` shows the bounds sentence on an emptied field | false | The frozen spec asks for both: the field emptied once a save is sent, success or refusal, and a server `invalid_input` on a field showing its sentence with focus on the field | rejected |
+| B3 | A save refused `not_signed_in` leaves no "Not saved" line after the session-ended dialog | low | The entered values stay and no "Saved" line appears; a line after a same-account sign-in would need text `wording.md` does not give; unlikely in everyday use | rejected |
+| B5 / E4 | `removeKey()` closes the dialog silently when a Maps save is in flight | false | Remove key opens the dialog only when Maps is not busy, and the modal dialog blocks Save and Reload while open, so the path cannot be reached | rejected |
+| B6 | The key test does not search the read and save replies or the Activity page for the key | low | The server's spec-5 tests (`settings-maps.test.ts`, `activity-secrets.test.ts`) check that no reply or log holds the key; the frozen matrix row names the page text, DOM and storage, which this file checks | rejected |
+| B8 | No test for a loopback `http:` address; the bounds sentence names only localhost | low | The rule is `shared/settings.ts`' `isStrictPublicAddress`, unit-tested in spec 2; the sentence is frozen wording | rejected |
+| B10 | The period's unit select has the same accessible name as the number field | low | Both use the label "Sign out after this long without use"; axe passes; a distinct name needs text not in `wording.md` (Ask First) | rejected; raised to Kevin in the build report |
+| B11 | `ids.state` on the key state is unused | low | Harmless id; negligible | rejected |
+| B12 | `readSettings` copies `activityClient.js`'s `getJson`; `GROUP_REPLY_KEYS` maps keys to themselves | low | The copy follows every admin client's pattern (story 1.21 consolidates); the identity map is negligible | rejected |
+| B13 / E6 | A group Reload is not generation-guarded against a `refresh` merge read | low | Needs a same-account dialog close and a group Reload in flight together; the worst result is a stale refusal with Reload offered; the fix adds guards | rejected |
+| B14 | During a removal the submit button reads "Saving…" | false | `wording.md`'s "While saving: Saving…" applies to the group's save, of which a removal is one | rejected |
+| B15 (part) | The standard-user test waits on `networkidle` | low | The section never mounts for a standard user (latch), so no read can follow; the wait only adds margin | rejected |
+| B16 | The spec file's changes are not in the diff | false | By design: the spec is the claims file, kept out of the diff | rejected |
+| E2 | A removal refused `invalid_input` on `googleMapsKey` shows the bounds sentence | false | A removal sends `null`, which the route's schema accepts; the refusal cannot occur | rejected |
+| E3 | A key typed in the field is discarded when a removal succeeds | low | Emptying a key from the field is in line with D-14 (the key never kept); no user harm | rejected |
+| E7 | A save answered `administrator_only` leaves the forms editable | false | Story 1.10's D-17 latch: a role drop leaves the page as it is; the status reads "Not saved: …" and the session is read, as other sections do | rejected |
+| E8 | The `showModal` fallback opens a non-modal dialog where Escape does nothing | low | Both test browsers and every supported browser have `showModal`; the fallback is defensive only | rejected |
