@@ -186,8 +186,9 @@ test("Open: an administrator's menu offers Administration above My account; it o
     // The tab's title (wording.md; whole-story review, ruling 4).
     await expect(page).toHaveTitle("Administration · Site Survey Design");
     const list = page.getByRole("navigation", { name: "Administration" });
-    // Story 1.12 (D-1) adds Projects after Users; story 1.14 (D-9) adds Activity after Projects.
-    await expect(list.getByRole("link")).toHaveText(["Users", "Projects", "Activity"]);
+    // Story 1.12 (D-1) adds Projects after Users; story 1.14 (D-9) adds Activity after Projects; story
+    // 1.15 (D-14) adds Settings between Projects and Activity.
+    await expect(list.getByRole("link")).toHaveText(["Users", "Projects", "Settings", "Activity"]);
     await expect(list.getByRole("link", { name: "Users" })).toHaveAttribute("aria-current", "page");
     await expect(usersHeading(page)).toBeVisible();
     await expect(usersTable(page)).toBeVisible();
