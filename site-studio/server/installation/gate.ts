@@ -147,8 +147,8 @@ export class Gate {
     private readonly signIn: SignInStore,
     private readonly memberships: MembershipStore,
     /**
-     * The installation's settings (story 1.15, D-2): the session period its session read uses (D-5),
-     * and whether standard users may create projects (D-7).
+     * The installation's settings (story 1.15, D-2): whether standard users may create projects (D-7).
+     * The session period its session read uses (D-5) comes through `signIn.idleLimitMs()`.
      */
     private readonly settings: SettingsStore,
   ) {}
@@ -227,7 +227,7 @@ export class Gate {
            FROM ${SESSIONS_TABLE} s
            JOIN ${USERS_TABLE} u ON u.id = s.user_id WHERE s.token_hash = ? AND ${liveSessionCondition("s")}`,
         tokenHash,
-        ...liveSessionBindings(decideAt, this.settings.idleMinutes() * 60_000),
+        ...liveSessionBindings(decideAt, this.signIn.idleLimitMs()),
       )
       .toArray()[0];
     if (!found) return null;

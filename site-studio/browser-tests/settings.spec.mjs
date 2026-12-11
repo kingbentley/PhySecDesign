@@ -35,6 +35,8 @@ const LOAD_FAILED = "Settings could not be loaded. Check the connection and try 
 const NOTHING_CHANGED = "Nothing changed.";
 const STALE = "Not saved: these settings were changed by someone else since you opened them.";
 const NO_ANSWER = "Not known whether this was saved: there was no answer. Reload to check before saving again.";
+/** A save lost to an ended session (Kevin, 2026-12-11): "Not saved: " and `not_signed_in`'s message. */
+const NOT_SAVED_SIGNED_OUT = "Not saved: Sign in to do this.";
 const NAME_BOUNDS = "Enter a name of 1 to 80 characters.";
 const ADDRESS_BOUNDS = "Enter an address such as https://survey.example.com, with no path. It must start with https://, except for localhost.";
 const HTTP_NOTE = "This address starts with http://, so links sent from it are not encrypted. Change it to the https:// address people use.";
@@ -173,14 +175,22 @@ function watchRequests(page, path, method = "POST") {
   return seen;
 }
 
-/** A map key made for this test run: 39 characters, letters, digits, "-" and "_", never printed. */
+/**
+ * A map key made for this test run, never printed: 39 characters, three random base64url characters
+ * then a "~", over and over, so every part of 5 characters holds a "~" (as D-15's server-test keys
+ * hold one) and a hashed asset name or an id, which never holds one, cannot match a part by chance.
+ */
 function generatedKey() {
-  return `T${randomBytes(30).toString("base64url")}`.slice(0, 39);
+  const random = randomBytes(30).toString("base64url");
+  let key = "";
+  for (let start = 0; start < 30; start += 3) key += `${random.slice(start, start + 3)}~`;
+  return key.slice(0, 39);
 }
 
 /**
  * Whether `text` holds a part of `key` of 5 characters or more: any such part is a part beyond the
- * last 4 the page may show. Answers a boolean only, so a failure prints nothing of the key.
+ * last 4 the page may show. Every such part of a generated key holds a "~". Answers a boolean only,
+ * so a failure prints nothing of the key.
  */
 function holdsKeyPart(text, key) {
   for (let start = 0; start + 5 <= key.length; start += 1) {
@@ -321,19 +331,20 @@ test("Notice (criterion 17): the Maps notice is beside the key field, with its i
   expect(beside || under, "the notice is beside the key field").toBe(true);
 });
 
-test("Saves on its own (criterion 2, supporting 5): the period changed to 8 hours and saved in Sign-in; only the Sign-in save is sent, with its version; Installation and Maps are unchanged; then the invitation life and creation; Save with no change says nothing changed", async ({ page, playwright }, testInfo) => {
+test("Saves on its own (criterion 2, supporting 5): the period changed to 2 days and saved in Sign-in; only the Sign-in save is sent, with its version; Installation and Maps are unchanged; then the invitation life and creation; Save with no change says nothing changed", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await administratorFor(playwright, origin, "own", testInfo);
   const before = await settingsOf(playwright, origin);
   const sent = { installation: watchRequests(page, SAVES.installation), signIn: watchRequests(page, SAVES.signIn), maps: watchRequests(page, SAVES.maps) };
   await openSettings(page, origin, admin);
 
-  await periodField(page).fill("8");
-  await periodUnit(page).selectOption("hours");
+  // A day or more (whole-story review P5): putting the period back to 1 day is then never a lengthening.
+  await periodField(page).fill("2");
+  await periodUnit(page).selectOption("days");
   await saveIn(page, "Sign-in").click();
-  await expect(statusOf(page, "Sign-in")).toHaveText("Saved. Session period changed from 1 day to 8 hours.");
+  await expect(statusOf(page, "Sign-in")).toHaveText("Saved. Session period changed from 1 day to 2 days.");
   expect(sent.signIn).toHaveLength(1);
-  expect(sent.signIn[0]).toMatchObject({ version: before.signIn.version, sessionIdleMinutes: 480, invitationDays: 7, standardUsersCreate: false });
+  expect(sent.signIn[0]).toMatchObject({ version: before.signIn.version, sessionIdleMinutes: 2880, invitationDays: 7, standardUsersCreate: false });
   expect(sent.installation).toHaveLength(0);
   expect(sent.maps).toHaveLength(0);
   // The other groups' fields and statuses are as they were.
@@ -342,10 +353,10 @@ test("Saves on its own (criterion 2, supporting 5): the period changed to 8 hour
   await expect(keyState(page)).toHaveText(NO_KEY);
   await expect(statusOf(page, "Installation")).toHaveText("");
   await expect(statusOf(page, "Maps")).toHaveText("");
-  await expect(periodField(page)).toHaveValue("8");
-  await expect(periodUnit(page)).toHaveValue("hours");
+  await expect(periodField(page)).toHaveValue("2");
+  await expect(periodUnit(page)).toHaveValue("days");
   const after = await settingsOf(playwright, origin);
-  expect(after.signIn).toMatchObject({ version: before.signIn.version + 1, sessionIdleMinutes: 480 });
+  expect(after.signIn).toMatchObject({ version: before.signIn.version + 1, sessionIdleMinutes: 2880 });
   expect(after.installation.version, "the Installation group's version").toBe(before.installation.version);
   expect(after.maps.version, "the Maps group's version").toBe(before.maps.version);
 
@@ -354,7 +365,7 @@ test("Saves on its own (criterion 2, supporting 5): the period changed to 8 hour
   await creationField(page).check();
   await saveIn(page, "Sign-in").click();
   await expect(statusOf(page, "Sign-in")).toHaveText("Saved. Invitation life changed from 7 days to 2 days. Standard users may now create projects.");
-  expect(sent.signIn[1]).toMatchObject({ version: before.signIn.version + 1, sessionIdleMinutes: 480, invitationDays: 2, standardUsersCreate: true });
+  expect(sent.signIn[1]).toMatchObject({ version: before.signIn.version + 1, sessionIdleMinutes: 2880, invitationDays: 2, standardUsersCreate: true });
 
   // Nothing changed: the save is sent and answers no change.
   await saveIn(page, "Sign-in").click();
@@ -364,6 +375,44 @@ test("Saves on its own (criterion 2, supporting 5): the period changed to 8 hour
   await expect(statusOf(page, "Installation")).toHaveText(NOTHING_CHANGED);
   await expect(statusOf(page, "Sign-in")).toHaveText(NOTHING_CHANGED);
   expect((await settingsOf(playwright, origin)).installation.version).toBe(before.installation.version);
+});
+
+test("Held save (whole-story review P2, P3): while a Sign-in save's reply is held, the button reads Saving…, a second press (the button or Enter) sends nothing, and a field edited meanwhile keeps the edit once the save is answered", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "held", testInfo);
+  const before = await settingsOf(playwright, origin);
+  const sent = watchRequests(page, SAVES.signIn);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(isPath(SAVES.signIn), async (route) => {
+    await held;
+    return route.continue();
+  });
+  await openSettings(page, origin, admin);
+
+  await invitationField(page).fill("5");
+  await saveIn(page, "Sign-in").click();
+  const saving = group(page, "Sign-in").getByRole("button", { name: "Saving…", exact: true });
+  await expect(saving).toBeVisible();
+  await expect.poll(() => sent.length, { message: "the save is sent" }).toBe(1);
+  // A second press, by the button and by Enter in a field, sends nothing.
+  await saving.click({ force: true });
+  await invitationField(page).press("Enter");
+  // An edit made while the save is on its way.
+  await invitationField(page).fill("6");
+  const reply = page.waitForResponse((response) => isPath(SAVES.signIn)(response.url()));
+  release();
+  expect((await reply).status(), "the held save").toBe(200);
+  await expect(statusOf(page, "Sign-in")).toHaveText("Saved. Invitation life changed from 7 days to 5 days.");
+  await expect(invitationField(page)).toHaveValue("6");
+  expect(sent, "one save for the three presses").toHaveLength(1);
+  expect(sent[0]).toMatchObject({ invitationDays: 5 });
+  expect((await settingsOf(playwright, origin)).signIn.invitationDays, "the stored invitation life").toBe(5);
+  // The kept edit saves on the version the held save answered.
+  await saveIn(page, "Sign-in").click();
+  await expect(statusOf(page, "Sign-in")).toHaveText("Saved. Invitation life changed from 5 days to 6 days.");
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toMatchObject({ version: before.signIn.version + 1, invitationDays: 6 });
 });
 
 test("Name on sign-in (criterion 3): the installation renamed to a test name and saved; after signing out the sign-in page reads Sign in to the new name", async ({ page, playwright }, testInfo) => {
@@ -508,10 +557,12 @@ test("Stale (D-12): a second session saves Sign-in first; this page's Sign-in sa
   await nameField(page).fill(renamed);
 
   // A second session saves Sign-in first.
-  await saveThroughApi(playwright, origin, "signIn", { sessionIdleMinutes: 90, invitationDays: 3, standardUsersCreate: false });
+  // Periods of a day or more (whole-story review P5): putting the period back to 1 day afterwards is
+  // then never a lengthening, which would end the shared server's sessions idle longer than the period.
+  await saveThroughApi(playwright, origin, "signIn", { sessionIdleMinutes: 2880, invitationDays: 3, standardUsersCreate: false });
 
-  await periodField(page).fill("2");
-  await periodUnit(page).selectOption("hours");
+  await periodField(page).fill("3");
+  await periodUnit(page).selectOption("days");
   const refused = page.waitForResponse((response) => isPath(SAVES.signIn)(response.url()));
   await saveIn(page, "Sign-in").click();
   const reply = await refused;
@@ -519,13 +570,13 @@ test("Stale (D-12): a second session saves Sign-in first; this page's Sign-in sa
   expect((await reply.json()).error.code).toBe("settings_changed");
   await expect(statusOf(page, "Sign-in")).toHaveText(STALE);
   // The entered values are kept until Reload.
-  await expect(periodField(page)).toHaveValue("2");
-  await expect(periodUnit(page)).toHaveValue("hours");
+  await expect(periodField(page)).toHaveValue("3");
+  await expect(periodUnit(page)).toHaveValue("days");
   await expectAccessible(page, ".settings");
 
   await reloadIn(page, "Sign-in").click();
-  await expect(periodField(page)).toHaveValue("90");
-  await expect(periodUnit(page)).toHaveValue("minutes");
+  await expect(periodField(page)).toHaveValue("2");
+  await expect(periodUnit(page)).toHaveValue("days");
   await expect(invitationField(page)).toHaveValue("3");
   await expect(groupHeading(page, "Sign-in")).toBeFocused();
   await expect(statusOf(page, "Sign-in")).toHaveText("");
@@ -538,19 +589,29 @@ test("Stale (D-12): a second session saves Sign-in first; this page's Sign-in sa
   expect(installationSaves[0].version).toBe(before.installation.version);
 
   // Sign-in now saves on the version Reload read.
-  await periodField(page).fill("2");
-  await periodUnit(page).selectOption("hours");
+  await periodField(page).fill("3");
+  await periodUnit(page).selectOption("days");
   await saveIn(page, "Sign-in").click();
-  await expect(statusOf(page, "Sign-in")).toHaveText("Saved. Session period changed from 90 minutes to 2 hours.");
+  await expect(statusOf(page, "Sign-in")).toHaveText("Saved. Session period changed from 2 days to 3 days.");
 });
 
-test("No answer: a save with no answer (mocked) reads Not known whether this was saved with Reload; Reload shows the stored state", async ({ page, playwright }, testInfo) => {
+test("No answer: a save answered internal_error, then a save with no answer (both mocked), each read Not known whether this was saved with Reload; Reload shows the stored state", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await administratorFor(playwright, origin, "no-answer", testInfo);
-  await page.route(isPath(SAVES.signIn), (route) => route.abort("connectionreset"));
+  let answered = 0;
+  await page.route(isPath(SAVES.signIn), (route) => {
+    answered += 1;
+    // R2 (Kevin, 2026-12-11): internal_error may follow a committed save, so it reads as no answer.
+    if (answered === 1) return route.fulfill(jsonReply({ error: { code: "internal_error", message: "Something went wrong on the server. Try again." } }, 500));
+    return route.abort("connectionreset");
+  });
   await openSettings(page, origin, admin);
   await invitationField(page).fill("12");
   await saveIn(page, "Sign-in").click();
+  await expect(statusOf(page, "Sign-in")).toHaveText(NO_ANSWER);
+  await expect(reloadIn(page, "Sign-in")).toBeVisible();
+  await saveIn(page, "Sign-in").click();
+  await expect.poll(() => answered, { message: "the second save is sent" }).toBe(2);
   await expect(statusOf(page, "Sign-in")).toHaveText(NO_ANSWER);
   await expect(invitationField(page)).toHaveValue("12");
   await reloadIn(page, "Sign-in").click();
@@ -640,7 +701,35 @@ test("Key (supporting 9, 10, 16), Remove: a generated key saved; the field is em
   expect((await settingsOf(playwright, origin)).maps.googleMapsKey).toBeNull();
 });
 
-test("Session lost while Settings is open: a Sign-in save refused not_signed_in brings the session-ended dialog; signed in again as the same account, the Installation entry and its version are kept, and Sign-in shows the stored values", async ({ page, playwright }, testInfo) => {
+test("Removal held (whole-story review P1): a key typed while the removal's reply is held stays in the field once the removal is answered", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "removal-held", testInfo);
+  await saveThroughApi(playwright, origin, "maps", { googleMapsKey: generatedKey() });
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(isPath(SAVES.maps), async (route) => {
+    await held;
+    return route.continue();
+  });
+  await openSettings(page, origin, admin);
+  const removals = watchRequests(page, SAVES.maps);
+  await group(page, "Maps").getByRole("button", { name: "Remove key", exact: true }).click();
+  await removeDialog(page).getByRole("button", { name: "Remove key", exact: true }).click();
+  await expect.poll(() => removals.length, { message: "the removal is sent" }).toBe(1);
+  // A key typed while the removal is on its way.
+  const typed = generatedKey();
+  await keyField(page).fill(typed);
+  const reply = page.waitForResponse((response) => isPath(SAVES.maps)(response.url()));
+  release();
+  expect((await reply).status(), "the held removal").toBe(200);
+  await expect(statusOf(page, "Maps")).toHaveText("Saved. Google Maps key removed.");
+  await expect(keyState(page)).toHaveText(NO_KEY);
+  expect((await keyField(page).inputValue()) === typed, "the key typed meanwhile is still in the field").toBe(true);
+  expect(removals).toHaveLength(1);
+  expect(removals[0].googleMapsKey).toBeNull();
+});
+
+test("Session lost while Settings is open: a Sign-in save refused not_signed_in brings the session-ended dialog; signed in again as the same account, the Installation entry and its version are kept, and Sign-in shows the stored values and still reads Not saved with the refusal's message", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await administratorFor(playwright, origin, "session-lost", testInfo);
   const before = await settingsOf(playwright, origin);
@@ -666,8 +755,10 @@ test("Session lost while Settings is open: a Sign-in save refused not_signed_in 
   await expect(dialog).toHaveCount(0);
   expect((await reread).status(), "the settings read again after the dialog's sign-in").toBe(200);
 
-  // Sign-in, holding nothing entered, shows the stored values; Installation keeps its entry.
+  // Sign-in, holding nothing entered, shows the stored values, and its line still says the save was
+  // not made (Kevin, 2026-12-11); Installation keeps its entry.
   await expect(invitationField(page)).toHaveValue("4");
+  await expect(statusOf(page, "Sign-in")).toHaveText(NOT_SAVED_SIGNED_OUT);
   await expect(nameField(page)).toHaveValue(renamed);
   await saveIn(page, "Installation").click();
   await expect(statusOf(page, "Installation")).toHaveText(`Saved. Installation name changed from ${installationAtStart.installationName} to ${renamed}.`);
@@ -691,10 +782,11 @@ test("Activity (supporting 11): after a period save and a key save on the page, 
   const { origin } = server(testInfo);
   const admin = await administratorFor(playwright, origin, "activity", testInfo);
   await openSettings(page, origin, admin);
-  await periodField(page).fill("8");
-  await periodUnit(page).selectOption("hours");
+  // A day or more (whole-story review P5), as in "Saves on its own".
+  await periodField(page).fill("2");
+  await periodUnit(page).selectOption("days");
   await saveIn(page, "Sign-in").click();
-  await expect(statusOf(page, "Sign-in")).toHaveText("Saved. Session period changed from 1 day to 8 hours.");
+  await expect(statusOf(page, "Sign-in")).toHaveText("Saved. Session period changed from 1 day to 2 days.");
   await keyField(page).fill(generatedKey());
   await group(page, "Maps").getByRole("button", { name: "Save key", exact: true }).click();
   await expect(statusOf(page, "Maps")).toHaveText("Saved. Google Maps key saved.");
@@ -716,7 +808,7 @@ test("Activity (supporting 11): after a period save and a key save on the page, 
     };
   };
   expect(await cells(0)).toEqual({ who: admin.name, what: "Secret setting changed", marks: ["Administrative change"], detail: "Google Maps key saved." });
-  expect(await cells(1)).toEqual({ who: admin.name, what: "Setting changed", marks: ["Administrative change"], detail: "Session period: from 1 day to 8 hours." });
+  expect(await cells(1)).toEqual({ who: admin.name, what: "Setting changed", marks: ["Administrative change"], detail: "Session period: from 1 day to 2 days." });
 });
 
 test("Standard user: a standard user at /administration/settings sees story 1.10's text; no read of the settings is sent", async ({ page, playwright }, testInfo) => {

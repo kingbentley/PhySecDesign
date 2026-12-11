@@ -79,6 +79,8 @@ describe("a save's reply, for each group", () => {
       assert.deepEqual(saveOutcome(group, 200, { changes: [] }, SCHEMAS[group]), { kind: "noAnswer" });
       assert.deepEqual(saveOutcome(group, 409, { error: { code: "not_a_known_code", message: "x" } }, SCHEMAS[group]), { kind: "noAnswer" });
       assert.deepEqual(saveOutcome(group, 500, null, SCHEMAS[group]), { kind: "noAnswer" });
+      // R2 (Kevin, 2026-12-11): internal_error may follow a committed save, so it is no answer, not "Not saved".
+      assert.deepEqual(saveOutcome(group, 500, refusal("internal_error"), SCHEMAS[group]), { kind: "noAnswer" });
     });
 
     test(`${group}: settings_changed is stale; invalid_input on one of its fields names the field, on another field is refused`, () => {
@@ -99,7 +101,7 @@ describe("a save's reply, for each group", () => {
     });
 
     test(`${group}: any other known refusal, a 5xx included, is "Not saved: " and its message`, () => {
-      for (const code of ["deployment_key_missing", "deployment_key_mismatch", "updating", "internal_error"]) {
+      for (const code of ["deployment_key_missing", "deployment_key_mismatch", "updating"]) {
         assert.deepEqual(saveOutcome(group, REFUSALS[code].status, refusal(code), SCHEMAS[group]), { kind: "refused", message: `Not saved: ${REFUSALS[code].message}` }, code);
       }
       // A known code with no message of its own takes the code's.
@@ -175,6 +177,7 @@ describe("a save", () => {
     assert.deepEqual(await send(409, refusal("settings_changed")), { kind: "stale" });
     assert.deepEqual(await send(503, refusal("deployment_key_mismatch")), { kind: "refused", message: `Not saved: ${REFUSALS.deployment_key_mismatch.message}` });
     assert.deepEqual(await send(401, refusal("not_signed_in")), { kind: "signedOut", message: REFUSALS.not_signed_in.message });
+    assert.deepEqual(await send(500, refusal("internal_error")), { kind: "noAnswer" });
   });
 
   test("a failure to send, a body cut off, rules or headers that cannot be loaded, or the deadline is no answer", async () => {
