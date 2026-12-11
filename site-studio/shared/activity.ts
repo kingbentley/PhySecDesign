@@ -25,8 +25,9 @@ import {
 //   eighth, Settings (D-11).
 // - FAILURE_REASONS: the reasons a failure entry counts (D-3, D-12), by event.
 // - `marksOf`: D-7's two marks. Failed by kind; Administrative change by the detail flag
-//   `viaAdministration` (every entry made through an administrator-only route), set-up's completion
-//   and the administrator recovery code's issue and use.
+//   `viaAdministration` (every entry made through an administrator-only route, and, since story
+//   1.15's D-11, a project created by an administrator), set-up's completion and the administrator
+//   recovery code's issue and use.
 // - `activityEntry`: an entry as the read answers it, with a failure entry's account rows; an entry
 //   whose kind or detail this version does not know is answered as kind `unknown` with no detail (D-8).
 // - `activityReadInput` and `activityReadReply`: the read route's query string and reply (D-8).
@@ -269,7 +270,9 @@ export const ACTIVITY_DETAILS = {
     .object({ sessionsEnded: z.boolean(), resetLinkCancelled: z.boolean(), sentLinksCancelled: z.boolean(), viaAdministration })
     .strict(),
   account_reactivated: administrative,
-  project_created: administrative,
+  // Story 1.15 (spec 4; D-8, D-11): an administrator's creation is marked; a standard user's is not,
+  // and says the creator became its Editor. Never both.
+  project_created: z.union([administrative, z.object({ creatorMadeEditor: z.literal(true) }).strict()]),
   member_added: z.object({ role: memberRoleValue, viaAdministration }).strict(),
   member_role_changed: z.object({ from: memberRoleValue, to: memberRoleValue, viaAdministration }).strict(),
   member_removed: z.object({ role: memberRoleValue, viaAdministration }).strict(),
@@ -626,7 +629,8 @@ function detailSentences(entry: KnownActivityEntry, formatTime: (iso: string) =>
         ...(entry.detail.sentLinksCancelled ? ["Invitations and reset links they sent were cancelled."] : []),
       ];
     case "project_created":
-      return [`Project: ${project}.`];
+      // Story 1.15 (its wording.md, Activity): a standard user's creation names the Editor it made.
+      return [`Project: ${project}.`, ...("creatorMadeEditor" in entry.detail ? ["The creator became its Editor."] : [])];
     case "member_added":
       return [`Project: ${project}.`, `Account: ${account}, as ${roleWord(entry.detail.role)}.`];
     case "member_role_changed":

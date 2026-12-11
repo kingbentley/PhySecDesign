@@ -42,6 +42,9 @@ import type { ActivityLog } from "./activityLog";
 //   change's old role and the removed member's role are read before the write. A refusal, or a role
 //   change to the role already held, writes none. An invitation's memberships are named in its
 //   acceptance's entry (spec 2b), not here.
+// - Story 1.15 (spec 4; D-8): a standard account that creates a project becomes its Editor through
+//   `addCreator`, in the creating step, with no entry of its own (the `project_created` entry names
+//   it). Adding, changing and removing members stay administrator-only routes.
 //
 // No refusal carries a value; nothing here logs.
 
@@ -167,6 +170,27 @@ export class MembershipStore {
     );
     this.record("member_added", actor, projectId, { id: memberId, name: account.name, email: account.email }, { role }, decideAt);
     return { accountId: memberId, name: account.name, email: account.email, role, version };
+  }
+
+  /**
+   * Makes a standard account that just created `projectId` its Editor (story 1.15, spec 4; D-8):
+   * role `editor`, version 1, added by the creator (its id and name at the time, `via`) at `at`, the
+   * creating step's deciding time. The project is new, so no row exists for it. Makes none of
+   * `addMember`'s checks and writes no activity entry: the project's own `project_created` entry
+   * names the Editor (D-11). Synchronous: call it in the creating step, after the project's insert.
+   * Never called for an administrator's creation.
+   */
+  addCreator(projectId: string, actor: Actor, at: number): void {
+    this.sql.exec(
+      `INSERT INTO ${PROJECT_MEMBERS_TABLE} (project_id, account_id, role, version, added_by, added_by_name, added_via, added_at)
+         VALUES (?, ?, 'editor', 1, ?, ?, ?, ?)`,
+      projectId,
+      actor.accountId,
+      actor.accountId,
+      actor.name,
+      viaText(actor.via),
+      at,
+    );
   }
 
   /**

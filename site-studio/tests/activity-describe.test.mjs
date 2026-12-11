@@ -393,6 +393,15 @@ const CASES = [
   // Projects and members.
   ["project_created", entry("project_created", admin, { project: PROJECT }), "Ana Admin", "Project created", "Project: Harbour depot.", ["administrative"]],
   ["project_created, not through Administration", entry("project_created", {}, { project: PROJECT }), "Ana Admin", "Project created", "Project: Harbour depot.", []],
+  // Story 1.15 (spec 4; D-8, D-11): a standard user's creation, which made them its Editor, unmarked.
+  [
+    "project_created, by a standard user made its Editor",
+    entry("project_created", { creatorMadeEditor: true }, { project: PROJECT }),
+    "Ana Admin",
+    "Project created",
+    "Project: Harbour depot. The creator became its Editor.",
+    [],
+  ],
   [
     "member_added",
     entry("member_added", { role: "editor", ...admin }, { ...about(), project: PROJECT }),
@@ -630,6 +639,18 @@ describe("the detail schemas (D-1)", () => {
     assert.equal(ACTIVITY_DETAILS.invitation_issued.safeParse(many).success, false);
     assert.equal(ACTIVITY_DETAILS.signed_in.safeParse({ method: "magic" }).success, false);
     assert.equal(ACTIVITY_DETAILS.two_step_reset.safeParse({ viaAdministration: false }).success, false);
+  });
+
+  it("give project_created the flag creatorMadeEditor, true or absent (story 1.15, spec 4; D-8, D-11)", () => {
+    const created = (detail) => ACTIVITY_DETAILS.project_created.safeParse(detail).success;
+    assert.equal(created({}), true);
+    assert.equal(created({ viaAdministration: true }), true);
+    assert.equal(created({ creatorMadeEditor: true }), true);
+    assert.equal(created({ creatorMadeEditor: false }), false);
+    assert.equal(created({ creatorMadeEditor: "yes" }), false);
+    assert.equal(created({ creatorMadeEditor: true, note: "typed text" }), false);
+    // An administrator's creation is marked and makes no Editor; a standard user's is never marked.
+    assert.equal(created({ creatorMadeEditor: true, viaAdministration: true }), false);
   });
 
   it("type a setting's from and to by the setting, and hold nothing of a secret (story 1.15, D-11)", () => {

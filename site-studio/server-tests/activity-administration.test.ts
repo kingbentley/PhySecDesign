@@ -607,7 +607,7 @@ describe("accounts and roles (D-2, D-6; I1, I12; criteria 5 and 2)", { timeout: 
 });
 
 describe("projects and members (D-2, D-6; I3; criterion 5)", { timeout: 120_000 }, () => {
-  it("Project (I3): creating writes project_created with the project's id and name, marked while its route is administrator only", async () => {
+  it("Project (I3): creating writes project_created with the project's id and name, marked as the creator is an administrator (story 1.15, D-11)", async () => {
     const dana = await gateAdministrator("activity-admin:project");
     const before = await entriesOf(dana.installed.stub);
     const id = await projectCreatedBy(dana, "Plant P");
@@ -616,7 +616,9 @@ describe("projects and members (D-2, D-6; I3; criterion 5)", { timeout: 120_000 
     expect(written[0]).toMatchObject({ kind: "project_created", subject: null, project: { id, name: "Plant P" } });
     expectAdministrative(written[0]!, dana);
     expect(describeEntry(written[0]!, plainTime)).toEqual({ who: "Dana Admin", what: "Project created", detail: "Project: Plant P." });
-    expect(ROUTES.projectCreate.class).toBe("administratorOnly");
+    // Story 1.15 (spec 4; D-7, I17): the route is person only, so the mark follows the creator's role,
+    // not the route's class; a standard creator's entry is covered by project-creation-setting.test.ts.
+    expect(ROUTES.projectCreate.class).toBe("personOnly");
   });
 
   it("Members (I3): added as Viewer, changed to Editor, removed: three entries with the project's name at the time and the roles; the same role writes none", async () => {

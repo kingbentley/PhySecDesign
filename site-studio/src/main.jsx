@@ -906,21 +906,27 @@ function Start() {
   // same account keeps `<App>`'s key). The read takes the next generation, as every session read
   // does, so it retires a visibility read in flight; it therefore applies what it finds as that read
   // would: signed out shows the sign-in page, another account reloads (not at /invite or /reset), and a read
-  // that cannot be checked changes nothing.
+  // that cannot be checked changes nothing. Resolves to the session it applied when that is a signed-in
+  // one, else null (story 1.15, spec 4: the projects list's create tells a standard user still signed
+  // in from a demoted administrator by it); callers that do not need it ignore it.
   const accountChanged = useCallback(async () => {
     const next = await readConfirmed();
-    if (!next || (next.kind !== "signedIn" && next.kind !== "signedOut")) return;
+    if (!next || (next.kind !== "signedIn" && next.kind !== "signedOut")) return null;
     const previous = sessionNow.current;
     if ((previous?.kind === "signedIn" || previous?.kind === "ended") && next.kind === "signedIn" && previous.accountId !== next.accountId && !isLinkPath(location.pathname)) {
       location.reload();
-      return;
+      return null;
     }
     // In `ended` the session-ended dialog stays until a sign-in; signed in, a session found signed
     // out after something was done moves to `ended`, as the visibility read does (spec 7a1).
-    if (previous?.kind === "ended" && next.kind === "signedOut") return;
+    if (previous?.kind === "ended" && next.kind === "signedOut") return null;
     const ended = endedFrom(previous, next);
-    if (ended) enterEnded(ended);
-    else applySession(next);
+    if (ended) {
+      enterEnded(ended);
+      return null;
+    }
+    applySession(next);
+    return next.kind === "signedIn" ? next : null;
   }, [applySession, endedFrom, enterEnded, readConfirmed]);
 
   // E1 (story 1.6, spec 7a2; D-10, finding 16): a request of the open app (a form, or My account's

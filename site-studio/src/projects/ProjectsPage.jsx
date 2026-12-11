@@ -142,18 +142,18 @@ export default function ProjectsPage({
     }).finally(() => { if (landed) landingUsedNow.current?.(); });
   }, [landed, read]);
 
-  // The role changed (a session read applied it; story 1.9's D-10, deferred row A5): Create project
-  // follows it at once, and the list is read again, as an administrator's list differs from a
-  // standard user's; that read's answer then decides, as on any read.
+  // The role changed (a session read applied it; story 1.9's D-10, deferred row A5): the list is read
+  // again, as an administrator's list differs from a standard user's, and its answer decides Create
+  // project, as on any read. Story 1.15 (spec 4; D-7): Create project no longer follows the role
+  // itself, since a standard user may create while the installation allows it; `canCreate` is the
+  // list's, which answers the gate's own rule.
   const isAdministrator = account.role === 'administrator';
   const shownRole = useRef(account.role);
-  // A layout effect, as the account menu's, so Create project is never drawn for a standard user.
   useLayoutEffect(() => {
     if (shownRole.current === account.role) return;
     shownRole.current = account.role;
-    setCanCreate(isAdministrator);
     read();
-  }, [account.role, isAdministrator, read]);
+  }, [account.role, read]);
 
   // Create project went with the form open: the form closes and what was typed is dropped. Focus,
   // left on nothing as the form went, moves to the heading (the button it would return to is gone).
@@ -215,7 +215,8 @@ export default function ProjectsPage({
   // fail), and focus is set to go to the new project's link as it is drawn (D-9); then the form
   // closes and "Project created." is announced.
   async function created(project) {
-    // Only an administrator creates (story 1.8, D-3), and an administrator is an Editor of every project (D-11).
+    // The creator is its Editor: an administrator of every project (D-11), a standard user through the
+    // Editor row made with it (story 1.15, D-8).
     const added = { id: project.id, name: project.name, createdAt: new Date().toISOString(), role: 'editor' };
     focusAfter.current = { project: project.id };
     await read({ added });
@@ -236,7 +237,12 @@ export default function ProjectsPage({
       </div>
     );
   } else if (list.projects.length === 0) {
-    body = <p className="projects-quiet">{canCreate ? TEXT.administratorEmpty : TEXT.standardEmpty}</p>;
+    // Chosen by the account's role (story 1.15, D-7): an administrator keeps story 1.7's text; a
+    // standard user's says they may create while the list answers `canCreate`.
+    let empty = TEXT.standardEmpty;
+    if (isAdministrator) empty = TEXT.administratorEmpty;
+    else if (canCreate) empty = TEXT.standardEmptyMayCreate;
+    body = <p className="projects-quiet">{empty}</p>;
   } else {
     body = (
       <ul className="projects-list">
@@ -276,8 +282,8 @@ export default function ProjectsPage({
         )}
         {canCreate && formOpen && (
           <CreateProjectForm
-            accountId={account.accountId} onCancel={closeForm} onCreated={created} onUnsettled={() => read()} onLateSuccess={() => read()}
-            onSessionLost={sessionLost} onAccountChanged={onAccountChanged}
+            accountId={account.accountId} role={account.role} onCancel={closeForm} onCreated={created} onUnsettled={() => read()} onLateSuccess={() => read()}
+            onSessionLost={sessionLost} onAccountChanged={onAccountChanged} onCreationClosed={() => read()}
           />
         )}
         <Line line={status} role="status" className="projects-status"/>

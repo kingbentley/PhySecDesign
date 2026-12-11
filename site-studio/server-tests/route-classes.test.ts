@@ -62,7 +62,8 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   invite: "administratorOnly",
   projects: "read",
   project: "read",
-  projectCreate: "administratorOnly",
+  // Story 1.15, spec 4 (D-7): person only; the gate decides the setting for a standard account.
+  projectCreate: "personOnly",
   // Story 1.12, spec 1 (D-2): the administrator's read of every project.
   allProjects: "administratorOnly",
   // Story 1.8, spec 3 (D-10): the membership functions.
