@@ -304,9 +304,9 @@ The components set no visual style beyond the `ui-` classes they add; everything
 
 Where focus goes is the page's decision (section 5.4), so that code stays in each page.
 
-**Deliberate changes inside the dialogs, which change nothing a user can see or do:**
+**Deliberate changes inside the dialogs.** Only the second changes what a user can do, and Kevin approved it as a named exception on 2026-12-11:
 - One focusable list for all four dialogs, the longer one that includes `select` and `textarea`. Neither panel contains either element.
-- One Tab trap per shell, the more complete of its copies. The invite panel gains My account's handling of focus that has got outside the panel. The session-ended dialog's fallback to its heading when nothing is focusable becomes the modal's.
+- One Tab trap per shell, the more complete of its copies. The invite panel gains My account's handling of focus that has got outside the panel: its Tab trap also brings back focus that has got outside, as My account's does today. This is the one approved exception to "no change in behaviour" (Kevin, 2026-12-11). The session-ended dialog's fallback to its heading when nothing is focusable becomes the modal's.
 - One timing per shell for the key handler. Which one is chosen is listed in the story's spec and checked by the browser tests.
 
 `closesOthers`, which sends a business event from `twoStepRequired.js`, stays in the page.
@@ -368,7 +368,7 @@ The build session draws the full lists of elements for parts 1 and 2 from today'
 
 - Every button, field, chip, panel, notice, alert and dialog on the screens of stories 1.2 to 1.15 and in the account menu gains its shared class, directly or through a shared component. No class is removed or renamed. For example, `className="signin-button"` becomes `className="ui-button ui-button-primary signin-button"`.
 - The shared components render the same elements, in the same order, with the same attributes, as the code they replace. Because the page passes the screen's class names, the DOM after the story equals the DOM before it, apart from the added `ui-` classes.
-  - The one deliberate set of exceptions is inside the dialogs' keyboard handling (section 5.3): one focusable list, one Tab trap and one handler timing per shell. None of these changes what a user can see or do, and the browser tests check them.
+  - The one deliberate set of exceptions is inside the dialogs' keyboard handling (section 5.3): one focusable list, one Tab trap and one handler timing per shell. Only one of them changes what a user can do: the invite panel's Tab trap also brings back focus that has got outside the panel, as My account's does today, the one exception Kevin approved on 2026-12-11. The browser tests check all of them.
 - Each screen stylesheet keeps only what differs from the shared class:
   - its size, for example `.signin-button { min-height: 48px; padding: 0 22px; font-size: 16px }`;
   - its placement, such as `align-self`, `width` and `margin`;
@@ -404,6 +404,8 @@ The build session writes the list down screen by screen. Every state is captured
    - the Tab trap, including focus that has got outside;
    - Escape;
    - where focus goes on close.
+
+   The invite panel's fuller Tab trap, the one approved change in behaviour, is covered only by a browser test. The DOM, accessibility-tree and computed-style comparisons cannot see it.
 4. **Size.** The built CSS and JavaScript are measured before and after, raw and compressed, so that the estimates in sections 3.2 and 3.3 are replaced by measurements.
 
 No screenshot tests are added, for the reasons recorded in CA-60.
@@ -462,7 +464,7 @@ These are applied only after Kevin approves. Paths are relative to `_bmad-output
 
 As a designer, I want buttons, fields, chips, panels and dialogs drawn by one set of shared classes, and their repeated mechanics written once, so that every screen's controls look and behave alike and a new screen gets them without copying code.
 
-Covers: UX section 10 (focus) and section 11 (components), NFR-3, architecture K26. Screens: every screen of story 1.2 to story 1.10a and the account menu, unchanged in appearance and behaviour.
+Covers: UX section 10 (focus) and section 11 (components), NFR-3, architecture K26. Screens: every screen of story 1.2 to story 1.10a and the account menu, unchanged in appearance and behaviour, with one approved exception: the invite panel's Tab trap also brings back focus that has got outside the panel, as My account's does today (Kevin, 2026-12-11).
 
 **Core behaviour**
 - One stylesheet, `site-studio/src/theme/components.css`, defines shared classes named with the prefix `ui-`: buttons (primary, secondary, quiet, danger, danger outline and link), fields (with control, hint and error), chips (the shape only), panels (plain and raised), notices, alerts and dialogs with their backdrop. It takes every colour, shadow, radius, type size and focus ring from the theme tokens of story 1.10f, keeps the dialog's shared padding and gap as written because spacing has no tokens, and otherwise sets no size: height, padding, type size and width stay on each screen's class. `src/main.jsx` imports it immediately after the token file, before any screen's stylesheet. (CA-62)
@@ -478,19 +480,19 @@ Covers: UX section 10 (focus) and section 11 (components), NFR-3, architecture K
 - The style test of story 1.10f also fails when a stylesheet other than `components.css` declares an outline in a `:focus` or `:focus-visible` rule, unless it is on the test's list of prototype stylesheets or is the listed exception. (CA-66)
 - A test over `src/ui/` fails when a file there imports anything other than `react`, `react-dom`, another file in `src/ui/` or a listed generic module (`modalLayer.js`, `BrandMark.jsx`); calls a network or storage API; declares a module-level mutable binding; or calls `useState`, `useReducer`, `useContext` or `useSyncExternalStore` without being listed with a reason. (CA-66)
 - A browser-test helper fails when a visible button, text field, select or dialog on the page lacks its shared class; each converted screen's browser tests call it in desktop Chromium. (CA-66)
-- Inside the dialogs, the only differences are deliberate and invisible to a user: one focusable list (the invite panel and My account, whose list lacked `select` and `textarea`, contain neither), one Tab trap per shell (the invite panel gains handling of focus that has got outside it) and one key-handler timing per shell, each listed in the story's spec.
+- Inside the dialogs, the only differences are deliberate: one focusable list (the invite panel and My account, whose list lacked `select` and `textarea`, contain neither), one Tab trap per shell and one key-handler timing per shell, each listed in the story's spec. Of these, only the invite panel's Tab trap changes what a user can do, and it is the one approved exception: the invite panel's Tab trap also brings back focus that has got outside the panel, as My account's does today (Kevin, 2026-12-11).
 - Every element that shows a focus ring for keyboard users today still shows it, at the same offset, and still hides it after a mouse click.
 - No status chip component is built; chips get the `ui-chip` shape and keep their colours.
 - The prototype's own `.button`, `.primary`, `.secondary`, `.danger` and `.field-hint` classes, its focus rule in `styles.css`, and its screens are left as they are.
 
 **Limits and values**
-- Nothing changes in appearance or behaviour. Sizes that differ between screens today (primary buttons 32 to 48 px high, fields 40 to 46 px, chips 24 and 28 px) stay as they are, set by the screen's class. (CA-65)
+- Nothing changes in appearance or behaviour, with one approved exception: the invite panel's Tab trap also brings back focus that has got outside the panel, as My account's does today (Kevin, 2026-12-11). Sizes that differ between screens today (primary buttons 32 to 48 px high, fields 40 to 46 px, chips 24 and 28 px) stay as they are, set by the screen's class. (CA-65)
 
 **Evidence to record**
 - The list of states captured for each converted screen: usual, with its alert and field errors shown, with each dialog and panel open, with the account menu open and with the pending-changes bar shown; each at 1280 px and 390 px wide in desktop Chromium. (CA-65)
 - A DOM and accessibility-tree comparison of each state, before and after: the same elements, roles, names and ARIA attributes, apart from added `ui-` classes. (CA-65)
 - A computed-style comparison of every element in each state, before and after, including pseudo-elements and each dialog's `::backdrop`, with hover forced on each button, focus-visible forced on every element that can take focus or that the app focuses, and disabled, busy and invalid set on each button and field, with no difference. (CA-65)
-- The existing browser tests pass with their assertions unchanged; a test is added for any of the four dialogs' Tab trap, Escape handling and focus on close that had none.
+- The existing browser tests pass with their assertions unchanged; a test is added for any of the four dialogs' Tab trap, Escape handling and focus on close that had none. A browser test covers the invite panel bringing back focus that has got outside it; the DOM, accessibility-tree and computed-style comparisons do not cover that change.
 - The size of the built CSS and JavaScript before and after, raw and compressed.
 
 Notes: Built right after story 1.10f merges and before story 1.10b (Kevin, 2026-12-11); depends on story 1.10f's tokens, and through it on story 1.10a. Story 1.10a's Settings page exists by the time this story is built but was not in the proposal's counts. The build session recounts with it included. If it adds a control kind, such as a toggle or a radio group, or a further copy of a repeated mechanic, the lists of shared classes and components follow the share-only-what-repeats rule: a kind used on two or more screens joins the shared parts, and one used once stays on its screen. The build session records the change in the story's spec and in its evidence, with no new proposal, unless the change would alter appearance or behaviour. Not decided here: whether each kind of control later gets one size (sizes stay on each screen's class meanwhile), and with it the listed focus exception. Left to later stories: the status chip of the status language, which takes its look from `ui-chip` (story 3.2); tables, page layouts and headers; a popover component, when a second screen needs one; the prototype's screens, which use the shared parts when a story rebuilds them (standing rule 17).
@@ -501,14 +503,14 @@ Notes: Built right after story 1.10f merges and before story 1.10b (Kevin, 2026-
 The rationales name stories by their published numbers, because the assembler copies a choice's rationale without renumbering it. CA-64 is recorded with Kevin's ruling. The others are open until Kevin rules on the proposal.
 
 ```text
-CA-62 | 1.10g | decide | One stylesheet, `src/theme/components.css`, imported in `main.jsx` right after the token file, holding `ui-` classes for buttons (primary, secondary, quiet, danger, danger outline, link), fields, chips (shape only), panels, notices, alerts and dialogs, and all focus styling on classes only (`ui-focus-ring`, `ui-focus-target`), with the 3 px sign-out warning heading as the one listed exception; no sizes; tables, layouts, the account menu's popover and the pending-changes bar left out | Plain names such as `.button`; sizes in the shared classes now | The prototype already defines `.button`, `.primary`, `.secondary`, `.danger` and `.field-hint`; sizes differ between screens and no token names them (proposal 2026-12-11, sections 2.5 and 5.2) | (open: Kevin)
-CA-63 | 1.10g | decide | Shared components in `src/ui/`: Field, ModalDialog, PanelDialog, Message (the alert hidden while empty), CardPage, useFocusOnMount, usePageTitle and copyText, each replacing code that several Epic 1 screens repeat; no button, status chip, panel, popover, sign-out confirmation, rule icon or retry component | More components now; or fewer | Kevin's ruling to share only what repeats; story 3.3 owns statuses (proposal, sections 2.6, 5.3 and 5.4) | (open: Kevin)
-CA-64 | 1.10g | decide | Stateless means no business or page data: the page owns open or closed, values, errors, busy; a shared component holds only mechanics of no interest to the page, such as a dialog's layer, a native dialog's open state, or a focus trap's bookkeeping | No state at all in shared components | A strict reading would make every page open and close its own dialog layer, repeating the code the story removes (proposal, section 5.5) | Yes (Kevin, 2026-12-11)
-CA-65 | 1.10g | decide | Shared classes and components are added beside the screens' own classes, which stay; sizes stay on the screen's class; nothing changes in appearance or behaviour, shown by DOM, accessibility-tree and computed-style comparisons and the browser tests; whether each kind of control later gets one size is not decided here | Replace the screens' classes; or make sizes uniform now | 264 class lookups in the browser tests and two in the code depend on today's classes; deliberate size changes would make a no-change refactor unverifiable (proposal, sections 2.4, 5.7 and 5.8) | (open: Kevin)
-CA-66 | 1.10g | decide | Standing rule 17, checked by a case in story 1.20's style test, a boundary test over `src/ui/`, a browser-test helper on each screen, and a review question on reuse | Review only; or a lint rule over JSX | The tests are cheap and exist in kind already; class names built in code defeat a static JSX check; reuse cannot be tested (proposal, section 5.9) | (open: Kevin)
+CA-62 | 1.10g | decide | One stylesheet, `src/theme/components.css`, imported in `main.jsx` right after the token file, holding `ui-` classes for buttons (primary, secondary, quiet, danger, danger outline, link), fields, chips (shape only), panels, notices, alerts and dialogs, and all focus styling on classes only (`ui-focus-ring`, `ui-focus-target`), with the 3 px sign-out warning heading as the one listed exception; no sizes; tables, layouts, the account menu's popover and the pending-changes bar left out | Plain names such as `.button`; sizes in the shared classes now | The prototype already defines `.button`, `.primary`, `.secondary`, `.danger` and `.field-hint`; sizes differ between screens and no token names them (proposal 2026-12-11, sections 2.5 and 5.2) | Yes (Kevin, sprint change proposal on shared component classes, 2026-12-11)
+CA-63 | 1.10g | decide | Shared components in `src/ui/`: Field, ModalDialog, PanelDialog, Message (the alert hidden while empty), CardPage, useFocusOnMount, usePageTitle and copyText, each replacing code that several Epic 1 screens repeat; no button, status chip, panel, popover, sign-out confirmation, rule icon or retry component | More components now; or fewer | Kevin's ruling to share only what repeats; story 3.3 owns statuses (proposal, sections 2.6, 5.3 and 5.4) | Yes (Kevin, sprint change proposal on shared component classes, 2026-12-11)
+CA-64 | 1.10g | decide | Stateless means no business or page data: the page owns open or closed, values, errors, busy; a shared component holds only mechanics of no interest to the page, such as a dialog's layer, a native dialog's open state, or a focus trap's bookkeeping | No state at all in shared components | A strict reading would make every page open and close its own dialog layer, repeating the code the story removes (proposal, section 5.5) | Yes (Kevin, sprint change proposal on shared component classes, 2026-12-11)
+CA-65 | 1.10g | decide | Shared classes and components are added beside the screens' own classes, which stay; sizes stay on the screen's class; nothing changes in appearance or behaviour, apart from one approved exception (the invite panel's Tab trap also brings back focus that has got outside the panel, as My account's does today; Kevin, 2026-12-11), shown by DOM, accessibility-tree and computed-style comparisons and the browser tests; whether each kind of control later gets one size is not decided here | Replace the screens' classes; or make sizes uniform now | 264 class lookups in the browser tests and two in the code depend on today's classes; deliberate size changes would make a no-change refactor unverifiable (proposal, sections 2.4, 5.7 and 5.8) | Yes (Kevin, sprint change proposal on shared component classes, 2026-12-11)
+CA-66 | 1.10g | decide | Standing rule 17, checked by a case in story 1.20's style test, a boundary test over `src/ui/`, a browser-test helper on each screen, and a review question on reuse | Review only; or a lint rule over JSX | The tests are cheap and exist in kind already; class names built in code defeat a static JSX check; reuse cannot be tested (proposal, section 5.9) | Yes (Kevin, sprint change proposal on shared component classes, 2026-12-11)
 ```
 
-When the proposal is approved, each "(open: Kevin)" becomes Kevin's ruling in the same form as CA-64.
+*This copy now shows the rulings as applied in `choicesA.md`* (updated in pull request 29, round 2). Each choice was proposed as "(open: Kevin)", and CA-64 as "Yes (Kevin, 2026-12-11)"; Kevin approved them all on 2026-12-11, and CA-65 gained the named exception the same day.
 
 ### 6.3 Epics: standing rule 17 (`front.md`, after standing rule 16)
 
@@ -519,7 +521,7 @@ This is the text of section 5.9, numbered 17. In `front.md` the rule is written 
 `front.md`, a status bullet after "Theme tokens added (K25)":
 
 ```markdown
-- **Shared classes and components added (K26):** on 2026-12-11 Kevin approved the [sprint change proposal on shared component classes](../../sprint-change-proposal-2026-12-11-shared-component-classes.md), having ruled on 2026-12-11 on its scope (classes plus stateless components), on what "stateless" means, on sharing only what repeats, and on its placement. Story 1.10g gives every Epic 1 screen shared `ui-` classes and shared stateless components with no change in appearance or behaviour; standing rule 17 binds later stories; the Notes of story 1.10f and of story 3.1a to story 3.6 were adjusted. Choices CA-62 to CA-66 carry Kevin's rulings. No story was renumbered.
+- **Shared classes and components added (K26):** on 2026-12-11 Kevin approved the [sprint change proposal on shared component classes](../../sprint-change-proposal-2026-12-11-shared-component-classes.md), having ruled on 2026-12-11 on its scope (classes plus stateless components), on what "stateless" means, on sharing only what repeats, and on its placement. Story 1.10g gives every Epic 1 screen shared `ui-` classes and shared stateless components with no change in appearance or behaviour, apart from one approved exception, the invite panel's fuller Tab trap; standing rule 17 binds later stories; the Notes of story 1.10f and of story 3.1a to story 3.6 were adjusted. Choices CA-62 to CA-66 carry Kevin's rulings. No story was renumbered.
 ```
 
 `back.md`, a history line after the theme-tokens line:
@@ -649,7 +651,7 @@ It is regenerated with `bmad-sprint-planning` after `epics.md` is reassembled. T
 | 1 | Approve the proposal as a whole | **Yes** |
 | 2 | Which classes make the list (CA-62, section 5.2) | **As proposed**: the seven class families, no sizes, chips' colours left to story 3.3 |
 | 3 | Which components make the list (CA-63, sections 5.3 and 5.4) | **As proposed**: `Field`, `ModalDialog`, `PanelDialog`, `Message`, `CardPage`, `useFocusOnMount`, `usePageTitle`, `copyText`; the candidates of section 5.4 left out, including a `Button` component |
-| 4 | Keep the screens' classes, add the shared ones, sizes on the screen's class, with nothing changing in appearance or behaviour (CA-65) | **As proposed**. The alternative is uniform sizes now: primary buttons from 32 to 48 px would become one or two sizes, a visible change on most Epic 1 screens, proven only by review. |
+| 4 | Keep the screens' classes, add the shared ones, sizes on the screen's class, with nothing changing in appearance or behaviour (CA-65), apart from the invite panel's fuller Tab trap, a named exception Kevin approved on 2026-12-11 | **As proposed**. The alternative is uniform sizes now: primary buttons from 32 to 48 px would become one or two sizes, a visible change on most Epic 1 screens, proven only by review. |
 | 5 | Focus: all focus styling in `components.css` on classes only, with today's rings kept exactly. The account menu's 3 px sign-out warning heading stays as the one listed exception until decision 10 is settled or the menu is changed, or takes the 4 px ring now, a 1 px visible change. | **Keep the exception**, so that nothing changes |
 | 6 | A new standing rule 17, leaving rule 16's wording alone, rather than extending rule 16 | **New rule 17** |
 | 7 | How the rules are checked (CA-66, section 5.9) | **All four**: the style-test case, the boundary test over `src/ui/`, the browser-test helper, and the review question |
@@ -796,5 +798,22 @@ The branch was opened as pull request 29, with the title "SCRUM-353 Planning: ad
 | 10 | The review question should ask whether a part stores page data | Fix | Section 5.9 now asks whether any shared part stores page data, in a ref or in module state, and says that props passing page data in are expected. |
 | 11 | The Jira handoff contradicted decision 9 | Fix | Sections 4, 7, 8, 11 and the status line now record SCRUM-353, which Kevin had created on 2026-12-11. The readiness addendum says the same. |
 | 12 | Story 1.21 had no Jira key | No text change in `AGENTS.md` | The item now exists as SCRUM-353, and finding 11's fix removes the "pending" wording elsewhere. `AGENTS.md` itself never said the item was pending. |
+
+`epics.md` was reassembled with 0 problems.
+
+### Pull request 29, round 2 (2026-12-11)
+
+CodeRabbit's review of `81879a2` opened two threads. Both point to one gap: the story said nothing changes in behaviour, yet section 5.3 lets the invite panel's Tab trap bring back focus that has got outside the panel, which it does not do today. On 2026-12-11 Kevin answered "Yes, named exception".
+
+The exception is now named in every place that makes the no-change claim:
+- story 1.21's Covers line, its dialog edge case and its Limits line;
+- CA-65 in `choicesA.md` and in section 6.2;
+- the status bullet in `front.md`;
+- the readiness addendum;
+- sections 5.3, 5.7 and 8 (decision 4).
+
+Rule 17 and K26 make no such claim, so they are unchanged. The story's evidence and section 5.8 now say that a browser test covers this change, and that the DOM, accessibility-tree and computed-style comparisons do not.
+
+The second thread quoted CA-65 as open. It was reading section 6.2's copy, which still showed "(open: Kevin)". That copy now shows the rulings as applied, with a note beside it.
 
 `epics.md` was reassembled with 0 problems.
