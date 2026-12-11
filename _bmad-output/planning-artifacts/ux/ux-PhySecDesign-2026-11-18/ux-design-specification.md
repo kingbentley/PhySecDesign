@@ -86,7 +86,7 @@ Observed on the running prototype at 1440 × 900, 820 × 1180 and 390 × 844 on 
 | A11 | The phone properties panel is a side drawer with its own scroll inside the page. | [Phone properties](audit/prototype-phone-390-properties.png) | Nested scrolling is awkward by touch, and the map is cut to a strip. | Medium |
 | A12 | An "Align plan" hint and plan handles show on every load, including on phones. | [Phone](audit/prototype-phone-390.png) | A technician could move the plan by accident. Alignment should be a deliberate desktop action. | Medium |
 
-Not yet present in any form, and designed in this document: the shared project and its save states, the Design and Installation views, the existing-site survey, inventory import and placement, planned actions and work scope, checklists and test results, issues, closets and ports, inter-floor runs, issued designs, closeout, warranties and service visits, and the reliability period.
+Not yet present in any form, and designed in this document: the shared project and its save states, the Design and Install views, the existing-site survey, inventory import and placement, planned actions and work scope, checklists and test results, issues, closets and ports, inter-floor runs, issued designs, closeout, warranties and service visits, and the reliability period.
 
 ## 5. Information architecture
 
@@ -99,7 +99,7 @@ Not yet present in any form, and designed in this document: the shared project a
 | Property | Property name, with a switcher back to the project list. | FR-1 |
 | Work scope chip | Scope name and state: In progress, Completed, or Closed with outstanding items. A service scope carries a "Service" label. | FR-32, FR-45, FR-65 |
 | Issued design chip | "Issued: Rev B, 12 Nov" or "Not issued", opening the reference. Approval state shows separately as Approved, Bypassed or Awaiting decision. Current never implies approved. | FR-61 |
-| View switch | Design or Installation. A view preference only; it grants nothing. | FR-2 |
+| View switch | Design or Install. A view preference only; it grants nothing. The PRD calls the second view Installation; the interface labels it Install, which is short enough to stay on one line in the header. | FR-2 |
 | Save status | Saving, Saved, Unsaved or Conflict, with a count. Opens the list of pending and conflicting items. | FR-21, NFR-2 |
 | Account menu | Amended for 1.2. The signed-in user's name and their role in this project, with My account and Sign out. Administrators also see Administration. A Viewer sees a "View only" chip. | FR-67–69 |
 | Members and reviewer links | Amended for 1.2. Who belongs to this project and in which role (managed by administrators), and reviewer links, which Editors create, copy, replace and revoke. | FR-24, FR-68 |
@@ -122,13 +122,13 @@ Not yet present in any form, and designed in this document: the shared project a
 
 ### 5.3 View and basis are two separate controls
 
-The PRD has two ideas that could be confused: the Design and Installation views (FR-2) and the Current installation, Proposed design and Changes views (FR-41).
+The PRD has two ideas that could be confused: the Design and Install views (FR-2, where the second is called Installation) and the Current installation, Proposed design and Changes views (FR-41).
 
 **Proposed.**
 
-- **View** (in the frame) chooses the tools. Design shows drafting and analysis tools. Installation shows recording tools and the issued reference.
+- **View** (in the frame) chooses the tools. Design shows drafting and analysis tools. Install shows recording tools and the issued reference.
 - **Basis** (on the map and at the top of every schedule and result) chooses the population: Current installation, Proposed design, or Changes. It is always visible as a labelled control, never implied.
-- Switching view sets a sensible default basis (Design to Proposed design, Installation to Current installation) and says so in a brief notice. The user can change basis freely in either view.
+- Switching view sets a sensible default basis (Design to Proposed design, Install to Current installation) and says so in a brief notice. The user can change basis freely in either view.
 - Hiding a layer never changes the basis or any total (FR-12, FR-41). The layer panel states this once, beside the visibility controls.
 
 ## 6. The status language
@@ -141,7 +141,7 @@ This is the centre of the design. Each family below has a fixed set of values, a
 | Placement | Placed, Awaiting placement | No marker and no coverage for Awaiting placement; a tray entry instead. | FR-57 |
 | Condition | Working, Faulty, Unknown | Small glyph on the marker: none, warning triangle, question mark. | State model |
 | Planned action | None, Retain, Relocate, Service, Replace, Remove, Add new | Corner glyph on the marker in Changes: pin, arrow, wrench, swap, cross, plus. Relocation draws an arrow from current to planned position. | FR-40 |
-| Scope category | Work now, Inspect or test only, Reference only | Text chip in lists and the inspector. Reference-only markers are drawn lighter in Installation view. | FR-45 |
+| Scope category | Work now, Inspect or test only, Reference only | Text chip in lists and the inspector. Reference-only markers are drawn lighter in Install view. | FR-45 |
 | Work recorded | Installed or not; configured or not | Two check boxes that only a person sets. Shown as facts with name and time. | FR-30 |
 | Test outcome | Pass, Fail, Not tested, Not applicable | Tick in a circle, cross in a circle, empty circle, dash. | FR-30 |
 | Follow-up flag | Needs review, Retest required, Needs definition, Needs connection review | Amber flag chip beside the check or record, linked to its cause. Never replaces the outcome. | FR-29, FR-44, FR-53 |
@@ -177,8 +177,8 @@ The three columns are kept. Changes from the prototype are marked.
 - Top left: property search. Top right: map style. Top centre: the basis control from 5.3.
 - **Tool dock, regrouped (A8).** Six slots: Select, Place (equipment types and Awaiting placement), Draw (wall, obstruction, zone, analysis boundary), Annotate (line, marker, arrow, text, dimension), Route, and Note (survey note or photo). Each group opens a short menu and remembers the last tool used. Measure joins Annotate as a temporary dimension.
 - **Analysis strip, replacing the floating card (A7).** A docked strip at the bottom left shows the active analysis, its basis, target height, sampling and status chip, with the legend. It never covers the dock or scale bar.
-- Plan alignment handles show only while the plan is unlocked and Alignment is open, and never in Installation view (A12).
-- In Installation view the map adds an **issued reference** toggle. It shows the issued position of each device as a ghost outline, with a line to the recorded position where they differ (FR-26, FR-61).
+- Plan alignment handles show only while the plan is unlocked and Alignment is open, and never in Install view (A12).
+- In Install view the map adds an **issued reference** toggle. It shows the issued position of each device as a ghost outline, with a line to the recorded position where they differ (FR-26, FR-61).
 
 **Right panel — inspector.**
 
@@ -457,7 +457,7 @@ These are the points where this document chose something the PRD leaves open. Ke
 | # | Question | Confirmed |
 | --- | --- | --- |
 | D1 | Replace the tab row's dialogs with eight full-page areas (5.2)? | Yes. Dialogs cannot hold the schedules, import review or port tables. |
-| D2 | Keep View (Design or Installation) and Basis (Current, Proposed, Changes) as two controls (5.3)? | Yes, with the view setting a default basis. One merged control would hide which population a number uses. |
+| D2 | Keep View (Design or Install) and Basis (Current, Proposed, Changes) as two controls (5.3)? | Yes, with the view setting a default basis. One merged control would hide which population a number uses. |
 | D3 | How does a device get the field shell? The PRD deliberately sets no pixel rule. | By available width as a default, with a manual switch on tablets and laptops. Phones always get the field shell, and it can place devices and record moves as NFR-3 and FR-27 require. |
 | D4 | Leave drafting tools off phones entirely (8.1)? | Yes. The acceptance matrix does not ask for them, and it removes the risk of accidental design edits on site. |
 | D5 | Regroup twelve tools into six groups (7.1)? | Yes. Worth a quick check with you on which tools you reach for most. |

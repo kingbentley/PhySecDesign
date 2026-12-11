@@ -72,7 +72,7 @@ Covers: FR-2 (views), FR-26, FR-41 (base), FR-61, UX 5.3, decision D2. Screens: 
 - The device sheet lists the device's requirements from the current issued design, not from the working draft.
 - "Compare with issued" shows issued and recorded values side by side for each field where they differ.
 - "Compare with issued" says "No differences" when there are none.
-- In Installation view the map has an issued reference toggle. When on, each device's issued position appears as a ghost outline, with a line to the recorded position where the two differ.
+- In Install view the map has an issued reference toggle. When on, each device's issued position appears as a ghost outline, with a line to the recorded position where the two differ.
 - On desktop, the inspector's Work tab shows the same sentence, requirements and "Compare with issued", in place of its "not available yet" text.
 
 **Refusals and edge cases**

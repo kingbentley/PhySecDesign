@@ -1489,15 +1489,15 @@ Covers: UX 5.1, 17.1, decisions D1 and D12, FR-2 (views), FR-21 (save status). S
 - The account menu of Epic 1 moves from the prototype header into the frame, showing the user's name and role in this project, with My account and Sign out.
 - Administrators also see Administration in the account menu.
 - A Viewer sees a "View only" chip in the frame.
-- The view switch offers Design and Installation.
-- Switching the view sets the basis (story 2.10) to Proposed design for Design and Current installation for Installation, and a brief notice says so. (CB-38 · reading)
+- The view switch offers Design and Install.
+- Switching the view sets the basis (story 2.10) to Proposed design for Design and Current installation for Install, and a brief notice says so. (CB-38 · reading)
 - The user can then change the basis.
 - "Members and reviewer links" lists who belongs to the project and each person's role.
 **Refusals and edge cases**
 - Switching the view changes no permission: a Viewer gains no editing control in either view.
 - "Members and reviewer links" offers no control to change members.
 
-Notes: Left to later stories: the areas as routes (story 3.2); managing reviewer links (story 4.11); the issued design chip filled in (story 4.12); the Installation view's recording tools (story 5.3); the archived banner (story 6.16). Members are managed in Administration (story 1.12).
+Notes: Left to later stories: the areas as routes (story 3.2); managing reviewer links (story 4.11); the issued design chip filled in (story 4.12); the Install view's recording tools (story 5.3); the archived banner (story 6.16). Members are managed in Administration (story 1.12).
 
 ### Story 3.2: Eight areas, each with its own address
 
@@ -1580,7 +1580,7 @@ Covers: UX 7.1, decision D5, audit findings A7, A8, A9, A12. Screens: S-03.
 - Layers are grouped as Equipment, Analysis, Site and Connections, each with a visibility control, with a note beside them that hiding a layer does not change totals.
 - With nothing selected, the right panel shows the floor's drawing, alignment, analysis settings and combined results.
 **Refusals and edge cases**
-- Plan alignment handles appear only while the plan is unlocked and Alignment is open, and never in the Installation view.
+- Plan alignment handles appear only while the plan is unlocked and Alignment is open, and never in the Install view.
 **Limits and values**
 - At 1440 × 900 and at 1280 × 720 the analysis strip overlaps neither the dock nor the scale bar. (CB-40 · value)
 
@@ -2213,7 +2213,7 @@ Covers: FR-2 (views), FR-26, FR-41 (base), FR-61, UX 5.3, decision D2. Screens: 
 - The device sheet lists the device's requirements from the current issued design, not from the working draft.
 - "Compare with issued" shows issued and recorded values side by side for each field where they differ.
 - "Compare with issued" says "No differences" when there are none.
-- In Installation view the map has an issued reference toggle. When on, each device's issued position appears as a ghost outline, with a line to the recorded position where the two differ.
+- In Install view the map has an issued reference toggle. When on, each device's issued position appears as a ghost outline, with a line to the recorded position where the two differ.
 - On desktop, the inspector's Work tab shows the same sentence, requirements and "Compare with issued", in place of its "not available yet" text.
 
 **Refusals and edge cases**
@@ -5363,7 +5363,7 @@ Generated from each story's Covers line. Where a requirement is split, the first
 
 | ID | Story | Choice | Alternative | Why | Kevin's decision |
 | --- | --- | --- | --- | --- | --- |
-| CB-38 | 3.1 | Until field recording exists, the Installation view only sets the default basis | Hide the view switch until Epic 5 | UX 5.3 describes the switch as a change of emphasis, not of permission | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
+| CB-38 | 3.1 | Until field recording exists, the Install view only sets the default basis | Hide the view switch until Epic 5 | UX 5.3 describes the switch as a change of emphasis, not of permission | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
 | CB-39 | 3.3 | Approval state has five values: Approved, Changes requested, Bypassed, Awaiting decision, No review | Three values, without Changes requested and No review | FR-23 to FR-25 allow a request for changes and a design with no reviewer; the UX status table lists no approval family | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
 
 *Epic 4: Design, estimate and issue (20)*

@@ -663,15 +663,15 @@ Covers: UX 5.1, 17.1, decisions D1 and D12, FR-2 (views), FR-21 (save status). S
 - The account menu of Epic 1 moves from the prototype header into the frame, showing the user's name and role in this project, with My account and Sign out.
 - Administrators also see Administration in the account menu.
 - A Viewer sees a "View only" chip in the frame.
-- The view switch offers Design and Installation.
-- Switching the view sets the basis (story 2.7a) to Proposed design for Design and Current installation for Installation, and a brief notice says so. (CB-38)
+- The view switch offers Design and Install.
+- Switching the view sets the basis (story 2.7a) to Proposed design for Design and Current installation for Install, and a brief notice says so. (CB-38)
 - The user can then change the basis.
 - "Members and reviewer links" lists who belongs to the project and each person's role.
 **Refusals and edge cases**
 - Switching the view changes no permission: a Viewer gains no editing control in either view.
 - "Members and reviewer links" offers no control to change members.
 
-Notes: Left to later stories: the areas as routes (story 3.1b); managing reviewer links (story 4.7b); the issued design chip filled in (story 4.8a); the Installation view's recording tools (story 5.2); the archived banner (story 6.11). Members are managed in Administration (story 1.8c).
+Notes: Left to later stories: the areas as routes (story 3.1b); managing reviewer links (story 4.7b); the issued design chip filled in (story 4.8a); the Install view's recording tools (story 5.2); the archived banner (story 6.11). Members are managed in Administration (story 1.8c).
 
 ### Story 3.1b: Eight areas, each with its own address
 
@@ -754,7 +754,7 @@ Covers: UX 7.1, decision D5, audit findings A7, A8, A9, A12. Screens: S-03.
 - Layers are grouped as Equipment, Analysis, Site and Connections, each with a visibility control, with a note beside them that hiding a layer does not change totals.
 - With nothing selected, the right panel shows the floor's drawing, alignment, analysis settings and combined results.
 **Refusals and edge cases**
-- Plan alignment handles appear only while the plan is unlocked and Alignment is open, and never in the Installation view.
+- Plan alignment handles appear only while the plan is unlocked and Alignment is open, and never in the Install view.
 **Limits and values**
 - At 1440 × 900 and at 1280 × 720 the analysis strip overlaps neither the dock nor the scale bar. (CB-40)
 
