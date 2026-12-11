@@ -671,7 +671,7 @@ Covers: UX 5.1, 17.1, decisions D1 and D12, FR-2 (views), FR-21 (save status). S
 - Switching the view changes no permission: a Viewer gains no editing control in either view.
 - "Members and reviewer links" offers no control to change members.
 
-Notes: Left to later stories: the areas as routes (story 3.1b); managing reviewer links (story 4.7b); the issued design chip filled in (story 4.8a); the Installation view's recording tools (story 5.2); the archived banner (story 6.11). Members are managed in Administration (story 1.8c).
+Notes: Uses the shared classes and components of story 1.10g under standing rule 17; a part this story adds becomes shared only when a second screen needs it. Left to later stories: the areas as routes (story 3.1b); managing reviewer links (story 4.7b); the issued design chip filled in (story 4.8a); the Installation view's recording tools (story 5.2); the archived banner (story 6.11). Members are managed in Administration (story 1.8c).
 
 ### Story 3.1b: Eight areas, each with its own address
 
@@ -711,7 +711,7 @@ Covers: UX section 6, NFR-3.
 - The incomplete-total component is never styled as a pass.
 - Two different families are never combined into one badge.
 
-Notes: The component takes its colours from the status tokens of story 1.10f and adds any it needs as tokens. Left to later stories, which use these components: totals with unknown inputs (story 4.4 and story 4.5); approval states (story 4.6c); condition on devices (story 6.1).
+Notes: The component takes its colours from the status tokens of story 1.10f and adds any it needs as tokens. It follows standing rule 17: its chip takes its look from the shared `ui-chip` class of story 1.10g. Whether the Epic 1 chips (account, role, two-step state, activity marks) move onto the status component is decided in this story's spec. This story alone owns which statuses exist and what they mean; story 1.10g builds no status component. Left to later stories, which use these components: totals with unknown inputs (story 4.4 and story 4.5); approval states (story 4.6c); condition on devices (story 6.1).
 
 ### Story 3.3: Readable text, contrast, targets and focus
 
@@ -736,7 +736,7 @@ Covers: NFR-3, UX section 10, audit findings A2, A3, A5, A6.
 - The text contrast measurements are recorded for every screen that exists at this story.
 - The marker, icon and focus-ring contrast measurements are recorded against both the plan and aerial imagery.
 
-Notes: Colours are changed through the theme tokens of story 1.10f: a failing text colour is fixed by changing a token's value, and near-duplicate colours, including the prototype's `--mint` and `--muted`, are merged into one token each. Left to later stories: the 44 px touch targets of the field shell (story 5.1a). Screens added later meet these rules under standing rule 5. The axe checks of standing rule 15 cover each new screen from story 1.2 on; this story makes the full pass, including the prototype's existing screens.
+Notes: Colours are changed through the theme tokens of story 1.10f: a failing text colour is fixed by changing a token's value, and near-duplicate colours, including the prototype's `--mint` and `--muted`, are merged into one token each. Its focus, label and error-naming fixes are made through the shared focus rule and the shared `Field` of story 1.10g where they apply. The sizes this story requires are minimums; where a screen's size rule falls below a minimum, it is raised on that screen's class or in the shared class, as the story's spec decides. Left to later stories: the 44 px touch targets of the field shell (story 5.1a). Screens added later meet these rules under standing rule 5. The axe checks of standing rule 15 cover each new screen from story 1.2 on; this story makes the full pass, including the prototype's existing screens.
 
 ### Story 3.4: Plan workspace regrouped
 
@@ -758,7 +758,7 @@ Covers: UX 7.1, decision D5, audit findings A7, A8, A9, A12. Screens: S-03.
 **Limits and values**
 - At 1440 × 900 and at 1280 × 720 the analysis strip overlaps neither the dock nor the scale bar. (CB-40)
 
-Notes: Left to later stories: attention marks on floors (story 5.9b); Awaiting placement in Place and the left panel (story 6.4); the annotation tools in the Annotate group (story 7.4).
+Notes: Uses the shared classes and components of story 1.10g under standing rule 17; a part this story adds becomes shared only when a second screen needs it. Left to later stories: attention marks on floors (story 5.9b); Awaiting placement in Place and the left panel (story 6.4); the annotation tools in the Annotate group (story 7.4). Parts this story introduces, such as the tool menu and the layers tree, are not shared in advance.
 
 ### Story 3.5: Equipment as a full page
 
@@ -785,7 +785,7 @@ Covers: FR-8, FR-68 (Viewer export), NFR-6, audit finding A1. Screens: S-08.
 - Search and filter results appear within 1 second on the fixture.
 - While the table is scrolled from its first row to its last, no main-thread task lasts longer than 200 ms. (CB-42)
 
-Notes: Left to later stories: the tabbed side panel (story 3.6); Historical filled by cancelled and corrected records (story 4.9) and removed devices (story 6.8a); Awaiting placement (story 6.4); multi-select for bulk cleanup (story 6.5); the Doors and gates tab (story 7.3).
+Notes: Uses the shared classes and components of story 1.10g under standing rule 17; a part this story adds becomes shared only when a second screen needs it. Left to later stories: the tabbed side panel (story 3.6); Historical filled by cancelled and corrected records (story 4.9) and removed devices (story 6.8a); Awaiting placement (story 6.4); multi-select for bulk cleanup (story 6.5); the Doors and gates tab (story 7.3).
 
 ### Story 3.6: Device inspector with tabs
 
@@ -804,4 +804,4 @@ Covers: UX 7.2. Screens: S-04.
 - Work and Checks each say plainly that the feature is not available yet.
 - The device menu offers Delete draft where story 2.11b allows it, and otherwise the "Why can't I delete this?" link.
 
-Notes: Left to later stories: the other device-menu actions (story 4.9 and story 6.8a); the Work tab, filled with marks (story 5.3a), the planned action (story 6.6a) and port assignments (story 7.5a); the Checks tab (story 5.4a and story 5.5a); flag chips in the header (story 5.6a); condition in the header (story 6.1).
+Notes: Uses the shared classes and components of story 1.10g under standing rule 17; a part this story adds becomes shared only when a second screen needs it. Left to later stories: the other device-menu actions (story 4.9 and story 6.8a); the Work tab, filled with marks (story 5.3a), the planned action (story 6.6a) and port assignments (story 7.5a); the Checks tab (story 5.4a and story 5.5a); flag chips in the header (story 5.6a); condition in the header (story 6.1). Parts this story introduces, such as the inspector's tabs, are not shared in advance.
