@@ -31,7 +31,7 @@
   done_checkpoint: true
   invoke_dev_with: >-
     Frozen 2026-12-11 on the rulings; ready-for-dev. Static check base 1b92e24 unless the brief names another. Builds to D-2 (Kevin's), D-3, D-4, D-5, D-6, D-12, D-13. Needs spec 2. Edits declaration values
-    only, by the D-13 exception; whole diff read against the map; static check 0. Browser files browser-tests/signin.spec.mjs, browser-tests/setup.spec.mjs, browser-tests/session-in-place.spec.mjs, browser-tests/account.spec.mjs, browser-tests/account-state.spec.mjs, browser-tests/pending-input.spec.mjs, browser-tests/two-step-required.spec.mjs, browser-tests/reset-page.spec.mjs each project alone.
+    only, by the D-13 exception; whole diff read against the map; static check 0. Browser files browser-tests/signin.spec.mjs, browser-tests/setup.spec.mjs, browser-tests/session-in-place.spec.mjs, browser-tests/account.spec.mjs, browser-tests/account-state.spec.mjs, browser-tests/pending-input.spec.mjs, browser-tests/two-step-required.spec.mjs, browser-tests/reset-page.spec.mjs, each project alone.
 - id: "4"
   title: Convert My account and the invitation pages
   description: >-
@@ -39,7 +39,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Frozen 2026-12-11 on the rulings; ready-for-dev. Static check base 1b92e24 unless the brief names another. Builds to D-3, D-4, D-5, D-13. Needs spec 3. Static check 0. Browser files browser-tests/account.spec.mjs, browser-tests/two-step.spec.mjs, browser-tests/second-step.spec.mjs, browser-tests/invitation.spec.mjs, browser-tests/users-invite.spec.mjs, browser-tests/recover.spec.mjs, browser-tests/reset-page.spec.mjs each project alone.
+    Frozen 2026-12-11 on the rulings; ready-for-dev. Static check base 1b92e24 unless the brief names another. Builds to D-3, D-4, D-5, D-13. Needs spec 3. Static check 0. Browser files browser-tests/account.spec.mjs, browser-tests/two-step.spec.mjs, browser-tests/second-step.spec.mjs, browser-tests/invitation.spec.mjs, browser-tests/users-invite.spec.mjs, browser-tests/recover.spec.mjs, browser-tests/reset-page.spec.mjs, each project alone.
 - id: "5"
   title: Convert Administration and Activity
   description: >-
@@ -48,7 +48,7 @@
   done_checkpoint: true
   invoke_dev_with: >-
     Frozen 2026-12-11 on the rulings; ready-for-dev. Static check base 1b92e24 unless the brief names another. Builds to D-3, D-4, D-5, D-13. Needs spec 4. Check every row's media context against the map.
-    Static check 0. Browser files browser-tests/administration.spec.mjs, browser-tests/user-detail.spec.mjs, browser-tests/user-detail-security.spec.mjs, browser-tests/users-links.spec.mjs, browser-tests/admin-projects.spec.mjs, browser-tests/project-members.spec.mjs, browser-tests/membership.spec.mjs, browser-tests/activity.spec.mjs each project alone.
+    Static check 0. Browser files browser-tests/administration.spec.mjs, browser-tests/user-detail.spec.mjs, browser-tests/user-detail-security.spec.mjs, browser-tests/users-links.spec.mjs, browser-tests/admin-projects.spec.mjs, browser-tests/project-members.spec.mjs, browser-tests/membership.spec.mjs, browser-tests/activity.spec.mjs, each project alone.
 - id: "6"
   title: Convert Settings and the projects pages
   description: >-
