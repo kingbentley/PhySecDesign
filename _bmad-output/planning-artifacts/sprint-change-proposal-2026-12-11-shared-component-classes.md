@@ -500,7 +500,7 @@ Notes: Built right after story 1.10f merges and before story 1.10b (Kevin, 2026-
 
 ### 6.2 Epics: choices (`choicesA.md`, after CA-61)
 
-The rationales name stories by their published numbers, because the assembler copies a choice's rationale without renumbering it. CA-64 is recorded with Kevin's ruling. The others are open until Kevin rules on the proposal.
+The rationales name stories by their published numbers, because the assembler copies a choice's rationale without renumbering it. All five now carry Kevin's rulings of 2026-12-11, as the note below the list says.
 
 ```text
 CA-62 | 1.10g | decide | One stylesheet, `src/theme/components.css`, imported in `main.jsx` right after the token file, holding `ui-` classes for buttons (primary, secondary, quiet, danger, danger outline, link), fields, chips (shape only), panels, notices, alerts and dialogs, and all focus styling on classes only (`ui-focus-ring`, `ui-focus-target`), with the 3 px sign-out warning heading as the one listed exception; no sizes; tables, layouts, the account menu's popover and the pending-changes bar left out | Plain names such as `.button`; sizes in the shared classes now | The prototype already defines `.button`, `.primary`, `.secondary`, `.danger` and `.field-hint`; sizes differ between screens and no token names them (proposal 2026-12-11, sections 2.5 and 5.2) | Yes (Kevin, sprint change proposal on shared component classes, 2026-12-11)
@@ -521,7 +521,7 @@ This is the text of section 5.9, numbered 17. In `front.md` the rule is written 
 `front.md`, a status bullet after "Theme tokens added (K25)":
 
 ```markdown
-- **Shared classes and components added (K26):** on 2026-12-11 Kevin approved the [sprint change proposal on shared component classes](../../sprint-change-proposal-2026-12-11-shared-component-classes.md), having ruled on 2026-12-11 on its scope (classes plus stateless components), on what "stateless" means, on sharing only what repeats, and on its placement. Story 1.10g gives every Epic 1 screen shared `ui-` classes and shared stateless components with no change in appearance or behaviour, apart from one approved exception, the invite panel's fuller Tab trap; standing rule 17 binds later stories; the Notes of story 1.10f and of story 3.1a to story 3.6 were adjusted. Choices CA-62 to CA-66 carry Kevin's rulings. No story was renumbered.
+- **Shared classes and components added (K26):** on 2026-12-11 Kevin approved the [sprint change proposal on shared component classes](../../sprint-change-proposal-2026-12-11-shared-component-classes.md), having ruled on 2026-12-11 on its scope (classes plus stateless components), on what "stateless" means, on sharing only what repeats, and on its placement. Story 1.10g gives the screens of story 1.2 to story 1.10a and the account menu shared `ui-` classes and shared stateless components with no change in appearance or behaviour, apart from one approved exception, the invite panel's fuller Tab trap; standing rule 17 binds later stories; the Notes of story 1.10f and of story 3.1a to story 3.6 were adjusted. Choices CA-62 to CA-66 carry Kevin's rulings. No story was renumbered.
 ```
 
 `back.md`, a history line after the theme-tokens line:
@@ -817,3 +817,11 @@ Rule 17 and K26 make no such claim, so they are unchanged. The story's evidence 
 The second thread quoted CA-65 as open. It was reading section 6.2's copy, which still showed "(open: Kevin)". That copy now shows the rulings as applied, with a note beside it.
 
 `epics.md` was reassembled with 0 problems.
+
+### Pull request 29, round 3 (2026-12-11)
+
+CodeRabbit's review of `b04c16f` opened two wording threads, both fixed:
+- **Scope.** The `front.md` status bullet, published as `epics.md` line 28, said story 1.21 covers "every Epic 1 screen". It covers the screens of stories 1.2 to 1.15 and the account menu; later Epic 1 screens come under rule 17. The bullet, the same sentence in the readiness addendum, and section 6.4's copy now say so.
+- **Section 6.2's introduction** still said that every choice but CA-64 was open. It now says that all five carry Kevin's rulings.
+
+No other "every Epic 1 screen", and no "open" left behind from before the approval, was found in the proposal, K26, the readiness addendum, the UX row or `AGENTS.md`. `epics.md` was reassembled with 0 problems.

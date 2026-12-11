@@ -145,7 +145,7 @@ The assembler reports 0 problems: 11 epics and 176 stories. Tracking gains one l
 
 On 2026-12-11 Kevin approved the [sprint change proposal on shared component classes](sprint-change-proposal-2026-12-11-shared-component-classes.md) with Claude's recommendations, after ruling earlier that day on its scope, on what "stateless" means, on sharing only what repeats and on its placement. It adds:
 
-- story 1.21, which gives every Epic 1 screen shared `ui-` classes and shared stateless components with no change in appearance or behaviour, apart from one approved exception, the invite panel's fuller Tab trap;
+- story 1.21, which gives the screens of stories 1.2 to 1.15 and the account menu shared `ui-` classes and shared stateless components with no change in appearance or behaviour, apart from one approved exception, the invite panel's fuller Tab trap;
 - standing rule 17;
 - architecture K26 (version 3.4);
 - a row in UX section 11;
