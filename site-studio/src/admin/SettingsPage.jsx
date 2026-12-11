@@ -20,7 +20,9 @@ import './settings.css';
 // `administrator_only` (the standard user's text, then the session read), a lost session (story
 // 1.6's dialog) and `account_changed` (the session read) as the Activity and Projects sections
 // handle them. When a dialog over the page closes as the same account (`refresh`), the settings are
-// read again and replace only the groups holding nothing entered, so entered values are kept.
+// read again and replace only the groups holding nothing entered, so entered values are kept. A save
+// lost to an ended session reads "Not saved: " and the refusal's message, and that line stays through
+// the read after the same account signs back in.
 //
 // Three groups, Installation, Sign-in and Maps, each its own form with its own Save and its own status
 // line (`role="status"`), each sending only its own save with its own version (D-2, D-14; never one
@@ -223,7 +225,14 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
         const next = {};
         for (const group of ['installation', 'signIn', 'maps']) {
           const shown = current?.[group];
-          next[group] = merge && shown && (shown.busy || isEntered(group, shown)) ? shown : groupFrom(group, settings[group]);
+          if (merge && shown && (shown.busy || isEntered(group, shown))) {
+            next[group] = shown;
+          } else {
+            // A save's line kept through an ended session (`kept`, below) stays over the values read
+            // after the sign-in, once: a later read replaces it as it replaces any other line.
+            const fresh = groupFrom(group, settings[group]);
+            next[group] = merge && shown?.status?.kept ? { ...fresh, status: { message: shown.status.message } } : fresh;
+          }
         }
         return next;
       });
@@ -348,7 +357,9 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
         return;
       }
       case 'signedOut':
-        patchGroup(group, { status: lost ? { message: lost } : null });
+        // The session-ended dialog took the refusal: "Not saved: " and the refusal's own message, kept
+        // by the read after the same account signs back in (Kevin, 2026-12-11; Settings only).
+        patchGroup(group, { status: lost ? { message: lost } : { message: notSaved(result.message), kept: true } });
         return;
       default:
         patchGroup(group, { status: { message: result.message } });
@@ -385,6 +396,8 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
     const shown = groupsNow.current?.maps;
     if (!shown || busy.current.maps) return;
     busy.current.maps = true;
+    // The key field as it is when the removal is sent: a key entered while it is on its way stays.
+    const sent = { key: shown.fields.key };
     patchGroup('maps', { busy: true, errors: {}, status: null });
     let result;
     try {
@@ -393,7 +406,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
       busy.current.maps = false;
       if (live.current) patchGroup('maps', { busy: false });
     }
-    await settle('maps', result, { key: groupsNow.current?.maps.fields.key ?? '' });
+    await settle('maps', result, sent);
     if (live.current && result.kind !== 'invalid') requestFocus({ remove: true });
   }
 

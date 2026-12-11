@@ -144,10 +144,12 @@ export function readOutcome(status, body, schema) {
  * - `{ kind: 'adminOnly', message }` and `{ kind: 'accountChanged', message }`: "Not saved: " and the
  *   refusal's message, then the session read;
  * - `{ kind: 'refused', message }`: "Not saved: " and any other known refusal's message
- *   (`deployment_key_missing`, `deployment_key_mismatch`, `updating`, `internal_error`, an
- *   `invalid_input` on no field of the group);
- * - `{ kind: 'noAnswer' }`: a refusal with no known code, or a success that is not the declared reply:
- *   it is not known whether the save was made (D-12, wording.md).
+ *   (`deployment_key_missing`, `deployment_key_mismatch`, `updating`, an `invalid_input` on no field
+ *   of the group);
+ * - `{ kind: 'noAnswer' }`: a refusal with no known code, `internal_error` (the router answers it
+ *   when a committed save's reply fails its schema, as `projectsClient.js` reads it; Kevin,
+ *   2026-12-11), or a success that is not the declared reply: it is not known whether the save was
+ *   made (D-12, wording.md).
  */
 export function saveOutcome(group, status, body, schema) {
   if (status >= 200 && status < 300) {
@@ -157,7 +159,7 @@ export function saveOutcome(group, status, body, schema) {
   }
   const error = errorOf(body);
   const { code } = error;
-  if (!isKnownCode(code)) return { kind: 'noAnswer' };
+  if (!isKnownCode(code) || code === 'internal_error') return { kind: 'noAnswer' };
   switch (code) {
     case 'settings_changed':
       return { kind: 'stale' };

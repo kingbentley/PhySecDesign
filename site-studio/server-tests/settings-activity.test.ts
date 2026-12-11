@@ -31,9 +31,11 @@ async function saved(
   expectedCode?: string,
   env: Env = who.installed.env,
 ): Promise<void> {
+  // Every refusal names the code it expects (whole-story review P4), so no other refusal passes.
+  if (status !== 200 && expectedCode === undefined) throw new Error(`a refusal of ${path} names no expected code`);
   const response = await post(env, path, { accountId: who.accountId, ...body }, { cookies: who.cookies });
   const code = response.status === 200 ? null : ((await response.json()) as { error: { code: string } }).error.code;
-  expect([path, response.status, code]).toEqual([path, status, status === 200 ? null : (expectedCode ?? expect.any(String))]);
+  expect([path, response.status, code]).toEqual([path, status, status === 200 ? null : expectedCode]);
 }
 
 function settingsEntries(who: GateBrowser): Promise<ActivityEntry[]> {
@@ -56,15 +58,15 @@ describe("every settings entry (criterion 11; D-11)", () => {
     // Installation: a rename and a new address (two entries); then the same values (none); then a stale save (none).
     await saved(admin, installation, { version: 1, installationName: "Acme Surveys", publicAddress: ADDRESS });
     await saved(admin, installation, { version: 2, installationName: "Acme Surveys", publicAddress: ADDRESS });
-    await saved(admin, installation, { version: 1, installationName: NAME, publicAddress: ORIGIN }, 409);
+    await saved(admin, installation, { version: 1, installationName: NAME, publicAddress: ORIGIN }, 409, "settings_changed");
     // A refused address (none).
-    await saved(admin, installation, { version: 2, installationName: NAME, publicAddress: "http://survey.example.test" }, 400);
+    await saved(admin, installation, { version: 2, installationName: NAME, publicAddress: "http://survey.example.test" }, 400, "invalid_input");
 
     // Sign-in: every value (three entries); then the period alone (one); then the same values (none); then out of bounds (none).
     await saved(admin, signIn, { version: 1, sessionIdleMinutes: 480, invitationDays: 1, standardUsersCreate: true });
     await saved(admin, signIn, { version: 2, sessionIdleMinutes: 90, invitationDays: 1, standardUsersCreate: true });
     await saved(admin, signIn, { version: 3, sessionIdleMinutes: 90, invitationDays: 1, standardUsersCreate: true });
-    await saved(admin, signIn, { version: 3, sessionIdleMinutes: 14, invitationDays: 1, standardUsersCreate: true }, 400);
+    await saved(admin, signIn, { version: 3, sessionIdleMinutes: 14, invitationDays: 1, standardUsersCreate: true }, 400, "invalid_input");
     // Creation turned off again (one).
     await saved(admin, signIn, { version: 3, sessionIdleMinutes: 90, invitationDays: 1, standardUsersCreate: false });
 
@@ -79,7 +81,7 @@ describe("every settings entry (criterion 11; D-11)", () => {
     await saved(admin, maps, { version: 2, googleMapsKey: second });
     await saved(admin, maps, { version: 3, googleMapsKey: null });
     await saved(admin, maps, { version: 4, googleMapsKey: first });
-    await saved(admin, maps, { version: 1, googleMapsKey: second }, 409);
+    await saved(admin, maps, { version: 1, googleMapsKey: second }, 409, "settings_changed");
 
     const entries = await settingsEntries(admin);
     const words = entries.map((entry) => describeEntry(entry, (iso) => iso));
