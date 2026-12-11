@@ -883,6 +883,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "settingsInstallation",
       // Story 1.15, spec 1 (D-2): the settings read.
       "settingsRead",
+      // Story 1.15, spec 3 (D-2): the Sign-in group's save.
+      "settingsSignIn",
       "setupAttempt",
       "setupState",
       "signAccountOut",
@@ -997,6 +999,15 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         version: 1,
         installationName: "Acme Surveys",
         publicAddress: "https://survey.example.test",
+      }),
+      // Story 1.15, spec 3 (D-2): the Sign-in group's save, changing the invitation life and project
+      // creation; the period is kept, so it deletes no session and every later fixture's sessions stay live.
+      settingsSignIn: async () => ({
+        gate: gateInputFor("settingsSignIn", live.cookies, { account: live.done.account.id }),
+        version: 1,
+        sessionIdleMinutes: 1440,
+        invitationDays: 14,
+        standardUsersCreate: true,
       }),
       createProject: async () => ({ gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Head office" }),
       projectRecord: async () => {

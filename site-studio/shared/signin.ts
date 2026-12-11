@@ -42,8 +42,9 @@ export const SIGNIN_TICKET_TTL_MS = 5 * 60_000;
 export const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 export const SESSION_MAX_AGE_MS = SESSION_MAX_AGE_SECONDS * 1000;
 /**
- * A session also ends 24 hours after its last counted use (story 1.6, D-2, CA-18): it is live only
- * while `now < expires_at` and `now < last_used_at + IDLE_LIMIT_MS`.
+ * A session also ends the session period after its last counted use (story 1.6, D-2, CA-18): it is
+ * live only while `now < expires_at` and `now < last_used_at + period`. The period is the stored
+ * setting (story 1.15, D-5); this constant, 24 hours, is its default when none is saved.
  */
 export const IDLE_LIMIT_MS = 24 * 60 * 60_000;
 /** The marker lasts 1 year and is renewed at each sign-in (D-3). */

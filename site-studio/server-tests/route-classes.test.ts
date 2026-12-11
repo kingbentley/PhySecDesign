@@ -95,6 +95,8 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   settings: "administratorOnly",
   // Story 1.15, spec 2 (D-2): the Installation group's save.
   settingsInstallation: "administratorOnly",
+  // Story 1.15, spec 3 (D-2): the Sign-in group's save.
+  settingsSignIn: "administratorOnly",
 };
 
 /** The input keys that would name an actor (criterion 17): the actor comes only from the gate (D-8). */
@@ -219,6 +221,8 @@ describe("the route classes (story 1.8, D-3)", () => {
       "projectMemberRole",
       // Story 1.15, spec 2 (D-2): the Installation group's save is bound to the page's account.
       "settingsInstallation",
+      // Story 1.15, spec 3 (D-2): the Sign-in group's save is bound to the page's account.
+      "settingsSignIn",
       "signOutOthers",
     ]);
     expect(misplacedFields(ROUTE_LIST)).toEqual([]);

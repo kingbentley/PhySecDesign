@@ -9,6 +9,8 @@ import {
   type SettingChange,
   type SettingsInstallationReply,
   type SettingsReadReply,
+  type SettingsSignInReply,
+  type SignInGroup,
 } from "../../shared/settings";
 import type { Actor } from "../../shared/actor";
 import { OperationRefusal } from "../objects/ObjectBase";
@@ -43,8 +45,8 @@ import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 //   `changes: []`, raises no version and writes no entry). Otherwise they write the values, raise the
 //   group's version (writing the `installation_settings` row with the other groups' defaults if absent)
 //   and append one `setting_changed` entry per changed value at the deciding time, the gate's actor
-//   acting, marked `viaAdministration` (D-11). Spec 2 adds the Installation save; specs 3 and 5 the
-//   Sign-in and Maps saves.
+//   acting, marked `viaAdministration` (D-11). Spec 2 adds the Installation save, spec 3 the Sign-in save
+//   and spec 5 the Maps save.
 // - `idleMinutes`, `invitationDays` and `standardUsersCreate` are synchronous, for a caller inside its
 //   own step, and answer the default when no row is saved. No value is cached between requests: each
 //   call reads the row.
@@ -139,13 +141,18 @@ export class SettingsStore {
     const row = this.row();
     return {
       installation,
-      signIn: {
-        version: row.sign_in_version,
-        sessionIdleMinutes: row.session_idle_minutes,
-        invitationDays: row.invitation_days,
-        standardUsersCreate: row.standard_users_create === 1,
-      },
+      signIn: this.signInGroup(row),
       maps: { version: row.maps_version, googleMapsKey: this.secretState("google_maps_key") },
+    };
+  }
+
+  /** The Sign-in group as stored (D-5, D-6, D-7): the saved row's values and version, or the defaults. */
+  private signInGroup(row: InstallationSettingsRow = this.row()): SignInGroup {
+    return {
+      version: row.sign_in_version,
+      sessionIdleMinutes: row.session_idle_minutes,
+      invitationDays: row.invitation_days,
+      standardUsersCreate: row.standard_users_create === 1,
     };
   }
 
@@ -188,6 +195,47 @@ export class SettingsStore {
     this.raiseVersion("installation_version");
     this.recordChanges(changes, actor, decideAt);
     return { installation: this.installationGroup(), changes };
+  }
+
+  /**
+   * Saves the Sign-in group (spec 3; D-2, D-5, D-6, D-7, D-11, D-12): the session period in whole
+   * minutes, the invitation life in whole days and whether standard users may create projects, each
+   * within the route's bounds. Refuses, writing nothing, `settings_changed` for a version other than
+   * the stored one; the group has no rule beyond the route's schema. Compares the values with the
+   * stored ones: no change answers the group and `changes: []`, raising no version and writing no
+   * entry. Otherwise writes the values (the row with the other groups' defaults if none is saved),
+   * raises `sign_in_version` and appends one `setting_changed` entry per changed value at `decideAt`,
+   * in field order. Answers the group as stored and the changes. Writes no session row: the operation
+   * ends the sessions a lengthened period must not revive through the sign-in store, in the same step
+   * (D-5). Synchronous: call it in the operation's deciding step, after the gate admitted `actor`.
+   */
+  saveSignIn(
+    input: { version: number; sessionIdleMinutes: number; invitationDays: number; standardUsersCreate: boolean },
+    actor: Actor,
+    decideAt: number,
+  ): SettingsSignInReply {
+    const current = this.signInGroup();
+    if (input.version !== current.version) throw new OperationRefusal("settings_changed");
+    const changes: SettingChange[] = [];
+    if (input.sessionIdleMinutes !== current.sessionIdleMinutes) {
+      changes.push({ setting: "session_idle_minutes", from: current.sessionIdleMinutes, to: input.sessionIdleMinutes });
+    }
+    if (input.invitationDays !== current.invitationDays) {
+      changes.push({ setting: "invitation_days", from: current.invitationDays, to: input.invitationDays });
+    }
+    if (input.standardUsersCreate !== current.standardUsersCreate) {
+      changes.push({ setting: "standard_users_create", from: current.standardUsersCreate, to: input.standardUsersCreate });
+    }
+    if (changes.length === 0) return { signIn: current, changes };
+    this.raiseVersion("sign_in_version");
+    this.sql.exec(
+      `UPDATE ${INSTALLATION_SETTINGS_TABLE} SET session_idle_minutes = ?, invitation_days = ?, standard_users_create = ? WHERE id = 1`,
+      input.sessionIdleMinutes,
+      input.invitationDays,
+      input.standardUsersCreate ? 1 : 0,
+    );
+    this.recordChanges(changes, actor, decideAt);
+    return { signIn: this.signInGroup(), changes };
   }
 
   /**

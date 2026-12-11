@@ -211,6 +211,17 @@ export const installationGroupReply = z
   .strict();
 export type InstallationGroup = z.infer<typeof installationGroupReply>;
 
+/** The Sign-in group as stored (D-5, D-6, D-7): its version, the session period, the invitation life and project creation. */
+export const signInGroupReply = z
+  .object({
+    version: settingsVersionField,
+    sessionIdleMinutes: sessionIdleMinutesField,
+    invitationDays: invitationDaysField,
+    standardUsersCreate: standardUsersCreateField,
+  })
+  .strict();
+export type SignInGroup = z.infer<typeof signInGroupReply>;
+
 /**
  * The settings read's reply (D-2, D-10): each group's values and version; each secret null or its
  * state, never the key or its ciphertext.
@@ -218,14 +229,7 @@ export type InstallationGroup = z.infer<typeof installationGroupReply>;
 export const settingsReadReply = z
   .object({
     installation: installationGroupReply,
-    signIn: z
-      .object({
-        version: settingsVersionField,
-        sessionIdleMinutes: sessionIdleMinutesField,
-        invitationDays: invitationDaysField,
-        standardUsersCreate: standardUsersCreateField,
-      })
-      .strict(),
+    signIn: signInGroupReply,
     maps: z.object({ version: settingsVersionField, googleMapsKey: savedSecretState.nullable() }).strict(),
   })
   .strict();
@@ -283,3 +287,22 @@ export const settingsInstallationReply = z
   .object({ installation: installationGroupReply, changes: z.array(settingChangeReply).max(2) })
   .strict();
 export type SettingsInstallationReply = z.infer<typeof settingsInstallationReply>;
+
+/**
+ * The Sign-in save's input (spec 3; D-2, D-5, D-6, D-7): the page's account, the version the page
+ * read, the session period in whole minutes (15 to 43,200), the invitation life in whole days (1 to
+ * 30) and whether standard users may create projects.
+ */
+export const settingsSignInInput = z
+  .object({
+    accountId: accountIdField,
+    version: settingsVersionField,
+    sessionIdleMinutes: sessionIdleMinutesField,
+    invitationDays: invitationDaysField,
+    standardUsersCreate: standardUsersCreateField,
+  })
+  .strict();
+
+/** The Sign-in save's reply (D-2): the group as stored, with its version, and what changed, in field order. */
+export const settingsSignInReply = z.object({ signIn: signInGroupReply, changes: z.array(settingChangeReply).max(3) }).strict();
+export type SettingsSignInReply = z.infer<typeof settingsSignInReply>;

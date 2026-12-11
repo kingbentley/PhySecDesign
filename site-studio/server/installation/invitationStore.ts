@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { UsersReadInvitation } from "../../shared/accounts";
 import { viaText, type Actor } from "../../shared/actor";
-import { INVITATION_TTL_MS, inviteInput, type InvitationRole } from "../../shared/invitation";
+import { inviteInput, type InvitationRole } from "../../shared/invitation";
 import { normaliseEmail, personNameField } from "../../shared/setup";
 import { newMarkerId } from "../auth/marker";
 import { sha256Hex, TOKEN_HASH_PATTERN, toBase64Url } from "../auth/session";
@@ -12,6 +12,7 @@ import { gateField, type Gate } from "./gate";
 import type { MembershipStore } from "./membershipStore";
 import { PROJECTS_TABLE } from "./projectStore";
 import { newLinkId } from "./resetLinkStore";
+import type { SettingsStore } from "./settingsStore";
 import { cookiesField, sessionClientField, type AccountRole, type SignInStore } from "./signInStore";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
 import type { ActivityLog } from "./activityLog";
@@ -201,6 +202,8 @@ export class InvitationStore {
     private readonly gate: Gate,
     private readonly memberships: MembershipStore,
     private readonly activityLog: ActivityLog,
+    /** The installation's settings (story 1.15, D-2): the invitation life, read at issue (D-6). */
+    private readonly settingsStore: SettingsStore,
   ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }
@@ -320,7 +323,9 @@ export class InvitationStore {
       }
       const settings = this.settings();
       if (!settings) throw new Error("The installation has an account but no settings row.");
-      const expiresAt = decideAt + INVITATION_TTL_MS;
+      // The invitation life stored now (story 1.15, D-6; `INVITATION_TTL_MS` is its default), kept as
+      // this invitation's expiry: a later change leaves it as issued.
+      const expiresAt = decideAt + this.settingsStore.invitationDays() * 86_400_000;
       const earlier = this.sql
         .exec<{ secret_hash: string; cancelled_at: number | null; expires_at: number }>(
           `SELECT secret_hash, cancelled_at, expires_at FROM ${INVITATIONS_TABLE} WHERE email = ?`,

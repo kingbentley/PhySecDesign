@@ -101,6 +101,8 @@ describe("the route declarations", () => {
       ["settings", "GET"],
       // Story 1.15, spec 2 (D-2): the Installation group's save.
       ["settingsInstallation", "POST"],
+      // Story 1.15, spec 3 (D-2): the Sign-in group's save.
+      ["settingsSignIn", "POST"],
       ["signIn", "POST"],
       ["signOut", "POST"],
       ["signOutOthers", "POST"],
@@ -180,6 +182,8 @@ describe("the route declarations", () => {
       "sessionUse",
       // Story 1.15, spec 2 (D-2): the Installation group's save.
       "settingsInstallation",
+      // Story 1.15, spec 3 (D-2): the Sign-in group's save.
+      "settingsSignIn",
       "setup",
       "signIn",
       "signOut",
@@ -217,6 +221,8 @@ describe("the route declarations", () => {
       "projectMemberRole",
       // Story 1.15, spec 2 (D-2): the Installation group's save.
       "settingsInstallation",
+      // Story 1.15, spec 3 (D-2): the Sign-in group's save.
+      "settingsSignIn",
       "signOutOthers",
       "twoStepConfirm",
       "twoStepRecoveryCodes",

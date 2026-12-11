@@ -854,6 +854,17 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
           publicAddress: "https://survey.example.test",
         }),
       ],
+      // Story 1.15, spec 3 (D-2): the Sign-in group's save, changing every value.
+      [
+        "settingsSignIn",
+        async () => ({
+          gate: gateInputFor("settingsSignIn", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }),
+          version: 1,
+          sessionIdleMinutes: 480,
+          invitationDays: 14,
+          standardUsersCreate: true,
+        }),
+      ],
       ["createProject", async () => ({ gate: gateInputFor("projectCreate", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }), name: "Head office" })],
       [
         "projectRecord",

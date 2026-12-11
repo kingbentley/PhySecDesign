@@ -647,6 +647,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       accountRole: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
       // Story 1.15, spec 2: the Installation group's save, bound to the administrator's page.
       settingsInstallation: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
+      // Story 1.15, spec 3: the Sign-in group's save, bound to the administrator's page.
+      settingsSignIn: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
       // Story 1.9, spec 2: deactivation of another account, a copy of the administrator's row made
       // standard (no session); reactivation of the administrator, already active at its first version
       // (a success that writes nothing).
@@ -806,6 +808,14 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
         version: 1,
         installationName: "Acme Surveys",
         publicAddress: "https://survey.example.test",
+      }),
+      // Story 1.15, spec 3: the Sign-in group's save, changing every value, bound to the administrator.
+      settingsSignIn: (_secret, _installed, two) => ({
+        accountId: two.accountId,
+        version: 1,
+        sessionIdleMinutes: 480,
+        invitationDays: 14,
+        standardUsersCreate: true,
       }),
     };
 

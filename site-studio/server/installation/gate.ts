@@ -7,6 +7,7 @@ import { servedRoute } from "../../shared/testRoutes";
 import { OperationRefusal } from "../objects/ObjectBase";
 import type { MembershipStore } from "./membershipStore";
 import { PROJECTS_TABLE } from "./projectStore";
+import type { SettingsStore } from "./settingsStore";
 import { USERS_TABLE } from "./setupStore";
 import {
   accountIdField,
@@ -131,6 +132,8 @@ export class Gate {
     private readonly storage: DurableObjectStorage,
     private readonly signIn: SignInStore,
     private readonly memberships: MembershipStore,
+    /** The installation's settings (story 1.15, D-2): the session period its session read uses (D-5). */
+    private readonly settings: SettingsStore,
   ) {}
 
   /** The gate's only await: the presented session cookie's hash (as `presentedSession` makes it). */
@@ -191,7 +194,8 @@ export class Gate {
    * (both limits), but without the active filter, so an inactive account is told apart from no
    * session (story 1.9, D-2). Its name is read here, in the deciding step (D-8), and, in the same
    * query, whether the account is required to use two-step verification and has no `two_step` row
-   * (story 1.11, D-16).
+   * (story 1.11, D-16). The session period is the stored one, read here in the deciding step (story
+   * 1.15, D-5), so the gate, the session read and the session list count the same sessions live.
    */
   private sessionAccount(tokenHash: string | null, decideAt: number): SessionAccount | null {
     if (tokenHash === null) return null;
@@ -202,7 +206,7 @@ export class Gate {
            FROM ${SESSIONS_TABLE} s
            JOIN ${USERS_TABLE} u ON u.id = s.user_id WHERE s.token_hash = ? AND ${liveSessionCondition("s")}`,
         tokenHash,
-        ...liveSessionBindings(decideAt),
+        ...liveSessionBindings(decideAt, this.settings.idleMinutes() * 60_000),
       )
       .toArray()[0];
     if (!found) return null;

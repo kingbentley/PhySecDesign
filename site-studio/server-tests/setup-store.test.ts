@@ -655,6 +655,8 @@ describe("accounts and the installation's name are outside project revisions (CA
       "settingsInstallation",
       // Story 1.15, spec 1 (D-2): the settings read.
       "settingsRead",
+      // Story 1.15, spec 3 (D-2): the Sign-in group's save.
+      "settingsSignIn",
       "setupAttempt",
       "setupState",
       "signAccountOut",
