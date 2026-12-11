@@ -71,8 +71,8 @@ const saveIn = (page, name) => group(page, name).getByRole("button", { name: "Sa
 const reloadIn = (page, name) => group(page, name).getByRole("button", { name: "Reload", exact: true });
 const nameField = (page) => page.getByLabel("Installation name", { exact: true });
 const addressField = (page) => page.getByLabel("Public address", { exact: true });
-const periodField = (page) => page.getByRole("textbox", { name: "Sign out after this long without use" });
-const periodUnit = (page) => page.getByRole("combobox", { name: "Sign out after this long without use" });
+const periodField = (page) => page.getByRole("textbox", { name: "Sign out after this long without use", exact: true });
+const periodUnit = (page) => page.getByRole("combobox", { name: "Sign out after this long without use Unit", exact: true });
 const invitationField = (page) => page.getByLabel("Invitations last", { exact: true });
 const creationField = (page) => page.getByLabel("Standard users may create projects", { exact: true });
 const keyField = (page) => page.getByLabel("Google Maps key", { exact: true });
@@ -280,6 +280,9 @@ test("List (criterion 1): the left-hand list holds Users, Projects, Settings, Ac
   await expect(periodField(page)).toHaveValue("1");
   await expect(periodUnit(page)).toHaveValue("days");
   await expect(periodUnit(page).locator("option")).toHaveText(["minutes", "hours", "days"]);
+  // The unit has a name of its own, read after the period's label (finding B10; Kevin, 2026-12-11).
+  await expect(periodUnit(page)).toHaveAccessibleName("Sign out after this long without use Unit");
+  await expect(periodField(page)).toHaveAccessibleName("Sign out after this long without use");
   await expect(invitationField(page)).toHaveValue("7");
   await expect(creationField(page)).not.toBeChecked();
   for (const name of ["Installation", "Sign-in"]) await expect(saveIn(page, name)).toBeVisible();
@@ -456,6 +459,8 @@ test("Bounds (criterion 12): an http: address on a test host, a period of 10 min
   await invitationField(page).fill("31");
   await saveIn(page, "Sign-in").click();
   await shows(periodField(page), PERIOD_BOUNDS);
+  // The unit select is described by the same sentence (finding B10).
+  expect((await periodUnit(page).getAttribute("aria-describedby")).split(" ")).toContain(await page.getByText(PERIOD_BOUNDS, { exact: true }).getAttribute("id"));
   await shows(invitationField(page), INVITATION_BOUNDS);
   await expect(periodField(page)).toBeFocused();
 

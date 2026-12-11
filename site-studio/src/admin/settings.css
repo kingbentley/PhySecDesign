@@ -35,7 +35,7 @@
 .settings-actions .users-button[aria-disabled=true],.settings-status-area .users-button[aria-disabled=true]{opacity:.6;cursor:default}
 .settings-status-area{display:flex;flex-wrap:wrap;align-items:center;gap:10px;max-width:100%}
 .settings-status p{padding:8px 12px;border-radius:8px;background:#eaf6f1;color:#004d46;font-weight:600;overflow-wrap:anywhere}
-.settings-status:empty{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.settings-hidden,.settings-status:empty{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 
 .settings-dialog{width:min(480px,calc(100vw - 32px));padding:22px;border:1px solid #d9e0db;border-radius:12px;background:#fff;color:#17231f;box-shadow:0 24px 80px #102f2438}
 .settings-dialog::backdrop{background:#17312665}
