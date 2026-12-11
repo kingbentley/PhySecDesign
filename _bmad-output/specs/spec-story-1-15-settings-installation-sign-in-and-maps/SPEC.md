@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-15-settings-installation-sign-in-and-maps
-status: frozen 2026-12-10, on the rulings of D-1 to D-19 (all option (a)): D-2, D-4, D-5, D-6, D-7, D-8, D-9, D-10 and D-18 Kevin's ("Yes", 2026-12-10), the rest Claude, accepted on Kevin's instruction, 2026-12-10; spec review applied (review-spec.md); ready for bmad-build
+status: done (built in specs 1 to 6, merged into develop by pull request 30 on 2026-12-11 after a whole-story review and one pull request round; no deployed spec, by D-19); frozen 2026-12-10, on the rulings of D-1 to D-19 (all option (a)): D-2, D-4, D-5, D-6, D-7, D-8, D-9, D-10 and D-18 Kevin's ("Yes", 2026-12-10), the rest Claude, accepted on Kevin's instruction, 2026-12-10; spec review applied (review-spec.md); ready for bmad-build
 companions:
   - acceptance-trace.md
   - brownfield.md

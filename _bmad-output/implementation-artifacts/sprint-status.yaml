@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 11-18-2026 17:30
-last_updated: 12-11-2026 07:30
+last_updated: 12-11-2026 16:30
 project: PhySecDesign
 project_key: NOKEY
 tracking_system: file-system
@@ -50,7 +50,7 @@ development_status:
   1-12-administration-projects-and-members: done
   1-13-recovery-when-the-only-administrator-is-locked-out: done
   1-14-activity-log: done
-  1-15-settings-installation-sign-in-and-maps: backlog
+  1-15-settings-installation-sign-in-and-maps: done
   1-16-require-two-step-verification-for-everyone: backlog
   1-17-optional-email-and-forgotten-passwords: backlog
   1-18-experiment-r13-email-by-smtp-on-both-hosts: backlog
