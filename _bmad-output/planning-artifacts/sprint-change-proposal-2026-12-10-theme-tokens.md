@@ -226,6 +226,8 @@ Story 1.15 is mid-build on the local branch `story/1.15` and its build branches.
 **Where.** One file, `site-studio/src/theme/tokens.css`, defining custom properties on `:root, ::backdrop`.
 
 - It is imported in `src/main.jsx` right after `invitationAddress.js`, whose import must stay first (it clears link secrets from the address before anything else runs). That puts it in the render-blocking stylesheet.
+- The PDF import harness is a second entry point that loads the app's styles. `site-studio/qa/pdf-import-harness.html` loads `qa/pdf-import-harness.jsx`, which imports `../src/styles.css` directly and never loads `main.jsx`. That file must also import `../src/theme/tokens.css`, before `styles.css`; otherwise, once the five prototype variables move to the token file, the harness's buttons lose `--teal` and the others.
+- There is no other entry point. `index.html` loads only `main.jsx`. The two `App-before-*.jsx` files in `qa/backups/` are old copies that no page loads. The harness's own inline `<style>` in its HTML keeps its literals, because the token test reads only `.css` files under `src/`.
 - Where it falls in that stylesheet does not matter. Custom properties on `:root` are resolved after the whole cascade, so `App.jsx`'s prototype stylesheets, bundled before it, still see the tokens.
 - The page stylesheets loaded on demand rely on it. That is safe, because `index-*.css` always loads first, from a `<link>` in `index.html`.
 - `::backdrop` is named as well as `:root`. Browser versions released before about early 2024 did not pass `:root`'s custom properties to `::backdrop` (this date is from memory and was not checked). There, the opaque backdrop of the session-ended sign-in dialog, which is opaque on purpose (`signin.css`), and the two-step dialog's backdrop would turn transparent. The static check cannot see this, so the computed-style run includes both backdrops.
@@ -378,7 +380,7 @@ As a designer, I want the app's colours and shared style values defined once, so
 Covers: UX section 10 (visual foundation), NFR-3 (makes story 3.3's contrast fixes value changes), architecture K25. Screens: every screen of story 1.2 to story 1.10a, unchanged in appearance.
 
 **Core behaviour**
-- One stylesheet, `site-studio/src/theme/tokens.css`, defines the theme tokens as custom properties on `:root` and `::backdrop`: colour roles, status colours, shadows, radii, type sizes, the focus ring, target sizes and layers. (CA-59)
+- One stylesheet, `site-studio/src/theme/tokens.css`, defines the theme tokens as custom properties on `:root` and `::backdrop`: colour roles, status colours, shadows, radii, type sizes, the focus ring, target sizes and layers. Every entry point that loads the app's stylesheets imports it: `src/main.jsx` and the PDF import harness `qa/pdf-import-harness.jsx`. (CA-59)
 - The stylesheets of every screen built in story 1.2 to story 1.10a, and of the account menu, take every colour and shadow from the tokens, and their radii, type sizes, focus ring, targets and layers from the token whose role fits the use, where there is one. Type sizes with no token (15, 17, 20, 21, 24 and 26 px), and other values whose role no token names, stay as written. Converted stylesheets keep no colour fallback inside `var()`.
 - The prototype's five variables (`--teal`, `--deep`, `--mint`, `--line`, `--muted`) move to the token file with their present values.
 - `site-studio/AGENTS.md` states standing rule 16 for new styles.
@@ -407,7 +409,7 @@ Notes: Built after story 1.10a merges, so that its stylesheets are included. Lef
 ```text
 CA-59 | 1.10f | value | One token file, `src/theme/tokens.css`, holding 36 colour tokens (every distinct colour of the Epic 1 stylesheets, near-duplicates kept apart), 4 shadows, 6 radii, 7 type sizes, the focus ring, 3 target sizes and 6 layers, named by role, with today's values; no spacing tokens | Spacing tokens too; or merge near-duplicates now | Exact values keep every screen as it is; Epic 1 spacing is not on a scale (sprint change proposal 2026-12-10, section 5.3) | Open (Kevin)
 CA-60 | 1.10f | value | "No visual change" is shown by a static equivalence check of the built CSS and a one-off computed-style comparison in desktop Chromium; no screenshot tests | Screenshot comparison | Screenshots differ between Windows and CI fonts and must be maintained; the two checks are exact (proposal, section 5.5) | Open (Kevin)
-CA-61 | 1.10f | decide | A Node test with the unit tests refuses colour literals outside the token file; the prototype's stylesheets are listed with their current counts, which may only fall | Stylelint; or convert the prototype's stylesheets now | No new dependency; the prototype's 624 near-duplicate colours are recoloured by story 3.3 and rebuilt in later epics (proposal, section 5.1) | Open (Kevin)
+CA-61 | 1.10f | decide | A Node test with the unit tests refuses colour literals outside the token file; the prototype's stylesheets are listed with their current counts, which may only fall | Stylelint; or convert the prototype's stylesheets now | No new dependency; the prototype's 624 near-duplicate colours are recoloured by story 3.4, the contrast story, and rebuilt in later epics (proposal, section 5.1) | Open (Kevin)
 ```
 
 The class word is `decide`, the only form `assemble.py` accepts for a decision. When the proposal is applied, each "Open (Kevin)" becomes Kevin's ruling in the form CE-41 to CE-47 use, for example "Yes (Kevin, sprint change proposal on theme tokens, ‹date›)", or the changed value he chose.
@@ -646,3 +648,15 @@ Kevin asked for all four open findings to be fixed in one round. Each was checke
 4. **`sprint-status.yaml` edited by hand.** Valid as a process point. The file was regenerated with `bmad-sprint-planning`'s script (`sprint_plan.py generate`). It reported `in_sync: true`, 0 changed, 0 new, 0 dropped and 198 preserved. The result is identical to the hand-edited file apart from `last_updated`. The skill's readiness gate was not run again.
 
 The assembler reports 0 problems: 11 epics and 176 stories.
+
+### Pull request 28, review round 2 (2026-12-10)
+
+Both findings were checked against the files and are valid.
+
+1. **CA-61's rationale named story 3.3.**
+   - `assemble.py` copies a choice's rationale into `epics.md` without renumbering it (line 129 takes the field as written), so the part id 3.3 was published as story 3.3, the status language story.
+   - The source in `choicesA.md` and the proposal's copy now name story 3.4, the contrast story, by its published number.
+   - Section 5.1 already said 3.4, and the phrase appears nowhere else.
+2. **The PDF import harness loads `styles.css` without `main.jsx`.**
+   - Section 5.3 now names `qa/pdf-import-harness.jsx` as a second entry point that imports the token file, and states that there is no other one.
+   - Story 1.20's first criterion (in `partA.md`, reassembled) now names both entry points. Before this, the story did not say where the file is imported. Claude added the clause so that the harness is covered by what the builder tests.

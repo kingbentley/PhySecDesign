@@ -679,7 +679,7 @@ As a designer, I want the app's colours and shared style values defined once, so
 Covers: UX section 10 (visual foundation), NFR-3 (makes story 3.3's contrast fixes value changes), architecture K25. Screens: every screen of story 1.2 to story 1.10a, unchanged in appearance.
 
 **Core behaviour**
-- One stylesheet, `site-studio/src/theme/tokens.css`, defines the theme tokens as custom properties on `:root` and `::backdrop`: colour roles, status colours, shadows, radii, type sizes, the focus ring, target sizes and layers. (CA-59)
+- One stylesheet, `site-studio/src/theme/tokens.css`, defines the theme tokens as custom properties on `:root` and `::backdrop`: colour roles, status colours, shadows, radii, type sizes, the focus ring, target sizes and layers. Every entry point that loads the app's stylesheets imports it: `src/main.jsx` and the PDF import harness `qa/pdf-import-harness.jsx`. (CA-59)
 - The stylesheets of every screen built in story 1.2 to story 1.10a, and of the account menu, take every colour and shadow from the tokens, and their radii, type sizes, focus ring, targets and layers from the token whose role fits the use, where there is one. Type sizes with no token (15, 17, 20, 21, 24 and 26 px), and other values whose role no token names, stay as written. Converted stylesheets keep no colour fallback inside `var()`.
 - The prototype's five variables (`--teal`, `--deep`, `--mint`, `--line`, `--muted`) move to the token file with their present values.
 - `site-studio/AGENTS.md` states standing rule 16 for new styles.
