@@ -640,8 +640,8 @@ export function liveSessionCondition(alias: string): string {
 /**
  * The bindings of `liveSessionCondition` at `now` for a session period of `idleMs` (story 1.15, D-5).
  * The period is required, with no default, so no live-session check can stay on the constant by
- * omission: every caller passes the stored period, reading `SettingsStore.idleMinutes()` in its own
- * deciding step, directly (the gate) or through `SignInStore.idleLimitMs()`.
+ * omission: every caller passes the stored period, read through `SignInStore.idleLimitMs()` (which
+ * reads `SettingsStore.idleMinutes()`) in its own deciding step, the gate's included.
  */
 export function liveSessionBindings(now: number, idleMs: number): [number, number] {
   return [now, now - idleMs];
