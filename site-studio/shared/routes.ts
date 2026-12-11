@@ -771,8 +771,9 @@ export const ROUTES = {
     class: "read",
   }),
   // Creating a project: a deliberate action, so it counts as use (story 1.6's D-1). A write: never
-  // retried after a bare reset. Administrator only until story 1.15 makes it person only with its
-  // setting (story 1.8, D-3).
+  // retried after a bare reset. Person only since story 1.15 (spec 4; D-7, keeping story 1.8's D-3):
+  // the gate admits an administrator, and a standard account only while the installation allows
+  // standard users to create projects (`mayCreateProject`, read in its deciding step).
   projectCreate: declareRoute({
     id: "projectCreate",
     method: "POST",
@@ -780,9 +781,10 @@ export const ROUTES = {
     input: projectCreateInput,
     reply: projectCreateReply,
     summary:
-      "Creates a project with the given name, for a signed-in administrator and the account the page shows; answers its " +
-      "identifier and name as stored. Two projects may share a name.",
-    class: "administratorOnly",
+      "Creates a project with the given name, for a signed-in person allowed to create one: an administrator, or a " +
+      "standard user while the installation allows it, who becomes its Editor; answers its identifier and name as " +
+      "stored. Two projects may share a name.",
+    class: "personOnly",
     bindsAccount: true,
     countsAsUse: true,
   }),

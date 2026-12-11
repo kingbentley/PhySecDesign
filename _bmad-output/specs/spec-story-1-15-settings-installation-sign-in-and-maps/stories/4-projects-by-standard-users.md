@@ -2,7 +2,7 @@
 title: "Story 1.15, spec 4: Projects created by standard users"
 type: 'feature'
 created: '2026-12-10'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '15bd21a'
 story_key: '1-15-settings-installation-sign-in-and-maps'
@@ -63,8 +63,8 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] Tests first, run failing.
-- [ ] The class; the gate rule; `canCreate`; the Editor row; the entry; the page lines.
+- [x] Tests first, run failing.
+- [x] The class; the gate rule; `canCreate`; the Editor row; the entry; the page lines.
 
 **Acceptance Criteria:**
 - Criterion 8: "On", "Cannot add members", "Editor works", "Browser". Criterion 13: "Turned off".
@@ -79,3 +79,34 @@ context:
 ## Done looks like
 
 The matrix passes, in Chromium and WebKit iPhone for the browser row; the route sweeps list `projectCreate` as person only.
+
+## Review Triage Log
+
+Review of 2026-12-11 against `420e2df` (the story branch where this build started; the frontmatter's `15bd21a` would include specs 1 to 3), the spec file left out of the diff. Three layers, each a subagent on `opus` at medium effort (Kevin's instruction): Blind Hunter (B, 12 findings), Edge Case Hunter (E, 5), Verification Gap (V, no gap, no other finding).
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| B1 / E2 | "Not created: only an administrator can create projects on this installation now." is unmounted with the form as soon as the list re-read answers `canCreate: false` (the existing rule closes the form when Create project goes); the browser test holds the list read to see it | medium | real: `ProjectsPage.jsx`'s close-on-`canCreate`-false effect unmounts `CreateProjectForm` and its alert; the frozen block says both "the form shows the new line" and "the list is read again", and `wording.md` calls it "the form's status" while Create project goes. Keeping the line visible needs a choice of where it lives (the page's status, or the form kept open) that the frozen intent does not make; a demoted administrator's line behaves the same today | **intent_gap, raised, not decided**: built literally to the frozen text; left for Kevin or the orchestrator to rule (see the build report). Code not reverted: it meets the frozen text as written |
+| B2 / E4 / E5 | After a demotion Create project (and the empty text's pairing) follows the role only once the list re-read answers; if that read fails the button stays | low | real but spec-directed: the frozen block says the role effect "stops setting `canCreate` from the role and reads the list instead"; a create then is refused by the gate as before | rejected: as the spec directs; the server refuses |
+| B3 | The list's `canCreate` tests `admitted.role`, while `createProject` uses `seesAllProjects` and the gate's doc says stores scope by `seesAllProjects` | low | real inconsistency of style only: the frozen block names `mayCreateProject(role, standardUsersCreate)` for `canCreate`; the access-check sweep passes; `role` and `seesAllProjects` are set from the same row in the same step | rejected: spec-named signature, no caller diverges |
+| B4 / E1 | A standard user's refusal whose session read answers nothing (unconfirmed or superseded) shows the generic `administrator_only` line and does not re-read the list | low | real, rare: `readConfirmed` answers null only when superseded or the page is gone; the generic line is still true and the next list read corrects the button | rejected: unlikely in everyday use and the fix adds a branch |
+| B5 / E3 | `onAccountChanged`, now awaited inside `try`, could reject and skip the outcome handling | false | `readConfirmed` calls `readSession`, which maps every failure to `{ kind: 'unknown' }` (`src/admin/setupState.js` 120) and never throws; `accountChanged` has no other await | rejected |
+| B6 | The gate's creation rule is keyed on the route id `projectCreate`; a later creating route could miss it | low | speculative: no other creating route exists; the frozen block says "for route `projectCreate` only" | rejected |
+| B7 | "Off (default)" checks only that the gate refused, not with which code | low | real: `decided(...).ok` false would pass on any refusal | **patched**: asserts `{ ok: false, code: "administrator_only" }` |
+| B8 | Missing coverage: the creator's row in the members read, client unit tests of the form's branches, role-change browser tests, Administration's form unchanged | low | V traced the role-change paths to `account-state.spec.mjs` 254, 327, 388, 471 and the empty texts to `projects.spec.mjs` 265, 734 and the new file; `admin-projects.spec.mjs` ran in both projects; the members read reads the same row the gate reads | rejected: covered elsewhere or no new behaviour |
+| B9 | The browser file's `setCreation` takes a `values` parameter never passed | low | real: dead code | **patched**: parameter removed |
+| B10 | `project_created`'s `{}` detail is still accepted though new code never writes it | low | true, harmless: older entries (story 1.14) were written with `{}` and must still read | rejected |
+| B11 | The spec file is missing from the diff | false | left out on purpose (the review reads the code; the claims go to E alone) | rejected |
+| B12 | The demotion test demotes by SQL, not the role route | low | the rule reads the role in the deciding step from the same row the route writes; the route's own effects are story 1.9's and tested there | rejected |
+
+**Ruling on B1 / E2** (Claude, accepted on Kevin's instruction, 2026-12-11; Kevin may overrule): keep the frozen text and add option (a). The form still shows the line as now. When the list re-read answers `canCreate: false` and the form closes for that reason, the page's own status line (the `projects-status` live region that carries "Project created.") shows the same `creationOff` line, word for word, so it stays readable and is announced. No new wording, no dismiss control, and the line clears as the status line already clears. Focus goes where it goes today when Create project disappears with the form open. The demoted administrator's message (story 1.9's D-10) and Administration's Projects table are unchanged. **Applied** in a second commit (`ProjectsPage.jsx`; the browser test "Turned off meanwhile" now finds the line in the status line after the form has gone, without holding the list request).
+
+## Build Record
+
+Built 2026-12-11 by `bmad-build` on branch `claude/story-1-15-build-4-8e3691`, from `story/1.15` = `420e2df`. Code by the step-03 implementation subagent (Opus 5.5), which also applied the two review patches; the build session read the diff against this spec and its matrix and ran the final checks.
+- Tests first: `server-tests/project-creation-setting.test.ts` (9 tests), 7 of 9 failing before the build; `browser-tests/projects-standard-create.spec.mjs` (3 tests); `tests/activity-describe.test.mjs` (the variant and the schema).
+- Deliberate breakages (run by the subagent, each restored): the rule checked in the store instead of the gate (the "Off" test and 7 access-check sweep tests fail); no Editor row (4 fail); the mark from the route's class (3 fail).
+- Outside the Code Map: `src/main.jsx`'s `accountChanged` now resolves to the signed-in session it applied, or null, so the form can tell whether the session read "still answers a standard user"; other callers ignore it. `Installation.ts` passes the membership and settings stores to the project store.
+- Checks after the review patches: `npm run typecheck` clean; `npm test` 1,049 passed; `npm run test:server` 86 files, 1,441 passed; `npm run build` passed; browser `projects-standard-create`, `projects`, `membership`, `admin-projects`: Chromium 59 passed, WebKit iPhone 59 passed.
+- Open (B1 / E2, raised, not decided): the "Not created: only an administrator …" line goes with the form as soon as the list re-read closes it.
+- Second commit (the ruling on B1 / E2): `ProjectsPage.jsx` repeats the line in the page's status line when the list re-read closes the form; the flag is cleared by a read that answers `canCreate: true`, by opening and by cancelling the form (review: one subagent on `opus` at medium effort, no blocking finding; its stale-flag point patched that way). Checks: `npm run typecheck` clean; `npm test` 1,049 passed; `npm run build` passed; the four browser files, Chromium 59 passed, WebKit iPhone 59 passed. The server suite was not rerun (no server or shared file changed).

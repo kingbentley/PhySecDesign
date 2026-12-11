@@ -32,8 +32,16 @@ export function Line({ line, role, className }) {
  * gets the project the reply names; `onUnsettled` is told when the create got no answer (the list
  * is read again); `onLateSuccess` when a create that got no answer later succeeded. Used unchanged
  * by the projects list and by Administration's Projects table (story 1.12, D-4).
+ *
+ * Story 1.15 (spec 4; D-7): `role` is the account's role as the page shows it (the projects list
+ * passes it; Administration does not). A create sent while it showed a standard user and refused
+ * `administrator_only` means the installation no longer lets standard users create: the session read
+ * runs first (it resolves to the session it applied), and when it still answers this standard user
+ * the form shows "Not created: only an administrator …" and `onCreationClosed` is told (the page
+ * reads the list again, so `canCreate` is current). Otherwise, and for a demoted administrator, the
+ * refusal's own message is shown as story 1.9's D-10 says.
  */
-export function CreateProjectForm({ accountId, onCancel, onCreated, onUnsettled, onLateSuccess, onSessionLost, onAccountChanged }) {
+export function CreateProjectForm({ accountId, role, onCancel, onCreated, onUnsettled, onLateSuccess, onSessionLost, onAccountChanged, onCreationClosed }) {
   const fieldId = useId();
   const field = useRef(null);
   const [name, setName] = useState('');
@@ -57,8 +65,12 @@ export function CreateProjectForm({ accountId, onCancel, onCreated, onUnsettled,
     if (fault) { field.current?.focus(); return; }
     inFlight.current = true;
     setSending(true);
+    // Story 1.15 (D-7): whether the page showed a standard user as the create was sent.
+    const sentAsStandard = role === 'standard';
     let result;
     let lost = null;
+    // The session the read after a standard user's `administrator_only` applied, when signed in.
+    let readAfterRefusal;
     try {
       result = await createProject({ accountId, name }, { onLateSuccess });
       // Nothing is shown until the session read answers (story 1.6's E1).
@@ -66,6 +78,8 @@ export function CreateProjectForm({ accountId, onCancel, onCreated, onUnsettled,
       // Still sending until the success is handled (the list read again, then the form closed), so a
       // second press cannot create the project twice (review round 1).
       if (result.kind === 'created' && live.current) await onCreated(result.project);
+      // Story 1.15 (D-7): the session read runs first, still sending, and decides the line.
+      if (result.kind === 'adminOnly' && sentAsStandard) readAfterRefusal = (await onAccountChanged?.()) ?? null;
     } finally {
       inFlight.current = false;
       if (live.current) setSending(false);
@@ -73,7 +87,16 @@ export function CreateProjectForm({ accountId, onCancel, onCreated, onUnsettled,
     // The session read after `account_changed` (E11) or a demoted administrator's create (story 1.9's
     // D-10, review finding E11) is the page's: it runs even when the form has closed meanwhile, so the
     // page learns the new account or role at once (pull request 20, review round 1, finding 1).
-    if (result.kind === 'accountChanged' || result.kind === 'adminOnly') onAccountChanged?.();
+    if (result.kind === 'accountChanged' || (result.kind === 'adminOnly' && !sentAsStandard)) onAccountChanged?.();
+    if (result.kind === 'adminOnly' && sentAsStandard) {
+      const stillStandard = readAfterRefusal?.kind === 'signedIn' && readAfterRefusal.accountId === accountId && readAfterRefusal.role === 'standard';
+      if (stillStandard) {
+        if (live.current) setAlert({ message: TEXT.creationOff, at: Date.now() });
+        // The page reads the list again, even when the form has closed meanwhile.
+        onCreationClosed?.();
+        return;
+      }
+    }
     if (!live.current || result.kind === 'created') return;
     if (result.kind === 'field') {
       setError(result.message);

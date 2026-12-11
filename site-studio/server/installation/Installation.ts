@@ -415,8 +415,10 @@ export class Installation extends ObjectBase<Env> {
     // gate decides each account operation (story 1.8, spec 5).
     // The password change cancels the account's reset links (story 1.11, D-22).
     this.account = new AccountStore(ctx.storage, this.signIn, this.twoStep, this.gate, this.resetLinks, this.activityLog);
-    // After the gate, which decides who may list, create and read (story 1.8, D-2).
-    this.projects = new ProjectStore(ctx.storage, this.gate, this.activityLog);
+    // After the gate, which decides who may list, create and read (story 1.8, D-2). A standard
+    // creator's Editor row is written through the membership store, and the list's `canCreate` reads
+    // the setting through the settings (story 1.15, spec 4; D-7, D-8).
+    this.projects = new ProjectStore(ctx.storage, this.gate, this.activityLog, this.memberships, this.settings);
     // After the set-up store, whose `users` table it reads and writes, and after the sign-in and
     // invitation stores, whose sessions a deactivation ends and whose invitations it cancels (story 1.9),
     // and the reset link store, whose links it issues and cancels (story 1.11).
