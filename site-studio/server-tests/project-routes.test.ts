@@ -143,6 +143,8 @@ describe("creating a project through the route (criteria 2, 11; CAP-2)", { timeo
     expect(await projectCount(admin.installed)).toBe(2);
   });
 
+  // Story 1.15 (spec 4; D-7): the route is person only, and with the setting off (the default) the
+  // gate's creation rule refuses a standard account with the same code.
   it("refuses a standard account administrator_only, writing nothing (criterion 9)", async () => {
     const admin = await administrator("standard");
     const standard = await standardOn(admin.installed);

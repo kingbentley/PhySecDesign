@@ -1,0 +1,341 @@
+import { z } from "zod";
+import { accountIdField } from "./accounts";
+import { INVITATION_TTL_MS } from "./invitation";
+import { characterCount, INSTALLATION_NAME_MAX, installationNameField } from "./setup";
+import { IDLE_LIMIT_MS } from "./signin";
+
+// The installation's settings (story 1.15), written once for the Settings page and the server
+// (standing rule 6): the setting names, the defaults, the bounds, the unit conversion and its
+// display, the public address's normalisation and its loose and strict rules (D-4), the read's reply
+// schema (D-2, D-10) and the words for values (`wording.md`'s ‹duration›). The tables and their one
+// writer are in `server/installation/settingsStore.ts`.
+//
+// - Defaults (D-1): with no saved row every value equals the constant it replaces, imported here so
+//   the two never differ: the session period `IDLE_LIMIT_MS` (story 1.6's CA-18, 1 day), the
+//   invitation life `INVITATION_TTL_MS` (CA-09, 7 days), and project creation by standard users off
+//   (FR-68).
+// - Bounds (D-5, D-6, D-9; CA-33): the session period 15 to 43,200 whole minutes (30 days), entered
+//   as a whole number and a unit; the invitation life 1 to 30 whole days; a map key, trimmed, 20 to
+//   200 visible ASCII characters with no spaces. The server's schemas take whole numbers only.
+// - The public address (D-4): normalised to its origin; the route's loose rule is set-up's (an
+//   `http:` or `https:` origin, at most 2,048 characters), so the stored address can always be sent
+//   back; the strict rule (`https:`, or `http:` on a loopback host) applies to a changed address, in
+//   the save's step (spec 2) and on the page (spec 6).
+
+/** The settings an administrator changes, as the log's `setting_changed` names them (D-11). */
+export const SETTING_NAMES = ["installation_name", "public_address", "session_idle_minutes", "invitation_days", "standard_users_create"] as const;
+export type SettingName = (typeof SETTING_NAMES)[number];
+
+/** The secrets saved in settings (D-9): one, the Google Maps key. A story that adds a keyed provider adds its own. */
+export const SECRET_SETTING_NAMES = ["google_maps_key"] as const;
+export type SecretSettingName = (typeof SECRET_SETTING_NAMES)[number];
+
+/** Each setting's name in the log's Detail (`wording.md`, Activity). */
+export const SETTING_LABELS: Record<SettingName, string> = {
+  installation_name: "Installation name",
+  public_address: "Public address",
+  session_idle_minutes: "Session period",
+  invitation_days: "Invitation life",
+  standard_users_create: "Project creation by standard users",
+};
+
+/** The session period with no saved setting: `IDLE_LIMIT_MS` in minutes, 1,440 (D-1). */
+export const DEFAULT_SESSION_IDLE_MINUTES = IDLE_LIMIT_MS / 60_000;
+/** The invitation life with no saved setting: `INVITATION_TTL_MS` in days, 7 (D-1). */
+export const DEFAULT_INVITATION_DAYS = INVITATION_TTL_MS / 86_400_000;
+/** Whether standard users may create projects with no saved setting: no (FR-68). */
+export const DEFAULT_STANDARD_USERS_CREATE = false;
+
+/** The session period's bounds in minutes (D-5, CA-33): 15 minutes to 30 days. */
+export const SESSION_IDLE_MINUTES_MIN = 15;
+export const SESSION_IDLE_MINUTES_MAX = 43_200;
+/** The invitation life's bounds in days (D-6, CA-33). */
+export const INVITATION_DAYS_MIN = 1;
+export const INVITATION_DAYS_MAX = 30;
+/** A map key's length after trimming (D-9). */
+export const MAPS_KEY_MIN = 20;
+export const MAPS_KEY_MAX = 200;
+/** The most characters a public address may have (set-up's rule, CA-57). */
+export const PUBLIC_ADDRESS_MAX = 2048;
+/** How many of a saved secret's last characters are stored and shown (D-10, CA-35). */
+export const SECRET_LAST_CHARACTERS = 4;
+
+/** The units a period is entered in (D-5), smallest first, with their length in minutes. */
+export const DURATION_UNITS = ["minutes", "hours", "days"] as const;
+export type DurationUnit = (typeof DURATION_UNITS)[number];
+export const UNIT_MINUTES: Record<DurationUnit, number> = { minutes: 1, hours: 60, days: 1440 };
+
+function isDurationUnit(value: unknown): value is DurationUnit {
+  return typeof value === "string" && (DURATION_UNITS as readonly string[]).includes(value);
+}
+
+/**
+ * Whole minutes for `n` of `unit` (D-5), or null unless `n` is a safe integer above 0, the unit is
+ * known and the result is itself a safe integer. Bounds are the schema's, not this function's.
+ */
+export function toMinutes(n: unknown, unit: unknown): number | null {
+  if (typeof n !== "number" || !Number.isSafeInteger(n) || n <= 0 || !isDurationUnit(unit)) return null;
+  const minutes = n * UNIT_MINUTES[unit];
+  return Number.isSafeInteger(minutes) ? minutes : null;
+}
+
+/** A period in the largest unit that divides it exactly (D-5): 90 is 90 minutes, 1,440 is 1 day. */
+export function largestUnit(minutes: number): { n: number; unit: DurationUnit } {
+  for (const unit of [...DURATION_UNITS].reverse()) {
+    const size = UNIT_MINUTES[unit];
+    if (minutes % size === 0) return { n: minutes / size, unit };
+  }
+  return { n: minutes, unit: "minutes" };
+}
+
+const NUMBER_WORDS = new Intl.NumberFormat("en-GB");
+const SINGULAR: Record<DurationUnit, string> = { minutes: "minute", hours: "hour", days: "day" };
+
+function countWords(n: number, unit: DurationUnit): string {
+  return n === 1 ? `1 ${SINGULAR[unit]}` : `${NUMBER_WORDS.format(n)} ${unit}`;
+}
+
+/** ‹duration› (`wording.md`): a period in its largest unit, "1 day", "8 hours", "90 minutes". */
+export function durationWords(minutes: number): string {
+  const { n, unit } = largestUnit(minutes);
+  return countWords(n, unit);
+}
+
+/** An invitation life in days: "1 day", "7 days". */
+export function invitationDaysWords(days: number): string {
+  return countWords(days, "days");
+}
+
+/** The session period as the server takes it: whole minutes, 15 to 43,200 (D-5). */
+export const sessionIdleMinutesField = z.number().int().min(SESSION_IDLE_MINUTES_MIN).max(SESSION_IDLE_MINUTES_MAX);
+/** The invitation life as the server takes it: whole days, 1 to 30 (D-6). */
+export const invitationDaysField = z.number().int().min(INVITATION_DAYS_MIN).max(INVITATION_DAYS_MAX);
+/** Whether standard users may create projects (D-7). */
+export const standardUsersCreateField = z.boolean();
+
+const MAPS_KEY_PATTERN = new RegExp(`^[\\x21-\\x7E]{${MAPS_KEY_MIN},${MAPS_KEY_MAX}}$`);
+
+/** A map key as checked and stored: trimmed on both sides first (D-9). */
+export function normaliseMapsKey(text: string): string {
+  return text.trim();
+}
+
+/** True for a trimmed key of 20 to 200 visible ASCII characters with no spaces (D-9). */
+export function isValidMapsKey(trimmed: string): boolean {
+  return MAPS_KEY_PATTERN.test(trimmed);
+}
+
+/** A map key: trimmed, then 20 to 200 visible ASCII characters with no spaces (D-9). */
+export const mapsKeyField = z.string().transform(normaliseMapsKey).refine(isValidMapsKey);
+
+/** An installation's name as stored and logged: 1 to 80 characters (CA-04), not transformed. */
+export const installationNameValue = z.string().refine((value) => {
+  const count = characterCount(value);
+  return count >= 1 && count <= INSTALLATION_NAME_MAX;
+});
+
+// An address with nothing after its host and port but at most one "/": no path, query, fragment or
+// user, written with "//". The host part excludes "\", which a URL parser reads as "/".
+const ORIGIN_TEXT = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#\\@\s]+\/?$/;
+
+/** True for the origin of an `http:` or `https:` URL, as set-up records it (the loose rule, CA-57). */
+export function isLoosePublicAddress(value: string): boolean {
+  if (value.length > PUBLIC_ADDRESS_MAX) return false;
+  try {
+    const url = new URL(value);
+    return (url.protocol === "https:" || url.protocol === "http:") && url.origin === value;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The text's origin (D-4): trimmed, parsed, and taken as the URL's origin when the text has no path
+ * other than one trailing "/", and no query, fragment, user or password. So upper-case letters, a
+ * default port, one trailing "/" and an international host name (stored as punycode) are accepted.
+ * Null for anything else, an origin that is not `http:` or `https:`, and one over 2,048 characters.
+ */
+export function normalisePublicAddress(text: string): string | null {
+  const trimmed = text.trim();
+  if (trimmed.length > PUBLIC_ADDRESS_MAX || !ORIGIN_TEXT.test(trimmed)) return null;
+  let origin: string;
+  try {
+    origin = new URL(trimmed).origin;
+  } catch {
+    return null;
+  }
+  return isLoosePublicAddress(origin) ? origin : null;
+}
+
+/** A loopback host (D-4): `localhost`, a name ending `.localhost`, `127.0.0.1` or `[::1]`. */
+export function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return host === "localhost" || host.endsWith(".localhost") || host === "127.0.0.1" || host === "[::1]";
+}
+
+/** The strict rule for a changed address (D-4): `https:`, or `http:` on a loopback host. */
+export function isStrictPublicAddress(origin: string): boolean {
+  if (!isLoosePublicAddress(origin)) return false;
+  const url = new URL(origin);
+  return url.protocol === "https:" || isLoopbackHost(url.hostname);
+}
+
+/** A public address as stored, answered and logged: set-up's loose rule, not transformed (D-4, D-11). */
+export const publicAddressValue = z.string().max(PUBLIC_ADDRESS_MAX).refine(isLoosePublicAddress);
+
+/**
+ * A public address as a save's input takes it (D-4): normalised, then the loose rule, so the router
+ * never refuses the stored address. The strict rule is the save's, for a changed address only.
+ */
+export const publicAddressInputField = z
+  .string()
+  .transform((text) => normalisePublicAddress(text) ?? "")
+  .refine(isLoosePublicAddress);
+
+/** A group's version (D-12): 1 with no saved row, raised by 1 by every save that changes the group. */
+export const settingsVersionField = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+
+/** A saved secret as the read answers it (D-10): only its last 4 characters, who saved it and when. */
+export const savedSecretState = z
+  .object({
+    last4: z.string().refine((value) => characterCount(value) === SECRET_LAST_CHARACTERS),
+    savedAt: z.iso.datetime(),
+    savedByName: z.string().max(200),
+  })
+  .strict();
+export type SavedSecretState = z.infer<typeof savedSecretState>;
+
+/** The Installation group as stored (D-3): its version, the name and the public address. */
+export const installationGroupReply = z
+  .object({ version: settingsVersionField, installationName: installationNameValue, publicAddress: publicAddressValue })
+  .strict();
+export type InstallationGroup = z.infer<typeof installationGroupReply>;
+
+/** The Sign-in group as stored (D-5, D-6, D-7): its version, the session period, the invitation life and project creation. */
+export const signInGroupReply = z
+  .object({
+    version: settingsVersionField,
+    sessionIdleMinutes: sessionIdleMinutesField,
+    invitationDays: invitationDaysField,
+    standardUsersCreate: standardUsersCreateField,
+  })
+  .strict();
+export type SignInGroup = z.infer<typeof signInGroupReply>;
+
+/** The Maps group as stored (D-9, D-10): its version and the Google Maps key's state, never the key or its ciphertext. */
+export const mapsGroupReply = z.object({ version: settingsVersionField, googleMapsKey: savedSecretState.nullable() }).strict();
+export type MapsGroup = z.infer<typeof mapsGroupReply>;
+
+/**
+ * The settings read's reply (D-2, D-10): each group's values and version; each secret null or its
+ * state, never the key or its ciphertext.
+ */
+export const settingsReadReply = z
+  .object({
+    installation: installationGroupReply,
+    signIn: signInGroupReply,
+    maps: mapsGroupReply,
+  })
+  .strict();
+export type SettingsReadReply = z.infer<typeof settingsReadReply>;
+
+/** The value types of each setting. */
+export interface SettingValues {
+  installation_name: string;
+  public_address: string;
+  session_idle_minutes: number;
+  invitation_days: number;
+  standard_users_create: boolean;
+}
+
+/** A setting's value in `wording.md`'s words: a name or address as it is, a ‹duration›, "‹n› days", Allowed or Not allowed. */
+export function settingValueWords<S extends SettingName>(setting: S, value: SettingValues[S]): string {
+  switch (setting) {
+    case "session_idle_minutes":
+      return durationWords(value as number);
+    case "invitation_days":
+      return invitationDaysWords(value as number);
+    case "standard_users_create":
+      return value ? "Allowed" : "Not allowed";
+    default:
+      return value as string;
+  }
+}
+
+/** One changed setting as a save answers it (D-2, D-14): the setting, its earlier and its new value. */
+const settingChangeOf = <S extends SettingName>(setting: S, value: z.ZodType<SettingValues[S]>) =>
+  z.object({ setting: z.literal(setting), from: value, to: value }).strict();
+
+/** A save's change, typed by its setting (the page's status line names each, `wording.md`). */
+export const settingChangeReply = z.discriminatedUnion("setting", [
+  settingChangeOf("installation_name", installationNameValue),
+  settingChangeOf("public_address", publicAddressValue),
+  settingChangeOf("session_idle_minutes", sessionIdleMinutesField),
+  settingChangeOf("invitation_days", invitationDaysField),
+  settingChangeOf("standard_users_create", standardUsersCreateField),
+]);
+export type SettingChange = z.infer<typeof settingChangeReply>;
+
+/**
+ * The Installation save's input (spec 2; D-2, D-3, D-4): the page's account, the version the page
+ * read, the name (set-up's rule: trimmed, NFC, 1 to 80 characters) and the public address (normalised,
+ * then the loose rule, so the stored address can always be sent back; the strict rule is the save's,
+ * for a changed address only).
+ */
+export const settingsInstallationInput = z
+  .object({ accountId: accountIdField, version: settingsVersionField, installationName: installationNameField, publicAddress: publicAddressInputField })
+  .strict();
+
+/** The Installation save's reply (D-2): the group as stored, with its version, and what changed, in field order. */
+export const settingsInstallationReply = z
+  .object({ installation: installationGroupReply, changes: z.array(settingChangeReply).max(2) })
+  .strict();
+export type SettingsInstallationReply = z.infer<typeof settingsInstallationReply>;
+
+/**
+ * The Sign-in save's input (spec 3; D-2, D-5, D-6, D-7): the page's account, the version the page
+ * read, the session period in whole minutes (15 to 43,200), the invitation life in whole days (1 to
+ * 30) and whether standard users may create projects.
+ */
+export const settingsSignInInput = z
+  .object({
+    accountId: accountIdField,
+    version: settingsVersionField,
+    sessionIdleMinutes: sessionIdleMinutesField,
+    invitationDays: invitationDaysField,
+    standardUsersCreate: standardUsersCreateField,
+  })
+  .strict();
+
+/** The Sign-in save's reply (D-2): the group as stored, with its version, and what changed, in field order. */
+export const settingsSignInReply = z.object({ signIn: signInGroupReply, changes: z.array(settingChangeReply).max(3) }).strict();
+export type SettingsSignInReply = z.infer<typeof settingsSignInReply>;
+
+/** What a Maps save did to a secret (D-9, D-11): the page's status line and the log's detail name only this. */
+export const SECRET_CHANGES = ["saved", "replaced", "removed"] as const;
+export type SecretChange = (typeof SECRET_CHANGES)[number];
+
+/** The associated data a saved secret is encrypted with (D-9): the setting's own name, so a ciphertext cannot stand in for another value. */
+export function secretAssociatedData(name: SecretSettingName): string {
+  return `settings:${name}`;
+}
+
+/** A secret's change as a Maps save answers it (D-2, D-14): the secret and what was done, nothing of the key. */
+export const secretChangeReply = z.object({ setting: z.enum(SECRET_SETTING_NAMES), change: z.enum(SECRET_CHANGES) }).strict();
+export type SecretSettingChange = z.infer<typeof secretChangeReply>;
+
+/**
+ * The Maps save's input (spec 5; D-2, D-9): the page's account, the version the page read and the
+ * Google Maps key, trimmed then 20 to 200 visible ASCII characters with no spaces, or null to remove
+ * the saved key.
+ */
+export const settingsMapsInput = z
+  .object({ accountId: accountIdField, version: settingsVersionField, googleMapsKey: mapsKeyField.nullable() })
+  .strict();
+
+/**
+ * The Maps save's reply (D-2, D-10): the group as stored, with its version and the key's state only
+ * (its last 4 characters, who saved it and when), and what changed: saved, replaced or removed.
+ */
+export const settingsMapsReply = z.object({ maps: mapsGroupReply, changes: z.array(secretChangeReply).max(1) }).strict();
+export type SettingsMapsReply = z.infer<typeof settingsMapsReply>;

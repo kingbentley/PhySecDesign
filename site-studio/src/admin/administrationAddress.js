@@ -8,7 +8,8 @@
 // `/administration/users` (through `projectAddress.js`'s `replaceAddress`, so no history entry is
 // added). Every address outside `/administration` keeps story 1.7's rules (main.jsx's `Signed`).
 // `/administration/activity` shows the Activity section (story 1.14, spec 4; D-9); an address under
-// it is replaced by `/administration/users`, as every other address is.
+// it is replaced by `/administration/users`, as every other address is. `/administration/settings`
+// shows the Settings section (story 1.15, spec 6; D-14), and an address under it is replaced the same way.
 //
 // No imports, so `tests/` loads it under `node --test`.
 
@@ -23,6 +24,9 @@ export const PROJECTS_PATH = `${ADMINISTRATION_PATH}/projects`;
 
 /** The Activity section's address (story 1.14, D-9). */
 export const ACTIVITY_PATH = `${ADMINISTRATION_PATH}/activity`;
+
+/** The Settings section's address (story 1.15, D-14). */
+export const SETTINGS_PATH = `${ADMINISTRATION_PATH}/settings`;
 
 /**
  * A project's identifier: a lower-case UUID. A copy of shared/projects.ts's `PROJECT_ID_PATTERN`
@@ -50,7 +54,7 @@ function oneSegment(pathname, prefix) {
 /**
  * What an Administration address shows: `{ view: 'users' }`, `{ view: 'detail', userId }` (the one
  * segment after `/administration/users/`, decoded once), `{ view: 'projects' }`, `{ view: 'activity' }`
- * (story 1.14), `{ view: 'members', projectId }` (the one segment after `/administration/projects/`,
+ * (story 1.14), `{ view: 'settings' }` (story 1.15), `{ view: 'members', projectId }` (the one segment after `/administration/projects/`,
  * decoded once, a project identifier), or `{ view: 'replace', path }`: `/administration/projects` for
  * a segment there that is not a project identifier, otherwise `/administration/users` for every other
  * address under `/administration` (an empty or multi-segment id, or one that cannot be decoded).
@@ -59,6 +63,7 @@ export function administrationView(pathname) {
   if (pathname === USERS_PATH) return { view: 'users' };
   if (pathname === PROJECTS_PATH) return { view: 'projects' };
   if (pathname === ACTIVITY_PATH) return { view: 'activity' };
+  if (pathname === SETTINGS_PATH) return { view: 'settings' };
   const usersPrefix = `${USERS_PATH}/`;
   if (pathname.startsWith(usersPrefix)) {
     const userId = oneSegment(pathname, usersPrefix);

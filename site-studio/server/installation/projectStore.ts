@@ -1,11 +1,12 @@
 import { viaText } from "../../shared/actor";
 import { PROJECTS_READ_LIMIT, type AllProjectsReply, type MembershipRole, type ProjectReply, type ProjectsReply } from "../../shared/projects";
-import { servedRoute } from "../../shared/testRoutes";
 import { OperationRefusal } from "../objects/ObjectBase";
-import type { Gate, GateInput } from "./gate";
+// gate.ts imports this file's table name; each reads the other's export only when called.
+import { mayCreateProject, type Gate, type GateInput } from "./gate";
 import { USERS_TABLE } from "./setupStore";
 // membershipStore.ts imports this file's collator; each reads the other's export only when called.
-import { PROJECT_MEMBERS_TABLE } from "./membershipStore";
+import { PROJECT_MEMBERS_TABLE, type MembershipStore } from "./membershipStore";
+import type { SettingsStore } from "./settingsStore";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
 import type { ActivityLog } from "./activityLog";
 
@@ -28,8 +29,13 @@ import type { ActivityLog } from "./activityLog";
 // - No project room is made (story 2.1). Project records live only here; no operation of this
 //   object is on the revision restore path, so a restore leaves them unchanged (standing rule 9).
 // - Story 1.14 (spec 3b; D-2, D-6, D-7): a creation appends `project_created` in its step, the gate's
-//   actor acting, with the project's id and name; it is marked `viaAdministration` while its route is
-//   administrator only. A refusal writes none.
+//   actor acting, with the project's id and name. A refusal writes none.
+// - Story 1.15 (spec 4; D-7, D-8, D-11): the create route is person only; whether a standard account
+//   may create is the gate's rule (`mayCreateProject`), never checked here. The list's `canCreate`
+//   answers the same rule in the list's step. A standard creator becomes the project's Editor in the
+//   creating step (`MembershipStore.addCreator`, no entry of its own); an administrator's creation
+//   adds no row. The `project_created` entry is marked `viaAdministration` when the creator is an
+//   administrator, and says `creatorMadeEditor` for a standard creator.
 //
 // No refusal carries a value; nothing here logs.
 
@@ -88,6 +94,10 @@ export class ProjectStore {
     private readonly storage: DurableObjectStorage,
     private readonly gate: Gate,
     private readonly activityLog: ActivityLog,
+    /** Story 1.15 (D-8): the creator's Editor row. */
+    private readonly memberships: MembershipStore,
+    /** Story 1.15 (D-7): whether standard users may create projects, for the list's `canCreate`. */
+    private readonly settings: SettingsStore,
   ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }
@@ -98,9 +108,11 @@ export class ProjectStore {
 
   /**
    * The projects the caller may open (D-11), sorted (D-2), each with the caller's role in it. With
-   * `seesAllProjects` (an administrator): every project, each `editor`, and `canCreate: true`.
-   * Otherwise: the projects whose membership row has a role, each with that role, and
-   * `canCreate: false` (story 1.15 changes it). Writes nothing. The gate decides for `accepts`.
+   * `seesAllProjects` (an administrator): every project, each `editor`. Otherwise: the projects whose
+   * membership row has a role, each with that role. `canCreate` answers the gate's own creation rule
+   * (`mayCreateProject`, story 1.15's D-7) with the setting read in this step: true for an
+   * administrator, and for a standard account while standard users may create projects. Writes
+   * nothing. The gate decides for `accepts`.
    * `decidingClock` is read once, after the cookie's hash is made (D-15); it defaults to `now`.
    */
   async listProjects(gate: GateInput | null | undefined, accepts: readonly string[], now: number, decidingClock: () => number = () => now): Promise<ProjectsListed> {
@@ -121,7 +133,7 @@ export class ProjectStore {
           )
           .toArray();
     return {
-      canCreate: admitted.seesAllProjects,
+      canCreate: mayCreateProject(admitted.role, this.settings.standardUsersCreate()),
       projects: sortProjects(rows).map((row) => ({
         id: row.id,
         name: row.name,
@@ -167,7 +179,8 @@ export class ProjectStore {
   /**
    * Creates a project for the gate's actor, in one synchronous step with the gate's decision for
    * `accepts`: the creator's id and name at the time (D-8), no via for a person, and the deciding
-   * time. The gate refuses first, writing nothing. Answers the id and the name as stored.
+   * time; a standard creator's Editor row in the same step (story 1.15, D-8). The gate refuses first,
+   * writing nothing. Answers the id and the name as stored.
    * `decidingClock` as for `listProjects`.
    */
   async createProject(
@@ -182,7 +195,7 @@ export class ProjectStore {
     // From here to the return there is no await: the decision and the write are one step.
     const decideAt = Math.max(now, decidingClock());
     return this.storage.transactionSync(() => {
-      const { actor } = this.gate.decide(caller, decideAt, accepts);
+      const { actor, seesAllProjects } = this.gate.decide(caller, decideAt, accepts);
       this.sql.exec(
         `INSERT INTO ${PROJECTS_TABLE} (id, name, created_by, created_by_name, created_via, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
         id,
@@ -192,21 +205,25 @@ export class ProjectStore {
         viaText(actor.via),
         decideAt,
       );
+      // Story 1.15 (spec 4; D-8): a standard creator (admitted by the gate's creation rule) becomes the
+      // project's Editor in this step; an administrator, who opens every project as Editor, gets no row.
+      // The gate's `seesAllProjects` says which (true for an administrator), never a role test here.
+      const byAdministrator = seesAllProjects;
+      if (!byAdministrator) this.memberships.addCreator(id, actor, decideAt);
       // Story 1.14 (spec 3b; D-2, D-6, D-7): the creation, in this step at its deciding time, the gate's
-      // actor acting and the project by its id and name. Marked `viaAdministration` when the route the
-      // gate admitted is administrator only (the flag follows the route, as story 1.15 may open
-      // creation to standard users).
+      // actor acting and the project by its id and name. Story 1.15 (D-11, I17): marked
+      // `viaAdministration` when the creator is an administrator (the mark follows the creator's role,
+      // read by the gate in this step, not the route's class); a standard creator's entry says they
+      // became its Editor and is not marked.
       const acting = this.sql.exec<{ email: string }>(`SELECT email FROM ${USERS_TABLE} WHERE id = ?`, actor.accountId).toArray()[0];
       // The gate admitted the actor in this step, and accounts are never deleted.
       if (!acting) throw new OperationRefusal("internal_error");
-      const admittedRoute = caller.gate ? servedRoute(caller.gate.route) : undefined;
-      const viaAdministration = admittedRoute?.class === "administratorOnly";
       this.activityLog.append(
         {
           kind: "project_created",
           actor: { kind: "account", id: actor.accountId, name: actor.name, email: acting.email, via: actor.via },
           project: { id, name: input.name },
-          detail: viaAdministration ? { viaAdministration: true } : {},
+          detail: byAdministrator ? { viaAdministration: true } : { creatorMadeEditor: true },
         },
         decideAt,
       );

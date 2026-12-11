@@ -72,6 +72,23 @@ const SCHEMA = [
    )`,
 ];
 
+/**
+ * Runs a key guard action and catches its key refusal (`deployment_key_missing` or
+ * `deployment_key_mismatch`) instead of throwing it, so the caller can raise it later in its deciding
+ * step: the two-step store after the ticket is consumed (story 1.5), and the Maps save (story 1.15,
+ * D-9) after the gate admits the caller and the version matches. Any other error is thrown.
+ */
+export async function keyAttempt<T>(run: () => Promise<T>): Promise<{ value: T } | { refusal: OperationRefusal }> {
+  try {
+    return { value: await run() };
+  } catch (error) {
+    if (error instanceof OperationRefusal && (error.code === "deployment_key_missing" || error.code === "deployment_key_mismatch")) {
+      return { refusal: error };
+    }
+    throw error;
+  }
+}
+
 export class KeyGuard {
   /** The derived AES-GCM key of the last key given, keyed by its fingerprint. Never the key itself. */
   private cached: GivenKey | null = null;

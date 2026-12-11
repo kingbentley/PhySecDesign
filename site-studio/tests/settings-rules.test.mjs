@@ -1,0 +1,260 @@
+// The settings' shared rules (story 1.15, spec 1; D-1, D-4, D-5, D-6, D-9, D-13): the setting names,
+// the defaults (imported from the constants they replace, never copied), the bounds, the unit
+// conversion and its display, the public address's normalisation and its loose and strict rules, the
+// read's reply schema and the words for values. Every name, address and key is made up for the test.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { register } from "node:module";
+import { describe, it } from "node:test";
+
+// shared/settings.ts imports its neighbours without an extension, as the bundler and workerd resolve
+// them, so a relative import that is not found is resolved to the same path with `.ts` (the hook
+// activity-describe.test.mjs uses).
+const hook = `export async function resolve(specifier, context, nextResolve) {
+  try {
+    return await nextResolve(specifier, context);
+  } catch (error) {
+    if (error?.code !== "ERR_MODULE_NOT_FOUND" || !specifier.startsWith(".") || specifier.endsWith(".ts")) throw error;
+    return nextResolve(specifier + ".ts", context);
+  }
+}`;
+register(`data:text/javascript,${encodeURIComponent(hook)}`);
+const settings = await import("../shared/settings.ts");
+const { REFUSALS } = await import("../shared/refusal.ts");
+const { IDLE_LIMIT_MS } = await import("../shared/signin.ts");
+const { INVITATION_TTL_MS } = await import("../shared/invitation.ts");
+const {
+  DEFAULT_INVITATION_DAYS,
+  DEFAULT_SESSION_IDLE_MINUTES,
+  DEFAULT_STANDARD_USERS_CREATE,
+  durationWords,
+  invitationDaysField,
+  invitationDaysWords,
+  isLoopbackHost,
+  isStrictPublicAddress,
+  largestUnit,
+  mapsKeyField,
+  normalisePublicAddress,
+  publicAddressInputField,
+  publicAddressValue,
+  SECRET_SETTING_NAMES,
+  sessionIdleMinutesField,
+  SETTING_LABELS,
+  SETTING_NAMES,
+  settingValueWords,
+  settingsReadReply,
+  standardUsersCreateField,
+  toMinutes,
+} = settings;
+
+const SOURCE = readFileSync(new URL("../shared/settings.ts", import.meta.url), "utf8");
+
+describe("the setting names (D-1, D-9)", () => {
+  it("are the five values and the one secret of the spec", () => {
+    assert.deepEqual([...SETTING_NAMES], ["installation_name", "public_address", "session_idle_minutes", "invitation_days", "standard_users_create"]);
+    assert.deepEqual([...SECRET_SETTING_NAMES], ["google_maps_key"]);
+  });
+
+  it("each have wording.md's label", () => {
+    assert.deepEqual(SETTING_LABELS, {
+      installation_name: "Installation name",
+      public_address: "Public address",
+      session_idle_minutes: "Session period",
+      invitation_days: "Invitation life",
+      standard_users_create: "Project creation by standard users",
+    });
+  });
+});
+
+describe("the defaults (D-1)", () => {
+  it("equal today's constants: 1,440 minutes, 7 days, creation off", () => {
+    assert.equal(DEFAULT_SESSION_IDLE_MINUTES, IDLE_LIMIT_MS / 60_000);
+    assert.equal(DEFAULT_INVITATION_DAYS, INVITATION_TTL_MS / 86_400_000);
+    assert.equal(DEFAULT_SESSION_IDLE_MINUTES, 1440);
+    assert.equal(DEFAULT_INVITATION_DAYS, 7);
+    assert.equal(DEFAULT_STANDARD_USERS_CREATE, false);
+  });
+
+  it("are computed from the imported constants, not copied as numbers", () => {
+    assert.match(SOURCE, /DEFAULT_SESSION_IDLE_MINUTES\s*=\s*IDLE_LIMIT_MS\s*\/\s*60_000/);
+    assert.match(SOURCE, /DEFAULT_INVITATION_DAYS\s*=\s*INVITATION_TTL_MS\s*\/\s*86_400_000/);
+    assert.match(SOURCE, /import \{[^}]*\bIDLE_LIMIT_MS\b[^}]*\} from "\.\/signin"/);
+    assert.match(SOURCE, /import \{[^}]*\bINVITATION_TTL_MS\b[^}]*\} from "\.\/invitation"/);
+  });
+});
+
+describe("units (D-5)", () => {
+  it("converts a whole number of a unit to minutes", () => {
+    assert.equal(toMinutes(1, "days"), 1440);
+    assert.equal(toMinutes(8, "hours"), 480);
+    assert.equal(toMinutes(15, "minutes"), 15);
+    assert.equal(toMinutes(30, "days"), 43_200);
+  });
+
+  it("answers null for a number that is not a whole number above 0, or an unknown unit", () => {
+    assert.equal(toMinutes(1.5, "hours"), null);
+    assert.equal(toMinutes(0, "minutes"), null);
+    assert.equal(toMinutes(-1, "minutes"), null);
+    assert.equal(toMinutes(Number.NaN, "days"), null);
+    assert.equal(toMinutes(1e400, "days"), null);
+    assert.equal(toMinutes(Number.MAX_SAFE_INTEGER, "days"), null);
+    assert.equal(toMinutes("2", "days"), null);
+    assert.equal(toMinutes(2, "weeks"), null);
+  });
+
+  it("shows a stored period in the largest unit that divides it exactly", () => {
+    assert.deepEqual(largestUnit(90), { n: 90, unit: "minutes" });
+    assert.deepEqual(largestUnit(1440), { n: 1, unit: "days" });
+    assert.deepEqual(largestUnit(43_200), { n: 30, unit: "days" });
+    assert.deepEqual(largestUnit(480), { n: 8, unit: "hours" });
+    assert.deepEqual(largestUnit(15), { n: 15, unit: "minutes" });
+  });
+});
+
+describe("the words for values (wording.md ‹duration›)", () => {
+  it("words a duration in its largest unit, singular for 1, en-GB grouping from 1,000", () => {
+    assert.equal(durationWords(1440), "1 day");
+    assert.equal(durationWords(43_200), "30 days");
+    assert.equal(durationWords(480), "8 hours");
+    assert.equal(durationWords(60), "1 hour");
+    assert.equal(durationWords(90), "90 minutes");
+    assert.equal(durationWords(1), "1 minute");
+    assert.equal(durationWords(1439), "1,439 minutes");
+  });
+
+  it("words an invitation life in days, \"1 day\" for 1", () => {
+    assert.equal(invitationDaysWords(1), "1 day");
+    assert.equal(invitationDaysWords(7), "7 days");
+  });
+
+  it("words each setting's value", () => {
+    assert.equal(settingValueWords("installation_name", "Acme Security"), "Acme Security");
+    assert.equal(settingValueWords("public_address", "https://survey.example.test"), "https://survey.example.test");
+    assert.equal(settingValueWords("session_idle_minutes", 480), "8 hours");
+    assert.equal(settingValueWords("invitation_days", 1), "1 day");
+    assert.equal(settingValueWords("standard_users_create", true), "Allowed");
+    assert.equal(settingValueWords("standard_users_create", false), "Not allowed");
+  });
+});
+
+describe("the bounds (D-5, D-6, D-9, D-13)", () => {
+  const ok = (schema, value) => schema.safeParse(value).success;
+
+  it("accept a session period from 15 to 43,200 whole minutes", () => {
+    assert.equal(ok(sessionIdleMinutesField, 14), false);
+    assert.equal(ok(sessionIdleMinutesField, 15), true);
+    assert.equal(ok(sessionIdleMinutesField, 43_200), true);
+    assert.equal(ok(sessionIdleMinutesField, 43_201), false);
+    assert.equal(ok(sessionIdleMinutesField, 90.5), false);
+    assert.equal(ok(sessionIdleMinutesField, "90"), false);
+  });
+
+  it("accept an invitation life from 1 to 30 whole days", () => {
+    assert.equal(ok(invitationDaysField, 0), false);
+    assert.equal(ok(invitationDaysField, 1), true);
+    assert.equal(ok(invitationDaysField, 30), true);
+    assert.equal(ok(invitationDaysField, 31), false);
+    assert.equal(ok(invitationDaysField, 1.5), false);
+  });
+
+  it("accept project creation as true or false only", () => {
+    assert.equal(ok(standardUsersCreateField, true), true);
+    assert.equal(ok(standardUsersCreateField, false), true);
+    assert.equal(ok(standardUsersCreateField, 1), false);
+  });
+
+  it("accept a key of 20 to 200 visible ASCII characters with no spaces, after trimming", () => {
+    // Generated shapes, not keys.
+    const key = (length) => "k".repeat(length);
+    assert.equal(ok(mapsKeyField, key(19)), false);
+    assert.equal(ok(mapsKeyField, key(20)), true);
+    assert.equal(ok(mapsKeyField, key(200)), true);
+    assert.equal(ok(mapsKeyField, key(201)), false);
+    assert.equal(ok(mapsKeyField, `${key(10)} ${key(10)}`), false);
+    assert.equal(ok(mapsKeyField, `${key(19)}é`), false);
+    assert.equal(mapsKeyField.parse(`  ${key(20)}\n`), key(20));
+  });
+});
+
+describe("the public address (D-4)", () => {
+  it("is normalised to its origin: case, a default port, one trailing slash and an international name", () => {
+    assert.equal(normalisePublicAddress(" HTTPS://Survey.Example.test:443/ "), "https://survey.example.test");
+    assert.equal(normalisePublicAddress("http://localhost:80"), "http://localhost");
+    assert.equal(normalisePublicAddress("https://bücher.example"), "https://xn--bcher-kva.example");
+    assert.equal(normalisePublicAddress("https://survey.example.test:8443"), "https://survey.example.test:8443");
+  });
+
+  it("is not an origin with a path, query, fragment, user, another scheme or no host", () => {
+    for (const text of [
+      "https://a.test/path",
+      "https://a.test//",
+      "https://a.test/.",
+      "https://a.test?",
+      "https://a.test/?q=1",
+      "https://a.test#top",
+      "https://user@a.test",
+      "https://user:pass@a.test",
+      "https:a.test",
+      "ftp://a.test",
+      "a.test",
+      "",
+      "https://",
+      `https://${"a".repeat(2040)}.test`,
+    ]) {
+      assert.equal(normalisePublicAddress(text), null, text);
+    }
+  });
+
+  it("the route's loose rule takes any http: or https: origin after normalising", () => {
+    assert.equal(publicAddressInputField.parse(" HTTPS://Survey.Example.test/ "), "https://survey.example.test");
+    assert.equal(publicAddressInputField.parse("http://intranet.example.test"), "http://intranet.example.test");
+    assert.equal(publicAddressInputField.safeParse("https://a.test/path").success, false);
+    assert.equal(publicAddressValue.safeParse("http://intranet.example.test").success, true);
+    assert.equal(publicAddressValue.safeParse("https://a.test/").success, false);
+  });
+
+  it("the strict rule takes https:, or http: on a loopback host only", () => {
+    assert.equal(isStrictPublicAddress("https://survey.example.test"), true);
+    assert.equal(isStrictPublicAddress("http://intranet.example.test"), false);
+    for (const address of ["http://localhost", "http://localhost:8787", "http://app.localhost", "http://127.0.0.1:5173", "http://[::1]:8080"]) {
+      assert.equal(isStrictPublicAddress(address), true, address);
+    }
+    assert.equal(isLoopbackHost("localhost.example.test"), false);
+    assert.equal(isLoopbackHost("127.0.0.2"), false);
+  });
+});
+
+describe("the read's reply schema (D-2, D-10)", () => {
+  const reply = {
+    installation: { version: 1, installationName: "Acme Security", publicAddress: "https://survey.example.test" },
+    signIn: { version: 1, sessionIdleMinutes: 1440, invitationDays: 7, standardUsersCreate: false },
+    maps: { version: 1, googleMapsKey: null },
+  };
+
+  it("takes each group's values and version, and a secret as null or its last 4 characters, who saved it and when", () => {
+    assert.equal(settingsReadReply.safeParse(reply).success, true);
+    const saved = { ...reply, maps: { version: 2, googleMapsKey: { last4: "Ab3~", savedAt: "2026-12-10T09:00:00.000Z", savedByName: "Dana Admin" } } };
+    assert.equal(settingsReadReply.safeParse(saved).success, true);
+  });
+
+  it("refuses a key, a ciphertext or anything else beside a secret's state", () => {
+    const withKey = { ...reply, maps: { version: 1, googleMapsKey: { last4: "Ab3~", savedAt: "2026-12-10T09:00:00.000Z", savedByName: "Dana Admin", ciphertext: "v1.x.y" } } };
+    assert.equal(settingsReadReply.safeParse(withKey).success, false);
+    assert.equal(settingsReadReply.safeParse({ ...reply, maps: { ...reply.maps, key: "k".repeat(39) } }).success, false);
+    assert.equal(settingsReadReply.safeParse({ ...reply, maps: { version: 1, googleMapsKey: { last4: "Ab3", savedAt: "2026-12-10T09:00:00.000Z", savedByName: "D" } } }).success, false);
+  });
+
+  it("refuses a version below 1 and a value out of bounds", () => {
+    assert.equal(settingsReadReply.safeParse({ ...reply, signIn: { ...reply.signIn, version: 0 } }).success, false);
+    assert.equal(settingsReadReply.safeParse({ ...reply, signIn: { ...reply.signIn, sessionIdleMinutes: 14 } }).success, false);
+  });
+});
+
+describe("the settings_changed refusal (D-12)", () => {
+  it("is 409 with wording.md's text", () => {
+    assert.deepEqual(REFUSALS.settings_changed, {
+      status: 409,
+      message: "These settings were changed by someone else since you opened them. Reload to see them. Nothing was changed.",
+    });
+  });
+});

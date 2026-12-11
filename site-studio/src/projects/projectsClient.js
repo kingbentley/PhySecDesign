@@ -1,7 +1,8 @@
 // The projects list page's talk with the server (story 1.7, spec 3; D-2, D-9): the list read and the
 // create, each reply mapped to what the page shows by a pure function, and the page's wording
-// (`wording.md`, word for word). No message repeats what was typed (AD-22): a refusal shows the
-// reply's message, and only a project's stored name is shown back, as a name.
+// (`wording.md`, word for word; story 1.15's two lines for standard users who may create). No message
+// repeats what was typed (AD-22): a refusal shows the reply's message, and only a project's stored
+// name is shown back, as a name.
 //
 // The reply schemas are spec 1's, in shared/projects.ts, loaded only when a request is sent (as
 // `postJson` loads the app's header), so `tests/` loads this module under `node --test`; the page
@@ -25,6 +26,10 @@ export const PROJECTS_MESSAGES = {
   create: 'Create project',
   standardEmpty: 'You have not been added to a project yet. Ask an administrator.',
   administratorEmpty: 'There are no projects yet.',
+  // Story 1.15 (spec 4; its wording.md, Projects list; D-7): a standard user's empty list while creation
+  // is allowed, and a standard user's create refused administrator_only (the setting turned off meanwhile).
+  standardEmptyMayCreate: 'No projects yet. Create one, or ask an administrator to add you to a project.',
+  creationOff: 'Not created: only an administrator can create projects on this installation now.',
   loading: 'Loading projects…',
   loadFailed: 'The projects could not be loaded. Check the connection and try again.',
   tryAgain: 'Try again',
@@ -91,7 +96,8 @@ const NO_ANSWER_OUTCOME = Object.freeze({ kind: 'noAnswer', message: PROJECTS_ME
  * project }`; `{ kind: 'signedOut', message }` (as the list read's); `{ kind: 'accountChanged', message }`
  * (shown by the form, then the session is read, E11); `{ kind: 'adminOnly', message }`
  * (`administrator_only`, a demoted administrator's create: shown, then the session is read, story
- * 1.9's D-10); `{ kind: 'field', message }` (`invalid_input` naming `name`);
+ * 1.9's D-10; or a standard user's while the installation no longer allows it, story 1.15's D-7: the
+ * session is read first, as CreateProjectForm.jsx says); `{ kind: 'field', message }` (`invalid_input` naming `name`);
  * `{ kind: 'refused', message }` (any other refusal with a reason code); or `{ kind: 'noAnswer',
  * message }` for anything after which the project may have been made (D-9): a 5xx,
  * `internal_error`, a success that is not the declared reply, or a reply with no known code.

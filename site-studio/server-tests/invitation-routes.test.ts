@@ -645,6 +645,12 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       // Story 1.9, spec 1: the role change, by and of the administrator, to the role it has at its
       // first version (a success that writes nothing).
       accountRole: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
+      // Story 1.15, spec 2: the Installation group's save, bound to the administrator's page.
+      settingsInstallation: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
+      // Story 1.15, spec 3: the Sign-in group's save, bound to the administrator's page.
+      settingsSignIn: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
+      // Story 1.15, spec 5: the Maps group's save, bound to the administrator's page.
+      settingsMaps: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
       // Story 1.9, spec 2: deactivation of another account, a copy of the administrator's row made
       // standard (no session); reactivation of the administrator, already active at its first version
       // (a success that writes nothing).
@@ -796,6 +802,25 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       accountTwoStepRequire: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.userId, required: true, version: 1 }),
       // Story 1.14, spec 1: the activity log's read, with no filter.
       activity: () => ({}),
+      // Story 1.15, spec 1: the settings read, which takes no input.
+      settings: () => ({}),
+      // Story 1.15, spec 2: the Installation group's save, renaming and readdressing, bound to the administrator.
+      settingsInstallation: (_secret, _installed, two) => ({
+        accountId: two.accountId,
+        version: 1,
+        installationName: "Acme Surveys",
+        publicAddress: "https://survey.example.test",
+      }),
+      // Story 1.15, spec 3: the Sign-in group's save, changing every value, bound to the administrator.
+      settingsSignIn: (_secret, _installed, two) => ({
+        accountId: two.accountId,
+        version: 1,
+        sessionIdleMinutes: 480,
+        invitationDays: 14,
+        standardUsersCreate: true,
+      }),
+      // Story 1.15, spec 5: the Maps group's save, a made-up key, bound to the administrator.
+      settingsMaps: (_secret, _installed, two) => ({ accountId: two.accountId, version: 1, googleMapsKey: `sweep-${crypto.randomUUID()}~ab` }),
     };
 
     const reached: Record<string, string[]> = {};

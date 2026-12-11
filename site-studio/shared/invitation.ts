@@ -15,7 +15,8 @@ import {
 
 // The invitation rules (story 1.4), written once for the browser and the server (standing rule 6).
 //
-// An invitation lasts 7 days from its issue (CA-09). Its secret is 32 random bytes, base64url
+// An invitation lasts the invitation life from its issue, stored as its expiry when it is issued: the
+// stored setting (story 1.15, D-6), 7 days by default (CA-09). Its secret is 32 random bytes, base64url
 // without padding: 43 characters (CA-55). The server keeps only the secret's SHA-256. The secret a
 // request carries is accepted at any length from 1 to 256 characters; one that is not 43 base64url
 // characters is answered "this link no longer works", like any other unusable link (D-3), so a
@@ -30,7 +31,7 @@ import {
 // INVITE_PROJECTS_LIMIT; they are added to the account when the invitation is accepted. An empty
 // list, or none, means no project.
 
-/** An invitation lasts 7 days from its issue (CA-09). */
+/** The invitation life with no saved setting: 7 days (CA-09); the stored setting replaces it (story 1.15, D-6). */
 export const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** The secret's length: 32 bytes as base64url without padding. */
 export const INVITATION_SECRET_LENGTH = 43;

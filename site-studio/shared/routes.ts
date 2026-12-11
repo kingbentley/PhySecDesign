@@ -42,6 +42,15 @@ import {
   projectsReply,
 } from "./projects";
 import { passwordField, personNameField, SETUP_STATES, setupInput } from "./setup";
+import {
+  settingsInstallationInput,
+  settingsInstallationReply,
+  settingsMapsInput,
+  settingsMapsReply,
+  settingsReadReply,
+  settingsSignInInput,
+  settingsSignInReply,
+} from "./settings";
 import { signInInput, signInPasswordField } from "./signin";
 import { RECOVERY_CODE_COUNT, secondStepInput, twoStepConfirmInput, twoStepPasswordInput, twoStepRecoveryCodesInput } from "./twoStep";
 
@@ -770,8 +779,9 @@ export const ROUTES = {
     class: "read",
   }),
   // Creating a project: a deliberate action, so it counts as use (story 1.6's D-1). A write: never
-  // retried after a bare reset. Administrator only until story 1.15 makes it person only with its
-  // setting (story 1.8, D-3).
+  // retried after a bare reset. Person only since story 1.15 (spec 4; D-7, keeping story 1.8's D-3):
+  // the gate admits an administrator, and a standard account only while the installation allows
+  // standard users to create projects (`mayCreateProject`, read in its deciding step).
   projectCreate: declareRoute({
     id: "projectCreate",
     method: "POST",
@@ -779,9 +789,10 @@ export const ROUTES = {
     input: projectCreateInput,
     reply: projectCreateReply,
     summary:
-      "Creates a project with the given name, for a signed-in administrator and the account the page shows; answers its " +
-      "identifier and name as stored. Two projects may share a name.",
-    class: "administratorOnly",
+      "Creates a project with the given name, for a signed-in person allowed to create one: an administrator, or a " +
+      "standard user while the installation allows it, who becomes its Editor; answers its identifier and name as " +
+      "stored. Two projects may share a name.",
+    class: "personOnly",
     bindsAccount: true,
     countsAsUse: true,
   }),
@@ -1060,6 +1071,68 @@ export const ROUTES = {
       "The installation's activity log, for a signed-in administrator: entries newest first, filtered by person, kind and " +
       "time, at most 500 an answer with a cursor for the next. Changes nothing.",
     class: "administratorOnly",
+  }),
+  // The settings read (story 1.15, D-2, D-10): administrator only, naming no project, a GET, so it
+  // records no use and takes no page binding; it writes nothing and is retried once after a bare
+  // reset. A saved secret is answered only as its last 4 characters, who saved it and when.
+  settings: declareRoute({
+    id: "settings",
+    method: "GET",
+    path: "/api/v1/settings",
+    input: z.object({}).strict(),
+    reply: settingsReadReply,
+    summary:
+      "The installation's settings, for a signed-in administrator: each group's values and version, and for each secret only " +
+      "whether one is saved, its last 4 characters, who saved it and when. Changes nothing.",
+    class: "administratorOnly",
+  }),
+  // The Installation group's save (story 1.15, spec 2; D-2, D-3, D-4, D-12): administrator only,
+  // binding the page's account and counting as use; a write, never retried after a bare reset. The
+  // address is normalised and checked by the loose rule here, so the stored address is never refused;
+  // the strict rule applies in the save's step to a changed address only.
+  settingsInstallation: declareRoute({
+    id: "settingsInstallation",
+    method: "POST",
+    path: "/api/v1/settings/installation",
+    input: settingsInstallationInput,
+    reply: settingsInstallationReply,
+    summary: "Saves the installation's name and public address, given the group's version; answers the group as stored and what changed.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  // The Sign-in group's save (story 1.15, spec 3; D-2, D-5, D-6, D-7, D-12): administrator only,
+  // binding the page's account and counting as use; a write, never retried after a bare reset. The
+  // period is whole minutes from 15 to 43,200 and the invitation life whole days from 1 to 30.
+  settingsSignIn: declareRoute({
+    id: "settingsSignIn",
+    method: "POST",
+    path: "/api/v1/settings/sign-in",
+    input: settingsSignInInput,
+    reply: settingsSignInReply,
+    summary:
+      "Saves the session period, the invitation life and whether standard users may create projects, given the group's " +
+      "version; answers the group as stored and what changed.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  // The Maps group's save (story 1.15, spec 5; D-2, D-9, D-10, D-12): administrator only, binding the
+  // page's account and counting as use; a write, never retried after a bare reset. The key is trimmed
+  // and checked here; null removes the saved key. It is encrypted with the deployment key and never
+  // answered: the reply holds only its last 4 characters and what changed.
+  settingsMaps: declareRoute({
+    id: "settingsMaps",
+    method: "POST",
+    path: "/api/v1/settings/maps",
+    input: settingsMapsInput,
+    reply: settingsMapsReply,
+    summary:
+      "Saves, replaces or removes the Google Maps key, given the group's version; stores it encrypted and answers only its " +
+      "last 4 characters and what changed.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
   }),
   // The deployment key's state (story 1.5, D-18 as ruled).
   deploymentKeyState: declareRoute({

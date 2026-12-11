@@ -62,7 +62,8 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   invite: "administratorOnly",
   projects: "read",
   project: "read",
-  projectCreate: "administratorOnly",
+  // Story 1.15, spec 4 (D-7): person only; the gate decides the setting for a standard account.
+  projectCreate: "personOnly",
   // Story 1.12, spec 1 (D-2): the administrator's read of every project.
   allProjects: "administratorOnly",
   // Story 1.8, spec 3 (D-10): the membership functions.
@@ -91,6 +92,14 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   accountTwoStepRequire: "administratorOnly",
   // Story 1.14, spec 1 (D-8): the activity log's read.
   activity: "administratorOnly",
+  // Story 1.15, spec 1 (D-2): the settings read.
+  settings: "administratorOnly",
+  // Story 1.15, spec 2 (D-2): the Installation group's save.
+  settingsInstallation: "administratorOnly",
+  // Story 1.15, spec 3 (D-2): the Sign-in group's save.
+  settingsSignIn: "administratorOnly",
+  // Story 1.15, spec 5 (D-2): the Maps group's save.
+  settingsMaps: "administratorOnly",
 };
 
 /** The input keys that would name an actor (criterion 17): the actor comes only from the gate (D-8). */
@@ -213,6 +222,12 @@ describe("the route classes (story 1.8, D-3)", () => {
       "projectMemberAdd",
       "projectMemberRemove",
       "projectMemberRole",
+      // Story 1.15, spec 2 (D-2): the Installation group's save is bound to the page's account.
+      "settingsInstallation",
+      // Story 1.15, spec 5 (D-2): the Maps group's save is bound to the page's account.
+      "settingsMaps",
+      // Story 1.15, spec 3 (D-2): the Sign-in group's save is bound to the page's account.
+      "settingsSignIn",
       "signOutOthers",
     ]);
     expect(misplacedFields(ROUTE_LIST)).toEqual([]);

@@ -7,6 +7,7 @@ import { servedRoute } from "../../shared/testRoutes";
 import { OperationRefusal } from "../objects/ObjectBase";
 import type { MembershipStore } from "./membershipStore";
 import { PROJECTS_TABLE } from "./projectStore";
+import type { SettingsStore } from "./settingsStore";
 import { USERS_TABLE } from "./setupStore";
 import {
   accountIdField,
@@ -46,6 +47,10 @@ import {
 //      its next request. Only the route is looked at, never the body. Public routes (sign-in, the
 //      session read, sign-out) are outside the gate and unchanged.
 //   3. `account_changed` when the route declares the page binding and the page shows another account;
+//   3a. for `projectCreate` alone (story 1.15, D-7), `administrator_only` for a standard account while
+//      the installation does not allow standard users to create projects (`mayCreateProject`, the
+//      setting read through the settings store in this step), so a setting turned off refuses the
+//      next create and the projects list's `canCreate` answers the same rule;
 //   4. for an administrator-only route, `administrator_only` for a standard account, before the
 //      project is looked at (no existence signal), then `project_not_found` for an unknown project;
 //   5. for the other classes, `project_not_found` for an unknown project, then the class rule of
@@ -126,11 +131,26 @@ interface SessionAccount {
   setupRequired: boolean;
 }
 
+/**
+ * Whether an account of `role` may create a project (story 1.15, D-7): an administrator always; a
+ * standard account only while `standardUsersCreate` (the installation's setting) is on. The gate's
+ * rule for `projectCreate` and the projects list's `canCreate` both answer it, so the button and the
+ * refusal never disagree.
+ */
+export function mayCreateProject(role: AccountRole, standardUsersCreate: boolean): boolean {
+  return role === "administrator" || standardUsersCreate;
+}
+
 export class Gate {
   constructor(
     private readonly storage: DurableObjectStorage,
     private readonly signIn: SignInStore,
     private readonly memberships: MembershipStore,
+    /**
+     * The installation's settings (story 1.15, D-2): whether standard users may create projects (D-7).
+     * The session period its session read uses (D-5) comes through `signIn.idleLimitMs()`.
+     */
+    private readonly settings: SettingsStore,
   ) {}
 
   /** The gate's only await: the presented session cookie's hash (as `presentedSession` makes it). */
@@ -162,6 +182,10 @@ export class Gate {
     // Story 1.11 (D-16): a session confined to two-step set-up, from the same read as the session.
     if (account.setupRequired && !(SETUP_ONLY_ROUTES as readonly string[]).includes(gate.route)) throw new OperationRefusal("two_step_setup_required");
     if (bindsAccount && gate.account !== account.id) throw new OperationRefusal("account_changed");
+    // Story 1.15 (D-7): the one route-specific rule, after the page binding, read in this step.
+    if (gate.route === "projectCreate" && !mayCreateProject(account.role, this.settings.standardUsersCreate())) {
+      throw new OperationRefusal("administrator_only");
+    }
 
     const isAdministrator = account.role === "administrator";
     if (routeClass === "administratorOnly" && !isAdministrator) throw new OperationRefusal("administrator_only");
@@ -191,7 +215,8 @@ export class Gate {
    * (both limits), but without the active filter, so an inactive account is told apart from no
    * session (story 1.9, D-2). Its name is read here, in the deciding step (D-8), and, in the same
    * query, whether the account is required to use two-step verification and has no `two_step` row
-   * (story 1.11, D-16).
+   * (story 1.11, D-16). The session period is the stored one, read here in the deciding step (story
+   * 1.15, D-5), so the gate, the session read and the session list count the same sessions live.
    */
   private sessionAccount(tokenHash: string | null, decideAt: number): SessionAccount | null {
     if (tokenHash === null) return null;
@@ -202,7 +227,7 @@ export class Gate {
            FROM ${SESSIONS_TABLE} s
            JOIN ${USERS_TABLE} u ON u.id = s.user_id WHERE s.token_hash = ? AND ${liveSessionCondition("s")}`,
         tokenHash,
-        ...liveSessionBindings(decideAt),
+        ...liveSessionBindings(decideAt, this.signIn.idleLimitMs()),
       )
       .toArray()[0];
     if (!found) return null;
