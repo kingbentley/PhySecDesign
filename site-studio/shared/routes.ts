@@ -42,7 +42,15 @@ import {
   projectsReply,
 } from "./projects";
 import { passwordField, personNameField, SETUP_STATES, setupInput } from "./setup";
-import { settingsInstallationInput, settingsInstallationReply, settingsReadReply, settingsSignInInput, settingsSignInReply } from "./settings";
+import {
+  settingsInstallationInput,
+  settingsInstallationReply,
+  settingsMapsInput,
+  settingsMapsReply,
+  settingsReadReply,
+  settingsSignInInput,
+  settingsSignInReply,
+} from "./settings";
 import { signInInput, signInPasswordField } from "./signin";
 import { RECOVERY_CODE_COUNT, secondStepInput, twoStepConfirmInput, twoStepPasswordInput, twoStepRecoveryCodesInput } from "./twoStep";
 
@@ -1105,6 +1113,23 @@ export const ROUTES = {
     summary:
       "Saves the session period, the invitation life and whether standard users may create projects, given the group's " +
       "version; answers the group as stored and what changed.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  // The Maps group's save (story 1.15, spec 5; D-2, D-9, D-10, D-12): administrator only, binding the
+  // page's account and counting as use; a write, never retried after a bare reset. The key is trimmed
+  // and checked here; null removes the saved key. It is encrypted with the deployment key and never
+  // answered: the reply holds only its last 4 characters and what changed.
+  settingsMaps: declareRoute({
+    id: "settingsMaps",
+    method: "POST",
+    path: "/api/v1/settings/maps",
+    input: settingsMapsInput,
+    reply: settingsMapsReply,
+    summary:
+      "Saves, replaces or removes the Google Maps key, given the group's version; stores it encrypted and answers only its " +
+      "last 4 characters and what changed.",
     class: "administratorOnly",
     bindsAccount: true,
     countsAsUse: true,

@@ -60,21 +60,26 @@ import { wrongCodeLive } from "./totp-codes";
 // email; two-step set-up with the deployment key, a wrong code and a wrong recovery code at the
 // second step, a sign-in with a code and one with a recovery code, renewing codes; an invitation
 // issued and accepted; a reset link issued and used; a password change; a wrong administrator
-// recovery code and a use. It collects the search set (D-15):
+// recovery code and a use; and (story 1.15, spec 5) a Google Maps key saved, replaced, removed and
+// saved again. It collects the search set (D-15):
 //
 // - every secret entered or answered: passwords (and each one's first 12 characters), the unknown
 //   email entered, the set-up code, the invitation and reset secrets and their full links, every
 //   session, pending and marker cookie value set, the two-step secret (and its authenticator
 //   address) and codes, recovery codes as shown, as entered and normalised, the administrator
-//   recovery code (wrong and right) and its secret, and the deployment key;
+//   recovery code (wrong and right) and its secret, the deployment key, and every map key with its
+//   last 4 characters (story 1.15, D-15: test map keys carry `~` among their last 4 characters,
+//   outside the base64url and UUID alphabets, so those 4 characters cannot match other log text by
+//   chance);
 // - the SHA-256 hex of each, and of each normalised form;
 // - the unknown email's HMAC key (`emailKey`);
 // - every value ever written to every secret-bearing column of the installation's other tables
 //   during the flows, captured by test-only triggers (AFTER INSERT and AFTER UPDATE) that copy each
 //   column's new value into a test-only capture table, so rows made and removed inside one request
-//   (tickets, pending rows, two-step set-ups) and values later overwritten (an old password hash)
-//   are in the set too. Every table the object holds must be classified below, so a new table
-//   cannot escape the search unseen.
+//   (tickets, pending rows, two-step set-ups) and values later overwritten or deleted (an old
+//   password hash, a replaced or removed map key's ciphertext and last 4 characters) are in the
+//   set too. Every table the object holds must be classified below, so a new table cannot escape
+//   the search unseen.
 // Each value is also searched as it reads inside JSON text and in a URL, when those forms differ.
 //
 // It then reads every text column of every row of `activity_log` and `activity_failure_accounts`
@@ -175,12 +180,15 @@ const NOT_WRITTEN_BY_THE_FLOWS: readonly string[] = [
   "setup_code_replaced.fingerprint",
   // Only one administrator recovery code is used, so none is replaced.
   `${ADMIN_RECOVERY_REPLACED_TABLE}.fingerprint`,
-  // No map key is saved until story 1.15's spec 5 adds the save and its flow here (D-15).
-  `${SETTINGS_SECRETS_TABLE}.ciphertext`,
-  `${SETTINGS_SECRETS_TABLE}.last4`,
 ];
 
 // --- The search set -------------------------------------------------------------------------------
+
+/**
+ * The kinds whose values are a test map key's last 4 characters (story 1.15, D-15): as the flow adds
+ * them, and as the triggers capture `settings_secrets.last4`. Only these may be shorter than 6.
+ */
+const MAP_KEY_LAST4_KINDS: readonly string[] = ["last 4 characters of map key", `stored ${SETTINGS_SECRETS_TABLE}.last4`];
 
 /** Values to search for, each with the kind of secret it is; the kind is all a failure prints. */
 class SearchSet {
@@ -190,8 +198,10 @@ class SearchSet {
   private readonly offered = new Set<string>();
 
   add(kind: string, value: string): void {
-    // An empty value would match everything; a value shorter than a six-digit code could match by chance.
-    if (value.length < 6) throw new Error(`The search set was given a value of ${value.length} characters for ${kind}.`);
+    // An empty value would match everything; a value shorter than a six-digit code could match by chance,
+    // except a test map key's last 4 characters, which hold a `~` no other log text has (D-15).
+    const mapKeyLast4 = MAP_KEY_LAST4_KINDS.includes(kind) && value.length === 4 && value.includes("~");
+    if (value.length < 6 && !mapKeyLast4) throw new Error(`The search set was given a value of ${value.length} characters for ${kind}.`);
     this.offered.add(kind);
     // The value as it reads inside JSON text and in a URL, when either differs from it.
     for (const form of [value, JSON.stringify(value).slice(1, -1), encodeURIComponent(value)]) {
@@ -233,6 +243,15 @@ class SearchSet {
 /** A password made at run time: 32 random characters, so its first 12 are random too. */
 function madePassword(): string {
   return toBase64Url(crypto.getRandomValues(new Uint8Array(24)));
+}
+
+/**
+ * A made-up Google Maps key (story 1.15, D-15): 39 characters, random base64url with a `~` among its
+ * last 4, so neither the key nor its last 4 characters can match other log text by chance.
+ */
+function madeMapsKey(): string {
+  const random = (bytes: number) => toBase64Url(crypto.getRandomValues(new Uint8Array(bytes)));
+  return `${random(30).slice(0, 36)}~${random(3).slice(0, 2)}`;
 }
 
 /** A made-up two-step recovery code as a person might type it: four groups of four, in upper case. */
@@ -503,6 +522,30 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
     );
     dana = jarFrom(changed, dana);
 
+    // 8b. A Google Maps key saved, replaced, removed and saved again (story 1.15, spec 5; D-15): the
+    //     Worker passes its deployment key with each key; the removal sends none. Each key, its SHA-256
+    //     and its last 4 characters join the set, and each ciphertext as stored after its save (the
+    //     triggers also capture every ciphertext and last 4 written).
+    const mapsChanges: string[] = [];
+    let mapsVersion = 1;
+    for (const googleMapsKey of [madeMapsKey(), madeMapsKey(), null, madeMapsKey()]) {
+      if (googleMapsKey !== null) {
+        await search.addWithHash("map key", googleMapsKey);
+        search.add("last 4 characters of map key", googleMapsKey.slice(-4));
+      }
+      const mapsSaved = await sent(search, "Maps save", post(env, ROUTES.settingsMaps.path, { accountId: danaId, version: mapsVersion, googleMapsKey }, { cookies: dana }));
+      const reply = (await mapsSaved.json()) as { maps: { version: number }; changes: { change: string }[] };
+      mapsVersion = reply.maps.version;
+      mapsChanges.push(...reply.changes.map((change) => change.change));
+      if (googleMapsKey !== null) {
+        const ciphertext = await runInDurableObject(installed.stub, (_instance, state) =>
+          state.storage.sql.exec<{ ciphertext: string }>(`SELECT ciphertext FROM ${SETTINGS_SECRETS_TABLE} WHERE name = 'google_maps_key'`).one().ciphertext,
+        );
+        search.add("map key ciphertext", ciphertext);
+      }
+    }
+    expect(mapsChanges).toEqual(["saved", "replaced", "removed", "saved"]);
+
     // 9. A wrong administrator recovery code, then a use.
     const recoveryCode = throwawayRecoveryCode();
     const recoveryCodeHash = await sha256Hex(normaliseSetupCode(recoveryCode));
@@ -556,6 +599,10 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
       "SHA-256 of administrator recovery code",
       "wrong administrator recovery code",
       "wrong administrator recovery code, normalised",
+      "map key",
+      "SHA-256 of map key",
+      "last 4 characters of map key",
+      "map key ciphertext",
       // Every secret-bearing column the flows write, rows made and removed within a request included.
       ...Object.entries(SECRET_COLUMNS)
         .flatMap(([table, columns]) => columns.map((column) => `${table}.${column}`))
@@ -603,6 +650,7 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
       "wrong administrator recovery code, normalised",
       "ADMIN_RECOVERY secret",
       "password set with the administrator recovery code",
+      "map key",
     ].map((kind) => `SHA-256 of ${kind}`);
     expect(digestsWanted.filter((kind) => !search.has(kind)), "SHA-256 forms missing from the search set").toEqual([]);
 
@@ -624,6 +672,7 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
       "admin_recovery_issued",
       "admin_recovery_failed",
       "admin_recovery_used",
+      "setting_secret_changed",
     ];
     expect(flowKinds.filter((kind) => !kinds.has(kind)), "flow kinds with no entry").toEqual([]);
     const methods = entries.flatMap((entry) => (entry.kind === "signed_in" ? [entry.detail.method] : []));

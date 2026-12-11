@@ -5,6 +5,7 @@ import {
   installationNameValue,
   invitationDaysField,
   publicAddressValue,
+  SECRET_CHANGES,
   sessionIdleMinutesField,
   SETTING_LABELS,
   settingValueWords,
@@ -217,7 +218,6 @@ const settingChanged = z.discriminatedUnion("setting", [
 ]);
 
 /** A secret's save, replacement or removal (story 1.15, D-11): nothing of the key, not its last 4 characters. */
-const SECRET_CHANGES = ["saved", "replaced", "removed"] as const;
 const settingSecretChanged = z.object({ setting: z.literal("google_maps_key"), change: z.enum(SECRET_CHANGES), viaAdministration: z.literal(true) }).strict();
 
 /** Each kind's detail (D-1): strict, bounded, and only what `describeEntry` words. */

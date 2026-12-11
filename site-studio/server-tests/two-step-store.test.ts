@@ -1197,6 +1197,16 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
           standardUsersCreate: true,
         }),
       ],
+      // Story 1.15, spec 5 (D-2, D-9): the Maps group's save, a made-up key encrypted under the sweep's deployment key.
+      [
+        "settingsMaps",
+        async () => ({
+          gate: gateInputFor("settingsMaps", sessionCookies(), { account: done!.account.id }),
+          version: 1,
+          googleMapsKey: `sweep-${crypto.randomUUID()}~ab`,
+          deploymentKey: sweepKey,
+        }),
+      ],
       ["createProject", async () => ({ gate: gateInputFor("projectCreate", sessionCookies(), { account: done!.account.id }), name: "Head office" })],
       [
         "projectRecord",

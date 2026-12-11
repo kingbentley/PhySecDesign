@@ -649,6 +649,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       settingsInstallation: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
       // Story 1.15, spec 3: the Sign-in group's save, bound to the administrator's page.
       settingsSignIn: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
+      // Story 1.15, spec 5: the Maps group's save, bound to the administrator's page.
+      settingsMaps: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
       // Story 1.9, spec 2: deactivation of another account, a copy of the administrator's row made
       // standard (no session); reactivation of the administrator, already active at its first version
       // (a success that writes nothing).
@@ -817,6 +819,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
         invitationDays: 14,
         standardUsersCreate: true,
       }),
+      // Story 1.15, spec 5: the Maps group's save, a made-up key, bound to the administrator.
+      settingsMaps: (_secret, _installed, two) => ({ accountId: two.accountId, version: 1, googleMapsKey: `sweep-${crypto.randomUUID()}~ab` }),
     };
 
     const reached: Record<string, string[]> = {};

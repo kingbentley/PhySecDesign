@@ -49,7 +49,7 @@ import {
   type NameChanged,
   type PasswordChanged,
 } from "./accountStore";
-import { deploymentKeyField, deploymentKeyStateInput, KeyGuard, type DeploymentKeyState, type KeyStatus } from "./keyGuard";
+import { deploymentKeyField, deploymentKeyStateInput, keyAttempt, KeyGuard, type DeploymentKeyState, type KeyStatus } from "./keyGuard";
 import { AccountAdminStore } from "./accountAdminStore";
 import {
   prepareResetLink,
@@ -88,11 +88,14 @@ import { ActivityLog } from "./activityLog";
 import { SettingsStore } from "./settingsStore";
 import {
   invitationDaysField,
+  mapsKeyField,
   publicAddressValue,
+  secretAssociatedData,
   sessionIdleMinutesField,
   settingsVersionField,
   standardUsersCreateField,
   type SettingsInstallationReply,
+  type SettingsMapsReply,
   type SettingsReadReply,
   type SettingsSignInReply,
 } from "../../shared/settings";
@@ -303,12 +306,13 @@ export const activityReadOperationInput = z
 /**
  * The settings operations and the route each accepts (story 1.15, D-2): administrator only, naming no
  * project. The read writes nothing; the Installation save is spec 2's, the Sign-in save spec 3's, the
- * Maps save joins in spec 5.
+ * Maps save is spec 5's.
  */
 export const SETTINGS_ROUTES = {
   settingsRead: ["settings"],
   settingsInstallation: ["settingsInstallation"],
   settingsSignIn: ["settingsSignIn"],
+  settingsMaps: ["settingsMaps"],
 } as const satisfies Record<string, readonly RouteId[]>;
 
 /** The settings read's operation input (D-2): the gate input only. */
@@ -336,6 +340,15 @@ export const settingsSignInOperationInput = z
     invitationDays: invitationDaysField,
     standardUsersCreate: standardUsersCreateField,
   })
+  .strict();
+
+/**
+ * The Maps save's operation input (spec 5; D-2, D-9): the gate input (which carries the page's
+ * account), the version the page read, the Google Maps key as the route trimmed and checked it, or
+ * null to remove the saved key, and the Worker's key (story 1.5, D-22), sent only with a key.
+ */
+export const settingsMapsOperationInput = z
+  .object({ gate: gateField, version: settingsVersionField, googleMapsKey: mapsKeyField.nullable(), deploymentKey: deploymentKeyField })
   .strict();
 
 export interface InstallationStatus {
@@ -876,6 +889,40 @@ export class Installation extends ObjectBase<Env> {
       },
     });
 
+    // Story 1.15, spec 5 (D-2, D-9, D-10, D-11, D-12): the Maps group's save and removal, decided by
+    // the gate for its route (administrator only, the page's account, no project). A save encrypts the
+    // key with the deployment key in the gate's one await (`prepare`, the two-step store's
+    // `keyAttempt` pattern): a key refusal is captured there, writing nothing, so a signed-out caller is
+    // still `not_signed_in`, a standard account `administrator_only` and a stale save `settings_changed`
+    // whatever the deployment key. The one synchronous step then checks the version, raises a captured
+    // key refusal, calls the guard's `commit()` and only then writes the row and its entry. A removal
+    // needs no deployment key and encrypts nothing. A write: never retried after a bare reset.
+    this.ops.set("settingsMaps", {
+      run: (raw): Promise<SettingsMapsReply> => {
+        const input = parseOperationInput(settingsMapsOperationInput, raw);
+        const key = input.googleMapsKey;
+        if (key === null) {
+          return this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsMaps, (admitted, decideAt) =>
+            this.settings.removeMapKey({ version: input.version }, admitted.actor, decideAt),
+          );
+        }
+        const encrypt = () =>
+          keyAttempt(() => this.keyGuard.encrypt(input.deploymentKey, new TextEncoder().encode(key), secretAssociatedData("google_maps_key")));
+        const save = (admitted: Admitted, decideAt: number, attempt: Awaited<ReturnType<typeof encrypt>>) =>
+          this.settings.saveMapKey(
+            { version: input.version, key },
+            () => {
+              if ("refusal" in attempt) throw attempt.refusal;
+              attempt.value.commit();
+              return attempt.value.value;
+            },
+            admitted.actor,
+            decideAt,
+          );
+        return this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsMaps, save, encrypt);
+      },
+    });
+
     // Story 1.14, spec 6 (D-17): the acceptance seed, registered only in an acceptance build (a build
     // made with SITE_STUDIO_ACTIVITY_SEED=1, or the seed's own server-test project); every other build
     // has no such operation, and the bundler drops this block. Decided by the gate for the seed route
@@ -1086,10 +1133,14 @@ export class Installation extends ObjectBase<Env> {
    * gate refuses `internal_error` for a route that declares a project. A refusal from the gate or
    * from `work` rolls back whatever `work` wrote.
    *
-   * `prepare`, when given (story 1.10's email change: the new address's failure key), is cryptography
-   * that depends on the input only; it runs in the same await as `identify`, and `work` receives its
-   * result, so the operation still has one await before its one synchronous step. It runs whatever
-   * the gate then decides, for a refused caller too, so it must write nothing and cost little.
+   * `prepare`, when given, runs in the same await as `identify`, and `work` receives its result, so
+   * the operation still has one await before its one synchronous step. Story 1.10's email change
+   * makes the new address's failure key, cryptography that depends on the input only. The Maps save
+   * (story 1.15, D-9) encrypts the key through `KeyGuard`, which also reads the stored deployment-key
+   * fingerprint; a read gone stale by the step is caught by the guard's `commit()` there. `prepare`
+   * runs whatever the gate then decides, for a refused caller too, so it must write nothing and cost
+   * little, except that the Maps save's may write KeyGuard's once-only fault line, which carries no
+   * key material (limit 9).
    */
   private async gatedWithoutProject<T, P = undefined>(
     gate: GateInput | null | undefined,

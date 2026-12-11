@@ -3,11 +3,15 @@ import {
   DEFAULT_SESSION_IDLE_MINUTES,
   DEFAULT_STANDARD_USERS_CREATE,
   isStrictPublicAddress,
+  SECRET_LAST_CHARACTERS,
   type InstallationGroup,
+  type MapsGroup,
   type SavedSecretState,
+  type SecretChange,
   type SecretSettingName,
   type SettingChange,
   type SettingsInstallationReply,
+  type SettingsMapsReply,
   type SettingsReadReply,
   type SettingsSignInReply,
   type SignInGroup,
@@ -46,7 +50,10 @@ import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 //   group's version (writing the `installation_settings` row with the other groups' defaults if absent)
 //   and append one `setting_changed` entry per changed value at the deciding time, the gate's actor
 //   acting, marked `viaAdministration` (D-11). Spec 2 adds the Installation save, spec 3 the Sign-in save
-//   and spec 5 the Maps save.
+//   and spec 5 the Maps save and removal: the key is encrypted through `KeyGuard` before the gate
+//   decides (the operation's `prepare`), a key refusal is raised only after the version check, and
+//   the guard's `commit()` runs before the row is written; each writes one `setting_secret_changed`
+//   entry (saved, replaced or removed), never the key, its ciphertext or its last 4 characters.
 // - `idleMinutes`, `invitationDays` and `standardUsersCreate` are synchronous, for a caller inside its
 //   own step, and answer the default when no row is saved. No value is cached between requests: each
 //   call reads the row.
@@ -142,7 +149,7 @@ export class SettingsStore {
     return {
       installation,
       signIn: this.signInGroup(row),
-      maps: { version: row.maps_version, googleMapsKey: this.secretState("google_maps_key") },
+      maps: this.mapsGroup(),
     };
   }
 
@@ -238,6 +245,64 @@ export class SettingsStore {
     return { signIn: this.signInGroup(), changes };
   }
 
+  /** The Maps group as stored (D-9, D-10): its version and the key's state, never the key or its ciphertext. */
+  private mapsGroup(): MapsGroup {
+    return { version: this.row().maps_version, googleMapsKey: this.secretState("google_maps_key") };
+  }
+
+  /**
+   * Saves or replaces the Google Maps key (spec 5; D-2, D-9, D-10, D-11, D-12). `key` is the trimmed
+   * key the route checked; `encrypted` is the operation's step over the encryption made before the
+   * gate decided: it raises a key refusal captured then (`deployment_key_missing` or
+   * `deployment_key_mismatch`), else calls the guard's `commit()` (storing the deployment key's
+   * fingerprint if none is stored) and answers the ciphertext. Refuses, writing nothing,
+   * `settings_changed` for a version other than the stored one, before any key refusal. Then writes
+   * the `settings_secrets` row (the ciphertext, the key's last 4 characters, when and by whom), raises
+   * `maps_version` and appends one `setting_secret_changed` entry (`saved`, or `replaced` when a key
+   * was saved, the same key included) at `decideAt`. Answers the group as stored and the change; the
+   * key and its ciphertext are never answered or logged. Synchronous: call it in the operation's
+   * deciding step, after the gate admitted `actor`.
+   */
+  saveMapKey(input: { version: number; key: string }, encrypted: () => string, actor: Actor, decideAt: number): SettingsMapsReply {
+    const current = this.mapsGroup();
+    if (input.version !== current.version) throw new OperationRefusal("settings_changed");
+    const ciphertext = encrypted();
+    const change: SecretChange = current.googleMapsKey === null ? "saved" : "replaced";
+    this.sql.exec(
+      `INSERT INTO ${SETTINGS_SECRETS_TABLE} (name, ciphertext, last4, saved_at, saved_by, saved_by_name)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (name) DO UPDATE SET ciphertext = excluded.ciphertext, last4 = excluded.last4, saved_at = excluded.saved_at,
+         saved_by = excluded.saved_by, saved_by_name = excluded.saved_by_name`,
+      "google_maps_key",
+      ciphertext,
+      input.key.slice(-SECRET_LAST_CHARACTERS),
+      decideAt,
+      actor.accountId,
+      actor.name,
+    );
+    this.raiseVersion("maps_version");
+    this.recordSecretChange("google_maps_key", change, actor, decideAt);
+    return { maps: this.mapsGroup(), changes: [{ setting: "google_maps_key", change }] };
+  }
+
+  /**
+   * Removes the Google Maps key (spec 5; D-2, D-9, D-11, D-12): needs no deployment key. Refuses,
+   * writing nothing, `settings_changed` for a version other than the stored one. With no key saved it
+   * is a no-op: `changes: []`, no version raise, no entry. Otherwise deletes the row, raises
+   * `maps_version` and appends one `setting_secret_changed` entry (`removed`) at `decideAt`. The
+   * deployment key's fingerprint stays stored (limit 9). Synchronous: call it in the operation's
+   * deciding step, after the gate admitted `actor`.
+   */
+  removeMapKey(input: { version: number }, actor: Actor, decideAt: number): SettingsMapsReply {
+    const current = this.mapsGroup();
+    if (input.version !== current.version) throw new OperationRefusal("settings_changed");
+    if (current.googleMapsKey === null) return { maps: current, changes: [] };
+    this.sql.exec(`DELETE FROM ${SETTINGS_SECRETS_TABLE} WHERE name = ?`, "google_maps_key");
+    this.raiseVersion("maps_version");
+    this.recordSecretChange("google_maps_key", "removed", actor, decideAt);
+    return { maps: this.mapsGroup(), changes: [{ setting: "google_maps_key", change: "removed" }] };
+  }
+
   /**
    * Raises one group's version by 1 (D-12), writing the row with every default and that version at 2
    * when none is saved, so the other groups keep their defaults and versions.
@@ -263,19 +328,27 @@ export class SettingsStore {
    * values are those this step stores, never other request text.
    */
   private recordChanges(changes: readonly SettingChange[], actor: Actor, at: number): void {
+    const acting = this.actingAccount(actor);
+    for (const change of changes) {
+      this.activityLog.append({ kind: "setting_changed", actor: acting, detail: { ...change, viaAdministration: true } }, at);
+    }
+  }
+
+  /**
+   * One `setting_secret_changed` entry (D-11), in the save's step at the deciding time, the gate's
+   * actor acting, marked `viaAdministration`: the secret's name and saved, replaced or removed only,
+   * never the key, its ciphertext or its last 4 characters.
+   */
+  private recordSecretChange(setting: SecretSettingName, change: SecretChange, actor: Actor, at: number): void {
+    this.activityLog.append({ kind: "setting_secret_changed", actor: this.actingAccount(actor), detail: { setting, change, viaAdministration: true } }, at);
+  }
+
+  /** The gate's actor as an entry names it, with their email as stored. */
+  private actingAccount(actor: Actor) {
     const acting = this.sql.exec<{ email: string }>(`SELECT email FROM ${USERS_TABLE} WHERE id = ?`, actor.accountId).toArray()[0];
     // The gate admitted the actor in this step, and accounts are never deleted.
     if (!acting) throw new OperationRefusal("internal_error");
-    for (const change of changes) {
-      this.activityLog.append(
-        {
-          kind: "setting_changed",
-          actor: { kind: "account", id: actor.accountId, name: actor.name, email: acting.email, via: actor.via },
-          detail: { ...change, viaAdministration: true },
-        },
-        at,
-      );
-    }
+    return { kind: "account" as const, id: actor.accountId, name: actor.name, email: acting.email, via: actor.via };
   }
 
   /** The session period in whole minutes, read in the caller's step (D-5): 1,440 with no saved row. */
