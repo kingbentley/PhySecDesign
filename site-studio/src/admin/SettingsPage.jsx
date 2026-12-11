@@ -547,7 +547,7 @@ function InstallationGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onRel
 
 function SignInGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload }) {
   const ids = {
-    heading: useId(), period: useId(), periodLabel: useId(), periodHint: useId(), periodError: useId(),
+    heading: useId(), period: useId(), periodLabel: useId(), periodUnitName: useId(), periodHint: useId(), periodError: useId(),
     invitation: useId(), invitationHint: useId(), invitationUnit: useId(), invitationError: useId(), creation: useId(), creationHint: useId(),
   };
   const T = TEXT.signIn;
@@ -563,8 +563,11 @@ function SignInGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload })
             aria-invalid={shown.errors.periodN || undefined} aria-describedby={describedBy(ids.periodHint, shown.errors.periodN && ids.periodError)}
             onChange={(event) => onEdit('periodN', event.target.value)}
           />
+          {/* The unit's own name, read after the period's label (finding B10; Kevin, 2026-12-11). */}
+          <span id={ids.periodUnitName} className="settings-hidden">{T.periodUnitName}</span>
           <select
-            aria-labelledby={ids.periodLabel} value={shown.fields.periodUnit} aria-describedby={ids.periodHint}
+            aria-labelledby={`${ids.periodLabel} ${ids.periodUnitName}`} value={shown.fields.periodUnit}
+            aria-describedby={describedBy(ids.periodHint, shown.errors.periodN && ids.periodError)}
             onChange={(event) => onEdit('periodUnit', event.target.value)}
           >
             {DURATION_UNITS.map((unit) => <option key={unit} value={unit}>{T.units[unit]}</option>)}

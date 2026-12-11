@@ -60,6 +60,8 @@ export const SETTINGS_MESSAGES = {
     periodLabel: 'Sign out after this long without use',
     periodHint: 'From 15 minutes to 30 days. Applies to everyone at their next request.',
     units: { minutes: 'minutes', hours: 'hours', days: 'days' },
+    // Not shown: the unit select's name after the period's label (finding B10; Kevin, 2026-12-11; not in wording.md).
+    periodUnitName: 'Unit',
     periodBounds: 'Enter a period from 15 minutes to 30 days, in whole minutes, hours or days.',
     invitationLabel: 'Invitations last',
     invitationHint: 'From 1 to 30 days. Applies to invitations issued after you save.',
