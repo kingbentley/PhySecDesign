@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-15-settings-installation-sign-in-and-maps
-status: draft 2026-12-10, reviewed, not ruled; D-1 to D-19 each recommend option (a) with an open ruling line; Kevin's to rule D-2, D-4, D-5, D-6, D-7, D-8, D-9, D-10, D-18, the orchestrator the rest; spec review (three lenses, 53 findings and 7 minor notes) applied as review-spec.md records; not ready for bmad-build until ruled and frozen
+status: frozen 2026-12-10, on the rulings of D-1 to D-19 (all option (a)): D-2, D-4, D-5, D-6, D-7, D-8, D-9, D-10 and D-18 Kevin's ("Yes", 2026-12-10), the rest Claude, accepted on Kevin's instruction, 2026-12-10; spec review applied (review-spec.md); ready for bmad-build
 companions:
   - acceptance-trace.md
   - brownfield.md
@@ -32,7 +32,7 @@ sources: []
 
 The acceptance contract is story 1.15 of epics draft 0.7 (`epics.md`, "### Story 1.15: Settings: installation, sign-in and maps", 632–664), read with standing rules 1–15, the definition of done, FR-70 (the Settings row and its secrets sentence), FR-67 (session period, invitation life), FR-68 (project creation by standard users), FR-71 (settings changes), AD-17 (settings secrets encrypted with the deployment key, shown only masked), AD-12's refinement on the public address, UX S-33 (section 17.4), and the choices CA-33 to CA-37 and CA-57. Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers its 18 criteria and maps each to a capability and the one build spec that owns it. The decisions of stories 1.2 to 1.14 hold; "story 1.n's D-n" names one of them, a bare "D-n" one of this story's. Jira: SCRUM-139 (label `1-15-settings-installation-sign-in-and-maps`).
 
-**Status: draft, reviewed, not ruled.** Every D-n in `decisions.md` (D-1 to D-19) recommends its option (a); none is ruled. Nine are Kevin's to rule (D-2, D-4, D-5, D-6, D-7, D-8, D-9, D-10, D-18: security, accounts and access, wording); ten are the orchestrator's. The eighteen limits are accepted only with the rulings. The spec review (three lenses on `opus` at medium effort: 53 findings and 7 minor notes) is applied as `review-spec.md` records. The build order is strictly 1, 2, 3, 4, 5, 6. Nothing is built.
+**Status: frozen 2026-12-10.** Every D-n in `decisions.md` (D-1 to D-19) was ruled on 2026-12-10 as its option (a): D-2, D-4, D-5, D-6, D-7, D-8, D-9, D-10 and D-18 by Kevin ("Yes", on the orchestrator's recommendation, with D-4's and D-18's costs put to him), the other ten by the orchestrator session (Claude, accepted on Kevin's instruction; Kevin may overrule any). The eighteen recorded limits are accepted with the rulings. The spec review (three lenses on `opus` at medium effort: 53 findings and 7 minor notes) is applied as `review-spec.md` records. `deferred-intake.md` gives every deferred entry found a verdict, and its dated lines are in `deferred-work.md` and `accepted-limits.md`, dated 2026-12-10. The build order is strictly 1, 2, 3, 4, 5, 6. Nothing is built.
 
 ## Why
 
@@ -76,7 +76,7 @@ An administrator cannot rename the installation, correct the address its links u
 
 ### Always
 
-- Build to the decisions in `decisions.md` as ruled; a change to a ruling is recorded in `.memlog.md` first.
+- Build to the decisions in `decisions.md` as ruled (2026-12-10); a change to a ruling is recorded in `.memlog.md` first.
 - One `bmad-build` session per spec file, in the order of `stories.yaml` (1 → 2 → 3 → 4 → 5 → 6). Files, in that order (a later spec edits an earlier spec's file only for its own rows):
   - spec 1: `shared/settings.ts`, `server/installation/settingsStore.ts` (tables, `read`, the value readers), `shared/routes.ts` (`settings`), `server/api/handlers.ts` (`settings`), `Installation.ts` (constructor, `settingsRead`), `shared/activity.ts` (the two kinds, the Settings group, `describeEntry`), `shared/refusal.ts` (`settings_changed`), `tests/settings-rules.test.mjs`, `tests/activity-describe.test.mjs`, `server-tests/settings-store.test.ts`, `browser-tests/activity.spec.mjs` (its Kind list), and in specs 1, 2, 3 and 5 the route-class, declaration and operations-list tests (`route-classes.test.ts`, `signin-declarations.test.ts`, `account-store.test.ts`) for their routes;
   - spec 2: `settingsStore.ts` (the Installation save), `routes.ts`, `handlers.ts`, `Installation.ts` (`settingsInstallation`), `shared/settings.ts` (the address rule), `server-tests/settings-installation.test.ts`;
@@ -115,7 +115,7 @@ Settings are installation records; a revision restore leaves them unchanged (sta
 
 ## Limits recorded
 
-As listed at the end of `decisions.md` (eighteen); accepted only with the rulings.
+As listed at the end of `decisions.md` (eighteen); accepted with the rulings, 2026-12-10.
 
 ## Success signal
 

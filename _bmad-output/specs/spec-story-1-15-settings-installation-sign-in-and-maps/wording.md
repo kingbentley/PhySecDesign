@@ -1,4 +1,4 @@
-# Story 1.15: wording (draft 2026-12-10; Claude's text, not yet seen by Kevin; D-18)
+# Story 1.15: wording (frozen 2026-12-10; Claude's text, sent to Kevin and accepted as drafted, D-18 ruled (a) by Kevin, 2026-12-10)
 
 Exact text for everything new a person sees in Settings, on the projects list, in the activity log and in refusals. ‹…› marks a value filled in. A builder adds no other text; anything missing is raised, not invented. No message repeats an entered value (AD-22); a key is never shown, only its last 4 characters. Style follows `shared/refusal.ts` and stories 1.10 to 1.14's wording files: plain sentences, British English. Times as story 1.10's wording (`en-GB` parts, the viewer's time zone).
 

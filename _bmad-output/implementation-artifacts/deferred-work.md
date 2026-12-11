@@ -203,6 +203,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-12-02, story 1.9 spec, rulings applied, deferred-intake.md row B5): taken by story 1.9 specs 1 and 2 as a constraint: the three account changes declare `countsAsUse: true` and are pinned in the declaration sweep.
   update (2026-12-02, story 1.9 spec 1, built): `accountRole` declares `countsAsUse: true`, pinned in `signin-declarations.test.ts` "state countsAsUse on every non-GET route that gets the session cookie, and on no other"; the accounts read is a GET and declares none.
   update (2026-12-02, story 1.9 spec 2, built): `accountDeactivate` and `accountReactivate` declare `countsAsUse: true`, pinned in `signin-declarations.test.ts` "state countsAsUse on every non-GET route that gets the session cookie, and on no other".
+  update (2026-12-10, story 1.15 spec, frozen, deferred-intake.md row I2): taken in part by spec 3, D-5 ruled (a) by Kevin, 2026-12-10: the idle period is set in Settings (15 minutes to 30 days, CA-33) and read in every live-session check, so a change applies at each session's next request (CA-34); story 9.3's part (no idle time counted during an update) and story 2.9's (an upload counts as use) are unchanged (story 1.15's limit 5).
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md` (D-2 i and ii)
   summary: When counts clear (E-8, and the note on D-2 ii in the spec). "15 minutes after its wait ends" has no meaning for an email with 1 to 4 failures: read as never, rows grow without bound and old failures plus a typo cause a wait; read as 15 minutes after the last failure, 4 guesses per email per 15 minutes from rotating addresses never wait. The rolling 15-minute address window also lets an address that waited out 15 minutes start again with about 20 attempts. Proposal: an explicit clearing rule below the threshold (for example 24 hours after the last failure).
@@ -294,6 +295,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
 - source_spec: `_bmad-output/specs/spec-story-1-4-invite-a-person/stories/3-invite-panel-invitation-page-and-browser-tests.md`
   summary: The public address set-up records comes from the request's own URL, so a Worker that sees `http://` while the browser used `https://` records an `http://` address, and every invitation link built on it starts with `http://`.
   evidence: Seen in the browser tests: under `wrangler dev --local-protocol https` the recorded address is the server's `http://` origin, so the invite link is `http://127.0.0.1:…/invite#…` (spec 3's Build notes). A self-hosted installation behind a proxy that ends TLS could record `http://` the same way. Kevin agreed on 2026-11-21 that this is a follow-up in the server (`setupStore.createFirstAdministrator` records the address; spec 2 builds the link from it), not part of spec 3. Settle it where self-hosting's public address is configured (the story that lets the administrator set or confirm the public address, or self-hosting's proxy guidance), with a test that set-up behind an HTTPS proxy records an `https://` address.
+  update (2026-12-10, story 1.15 spec, frozen, deferred-intake.md row I3): taken in part by spec 2, D-4 ruled (a) by Kevin, 2026-12-10: an administrator can correct the public address in Settings, and a new address must be `https:` except on a loopback host (a stored `http:` address can be kept unchanged and is marked); set-up behind an HTTPS proxy recording `https://` stays with stories 2.21 and 2.22 (story 1.15's limit 14).
 
 - source_spec: `_bmad-output/specs/spec-story-1-5-two-step-verification/stories/6-deploy-command-deployment-key.md` (review finding 10)
   summary: Two deploys of one Worker at once can each find no deployment key, each generate one, and the second `wrangler secret put` silently replaces the first, so the operator of the first run keeps a key that never matches. Story 1.5 only tells the operator to run one deploy at a time.
@@ -801,6 +803,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.8 declares `projectCreate` administrator only, since only administrators create projects until story 1.15. Story 1.15 changes it to person only (FR-75) together with its setting that lets standard users create projects.
   owner: story 1.15.
   Status: open, deferred.
+  update (2026-12-10, story 1.15 spec, frozen, deferred-intake.md row I1): taken by spec 4, D-7 ruled (a) by Kevin, 2026-12-10: `projectCreate` becomes person only; the gate refuses a standard account `administrator_only` while Settings does not allow standard users to create projects, and the projects list's `canCreate` follows the same rule; D-8 ruled (a) by Kevin: a standard creator becomes the project's Editor through `addCreator`, and member routes stay administrator only.
 
 ## Deferred from: story 1.8 spec 2 (2026-12-01)
 
@@ -1158,6 +1161,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.14 adds the administrator-only read `activity` (GET `/api/v1/activity`), untested with tokens (none exists yet). Story 1.19 shows it refuses every token, an administrator's included (standing rule 2). The log's `actor_via` column is stored with `viaText` and null until then, so story 1.19's token entries, "via agent" and the Agent actions filter need no change of the log's shape.
   owner: story 1.19.
   Status: open, deferred (2026-12-09; D-20 ruled (a), Claude, accepted on Kevin's instruction).
+  update (2026-12-10, story 1.15 spec, frozen, deferred-intake.md row I19): the same holds for story 1.15's four administrator-only settings routes; see the story 1.19 line under "Deferred from: story 1.15 spec, frozen (2026-12-10)" below.
 
 - source_spec: `_bmad-output/specs/spec-story-1-14-activity-log/deferred-intake.md` (rows I5 and I15; story 1.13's limit 10 and review A4)
   summary: Story 1.13's limit 10 (whoever controls the Cloudflare account can take over any administrator with no trace in the app) and its review's A4 (no notice to other administrators) have no entries of their own. Story 1.14's spec 2b logs every use of an administrator recovery code with its network address (I5, taken, D-12 ruled (a) by Kevin); a notice to other administrators is not in story 1.14's criteria and none is added (I15, closed).
@@ -1197,6 +1201,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: `server-tests/activity-secrets.test.ts:118-163` and `:272-292` list tables only. Story 1.19 adds token columns and must extend this search anyway.
   owner: story 1.19: classify columns, comparing each table's `PRAGMA table_info` against an expected column list, so a new column fails the test until it is classified.
   Status: open, deferred (2026-12-10; ruling on the whole-story review's #10, Kevin's).
+  update (2026-12-10, story 1.15 spec, frozen, deferred-intake.md row I18): taken in part by spec 5, D-1 and D-15 ruled (a), Claude, accepted on Kevin's instruction, 2026-12-10: the map key is kept out of `settings` in its own table `settings_secrets`, classified secret-bearing (`ciphertext`, `last4`), and `installation_settings` secret-free, so the search covers them; classifying columns stays story 1.19's.
 
 ## Deferred from: story 1.14 pull request 26 review (2026-12-10)
 
@@ -1217,3 +1222,40 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: `site-studio/browser-tests/activity.spec.mjs`, "Part of a date" and "Clear after part of a date" (Chromium only).
   owner: none named (a prototype accessibility pass, UX section 10, which tries the pages on a phone).
   Status: open, deferred (2026-12-10; Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.15 spec, frozen (2026-12-10)
+
+- source_spec: `_bmad-output/specs/spec-story-1-15-settings-installation-sign-in-and-maps/decisions.md` (D-2, D-17; limit 10)
+  summary: Story 1.15 adds four administrator-only routes, the read `settings` (GET `/api/v1/settings`) and the saves `settingsInstallation`, `settingsSignIn` and `settingsMaps` (POST `/api/v1/settings/...`), untested with tokens (none exists yet). Story 1.19 shows each refuses every token, an administrator's included (standing rule 2). `projectCreate` becomes person only (D-7), so story 1.19 shows it refuses tokens as a person-only route.
+  owner: story 1.19.
+  Status: open, deferred (2026-12-10; D-2 and D-17 ruled (a), D-2 by Kevin, D-17 Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-15-settings-installation-sign-in-and-maps/decisions.md` (D-9, D-10, D-17, D-18; limit 7)
+  summary: Story 1.15 stores the Google Maps key encrypted in `settings_secrets` (`KeyGuard`, associated data `settings:google_maps_key`) and uses it nowhere. Story 2.7 delivers it to members' browsers by decrypting it through `SettingsStore` with the deployment key, removes the prototype's per-session key dialog, and makes the Maps notice's present tense true (CA-37). No route answers the key before then.
+  owner: story 2.7.
+  Status: open, deferred (2026-12-10; D-9, D-10 and D-18 ruled (a), Kevin; D-17 Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-15-settings-installation-sign-in-and-maps/decisions.md` (D-16, D-17; criterion 18, limit 12)
+  summary: Story 1.15's criterion 18 says a revision restore leaves settings unchanged. No revision restore exists yet, so the criterion is met by statement and its evidence is deferred. Story 4.2, which builds the restore, shows that settings (`settings`, `installation_settings`, `settings_secrets`) are unchanged by one.
+  owner: story 4.2.
+  Status: open, deferred (2026-12-10; D-16 and D-17 ruled (a), Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-15-settings-installation-sign-in-and-maps/decisions.md` (D-16, D-17; limit 11)
+  summary: Story 1.15's settings are in no backup. Epic 8 includes `settings`, `installation_settings` and `settings_secrets` in the installation's backups, the secret still encrypted under the deployment key, and restores them.
+  owner: Epic 8.
+  Status: open, deferred (2026-12-10; D-16 and D-17 ruled (a), Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-15-settings-installation-sign-in-and-maps/decisions.md` (D-1, D-9, D-10, D-17)
+  summary: Story 9.13's GitHub token for Cloudflare updates is a settings secret: a `settings_secrets` row encrypted through `KeyGuard` with its own associated data, shown only by its last 4 characters, changed through a versioned administrator-only save that logs `setting_secret_changed` without any part of the token.
+  owner: story 9.13.
+  Status: open, deferred (2026-12-10; D-1, D-9, D-10 and D-17 ruled (a), D-9 and D-10 by Kevin; D-1 and D-17 Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-15-settings-installation-sign-in-and-maps/decisions.md` (D-1, D-2, D-11, D-17)
+  summary: Story 1.16's "require two-step verification for everyone" joins Settings' Sign-in group: a column of `installation_settings` raised under the Sign-in group's version, its change logged as `setting_changed` (from and to), and its control on the Settings page's Sign-in form.
+  owner: story 1.16.
+  Status: open, deferred (2026-12-10; D-1, D-2, D-11 and D-17 ruled (a), D-2 by Kevin; the rest Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-15-settings-installation-sign-in-and-maps/decisions.md` (D-4, D-9, D-17)
+  summary: Story 1.17's Email group joins Settings as a fourth group with its own version and save; an HTTP email service key or SMTP password is a `settings_secrets` row, encrypted and shown by its last 4 characters; emailed links use the public address stored by story 1.15 (normalised origin, `https:` for a changed address), never a request header (CA-57).
+  owner: story 1.17.
+  Status: open, deferred (2026-12-10; D-4, D-9 and D-17 ruled (a), D-4 and D-9 by Kevin; D-17 Claude, accepted on Kevin's instruction).

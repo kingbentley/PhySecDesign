@@ -2,7 +2,7 @@
 title: "Story 1.15, spec 3: The Sign-in group"
 type: 'feature'
 created: '2026-12-10'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '15bd21a'
 story_key: '1-15-settings-installation-sign-in-and-maps'
@@ -14,7 +14,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-15-settings-installation-sign-in-and-maps/brownfield.md'
 ---
 
-> Builds to D-2 (Kevin's), D-5 (Kevin's), D-6 (Kevin's), D-7 (the value only), D-11, D-12, D-13, D-19. Needs spec 2. Owns criteria 5, 6, 7, 14, 15; supports 2, 8, 11, 12. The creation setting is saved here; spec 4 makes it take effect. **Draft: not ruled; build only after the freeze.**
+> Builds to D-2 (Kevin's), D-5 (Kevin's), D-6 (Kevin's), D-7 (the value only), D-11, D-12, D-13, D-19. Needs spec 2. Owns criteria 5, 6, 7, 14, 15; supports 2, 8, 11, 12. The creation setting is saved here; spec 4 makes it take effect. **Frozen 2026-12-10 on the rulings (all option (a)); ready for `bmad-build`.**
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 

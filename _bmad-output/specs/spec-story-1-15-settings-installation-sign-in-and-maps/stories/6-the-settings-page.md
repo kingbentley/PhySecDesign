@@ -2,7 +2,7 @@
 title: "Story 1.15, spec 6: The Settings page"
 type: 'feature'
 created: '2026-12-10'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '15bd21a'
 story_key: '1-15-settings-installation-sign-in-and-maps'
@@ -14,7 +14,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-15-settings-installation-sign-in-and-maps/brownfield.md'
 ---
 
-> Builds to D-4 (the page's comparison), D-9, D-10 (Kevin's), D-12, D-13, D-14, D-18 (Kevin's), D-19. Needs spec 5. Owns criteria 1, 2, 3, 12, 17; supports 5, 9, 10, 11, 16. Changes no server file. **Draft: not ruled; build only after the freeze.**
+> Builds to D-4 (the page's comparison), D-9, D-10 (Kevin's), D-12, D-13, D-14, D-18 (Kevin's), D-19. Needs spec 5. Owns criteria 1, 2, 3, 12, 17; supports 5, 9, 10, 11, 16. Changes no server file. **Frozen 2026-12-10 on the rulings (all option (a)); ready for `bmad-build`.**
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 

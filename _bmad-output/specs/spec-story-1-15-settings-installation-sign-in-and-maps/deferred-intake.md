@@ -1,6 +1,6 @@
-# Story 1.15: deferred-work intake (draft 2026-12-10)
+# Story 1.15: deferred-work intake (frozen 2026-12-10)
 
-Every piece of deferred work found for story 1.15, with a verdict. Kevin's rule (2026-12-04) applies: deferred work due during the proof of concept is completed in the story that owns it; only limits no later story fixes go to Jira's Epic 12. Numbers are each entry's first line in `_bmad-output/implementation-artifacts/deferred-work.md` (DW, 1,219 lines at `15bd21a`) or its row in `accepted-limits.md` (AL, 644 lines). `accepted-limits.md` cites DW line numbers that have since moved (about 15 to 23 lines); the DW numbers here are the current ones. Verdicts that rest on a decision hold only once that decision is ruled as recommended.
+Every piece of deferred work found for story 1.15, with a verdict. Kevin's rule (2026-12-04) applies: deferred work due during the proof of concept is completed in the story that owns it; only limits no later story fixes go to Jira's Epic 12. Numbers are each entry's first line in `_bmad-output/implementation-artifacts/deferred-work.md` (DW, 1,219 lines at `15bd21a`) or its row in `accepted-limits.md` (AL, 644 lines). `accepted-limits.md` cites DW line numbers that have since moved (about 15 to 23 lines); the DW numbers here are the current ones. Every decision cited was ruled on 2026-12-10 as its option (a), so each verdict holds as written.
 
 ## What was searched
 
@@ -43,9 +43,9 @@ Counts: **25 items**. **Taken: 12** (I1, I5, I6, I8 to I12, I14, I16, I17, I22),
 | I24 | epics story 1.15 Notes | Two-step required for everyone (1.16), Email group (1.17), key delivery and removing the per-session dialog (2.7), Limits group (8.14), GitHub token (9.13) | each story | **Not this story's**; D-1's tables leave room for each (1.16 adds a Sign-in value, 9.13 a secret) | — |
 | I25 | story 1.14 limit 14, epics Epic 8 | Settings in the installation's backups | Epic 8 | **Not this story's** (limit 11) | — |
 
-## Dated lines (to write at the freeze)
+## Dated lines (written at the freeze, 2026-12-10)
 
-Unlike story 1.14's spec session, this session wrote nothing to `deferred-work.md`: its brief forbids changes outside the spec folder except the report. At the freeze, the orchestrator (or the first build session, on its instruction) adds:
+The draft wrote nothing to `deferred-work.md` (its brief kept changes inside the spec folder). At the freeze, on the orchestrator's instruction, the lines below were written to `deferred-work.md` and `accepted-limits.md` (the DW numbers above are as `deferred-work.md` stood before them, at 1,219 lines; the update lines sit inside their entries, so entries after DW 199 now start up to five lines later, and the file has 1,261 lines):
 
 - Update lines on DW 800 (I1), 194 (I2), 294 (I3), 1194 (I18), 1156 (I19): "update (‹date›, story 1.15 spec, frozen, deferred-intake.md row I‹n›): ‹verdict›"; and in `accepted-limits.md`, AL 1.4 row 1's "7 days" becomes "the invitation life set in Settings (7 days by default)" (I22).
 - A new section "Deferred from: story 1.15 spec, frozen (‹date›)" with D-17's lines: story 1.19 (settings routes refuse tokens), story 2.7 (reads the map key through `SettingsStore`), story 4.2 (its restore leaves settings unchanged), Epic 8 (settings and the secret's ciphertext in backups, still encrypted), story 9.13 (the GitHub token in `settings_secrets`), story 1.16 (its value joins the Sign-in group's version), story 1.17 (the Email group and emailed links use the stored public address).

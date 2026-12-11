@@ -172,7 +172,7 @@ Each is "Claude, accepted on Kevin's instruction, 2026-12-04" ("Recommend ruling
 
 | # | Limit | What and why | Ref | Source | Ruled | Owner | DW | Conf. |
 |---|---|---|---|---|---|---|---|---|
-| 1 | The browser's history may keep the invitation address with its secret | The secret is single-use and expires after 7 days. | Review finding 26 | S4 `SPEC.md` L129; `review-spec.md` L279 | Kevin ("Apply all 29") | None | Not tracked | high |
+| 1 | The browser's history may keep the invitation address with its secret | The secret is single-use and expires after the invitation life set in Settings (7 days by default; update 2026-12-10, story 1.15 spec, frozen, deferred-intake.md row I22). | Review finding 26 | S4 `SPEC.md` L129; `review-spec.md` L279 | Kevin ("Apply all 29") | None | Not tracked | high |
 | 2 | Invitation links start with `http://` when the Worker sees http, for example behind a proxy that ends TLS | | Spec 3, ruling 3 | S4 st 3 L133, 143, 223 | Kevin | A future public-address or self-hosting story | DW 278 | high |
 | 3 | After an accept that timed out but succeeded, Try again says "no longer works" with no hint to sign in | | Spec 3 row 2 | S4 st 3 L142, 188, 223 | Kevin | None | Not tracked | high |
 | 4 | A secret over 256 characters gets 400 `invalid_input` instead of "no longer works" | | Spec 2 B9 | S4 st 2 L115; `SPEC.md` L124 | Kevin | None | Not tracked | high |

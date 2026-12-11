@@ -7,7 +7,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft, not ruled: build only after the freeze (rewrite this line then). Builds to D-1, D-2 (Kevin's), D-11 (kinds
+    Frozen 2026-12-10 on the rulings; ready-for-dev. Builds to D-1, D-2 (Kevin's), D-11 (kinds
     and words), D-12 (refusal), D-13, D-16, D-19. No save and no behaviour change in this spec. New tables only,
     created if absent; settings' columns unchanged; SettingsStore built before the sign-in store. The route-class,
     declaration and operations-list tests gain the read; activity.spec.mjs' Kind list gains Settings.
@@ -19,7 +19,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft, not ruled. Builds to D-2, D-4 (Kevin's), D-3, D-11, D-12, D-13, D-19. Needs spec 1. The route takes the
+    Frozen 2026-12-10 on the rulings; ready-for-dev. Builds to D-2, D-4 (Kevin's), D-3, D-11, D-12, D-13, D-19. Needs spec 1. The route takes the
     loose address rule; the strict one applies in the step only to a changed address. The cookie identifier and
     live sessions must be unchanged by an address change (deferred I6).
 - id: "3"
@@ -30,7 +30,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft, not ruled. Builds to D-2, D-5, D-6 (Kevin's), D-7 (the value), D-11, D-12, D-13, D-19. Needs spec 2.
+    Frozen 2026-12-10 on the rulings; ready-for-dev. Builds to D-2, D-5, D-6 (Kevin's), D-7 (the value), D-11, D-12, D-13, D-19. Needs spec 2.
     IDLE_LIMIT_MS and INVITATION_TTL_MS stay as defaults; older session, gate and invitation tests must pass
     unchanged. liveSessionBindings takes the period as a required argument (accountAdminStore included). A
     lengthened period ends already-ended sessions through SignInStore.endIdleSessions in the save's step.
@@ -42,7 +42,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft, not ruled. Builds to D-7, D-8 (Kevin's), D-11, D-19. Needs spec 3. The creator's row through
+    Frozen 2026-12-10 on the rulings; ready-for-dev. Builds to D-7, D-8 (Kevin's), D-11, D-19. Needs spec 3. The creator's row through
     addCreator, no member_added entry. Browser files projects-standard-create, projects, membership and
     admin-projects in both projects; the setting is put back after each test.
 - id: "5"
@@ -53,7 +53,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft, not ruled. Builds to D-2, D-9, D-10 (Kevin's), D-11, D-12, D-13, D-15, D-19. Needs spec 4. Encryption in
+    Frozen 2026-12-10 on the rulings; ready-for-dev. Builds to D-2, D-9, D-10 (Kevin's), D-11, D-12, D-13, D-15, D-19. Needs spec 4. Encryption in
     prepare through keyAttempt, refusal raised after the gate and the version check. Test keys are generated,
     never real, never printed, with ~ in their last 5 characters; the secrets test prints no secret on failure.
 - id: "6"
@@ -65,7 +65,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft, not ruled. Builds to D-4, D-9, D-10, D-18 (Kevin's), D-12, D-13, D-14, D-19. Needs spec 5. Changes no
+    Frozen 2026-12-10 on the rulings; ready-for-dev. Builds to D-4, D-9, D-10, D-18 (Kevin's), D-12, D-13, D-14, D-19. Needs spec 5. Changes no
     server file. Every setting changed is put back after each test. Browser files settings, administration,
     admin-projects, project-members, activity and signin together in one invocation per browser project, alone on
     the machine.

@@ -2,7 +2,7 @@
 title: "Story 1.15, spec 4: Projects created by standard users"
 type: 'feature'
 created: '2026-12-10'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '15bd21a'
 story_key: '1-15-settings-installation-sign-in-and-maps'
@@ -14,7 +14,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-15-settings-installation-sign-in-and-maps/brownfield.md'
 ---
 
-> Builds to D-7, D-8 (both Kevin's), D-11 (`project_created`). Needs spec 3. Owns criteria 8, 13. **Draft: not ruled; build only after the freeze.**
+> Builds to D-7, D-8 (both Kevin's), D-11 (`project_created`). Needs spec 3. Owns criteria 8, 13. **Frozen 2026-12-10 on the rulings (all option (a)); ready for `bmad-build`.**
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 

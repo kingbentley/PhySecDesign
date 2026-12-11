@@ -2,7 +2,7 @@
 title: "Story 1.15, spec 1: Shared rules, storage and the read"
 type: 'feature'
 created: '2026-12-10'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '15bd21a'
 story_key: '1-15-settings-installation-sign-in-and-maps'
@@ -14,7 +14,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-15-settings-installation-sign-in-and-maps/brownfield.md'
 ---
 
-> Builds to D-1, D-2 (Kevin's), D-11 (the kinds and words), D-12 (the refusal), D-13 (the shared bounds), D-16, D-19. Owns criterion 18; supports 1, 4, 11, 12, 14, 15. No save exists after this spec; no setting changes behaviour. **Draft: not ruled; build only after the freeze.**
+> Builds to D-1, D-2 (Kevin's), D-11 (the kinds and words), D-12 (the refusal), D-13 (the shared bounds), D-16, D-19. Owns criterion 18; supports 1, 4, 11, 12, 14, 15. No save exists after this spec; no setting changes behaviour. **Frozen 2026-12-10 on the rulings (all option (a)); ready for `bmad-build`.**
 
 <frozen-after-approval reason="human-owned intent — do not modify unless human renegotiates">
 
