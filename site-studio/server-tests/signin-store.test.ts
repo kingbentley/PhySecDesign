@@ -879,6 +879,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "resetLinkInfo",
       "secondStep",
       "sessionInfo",
+      // Story 1.15, spec 2 (D-2): the Installation group's save.
+      "settingsInstallation",
       // Story 1.15, spec 1 (D-2): the settings read.
       "settingsRead",
       "setupAttempt",
@@ -989,6 +991,13 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       activityRead: async () => ({ gate: gateInputFor("activity", live.cookies), limit: 100 }),
       // Story 1.15, spec 1 (D-2): the settings read writes nothing.
       settingsRead: async () => ({ gate: gateInputFor("settings", live.cookies) }),
+      // Story 1.15, spec 2 (D-2): the Installation group's save, renaming and readdressing; it changes no session.
+      settingsInstallation: async () => ({
+        gate: gateInputFor("settingsInstallation", live.cookies, { account: live.done.account.id }),
+        version: 1,
+        installationName: "Acme Surveys",
+        publicAddress: "https://survey.example.test",
+      }),
       createProject: async () => ({ gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Head office" }),
       projectRecord: async () => {
         const made = await call("createProject", { gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Record fixture" });

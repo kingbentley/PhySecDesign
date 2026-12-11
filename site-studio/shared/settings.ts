@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { accountIdField } from "./accounts";
 import { INVITATION_TTL_MS } from "./invitation";
-import { characterCount, INSTALLATION_NAME_MAX } from "./setup";
+import { characterCount, INSTALLATION_NAME_MAX, installationNameField } from "./setup";
 import { IDLE_LIMIT_MS } from "./signin";
 
 // The installation's settings (story 1.15), written once for the Settings page and the server
@@ -204,13 +205,19 @@ export const savedSecretState = z
   .strict();
 export type SavedSecretState = z.infer<typeof savedSecretState>;
 
+/** The Installation group as stored (D-3): its version, the name and the public address. */
+export const installationGroupReply = z
+  .object({ version: settingsVersionField, installationName: installationNameValue, publicAddress: publicAddressValue })
+  .strict();
+export type InstallationGroup = z.infer<typeof installationGroupReply>;
+
 /**
  * The settings read's reply (D-2, D-10): each group's values and version; each secret null or its
  * state, never the key or its ciphertext.
  */
 export const settingsReadReply = z
   .object({
-    installation: z.object({ version: settingsVersionField, installationName: installationNameValue, publicAddress: publicAddressValue }).strict(),
+    installation: installationGroupReply,
     signIn: z
       .object({
         version: settingsVersionField,
@@ -246,3 +253,33 @@ export function settingValueWords<S extends SettingName>(setting: S, value: Sett
       return value as string;
   }
 }
+
+/** One changed setting as a save answers it (D-2, D-14): the setting, its earlier and its new value. */
+const settingChangeOf = <S extends SettingName>(setting: S, value: z.ZodType<SettingValues[S]>) =>
+  z.object({ setting: z.literal(setting), from: value, to: value }).strict();
+
+/** A save's change, typed by its setting (the page's status line names each, `wording.md`). */
+export const settingChangeReply = z.discriminatedUnion("setting", [
+  settingChangeOf("installation_name", installationNameValue),
+  settingChangeOf("public_address", publicAddressValue),
+  settingChangeOf("session_idle_minutes", sessionIdleMinutesField),
+  settingChangeOf("invitation_days", invitationDaysField),
+  settingChangeOf("standard_users_create", standardUsersCreateField),
+]);
+export type SettingChange = z.infer<typeof settingChangeReply>;
+
+/**
+ * The Installation save's input (spec 2; D-2, D-3, D-4): the page's account, the version the page
+ * read, the name (set-up's rule: trimmed, NFC, 1 to 80 characters) and the public address (normalised,
+ * then the loose rule, so the stored address can always be sent back; the strict rule is the save's,
+ * for a changed address only).
+ */
+export const settingsInstallationInput = z
+  .object({ accountId: accountIdField, version: settingsVersionField, installationName: installationNameField, publicAddress: publicAddressInputField })
+  .strict();
+
+/** The Installation save's reply (D-2): the group as stored, with its version, and what changed, in field order. */
+export const settingsInstallationReply = z
+  .object({ installation: installationGroupReply, changes: z.array(settingChangeReply).max(2) })
+  .strict();
+export type SettingsInstallationReply = z.infer<typeof settingsInstallationReply>;

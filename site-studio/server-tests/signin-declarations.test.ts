@@ -62,7 +62,7 @@ describe("the route declarations", () => {
     expect(flaggedNotPublic([...ROUTE_LIST, flagged, reading, undefinedFlag])).toEqual(["flaggedInvite", "readingProjects", "undefinedFlag"]);
   });
 
-  it("give the session cookie to the sign-in routes, the invite and accept routes, the second step, the account two-step routes, the use route, the account read, the name, password and sign-out-others routes, the project routes, the membership routes and the account administration routes under /api/v1/; the session read, the two-step state read, the account read, the project list, the project read, the read of every project, the members read, the accounts read, the account detail read, the activity log's read and the settings read are the only GETs among them", () => {
+  it("give the session cookie to the sign-in routes, the invite and accept routes, the second step, the account two-step routes, the use route, the account read, the name, password and sign-out-others routes, the project routes, the membership routes, the account administration routes and the settings saves under /api/v1/; the session read, the two-step state read, the account read, the project list, the project read, the read of every project, the members read, the accounts read, the account detail read, the activity log's read and the settings read are the only GETs among them", () => {
     const getting = ROUTE_LIST.filter((route) => getsSessionCookie(route));
     expect(getting.map((route) => [route.id, route.method]).sort()).toEqual([
       ["acceptInvite", "POST"],
@@ -99,6 +99,8 @@ describe("the route declarations", () => {
       ["sessionUse", "POST"],
       // Story 1.15, spec 1 (D-2): the settings read.
       ["settings", "GET"],
+      // Story 1.15, spec 2 (D-2): the Installation group's save.
+      ["settingsInstallation", "POST"],
       ["signIn", "POST"],
       ["signOut", "POST"],
       ["signOutOthers", "POST"],
@@ -176,6 +178,8 @@ describe("the route declarations", () => {
       "resetLinkUse",
       "secondStep",
       "sessionUse",
+      // Story 1.15, spec 2 (D-2): the Installation group's save.
+      "settingsInstallation",
       "setup",
       "signIn",
       "signOut",
@@ -211,6 +215,8 @@ describe("the route declarations", () => {
       "projectMemberAdd",
       "projectMemberRemove",
       "projectMemberRole",
+      // Story 1.15, spec 2 (D-2): the Installation group's save.
+      "settingsInstallation",
       "signOutOthers",
       "twoStepConfirm",
       "twoStepRecoveryCodes",

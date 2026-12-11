@@ -42,7 +42,7 @@ import {
   projectsReply,
 } from "./projects";
 import { passwordField, personNameField, SETUP_STATES, setupInput } from "./setup";
-import { settingsReadReply } from "./settings";
+import { settingsInstallationInput, settingsInstallationReply, settingsReadReply } from "./settings";
 import { signInInput, signInPasswordField } from "./signin";
 import { RECOVERY_CODE_COUNT, secondStepInput, twoStepConfirmInput, twoStepPasswordInput, twoStepRecoveryCodesInput } from "./twoStep";
 
@@ -1075,6 +1075,21 @@ export const ROUTES = {
       "The installation's settings, for a signed-in administrator: each group's values and version, and for each secret only " +
       "whether one is saved, its last 4 characters, who saved it and when. Changes nothing.",
     class: "administratorOnly",
+  }),
+  // The Installation group's save (story 1.15, spec 2; D-2, D-3, D-4, D-12): administrator only,
+  // binding the page's account and counting as use; a write, never retried after a bare reset. The
+  // address is normalised and checked by the loose rule here, so the stored address is never refused;
+  // the strict rule applies in the save's step to a changed address only.
+  settingsInstallation: declareRoute({
+    id: "settingsInstallation",
+    method: "POST",
+    path: "/api/v1/settings/installation",
+    input: settingsInstallationInput,
+    reply: settingsInstallationReply,
+    summary: "Saves the installation's name and public address, given the group's version; answers the group as stored and what changed.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
   }),
   // The deployment key's state (story 1.5, D-18 as ruled).
   deploymentKeyState: declareRoute({
