@@ -1,6 +1,6 @@
 ---
 title: "Site Survey Design — UX Design Specification"
-status: draft 0.6, 2026-11-19; draft 0.5 aligned with final PRD 1.2 after its review on 2026-11-18, design decisions D1-D14 confirmed by Kevin; section 18 added for PRD amendment 1.3 (agent access) and section 19 for amendment 1.4 (external tickets), not yet reviewed
+status: draft 0.6, 2026-11-19; draft 0.5 aligned with final PRD 1.2 after its review on 2026-11-18, design decisions D1-D14 confirmed by Kevin; section 18 added for PRD amendment 1.3 (agent access) and section 19 for amendment 1.4 (external tickets), not yet reviewed; section 10 gains theme tokens (2026-12-10); section 11 gains shared classes and components (sprint change proposal on shared component classes, 2026-12-11)
 created: 2026-11-18
 inputs: "final PRD 1.2 (FR-1–72, NFR-1–8, SM-1–6) with amendments 1.3 (FR-73–77, SM-7) and 1.4 (FR-78)"
 method: BMAD Create UX, followed by hand (the BMAD skills are not installed in the cloud checkout)
@@ -425,6 +425,7 @@ The white and teal direction is kept. These rules address the audit findings.
 | Zoom | Forms and task screens remain usable at 200% zoom: single column, no clipped labels, no horizontal scrolling. | NFR-3 |
 | Fills | Covered area uses solid tints. Reach, illustrative previews and not-assessed areas use hatching. Proposed items use dashed outlines. | Principle 3 |
 | Numbers | Units always shown. Estimated and measured values are labelled. Rounding never changes a pass or fail decision. | FR-15, FR-52 |
+| Theme tokens | The colours, shadows, radii, type sizes, focus ring, target sizes and layers above are defined once, as theme tokens in the app's token file, and every screen uses them. Changing a token changes every screen that uses it. | Consistency; makes the contrast fixes of A3 one change each |
 
 ## 11. Components
 
@@ -449,6 +450,7 @@ New or changed components that the build will need. Existing prototype component
 | Crosshair placer | Non-drag placement on touch screens. |
 | Timeline | For records, issues and device history. |
 | Job progress | For import, package and backup jobs, with visible failure and retry. |
+| Shared classes and components | Buttons, fields, chips, panels, notices, alerts and dialogs drawn by one set of `ui-` classes built on the theme tokens, with one focus rule; field wiring, the two kinds of dialog and their focus traps, the page frame, the alert hidden while empty, focus on arrival and the page title written once as stateless components. Screens pass in content and state; a part is shared once a second screen needs it. |
 
 ## 12. Confirmed design decisions
 

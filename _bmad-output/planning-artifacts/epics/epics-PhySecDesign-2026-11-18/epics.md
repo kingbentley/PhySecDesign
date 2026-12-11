@@ -12,7 +12,7 @@ This document breaks [final PRD 1.2 with amendments 1.3 and 1.4](../../prds/prd-
 
 ## Status
 
-- **Draft 0.7**, 2026-11-18, last changed 2026-11-19. 11 epics, 175 stories, 2427 acceptance criteria. Nothing here has been built.
+- **Draft 0.7**, 2026-11-18, last changed 2026-11-19. 11 epics, 177 stories, 2462 acceptance criteria. Nothing here has been built.
 - **Confirmed by Kevin:** the epic order, and the twelve decisions listed under [Decisions made](#decisions-made).
 - **Ruled on Kevin's instruction:** on 2026-11-19 Kevin asked Claude to recommend a ruling on every open choice and to proceed with its recommendations. Every choice below now carries one in its decision column, marked as Claude's and accepted on that instruction: all 16 decisions yes, 207 values and readings as written, and two values changed (CB-07 and CB-17). Kevin can overrule any of them.
 - **Not confirmed:** the story boundaries and the acceptance criteria.
@@ -24,13 +24,15 @@ This document breaks [final PRD 1.2 with amendments 1.3 and 1.4](../../prds/prd-
 - **Epic 11 reviewed:** on 2026-11-19 Epic 11 and story 1.19 were reviewed with two lenses ([review of Epic 11](review-epic-11.md)): 28 adversarial findings and 37 edge cases. Kevin asked for all of them to be applied, including three new rules (CG-10 to CG-12). Story 1.1, standing rules 2 and 12, Epic 10's introduction, story 1.19 and every Epic 11 story were revised. A second review of all the agent-access and external-ticket material found 63 more problems, applied in full on Kevin's instruction with seven new rules (CG-27 to CG-31, CE-48 and CE-49). The material has not been reviewed a third time. On 2026-11-19 Kevin also ruled on the remaining open choices of agent access: CG-04 to CG-09, CG-13, CG-15, CG-19, CG-26 and CG-36 as written, and CG-16 changed to the PRD's 10 MiB inventory limit with no separate row limit.
 - **Epic 1 reviewed:** on 2026-11-19 Epic 1 was reviewed with the adversarial lens ([review of Epic 1](review-epic-1.md)): 21 findings, mostly on sign-in, set-up, tokens and recovery. Kevin asked for all of them to be applied with Claude's recommendations. Fourteen stories from story 1.2 to story 1.19 were revised (all of Epic 1 except story 1.1, story 1.9, story 1.12, story 1.16 and story 1.18), standing rule 2 extended, standing rules 13 and 14 added, CA-13 widened and CA-43 to CA-58 added, each marked as Claude's recommendation accepted on Kevin's instruction. Not reviewed a second time.
 - **Browser tests added (K24):** on 2026-11-20 Kevin approved the [sprint change proposal on browser tests](../../sprint-change-proposal-2026-11-20-browser-tests.md). Standing rule 15 and the definition of done now require Playwright browser tests, in desktop Chromium and in WebKit with an iPhone viewport, with an axe check on each new screen. Story 1.2 sets them up; story 1.1's wording, and the Notes of story 3.4 and story 10.6, were adjusted. No story was added or renumbered. Not independently reviewed.
+- **Theme tokens added (K25):** on 2026-12-10 Kevin approved the [sprint change proposal on theme tokens](../../sprint-change-proposal-2026-12-10-theme-tokens.md). Story 1.20 defines the tokens and converts Epic 1's stylesheets with no visual change; standing rule 16 binds later stories; the Notes of story 3.3 and story 3.4 were adjusted. Choices CA-59 to CA-61 carry Kevin's rulings. No story was renumbered. The proposal was reviewed once before approval; the applied text was not reviewed again.
+- **Shared classes and components added (K26):** on 2026-12-11 Kevin approved the [sprint change proposal on shared component classes](../../sprint-change-proposal-2026-12-11-shared-component-classes.md), having ruled on 2026-12-11 on its scope (classes plus stateless components), on what "stateless" means, on sharing only what repeats, and on its placement. Story 1.21 gives the screens of story 1.2 to story 1.15 and the account menu shared `ui-` classes and shared stateless components with no change in appearance or behaviour, apart from one approved exception, the invite panel's fuller Tab trap; standing rule 17 binds later stories; the Notes of story 1.20 and of story 3.1 to story 3.7 were adjusted. Choices CA-62 to CA-66 carry Kevin's rulings. No story was renumbered.
 - Stories were split and renumbered in this draft. [Numbering changes from draft 0.6](#numbering-changes-from-draft-06) maps old numbers to new.
 
 ## Decisions needed from Kevin
 
 Where no source document gave a rule or a value, the stories state one so that they can be built and tested. Each is marked on its criterion with an ID in brackets. Each now has a ruling in its decision column (see Status); the section keeps its name so that links to it still work.
 
-**1. New behaviour or restrictions that no source states (34).** Each needed a yes or a no.
+**1. New behaviour or restrictions that no source states (40).** Each needed a yes or a no.
 
 | ID | Story | Choice | Alternative | Why | Kevin's decision |
 | --- | --- | --- | --- | --- | --- |
@@ -44,6 +46,12 @@ Where no source document gave a rule or a value, the stories state one so that t
 | CG-10 | 1.19 | An administrator's token reaches only projects the administrator is a member of | Every project, as the administrator's role allows | A stolen administrator token would otherwise reach every project (review A12) | Yes (Kevin, applying the review of Epic 11, 2026-11-19) |
 | CG-27 | 1.19 | Deactivating an account revokes its tokens for good | Suspend them and restore on reactivation | A reactivated account should not silently regain forgotten tokens (second review F14) | Yes (Kevin, applying the second review, 2026-11-19) |
 | CG-28 | 1.19 | Removing the owner from a project drops it from tokens limited to chosen projects | Restore access when the owner is added back | A forgotten token should not silently regain a project (second review F15) | Yes (Kevin, applying the second review, 2026-11-19) |
+| CA-61 | 1.20 | A Node test with the unit tests refuses colour literals outside the token file; the prototype's stylesheets are listed with their current counts, which may only fall | Stylelint; or convert the prototype's stylesheets now | No new dependency; the prototype's 624 near-duplicate colours are recoloured by story 3.4, the contrast story, and rebuilt in later epics (proposal, section 5.1) | Yes (Kevin, sprint change proposal on theme tokens, 2026-12-10) |
+| CA-62 | 1.21 | One stylesheet, `src/theme/components.css`, imported in `main.jsx` right after the token file, holding `ui-` classes for buttons (primary, secondary, quiet, danger, danger outline, link), fields, chips (shape only), panels, notices, alerts and dialogs, and all focus styling on classes only (`ui-focus-ring`, `ui-focus-target`), with the 3 px sign-out warning heading as the one listed exception; no sizes; tables, layouts, the account menu's popover and the pending-changes bar left out | Plain names such as `.button`; sizes in the shared classes now | The prototype already defines `.button`, `.primary`, `.secondary`, `.danger` and `.field-hint`; sizes differ between screens and no token names them (proposal 2026-12-11, sections 2.5 and 5.2) | Yes (Kevin, sprint change proposal on shared component classes, 2026-12-11) |
+| CA-63 | 1.21 | Shared components in `src/ui/`: Field, ModalDialog, PanelDialog, Message (the alert hidden while empty), CardPage, useFocusOnMount, usePageTitle and copyText, each replacing code that several Epic 1 screens repeat; no button, status chip, panel, popover, sign-out confirmation, rule icon or retry component | More components now; or fewer | Kevin's ruling to share only what repeats; story 3.3 owns statuses (proposal, sections 2.6, 5.3 and 5.4) | Yes (Kevin, sprint change proposal on shared component classes, 2026-12-11) |
+| CA-64 | 1.21 | Stateless means no business or page data: the page owns open or closed, values, errors, busy; a shared component holds only mechanics of no interest to the page, such as a dialog's layer, a native dialog's open state, or a focus trap's bookkeeping | No state at all in shared components | A strict reading would make every page open and close its own dialog layer, repeating the code the story removes (proposal, section 5.5) | Yes (Kevin, sprint change proposal on shared component classes, 2026-12-11) |
+| CA-65 | 1.21 | Shared classes and components are added beside the screens' own classes, which stay; sizes stay on the screen's class; nothing changes in appearance or behaviour, apart from one approved exception (the invite panel's Tab trap also brings back focus that has got outside the panel, as My account's does today; Kevin, 2026-12-11), shown by DOM, accessibility-tree and computed-style comparisons and the browser tests; whether each kind of control later gets one size is not decided here | Replace the screens' classes; or make sizes uniform now | 264 class lookups in the browser tests and two in the code depend on today's classes; deliberate size changes would make a no-change refactor unverifiable (proposal, sections 2.4, 5.7 and 5.8) | Yes (Kevin, sprint change proposal on shared component classes, 2026-12-11) |
+| CA-66 | 1.21 | Standing rule 17, checked by a case in story 1.20's style test, a boundary test over `src/ui/`, a browser-test helper on each screen, and a review question on reuse | Review only; or a lint rule over JSX | The tests are cheap and exist in kind already; class names built in code defeat a static JSX check; reuse cannot be tested (proposal, section 5.9) | Yes (Kevin, sprint change proposal on shared component classes, 2026-12-11) |
 | CB-19 | 2.16 | A saved survey entry cannot be edited or deleted; a correction is a new entry | Let the author edit an entry, keeping its history | NFR-1 keeps prior evidence unchanged and FR-21 protects evidence from undo | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
 | CB-26 | 2.21 | Bundled web server gets and renews its certificate automatically, or uses operator-supplied files | Operator-supplied certificate files only | The architecture leaves the certificate method open; the two ways cover public and private servers | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
 | CB-35 | 2.26 | A storage-full notice naming the volume is shown to administrators in Administration | Show the reason only on the failed save | Only an administrator can free space, and Administration is their one surface at this point | Yes (Claude, accepted on Kevin's instruction, 2026-11-19) |
@@ -69,7 +77,7 @@ Where no source document gave a rule or a value, the stories state one so that t
 | CG-31 | 11.2 | An agent may request a review; its assignee must be a person | Requesting a review is person only | A request decides nothing; the decision stays with a person (second review B33) | Yes (Kevin, applying the second review, 2026-11-19) |
 | CG-09 | 11.3 | Where a calculation does not fit one request, agents get it as a job with a second route for the result | Refuse the calculation to agents | FR-77 requires the same results; AD-13's job pattern already exists | Yes (Kevin, 2026-11-19) |
 
-**2. Values nobody specified (96).** Durations, sizes, counts and wording, set to conventional defaults. They can be confirmed as a group; changing one changes only the criterion that carries its ID. They are listed in [Values and readings](#values-and-readings) at the end.
+**2. Values nobody specified (98).** Durations, sizes, counts and wording, set to conventional defaults. They can be confirmed as a group; changing one changes only the criterion that carries its ID. They are listed in [Values and readings](#values-and-readings) at the end.
 
 **3. Readings of a source (159).** Places where a requirement could be read two ways and the stories follow one. Also listed at the end, grouped by epic, each with a column for Kevin's decision. They can be confirmed as a group or epic by epic; changing one changes only the criterion that carries its ID.
 
@@ -105,7 +113,7 @@ Kevin, 2026-11-18. These are no longer open and are written into the stories.
 
 | Epic | Outcome | Stories |
 | --- | --- | --- |
-| 1. Install, sign in and manage people | An organisation can deploy Site Survey Design on Cloudflare, set it up, invite people, and control who can see and change each project. | 19 |
+| 1. Install, sign in and manage people | An organisation can deploy Site Survey Design on Cloudflare, set it up, invite people, and control who can see and change each project. | 21 |
 | 2. One shared project online | The existing design tool runs as one shared project, on Cloudflare and on your own server. Two members can edit different things at once, see each other's changes within seconds and resolve a clash without losing work. | 26 |
 | 3. A workspace that holds the whole job | The app has the frame, the eight areas and the status language from the UX specification, and the prototype's measured readability problems are fixed. Later epics add their screens into this structure. | 7 |
 | 4. Design, estimate and issue | A design can be saved as a named revision, estimated, reviewed or bypassed, issued as the fixed installation reference and exported as a retained package. | 18 |
@@ -145,6 +153,8 @@ Each epic's own section states what it depends on.
 13. Every request that changes anything with a session cookie, and every request made before a session exists that creates a session or changes an account (sign-in, set-up, accepting an invitation, using a reset link, using a recovery code), is refused unless it comes from the app's own origin and carries the header the app adds (AD-12). Each story that adds such a request tests the refusal. Token requests are exempt, as story 1.19 states.
 14. A secret carried in a link (an invitation or a reset link) holds at least 32 random bytes, and the administrator recovery code of story 1.13 at least 20 random characters. The server stores only its SHA-256 hash. The page that opens a link is served with `Referrer-Policy: no-referrer` and removes the secret from the address bar once it is read, and no log, record or export contains it. (CA-55)
 15. From story 1.2 on, a story that adds or changes a screen adds browser tests with Playwright, in `site-studio/browser-tests/`. They cover its Core behaviour flows on that screen and at least one refusal or error that the screen shows. They run against the built app served locally by Cloudflare's runtime, in desktop Chromium and in WebKit with an iPhone viewport, on every push and pull request. Each screen a story adds also passes an axe accessibility check with no serious or critical violations. Rules and edge cases stay in the server tests. A criterion that names a real device, another browser or a deployed installation is still checked there (story 10.6). (Architecture K24.)
+16. In every story built after story 1.20, including story 1.16 to story 1.19 when they are built after it, stylesheets take every colour and shadow from the theme tokens in `site-studio/src/theme/tokens.css`, and radii, type sizes, the focus ring, target sizes and layers from the token whose role fits the use, never from a token that only happens to have the same value. A story that needs a value the tokens lack adds a token named for its role. A story that rebuilds a prototype screen converts that screen's stylesheet and removes it from the token test's list. Colour literals in JavaScript are kept to what CSS cannot reach (story 1.20). (Architecture K25.)
+17. In every story built after story 1.21, including story 1.16 to story 1.19 when they are built after it, a button, text field, select, chip, panel, notice, alert or dialog on a new or changed screen uses the shared class for its kind from `site-studio/src/theme/components.css`, and the shared component from `site-studio/src/ui/` where there is one. Its screen's stylesheet adds only size, placement and layout, and the colours the shared class leaves to the screen: a chip's status colours and the alternative field border colour. Its size matches an existing control of the same kind until a ruling sets one size per kind. The screen's browser tests call the shared-class helper of story 1.21. Shared parts carry stable, generic mechanics (focus handling, layout, core utilities), never business rules. The page passes in content, handlers and state. Shared parts are stateless: they hold no business or page data. The page owns open or closed, field values, error text and anything else it could need to know or change. A shared component may hold only generic mechanics of no interest to the page, such as a dialog's layer or a focus trap's bookkeeping. A part becomes shared only when a second screen needs the same thing, and gains an option only for a use that exists. An element that can take focus and is not a button or field carries `ui-focus-ring`; an element the app moves focus to, other than a button or field, carries `ui-focus-target`. No stylesheet other than `components.css` declares an outline in a `:focus` or `:focus-visible` rule, apart from the prototype's listed stylesheets and the one listed exception of story 1.21. A story that rebuilds a prototype screen uses the shared parts. (Story 1.21; architecture K26.)
 
 ### Definition of done
 
@@ -824,6 +834,73 @@ Covers: FR-73, FR-74, FR-75 (refusal of person-only routes), FR-76 (agent-access
 
 Notes: Story 1.1 declares every route with its schema, and story 1.8 gives every route its class and adds the `via` field; this story adds the caller kind that uses them. It builds on Administration's Users (story 1.10), the activity log (story 1.14) and Settings (story 1.15), all earlier in this epic. The API description and the MCP endpoint come in Epic 11. From Epic 2 on, standing rule 2 makes each story test its routes with both kinds of token.
 
+### Story 1.20: Theme tokens for the app's styles
+
+As a designer, I want the app's colours and shared style values defined once, so that a change made in one place reaches every screen and new screens match the old ones.
+
+Covers: UX section 10 (visual foundation), NFR-3 (makes story 3.4's contrast fixes value changes), architecture K25. Screens: every screen of story 1.2 to story 1.15, unchanged in appearance.
+
+**Core behaviour**
+- One stylesheet, `site-studio/src/theme/tokens.css`, defines the theme tokens as custom properties on `:root` and `::backdrop`: colour roles, status colours, shadows, radii, type sizes, the focus ring, target sizes and layers. Every entry point that loads the app's stylesheets imports it: `src/main.jsx` and the PDF import harness `qa/pdf-import-harness.jsx`. (CA-59 · value)
+- The stylesheets of every screen built in story 1.2 to story 1.15, and of the account menu, take every colour and shadow from the tokens, and their radii, type sizes, focus ring, targets and layers from the token whose role fits the use, where there is one. Type sizes with no token (15, 17, 20, 21, 24 and 26 px), and other values whose role no token names, stay as written. Converted stylesheets keep no colour fallback inside `var()`.
+- The prototype's five variables (`--teal`, `--deep`, `--mint`, `--line`, `--muted`) move to the token file with their present values.
+- `site-studio/AGENTS.md` states standing rule 16 for new styles.
+
+**Refusals and edge cases**
+- A test over every stylesheet under `site-studio/src` fails when a stylesheet other than the token file contains a colour literal, a named colour or a colour fallback inside `var()`, unless it is on the test's list of prototype stylesheets. (CA-61 · decision)
+- The same test fails when a listed prototype stylesheet holds more of them than the count recorded for it. (CA-61 · decision)
+- The same test fails when a stylesheet uses a token that the token file does not define, with or without a fallback.
+- The opaque backdrop of the session-ended sign-in dialog, and the two-step-required dialog's backdrop, keep their colour in desktop Chromium and in WebKit with an iPhone viewport.
+- This story converts no colour in JavaScript. Map, device-type, DORI and cable colours in the drawing modules, PDF and report output, the QR code, the logo, SVG fills and inline styles in the prototype's components, and the load-failure message in `main.jsx` keep their literals.
+
+**Limits and values**
+- Every token's value is one the app used before the story, so no screen changes appearance. (CA-60 · value)
+- No spacing tokens are added. (CA-59 · value)
+
+**Evidence to record**
+- The static equivalence check: with every `var()` in each build resolved by that build's own definitions, and custom-property declarations set aside, the built CSS after the story equals the built CSS before it, rule by rule; and the five prototype variables moved out of `styles.css` resolve to the same values before and after. (CA-60 · value)
+- A computed-style comparison in desktop Chromium of each converted screen in its usual state, including each dialog's `::backdrop`, before and after, with no difference. (CA-60 · value)
+- The size of the built CSS before and after, raw and compressed.
+
+Notes: Built after story 1.15 merges, so that its stylesheets are included. Left to later stories: the prototype's stylesheets, each converted when a story rebuilds its screen and then removed from the test's list (standing rule 16); merging near-duplicate colours, and the contrast fixes, made through token values (story 3.4); status colours the status language needs beyond today's (story 3.3). No dark or high-contrast theme is planned; the tokens make one possible. Shared classes and components built on these tokens follow in story 1.21.
+
+### Story 1.21: Shared classes and components for the app's screens
+
+As a designer, I want buttons, fields, chips, panels and dialogs drawn by one set of shared classes, and their repeated mechanics written once, so that every screen's controls look and behave alike and a new screen gets them without copying code.
+
+Covers: UX section 10 (focus) and section 11 (components), NFR-3, architecture K26. Screens: every screen of story 1.2 to story 1.15 and the account menu, unchanged in appearance and behaviour, with one approved exception: the invite panel's Tab trap also brings back focus that has got outside the panel, as My account's does today (Kevin, 2026-12-11).
+
+**Core behaviour**
+- One stylesheet, `site-studio/src/theme/components.css`, defines shared classes named with the prefix `ui-`: buttons (primary, secondary, quiet, danger, danger outline and link), fields (with control, hint and error), chips (the shape only), panels (plain and raised), notices, alerts and dialogs with their backdrop. It takes every colour, shadow, radius, type size and focus ring from the theme tokens of story 1.20, keeps the dialog's shared padding and gap as written because spacing has no tokens, and otherwise sets no size: height, padding, type size and width stay on each screen's class. `src/main.jsx` imports it immediately after the token file, before any screen's stylesheet. (CA-62 · decision)
+- All focus styling of the converted screens moves to that file, on classes only: the 2 px ring on buttons, field controls and elements marked `ui-focus-ring`, and the 4 px ring on elements other than buttons and fields that the app moves focus to, marked `ui-focus-target`, with no ring after a mouse click, as today. No other stylesheet of a converted screen declares an outline in a `:focus` or `:focus-visible` rule, apart from one listed exception, the account menu's sign-out warning heading. (CA-62 · decision)
+- A folder, `site-studio/src/ui/`, holds the shared components: `Field`, `ModalDialog` (the two-step dialogs' `AccountModal`, generalised to cover the session-ended sign-in dialog), `PanelDialog` (the invite panel and My account), `Message` (the alert hidden while empty), `CardPage`, the hooks `useFocusOnMount` and `usePageTitle`, and the function `copyText`. Each replaces code that several Epic 1 screens write today, and has only the options those uses need. (CA-63 · decision)
+- Shared parts carry generic mechanics only (focus handling, layout, core utilities); the page passes in content, handlers and state, and owns every business rule. (Kevin, 2026-12-11)
+- Shared parts hold no business or page data. The page owns open or closed, field values, error and hint text, busy and disabled. A shared component holds only mechanics of no interest to the page, such as a dialog's layer in `modalLayer.js`. Neither dialog closes itself: `PanelDialog` asks the page on Escape, and `ModalDialog` ignores Escape, as today. Where focus goes when a dialog closes stays with each page. (CA-64 · decision)
+- A part is shared only where several Epic 1 screens write the same thing today, and has only the options those screens use. (Kevin, 2026-12-11)
+- Every button, field, chip, panel, notice, alert and dialog on the screens of story 1.2 to story 1.15 and in the account menu uses its shared class, and its shared component where there is one. Each screen's stylesheet keeps only size, placement and layout, and the colours the shared class leaves to the screen: a chip's status colours and the alternative field border colour. No class the screens have today is removed or renamed. (CA-65 · decision)
+- `site-studio/AGENTS.md` states standing rule 17.
+
+**Refusals and edge cases**
+- The style test of story 1.20 also fails when a stylesheet other than `components.css` declares an outline in a `:focus` or `:focus-visible` rule, unless it is on the test's list of prototype stylesheets or is the listed exception. (CA-66 · decision)
+- A test over `src/ui/` fails when a file there imports anything other than `react`, `react-dom`, another file in `src/ui/` or a listed generic module (`modalLayer.js`, `BrandMark.jsx`); calls a network or storage API; declares a module-level mutable binding; or calls `useState`, `useReducer`, `useContext` or `useSyncExternalStore` without being listed with a reason. (CA-66 · decision)
+- A browser-test helper fails when a visible button, text field, select or dialog on the page lacks its shared class; each converted screen's browser tests call it in desktop Chromium. (CA-66 · decision)
+- Inside the dialogs, the only differences are deliberate: one focusable list (the invite panel and My account, whose list lacked `select` and `textarea`, contain neither), one Tab trap per shell and one key-handler timing per shell, each listed in the story's spec. Of these, only the invite panel's Tab trap changes what a user can do, and it is the one approved exception: the invite panel's Tab trap also brings back focus that has got outside the panel, as My account's does today (Kevin, 2026-12-11).
+- Every element that shows a focus ring for keyboard users today still shows it, at the same offset, and still hides it after a mouse click.
+- No status chip component is built; chips get the `ui-chip` shape and keep their colours.
+- The prototype's own `.button`, `.primary`, `.secondary`, `.danger` and `.field-hint` classes, its focus rule in `styles.css`, and its screens are left as they are.
+
+**Limits and values**
+- Nothing changes in appearance or behaviour, with one approved exception: the invite panel's Tab trap also brings back focus that has got outside the panel, as My account's does today (Kevin, 2026-12-11). Sizes that differ between screens today (primary buttons 32 to 48 px high, fields 40 to 46 px, chips 24 and 28 px) stay as they are, set by the screen's class. (CA-65 · decision)
+
+**Evidence to record**
+- The list of states captured for each converted screen: usual, with its alert and field errors shown, with each dialog and panel open, with the account menu open and with the pending-changes bar shown; each at 1280 px and 390 px wide in desktop Chromium. (CA-65 · decision)
+- A DOM and accessibility-tree comparison of each state, before and after: the same elements, roles, names and ARIA attributes, apart from added `ui-` classes. (CA-65 · decision)
+- A computed-style comparison of every element in each state, before and after, including pseudo-elements and each dialog's `::backdrop`, with hover forced on each button, focus-visible forced on every element that can take focus or that the app focuses, and disabled, busy and invalid set on each button and field, with no difference. (CA-65 · decision)
+- The existing browser tests pass with their assertions unchanged; a test is added for any of the four dialogs' Tab trap, Escape handling and focus on close that had none. A browser test covers the invite panel bringing back focus that has got outside it; the DOM, accessibility-tree and computed-style comparisons do not cover that change.
+- The size of the built CSS and JavaScript before and after, raw and compressed.
+
+Notes: Built right after story 1.20 merges and before story 1.16 (Kevin, 2026-12-11); depends on story 1.20's tokens, and through it on story 1.15. Story 1.15's Settings page exists by the time this story is built but was not in the proposal's counts. The build session recounts with it included. If it adds a control kind, such as a toggle or a radio group, or a further copy of a repeated mechanic, the lists of shared classes and components follow the share-only-what-repeats rule: a kind used on two or more screens joins the shared parts, and one used once stays on its screen. The build session records the change in the story's spec and in its evidence, with no new proposal, unless the change would alter appearance or behaviour. Not decided here: whether each kind of control later gets one size (sizes stay on each screen's class meanwhile), and with it the listed focus exception. Left to later stories: the status chip of the status language, which takes its look from `ui-chip` (story 3.3); tables, page layouts and headers; a popover component, when a second screen needs one; the prototype's screens, which use the shared parts when a story rebuilds them (standing rule 17).
+
 ## Epic 2: One shared project online
 
 **Outcome.** The existing design tool runs as one shared project, on Cloudflare and on your own server. Two members can edit different things at once, see each other's changes within seconds and resolve a clash without losing work.
@@ -1497,7 +1574,7 @@ Covers: UX 5.1, 17.1, decisions D1 and D12, FR-2 (views), FR-21 (save status). S
 - Switching the view changes no permission: a Viewer gains no editing control in either view.
 - "Members and reviewer links" offers no control to change members.
 
-Notes: Left to later stories: the areas as routes (story 3.2); managing reviewer links (story 4.11); the issued design chip filled in (story 4.12); the Installation view's recording tools (story 5.3); the archived banner (story 6.16). Members are managed in Administration (story 1.12).
+Notes: Uses the shared classes and components of story 1.21 under standing rule 17; a part this story adds becomes shared only when a second screen needs it. Left to later stories: the areas as routes (story 3.2); managing reviewer links (story 4.11); the issued design chip filled in (story 4.12); the Installation view's recording tools (story 5.3); the archived banner (story 6.16). Members are managed in Administration (story 1.12).
 
 ### Story 3.2: Eight areas, each with its own address
 
@@ -1537,7 +1614,7 @@ Covers: UX section 6, NFR-3.
 - The incomplete-total component is never styled as a pass.
 - Two different families are never combined into one badge.
 
-Notes: Left to later stories, which use these components: totals with unknown inputs (story 4.5 and story 4.6); approval states (story 4.9); condition on devices (story 6.1).
+Notes: The component takes its colours from the status tokens of story 1.20 and adds any it needs as tokens. It follows standing rule 17: its chip takes its look from the shared `ui-chip` class of story 1.21. Whether the Epic 1 chips (account, role, two-step state, activity marks) move onto the status component is decided in this story's spec. This story alone owns which statuses exist and what they mean; story 1.21 builds no status component. Left to later stories, which use these components: totals with unknown inputs (story 4.5 and story 4.6); approval states (story 4.9); condition on devices (story 6.1).
 
 ### Story 3.4: Readable text, contrast, targets and focus
 
@@ -1562,7 +1639,7 @@ Covers: NFR-3, UX section 10, audit findings A2, A3, A5, A6.
 - The text contrast measurements are recorded for every screen that exists at this story.
 - The marker, icon and focus-ring contrast measurements are recorded against both the plan and aerial imagery.
 
-Notes: Left to later stories: the 44 px touch targets of the field shell (story 5.1). Screens added later meet these rules under standing rule 5. The axe checks of standing rule 15 cover each new screen from story 1.2 on; this story makes the full pass, including the prototype's existing screens.
+Notes: Colours are changed through the theme tokens of story 1.20: a failing text colour is fixed by changing a token's value, and near-duplicate colours, including the prototype's `--mint` and `--muted`, are merged into one token each. Its focus, label and error-naming fixes are made through the shared focus rule and the shared `Field` of story 1.21 where they apply. The sizes this story requires are minimums; where a screen's size rule falls below a minimum, it is raised on that screen's class or in the shared class, as the story's spec decides. Left to later stories: the 44 px touch targets of the field shell (story 5.1). Screens added later meet these rules under standing rule 5. The axe checks of standing rule 15 cover each new screen from story 1.2 on; this story makes the full pass, including the prototype's existing screens.
 
 ### Story 3.5: Plan workspace regrouped
 
@@ -1584,7 +1661,7 @@ Covers: UX 7.1, decision D5, audit findings A7, A8, A9, A12. Screens: S-03.
 **Limits and values**
 - At 1440 × 900 and at 1280 × 720 the analysis strip overlaps neither the dock nor the scale bar. (CB-40 · value)
 
-Notes: Left to later stories: attention marks on floors (story 5.18); Awaiting placement in Place and the left panel (story 6.6); the annotation tools in the Annotate group (story 7.5).
+Notes: Uses the shared classes and components of story 1.21 under standing rule 17; a part this story adds becomes shared only when a second screen needs it. Left to later stories: attention marks on floors (story 5.18); Awaiting placement in Place and the left panel (story 6.6); the annotation tools in the Annotate group (story 7.5). Parts this story introduces, such as the tool menu and the layers tree, are not shared in advance.
 
 ### Story 3.6: Equipment as a full page
 
@@ -1611,7 +1688,7 @@ Covers: FR-8, FR-68 (Viewer export), NFR-6, audit finding A1. Screens: S-08.
 - Search and filter results appear within 1 second on the fixture.
 - While the table is scrolled from its first row to its last, no main-thread task lasts longer than 200 ms. (CB-42 · value)
 
-Notes: Left to later stories: the tabbed side panel (story 3.7); Historical filled by cancelled and corrected records (story 4.14) and removed devices (story 6.11); Awaiting placement (story 6.6); multi-select for bulk cleanup (story 6.7); the Doors and gates tab (story 7.4).
+Notes: Uses the shared classes and components of story 1.21 under standing rule 17; a part this story adds becomes shared only when a second screen needs it. Left to later stories: the tabbed side panel (story 3.7); Historical filled by cancelled and corrected records (story 4.14) and removed devices (story 6.11); Awaiting placement (story 6.6); multi-select for bulk cleanup (story 6.7); the Doors and gates tab (story 7.4).
 
 ### Story 3.7: Device inspector with tabs
 
@@ -1630,7 +1707,7 @@ Covers: UX 7.2. Screens: S-04.
 - Work and Checks each say plainly that the feature is not available yet.
 - The device menu offers Delete draft where story 2.19 allows it, and otherwise the "Why can't I delete this?" link.
 
-Notes: Left to later stories: the other device-menu actions (story 4.14 and story 6.11); the Work tab, filled with marks (story 5.4), the planned action (story 6.8) and port assignments (story 7.6); the Checks tab (story 5.7 and story 5.9); flag chips in the header (story 5.13); condition in the header (story 6.1).
+Notes: Uses the shared classes and components of story 1.21 under standing rule 17; a part this story adds becomes shared only when a second screen needs it. Left to later stories: the other device-menu actions (story 4.14 and story 6.11); the Work tab, filled with marks (story 5.4), the planned action (story 6.8) and port assignments (story 7.6); the Checks tab (story 5.7 and story 5.9); flag chips in the header (story 5.13); condition in the header (story 6.1). Parts this story introduces, such as the inspector's tabs, are not shared in advance.
 
 ## Epic 4: Design, estimate and issue
 
@@ -5083,7 +5160,7 @@ Generated from each story's Covers line. Where a requirement is split, the first
 | FR-78 | 6.20 |
 | NFR-1 Record integrity | 4.1, 5.24, 6.11, 6.12, 6.13, 8.4, 8.5, 8.11 |
 | NFR-2 Shared-save clarity | 2.2, 2.3, 2.9, 2.17, 2.25, 2.26, 5.11, 5.12, 5.28, 9.8 |
-| NFR-3 Browser, field and accessibility | 3.3, 3.4, 5.1, 5.2, 5.9, 5.11, 5.12, 5.28, 10.6 |
+| NFR-3 Browser, field and accessibility | 1.20, 1.21, 3.3, 3.4, 5.1, 5.2, 5.9, 5.11, 5.12, 5.28, 10.6 |
 | NFR-4 Honest analysis and responsiveness | 2.11, 2.12, 2.13, 2.14, 10.1, 10.2, 10.3, 10.4, 11.3 |
 | NFR-5 Access boundary | 1.2, 1.3, 1.8, 1.9, 1.19, 2.16, 2.22, 4.10, 4.11, 5.11, 6.20, 8.1, 8.7, 8.8, 8.10, 11.5 |
 | NFR-6 Consistent deliverables | 3.6, 4.16, 4.17, 5.27 |
@@ -5148,9 +5225,9 @@ Generated from each story's Covers line. Where a requirement is split, the first
 
 ## Values and readings
 
-**Values nobody specified (96).**
+**Values nobody specified (98).**
 
-*Epic 1: Install, sign in and manage people (34)*
+*Epic 1: Install, sign in and manage people (36)*
 
 | ID | Story | Choice | Alternative | Why | Kevin's decision |
 | --- | --- | --- | --- | --- | --- |
@@ -5188,6 +5265,8 @@ Generated from each story's Covers line. Where a requirement is split, the first
 | CG-13 | 1.19 | All of one person's tokens together: 600 requests a minute; at most 10 active tokens per person | No cap per person | Stops the per-token limit being multiplied (review E33, A20) | Yes (Kevin, 2026-11-19) |
 | CG-14 | 1.19 | 20 refused token requests a minute from one address, then 429 | No limit on failed tokens | Throttles token guessing (review E32) | Yes (Kevin, applying the review of Epic 11, 2026-11-19) |
 | CG-33 | 1.19 | Operation identifiers kept 24 hours per token; reuse with a different request refused; an identifier carries its time, measured on the server's clock: more than 5 minutes ahead is refused, older than 24 hours is refused as expired, and a result is kept until 24 hours after its identifier's time | Kept for ever | Bounds storage while covering any retry (second review F22) | Yes (Kevin, applying the second review, 2026-11-19) |
+| CA-59 | 1.20 | One token file, `src/theme/tokens.css`, holding 36 colour tokens (every distinct colour of the Epic 1 stylesheets, near-duplicates kept apart), 4 shadows, 6 radii, 7 type sizes, the focus ring, 3 target sizes and 6 layers, named by role, with today's values; no spacing tokens | Spacing tokens too; or merge near-duplicates now | Exact values keep every screen as it is; Epic 1 spacing is not on a scale (sprint change proposal 2026-12-10, section 5.3) | Yes (Kevin, sprint change proposal on theme tokens, 2026-12-10) |
+| CA-60 | 1.20 | "No visual change" is shown by a static equivalence check of the built CSS and a one-off computed-style comparison in desktop Chromium; no screenshot tests | Screenshot comparison | Screenshots differ between Windows and CI fonts and must be maintained; the two checks are exact (proposal, section 5.5) | Yes (Kevin, sprint change proposal on theme tokens, 2026-12-10) |
 
 *Epic 2: One shared project online (12)*
 
@@ -5535,6 +5614,8 @@ Stories that were split, added or moved down by a split. A story not listed kept
 | 1.10 (part) | 1.17 | Optional email and forgotten passwords |
 | 1.10 (part) | 1.18 | Experiment R13: email by SMTP on both hosts |
 | 1.10 (part) | 1.19 | Personal access tokens for agents |
+| 1.10 (part) | 1.20 | Theme tokens for the app's styles |
+| 1.10 (part) | 1.21 | Shared classes and components for the app's screens |
 | 2.2 (part) | 2.2 | Save edits to the shared project and show the save state |
 | 2.2 (part) | 2.3 | Keep unsaved edits through a lost connection, lost access or an ended session |
 | 2.3 | 2.4 | See other people's changes within seconds |
@@ -5689,3 +5770,5 @@ Stories that were split, added or moved down by a split. A story not listed kept
 - **Draft 0.7** applies the second independent review and Kevin's twelve decisions: contradictions between stories removed, hidden dependencies fixed, the update path on Cloudflare corrected, criteria grouped under five labels, large stories split and renumbered, and the choices reduced to those that are really open, each with an ID.
 - **Draft 0.7, revised 2026-11-19 for the review of Epic 1:** an adversarial review of Epic 1 ([review of Epic 1](review-epic-1.md), 21 findings) was applied in full on Kevin's instruction. Sign-in, set-up, two-step verification, sessions, reset and recovery, the activity log, email and tokens were tightened; standing rule 2 gained token and account management as person-only routes; standing rules 13 and 14 were added; and CA-13 was widened and CA-43 to CA-58 added, each Claude's recommendation accepted on Kevin's instruction.
 - **Draft 0.7, revised 2026-11-20 for browser tests:** through `bmad-correct-course` Kevin approved automated browser tests with Playwright (architecture K24): standing rule 15, the definition of done, and evidence in story 1.2 that sets them up.
+- **Draft 0.7, revised 2026-12-10 for theme tokens:** through `bmad-correct-course` Kevin approved shared theme tokens (architecture K25): story 1.20, standing rule 16, and Notes in story 3.3 and story 3.4.
+- **Draft 0.7, revised 2026-12-11 for shared classes and components:** through `bmad-correct-course` Kevin approved shared classes and stateless shared components (architecture K26): story 1.21, standing rule 17, and Notes in story 1.20 and story 3.1 to story 3.7.

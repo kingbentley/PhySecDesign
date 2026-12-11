@@ -128,3 +128,27 @@ Later on 2026-11-19 a second review of the agent-access and external-ticket mate
 ### Fourth addendum: rulings on the open agent-access choices
 
 On 2026-11-19 Kevin accepted Claude's recommended rulings on the twelve open agent-access choices: eleven as written, and CG-16 changed to the PRD's 10 MiB inventory limit with no separate row limit. Concern H is closed for agent access. The verdict is unchanged: CONCERNS, nothing blocking story 1.1.
+
+### Addendum: theme tokens
+
+On 2026-12-10 Kevin approved the [sprint change proposal on theme tokens](sprint-change-proposal-2026-12-10-theme-tokens.md) with Claude's recommendations. It adds:
+
+- story 1.20, which defines shared style tokens and converts Epic 1's stylesheets with no visual change;
+- standing rule 16;
+- architecture K25 (version 3.3);
+- a row in UX section 10;
+- Notes in story 3.3 and story 3.4.
+
+The assembler reports 0 problems: 11 epics and 176 stories. Tracking gains one line, with every other key unchanged. The gate was not run again. The change adds no requirement and blocks nothing.
+
+### Addendum: shared classes and components
+
+On 2026-12-11 Kevin approved the [sprint change proposal on shared component classes](sprint-change-proposal-2026-12-11-shared-component-classes.md) with Claude's recommendations, after ruling earlier that day on its scope, on what "stateless" means, on sharing only what repeats and on its placement. It adds:
+
+- story 1.21, which gives the screens of stories 1.2 to 1.15 and the account menu shared `ui-` classes and shared stateless components with no change in appearance or behaviour, apart from one approved exception, the invite panel's fuller Tab trap;
+- standing rule 17;
+- architecture K26 (version 3.4);
+- a row in UX section 11;
+- Notes in story 1.20 and in story 3.1 and story 3.3 to story 3.7.
+
+The assembler reports 0 problems: 11 epics and 177 stories. Tracking gains one line, with every other key unchanged. The gate was not run again. The change adds no requirement. Story 1.21 depends on story 1.20, and stories 1.16 to 1.19 are built after it (Kevin's ruling on placement). Whether each kind of control later gets one size is left to story 3.4's own spec, and the story's Jira item is SCRUM-353, created on Kevin's instruction on 2026-12-11.
