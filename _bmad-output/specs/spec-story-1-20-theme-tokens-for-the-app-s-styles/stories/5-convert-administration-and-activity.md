@@ -2,7 +2,7 @@
 title: "Story 1.20, spec 5: Convert Administration and Activity"
 type: 'refactor'
 created: '2026-12-11'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '1b92e24'
 story_key: '1-20-theme-tokens-for-the-app-s-styles'
@@ -14,7 +14,9 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/brownfield.md'
 ---
 
-> Builds to D-3, D-4, D-5, D-13. Needs spec 4. Supports criteria 2, 10, and 5, 6, 12 (the list shrinks; a partial static check). **Draft for rulings: not ready for `bmad-build` until frozen.**
+> Builds to D-3, D-4, D-5, D-13. Needs spec 4. Supports criteria 2, 10, and 5, 6, 12 (the list shrinks; a partial static check). **Frozen 2026-12-11 on the rulings (all option (a)); ready for `bmad-build`.**
+>
+> The static check's base build is `1b92e24` unless the orchestrator's brief names another.
 >
 > Touches outside stylesheets: the style test's list only. No secret, access rule, route, server file or gate.
 
@@ -57,7 +59,7 @@ context:
 ## Verification
 
 - `npm run typecheck`, `npm test`, `npm run build`, the static check.
-- Browser files, each project alone: `administration`, `user-detail`, `user-detail-security`, `users-links`, `admin-projects`, `project-members`, `membership`, `activity`.
+- Browser files, each project alone: `browser-tests/administration.spec.mjs`, `browser-tests/user-detail.spec.mjs`, `browser-tests/user-detail-security.spec.mjs`, `browser-tests/users-links.spec.mjs`, `browser-tests/admin-projects.spec.mjs`, `browser-tests/project-members.spec.mjs`, `browser-tests/membership.spec.mjs`, `browser-tests/activity.spec.mjs`.
 
 ## Done looks like
 

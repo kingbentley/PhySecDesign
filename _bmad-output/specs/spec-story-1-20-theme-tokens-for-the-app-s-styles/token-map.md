@@ -1,6 +1,6 @@
-# Story 1.20: token map (draft for rulings)
+# Story 1.20: token map (frozen 2026-12-11)
 
-The token file's contents and, for every value in the 13 Epic 1 stylesheets, the token it takes or the reason it stays literal. Builds to D-1 to D-7. Read at `1b92e24` (`develop`, story 1.15 merged) by a script over each file's declarations, comments removed. Line numbers are where each declaration ends in the file as stored in git; the files hold one rule per line, so it is the rule's line. Builders re-read the line before editing: selector, property and value identify the declaration, the line only finds it. Rows marked (D-2) depend on Kevin's ruling on D-2.
+The token file's contents and, for every value in the 13 Epic 1 stylesheets, the token it takes or the reason it stays literal. Builds to D-1 to D-7. Read at `1b92e24` (`develop`, story 1.15 merged) by a script over each file's declarations, comments removed. Line numbers are where each declaration ends in the file as stored in git; the files hold one rule per line, so it is the rule's line. Builders re-read the line before editing: selector, property and value identify the declaration, the line only finds it. Rows marked (D-2) follow Kevin's ruling on D-2 (option (a), 2026-12-11).
 
 ## 1. The token file, `site-studio/src/theme/tokens.css`
 

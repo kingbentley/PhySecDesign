@@ -1,6 +1,6 @@
-# Story 1.20: deferred-work intake (draft for rulings)
+# Story 1.20: deferred-work intake (frozen 2026-12-11)
 
-Every piece of deferred work found that bears on story 1.20, with a verdict. Kevin's rule (2026-12-04) applies: deferred work due during the proof of concept is completed in the story that owns it; only limits no later story fixes go to Jira's Epic 12. Numbers are each entry's first line in `_bmad-output/implementation-artifacts/deferred-work.md` (DW, 1,261 lines at `1b92e24`). This draft writes nothing to `deferred-work.md`: the dated lines are written at the freeze (D-17).
+Every piece of deferred work found that bears on story 1.20, with a verdict. Kevin's rule (2026-12-04) applies: deferred work due during the proof of concept is completed in the story that owns it; only limits no later story fixes go to Jira's Epic 12. Numbers are each entry's first line in `_bmad-output/implementation-artifacts/deferred-work.md` (DW, 1,261 lines at `1b92e24`). The dated lines were written at the freeze, 2026-12-11 (D-17): an update line on DW 374 (I1) and a new section "Deferred from: story 1.20 spec, frozen (2026-12-11)" with the hand-offs to stories 1.21, 3.3 and 3.4.
 
 ## What was searched
 

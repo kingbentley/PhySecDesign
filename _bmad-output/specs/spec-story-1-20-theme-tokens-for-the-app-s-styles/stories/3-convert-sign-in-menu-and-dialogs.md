@@ -2,7 +2,7 @@
 title: "Story 1.20, spec 3: Convert sign-in, set-up, the account menu, the reset notice and the two-step dialog"
 type: 'refactor'
 created: '2026-12-11'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '1b92e24'
 story_key: '1-20-theme-tokens-for-the-app-s-styles'
@@ -14,7 +14,9 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/brownfield.md'
 ---
 
-> Builds to D-2 (Kevin's: `--color-accent-tint` in the account menu), D-3, D-4, D-5, D-6, D-12, D-13. Needs spec 2. Owns criterion 8; supports 2, 10, and 5, 6, 12 (the list shrinks; a partial static check). **Draft for rulings: not ready for `bmad-build` until frozen.**
+> Builds to D-2 (Kevin's: `--color-accent-tint` in the account menu), D-3, D-4, D-5, D-6, D-12, D-13. Needs spec 2. Owns criterion 8; supports 2, 10, and 5, 6, 12 (the list shrinks; a partial static check). **Frozen 2026-12-11 on the rulings (all option (a)); ready for `bmad-build`.**
+>
+> The static check's base build is `1b92e24` unless the orchestrator's brief names another.
 >
 > Touches outside stylesheets: three browser-test files, only to assert the backdrops' exact colours (D-12), and the style test's list. No application JavaScript. No secret, access rule, route, server file or gate.
 
@@ -72,7 +74,7 @@ context:
 ## Verification
 
 - `npm run typecheck`, `npm test`, `npm run build`, the static check.
-- Browser files, each project alone on the machine: `signin`, `setup`, `session-in-place`, `account`, `account-state`, `pending-input`, `two-step-required`, `reset-page`.
+- Browser files, each project alone on the machine: `browser-tests/signin.spec.mjs`, `browser-tests/setup.spec.mjs`, `browser-tests/session-in-place.spec.mjs`, `browser-tests/account.spec.mjs`, `browser-tests/account-state.spec.mjs`, `browser-tests/pending-input.spec.mjs`, `browser-tests/two-step-required.spec.mjs`, `browser-tests/reset-page.spec.mjs`.
 
 ## Done looks like
 

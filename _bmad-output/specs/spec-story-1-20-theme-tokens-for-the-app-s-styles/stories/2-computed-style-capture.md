@@ -2,7 +2,7 @@
 title: "Story 1.20, spec 2: The computed-style capture and the base capture"
 type: 'chore'
 created: '2026-12-11'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '1b92e24'
 story_key: '1-20-theme-tokens-for-the-app-s-styles'
@@ -13,7 +13,9 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/brownfield.md'
 ---
 
-> Builds to D-11, D-15. Needs spec 1 (the `.out/` ignore line and `evidence.md`). Supports criterion 13; takes deferred I1 in part. **Draft for rulings: not ready for `bmad-build` until frozen.**
+> Builds to D-11, D-15. Needs spec 1 (the `.out/` ignore line and `evidence.md`). Supports criterion 13; takes deferred I1 in part. **Frozen 2026-12-11 on the rulings (all option (a)); ready for `bmad-build`.**
+>
+> The static check's base build is `1b92e24` unless the orchestrator's brief names another.
 >
 > Touches outside stylesheets: one new browser-test file (skipped unless asked), one new Node script, the README. No application file. No secret, access rule, route, server file or gate.
 
@@ -87,7 +89,7 @@ context:
 
 - `npm test` (unchanged), `npm run build`.
 - In the base worktree: `npm run build`, then the capture twice with `--project chromium`, then the comparer: 0.
-- In this tree: a normal run of `style-capture.spec.mjs` without the variable shows the tests skipped in both projects.
+- In this tree: a normal run of `browser-tests/style-capture.spec.mjs` without the variable shows the tests skipped in both projects.
 
 ## Done looks like
 

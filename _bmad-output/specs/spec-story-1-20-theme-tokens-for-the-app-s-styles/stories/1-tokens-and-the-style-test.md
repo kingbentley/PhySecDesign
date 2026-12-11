@@ -2,7 +2,7 @@
 title: "Story 1.20, spec 1: The token file, its imports and the style test"
 type: 'refactor'
 created: '2026-12-11'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '1b92e24'
 story_key: '1-20-theme-tokens-for-the-app-s-styles'
@@ -14,7 +14,9 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/brownfield.md'
 ---
 
-> Builds to D-1, D-2 (Kevin's), D-6, D-7, D-8, D-9, D-10, D-14, D-15, D-18. First spec. Owns criteria 1, 3, 4, 5, 6, 7, 11; supports 10, 12, 14. **Draft for rulings: not ready for `bmad-build` until frozen.**
+> Builds to D-1, D-2 (Kevin's), D-6, D-7, D-8, D-9, D-10, D-14, D-15, D-18. First spec. Owns criteria 1, 3, 4, 5, 6, 7, 11; supports 10, 12, 14. **Frozen 2026-12-11 on the rulings (all option (a)); ready for `bmad-build`.**
+>
+> The static check's base build is `1b92e24` unless the orchestrator's brief names another.
 >
 > Touches outside stylesheets: `src/main.jsx` and `qa/pdf-import-harness.jsx` (one import line each, no behaviour), a new unit test, a new Node script, `.gitignore`, `site-studio/AGENTS.md`. No secret, access rule, route, server file or gate.
 
@@ -102,7 +104,7 @@ Planted cases are made in scratch files or a scratch copy and reverted; none is 
 
 - `npm run typecheck`, `npm test`, `npm run build`.
 - The static check: base build of `1b92e24` against this tree's build: 0 differences.
-- Browser files in both projects: `signin.spec.mjs` and `project-page.spec.mjs` (the index stylesheet and the prototype workspace), each project alone on the machine.
+- Browser files in both projects: `browser-tests/signin.spec.mjs` and `browser-tests/project-page.spec.mjs` (the index stylesheet and the prototype workspace), each project alone on the machine.
 - Every row of the matrix shown failing, then reverted.
 
 ## Done looks like

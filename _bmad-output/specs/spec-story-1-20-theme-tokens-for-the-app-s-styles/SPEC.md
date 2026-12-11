@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-20-theme-tokens-for-the-app-s-styles
-status: draft for rulings (2026-12-11); D-1 to D-18 open (D-2 Kevin's, the rest the orchestrator's); spec review applied (review-spec.md: 53 findings, 51 accepted, 1 rejected, 1 no change); not frozen, not ready for bmad-build
+status: frozen 2026-12-11, on the rulings of D-1 to D-18 (all option (a)): D-2 Kevin's ("Yes, keep all three", 2026-12-11), the rest Claude, accepted on Kevin's instruction, 2026-12-11; spec review applied (review-spec.md); ready for bmad-build
 companions:
   - acceptance-trace.md
   - brownfield.md
@@ -23,7 +23,9 @@ sources: []
 
 The acceptance contract is story 1.20 of epics draft 0.7 (`epics.md`, "### Story 1.20: Theme tokens for the app's styles", 837–865), read with standing rules 5, 15, 16 and 17, the definition of done, the choices CA-59 to CA-61 (each "Yes (Kevin, sprint change proposal on theme tokens, 2026-12-10)"), architecture K25, UX section 10's "Theme tokens" row, and the approved proposal's sections 5.3 to 5.5. Story 1.21 (867–905, CA-62 to CA-66) follows and owns shared `ui-` classes, shared components, focus rules and markup; this story changes no markup and no class. Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers its 14 criteria and maps each to a capability and the one build spec that owns it. Jira: SCRUM-352 (label `1-20-theme-tokens-for-the-app-s-styles`).
 
-Nothing is built. Code references are to `site-studio/` at `1b92e24` (`develop`, story 1.15 merged).
+**Status: frozen 2026-12-11.** Every D-n in `decisions.md` (D-1 to D-18) was ruled on 2026-12-11 as its option (a): D-2 by Kevin ("Yes, keep all three"), the other seventeen by the orchestrator session (Claude, accepted on Kevin's instruction; Kevin may overrule any). The eleven recorded limits are accepted with the rulings. The spec review (three lenses on `opus` at medium effort: 53 findings) is applied as `review-spec.md` records. `deferred-intake.md`'s dated lines are in `deferred-work.md`, dated 2026-12-11. The build order is strictly 1 to 7. Nothing is built. Code references are to `site-studio/` at `1b92e24` (`develop`, story 1.15 merged).
+
+**Planning notes (recorded here, not in the epics).** CA-59's counts (36 colours, 4 shadows) were taken before story 1.15 merged; its `settings.css` and the account menu's use of `--mint` add three values, kept as tokens by D-2. Criterion 8 names two backdrops; the Settings dialog's `::backdrop` is a third, asserted too (D-12). The criteria hold as written.
 
 ## Why
 
@@ -65,7 +67,7 @@ The app has no shared style values. The 13 stylesheets of Epic 1's screens type 
 
 ### Always
 
-- Build to the decisions in `decisions.md` as ruled (D-1 to D-18); a change to a ruling is recorded in `.memlog.md` first.
+- Build to the decisions in `decisions.md` as ruled (2026-12-11); a change to a ruling is recorded in `.memlog.md` first.
 - One `bmad-build` session per spec file, in the order of `stories.yaml` (1 → 7). Files, in that order (a later spec edits an earlier spec's file only for its own rows). This list governs; each build spec's Code Map must equal its entry:
   - spec 1: `src/theme/tokens.css` (new), `src/main.jsx` (one import line and its comment), `qa/pdf-import-harness.jsx` (one import line), `src/styles.css` (line 2: the five declarations removed), `tests/style-tokens.test.mjs` (new), `qa/style-equivalence/static-check.mjs` and `README.md` (new), `.gitignore` (the `.out/` folder), `site-studio/AGENTS.md`, `evidence.md` (this folder, new);
   - spec 2: `browser-tests/style-capture.spec.mjs` (new), `qa/style-equivalence/compare-computed.mjs` and `leave-out.txt` (new), `qa/style-equivalence/README.md`, `evidence.md` (this folder);
@@ -128,8 +130,3 @@ As listed at the end of `decisions.md` (eleven).
 - The base commit for "before" is `1b92e24`; nothing else merges into `develop` before story 1.20 is built (story 1.21 and 1.16 wait for it).
 - Story 1.21's build sessions recount with these tokens and extend the capture tools (D-15).
 - The browser versions Playwright 1.63 installs pass `:root`'s custom properties to `::backdrop`; the `::backdrop` selector in the token file covers older ones (proposal, not re-verified).
-
-## Open Questions
-
-- D-1 to D-18 (`decisions.md`), D-2 for Kevin.
-- D-13: whether "never edit by bulk search-and-replace" is Kevin's own instruction (its origin is not recorded in the spec folders read); if it is, D-13 is his.

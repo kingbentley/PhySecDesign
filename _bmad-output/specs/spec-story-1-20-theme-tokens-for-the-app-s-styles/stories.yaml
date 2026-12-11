@@ -7,7 +7,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft for rulings; not ready for bmad-build until the orchestrator freezes the spec. Builds to D-1, D-2 (Kevin's),
+    Frozen 2026-12-11 on the rulings; ready-for-dev. Static check base 1b92e24 unless the brief names another. Builds to D-1, D-2 (Kevin's),
     D-6, D-7, D-8, D-9, D-10, D-14, D-15. Converts no stylesheet. Base build of 1b92e24 in a temporary worktree outside
     the repository; static check 0 differences. Every refusal kind shown failing in scratch files, then reverted.
 - id: "2"
@@ -19,7 +19,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft for rulings. Builds to D-11, D-15. Needs spec 1. Changes no application file and no existing browser file.
+    Frozen 2026-12-11 on the rulings; ready-for-dev. Static check base 1b92e24 unless the brief names another. Builds to D-11, D-15. Needs spec 1. Changes no application file and no existing browser file.
     Fixed test names and emails in the capture; any state not reached is reported, never dropped silently.
 - id: "3"
   title: Convert sign-in, set-up, the account menu, the reset notice and the two-step dialog
@@ -30,9 +30,8 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft for rulings. Builds to D-2 (Kevin's), D-3, D-4, D-5, D-6, D-12, D-13. Needs spec 2. Edits declaration values
-    only, by the D-13 exception; whole diff read against the map; static check 0. Browser files signin, setup,
-    session-in-place, account, account-state, pending-input, two-step-required and reset-page, each project alone.
+    Frozen 2026-12-11 on the rulings; ready-for-dev. Static check base 1b92e24 unless the brief names another. Builds to D-2 (Kevin's), D-3, D-4, D-5, D-6, D-12, D-13. Needs spec 2. Edits declaration values
+    only, by the D-13 exception; whole diff read against the map; static check 0. Browser files browser-tests/signin.spec.mjs, browser-tests/setup.spec.mjs, browser-tests/session-in-place.spec.mjs, browser-tests/account.spec.mjs, browser-tests/account-state.spec.mjs, browser-tests/pending-input.spec.mjs, browser-tests/two-step-required.spec.mjs, browser-tests/reset-page.spec.mjs each project alone.
 - id: "4"
   title: Convert My account and the invitation pages
   description: >-
@@ -40,8 +39,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft for rulings. Builds to D-3, D-4, D-5, D-13. Needs spec 3. Static check 0. Browser files account, two-step,
-    second-step, invitation, users-invite, recover and reset-page, each project alone.
+    Frozen 2026-12-11 on the rulings; ready-for-dev. Static check base 1b92e24 unless the brief names another. Builds to D-3, D-4, D-5, D-13. Needs spec 3. Static check 0. Browser files browser-tests/account.spec.mjs, browser-tests/two-step.spec.mjs, browser-tests/second-step.spec.mjs, browser-tests/invitation.spec.mjs, browser-tests/users-invite.spec.mjs, browser-tests/recover.spec.mjs, browser-tests/reset-page.spec.mjs each project alone.
 - id: "5"
   title: Convert Administration and Activity
   description: >-
@@ -49,9 +47,8 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft for rulings. Builds to D-3, D-4, D-5, D-13. Needs spec 4. Check every row's media context against the map.
-    Static check 0. Browser files administration, user-detail, user-detail-security, users-links, admin-projects,
-    project-members, membership and activity, each project alone.
+    Frozen 2026-12-11 on the rulings; ready-for-dev. Static check base 1b92e24 unless the brief names another. Builds to D-3, D-4, D-5, D-13. Needs spec 4. Check every row's media context against the map.
+    Static check 0. Browser files browser-tests/administration.spec.mjs, browser-tests/user-detail.spec.mjs, browser-tests/user-detail-security.spec.mjs, browser-tests/users-links.spec.mjs, browser-tests/admin-projects.spec.mjs, browser-tests/project-members.spec.mjs, browser-tests/membership.spec.mjs, browser-tests/activity.spec.mjs each project alone.
 - id: "6"
   title: Convert Settings and the projects pages
   description: >-
@@ -61,8 +58,8 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft for rulings. Builds to D-2 (Kevin's), D-3, D-4, D-5, D-12, D-13. Needs spec 5. Static check 0 under D-2 (a).
-    Browser files settings, projects, projects-standard-create, project-page and project-data, each project alone. No
+    Frozen 2026-12-11 on the rulings; ready-for-dev. Static check base 1b92e24 unless the brief names another. Builds to D-2 (Kevin's), D-3, D-4, D-5, D-12, D-13. Needs spec 5. Static check 0 under D-2 (a).
+    Browser files browser-tests/settings.spec.mjs, browser-tests/projects.spec.mjs, browser-tests/projects-standard-create.spec.mjs, browser-tests/project-page.spec.mjs, browser-tests/project-data.spec.mjs, each project alone. No
     real key anywhere.
 - id: "7"
   title: The evidence
@@ -73,5 +70,5 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft for rulings. Builds to D-10, D-11, D-15. Needs spec 6. Changes no application, test or stylesheet file; any
+    Frozen 2026-12-11 on the rulings; ready-for-dev. Static check base 1b92e24 unless the brief names another. Builds to D-10, D-11, D-15. Needs spec 6. Changes no application, test or stylesheet file; any
     difference is reported, not fixed here.

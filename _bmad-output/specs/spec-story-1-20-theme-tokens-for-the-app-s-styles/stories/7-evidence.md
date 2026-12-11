@@ -2,7 +2,7 @@
 title: "Story 1.20, spec 7: The evidence"
 type: 'chore'
 created: '2026-12-11'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '1b92e24'
 story_key: '1-20-theme-tokens-for-the-app-s-styles'
@@ -14,7 +14,9 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/token-map.md'
 ---
 
-> Builds to D-10, D-11, D-15. Needs spec 6 and spec 2's base capture. Owns criteria 9, 10, 12, 13, 14; supports 1, 3, 8 (the backdrops in the computed comparison). **Draft for rulings: not ready for `bmad-build` until frozen.**
+> Builds to D-10, D-11, D-15. Needs spec 6 and spec 2's base capture. Owns criteria 9, 10, 12, 13, 14; supports 1, 3, 8 (the backdrops in the computed comparison). **Frozen 2026-12-11 on the rulings (all option (a)); ready for `bmad-build`.**
+>
+> The static check's base build is `1b92e24` unless the orchestrator's brief names another.
 >
 > Touches no application, test or stylesheet file: `evidence.md` and corrections to `qa/style-equivalence/README.md` only. No secret, access rule, route, server file or gate.
 
