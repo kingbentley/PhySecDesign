@@ -222,6 +222,10 @@ export const signInGroupReply = z
   .strict();
 export type SignInGroup = z.infer<typeof signInGroupReply>;
 
+/** The Maps group as stored (D-9, D-10): its version and the Google Maps key's state, never the key or its ciphertext. */
+export const mapsGroupReply = z.object({ version: settingsVersionField, googleMapsKey: savedSecretState.nullable() }).strict();
+export type MapsGroup = z.infer<typeof mapsGroupReply>;
+
 /**
  * The settings read's reply (D-2, D-10): each group's values and version; each secret null or its
  * state, never the key or its ciphertext.
@@ -230,7 +234,7 @@ export const settingsReadReply = z
   .object({
     installation: installationGroupReply,
     signIn: signInGroupReply,
-    maps: z.object({ version: settingsVersionField, googleMapsKey: savedSecretState.nullable() }).strict(),
+    maps: mapsGroupReply,
   })
   .strict();
 export type SettingsReadReply = z.infer<typeof settingsReadReply>;
@@ -306,3 +310,32 @@ export const settingsSignInInput = z
 /** The Sign-in save's reply (D-2): the group as stored, with its version, and what changed, in field order. */
 export const settingsSignInReply = z.object({ signIn: signInGroupReply, changes: z.array(settingChangeReply).max(3) }).strict();
 export type SettingsSignInReply = z.infer<typeof settingsSignInReply>;
+
+/** What a Maps save did to a secret (D-9, D-11): the page's status line and the log's detail name only this. */
+export const SECRET_CHANGES = ["saved", "replaced", "removed"] as const;
+export type SecretChange = (typeof SECRET_CHANGES)[number];
+
+/** The associated data a saved secret is encrypted with (D-9): the setting's own name, so a ciphertext cannot stand in for another value. */
+export function secretAssociatedData(name: SecretSettingName): string {
+  return `settings:${name}`;
+}
+
+/** A secret's change as a Maps save answers it (D-2, D-14): the secret and what was done, nothing of the key. */
+export const secretChangeReply = z.object({ setting: z.enum(SECRET_SETTING_NAMES), change: z.enum(SECRET_CHANGES) }).strict();
+export type SecretSettingChange = z.infer<typeof secretChangeReply>;
+
+/**
+ * The Maps save's input (spec 5; D-2, D-9): the page's account, the version the page read and the
+ * Google Maps key, trimmed then 20 to 200 visible ASCII characters with no spaces, or null to remove
+ * the saved key.
+ */
+export const settingsMapsInput = z
+  .object({ accountId: accountIdField, version: settingsVersionField, googleMapsKey: mapsKeyField.nullable() })
+  .strict();
+
+/**
+ * The Maps save's reply (D-2, D-10): the group as stored, with its version and the key's state only
+ * (its last 4 characters, who saved it and when), and what changed: saved, replaced or removed.
+ */
+export const settingsMapsReply = z.object({ maps: mapsGroupReply, changes: z.array(secretChangeReply).max(1) }).strict();
+export type SettingsMapsReply = z.infer<typeof settingsMapsReply>;

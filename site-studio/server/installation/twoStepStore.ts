@@ -18,7 +18,7 @@ import { PASSWORD_HASH_ALGORITHM, type PasswordHash } from "../auth/password";
 import { randomHex, sha256Hex } from "../auth/session";
 import { matchingStep } from "../auth/totp";
 import { OperationRefusal } from "../objects/ObjectBase";
-import { deploymentKeyField, type KeyGuard, type KeyStatus, type PendingEncryption } from "./keyGuard";
+import { deploymentKeyField, keyAttempt, type KeyGuard, type KeyStatus, type PendingEncryption } from "./keyGuard";
 import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 import { gateField, type Admitted, type Caller, type Gate } from "./gate";
 import { hashIdentity, type SignInStore, type TwoStepAccess } from "./signInStore";
@@ -304,18 +304,6 @@ async function newRecoveryCodeSet(): Promise<{ codes: string[]; hashes: string[]
   while (codes.size < RECOVERY_CODE_COUNT) codes.add(newRecoveryCode());
   const list = [...codes];
   return { codes: list, hashes: await Promise.all(list.map(recoveryCodeHash)) };
-}
-
-/** Catches a key refusal from the key guard so it can be raised after the ticket is consumed. */
-async function keyAttempt<T>(run: () => Promise<T>): Promise<{ value: T } | { refusal: OperationRefusal }> {
-  try {
-    return { value: await run() };
-  } catch (error) {
-    if (error instanceof OperationRefusal && (error.code === "deployment_key_missing" || error.code === "deployment_key_mismatch")) {
-      return { refusal: error };
-    }
-    throw error;
-  }
 }
 
 export class TwoStepStore implements TwoStepAccess {

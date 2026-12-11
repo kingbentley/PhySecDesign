@@ -653,6 +653,8 @@ describe("accounts and the installation's name are outside project revisions (CA
       "sessionInfo",
       // Story 1.15, spec 2 (D-2): the Installation group's save.
       "settingsInstallation",
+      // Story 1.15, spec 5 (D-2, D-9): the Maps group's save and removal.
+      "settingsMaps",
       // Story 1.15, spec 1 (D-2): the settings read.
       "settingsRead",
       // Story 1.15, spec 3 (D-2): the Sign-in group's save.

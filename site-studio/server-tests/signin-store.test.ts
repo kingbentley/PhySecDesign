@@ -881,6 +881,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "sessionInfo",
       // Story 1.15, spec 2 (D-2): the Installation group's save.
       "settingsInstallation",
+      // Story 1.15, spec 5 (D-2, D-9): the Maps group's save and removal.
+      "settingsMaps",
       // Story 1.15, spec 1 (D-2): the settings read.
       "settingsRead",
       // Story 1.15, spec 3 (D-2): the Sign-in group's save.
@@ -925,6 +927,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
     /** The administrator recovery code the attempt's fixture presents, for the info's (story 1.13). */
     let recoveryCode: { fingerprint: string; email: string; expiresAt: number } | null = null;
     const randomHex = () => [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    // One deployment key for the sweep: the two-step fixtures and the Maps save encrypt under it.
+    const sweepKey = newDeploymentKey();
     const fixtures: Record<string, () => Promise<unknown>> = {
       status: async () => null,
       setupState: async () => null,
@@ -982,7 +986,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       },
       // Two-step verification (story 1.5, specs 2 and 3): of these only secondStep changes the
       // sessions table (D-10, CA-47).
-      ...twoStepFixtures(call, () => live.cookies, newDeploymentKey()),
+      ...twoStepFixtures(call, () => live.cookies, sweepKey),
       // The project catalogue (story 1.7, spec 1), for the live administrator: none changes the
       // sessions table; only createProject changes the projects table. The record read gets a
       // project of its own, made before the snapshot.
@@ -1008,6 +1012,14 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         sessionIdleMinutes: 1440,
         invitationDays: 14,
         standardUsersCreate: true,
+      }),
+      // Story 1.15, spec 5 (D-2, D-9): the Maps group's save, a made-up key encrypted under the sweep's
+      // deployment key; it changes no session.
+      settingsMaps: async () => ({
+        gate: gateInputFor("settingsMaps", live.cookies, { account: live.done.account.id }),
+        version: 1,
+        googleMapsKey: `sweep-${crypto.randomUUID()}~ab`,
+        deploymentKey: sweepKey,
       }),
       createProject: async () => ({ gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Head office" }),
       projectRecord: async () => {
