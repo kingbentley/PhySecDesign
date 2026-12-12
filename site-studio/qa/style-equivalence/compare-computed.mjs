@@ -11,7 +11,9 @@
 // not in the other is a difference. The forced files (`.forced.json`) are compared the same way,
 // element by element and forced state by forced state: each record is `{ p, f, d, x? }`, an element's
 // path, the forced state (`hover`, `focus,focus-visible`, `focus`, `attr:aria-disabled`,
-// `attr:aria-disabled+hover`, `attr:disabled`, `attr:aria-invalid`), the properties that state changed
+// `attr:aria-disabled+hover`, `attr:aria-disabled+focus,focus-visible`, `attr:disabled`,
+// `attr:disabled+hover`, `attr:aria-invalid`, `attr:aria-invalid+focus,focus-visible`,
+// `attr:aria-invalid+focus`), the properties that state changed
 // from the element's unforced style (`d`, a property-to-value object; the unforced style is in the
 // `.json` file, compared above) and the element's `::before` and `::after` styles where they exist
 // (`x`). A forced record is reported as `<path> [forced <f>]` in DIFF lines and leave-out entries.

@@ -20,6 +20,14 @@
 // and, for `within`, which has an ancestor with that screen class. The tokens an element may gain are the
 // union of the `add` lists of the rules that match it.
 //
+// The same file may also hold `deny`, a list of rules that refuse tokens even when a `rules` entry gives
+// them. A deny rule has `why` (a reason naming its decision), matchers (`tag`, `classes`, `not` as in
+// `rules`; `attrs`, an object of attribute name to exact value; `inside` and `notInside`, a screen class on
+// the element itself or on any ancestor, inclusive; at least one of `tag`, `classes`, `attrs` or `inside`)
+// and exactly one of `tokens` (the `ui-` tokens denied) or `only` (the only `ui-` tokens allowed; `[]` denies
+// all). An added `ui-` token a matching deny rule refuses is reported as `class: ui- token denied for this
+// element (<token>; <why>)`. A malformed deny rule refuses the file (exit 2).
+//
 // `--leave-out <file>` lists attributes a run may vary, one per line: `state | element path | attribute  # reason`
 // (`state` is a file's name without `.dom.json`, with or without its width). It may never name `class`, `role`
 // or an `aria-*` attribute. Without the file nothing is left out.
@@ -96,7 +104,37 @@ function readLeaveOut(file) {
   return entries;
 }
 
-/** The expected-ui-classes file: `{ rules: [...] }`; every rule needs a non-empty `add` of `ui-` tokens. */
+const DENY_KEYS = new Set(["why", "tag", "classes", "not", "attrs", "inside", "notInside", "tokens", "only"]);
+const isStringList = (value) => Array.isArray(value) && value.every((item) => typeof item === "string");
+const isUiList = (value) => isStringList(value) && value.every((item) => item.startsWith("ui-"));
+
+/** The problems of one deny rule (none when it is well formed). */
+function denyProblems(rule) {
+  if (rule === null || typeof rule !== "object" || Array.isArray(rule)) return ["it is not an object"];
+  const problems = [];
+  for (const key of Object.keys(rule)) if (!DENY_KEYS.has(key)) problems.push(`unknown key ${key}`);
+  if (typeof rule.why !== "string" || rule.why.trim() === "") problems.push("`why` must be a non-empty string");
+  if (rule.tag !== undefined && (typeof rule.tag !== "string" || rule.tag === "")) problems.push("`tag` must be a non-empty string");
+  const screenNames = (list) => isStringList(list) && list.every((name) => name !== "" && !name.startsWith("ui-"));
+  if (rule.classes !== undefined && (!screenNames(rule.classes) || rule.classes.length === 0)) problems.push("`classes` must be a non-empty list of screen class names (not empty, not ui-)");
+  if (rule.not !== undefined && !screenNames(rule.not)) problems.push("`not` must be a list of screen class names (not empty, not ui-)");
+  if (rule.inside !== undefined && (typeof rule.inside !== "string" || rule.inside === "")) problems.push("`inside` must be a class name");
+  if (rule.notInside !== undefined && (typeof rule.notInside !== "string" || rule.notInside === "")) problems.push("`notInside` must be a class name");
+  if (rule.attrs !== undefined && (rule.attrs === null || typeof rule.attrs !== "object" || Array.isArray(rule.attrs) || Object.keys(rule.attrs).length === 0 || Object.values(rule.attrs).some((value) => typeof value !== "string"))) {
+    problems.push("`attrs` must be a non-empty object of attribute name to exact string value");
+  } else if (rule.attrs !== undefined && Object.keys(rule.attrs).includes("class")) {
+    problems.push("`attrs` may not name class (a class list is matched by `classes` and `not`)");
+  }
+  if (rule.tag === undefined && rule.classes === undefined && rule.attrs === undefined && rule.inside === undefined) problems.push("it needs at least one of `tag`, `classes`, `attrs` or `inside`");
+  const hasTokens = rule.tokens !== undefined;
+  const hasOnly = rule.only !== undefined;
+  if (hasTokens === hasOnly) problems.push("it needs exactly one of `tokens` or `only`");
+  if (hasTokens && (!isUiList(rule.tokens) || rule.tokens.length === 0)) problems.push("`tokens` must be a non-empty list of ui- tokens");
+  if (hasOnly && !isUiList(rule.only)) problems.push("`only` must be a list of ui- tokens (empty denies all)");
+  return problems;
+}
+
+/** The expected-ui-classes file: `{ rules: [...], deny?: [...] }`; every rule needs a non-empty `add` of `ui-` tokens. Answers `{ rules, deny }`. */
 function readExpect(file) {
   if (!file) return null;
   let data;
@@ -113,11 +151,15 @@ function readExpect(file) {
       problems.push(`rule ${index}: \`add\` must be a non-empty list of ui- tokens`);
     }
   });
+  if (data?.deny !== undefined && !Array.isArray(data.deny)) problems.push("`deny` must be an array");
+  (Array.isArray(data?.deny) ? data.deny : []).forEach((rule, index) => {
+    for (const problem of denyProblems(rule)) problems.push(`deny rule ${index}: ${problem}`);
+  });
   if (problems.length > 0) {
     console.error(`REFUSED the expect file ${file}: ${problems.join("; ")}`);
     process.exit(2);
   }
-  return data.rules;
+  return { rules: data.rules, deny: data.deny ?? [] };
 }
 
 function listFiles(directory, pattern) {
@@ -141,7 +183,9 @@ const stateWithWidth = (name) => name.replace(/\.(dom\.json|aria\.yml)$/, "");
 const options = parseArguments(process.argv.slice(2));
 const leaveOut = readLeaveOut(options.leaveOut);
 const leaveOutIndex = new Map(leaveOut.map((entry) => [`${entry.state}\u0000${entry.path}\u0000${entry.attribute}`, entry]));
-const rules = readExpect(options.expect);
+const expected = readExpect(options.expect);
+const rules = expected?.rules ?? null;
+const deny = expected?.deny ?? [];
 
 const beforeDom = listFiles(options.before, DOM_FILE);
 const afterDom = listFiles(options.after, DOM_FILE);
@@ -224,6 +268,32 @@ function isLeftOut(name, path, attribute) {
 /** The screen classes of an element (every class that does not start `ui-`). */
 const screenClasses = (element) => (element.attrs?.class ?? []).filter((token) => !token.startsWith("ui-"));
 
+/** The screen classes of the ancestors of an element (not its own). */
+function ancestorScreenClasses(element, byPath) {
+  const found = new Set();
+  for (let path = element.path; path.includes("/");) {
+    path = path.slice(0, path.lastIndexOf("/"));
+    const ancestor = byPath.get(path);
+    if (ancestor) for (const token of screenClasses(ancestor)) found.add(token);
+  }
+  return found;
+}
+
+/** The deny rules that match an element (`inside` and `notInside` count the element itself as well as its ancestors). */
+function matchingDeny(element, byPath) {
+  const own = new Set(screenClasses(element));
+  const around = new Set([...own, ...ancestorScreenClasses(element, byPath)]);
+  return deny.filter((rule) => {
+    if (rule.tag && rule.tag !== element.tag) return false;
+    if ((rule.classes ?? []).some((name) => !own.has(name))) return false;
+    if ((rule.not ?? []).some((name) => own.has(name))) return false;
+    for (const [name, value] of Object.entries(rule.attrs ?? {})) if (element.attrs?.[name] !== value) return false;
+    if (rule.inside && !around.has(rule.inside)) return false;
+    if (rule.notInside && around.has(rule.notInside)) return false;
+    return true;
+  });
+}
+
 /** The ui- tokens the expected map allows an element to gain: the union of the `add` lists of its matching rules. */
 function allowedTokens(element, byPath) {
   const own = new Set(screenClasses(element));
@@ -253,10 +323,14 @@ function compareClasses(name, before, after, afterByPath) {
     if (!now.includes(token)) differ(name, before.path, `class: token removed (${token})`, was, now);
   }
   const allowed = rules ? allowedTokens(after, afterByPath) : null;
+  const denying = rules ? matchingDeny(after, afterByPath) : [];
   for (const token of now) {
     if (was.includes(token)) continue;
+    const refusedBy = token.startsWith("ui-") ? denying.find((rule) => (rule.tokens ? rule.tokens.includes(token) : !rule.only.includes(token))) : null;
     if (!token.startsWith("ui-")) {
       differ(name, before.path, `class: token added that is not a ui- class (${token})`, was, now);
+    } else if (refusedBy) {
+      differ(name, before.path, `class: ui- token denied for this element (${token}; ${refusedBy.why})`, was, now);
     } else if (allowed && !allowed.has(token)) {
       differ(name, before.path, `class: ui- token not in the expected map for this element (${token})`, was, now);
     } else {
