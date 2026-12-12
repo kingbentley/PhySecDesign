@@ -1,0 +1,216 @@
+// Standing rule 17 and architecture K26 (story 1.21, D-14): the shared parts in src/ui/ carry generic
+// mechanics only, never business rules and never page data. This test parses every .js and .jsx file
+// under src/ui/ with @babel/parser and fails, naming file and line, on:
+//   - an import, a re-export (`export ... from`), a dynamic import() or a require of anything other than
+//     react, react-dom, a ./ file inside src/ui/, ../modalLayer.js or ../BrandMark.jsx;
+//   - any reference (identifier, member such as window.fetch or localStorage.getItem, constructor call,
+//     assignment) to fetch, XMLHttpRequest, sendBeacon, WebSocket, EventSource, localStorage,
+//     sessionStorage, indexedDB, caches or document.cookie;
+//   - a module-level let or var, or a module-level const initialised with an array, an object, or a new
+//     Map, Set, WeakMap or WeakSet (a frozen value and plain strings pass);
+//   - a call to useState, useReducer, useContext or useSyncExternalStore, bare or as a member
+//     (React.useState), unless STATE_HOOKS_ALLOWED names the file.
+// It passes on a missing or empty src/ui/. UI_BOUNDARY_ROOT names another site-studio root (a scratch
+// copy of src/), so a breakage can be planted without touching the repository.
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+// @babel/parser comes with Vite's React plugin; it is not a dependency of its own.
+const require = createRequire(import.meta.url);
+let parse;
+try {
+  ({ parse } = require("@babel/parser"));
+} catch (error) {
+  throw new Error(`tests/ui-boundary.test.mjs needs @babel/parser (installed with @vitejs/plugin-react); it could not be loaded: ${error.message}`);
+}
+
+const ROOT = process.env.UI_BOUNDARY_ROOT
+  ? path.resolve(process.env.UI_BOUNDARY_ROOT)
+  : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const UI_DIR = path.join(ROOT, "src", "ui");
+
+const ALLOWED_IMPORTS = new Set(["react", "react-dom", "../modalLayer.js", "../BrandMark.jsx"]);
+const BANNED_NAMES = new Set(["fetch", "XMLHttpRequest", "sendBeacon", "WebSocket", "EventSource", "localStorage", "sessionStorage", "indexedDB", "caches"]);
+const STATE_HOOKS = new Set(["useState", "useReducer", "useContext", "useSyncExternalStore"]);
+const MUTABLE_CONSTRUCTORS = new Set(["Map", "Set", "WeakMap", "WeakSet"]);
+// An entry is { file: "src/ui/Name.jsx", reason: "..." }: it needs a file and a reason.
+const STATE_HOOKS_ALLOWED = [];
+
+function importAllowed(specifier) {
+  if (typeof specifier !== "string") return false;
+  if (ALLOWED_IMPORTS.has(specifier)) return true;
+  if (!specifier.startsWith("./")) return false;
+  const normal = path.posix.normalize(specifier);
+  return !normal.startsWith("../") && normal !== "..";
+}
+
+// Every child node of a Babel node, in no particular order.
+function* children(node) {
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "loc" || key === "start" || key === "end" || key === "extra" || key === "leadingComments" || key === "trailingComments" || key === "innerComments") continue;
+    if (Array.isArray(value)) {
+      for (const item of value) if (item && typeof item.type === "string") yield item;
+    } else if (value && typeof value.type === "string") {
+      yield value;
+    }
+  }
+}
+
+function* walk(node) {
+  yield node;
+  for (const child of children(node)) yield* walk(child);
+}
+
+// The problems of one source text, as "file:line: what" lines.
+export function boundaryProblems(rel, source) {
+  const problems = [];
+  const at = (node, what) => problems.push(`${rel}:${node.loc?.start.line ?? "?"}: ${what}`);
+  let ast;
+  try {
+    ast = parse(source, { sourceType: "module", plugins: ["jsx"] });
+  } catch (error) {
+    return [`${rel}: cannot be parsed: ${error.message}`];
+  }
+  const hooksAllowed = STATE_HOOKS_ALLOWED.some((entry) => entry.file === rel && entry.reason);
+  const checkSpecifier = (node, specifierNode) => {
+    const value = specifierNode && (specifierNode.type === "StringLiteral" || (specifierNode.type === "TemplateLiteral" && specifierNode.expressions.length === 0))
+      ? (specifierNode.type === "StringLiteral" ? specifierNode.value : specifierNode.quasis[0].value.cooked)
+      : null;
+    if (!importAllowed(value)) at(node, `imports ${value === null ? "a computed specifier" : `"${value}"`}, which src/ui/ may not import`);
+  };
+  for (const node of walk(ast.program)) {
+    switch (node.type) {
+      case "ImportDeclaration":
+        checkSpecifier(node, node.source);
+        break;
+      case "ExportNamedDeclaration":
+      case "ExportAllDeclaration":
+        if (node.source) checkSpecifier(node, node.source);
+        break;
+      case "CallExpression": {
+        const callee = node.callee;
+        if (callee.type === "Import") checkSpecifier(node, node.arguments[0]);
+        else if (callee.type === "Identifier" && callee.name === "require") checkSpecifier(node, node.arguments[0]);
+        const hook = callee.type === "Identifier" ? callee.name : callee.type === "MemberExpression" && !callee.computed && callee.property.type === "Identifier" ? callee.property.name : null;
+        if (hook && STATE_HOOKS.has(hook) && !hooksAllowed) at(node, `calls ${hook}: a shared part holds no state of its own (STATE_HOOKS_ALLOWED needs the file and a reason)`);
+        break;
+      }
+      case "Identifier":
+        if (BANNED_NAMES.has(node.name)) at(node, `refers to ${node.name}: a shared part makes no network or storage call`);
+        break;
+      case "MemberExpression":
+        if (node.computed && node.property.type === "StringLiteral" && BANNED_NAMES.has(node.property.value)) at(node, `refers to ${node.property.value}: a shared part makes no network or storage call`);
+        if (node.object.type === "Identifier" && node.object.name === "document" && ((!node.computed && node.property.name === "cookie") || (node.computed && node.property.value === "cookie"))) at(node, "refers to document.cookie: a shared part makes no storage call");
+        break;
+      default:
+        break;
+    }
+  }
+  for (const statement of ast.program.body) {
+    const declaration = (statement.type === "ExportNamedDeclaration" || statement.type === "ExportDefaultDeclaration") ? statement.declaration : statement;
+    if (!declaration || declaration.type !== "VariableDeclaration") continue;
+    if (declaration.kind !== "const") {
+      at(declaration, `a module-level ${declaration.kind}: a shared part holds no mutable module state`);
+      continue;
+    }
+    for (const d of declaration.declarations) {
+      const init = d.init;
+      if (!init) continue;
+      if (init.type === "ArrayExpression" || init.type === "ObjectExpression") at(d, "a module-level const holding an array or object literal: freeze it or keep it inside the component");
+      else if (init.type === "NewExpression" && init.callee.type === "Identifier" && MUTABLE_CONSTRUCTORS.has(init.callee.name)) at(d, `a module-level const holding new ${init.callee.name}: a shared part holds no module-level cache`);
+    }
+  }
+  return problems;
+}
+
+function uiFiles() {
+  const found = [];
+  const walkDir = (dir) => {
+    for (const name of readdirSync(dir).sort()) {
+      const full = path.join(dir, name);
+      if (statSync(full).isDirectory()) walkDir(full);
+      else if (/\.jsx?$/.test(name)) found.push(full);
+    }
+  };
+  walkDir(UI_DIR);
+  return found;
+}
+
+test("src/ui/ imports only what a shared part may, makes no network or storage call, holds no state", (t) => {
+  let exists = true;
+  try {
+    exists = statSync(UI_DIR).isDirectory();
+  } catch {
+    exists = false;
+  }
+  if (!exists) {
+    t.diagnostic("src/ui/ does not exist yet: nothing to check");
+    return;
+  }
+  const problems = [];
+  for (const full of uiFiles()) {
+    const rel = path.relative(ROOT, full).split(path.sep).join("/");
+    problems.push(...boundaryProblems(rel, readFileSync(full, "utf8")));
+  }
+  assert.equal(problems.length, 0, `\n${problems.join("\n")}`);
+});
+
+test("every state-hook exception names a file and a reason", () => {
+  for (const entry of STATE_HOOKS_ALLOWED) {
+    assert.ok(entry.file && entry.reason, "an entry needs a file and a reason");
+  }
+});
+
+test("reader: each kind of break is found, and the allowed shapes pass", () => {
+  const found = (code) => boundaryProblems("src/ui/X.jsx", code);
+  for (const code of [
+    'import x from "../twoStepRequired.js";',
+    'export { x } from "../projectStorage.js";',
+    'export * from "../projectStorage.js";',
+    'const m = await import("../x.js");',
+    'const m = require("../x.js");',
+    'import x from "react-dom/client";',
+    'import x from "./../x.js";',
+    'import x from "../modalLayer.jsx";',
+    "const s = new WebSocket(u);",
+    "const s = new EventSource(u);",
+    "localStorage.getItem(k);",
+    "sessionStorage.setItem(k, v);",
+    "window.fetch(u);",
+    "fetch(u);",
+    "navigator.sendBeacon(u);",
+    "indexedDB.open(n);",
+    "caches.open(n);",
+    "const x = new XMLHttpRequest();",
+    "window.localStorage = null;",
+    "const c = document.cookie;",
+    "document.cookie = 'a=b';",
+    'window["fetch"](u);',
+    "let x = 1;",
+    "var x = 1;",
+    "export let x = 1;",
+    "const cache = new Map();",
+    "const cache = new WeakSet();",
+    "const list = [];",
+    "const table = {};",
+    "const s = React.useState(0);",
+    "const s = useState(0);",
+    "const s = useReducer(r, 0);",
+    "const s = useContext(C);",
+    "const s = useSyncExternalStore(a, b);",
+  ]) {
+    assert.ok(found(code).length >= 1, code);
+  }
+  assert.equal(found("export function X() { const [a] = useState(0); return a; }").length, 1);
+  for (const code of [
+    'import React, { useEffect, useRef } from "react";\nimport { createPortal } from "react-dom";\nimport { openLayer } from "../modalLayer.js";\nimport { BrandMark } from "../BrandMark.jsx";\nimport { Other } from "./Other.jsx";',
+    "const NAME = 'a';\nconst FROZEN = Object.freeze({ a: 1 });\nconst N = 4;\nexport function X() { let y = 1; const z = []; return <div ref={(el) => { y = el; }}>{z}</div>; }",
+  ]) {
+    assert.deepEqual(found(code), [], code);
+  }
+  assert.match(found("let x;")[0], /^src\/ui\/X\.jsx:1: /);
+});

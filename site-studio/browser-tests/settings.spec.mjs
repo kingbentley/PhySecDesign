@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { expectSettingsBackdrop } from "./backdrop-helpers.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import { SECOND, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
 import { emailFor as emailForSpec, expectAccessible } from "./two-step-helpers.mjs";
@@ -80,31 +81,6 @@ const creationField = (page) => page.getByLabel("Standard users may create proje
 const keyField = (page) => page.getByLabel("Google Maps key", { exact: true });
 const keyState = (page) => group(page, "Maps").locator(".settings-key-state");
 const removeDialog = (page) => page.getByRole("dialog", { name: "Remove the Google Maps key?" });
-/**
- * The Remove key dialog's `::backdrop` colour is #17312665 (story 1.20, D-2, D-12): Chromium reports
- * `rgba(23, 49, 38, 0.396)`. A `::backdrop` read that answers with the element's own padding is the
- * element's style, so it is read as "". In WebKit, if the read is empty or equals the element's own
- * background, the limit is recorded; WebKit otherwise gives the same form as Chromium.
- */
-const SETTINGS_BACKDROP = "rgba(23, 49, 38, 0.396)";
-async function expectSettingsBackdrop(page, locator) {
-  const read = await locator.evaluate((element) => {
-    const own = getComputedStyle(element);
-    const pseudo = getComputedStyle(element, "::backdrop");
-    return { element: own.backgroundColor, backdrop: pseudo.paddingTop === own.paddingTop ? "" : pseudo.backgroundColor };
-  });
-  expect(read.element, "the dialog's own background").toBe("rgb(255, 255, 255)");
-  if (page.context().browser()?.browserType().name() === "webkit") {
-    if (read.backdrop === "" || read.backdrop === read.element) {
-      const description = "Settings ::backdrop not verified in WebKit";
-      test.info().annotations.push({ type: "D-12", description });
-      console.log(`D-12: ${description}`);
-      return;
-    }
-  }
-  expect(read.backdrop, "the dialog's ::backdrop (\"\" = the read matched the element's own padding-top, so it was rejected)").toBe(SETTINGS_BACKDROP);
-}
-
 const menuButton = (page) => page.locator(".account-trigger");
 
 /** An administrator's API as SECOND, from a request context of its own. */

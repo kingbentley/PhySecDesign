@@ -2,7 +2,7 @@
 title: "Story 1.21, spec 1: components.css, its import, and the guards"
 type: 'refactor'
 created: '2026-12-12'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '8edcf38'
 story_key: '1-21-shared-classes-and-components-for-the-app-s-screens'
@@ -68,12 +68,12 @@ context:
 
 ## Tasks & Acceptance
 
-1. [ ] `components.css` and the import. Acceptance: criterion 1's file; `npm run build` green; in the built `index-*.css`, `components.css`'s rules come right after the token rule and before every other rule (read the built file).
-2. [ ] The style test's kind 8 with the ratchet, the import case, the `components.css` assertion; each planted case fails as the matrix says. Acceptance: criterion 9.
-3. [ ] The boundary test; planted cases. Acceptance: criterion 10.
-4. [ ] The two browser modules; the four files' copies replaced. Acceptance: the four browser files pass in both projects.
-5. [ ] `AGENTS.md`. Acceptance: criterion 8.
-6. [ ] `evidence.md` spec 1 section.
+1. [x] `components.css` and the import. Acceptance: criterion 1's file; `npm run build` green; in the built `index-*.css`, `components.css`'s rules come right after the token rule and before every other rule (read the built file).
+2. [x] The style test's kind 8 with the ratchet, the import case, the `components.css` assertion; each planted case fails as the matrix says. Acceptance: criterion 9.
+3. [x] The boundary test; planted cases. Acceptance: criterion 10.
+4. [x] The two browser modules; the four files' copies replaced. Acceptance: the four browser files pass in both projects.
+5. [x] `AGENTS.md`. Acceptance: criterion 8.
+6. [x] `evidence.md` spec 1 section.
 
 ## Verification
 
@@ -84,3 +84,41 @@ context:
 ## Done looks like
 
 The shared stylesheet exists and loads first after the tokens, three guards are in `npm test`, one backdrop helper remains, rule 17 is in `AGENTS.md`, and nothing on screen has changed.
+
+## Review Triage Log
+
+Review of 2026-12-12 on the diff of `site-studio/` against `b7d2799` (the spec folder's merge; `8edcf38..b7d2799` holds only the frozen spec folder). Three layers, each on Opus 5.5 at medium effort: Blind Hunter (B), Edge Case Hunter (E), Verification Gap (V). Verdicts by the build session. No finding routed to patch, intent_gap or bad_spec, so there was no patch round.
+
+| # | Layer | Finding | Verdict | Route and evidence |
+|---|---|---|---|---|
+| 1 | V | `expectSharedClasses` has no committed self-test, so a broken helper would pass every later call | medium | Rejected for this spec because the fix edits the spec. The matrix row says the scratch case is "shown with a throwaway Playwright test file outside `browser-tests/`, or a temporary test removed before commit", and the Code Map has no such file. The implementer showed the scratch case, and so did the build session: a bare button is listed as `button.(no class) "Save" lacks ui-button`, `within` checks its root, and `except` skips. Leftover note for the orchestrator: add a committed `setContent` self-test before spec 9 relies on the helper. |
+| 2 | B | AGENTS.md names `src/ui/` parts and `expectSharedClasses` calls that do not exist yet | false | This is D-18's ruled final wording, copied verbatim. Specs 3 and 4 add the parts, and spec 9 adds the calls. |
+| 3 | E | AGENTS.md's focus bullet does not mention the 13-file ratchet | low | Deferred: AGENTS.md is an agent-context file, and the D-18 text is ruled and copied verbatim. The ratchet is temporary; after spec 8 it is gone and the bullet is exact. Not appended to `deferred-work.md` because the build brief limits this session to the Code Map's files; reported to the orchestrator instead. |
+| 4 | B | The boundary test passes with a diagnostic when `src/ui/` is missing | false | The spec and D-14 require this: "If `src/ui/` does not exist, the test passes with one `t.diagnostic` line". |
+| 5 | B | `@babel/parser` is only a transitive dependency | false | D-14 (a) ruled `createRequire` with no new dependency. Adding one is both Ask First and a Never. If the test cannot load the parser, it fails with a clear message. |
+| 6 | B, E | The module-state check misses `new Array()`, closures returned by an IIFE, objects returned by a call, `export default {}` and static class fields | low | Rejected. D-14 names the shapes to check and says review covers the rest (CA-66). Each extra shape adds branches, and no `src/ui/` code exists yet. |
+| 7 | B, E | Banned names can be reached through template-literal or optional computed keys and through `window.document.cookie`; hooks through an alias, an optional call or a computed key | low | Rejected. These are deliberate evasion shapes, unlikely in everyday code, and each fix adds branches. The dotted forms, optional or not (`window?.fetch`, `localStorage?.getItem`), are still caught by the identifier rule. |
+| 8 | B, E | Any identifier named `fetch`, `caches` and so on is flagged, even `props.caches` or an object key | low | Rejected. D-14 says "any reference … identifier", and the outcome is a loud failure naming file and line, never a silent pass. |
+| 9 | B, E | Only `.js` and `.jsx` files under `src/ui/` are scanned | false | D-14 (a) says "each `src/ui/*.js(x)`", and `src/` has no `.ts`, `.tsx` or `.mjs` sources. |
+| 10 | B, E | `input type=submit` and `type=button` are skipped, and `reset` or `image` inputs would need `ui-field-control` | false | D-15 lists `submit` and `button` as not text-like. A search of `src/**/*.jsx` finds no `reset` or `image` inputs. Activity's `date` inputs (`ActivityPage.jsx` 453 and 460) are meant to carry `ui-field-control` (`class-map.md` section 3), which is what the helper requires. |
+| 11 | B | `role="alertdialog"` and `[role=button]` elements are not checked | false | D-15 names the kinds to check, and `src/` has no `alertdialog`. Links drawn as buttons are judged in review (D-15, Cons). |
+| 12 | B | Only `ui-button` is checked, not a variant, and a `role=dialog` card with `.ui-dialog` alone would fail | false | D-15 (a) defines exactly these checks. |
+| 13 | E | `except` should also skip a matched container's descendants | false | D-15 says elements that match a selector are skipped. D-10 gives the Settings dialog's own buttons `ui-button`, so they must still be checked. |
+| 14 | E | `visible()` counts controls hidden with `visibility:hidden` or `opacity:0` as visible | low | Rejected. The spec defines visible as `element.checkVisibility()`, and the outcome would be a loud failure, not a silent pass. |
+| 15 | B, E | When `within` matches nothing, the call waits out the timeout with an unclear error, and the handle is not disposed | low | Rejected. The test still fails, and the handle goes when the page closes. |
+| 16 | E | An invalid `except` selector throws without naming it | low | Rejected. The failure is loud, and the selector is on the calling line. |
+| 17 | B | The Chromium-only restriction is only a comment | false | D-15 puts the restriction at the call sites: they are skipped in `webkit-iphone`, like the axe checks. |
+| 18 | B | `.ui-dialog-backdrop-solid` does not reset the native dialog's sizing | false | `components.css` is `class-map.md` section 1 verbatim, and any change is Ask First. No element carries the class yet, and the screens keep their own size rules (D-2). |
+| 19 | E | The variants' hover rules apply to disabled and busy buttons | false | The text is verbatim. The busy modifiers come after the hover rules in the same file and set the fill, and the shared rules copy the screens' current rules. |
+| 20 | E | `ui-dialog-backdrop` alone does not centre the dialog | false | The text is verbatim, and `class-map.md` section 3 always pairs the class with `-solid` or `-dim`. |
+| 21 | B | The header comment says every value is a token apart from the dialog's padding and gap, yet borders, `.6` and font weights are literals | low | Rejected. The comment is the ruled verbatim text, it is about colours and sizes, and any change is Ask First. |
+| 22 | B | The button variants are uneven: no hover on danger-outline, no padding reset on the link button, no `[disabled]` state | false | Each body holds exactly what every copy writes alike (D-2, `class-map.md` section 4). |
+| 23 | B | The invalid border goes from 1 px to 2 px and shifts the layout | false | That is how every screen looks today, and D-2 forbids a visible change. |
+| 24 | B | The backdrop read relies on a padding heuristic | false | The heuristic is story 1.20's (D-12), and the spec requires the move to keep it unchanged. |
+| 25 | B | `expectSettingsBackdrop` keeps its own read code, and its WebKit branch differs | false | The spec says to move the code "unchanged". The difference comes from story 1.20, and D-17 (b) leaves it to story 3.4. |
+| 26 | B | `:modal` is now required, with no proof that every caller opens its dialog with `showModal` | false | Layer E confirmed that every caller uses `showModal`; the browser-file results are in `evidence.md`. |
+| 27 | B | `FOCUS_PROTOTYPE_FILES` repeats the 16 names of the colour ratchet | low | Rejected. The two lists mean different things: a prototype can leave the colour list (its count at zero) and still be a prototype, so deriving one list from the other would start refusing its focus rules. D-13 names "the 16 files". |
+| 28 | B | Kind 8 checks only `outline`, not rings drawn with `box-shadow` or `border` | false | D-13 (a) defines kind 8 as `outline` or `outline-*`. |
+| 29 | B | `ENTRIES` is hard-coded | false | D-13 says "The entries are named by path". |
+| 30 | B, E | `isSheet` misses stylesheets imported with `?inline` or `?url` and named imports such as `import s from "x.css"` | low | Rejected. A search finds none in `src/` or `qa/`, and supporting these forms adds branches for a case nobody writes here. |
+| 31 | B | The new import case overlaps story 1.20's import test | false | The spec asks for an addition, and changing an existing assertion is a Never. |

@@ -5,6 +5,8 @@
 import { invitationSecret, isInvitePath, isLinkPath, isRecoverPath, isResetPath, resetSecret } from "./admin/invitationAddress.js";
 // The theme tokens (story 1.20, K25): first among the stylesheets; every page's styles use them.
 import "./theme/tokens.css";
+// The shared ui- classes (story 1.21, K26): right after the tokens, before every screen's styles.
+import "./theme/components.css";
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
