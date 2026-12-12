@@ -1,0 +1,13 @@
+# Properties the computed-style comparison leaves out, beyond the built-in list (story 1.20, spec 2, D-11).
+#
+# The comparer already leaves out width, height, inline-size, block-size, transform-origin and
+# perspective-origin everywhere. Every line below is one entry that a control run (two captures of
+# the same base build) showed varying, and each carries its reason:
+#
+#   state | element path | property  # reason
+#
+# `state` is a capture file's name without .json (for one width) or without its width (both).
+# The comparer refuses an entry naming color, background-color, any border-*-color, any outline-*,
+# box-shadow, any border-*-radius, font-size, z-index, opacity, accent-color or min-height.
+
+12-two-step-setup | html/body[1]/div[1]/div[0]/section[3]/div[1]/svg[1]/path[1] | d  # the QR code's path is drawn from the key the server makes for this run, so it differs between two captures of one build

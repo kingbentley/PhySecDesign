@@ -2,7 +2,7 @@
 title: "Story 1.20, spec 2: The computed-style capture and the base capture"
 type: 'chore'
 created: '2026-12-11'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '1b92e24'
 story_key: '1-20-theme-tokens-for-the-app-s-styles'
@@ -80,10 +80,10 @@ context:
 
 ## Tasks & Acceptance
 
-1. Capture file and comparer. Acceptance: the matrix rows.
-2. Base worktree; two captures; control 0. Acceptance: supports criterion 13.
-3. `evidence.md` section for spec 2.
-4. Deferred I1 (in part): a failed stylesheet request fails the capture at once, naming the file (matrix row). Acceptance: shown with a blocked `.css` request in a scratch run.
+1. [x] Capture file and comparer. Acceptance: the matrix rows.
+2. [x] Base worktree; two captures; control 0. Acceptance: supports criterion 13.
+3. [x] `evidence.md` section for spec 2.
+4. [x] Deferred I1 (in part): a failed stylesheet request fails the capture at once, naming the file (matrix row). Acceptance: shown with a blocked `.css` request in a scratch run.
 
 ## Verification
 
@@ -94,3 +94,35 @@ context:
 ## Done looks like
 
 A repeatable record of every Epic 1 screen's computed style on the base build, a comparer that finds a planted difference, and a control run of zero.
+
+## Review Triage Log
+
+Review of 2026-12-11 over the diff from `7230db6` (spec 1 merged into `story/1.20`; the spec's `baseline_commit` `1b92e24` is kept, but spec 1's own changes were reviewed in build 1) to the working tree. Three layers, each on `opus` at medium effort: Blind Hunter (BH, 13 findings), Edge Case Hunter (EC, 7), Verification Gap (VG, 1 gap and 1 other). 22 raw findings, grouped into 21 rows where reviewers reported the same defect. One patch round sent to the implementer (`sonnet`). `deferred-work.md` is not edited by this build (the orchestrator's instruction); "defer" items go to the build report instead.
+
+**States not reached:** none; all 28 states were captured at both widths. **Readings for the orchestrator** (also in `evidence.md`): state 6 is the project page's "Project not found" frame only (Opening, load failure and claim failure are not in the table and were not captured); state 12 is the second step of two-step set-up (QR code and key); Activity (23) is captured before the Remove key dialog (22); Tab focus is pressed before the 1280 capture only and stays when the page narrows; the `<head>` is not captured.
+
+| # | Layer | Finding | Verdict | Route / evidence |
+|---|---|---|---|---|
+| 1 | VG | No test runs `compare-computed.mjs`; its rules are shown only by one-off scratch runs | medium | Deferred to the orchestrator: the fix is a new `tests/` file, outside spec 2's file list (Ask First). Same shape as limit 13 for the static check. |
+| 2 | VG, EC | A pseudo-element without its own `n` falls back to its element's `n` | low | Patched: fallback is `left.n ?? beforeProps` / `right.n ?? afterProps`. Latent: no element or pseudo-element in the base capture has its own `n`. |
+| 3 | BH | Two empty folders give `differences 0, errors 0`, exit 0 | medium | Patched: no state file in either folder is an ERROR (exit 1). |
+| 4 | BH | The base capture lives only in this worktree's ignored `.out/base/`; no manifest | medium | Patched by the session (evidence only): copied outside the repository with a SHA-256 manifest; the location is in `evidence.md`. |
+| 5 | BH | The QR path `d` (state 12) is drawn from the account's two-step key and is in the capture files; the header said nothing prints a secret | low | Patched: wording corrected in the capture file and `evidence.md`. A throwaway test account on a temporary server; no real secret. Not re-captured. |
+| 6 | BH | The README says the backdrop assertions cover the backdrops, in the present tense, before specs 3 and 6 exist | low | Patched. |
+| 7 | BH | Widths between 390 and 1280 and above 1280 never live; reduced motion only; no touch | low | Patched: listed in the README's capture limits (D-11 fixes the two widths). |
+| 8 | BH, EC | `<head>`, `.leaflet-container`, shadow roots, non-modal backdrops and WebKit-only pseudo-elements are not captured | low | Patched as documentation in the README's limits. `::-webkit-details-marker` and `::-webkit-inner-spin-button` occur only in the prototype's `coverage-ui.css` and `styles.css`, which this story does not convert. |
+| 9 | BH | The comment on test 17 cites `user-detail-security.spec.mjs`, not the table's `users-links.spec.mjs` | low | Patched. |
+| 10 | BH | Departures from the spec's helper list (`OWN_ADDRESS`, `signInWithPassword`, `turnOnThroughApi` unused) are not recorded | low | Patched: recorded in `evidence.md`. |
+| 11 | BH | The readings for the orchestrator are not in this log | low | Patched: above. |
+| 12 | BH, EC | Duplicate leave-out lines overwrite each other; the first is reported as matching nothing | low | Rejected: the entry still applies; it is unlikely, and the fix adds a branch. |
+| 13 | BH, EC | An unreadable or malformed state file throws instead of an ERROR line | low | Rejected: it fails loudly with a non-zero exit. |
+| 14 | BH | The comparer ignores the recorded viewport | low | Rejected: `setViewportSize` failing throws; unlikely, and the fix adds a check. |
+| 15 | BH | Capture files do not record which build they came from | low | Rejected: `evidence.md` records the commits of each run; the fix adds structure. |
+| 16 | BH | The Tab focus target and the hovered element are not recorded | low | Rejected: the same build and markup give the same focus; story 1.20 changes no markup. |
+| 17 | BH | The Chromium-only skip tests `browserName`, not the project name | low | Rejected: `chromium` is the only Chromium project; unlikely. |
+| 18 | EC | A stylesheet failure after the last check leaves the run's files in the folder | low | Rejected: the test still fails at `afterEach`, and the README says a stopped capture is repeated whole into an empty folder. |
+| 19 | EC | A failing cleanup in test 21's `finally` hides the first error | low | Rejected: rare, and the fix adds a branch. |
+| 20 | EC | A rejected `ensureSecondData` stays cached | false | The file runs in serial mode: the first failure stops every later test. |
+| 21 | EC | "Every element's computed style" is not literally true (claim) | low | Same as row 8; documented. |
+
+Verification after the patch round (session): `npm run typecheck` exit 0; `npm test` 1122 pass, 0 fail; `npm run build` clean; comparer base against control with `leave-out.txt` `differences 0, errors 0`, without it `differences 2`; planted `background-color` difference reported, exit 1; the capture file without `STYLE_CAPTURE_OUT` in both projects: `48 skipped`.

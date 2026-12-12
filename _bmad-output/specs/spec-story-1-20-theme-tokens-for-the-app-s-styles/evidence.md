@@ -37,3 +37,91 @@ The other eight files are the same size in both (the token file adds the 1,924 b
 **Style test breakages (scratch copy of `src/` and `qa/` through `STYLE_TOKENS_ROOT`, each failing with file, line and text, then discarded).** Hex colour, `white`, `oklch()`, a `var()` fallback, an undefined token (in an unlisted and in a listed file), a custom property, a `box-shadow` literal, `z-index:4000`, `drop-shadow(`, `@property`, `z-index:calc(var(--layer-dialog) + 1)`, `#FFF` / `White` / a colour in a `data:` URL; a listed file one literal above and one below its count, and a listed file gone; the harness's tokens import removed, and `main.jsx`'s import commented out; a wrong token value, an extra token, a spacing token. Cases that pass: `white-space:nowrap`, `var(--teal)` (count unchanged), `url(#marker)` and an `#id` selector, `box-shadow:var(--shadow-card)`, `z-index:1`, the token file's selector split by CRLF. An apostrophe in a comment above a literal reports the literal's own line.
 
 **Counts.** The style test's list was entered with the spec's counts; the test passes on the tree, so each of the 29 files holds exactly its recorded number under the test's own reading rules (`styles.css` 312 once its five variables left).
+
+## Spec 2: the computed-style capture and the base capture (2026-12-11)
+
+**Tree.** The branch `claude/story-1-20-build-2-51f3fe` at `7230db6`, with spec 2's files uncommitted at the time of writing: `browser-tests/style-capture.spec.mjs`, `qa/style-equivalence/compare-computed.mjs`, `qa/style-equivalence/leave-out.txt`, `qa/style-equivalence/README.md` and this file. No application file and no existing browser file was changed.
+
+**Base.** Commit `1b92e24` (`develop`, story 1.15 merged), in a temporary git worktree under the session's scratch folder (`git worktree add <scratch>/base-1b92e24 1b92e24`), with its own `npm ci` and `npm run build`. The capture file was copied into that worktree's `browser-tests/`. After the captures the worktree was removed with `git worktree remove --force` (the copied capture file made it untracked) and `git worktree list` no longer shows it; no server of it was still running. The base capture is in this tree's `qa/style-equivalence/.out/base/` (git-ignored), written by its absolute path, never inside the worktree.
+
+**Commands** (in `site-studio/` of the base worktree, with the output folders as absolute paths; Playwright's own output went to a scratch folder outside the repository):
+
+```
+STYLE_CAPTURE_OUT=<this tree>\site-studio\qa\style-equivalence\.out\base          npx playwright test --config browser-tests/playwright.config.mjs --project chromium --output <scratch> browser-tests/style-capture.spec.mjs
+STYLE_CAPTURE_OUT=<this tree>\site-studio\qa\style-equivalence\.out\base-control  npx playwright test --config browser-tests/playwright.config.mjs --project chromium --output <scratch> browser-tests/style-capture.spec.mjs
+node qa/style-equivalence/compare-computed.mjs --before qa/style-equivalence/.out/base --after qa/style-equivalence/.out/base-control --leave-out qa/style-equivalence/leave-out.txt
+```
+
+Results: the base capture passed on its first attempt (`24 passed (2.7m)`). The control took three attempts, each into an emptied folder: attempt 1 stopped at state 20 by the stylesheet watcher (`The stylesheet /assets/CreateProjectForm-7t6orMTn.css failed (net::ERR_TOO_MANY_RETRIES)`; `1 failed, 17 passed`), attempt 2 stopped at state 12 (the app showed "The projects page could not be loaded": a script chunk of the local server failed to load; `1 failed, 9 passed`), attempt 3 passed (`24 passed (2.8m)`). These are the local server's occasional refused connections under a burst of chunk requests (the app's own chunk-retry tests exist for the same cause), which is what deferred I1's stop-at-once rule is for; a stopped capture is repeated whole and never kept.
+
+```
+SUMMARY states 56, elements 5250, pseudo-elements 242, properties compared 2587010, left out (built in 32952, file 2), differences 0, errors 0
+```
+
+Without the leave-out file the same pair gives `differences 2`: the one property `d` of the two-step set-up's QR code path, at both widths (below).
+
+**The base capture kept for spec 7.** `qa/style-equivalence/.out/base/`: 56 files (28 states, two widths each), 22,858,106 bytes (about 21.8 MiB). The control's `.out/base-control/` is 56 files of the same shape. Because that folder is git-ignored and lives in this build's worktree, which later builds do not share, the build session also copied it, outside the repository, to `C:\Users\Kevin\AppData\Roaming\Claude\side-session-notes\local_f1ffae76-ec6d-4b17-84ee-06a1cf7cd849\story-1-20-base-capture-1b92e24\` (56 files, 22,858,106 bytes; the comparer gives `differences 0` between the two copies with no leave-out file). A SHA-256 manifest of the 56 files is beside it (`story-1-20-base-capture-1b92e24.sha256`, also `.out/base-manifest.sha256` here); spec 7 checks its copy with `sha256sum -c` before comparing. Spec 7 uses either copy as `--before`.
+
+**States captured** (all 28 reached, none dropped; element and pseudo-element counts are the same at 1280 and 390 for every state; each pair is 1280 x 800 / 390 x 844):
+
+| File prefix | State | Elements | Pseudo-elements |
+|---|---|---|---|
+| 01-setup | Set-up page before set-up | 54 / 54 | 6 / 6 |
+| 02-sign-in | Sign-in page | 39 / 39 | 2 / 2 |
+| 03-sign-in-refused | Sign-in page with a refusal | 39 / 39 | 2 / 2 |
+| 04-projects-list | Projects list (two projects, answered as projects.spec.mjs answers them) | 54 / 54 | 0 / 0 |
+| 05-create-project | Create project form open | 60 / 60 | 1 / 1 |
+| 06-project-page | Project page: the frame under the header, "Project not found" | 36 / 36 | 0 / 0 |
+| 07-workspace | Prototype workspace at a project's address (`.leaflet-container` subtree not captured) | 424 / 424 | 10 / 10 |
+| 08-account-menu | Account menu open, first item hovered | 69 / 69 | 0 / 0 |
+| 09-pending-notice | Pending-changes notice | 59 / 59 | 0 / 0 |
+| 10-sign-out-warning | Sign-out warning | 72 / 72 | 0 / 0 |
+| 11-my-account | My account | 161 / 161 | 7 / 7 |
+| 12-two-step-setup | Two-step set-up in My account, second step (QR code and key) | 147 / 147 | 8 / 8 |
+| 13-two-step-required | Two-step-required dialog | 62 / 62 | 3 / 3 |
+| 14-session-ended | Session-ended dialog | 87 / 87 | 3 / 3 |
+| 15-reset-notice | Reset notice | 44 / 44 | 0 / 0 |
+| 16-users | Users | 98 / 98 | 4 / 4 |
+| 17-user-detail-reset-link | A user's detail with its reset-link panel | 108 / 108 | 8 / 8 |
+| 18-invite-panel | Invite panel open | 170 / 170 | 16 / 16 |
+| 19-admin-projects | Administration Projects | 71 / 71 | 4 / 4 |
+| 20-project-members | A project's members | 100 / 100 | 6 / 6 |
+| 21-settings | Settings, no key saved | 107 / 107 | 10 / 10 |
+| 22-remove-key | Remove key dialog open | 114 / 114 | 11 / 11 |
+| 23-activity | Activity | 227 / 227 | 6 / 6 |
+| 24-invitation | Invitation page | 55 / 55 | 6 / 6 |
+| 25-reset-password | Reset-password page | 48 / 48 | 5 / 5 |
+| 26-recover | Administrator recovery page | 33 / 33 | 1 / 1 |
+| 27-two-step-offer | Two-step offer after a sign-in | 48 / 48 | 1 / 1 |
+| 28-second-step | Second-step sign-in page | 39 / 39 | 1 / 1 |
+
+**States not reached:** none. Readings the build made where the table is short (for the orchestrator to confirm):
+
+- State 6, "Project page (Epic 1 frame)": captured as the page's own frame under the header, the "Project not found" view reached at `/projects/not-an-id`, which needs no server data. The page's other own views (Opening the project, the load failure with Try again, the claim failure) are not in the table and were not captured; the static check covers `project-page.css` for them.
+- State 12: the second step of two-step set-up (the QR code and key), after the password step. The QR code's `<path>` `d` is drawn from a key the server makes at each run.
+- States 21 to 23: Activity (23) is captured straight after Settings (21) and before the Remove key dialog (22), because the dialog needs a key saved, and a save adds rows to the log. The key (made by a copy of `settings.spec.mjs`'s `generatedKey()`, never printed or written) is saved through the API after Activity is captured and removed again after state 22.
+- The account menu's first item is hovered at both widths, and one control is focused with the Tab key at 1280 only (the focus stays after the page narrows).
+- The `<head>` is not captured (its link and style elements are added by the loader in an order that follows load timing); the captured elements are `html` and everything under `body`, except the `.leaflet-container` subtree.
+- The refusal of state 3 is sent under the capture file's own fixed `CF-Connecting-IP` (`fd00:ca:0:1::1`), because `test-addresses.mjs` has no entry for this file and is outside spec 2's file list; the capture runs alone on its own servers, so it collides with no other file. Of the spec's named helpers, `signInWithPassword` and `turnOnThroughApi` were not needed (`accountThroughApi` with `twoStep` and the page's own sign-in do the same).
+- The QR code's `d` (state 12) is drawn from a throwaway test account's two-step key on the run's temporary server, which no longer exists; it is recorded as a computed property in the capture files and left out of the comparison.
+- A page script chunk that fails to load is not watched by the stylesheet check (only `/assets/*.css`), but a failed chunk shows the app's load-failure page, so the state's landmark is not found and the capture fails (control attempt 2).
+
+**Left-out list** (`qa/style-equivalence/leave-out.txt`; the comparer's built-in `width`, `height`, `inline-size`, `block-size`, `transform-origin` and `perspective-origin` are not repeated):
+
+| State | Element path | Property | Reason |
+|---|---|---|---|
+| 12-two-step-setup (both widths) | `html/body[1]/div[1]/div[0]/section[3]/div[1]/svg[1]/path[1]` | `d` | the QR code's path is drawn from the key the server makes for this run, so it differs between two captures of one build |
+
+It is the only property the control showed varying (2 differences: the same entry at two widths). No property on the never-left-out list (`color`, `background-color`, any `border-*-color`, any `outline-*`, `box-shadow`, any `border-*-radius`, `font-size`, `z-index`, `opacity`, `accent-color`, `min-height`) varied.
+
+**Demonstrations** (scratch copies outside the repository; each exit code is the comparer's):
+
+- Planted difference: a copy of the control's `04-projects-list-1280.json` with `html`'s `background-color` edited to `rgb(0, 126, 116)`: `DIFF 04-projects-list-1280.json | html | background-color | before: rgb(250, 251, 249) | after: rgb(0, 126, 116)`, `differences 1`, exit 1. The unplanted control of the same three files: `differences 0`, exit 0.
+- A missing state file: `ERROR state file 04-projects-list-390.json is missing from <dir>`, exit 1.
+- An element count that differs (one element removed): `ERROR 04-projects-list-1280.json: element count differs or paths differ (before 54, after 53); first differing path at position 10: before .../svg[0]/path[3], after .../svg[0]/g[4]`, exit 1.
+- A property in one capture only (`text-decoration-thickness` removed from one element): `DIFF ... | text-decoration-thickness | before: auto | after: (absent)`, exit 1.
+- A leave-out file naming `background-color`, `outline-width` or `border-top-left-radius`: `REFUSED ... may never be left out`, exit 2; an entry with no reason is refused too.
+- A failed stylesheet request: a scratch copy of the capture file in the base worktree with `/assets/index-*.css` aborted (`The stylesheet /assets/index-D4AxQUOL.css failed (net::ERR_FAILED): the capture is stopped, so a failed load cannot pass for a style difference.`) and another answering it 404 (`... was answered 404: ...`); each stopped the test at once with no file written. The same stop happened by itself on a refused connection in the control's attempt 1 (above).
+- The capture file with `STYLE_CAPTURE_OUT` unset, in both projects: `npx playwright test --config browser-tests/playwright.config.mjs --project chromium --project webkit-iphone --output <scratch> browser-tests/style-capture.spec.mjs` gave `48 skipped` (24 tests in each).
+
+**Checks in this tree.** `npm run typecheck` clean; `npm test` 1,122 tests, 1,122 passing, 0 failing; `npm run build` clean. Only `browser-tests/style-capture.spec.mjs` was run as a browser file, in `chromium` for captures and in both projects for the skip, always with `--output` to the scratch folder.
