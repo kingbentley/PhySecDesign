@@ -40,8 +40,6 @@ const LISTED = [
   { file: "dori.css", count: 13 },
   // Epic 1 stylesheets being converted by story 1.20 (each removed by its conversion spec)
   { file: "admin/administration.css", count: 115 },
-  { file: "account/account.css", count: 60 },
-  { file: "admin/invitation.css", count: 60 },
   { file: "admin/settings.css", count: 30 },
   { file: "admin/activity.css", count: 24 },
   { file: "projects/projects.css", count: 20 },

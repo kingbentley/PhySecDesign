@@ -3,82 +3,82 @@
    44 px targets (standing rule 5). */
 
 /* The dialog over the app, as the invite panel. */
-.my-account-backdrop{position:fixed;inset:0;z-index:4000;display:flex;align-items:flex-start;justify-content:center;padding:64px 16px 16px;background:#17231f66;overflow-y:auto}
-.my-account-panel{width:100%;max-width:520px;padding:22px 24px 24px;display:flex;flex-direction:column;gap:16px;background:#fff;border:1px solid #d9e0db;border-radius:14px;box-shadow:0 18px 48px #183c2240;color:#17231f;font-size:15px;line-height:1.45;white-space:normal;text-align:left}
+.my-account-backdrop{position:fixed;inset:0;z-index:var(--layer-dialog);display:flex;align-items:flex-start;justify-content:center;padding:64px 16px 16px;background:var(--color-backdrop);overflow-y:auto}
+.my-account-panel{width:100%;max-width:520px;padding:22px 24px 24px;display:flex;flex-direction:column;gap:16px;background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-xl);box-shadow:var(--shadow-dialog);color:var(--color-text);font-size:15px;line-height:1.45;white-space:normal;text-align:left}
 .my-account-header{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.my-account-header h2{font-size:22px;font-weight:700;line-height:1.2}
-.my-account-close{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border:1px solid #6f7c77;border-radius:8px;background:#fff;color:#17231f;font-size:15px;font-weight:600}
-.my-account-close:hover{background:#eaf6f1}
-.two-step-section,.account-section{display:flex;flex-direction:column;gap:14px;padding-top:14px;border-top:1px solid #d9e0db}
+.my-account-header h2{font-size:var(--text-h2);font-weight:700;line-height:1.2}
+.my-account-close{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border:1px solid var(--color-control-border);border-radius:var(--radius);background:var(--color-surface);color:var(--color-text);font-size:15px;font-weight:600}
+.my-account-close:hover{background:var(--color-accent-soft)}
+.two-step-section,.account-section{display:flex;flex-direction:column;gap:14px;padding-top:14px;border-top:1px solid var(--color-border)}
 
 /* Profile, Password and Where you're signed in (story 1.6, spec 6, D-18). */
 .account-email{display:flex;flex-direction:column;gap:2px}
-.account-status{margin:0;color:#14532d;font-weight:700;overflow-wrap:anywhere}
+.account-status{margin:0;color:var(--color-success-text);font-weight:700;overflow-wrap:anywhere}
 /* Kept in the page while empty, so what it says next is announced; it takes no room then, its
    container's 14 px gap included. */
 .account-status:empty{margin:-14px 0 0;padding:0;line-height:0}
 .account-status:focus{outline:none}
-.account-status:focus-visible{outline:2px solid #007e73;outline-offset:4px}
-.account-load-failed{display:flex;flex-direction:column;gap:14px;padding-top:14px;border-top:1px solid #d9e0db}
+.account-status:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset-wide)}
+.account-load-failed{display:flex;flex-direction:column;gap:14px;padding-top:14px;border-top:1px solid var(--color-border)}
 .account-rules{margin:-6px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px}
-.account-rule{display:flex;align-items:center;gap:8px;color:#4f5b57}
-.account-rule[data-met="true"]{color:#14532d;font-weight:600}
+.account-rule{display:flex;align-items:center;gap:8px;color:var(--color-text-muted)}
+.account-rule[data-met="true"]{color:var(--color-success-text);font-weight:600}
 .account-rule svg{flex:none}
-.account-rule-state{font-size:14px}
+.account-rule-state{font-size:var(--text-base)}
 .account-rule-state::before{content:"· "}
 .account-sessions{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px}
-.account-session{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px solid #d9e0db;border-radius:8px;background:#fff}
-.account-session[data-current="true"]{border-color:#007e73;background:#f3faf8}
+.account-session{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px solid var(--color-border);border-radius:var(--radius);background:var(--color-surface)}
+.account-session[data-current="true"]{border-color:var(--color-accent);background:var(--color-accent-softer)}
 .account-session-device{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;font-weight:700;overflow-wrap:anywhere}
-.account-chip{display:inline-flex;align-items:center;gap:6px;min-height:24px;padding:1px 10px 1px 8px;border:1px solid #005a52;border-radius:999px;background:#eaf6f1;color:#005a52;font-size:13px;font-weight:700}
+.account-chip{display:inline-flex;align-items:center;gap:6px;min-height:24px;padding:1px 10px 1px 8px;border:1px solid var(--color-accent-text);border-radius:var(--radius-pill);background:var(--color-accent-soft);color:var(--color-accent-text);font-size:var(--text-sm);font-weight:700}
 .account-chip svg{flex:none}
 /* The unsaved name beside the field (story 1.6, spec 8): a label and a shape (standing rule 3). */
 .account-unsaved-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
-.account-unsaved{display:inline-flex;align-items:center;gap:6px;margin:0;color:#7a4d00;font-weight:700;font-size:14px}
+.account-unsaved{display:inline-flex;align-items:center;gap:6px;margin:0;color:var(--color-warning-text-alt);font-weight:700;font-size:var(--text-base)}
 .account-unsaved svg{flex:none}
 /* margin:0 on both headings: the app's styles.css gives h3 a bottom margin and leaves h4 the
    browser's, which opened a gap above each step's heading in My account. On the invitation page
    the steps' headings are h1, which styles.css already sets to margin 0. The flex gaps set the
    spacing. */
-.two-step-section-heading{margin:0;font-size:18px;font-weight:700;line-height:1.25}
+.two-step-section-heading{margin:0;font-size:var(--text-h3);font-weight:700;line-height:1.25}
 
 /* The section's resting view. */
 .two-step-overview{display:flex;flex-direction:column;align-items:flex-start;gap:12px}
-.two-step-chip{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:2px 12px 2px 8px;border-radius:999px;font-size:14px;font-weight:700}
+.two-step-chip{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:2px 12px 2px 8px;border-radius:var(--radius-pill);font-size:var(--text-base);font-weight:700}
 .two-step-chip svg{flex:none}
-.two-step-chip-on{border:1px solid #14532d;background:#ecf7ef;color:#14532d}
-.two-step-chip-off{border:1px solid #4f5b57;background:#f6f8f6;color:#36413d}
-.two-step-notice{padding:10px 12px;border:1px solid #d9e0db;border-radius:8px;background:#f6f8f6;font-weight:600}
+.two-step-chip-on{border:1px solid var(--color-success-text);background:var(--color-success-soft);color:var(--color-success-text)}
+.two-step-chip-off{border:1px solid var(--color-text-muted);background:var(--color-surface-sunken);color:var(--color-text-secondary)}
+.two-step-notice{padding:10px 12px;border:1px solid var(--color-border);border-radius:var(--radius);background:var(--color-surface-sunken);font-weight:600}
 
 /* The set-up, fresh codes and turning off. */
 .two-step-step{display:flex;flex-direction:column;gap:14px;min-width:0}
 .two-step-heading{margin:0;font-size:18px;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
-.two-step-text{color:#36413d;overflow-wrap:anywhere}
+.two-step-text{color:var(--color-text-secondary);overflow-wrap:anywhere}
 .two-step-form{display:flex;flex-direction:column;gap:14px}
 .two-step-field{display:flex;flex-direction:column;gap:6px;min-width:0}
 .two-step-field label{font-weight:600}
-.two-step-field input{height:46px;width:100%;padding:0 14px;border:1px solid #6f7c77;border-radius:8px;background:#fff;color:#17231f;font-size:16px}
-.two-step-field input[aria-invalid="true"]{border:2px solid #b42318}
-.two-step-hint{color:#4f5b57;font-size:14px}
-.two-step-field-error{color:#b42318;font-weight:600;font-size:14px}
-.two-step-alert{padding:12px 14px;border:2px solid #b42318;border-radius:8px;background:#fff5f4;color:#8a1c12;font-weight:600}
+.two-step-field input{height:46px;width:100%;padding:0 14px;border:1px solid var(--color-control-border);border-radius:var(--radius);background:var(--color-surface);color:var(--color-text);font-size:16px}
+.two-step-field input[aria-invalid="true"]{border:2px solid var(--color-danger)}
+.two-step-hint{color:var(--color-text-muted);font-size:var(--text-base)}
+.two-step-field-error{color:var(--color-danger);font-weight:600;font-size:var(--text-base)}
+.two-step-alert{padding:12px 14px;border:2px solid var(--color-danger);border-radius:var(--radius);background:var(--color-danger-soft);color:var(--color-danger-text);font-weight:600}
 .two-step-alert-empty{display:none}
 .two-step-row{display:flex;align-items:center;flex-wrap:wrap;gap:10px 12px}
-.two-step-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;border:0;border-radius:8px;background:#007e73;color:#fff;font-size:16px;font-weight:700}
-.two-step-button:hover{background:#006c63}
-.two-step-button[aria-disabled="true"]{cursor:progress;background:#006c63}
-.two-step-secondary{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border:1px solid #007e73;border-radius:8px;background:#fff;color:#005a52;font-size:16px;font-weight:700}
-.two-step-secondary:hover{background:#eaf6f1}
-.two-step-qr{display:block;width:216px;height:216px;max-width:100%;border:1px solid #d9e0db;border-radius:8px;background:#fff}
+.two-step-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;border:0;border-radius:var(--radius);background:var(--color-accent);color:var(--color-surface);font-size:16px;font-weight:700}
+.two-step-button:hover{background:var(--color-accent-hover)}
+.two-step-button[aria-disabled="true"]{cursor:progress;background:var(--color-accent-hover)}
+.two-step-secondary{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border:1px solid var(--color-accent);border-radius:var(--radius);background:var(--color-surface);color:var(--color-accent-text);font-size:16px;font-weight:700}
+.two-step-secondary:hover{background:var(--color-accent-soft)}
+.two-step-qr{display:block;width:216px;height:216px;max-width:100%;border:1px solid var(--color-border);border-radius:var(--radius);background:var(--color-surface)}
 .two-step-key{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:17px;font-weight:600;letter-spacing:.04em;word-spacing:.2em;overflow-wrap:anywhere;user-select:all}
-.two-step-codes{margin:0;padding:12px 16px 12px 40px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 24px;border:1px solid #d9e0db;border-radius:8px;background:#f6f8f6;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:16px}
+.two-step-codes{margin:0;padding:12px 16px 12px 40px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 24px;border:1px solid var(--color-border);border-radius:var(--radius);background:var(--color-surface-sunken);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:16px}
 .two-step-codes code{font:inherit}
-.two-step-copy-status{color:#14532d;font-weight:700}
+.two-step-copy-status{color:var(--color-success-text);font-weight:700}
 .two-step-copy-status:empty{display:none}
-.two-step-copy-failed{color:#8a1c12}
+.two-step-copy-failed{color:var(--color-danger-text)}
 .two-step-heading:focus,.two-step-section-heading:focus,.my-account-header h2:focus{outline:none}
-.two-step-heading:focus-visible,.two-step-section-heading:focus-visible,.my-account-header h2:focus-visible{outline:2px solid #007e73;outline-offset:4px}
-.my-account-panel input:focus-visible,.my-account-panel button:focus-visible,.two-step-step input:focus-visible,.two-step-step button:focus-visible,.two-step-alert:focus-visible{outline:2px solid #007e73;outline-offset:2px}
+.two-step-heading:focus-visible,.two-step-section-heading:focus-visible,.my-account-header h2:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset-wide)}
+.my-account-panel input:focus-visible,.my-account-panel button:focus-visible,.two-step-step input:focus-visible,.two-step-step button:focus-visible,.two-step-alert:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
 @media (max-width:500px){
   .my-account-backdrop{padding:16px}
   .my-account-panel{padding:18px 16px 20px}
@@ -86,5 +86,5 @@
   .two-step-button,.two-step-secondary{flex:1 1 auto}
 }
 /* Story 1.11, spec 7 (D-18): required and not set up, in Users' colours and shape (warning triangle). */
-.two-step-chip-required{border:1px solid #6a4a00;background:#fff8eb;color:#5c4000}
+.two-step-chip-required{border:1px solid var(--color-warning-border);background:var(--color-warning-soft);color:var(--color-warning-text)}
 .two-step-chip-line{margin:0}
