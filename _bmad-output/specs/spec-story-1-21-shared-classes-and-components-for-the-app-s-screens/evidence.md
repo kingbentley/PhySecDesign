@@ -57,3 +57,275 @@ The reader cases in both tests also cover each planted shape on small inputs, so
 
 - The four browser files import `browser-tests/backdrop-helpers.mjs`. `session-in-place.spec.mjs` also imports `BACKDROP_COLOUR`, because it uses the value itself. `:modal` is asserted at the start of `expectBackdropColours` and `expectSettingsBackdrop`, and it holds for the three native dialogs in both projects.
 - `expectSharedClasses` is not called anywhere in this spec.
+
+## Spec 2: the capture extended and the base captured
+
+Built on 2026-12-12 in the worktree `story-1-21-build-2-d90ad4`, on the branch cut from `story/1.21` at `c74b231` (spec 1 merged). The base is `8edcf38`. The implementer was Sonnet 5.5. The build session (Opus 5.5) ran every capture, comparison and plant below. No application file, existing browser test or `playwright.config.mjs` changed.
+
+### Commands run (in `site-studio/`)
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | clean (exit 0) |
+| `npm test` | `ℹ tests 1135`, `ℹ pass 1135`, `ℹ fail 0`, `ℹ skipped 0` (spec 1's 1133 plus the two cases of `tests/style-capture-ci-guard.test.mjs`) |
+| `npm run build` | green (`✓ built in 12.88s`) |
+
+### The base, the control and this tree
+
+How the base was made:
+
+- `8edcf38` was built in a temporary worktree outside the repository (`npm ci`, `npm run build`).
+- This spec's `style-capture.spec.mjs` was copied into it; `cmp` confirmed the copy byte-equal.
+- It was captured twice, each time into an empty folder given by absolute path: `.out/base/` and `.out/base-control/`.
+
+The command, run from the worktree's `site-studio/`, with Playwright's output in the session scratchpad:
+
+```
+STYLE_CAPTURE_OUT=<this tree>/site-studio/qa/style-equivalence/.out/<base|base-control> npx playwright test --config browser-tests/playwright.config.mjs --project chromium --output <scratch> browser-tests/style-capture.spec.mjs
+```
+
+| Run | Result | Files |
+|---|---|---|
+| Base | `42 passed (5.3m)` | 376 = 47 states × 2 widths × 4 files |
+| Control | `42 passed (5.1m)` | 376 |
+| This tree (built, captured into `.out/after/`) | `42 passed (6.1m)` | 376 |
+
+| Comparison | Result |
+|---|---|
+| `compare-computed.mjs --before .out/base --after .out/base-control --leave-out leave-out.txt` | `SUMMARY states 94, elements 9244, forced files 94, forced records 3684, pseudo-elements 470, properties compared 4586153, left out (built in 58300, file 0), differences 0, errors 0` |
+| `compare-dom.mjs --before .out/base --after .out/base-control`, with and without `--expect expected-ui-classes.json` | `SUMMARY states 94, elements 9244, attributes compared 18494, ui- class tokens added 0, left out 0, differences 0, errors 0` |
+| `compare-computed.mjs`, base against this tree | `… differences 0, errors 0` (same counts) |
+| `compare-dom.mjs --expect …`, base against this tree | `… differences 0, errors 0` (same counts) |
+
+`leave-out.txt` has no entry, because the control varied in nothing. All 47 states were reached at both widths. None was dropped.
+
+**Runs before the kept pair.** None was kept or compared as the base, and every stopped or superseded run's files were deleted.
+
+- **Attempt 1** stopped at state 45 (`39 passed, 1 failed, 2 did not run`). This was a reach error in the new test, not a load failure. The implementer fixed the test to reach the state as `pending-input.spec.mjs` 482 does.
+- **Attempt 2** passed (`42 passed`). The build session then pinned every state's masking counts to the measured values (below), so the base had to be captured again.
+- **The next pair** passed (`42 passed` twice). `compare-computed` found 0 differences, but `compare-dom` found 54. All 54 were server-made UUIDs of projects and accounts, with identical counts in both runs, in states 18, 20, 23, 35, 39, 40 and 42:
+  - in `option` `value`s;
+  - in the invite panel's radio `name`s;
+  - in the `id` and `aria-labelledby` built from those names.
+
+  A leave-out may never name an `aria-*` attribute. So the build session added a `uuid` masking kind (D-12 step 2: values that differ between runs are masked) and captured the pair kept above.
+
+### States 29 to 47
+
+Each state is reached as the named browser test reaches it. The capture file names that test in a comment beside each state.
+
+| State | Reached as |
+|---|---|
+| 29-signin-field-errors | `signin.spec.mjs` "empty fields are explained on the page…" (482) |
+| 30-setup-field-errors | `setup.spec.mjs` "a field that breaks a rule is not sent, is explained and is focused" (81) |
+| 31-invitation-field-errors | `invitation.spec.mjs` "typing a password turns each rule met…" (406) |
+| 32-reset-field-errors | `reset-page.spec.mjs` "Field checks, Set" (212) |
+| 33-recover-alert | `recover.spec.mjs` "No answer: on the read, and on the use…" (516) |
+| 34-my-account-errors | `account.spec.mjs` "Name, criterion 2" (244) and "Password, rules" (307) |
+| 35-invite-field-errors | `invitation.spec.mjs` 713, then the panel's empty submit (no existing test submits it empty) |
+| 36-invite-result | `invitation.spec.mjs` "inviting shows the link once with Copy…" (220) |
+| 37-users-links-status | `users-links.spec.mjs` "Cancel invitation" (286) |
+| 38-user-detail-step | `user-detail.spec.mjs` "Refused name" (1238) and "Role: Change role asks first" (430) |
+| 39-members-field-error, 40-members-remove-step | `project-members.spec.mjs` "No person: Add with Choose a person" (311) and its Remove test |
+| 41-settings-errors | `settings.spec.mjs` "Saves on its own" (335) and "Bounds" (477) |
+| 42-activity-date-error | `activity.spec.mjs` "To before From…" (509), with fixed dates |
+| 43-create-project-error | `projects.spec.mjs` "Create, bad…" (426) |
+| 44-required-signout-warning | `two-step-required.spec.mjs` "Required while open, Over My account, Sign out" (271); the unsaved name is stored as state 09 stores it |
+| 45-ended-signout-warning | `pending-input.spec.mjs` "Criterion 16, the dialog's Sign out" (482) |
+| 46-invitation-accept-failed | `invitation.spec.mjs` "when accepting fails…" (576) |
+| 47-reset-done | `reset-page.spec.mjs` "Field checks, Set" (212), its last step |
+
+Two departures from `brownfield.md` section 7, for the orchestrator. Nothing was worked around.
+
+- **States 30 and 31 show the field errors without the alert.**
+  - Every submit of `SetupPage.jsx` (121–127) and of the invitation form clears the alert before it checks the fields, and a field refusal never sets the alert. So field errors and the alert cannot show together.
+  - The two states capture the field errors.
+  - The alert's shown look is captured in states 33 and 46 for the invitation family. For set-up it is covered by `setup.spec.mjs`'s refusal tests.
+- **State 46 is the accept-failed alert, not the "cannot be checked" view.**
+  - The danger-outline Try again (`invitation-retry`, `InvitationPage.jsx` 215, `class-map.md` section 3) is in the accept-failed alert.
+  - The "cannot be checked" view's Try again (line 99) is a plain `invitation-button`.
+
+### Masking (counts only)
+
+Each state's DOM-file replacements are exact and pinned in `EXPECTED_MASKS`. Both kept runs and the tree's run matched them.
+
+Totals over both widths:
+
+| Kind | Total | States |
+|---|---|---|
+| `two-step-key` | 2 | state 12 |
+| `qr-path` | 2 | state 12 |
+| `reset-link` | 2 | state 17 |
+| `invite-link` | 2 | state 36 |
+| `key-last4` | 2 | state 22 |
+| `recovery-code` | 0 | no state shows one |
+| `time` | 326 | 27 states |
+| `href-id` | 80 | 21 states |
+| `uuid` | 54 | 7 states |
+
+The aria files' replacements are printed (as `aria:` kinds) but not asserted.
+
+**No-secrets search.** Before the copy, every file of `.out/base/` was searched:
+
+- no `otpauth` string;
+- no base32 run of 16 or more characters (the form of an authenticator key);
+- no link with a fragment, and no absolute `https://127.0.0.1` address (the form of a full invite or reset link);
+- no element inside the recovery codes list;
+- the capture file's made-up recovery code appears nowhere;
+- `[two-step-key]` stands in place of the key (4 files).
+
+The one run of 32 or more base64url-like characters is an SVG icon path in the prototype workspace (state 07). The search found nothing to remove.
+
+### The kept base capture
+
+The copy is at `C:\Users\Kevin\AppData\Roaming\Claude\side-session-notes\local_f1ffae76-ec6d-4b17-84ee-06a1cf7cd849\story-1-21-base-capture-8edcf38\`. Its manifest, `story-1-21-base-capture-8edcf38.sha256`, sits beside it (`sha256sum *.json *.yml`, 376 lines).
+
+Checked before anything was removed:
+
+- 376 files and 42,818,715 bytes in both the source and the copy;
+- `sha256sum -c` gives 376 `OK` in the copy and 376 in the source.
+
+The temporary worktree was removed after that check.
+
+### The forcing proof (state 02, base)
+
+The capture checks the proof on every run: all six full runs printed `FORCING PROVED on 02-sign-in`. The readings are for the sign-in button (`…/main[1]/form[2]/button[2]`) and are the same at 1280 and at 390:
+
+- `background-color`: plain `rgb(0, 126, 115)`; forced `hover` `rgb(0, 108, 99)`.
+- `outline-style`: forced `focus` with `focus-visible` gives `solid` (2px, offset 2px); forced `focus` alone gives `none`, no change from plain.
+
+Chromium forced `focus-visible`, so nothing fell under Ask First.
+
+**The rings, checked against `brownfield.md` section 6.** Every outline the base shows under forced `focus-visible` was grouped by ring (at 1280, every state except the prototype workspace):
+
+| Ring | Elements | Which |
+|---|---|---|
+| 2px at 2px | 183 | |
+| 2px at 4px | 85 | |
+| 3px offset | 1 | the sign-out warning heading in the menu (D-9's exception) |
+| the prototype's 3px `rgb(83, 181, 168)` at 3px | 5 | the user detail's membership links (states 17 and 38) and the members page's role radio buttons (states 20, 39 and 40) |
+| the browser's `auto` ring | 1 | the reset page's Done paragraph (state 47) |
+
+So exactly D-8's three elements show a ring that is not an Epic 1 ring, and the static pass missed none.
+
+### Coverage (`coverage.mjs --base .out/base`)
+
+`SUMMARY classes 91, seen 87, unseen 4; section 6 elements 33, seen 31, unseen 2`
+
+Each unseen item, with the browser test that covers it:
+
+| Unseen | Covered by |
+|---|---|
+| class `account-error` (`AccountMenu.jsx` 265) | `account.spec.mjs` "Menu load fails (row 32): … the menu says My account could not be loaded" (922) |
+| class `activity-note` (`ActivityPage.jsx` 440, 441) | `activity.spec.mjs` "People unavailable (mocked)…" (784) and "People capped (mocked)…" (834) |
+| class `invite-projects-note` (`InvitePanel.jsx` 47, 48) | `users-invite.spec.mjs` "No projects; projects fail…" (201) |
+| class `project-page-button` (`ProjectPage.jsx` 166, 173) | `project-page.spec.mjs` "Load fails: a record read answering 500…" (201) and "Retry finds none…" (221) |
+| element `setup-finished-link` (`SetupPage.jsx` 68) | `setup.spec.mjs` "completes set-up and confirms…" (314) reaches the page; no test asserts the link itself |
+| element `project-members-standard` (`ProjectMembers.jsx` 491) | `project-members.spec.mjs` "Demoted, Try again: … shows the standard user's text…" (508) |
+
+The coverage entry for D-8's membership links at first named the wrong ancestor, `user-detail-section`; the links sit in `.user-detail-projects`. The build session corrected it, and the links now show in states 17 and 38.
+
+### Planted cases
+
+Each case was planted, shown, and then removed.
+
+| Planted | Result |
+|---|---|
+| A `ui-` class (`ui-button ui-button-primary`) added to the sign-in button, in a copy of the base | `compare-dom` 0 differences, with and without `--expect` (`ui- class tokens added 2`) |
+| `ui-chip` added to the same button, with `--expect` | `DIFF … class: ui- token not in the expected map for this element (ui-chip)`, exit 1 |
+| `signin-button` removed | `DIFF … class: token removed (signin-button)`, exit 1 |
+| `extra-class` added | `DIFF … class: token added that is not a ui- class (extra-class)`, exit 1 |
+| `type` changed to `button` | `DIFF … attribute type \| before: submit \| after: button`, exit 1 |
+| The button moved one place up | `ERROR 02-sign-in-1280.dom.json: … first differing path at position 34`, exit 1 |
+| The button's name changed in the aria file | `DIFF … 02-sign-in-1280.aria.yml line 11 \| accessibility snapshot \| before: - button "Sign in" \| after: - button "Log in"`, exit 1 |
+| The forced-hover `background-color` changed in a forced file | `compare-computed`: `DIFF 02-sign-in-1280.forced.json \| … [forced hover] \| background-color \| before: rgb(0, 108, 99) \| after: rgb(1, 2, 3)`, exit 1 |
+| A `compare-computed` leave-out line for each of `cursor`, `font-weight`, `display`, `text-decoration-line`, `background-color`, `outline-style` | each `REFUSED … may never be left out`, exit 2 |
+| A `compare-dom` leave-out line for each of `class`, `role`, `aria-label` | each `REFUSED`, exit 2 (a line for `id` is accepted) |
+| `"02-sign-in": { "two-step-key": 1 }` added to `EXPECTED_MASKS` (scratch copy, states 01 to 03) | `State 02-sign-in: the masking counts are not as expected (counts only, no value is shown): two-step-key: 0 replaced, expected 1.`; no file of state 02 written |
+| `STYLE_CAPTURE_OUT` naming a folder that holds one file | `STYLE_CAPTURE_OUT <folder> is not empty: … Nothing was written.`; the folder unchanged |
+| `CI=1` with `STYLE_CAPTURE_OUT` set | `42 skipped`; nothing written |
+| `.github/workflows/zz-plant.yml` naming `STYLE_CAPTURE_OUT` | `npm test`: `ℹ pass 1134`, `ℹ fail 1`, "Named in: .github\workflows\zz-plant.yml:7"; file removed |
+| Each stylesheet's first `route.fetch()` made to throw (state 01) | `ASSET RETRIED /assets/index-….css: answered after 1 more try` (and for `SetupPage-….css`); `1 passed` |
+| Every stylesheet's `route.fetch()` made to throw (state 01) | `ASSET FAILED /assets/index-….css: still failing after 3 more tries`, then `The stylesheet /assets/index-….css failed (net::ERR_FAILED): the capture is stopped…`; `1 failed` |
+
+After the plants:
+
+- the capture file is byte-equal to the kept one (`cmp`);
+- no workflow file was added;
+- every scratch folder is deleted.
+
+### Deferred I8: the `net::ERR_TOO_MANY_RETRIES` stops
+
+**The likely cause, found before the retry was written.** The implementer read `serve.mjs` and Miniflare, and the build session checked what it found:
+
+- The servers are `wrangler dev` over local HTTPS, six per run. Both projects' servers start even for `--project chromium`.
+- Miniflare's own comment, above its dispatcher's `keepAliveTimeout: 1e3`, says workerd closes idle client sockets after about five seconds.
+- `ERR_TOO_MANY_RETRIES` is Chromium's error for a request that failed three times on connections it reused.
+- That fits keep-alive sockets the server closed during a pause (a scrypt sign-in, a forced-state pass), which the next page load then reused.
+
+This explanation fits the error and the code. It was not measured.
+
+Each run's log also shows one `TLS handshake failed: received fatal alert: CertificateUnknown` line per new browser connection: 127 in every full run. This is a known, harmless line (`deferred-work.md`, story 1.5 spec 8).
+
+**What happened with the retry in place.** The capture now serves every same-origin `/assets/` request through `route.fetch()`, with up to three more tries.
+
+- This spec made seven capture runs: six full, and one stopped by a test error.
+- None of them logged `ERR_TOO_MANY_RETRIES`, an `ASSET RETRIED` line or an `ASSET FAILED` line.
+- So each run took a single attempt as far as loading goes. Story 1.20 stopped on about half its runs.
+- The retry path itself was exercised only by the plants above.
+
+### Sizes of the base build (`8edcf38`)
+
+Measured with a short Node script over `dist/client/assets`: raw bytes, `zlib.gzipSync` at level 9, and `zlib.brotliCompressSync` at default quality:
+
+```
+node -e "<for .css and .js: sum of raw, gzipSync(b,{level:9}).length, brotliCompressSync(b).length>" dist/client/assets
+```
+
+| | Files | Raw | gzip 9 | brotli |
+|---|---|---|---|---|
+| CSS | 9 | 186,585 | 40,590 | 34,668 |
+| JavaScript | 34 | 2,067,125 | 618,738 | 510,176 |
+
+The static check's own size table over the base CSS gives the same CSS totals (186,585 / 40,590 / 34,668; `index.css` 137,187 / 30,537 / 26,253).
+
+For reference, this tree's build, with spec 1's `components.css` in it:
+
+| | Raw | gzip 9 | brotli |
+|---|---|---|---|
+| CSS | 190,219 | 41,034 | 35,037 |
+| JavaScript | 2,067,125 | 618,763 | 509,996 |
+
+### Review and the patch round
+
+The review step ran three layers, each on `opus` at medium effort: Blind Hunter, Edge Case Hunter and Verification Gap. They reported 33 findings in all. Each finding has a row and a verdict in the spec's Review Triage Log. There was one patch round. The implementer (Sonnet 5.5) made these changes:
+
+- `compare-computed.mjs` refuses a folder in which a state has its `.json` without its `.forced.json`, or the reverse. Shown on scratch copies, with one forced file removed on both sides: `REFUSED 02-sign-in-1280 has a .json but no .forced.json in …`, exit 2.
+- `checkMasks` now compares the aria counts as exactly as the DOM counts, using the measured `aria:` entries in `EXPECTED_MASKS`. It also fails a state if a UUID is still present after masking.
+- A read taken after the 3-second transition wait runs out logs a line, `FORCED WAIT TIMEOUT …`.
+- Each `FORCED_ATTRIBUTES` entry's hits over the whole run are logged at the end, as `FORCED SELECTOR …`.
+- The CI guard fails if the real repository's `.github/workflows` folder is missing.
+- Comments were added on the Activity selector's extra sibling and on the run-dependent counts of states 23 and 42.
+
+The build session also swapped the line labels of the two Settings `aria-disabled` entries. Reload is line 526 and sits in `.settings-status-area`; Remove key is line 638 and sits in `.settings-actions`. Each selector already reached its own element, so this changes the log label only.
+
+After the patches:
+
+- `npm run typecheck` was clean, and `npm test` gave `ℹ tests 1135`, `ℹ pass 1135`, `ℹ fail 0`.
+- The patched capture file was copied into a rebuilt worktree of `8edcf38` and captured once more into `.out/base-check/` (`42 passed`, 376 files). Against the kept copy's manifest, `sha256sum -c` gives 376 `OK`: the patched file writes exactly the kept base.
+- This tree was captured again into `.out/after2/` (`42 passed`, 376 files). Against the base, `compare-computed` reports `differences 0, errors 0` and `compare-dom --expect` reports `differences 0, errors 0`, with the same counts as above.
+- Neither run logged a `FORCED WAIT TIMEOUT` line, an `ASSET` line or `ERR_TOO_MANY_RETRIES`.
+- With these two runs, this spec made nine capture runs (eight full). None needed a retry.
+
+**Forced attributes no state reaches.** The selector tally is the same in both runs. 62 of the 68 entries reached at least one element. The other six reached none, because no state shows their button, so their forced busy look is not compared by the capture. The browser test that shows each button:
+
+| Entry | Its busy look | Shown by |
+|---|---|---|
+| `ActivityPage.jsx` 497, Show older entries (`.activity-more`) | `ui-button-busy-dim` (D-4) | `activity.spec.mjs` "Older (mocked)…" (665) |
+| `SettingsPage.jsx` 526, a group's Reload (`.settings-status-area`) | `ui-button-busy-dim` (D-4) | `settings.spec.mjs` "Stale (D-12)…" (550) |
+| `InvitationPage.jsx` 99, the "cannot be checked" Try again | `ui-button-busy-fill` | `invitation.spec.mjs` 366 ("…the set-up state not checkable at the link…") |
+| `ResetPasswordPage.jsx` 84, the "cannot be checked" Try again | `ui-button-busy-fill` | `reset-page.spec.mjs` "Cannot check, updating…" (410) |
+| `SignInPage.jsx` 115, "Sign-in cannot be checked" Try again | `ui-button-busy-fill` | `signin.spec.mjs` "when the session read cannot be checked…" (422) |
+| `main.jsx` 344, the same view inside the session-ended dialog | `ui-button-busy-fill` | `session-in-place.spec.mjs` "Cannot be checked after sign-in…" (454) |
+
+These browser tests show the buttons. Whether any of them asserts the busy look was not checked.

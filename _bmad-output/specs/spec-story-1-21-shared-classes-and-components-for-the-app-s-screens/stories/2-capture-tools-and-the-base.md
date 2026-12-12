@@ -2,7 +2,7 @@
 title: "Story 1.21, spec 2: The capture extended and the base captured"
 type: 'chore'
 created: '2026-12-12'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '8edcf38'
 story_key: '1-21-shared-classes-and-components-for-the-app-s-screens'
@@ -71,11 +71,11 @@ context:
 
 ## Tasks & Acceptance
 
-1. [ ] The 19 states; the DOM and aria files, masked; the coverage list. Acceptance: criterion 17's list in `evidence.md`.
-2. [ ] Forced states, proven on state 02.
-3. [ ] `compare-dom.mjs` and the `compare-computed.mjs` extension, with planted cases.
-4. [ ] Deferred I4, I5, I7, I8, I10.
-5. [ ] Base and control; the copy and manifest; base sizes. Acceptance: 0 differences.
+1. [x] The 19 states; the DOM and aria files, masked; the coverage list. Acceptance: criterion 17's list in `evidence.md`.
+2. [x] Forced states, proven on state 02.
+3. [x] `compare-dom.mjs` and the `compare-computed.mjs` extension, with planted cases.
+4. [x] Deferred I4, I5, I7, I8, I10.
+5. [x] Base and control; the copy and manifest; base sizes. Acceptance: 0 differences.
 
 ## Verification
 
@@ -86,3 +86,40 @@ context:
 ## Done looks like
 
 A capture that records what a user sees and what assistive technology reads, in 47 states with every interactive state the code can reach forced, no secret in any file, a base of `8edcf38` with a clean control, and the five deferred tool items closed.
+
+## Review Triage Log
+
+Review of 2026-12-12: three layers on `opus` at medium effort (Blind Hunter B1–B13, Edge Case Hunter E1–E16, Verification Gap V1–V4), over the diff of this spec against `c74b231`. One patch round. Nothing was written to `deferred-work.md` (the orchestrator's brief forbids it); deferred and open items are in the build report.
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| E1 | CDP `querySelectorAll` order assumed equal to the marking order | low | `DOM.querySelectorAll` returns document order, which is the marking order; a re-render that drops a marker fails the count check. Only a move between marking and query could misalign, unlikely on a still page | rejected (low, guard adds complexity) |
+| E2 | A marked element gone gives a bare TypeError | low | The page is still before the pass; a failure would still stop the state | rejected (low) |
+| E3, B7 | The 3-second transition wait times out silently | low | Three runs gave 0 differences over 3,684 forced records each, so no read varied; a timed-out read is still unlogged | patch (log line only) |
+| E4 | Absolute `href`s are not masked | false | No state's DOM has an `href` starting `http` (searched in all 376 base files); only `/…` and `#…` | rejected |
+| E5, B4 | Aria counts printed, never asserted; README wider than the residue check | medium | `checkMasks` compares only `dom.masks`; README says a secret or date still present fails the state | patch |
+| E6, B4 | Residue check does not look for a UUID | low | `checkMasks` tests secrets by value, two date patterns, key-last4 | patch (direct addition) |
+| E7 | `proveForcing` locator may match two buttons | false | State 02 has one `button.signin-button`; the proof ran on all six full runs | rejected |
+| E8 | `STYLE_CAPTURE_OUT` naming a file gives a raw ENOTDIR | low | Real, but nobody names a file; the error still stops the run | rejected (low) |
+| E9 | `CI=false` skips the capture | false | The spec says the capture skips "when `process.env.CI` is set"; the code does exactly that | rejected |
+| E10 | `accountIdOf` with no entry gives an obscure failure | low | The account is made by the same test just before | rejected (low) |
+| E11 | A script chunk failing after retries surfaces as a `ready()` timeout | low | Pre-existing behaviour of story 1.20's capture, documented in the README | rejected (pre-existing, documented) |
+| E12, B1 | `compare-computed` does not pair `.json` with `.forced.json` within a folder | medium | `checkFolders` checks the two folders' sets against each other only; a state missing its forced file on both sides is never compared | patch |
+| E13 | `--expect` rules not type-checked | low | The file is this spec's own and passes | rejected (low) |
+| E14 | `coverage.mjs` focus entries not validated | low | As E13 | rejected (low) |
+| E15, B9 | CI guard passes when `.github/workflows` is missing; does not scan `.github/actions` or `package.json` | medium (missing folder); false (scope) | `if (!existsSync(workflows)) return;`. The spec names `.github/workflows/` only | patch (missing folder fails); the wider scan rejected (spec's scope) |
+| E16 | `aria-busy` never forced | low | No Epic 1 rule targets `aria-busy`; the spec lists the three attributes | rejected |
+| B2 | Misnamed `.json` files skipped silently | low | The capture writes only the patterned names | rejected (low) |
+| B3 | Id masking hides a swapped link or option | low | Story 1.21 changes no attribute value; adds or removals change the exact counts | rejected; noted as a limit in the report |
+| B5 | A `FORCED_ATTRIBUTES` selector that never matches goes unreported | medium | Nothing logs per-selector hits; an attribute state could go uncompared silently | patch (log at the end of the run) |
+| B6 | `aria-invalid` with forced focus, and `disabled` with hover, are not captured | medium | Every Epic 1 form has both an invalid rule and a focus rule; story 1.21 moves rules between files. The spec's forced sets list neither combination | open for the orchestrator (the frozen spec draws the line; adding records changes every forced file) |
+| B8 | `compare-dom`'s leave-out accepts `id`, `for`, `href` | false | The spec names exactly `class`, `role` and `aria-*`; the file is empty and every line needs a reason | rejected |
+| B10 | The retry was never shown on a real failure; 404 retried without pause; the 304 branch is unchecked | low | Shown by the two plants; no run needed it; a 304 never occurred in seven runs (all passed) | rejected (low); recorded in evidence |
+| B11 | The no-secrets search was by hand, base only | low | Rerun by the build session on `.out/base-control/` and `.out/after/`: nothing found | rejected (a script is beyond the spec) |
+| B12 | `setup-finished-link` covered by neither a state nor an assertion | low | `setup.spec.mjs` 314 reaches the page; no assertion on the link | open for the orchestrator (a note, not a patch) |
+| B13 | `href` masking written twice; quoted `/url:` unmasked | low | Both copies agree (aria 0 differences in three runs); no quoted `/url:` occurs | rejected (low) |
+| B14 | States 23 and 42's `time` counts depend on the whole run | low | True: they count activity rows from earlier tests | patch (comment) |
+| V1 | No automated test of the comparers' verdict logic | medium | `npm test` runs no comparer; the plants were by hand | open for the orchestrator (a new test file is outside the Code Map: Ask First) |
+| V2 | The CI guard's second case is a source-text regex | low | Case 1 is the real protection, as the reviewer says | rejected (low) |
+| V3 | The Activity `disabled` selector also reaches the filter row's first button | low | `ActivityPage.jsx` 467 and 519 both have `.activity-buttons`; forced the same in both builds | patch (comment) |
+| V4 | Ancestor `:focus-within` or `:has()` styling not recorded | false | No such selector in the Epic 1 stylesheets or `components.css` | rejected; noted for later specs |
