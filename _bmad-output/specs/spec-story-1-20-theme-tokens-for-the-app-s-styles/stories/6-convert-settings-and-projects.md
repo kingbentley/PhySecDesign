@@ -2,7 +2,7 @@
 title: "Story 1.20, spec 6: Convert Settings and the projects pages"
 type: 'refactor'
 created: '2026-12-11'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '1b92e24'
 story_key: '1-20-theme-tokens-for-the-app-s-styles'
@@ -55,10 +55,10 @@ context:
 
 ## Tasks & Acceptance
 
-0. Add the D-12 assertions first and run their browser files in both projects on the unconverted stylesheets: they pass; record it (review A13).
-1. Convert; diff-read; list emptied of Epic 1. Acceptance: criterion 2; static check 0.
-2. Settings backdrop assertion. Acceptance: supports criterion 8.
-3. `evidence.md` section for spec 6.
+0. [x] Add the D-12 assertions first and run their browser files in both projects on the unconverted stylesheets: they pass; record it (review A13).
+1. [x] Convert; diff-read; list emptied of Epic 1. Acceptance: criterion 2; static check 0.
+2. [x] Settings backdrop assertion. Acceptance: supports criterion 8.
+3. [x] `evidence.md` section for spec 6.
 
 ## Verification
 
@@ -68,3 +68,23 @@ context:
 ## Done looks like
 
 No Epic 1 stylesheet holds a colour literal; the style test lists only the prototype; the static check at zero.
+
+## Review Triage Log
+
+Review of 2026-12-12 over the diff from `e4d36c9` (builds 1 to 5 merged into `story/1.20`; the spec's `baseline_commit` `1b92e24` is kept, but those builds' own changes were reviewed in their builds) to the working tree, `site-studio/` only (21,942 bytes). Three layers, each on `opus` at medium effort: Blind Hunter (BH, 10 findings), Edge Case Hunter (EC, 3), Verification Gap (VG, 1 gap and 2 other). 16 raw findings, grouped into 11 rows where reviewers reported the same thing. One patch round (rows 4, 5 and 11, all in `browser-tests/settings.spec.mjs`); no loopback: no finding routed to bad_spec or intent_gap. `deferred-work.md` is not edited by this build (outside the files the orchestrator put in scope); notes for later stories go to the build report.
+
+**WebKit's form of the Settings `::backdrop` (D-12, review E10, E11).** WebKit (`webkit-iphone`) reads `rgba(23, 49, 38, 0.396)` for `#17312665`, the same form as Chromium, against the dialog's own `rgb(255, 255, 255)`. The read differs from the dialog's background, so it counts: the assertion is exact in both projects and D-12's WebKit fallback was not used (no `D-12` annotation or log line in any WebKit run). The limit "Settings `::backdrop` not verified in WebKit" therefore does not apply.
+
+| # | Source | Finding | Verdict | Route | Evidence |
+|---|---|---|---|---|---|
+| 1 | BH1, VG gap | `evidence.md` has no spec 6 section; no record of the static check at 0 | false | reject | The review ran before task 3, as the workflow orders. The static check was run by the implementer and rerun by the build session on the final tree (`differences 0, errors 0`); the section was written after the review and before the commit. |
+| 2 | BH2 | The planted wrong token has no record | false | reject | The build session planted `--color-backdrop` on `.settings-dialog::backdrop` before the review: static check `differences 2`, exit 1, and the new assertion failed in Chromium; reverted. Recorded in `evidence.md`. |
+| 3 | BH3, VG other 2 | WebKit's backdrop form is not recorded | false | reject | Recorded above: `rgba(23, 49, 38, 0.396)`, read in the implementer's task 0 runs and confirmed by the session's WebKit runs with no fallback note. |
+| 4 | BH4, EC1, VG other 1 | `expectSettingsBackdrop` never asserts the dialog's own background, so WebKit's fallback branch would assert nothing | low | patch | Real: the account helper asserts the element first. Fixed: `expect(read.element).toBe("rgb(255, 255, 255)")` before the WebKit branch. |
+| 5 | BH5, EC2 | A `""` read rejected by the padding guard fails with an unexplained message | low | patch | Fixed with `account.spec.mjs`'s message wording. |
+| 6 | EC3 | The spec claims the backdrop is asserted in both projects, but WebKit only records a note | false | reject | The note is only the fallback; WebKit's read differs from the element, so the exact assertion ran in WebKit (21 of 21 and 76 of 76 passed, no `D-12` line). |
+| 7 | BH6 | The `::backdrop` read now exists in four browser files | low | reject | Accepted by the orchestrator for this story (a fourth copy adapted for `settings.spec.mjs`); a shared module is a note for story 1.21. |
+| 8 | BH7 | `.projects-button` text takes `--color-surface` | low | reject | D-3: colours take the token of their value (`#ffffff` as text takes `--color-surface`, the map's own example); note for story 3.4. |
+| 9 | BH8 | Invalid-field borders take `--color-danger-text` in Settings and `--color-danger` in projects | low | reject | D-3 by value: the base values differ (`#8a1c12`, `#b42318`) and the conversion keeps each; note for story 3.4. |
+| 10 | BH9 | `.projects-field input` keeps `min-height:44px` and `font-size:16px` while `--target-field` and `--text-field` hold those values | low | reject | The map rules both literal (D-4: not a target role; D-5: no token names this role); changing them would break the map. Note for story 1.21. |
+| 11 | BH10 | The added call does not say what it supports | low | patch | Fixed: a one-line comment naming story 1.20, D-12 and criterion 8. |

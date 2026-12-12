@@ -2,25 +2,25 @@
    failure, each under the header with the brand and the account menu. White and teal; text at least
    4.5:1; 44 px targets on a phone; no sideways scroll at 320 px. Once the project opens, the
    prototype draws its own header. */
-body.project-page-shell{min-width:0;background:#fafbf9}
-.project-page{min-height:100dvh;display:flex;flex-direction:column;color:#17231f;font-size:15px;line-height:1.45}
+body.project-page-shell{min-width:0;background:var(--color-page)}
+.project-page{min-height:100dvh;display:flex;flex-direction:column;color:var(--color-text);font-size:15px;line-height:1.45}
 .project-page-header{position:relative;justify-content:space-between}
 .project-page-header .brand{font-size:24px}
 .project-page-main{width:100%;max-width:880px;margin:0 auto;padding:28px 22px 48px;display:flex;flex-direction:column;align-items:flex-start;gap:14px}
-.project-page-main h1{font-size:28px;font-weight:700;line-height:1.2}
+.project-page-main h1{font-size:var(--text-h1);font-weight:700;line-height:1.2}
 .project-page-main h1:focus{outline:none}
-.project-page-main h1:focus-visible{outline:2px solid #007e73;outline-offset:4px}
-.project-page-quiet{color:#36413d}
+.project-page-main h1:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset-wide)}
+.project-page-quiet{color:var(--color-text-secondary)}
 .project-page-failure{display:flex;flex-direction:column;align-items:flex-start;gap:10px}
-.project-page-failure p{color:#8a1c12;font-weight:600}
-.project-page-link{display:inline-flex;align-items:center;min-height:32px;color:#005a52;font-size:16px;font-weight:700}
-.project-page-link:hover{color:#007e73}
-.project-page-link:focus-visible,.project-page-button:focus-visible{outline:2px solid #007e73;outline-offset:2px}
-.project-page-button{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 18px;border:1px solid #007e73;border-radius:8px;background:#fff;color:#005a52;font-size:15px;font-weight:700}
-.project-page-button:hover{background:#eaf6f1}
+.project-page-failure p{color:var(--color-danger-text);font-weight:600}
+.project-page-link{display:inline-flex;align-items:center;min-height:var(--target-desktop);color:var(--color-accent-text);font-size:16px;font-weight:700}
+.project-page-link:hover{color:var(--color-accent)}
+.project-page-link:focus-visible,.project-page-button:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
+.project-page-button{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 18px;border:1px solid var(--color-accent);border-radius:var(--radius);background:var(--color-surface);color:var(--color-accent-text);font-size:15px;font-weight:700}
+.project-page-button:hover{background:var(--color-accent-soft)}
 
 @media(max-width:850px){
- .project-page-button,.project-page-link{min-height:44px}
+ .project-page-button,.project-page-link{min-height:var(--target-field)}
  .project-page-main{padding:22px 16px 40px}
  .project-page-main h1{font-size:24px}
 }
