@@ -513,8 +513,9 @@ test("no token is a spacing token (CA-59)", () => {
 // ---------------------------------------------------------------------------------------------
 // Import order (D-7)
 
-// Side-effect import statements of a script, comments ignored: [{ line, specifier }].
-function importStatements(source) {
+// Side-effect import statements of a script, comments ignored: [{ line, specifier }] (with `allKinds`, every
+// static import statement, the others with a null specifier).
+function importStatements(source, allKinds = false) {
   let code = "";
   let i = 0;
   while (i < source.length) {
@@ -542,6 +543,8 @@ function importStatements(source) {
   code.split("\n").forEach((text, index) => {
     const m = /^\s*import\s+['"]([^'"]+)['"]/.exec(text);
     if (m) statements.push({ line: index + 1, specifier: m[1] });
+    // every other static import statement (story 1.21, D-13: the next statement after the tokens)
+    else if (allKinds && /^\s*import(?![\w$(.])/.test(text)) statements.push({ line: index + 1, specifier: null });
   });
   return statements;
 }
@@ -570,6 +573,175 @@ test("every entry that imports styles.css imports theme/tokens.css before it", (
   assert.ok(importers.length > 0, "found no file that imports styles.css, so the case would prove nothing");
   const problems = importOrderProblems(scripts);
   assert.equal(problems.length, 0, `\n${problems.join("\n")}`);
+});
+
+// Import order for the shared classes (story 1.21, D-13; deferred N-2). The entries are named by
+// path. In each, the real import of theme/tokens.css comes before every other stylesheet import (any
+// .css); in src/main.jsx only, theme/components.css is the next import statement after it. The QA
+// harness renders no Epic 1 screen and does not import components.css (proposal 5.7). Page modules that
+// import their own stylesheet (SignInPage.jsx, MyAccount.jsx, App.jsx and so on) are not entries.
+const ENTRIES = ["src/main.jsx", "qa/pdf-import-harness.jsx"];
+const isSheet = (s) => s.specifier !== null && /\.css$/.test(s.specifier);
+const isTokens = (s) => s.specifier !== null && /(^|\/)theme\/tokens\.css$/.test(s.specifier);
+const isComponents = (s) => s.specifier !== null && /(^|\/)theme\/components\.css$/.test(s.specifier);
+function entryOrderProblems(rel, source) {
+  const problems = [];
+  const statements = importStatements(source, true);
+  const tokensAt = statements.findIndex(isTokens);
+  if (tokensAt < 0) return [`${rel}: does not import theme/tokens.css`];
+  const tokens = statements[tokensAt];
+  for (const s of statements) {
+    if (isSheet(s) && s !== tokens && s.line < tokens.line) problems.push(`${rel}:${s.line}: imports ${s.specifier} before theme/tokens.css`);
+  }
+  if (rel === "src/main.jsx") {
+    const next = statements[tokensAt + 1];
+    if (!next || !isComponents(next)) problems.push(`${rel}:${(next ?? tokens).line}: the import right after theme/tokens.css must be theme/components.css`);
+    if (statements.filter(isComponents).length !== 1) problems.push(`${rel}: must import theme/components.css exactly once`);
+  }
+  return problems;
+}
+
+test("the entries import theme/tokens.css before every other stylesheet, and main.jsx imports components.css next", () => {
+  const problems = [];
+  for (const rel of ENTRIES) {
+    let source;
+    try {
+      source = readFileSync(path.join(ROOT, rel), "utf8");
+    } catch {
+      problems.push(`${rel}: cannot be read`);
+      continue;
+    }
+    problems.push(...entryOrderProblems(rel, source));
+  }
+  assert.equal(problems.length, 0, `\n${problems.join("\n")}`);
+});
+
+test("reader: the entry order is read from real statements, any stylesheet counts", () => {
+  const main = (body) => entryOrderProblems("src/main.jsx", body);
+  assert.deepEqual(main('import "./a.js";\nimport "./theme/tokens.css";\nimport "./theme/components.css";\nimport React from "react";\nimport "./App.css";\n'), []);
+  assert.equal(main('import "./theme/tokens.css";\nimport React from "react";\nimport "./theme/components.css";\n').length, 1);
+  assert.equal(main('import "./theme/tokens.css";\nimport { App } from "./App.jsx";\nimport "./theme/components.css";\n').length, 1);
+  assert.equal(main('import "./theme/tokens.css";\nimport "./theme/components.css";\nimport "./theme/components.css";\n').length, 1);
+  assert.equal(main('import "./theme/tokens.css";\n').length, 2);
+  assert.equal(main('import "./App.css";\nimport "./theme/tokens.css";\nimport "./theme/components.css";\n').length, 1);
+  assert.equal(main('import "./theme/components.css";\nimport "./theme/tokens.css";\n').length, 2);
+  assert.equal(main('// import "./theme/tokens.css";\nimport "./theme/components.css";\n').length, 1);
+  // the harness: tokens first, no components.css required
+  assert.deepEqual(entryOrderProblems("qa/pdf-import-harness.jsx", "import X from 'x';\nimport '../src/theme/tokens.css';\nimport '../src/styles.css';\n"), []);
+  assert.equal(entryOrderProblems("qa/pdf-import-harness.jsx", "import '../src/other.css';\nimport '../src/theme/tokens.css';\n").length, 1);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Kind 8: focus outlines (story 1.21, D-13)
+
+// A rule whose selector list has the pseudo-class :focus or :focus-visible (also inside :is(),
+// :where() or :not(); not :focus-within) and that declares outline or outline-* is refused outside
+// src/theme/components.css, where the one focus rule lives. Exempt: the prototype stylesheets (story
+// 1.20's list), and the one exception below. The 13 Epic 1 stylesheets are on a ratchet until their
+// conversion specs remove their lines: a count above or below the recorded one fails.
+const COMPONENTS_FILE = "theme/components.css";
+const FOCUS_PSEUDO = /:focus(?![-\w])|:focus-visible(?![-\w])/i;
+const FOCUS_PROTOTYPE_FILES = [
+  "styles.css", "project-panels.css", "combined-coverage.css", "review.css", "floors.css", "workflow.css",
+  "revisions.css", "capacity.css", "coverage-ui.css", "barriers.css", "routes.css", "survey.css",
+  "materials-estimate.css", "zones.css", "report-export.css", "dori.css",
+];
+// By file and exact selector text, whitespace collapsed to one space. It does not exist yet (spec 6 writes it).
+const FOCUS_EXCEPTIONS = [{ file: "account-menu.css", selector: ".account-panel .signout-warning-heading:focus-visible" }];
+const FOCUS_LISTED = [
+  { file: "account-menu.css", count: 6 },
+  { file: "admin/signin.css", count: 6 },
+  { file: "admin/resetNotice.css", count: 1 },
+  { file: "account/twoStepRequired.css", count: 3 },
+  { file: "admin/setup.css", count: 3 },
+  { file: "account/account.css", count: 5 },
+  { file: "admin/invitation.css", count: 8 },
+  { file: "admin/administration.css", count: 22 },
+  { file: "admin/activity.css", count: 3 },
+  { file: "admin/settings.css", count: 3 },
+  { file: "projects/projects.css", count: 2 },
+  { file: "projects/projectsList.css", count: 3 },
+  { file: "projects/project-page.css", count: 3 },
+];
+
+// The focus rules with an outline in one analysed stylesheet, each rule once: [{ line, selector }].
+function focusRulesOf(a) {
+  const found = [];
+  for (const node of allNodes(a.root)) {
+    if (node.prelude.startsWith("@") || !FOCUS_PSEUDO.test(node.prelude)) continue;
+    if (!node.decls.some((d) => /^outline(?:-|$)/i.test(d.name))) continue;
+    found.push({ line: node.line, selector: node.prelude.replace(/\s+/g, " ").trim() });
+  }
+  return found;
+}
+
+function focusProblemsOf(rel, a) {
+  if (rel === COMPONENTS_FILE || FOCUS_PROTOTYPE_FILES.includes(rel)) return [];
+  const rules = focusRulesOf(a).filter((r) => !FOCUS_EXCEPTIONS.some((e) => e.file === rel && e.selector === r.selector));
+  const listed = FOCUS_LISTED.find((entry) => entry.file === rel);
+  const lines = rules.map((r) => `${rel}:${r.line}: focus rule with an outline (refusal kind 8): ${r.selector}`);
+  if (!listed) return lines;
+  if (rules.length === listed.count) return [];
+  const direction = rules.length > listed.count ? "more focus rules than recorded" : "fewer than recorded: lower or remove the line";
+  return [`${rel}: ${rules.length} focus rules with an outline, ${direction} (${listed.count})`, ...lines];
+}
+
+test("no stylesheet draws a focus outline outside components.css, beyond the recorded Epic 1 counts (kind 8)", () => {
+  const failures = [];
+  for (const rel of cssFiles) failures.push(...focusProblemsOf(rel, analysed.get(rel)));
+  assert.equal(failures.length, 0, `\n${failures.join("\n")}`);
+});
+
+test("every file on the focus ratchet exists, is listed once and is not a prototype file", () => {
+  const problems = [];
+  const seen = new Set();
+  for (const entry of FOCUS_LISTED) {
+    if (seen.has(entry.file)) problems.push(`${entry.file}: listed twice`);
+    seen.add(entry.file);
+    if (!analysed.has(entry.file)) problems.push(`${entry.file}: listed but does not exist: remove it from the list`);
+    if (FOCUS_PROTOTYPE_FILES.includes(entry.file)) problems.push(`${entry.file}: both a prototype file and on the ratchet`);
+  }
+  assert.equal(problems.length, 0, `\n${problems.join("\n")}`);
+});
+
+test("components.css declares no custom property (story 1.20's kind 4 still holds for it)", () => {
+  const a = analysed.get(COMPONENTS_FILE);
+  assert.ok(a, `src/${COMPONENTS_FILE} does not exist`);
+  assert.deepEqual(a.customProperties, []);
+});
+
+test("reader: focus rules (kind 8) are read by pseudo-class and property, each rule once", () => {
+  const problems = (css, rel = "src-new.css") => focusProblemsOf(rel, analyse(css));
+  for (const css of [
+    ".x:focus-visible{outline:none}", ".x:focus{outline-offset:2px}", ".x:focus,.y:hover{outline:0}", "a:is(.x:focus){outline:none}",
+    "a:where(:focus-visible){outline:none}", "a:not(:focus-visible){outline:none}", "@media (min-width:1px){.x:focus{outline:none}}",
+    ".x:FOCUS-VISIBLE{OUTLINE:none}", ".x:focus-visible{outline-width:3px}", ".x:focus,.y:focus-visible{outline:none}",
+  ]) {
+    assert.equal(problems(css).length, 1, css);
+  }
+  for (const css of [
+    ".x:focus-within{outline:2px solid var(--color-accent)}", ".x:focus-visible{color:var(--color-text)}", ".x{outline:none}",
+    ".x:hover{outline:none}", "[data-a=\":focus\"]{outline:none}", ".x:focus-visibles{outline:none}", "/* .x:focus{outline:none} */",
+  ]) {
+    assert.deepEqual(problems(css), [], css);
+  }
+  assert.equal(problems(".x:focus-visible{outline:none;outline-offset:1px}").length, 1);
+  assert.match(problems("a{color:var(--color-text)}\n.x:focus-visible{outline:none}")[0], /^src-new\.css:2: /);
+  // exempt: components.css and the prototype files
+  assert.deepEqual(problems(".x:focus{outline:none}", COMPONENTS_FILE), []);
+  assert.deepEqual(problems(".x:focus{outline:none}", "styles.css"), []);
+  // the ratchet: above and below the recorded count
+  const recorded = FOCUS_LISTED.find((e) => e.file === "admin/resetNotice.css").count;
+  const rules = (n) => Array.from({ length: n }, (_, i) => `.r${i}:focus-visible{outline:none}`).join("\n");
+  assert.deepEqual(problems(rules(recorded), "admin/resetNotice.css"), []);
+  assert.match(problems(rules(recorded + 1), "admin/resetNotice.css")[0], /more focus rules than recorded/);
+  assert.match(problems(rules(recorded - 1), "admin/resetNotice.css")[0], /fewer than recorded/);
+  // the one exception: by file and exact selector, whitespace collapsed to one space (not removed)
+  const exception = ".account-panel   .signout-warning-heading:focus-visible{outline-offset:3px}";
+  const menu = FOCUS_LISTED.find((e) => e.file === "account-menu.css").count;
+  assert.deepEqual(problems(`${rules(menu)}\n${exception}`, "account-menu.css"), []);
+  assert.match(problems(`${rules(menu)}\n.account-panel.signout-warning-heading:focus-visible{outline-offset:3px}`, "account-menu.css")[0], /more focus rules than recorded/);
+  assert.equal(problems(exception, "src-new.css").length, 1, "the exception is for account-menu.css only");
 });
 
 // ---------------------------------------------------------------------------------------------

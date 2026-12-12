@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { BACKDROP_COLOUR, expectBackdropColours } from "./backdrop-helpers.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import { PROTOTYPE_PATH, answerPrototypeProject } from "./project-test-helpers.mjs";
 import { openInvitePanel } from "./invite-helpers.mjs";
@@ -144,33 +145,6 @@ async function typedName(page) {
     const label = [...document.querySelectorAll(".my-account-panel label")].find((element) => element.textContent === "Name");
     return label ? document.getElementById(label.htmlFor)?.value ?? null : null;
   });
-}
-
-/**
- * The element's own background and its `::backdrop`'s, as `{ element, backdrop }` (story 1.20, D-12).
- * A `::backdrop` read that answers with the element's own padding is the element's style, not the
- * backdrop's (the element has padding, its backdrop has none), so it is read as "".
- */
-const BACKDROP_COLOUR = "rgb(238, 243, 241)";
-async function readBackdropColours(locator) {
-  return locator.evaluate((element) => {
-    const own = getComputedStyle(element);
-    const pseudo = getComputedStyle(element, "::backdrop");
-    return { element: own.backgroundColor, backdrop: pseudo.paddingTop === own.paddingTop ? "" : pseudo.backgroundColor };
-  });
-}
-
-/** Both colours are exactly #eef3f1; WebKit may answer "" for the `::backdrop`, and then only the element is asserted there, with a note on the test and in the output. */
-async function expectBackdropColours(page, locator) {
-  const read = await readBackdropColours(locator);
-  expect(read.element, "the dialog's own background").toBe(BACKDROP_COLOUR);
-  if (read.backdrop === "" && page.context().browser()?.browserType().name() === "webkit") {
-    const description = "WebKit ::backdrop read was empty or equal to the element's own style; only the element's colour asserted";
-    test.info().annotations.push({ type: "D-12", description });
-    console.log(`D-12: ${description}`);
-    return;
-  }
-  expect(read.backdrop, "the dialog's ::backdrop (\"\" = the read matched the element's own padding-top, so it was rejected)").toBe(BACKDROP_COLOUR);
 }
 
 /** The session-ended dialog covers the page with an opaque backdrop, and everything else under the body is inert and hidden. */
