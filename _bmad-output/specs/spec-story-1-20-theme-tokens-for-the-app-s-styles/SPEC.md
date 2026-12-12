@@ -116,7 +116,7 @@ No record, route or access rule is added or changed. Nothing is restored.
 
 ## Limits recorded
 
-As listed at the end of `decisions.md` (thirteen: eleven accepted at the freeze, 12 and 13 added after build 1's review).
+As listed at the end of `decisions.md` (fourteen: eleven accepted at the freeze, 12 and 13 added after build 1's review, 14 after build 2's review).
 
 ## Success signal
 

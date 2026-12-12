@@ -67,4 +67,57 @@ node qa/style-equivalence/static-check.mjs --before qa/style-equivalence/.out/ba
 - Sizes are the raw bytes of each file, gzip at level 9 and brotli at its default quality, with totals for each build.
 - The last line is the summary. The exit code is 0 only when there are zero differences and zero errors.
 
-Known limits: the check sees declared values, not cascade order between files at runtime or what a `::backdrop` inherits. The computed-style comparison that covers those is added by the story's spec 2 (D-11), and the backdrop assertions in the browser tests by specs 3 and 6 (D-12); neither exists yet.
+Known limits: the check sees declared values, not cascade order between files at runtime or what a `::backdrop` inherits. The computed-style comparison below covers those, and the backdrop assertions in the browser tests, which specs 3 and 6 (D-12) add, are to cover the three backdrops' exact colours.
+
+## The computed-style capture and comparer (spec 2, D-11)
+
+`browser-tests/style-capture.spec.mjs` visits 28 screen states in desktop Chromium, each at 1280 x 800 and then (the same page, `setViewportSize`) 390 x 844, and writes every element's computed style to `<STYLE_CAPTURE_OUT>/<state>-<width>.json`. `compare-computed.mjs` compares two such folders. Neither is a CI check: the capture file skips every test unless `STYLE_CAPTURE_OUT` is set, and it runs in the `chromium` project only (it is also skipped in `webkit-iphone`).
+
+### Capturing
+
+Build first, then run the one file with the one project, from `site-studio/`, and send Playwright's output folder somewhere outside the repository (no traces or `test-results` in the tree):
+
+```
+npm run build
+# Git Bash
+STYLE_CAPTURE_OUT=<absolute folder> npx playwright test --config browser-tests/playwright.config.mjs --project chromium --output <scratch folder outside the repository> browser-tests/style-capture.spec.mjs
+# PowerShell
+$env:STYLE_CAPTURE_OUT = "<absolute folder>"; npx playwright test --config browser-tests/playwright.config.mjs --project chromium --output "<scratch folder outside the repository>" browser-tests/style-capture.spec.mjs
+```
+
+Use an empty output folder for each run (a file left from an earlier run with another state list would make the comparer report a missing state). The servers start fresh for each run, so the first state (set-up before set-up) is reached on a server whose set-up is still open. The run takes a few minutes. Keep captures under `.out/` (git ignores it): the base capture is `.out/base/`, its control `.out/base-control/`.
+
+What a capture holds, per state and width:
+
+- Every element in document order with its path (tag names and child indexes from `html`), its computed style (every property, `for (const name of style)`), and, where they exist, its `::before`, `::after` (when `content` is not `none` or `normal`), `::placeholder` (inputs and textareas), `::marker` (list items) and `::backdrop` (an open modal) styles. The `<head>` and the `.leaflet-container` subtree are not captured.
+- Names starting `--` are not captured per element (the token file adds about 68 to every element). The five prototype variables (`--teal`, `--deep`, `--mint`, `--line`, `--muted`) are captured once, from `html`.
+- Before each capture: requests to other hosts (fonts, map tiles) are answered empty, `prefers-reduced-motion` is `reduce`, the mouse is parked at (0, 0) except where a state hovers (the account menu's first item), one control is focused with the Tab key (wide capture only; the focus stays when the page narrows), and the page is still: no running animation and no DOM change for 500 ms.
+- A same-origin `/assets/*.css` request that fails or is answered other than 200 or 304 stops the capture at once and names the file (deferred I1).
+
+The states, in order: 01 set-up page, 02 sign-in, 03 sign-in with a refusal, 04 projects list, 05 create project form, 06 project page ("Project not found", the page's own frame), 07 prototype workspace, 08 account menu (first item hovered), 09 pending-changes notice, 10 sign-out warning, 11 My account, 12 two-step set-up in My account (second step), 13 two-step-required dialog, 14 session-ended dialog, 15 reset notice, 16 Users, 17 a user's detail with its reset-link panel, 18 invite panel, 19 Administration Projects, 20 a project's members, 21 Settings, 22 Remove key dialog, 23 Activity, 24 invitation page, 25 reset-password page, 26 administrator recovery page, 27 two-step offer, 28 second-step sign-in page. Activity is captured before the key is saved for the Remove key dialog, so the capture's own settings changes are not in it.
+
+Names, emails, passwords and project names are fixed strings in the capture file (made-up test values). The one map key is generated at run time, never printed or written, and removed again after its state.
+
+Limits of the capture:
+
+- Only 1280 and 390 px are captured, so a rule that lives only between those widths, or above 1280, is covered by the static check alone.
+- Motion is captured with `prefers-reduced-motion: reduce` only.
+- 390 is desktop Chromium resized: no touch, and hover and pointer stay desktop.
+- The `<head>` and the `.leaflet-container` subtree are not captured.
+- The `d` of the two-step QR code's path (state 12) is never recorded: it is drawn from an authenticator key, so the fixed text `left-out-key-derived` is written in its place. That one element only; every other path's `d` is compared.
+- Pseudo-elements other than `::before`, `::after`, `::placeholder`, `::marker` and `::backdrop` (for example `::-webkit-details-marker`, `::-webkit-inner-spin-button`) are not captured.
+
+### Comparing
+
+```
+node qa/style-equivalence/compare-computed.mjs --before <dir> --after <dir> [--leave-out qa/style-equivalence/leave-out.txt]
+```
+
+- The two folders must hold the same state files, each with the same element paths in the same order (a missing file, a different element count or path is an error naming the state and the first differing path).
+- Per element and pseudo-element, every property must have the same value. A property present in one capture only is a difference. The five prototype variables must be equal.
+- Left out: `width`, `height`, `inline-size`, `block-size`, `transform-origin`, `perspective-origin` (they follow text and the viewport; the static check covers their declarations), and the entries of the `--leave-out` file, one per line: `state | element path | property  # reason`. `state` is a file's name without `.json` (one width) or without its width (both). A line needs all three fields and a reason. The comparer refuses a file naming `color`, `background-color`, any `border-*-color`, any `outline-*`, `box-shadow`, any `border-*-radius`, `font-size`, `z-index`, `opacity`, `accent-color` or `min-height`: if one of those varies between two captures of one build, the state is fixed or reported, never excused. An entry that matched nothing is noted.
+- Every difference is printed as `DIFF <state> | <element path> | <property> | before: ... | after: ...`, then a `SUMMARY` line. The exit code is 0 only with zero differences and zero errors (2 for a bad command line or a refused leave-out file).
+
+### The control and the base capture
+
+The capture is proved repeatable on the base build before it is used on the finished one: build the base commit in a temporary worktree outside the repository (as above), copy `browser-tests/style-capture.spec.mjs` into that worktree's `browser-tests/`, capture twice (the first run into this tree's `.out/base/` by its absolute path, so it is kept for the final comparison, never inside the worktree; the second into `.out/base-control/`), and compare the two with the leave-out file until the comparer reports 0 differences. Then remove the worktree. `leave-out.txt` lists what the control showed varying, each with its reason, and nothing else.
