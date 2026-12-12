@@ -10,4 +10,4 @@
 # The comparer refuses an entry naming color, background-color, any border-*-color, any outline-*,
 # box-shadow, any border-*-radius, font-size, z-index, opacity, accent-color or min-height.
 
-12-two-step-setup | html/body[1]/div[1]/div[0]/section[3]/div[1]/svg[1]/path[1] | d  # the QR code's path is drawn from the key the server makes for this run, so it differs between two captures of one build
+# No entries: the control of 2026-12-11 shows 0 differences without any.

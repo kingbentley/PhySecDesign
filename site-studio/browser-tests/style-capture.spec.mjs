@@ -20,10 +20,9 @@ import { SIGN_IN_ADMIN, accountThroughApi, completeSetupThroughApi } from "./two
 // emails and passwords written here, never generated, so two runs of one build show the same text.
 // Every password is a made-up test value, and the one map key is generated at run time and never
 // printed. Values the server makes (dates, codes, links) may differ between runs; they can affect
-// only text-sized properties, which the comparer leaves out. No real secret is involved: state 12's QR
-// path `d` is drawn from the key of a throwaway test account on the run's temporary server; it is recorded
-// as a computed property and left out of the comparison by leave-out.txt (the comparer may print up to 160
-// characters of a differing value, so it can appear in comparer output if that entry is removed).
+// only text-sized properties, which the comparer leaves out. No authenticator key is written: the `d`
+// of state 12's QR code path is drawn from the account's two-step key, so it is never recorded; the
+// fixed text `left-out-key-derived` is written in its place (that one element only).
 //
 // A same-origin /assets/*.css request that fails or is answered other than 200 or 304 fails the
 // capture at once, naming the file (deferred I1): a slow machine's failed stylesheet load must not
@@ -153,6 +152,7 @@ function waitUntilStill(stillMs) {
  * `html`. A property list is kept once (`props`) and an element's own only if it differs.
  */
 function collectStyles(prototypeVariables) {
+  const KEY_DERIVED_PLACEHOLDER = "left-out-key-derived";
   const readStyle = (style) => {
     const names = [];
     const values = [];
@@ -178,6 +178,12 @@ function collectStyles(prototypeVariables) {
   const visit = (element, path) => {
     const style = getComputedStyle(element);
     const record = { p: path, ...entry(style) };
+    // The two-step QR code's path is drawn from an authenticator key, so its `d` is never recorded:
+    // a fixed placeholder stands in its place (that one element only; every other path's `d` is kept).
+    if (element.localName === "path" && element.parentElement?.matches('[data-testid="two-step-qr"]')) {
+      const at = (record.n ?? props).indexOf("d");
+      if (at >= 0) record.s[at] = KEY_DERIVED_PLACEHOLDER;
+    }
     const extras = {};
     for (const [kind, pseudo] of [["before", "::before"], ["after", "::after"]]) {
       const content = getComputedStyle(element, pseudo).getPropertyValue("content");

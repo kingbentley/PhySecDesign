@@ -104,6 +104,7 @@ Limits of the capture:
 - Motion is captured with `prefers-reduced-motion: reduce` only.
 - 390 is desktop Chromium resized: no touch, and hover and pointer stay desktop.
 - The `<head>` and the `.leaflet-container` subtree are not captured.
+- The `d` of the two-step QR code's path (state 12) is never recorded: it is drawn from an authenticator key, so the fixed text `left-out-key-derived` is written in its place. That one element only; every other path's `d` is compared.
 - Pseudo-elements other than `::before`, `::after`, `::placeholder`, `::marker` and `::backdrop` (for example `::-webkit-details-marker`, `::-webkit-inner-spin-button`) are not captured.
 
 ### Comparing

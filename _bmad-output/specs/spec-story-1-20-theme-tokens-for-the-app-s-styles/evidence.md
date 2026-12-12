@@ -60,7 +60,7 @@ SUMMARY states 56, elements 5250, pseudo-elements 242, properties compared 25870
 
 Without the leave-out file the same pair gives `differences 2`: the one property `d` of the two-step set-up's QR code path, at both widths (below).
 
-**The base capture kept for spec 7.** `qa/style-equivalence/.out/base/`: 56 files (28 states, two widths each), 22,858,106 bytes (about 21.8 MiB). The control's `.out/base-control/` is 56 files of the same shape. Because that folder is git-ignored and lives in this build's worktree, which later builds do not share, the build session also copied it, outside the repository, to `C:\Users\Kevin\AppData\Roaming\Claude\side-session-notes\local_f1ffae76-ec6d-4b17-84ee-06a1cf7cd849\story-1-20-base-capture-1b92e24\` (56 files, 22,858,106 bytes; the comparer gives `differences 0` between the two copies with no leave-out file). A SHA-256 manifest of the 56 files is beside it (`story-1-20-base-capture-1b92e24.sha256`, also `.out/base-manifest.sha256` here); spec 7 checks its copy with `sha256sum -c` before comparing. Spec 7 uses either copy as `--before`.
+**The base capture kept for spec 7.** `qa/style-equivalence/.out/base/`: 56 files (28 states, two widths each), 22,858,106 bytes (about 21.8 MiB) as captured; 22,780,076 bytes after the follow-up scrub. The control's `.out/base-control/` is 56 files of the same shape. Because that folder is git-ignored and lives in this build's worktree, which later builds do not share, the build session also copied it, outside the repository, to `C:\Users\Kevin\AppData\Roaming\Claude\side-session-notes\local_f1ffae76-ec6d-4b17-84ee-06a1cf7cd849\story-1-20-base-capture-1b92e24\` (56 files, 22,780,076 bytes after the follow-up scrub; the comparer gives `differences 0` between the two copies with no leave-out file). A SHA-256 manifest of the 56 files is beside it (`story-1-20-base-capture-1b92e24.sha256`, also `.out/base-manifest.sha256` here); spec 7 checks its copy with `sha256sum -c` before comparing. Spec 7 uses either copy as `--before`.
 
 **States captured** (all 28 reached, none dropped; element and pseudo-element counts are the same at 1280 and 390 for every state; each pair is 1280 x 800 / 390 x 844):
 
@@ -103,16 +103,10 @@ Without the leave-out file the same pair gives `differences 2`: the one property
 - The account menu's first item is hovered at both widths, and one control is focused with the Tab key at 1280 only (the focus stays after the page narrows).
 - The `<head>` is not captured (its link and style elements are added by the loader in an order that follows load timing); the captured elements are `html` and everything under `body`, except the `.leaflet-container` subtree.
 - The refusal of state 3 is sent under the capture file's own fixed `CF-Connecting-IP` (`fd00:ca:0:1::1`), because `test-addresses.mjs` has no entry for this file and is outside spec 2's file list; the capture runs alone on its own servers, so it collides with no other file. Of the spec's named helpers, `signInWithPassword` and `turnOnThroughApi` were not needed (`accountThroughApi` with `twoStep` and the page's own sign-in do the same).
-- The QR code's `d` (state 12) is drawn from a throwaway test account's two-step key on the run's temporary server, which no longer exists; it is recorded as a computed property in the capture files and left out of the comparison.
+- The QR code's `d` (state 12) is drawn from the account's two-step key, so it is not recorded: the capture writes the fixed text `left-out-key-derived` in its place (the follow-up below).
 - A page script chunk that fails to load is not watched by the stylesheet check (only `/assets/*.css`), but a failed chunk shows the app's load-failure page, so the state's landmark is not found and the capture fails (control attempt 2).
 
-**Left-out list** (`qa/style-equivalence/leave-out.txt`; the comparer's built-in `width`, `height`, `inline-size`, `block-size`, `transform-origin` and `perspective-origin` are not repeated):
-
-| State | Element path | Property | Reason |
-|---|---|---|---|
-| 12-two-step-setup (both widths) | `html/body[1]/div[1]/div[0]/section[3]/div[1]/svg[1]/path[1]` | `d` | the QR code's path is drawn from the key the server makes for this run, so it differs between two captures of one build |
-
-It is the only property the control showed varying (2 differences: the same entry at two widths). No property on the never-left-out list (`color`, `background-color`, any `border-*-color`, any `outline-*`, `box-shadow`, any `border-*-radius`, `font-size`, `z-index`, `opacity`, `accent-color`, `min-height`) varied.
+**Left-out list** (`qa/style-equivalence/leave-out.txt`): empty, beyond the comparer's built-in `width`, `height`, `inline-size`, `block-size`, `transform-origin` and `perspective-origin`. The first control showed one property varying: the `d` of the two-step set-up's QR code path (`html/body[1]/div[1]/div[0]/section[3]/div[1]/svg[1]/path[1]`, state 12, both widths: 2 differences), drawn from the key the server makes for each run. It was first left out by an entry; the follow-up below stops the capture recording it at all, so the entry was removed. No property on the never-left-out list (`color`, `background-color`, any `border-*-color`, any `outline-*`, `box-shadow`, any `border-*-radius`, `font-size`, `z-index`, `opacity`, `accent-color`, `min-height`) varied.
 
 **Demonstrations** (scratch copies outside the repository; each exit code is the comparer's):
 
@@ -125,3 +119,12 @@ It is the only property the control showed varying (2 differences: the same entr
 - The capture file with `STYLE_CAPTURE_OUT` unset, in both projects: `npx playwright test --config browser-tests/playwright.config.mjs --project chromium --project webkit-iphone --output <scratch> browser-tests/style-capture.spec.mjs` gave `48 skipped` (24 tests in each).
 
 **Checks in this tree.** `npm run typecheck` clean; `npm test` 1,122 tests, 1,122 passing, 0 failing; `npm run build` clean. Only `browser-tests/style-capture.spec.mjs` was run as a browser file, in `chromium` for captures and in both projects for the skip, always with `--output` to the scratch folder.
+
+**Follow-up (2026-12-11, the orchestrator's ruling on the QR path).** No authenticator key may be written to any file, and the QR path is the key in another form. The capture file now writes the fixed text `left-out-key-derived` as the `d` of the path inside `[data-testid="two-step-qr"]` (that one element; every other path's `d` is still captured). The existing captures were scrubbed, not recaptured: in `12-two-step-setup-1280.json` and `12-two-step-setup-390.json` of `.out/base/`, `.out/base-control/` and the durable copy, that one value was replaced by the same placeholder, so the files are what the changed capture would write (each file was checked to round-trip byte-for-byte through `JSON.parse`/`JSON.stringify` before the change). The SHA-256 manifests were regenerated. The scratch outputs that held the value (trial captures, a comparer output, Playwright traces) were deleted from the session scratchpad. The entry in `leave-out.txt` was removed. Checks after the follow-up:
+
+```
+node qa/style-equivalence/compare-computed.mjs --before qa/style-equivalence/.out/base --after qa/style-equivalence/.out/base-control --leave-out qa/style-equivalence/leave-out.txt
+SUMMARY states 56, elements 5250, pseudo-elements 242, properties compared 2587012, left out (built in 32952, file 0), differences 0, errors 0
+```
+
+The comparer between `.out/base/` and the durable copy also gives `differences 0, errors 0`, and the durable copy passes `sha256sum -c` against its new manifest. A new capture was not run (the file's tests run in serial from a fresh server, so a capture of state 12 alone is not cheap): that the changed capture writes the placeholder is shown by reading, not by a run.
