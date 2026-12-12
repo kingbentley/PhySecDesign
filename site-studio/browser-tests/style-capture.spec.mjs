@@ -22,7 +22,8 @@ import { SIGN_IN_ADMIN, accountThroughApi, completeSetupThroughApi } from "./two
 // printed. Values the server makes (dates, codes, links) may differ between runs; they can affect
 // only text-sized properties, which the comparer leaves out. No authenticator key is written: the `d`
 // of state 12's QR code path is drawn from the account's two-step key, so it is never recorded; the
-// fixed text `left-out-key-derived` is written in its place (that one element only).
+// fixed text `left-out-key-derived` is written in its place (the `path` elements inside the QR code
+// only). State 12 fails unless exactly one `d` was replaced; the count is not written to the file.
 //
 // A same-origin /assets/*.css request that fails or is answered other than 200 or 304 fails the
 // capture at once, naming the file (deferred I1): a slow machine's failed stylesheet load must not
@@ -175,14 +176,19 @@ function collectStyles(prototypeVariables) {
   };
   const elements = [];
   let pseudoCount = 0;
+  let keyDerivedReplaced = 0;
   const visit = (element, path) => {
     const style = getComputedStyle(element);
     const record = { p: path, ...entry(style) };
     // The two-step QR code's path is drawn from an authenticator key, so its `d` is never recorded:
-    // a fixed placeholder stands in its place (that one element only; every other path's `d` is kept).
-    if (element.localName === "path" && element.parentElement?.matches('[data-testid="two-step-qr"]')) {
+    // a fixed placeholder stands in its place (`path` elements inside the QR code only; every other
+    // path's `d` is kept). Replacements are counted so the caller can check the count.
+    if (element.localName === "path" && element.closest('[data-testid="two-step-qr"]')) {
       const at = (record.n ?? props).indexOf("d");
-      if (at >= 0) record.s[at] = KEY_DERIVED_PLACEHOLDER;
+      if (at >= 0) {
+        record.s[at] = KEY_DERIVED_PLACEHOLDER;
+        keyDerivedReplaced += 1;
+      }
     }
     const extras = {};
     for (const [kind, pseudo] of [["before", "::before"], ["after", "::after"]]) {
@@ -207,7 +213,7 @@ function collectStyles(prototypeVariables) {
     }
   };
   visit(root, "html");
-  return { props, protoVars, elements, pseudoCount };
+  return { props, protoVars, elements, pseudoCount, keyDerivedReplaced };
 }
 
 /**
@@ -232,6 +238,9 @@ function captureFor(page, stylesheets) {
     await settle();
     const data = await page.evaluate(collectStyles, PROTOTYPE_VARIABLES);
     stylesheets.check();
+    if (name === "12-two-step-setup") {
+      expect(data.keyDerivedReplaced, `state 12's QR code must have exactly one path with its key-derived "d" replaced, but ${data.keyDerivedReplaced} were`).toBe(1);
+    }
     const viewport = page.viewportSize();
     await mkdir(OUT, { recursive: true });
     const file = `${name}-${width}.json`;

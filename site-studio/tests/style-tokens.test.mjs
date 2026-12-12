@@ -149,8 +149,11 @@ const SYSTEM_COLOURS = (
 ).split(" ");
 
 const HEX = /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{4}|[0-9a-f]{3})(?![\w-])/gi;
-const COLOUR_FUNCTION = /(?<![\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\(/gi;
-const COLOUR_NAME = new RegExp(`(?<![\\w-])(?:${[...NAMED_COLOURS, ...SYSTEM_COLOURS].join("|")})(?![\\w-])`, "gi");
+const COLOUR_FUNCTION = /(?<![\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark|contrast-color)\(/gi;
+// Also refused, as whole identifiers: vendor colour keywords (-webkit-...color, -moz-...color) and
+// exactly -webkit-link and -webkit-text. Escaped identifiers (such as \72 ed) are left as they are.
+const VENDOR_COLOURS = ["-(?:webkit|moz)-[\\w-]*color", "-webkit-link", "-webkit-text"];
+const COLOUR_NAME = new RegExp(`(?<![\\w-])(?:${[...NAMED_COLOURS, ...SYSTEM_COLOURS, ...VENDOR_COLOURS].join("|")})(?![\\w-])`, "gi");
 // Properties whose values are names, not colours (a font called Menu, an animation or a transition
 // property called background); hex and colour functions are still refused in them.
 const NAME_VALUED = new Set([
@@ -165,8 +168,8 @@ const NAME_VALUED = new Set([
   "timeline-scope",
 ]);
 const SHADOW_PROPERTIES = new Set(["box-shadow", "text-shadow", "-webkit-box-shadow", "-moz-box-shadow", "-webkit-text-shadow"]);
-const SHADOW_VALUE = /^(?:none|inherit|var\(--shadow-[\w-]+\)(?:\s*,\s*var\(--shadow-[\w-]+\))*)(?:\s*!important)?$/i;
-const LAYER_VALUE = /^(?:-?[0-9]|var\(--layer-[\w-]+\))(?:\s*!important)?$/i;
+const SHADOW_VALUE = /^(?:none|inherit|initial|unset|revert-layer|revert|var\(--shadow-[\w-]+\)(?:\s*,\s*var\(--shadow-[\w-]+\))*)(?:\s*!important)?$/i;
+const LAYER_VALUE = /^(?:-?[0-9]|auto|inherit|initial|unset|revert-layer|revert|var\(--layer-[\w-]+\))(?:\s*!important)?$/i;
 
 // One pass over the text: comments become a space and their newlines (so line numbers hold and an
 // apostrophe in a comment is not a string), strings become "" and url(...) becomes url(). A data:
@@ -592,6 +595,25 @@ test("reader: colour literals of every form are refused, whole identifiers only"
   }
 });
 
+test("reader: vendor colour keywords and contrast-color are refused as colour literals, whole identifiers only", () => {
+  for (const css of [
+    "a{outline:2px auto -webkit-focus-ring-color}", "a{color:-webkit-link}", "a{color:-webkit-text}", "a{color:-moz-default-color}",
+    "a{border-color:-webkit-focus-ring-color}", "a{color:-MOZ-DEFAULT-COLOR}", "a{color:contrast-color(var(--color-text))}",
+  ]) {
+    assert.ok(kindsOf(css).includes(1), css);
+  }
+  for (const css of [
+    "a{-webkit-text-fill-color:var(--color-text)}", "a{-webkit-appearance:none}", "a{color:var(--color-text)}",
+    "a{color:-webkit-textfoo}", "a{color:-webkit-link-x}", "a{color:-webkit-text-x}", "a{color:-moz-colorful}", "a{-moz-appearance:none}",
+  ]) {
+    assert.deepEqual(refusals(css), [], css);
+  }
+  assert.equal(analyse("a{color:contrast-color(var(--color-text))}").colours.length, 1);
+  assert.equal(analyse("a{outline:2px auto -webkit-focus-ring-color}").colours.length, 1);
+  // A property that takes names (NAME_VALUED) may still name a vendor property.
+  for (const css of ["a{transition:-webkit-text-fill-color .2s}", "a{transition-property:-webkit-tap-highlight-color}"]) assert.deepEqual(refusals(css), [], css);
+});
+
 test("reader: a colour function counts once, with its arguments", () => {
   assert.equal(analyse("a{color:rgba(0,0,0,.5)}").colours.length, 1);
   assert.equal(analyse("a{background:linear-gradient(#fff,#000)}").colours.length, 2);
@@ -622,6 +644,17 @@ test("reader: custom properties, @property, shadows and layers", () => {
   assert.deepEqual(kindsOf("a{z-index:calc(var(--layer-dialog) + 1)}"), [6]);
   assert.deepEqual(kindsOf("a{z-index:1}"), []);
   assert.deepEqual(kindsOf("a{z-index:var(--layer-dialog)}"), []);
+  for (const word of ["inherit", "initial", "unset", "revert", "revert-layer", "INITIAL"]) {
+    assert.deepEqual(kindsOf(`a{box-shadow:${word}}`), [], word);
+    assert.deepEqual(kindsOf(`a{text-shadow:${word} !important}`), [], word);
+    assert.deepEqual(kindsOf(`a{z-index:${word}}`), [], word);
+  }
+  assert.deepEqual(kindsOf("a{z-index:auto}"), []);
+  assert.deepEqual(kindsOf("a{z-index:AUTO !important}"), []);
+  assert.deepEqual(kindsOf("a{z-index:autox}"), [6]);
+  assert.deepEqual(kindsOf("a{z-index:auto 1}"), [6]);
+  assert.deepEqual(kindsOf("a{box-shadow:unset 1px}"), [5]);
+  assert.deepEqual(kindsOf("a{box-shadow:initialx}"), [5]);
 });
 
 test("reader: listed files are exempt from kinds 4 to 6 and counted for 1 and 2", () => {
