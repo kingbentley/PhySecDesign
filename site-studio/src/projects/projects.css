@@ -5,24 +5,24 @@
    rules are in projectsList.css, so that page keeps a stylesheet of its own (its chunk and the
    stylesheet retry of the orchestrator's ruling of 2026-11-30). */
 
-.projects-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 18px;border:0;border-radius:8px;background:#007e73;color:#fff;font-size:15px;font-weight:700}
-.projects-button:hover{background:#006c63}
-.projects-button.secondary{border:1px solid #007e73;background:#fff;color:#005a52}
-.projects-button.secondary:hover{background:#eaf6f1}
-.projects-button:focus-visible{outline:2px solid #007e73;outline-offset:2px}
+.projects-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 18px;border:0;border-radius:var(--radius);background:var(--color-accent);color:var(--color-surface);font-size:15px;font-weight:700}
+.projects-button:hover{background:var(--color-accent-hover)}
+.projects-button.secondary{border:1px solid var(--color-accent);background:var(--color-surface);color:var(--color-accent-text)}
+.projects-button.secondary:hover{background:var(--color-accent-soft)}
+.projects-button:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
 
 /* The Create project form (D-9), in place at the top of the list. */
-.projects-form{align-self:stretch;display:flex;flex-direction:column;gap:14px;padding:16px;border:1px solid #d9e0db;border-radius:10px;background:#fff}
+.projects-form{align-self:stretch;display:flex;flex-direction:column;gap:14px;padding:16px;border:1px solid var(--color-border);border-radius:var(--radius-md);background:var(--color-surface)}
 .projects-field{display:flex;flex-direction:column;gap:6px}
 .projects-field label{font-weight:700}
-.projects-hint{color:#4f5b57;font-size:14px}
-.projects-field input{width:100%;max-width:520px;min-height:44px;padding:0 12px;border:1px solid #6f7c77;border-radius:8px;background:#fff;color:#17231f;font-size:16px}
-.projects-field input[aria-invalid=true]{border:2px solid #b42318}
-.projects-field input:focus-visible{outline:2px solid #007e73;outline-offset:2px}
-.projects-field-error{color:#8a1c12;font-size:14px;font-weight:600}
+.projects-hint{color:var(--color-text-muted);font-size:var(--text-base)}
+.projects-field input{width:100%;max-width:520px;min-height:44px;padding:0 12px;border:1px solid var(--color-control-border);border-radius:var(--radius);background:var(--color-surface);color:var(--color-text);font-size:16px}
+.projects-field input[aria-invalid=true]{border:2px solid var(--color-danger)}
+.projects-field input:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
+.projects-field-error{color:var(--color-danger-text);font-size:var(--text-base);font-weight:600}
 .projects-form-actions{display:flex;flex-wrap:wrap;gap:10px}
 .projects-form-alert:empty{display:none}
-.projects-form-alert p{padding:8px 12px;border:2px solid #b42318;border-radius:8px;background:#fff5f4;color:#8a1c12;font-size:14px;font-weight:600}
+.projects-form-alert p{padding:8px 12px;border:2px solid var(--color-danger);border-radius:var(--radius);background:var(--color-danger-soft);color:var(--color-danger-text);font-size:var(--text-base);font-weight:600}
 @media(max-width:850px){
- .projects-button{min-height:44px}
+ .projects-button{min-height:var(--target-field)}
 }

@@ -2,6 +2,7 @@ import React, { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { X } from '@phosphor-icons/react';
 import PdfPagePicker from '../src/PdfPagePicker.jsx';
+import '../src/theme/tokens.css';
 import '../src/styles.css';
 
 function PickerDialog({file,onImport,onCancel}) {

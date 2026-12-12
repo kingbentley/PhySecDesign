@@ -4,48 +4,48 @@
    when it offers one. The Maps notice (CA-37) sits beside the key field: an information icon and its
    label in status language, never colour alone (standing rule 3). On a phone the notice goes under
    the field and every target is 44 px. */
-.settings-lead,.settings-quiet{max-width:760px;color:#26322e}
-.settings-group{align-self:stretch;display:flex;flex-direction:column;align-items:flex-start;gap:14px;max-width:860px;min-width:0;padding:16px 18px 18px;border:1px solid #d9e0db;border-radius:10px;background:#fff}
-.settings-group h3{font-size:18px;font-weight:700;line-height:1.3}
+.settings-lead,.settings-quiet{max-width:760px;color:var(--color-text-lead)}
+.settings-group{align-self:stretch;display:flex;flex-direction:column;align-items:flex-start;gap:14px;max-width:860px;min-width:0;padding:16px 18px 18px;border:1px solid var(--color-border);border-radius:var(--radius-md);background:var(--color-surface)}
+.settings-group h3{font-size:var(--text-h3);font-weight:700;line-height:1.3}
 .settings-group h3:focus{outline:none}
-.settings-group h3:focus-visible{outline:2px solid #007e73;outline-offset:4px}
-.settings-group-lead{max-width:720px;color:#26322e}
-.settings-key-state{font-weight:600;color:#17231f;overflow-wrap:anywhere}
+.settings-group h3:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset-wide)}
+.settings-group-lead{max-width:720px;color:var(--color-text-lead)}
+.settings-key-state{font-weight:600;color:var(--color-text);overflow-wrap:anywhere}
 
 .settings-field{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0;max-width:100%}
-.settings-field label{font-weight:700;color:#17231f}
-.settings-hint{max-width:640px;color:#36413d;font-size:14px}
-.settings-field input[type=text],.settings-field input[type=url],.settings-field input[type=password],.settings-field select{min-height:40px;padding:0 12px;border:1px solid #6b7671;border-radius:8px;font:inherit;color:#17231f;background:#fff;max-width:100%}
+.settings-field label{font-weight:700;color:var(--color-text)}
+.settings-hint{max-width:640px;color:var(--color-text-secondary);font-size:var(--text-base)}
+.settings-field input[type=text],.settings-field input[type=url],.settings-field input[type=password],.settings-field select{min-height:40px;padding:0 12px;border:1px solid var(--color-control-border-alt);border-radius:var(--radius);font:inherit;color:var(--color-text);background:var(--color-surface);max-width:100%}
 .settings-field input[type=text]:not(.settings-number),.settings-field input[type=url],.settings-field input[type=password]{width:min(480px,100%)}
 .settings-field .settings-number{width:7em}
 .settings-field select{padding:0 10px}
-.settings-field input:focus-visible,.settings-field select:focus-visible{outline:2px solid #007e73;outline-offset:2px}
-.settings-field input[aria-invalid=true]{border-color:#8a1c12;border-width:2px}
+.settings-field input:focus-visible,.settings-field select:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
+.settings-field input[aria-invalid=true]{border-color:var(--color-danger-text);border-width:2px}
 .settings-inline{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.settings-unit{color:#26322e;font-weight:600}
-.settings-check input[type=checkbox]{width:20px;height:20px;accent-color:#007e73}
-.settings-error{color:#8a1c12;font-weight:600;max-width:640px}
-.settings-note{max-width:640px;padding:8px 12px;border-left:4px solid #6a4a00;border-radius:6px;background:#fff8eb;color:#5c4000;font-weight:600}
+.settings-unit{color:var(--color-text-lead);font-weight:600}
+.settings-check input[type=checkbox]{width:20px;height:20px;accent-color:var(--color-accent)}
+.settings-error{color:var(--color-danger-text);font-weight:600;max-width:640px}
+.settings-note{max-width:640px;padding:8px 12px;border-left:4px solid var(--color-warning-border);border-radius:var(--radius-sm);background:var(--color-warning-soft);color:var(--color-warning-text);font-weight:600}
 
 .settings-key{align-self:stretch;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,320px);gap:16px;align-items:start}
-.settings-notice{display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border:1px solid #007e73;border-radius:8px;background:#eaf6f1;color:#004d46;font-size:14px}
+.settings-notice{display:flex;gap:8px;align-items:flex-start;padding:10px 12px;border:1px solid var(--color-accent);border-radius:var(--radius);background:var(--color-accent-soft);color:var(--color-accent-text-strong);font-size:var(--text-base)}
 .settings-notice svg{flex:none;margin-top:1px}
 
 .settings-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .settings-actions .users-button[aria-disabled=true],.settings-status-area .users-button[aria-disabled=true]{opacity:.6;cursor:default}
 .settings-status-area{display:flex;flex-wrap:wrap;align-items:center;gap:10px;max-width:100%}
-.settings-status p{padding:8px 12px;border-radius:8px;background:#eaf6f1;color:#004d46;font-weight:600;overflow-wrap:anywhere}
+.settings-status p{padding:8px 12px;border-radius:var(--radius);background:var(--color-accent-soft);color:var(--color-accent-text-strong);font-weight:600;overflow-wrap:anywhere}
 .settings-hidden,.settings-status:empty{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 
-.settings-dialog{width:min(480px,calc(100vw - 32px));padding:22px;border:1px solid #d9e0db;border-radius:12px;background:#fff;color:#17231f;box-shadow:0 24px 80px #102f2438}
-.settings-dialog::backdrop{background:#17312665}
+.settings-dialog{width:min(480px,calc(100vw - 32px));padding:22px;border:1px solid var(--color-border);border-radius:var(--radius-lg);background:var(--color-surface);color:var(--color-text);box-shadow:var(--shadow-dialog-alt)}
+.settings-dialog::backdrop{background:var(--color-backdrop-alt)}
 .settings-dialog h3{font-size:19px;font-weight:700;line-height:1.3;margin-bottom:8px}
-.settings-dialog p{color:#26322e}
+.settings-dialog p{color:var(--color-text-lead)}
 .settings-dialog-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
 
 @media(max-width:850px){
  .settings-key{grid-template-columns:minmax(0,1fr)}
- .settings-field input[type=text],.settings-field input[type=url],.settings-field input[type=password],.settings-field select{min-height:44px}
+ .settings-field input[type=text],.settings-field input[type=url],.settings-field input[type=password],.settings-field select{min-height:var(--target-field)}
  .settings-check input[type=checkbox]{width:24px;height:24px}
- .settings-check label{display:inline-flex;align-items:center;min-height:44px}
+ .settings-check label{display:inline-flex;align-items:center;min-height:var(--target-field)}
 }

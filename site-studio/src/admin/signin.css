@@ -1,51 +1,51 @@
 /* Sign-in (S-26). White and teal; text at least 4.5:1; 16 px fields; 2 px focus ring; 44 px targets. */
-body.signin-open{min-width:0;background:#fff}
-.signin-page{min-height:100vh;display:flex;color:#17231f;font-size:15px;line-height:1.45}
-.signin-side{flex:1;display:flex;flex-direction:column;justify-content:center;gap:16px;padding:48px 72px;background:#007e73;color:#fff;min-width:0}
+body.signin-open{min-width:0;background:var(--color-surface)}
+.signin-page{min-height:100vh;display:flex;color:var(--color-text);font-size:15px;line-height:1.45}
+.signin-side{flex:1;display:flex;flex-direction:column;justify-content:center;gap:16px;padding:48px 72px;background:var(--color-accent);color:var(--color-surface);min-width:0}
 .signin-brand{display:flex;align-items:center;gap:12px;font-size:26px;font-weight:700}
-.signin-brand svg{background:#fff;border-radius:10px;padding:4px;box-sizing:content-box}
+.signin-brand svg{background:var(--color-surface);border-radius:var(--radius-md);padding:4px;box-sizing:content-box}
 .signin-installation{font-size:20px;font-weight:600;max-width:460px;overflow-wrap:anywhere}
 .signin-tagline{max-width:460px}
-.signin-main{width:560px;flex:none;display:flex;flex-direction:column;justify-content:center;gap:18px;padding:48px 72px;background:#fff;min-width:0}
-.signin-main h1{font-size:28px;font-weight:700;line-height:1.2;overflow-wrap:anywhere}
+.signin-main{width:560px;flex:none;display:flex;flex-direction:column;justify-content:center;gap:18px;padding:48px 72px;background:var(--color-surface);min-width:0}
+.signin-main h1{font-size:var(--text-h1);font-weight:700;line-height:1.2;overflow-wrap:anywhere}
 .signin-main h1:focus{outline:none}
-.signin-main h1:focus-visible{outline:2px solid #007e73;outline-offset:4px}
-.signin-lead,.signin-note{color:#4f5b57}
+.signin-main h1:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset-wide)}
+.signin-lead,.signin-note{color:var(--color-text-muted)}
 .signin-form{display:flex;flex-direction:column;gap:18px}
 .signin-field{display:flex;flex-direction:column;gap:6px;min-width:0}
 .signin-field label{font-weight:600}
-.signin-field input{height:46px;width:100%;padding:0 14px;border:1px solid #6f7c77;border-radius:8px;background:#fff;color:#17231f;font-size:16px}
-.signin-field input[aria-invalid="true"]{border:2px solid #b42318}
-.signin-field-error{color:#b42318;font-weight:600;font-size:14px}
-.signin-field-hint{color:#4f5b57;font-size:14px}
+.signin-field input{height:46px;width:100%;padding:0 14px;border:1px solid var(--color-control-border);border-radius:var(--radius);background:var(--color-surface);color:var(--color-text);font-size:16px}
+.signin-field input[aria-invalid="true"]{border:2px solid var(--color-danger)}
+.signin-field-error{color:var(--color-danger);font-weight:600;font-size:var(--text-base)}
+.signin-field-hint{color:var(--color-text-muted);font-size:var(--text-base)}
 /* The second step's link-style buttons (story 1.5): teal underlined text, 44 px tall targets. */
 .signin-second-actions{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
-.signin-link-button{min-height:44px;padding:0 2px;border:0;background:none;color:#007e73;font-size:16px;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer;text-align:left}
-.signin-link-button:hover{color:#006c63}
-.signin-page input:focus-visible,.signin-page button:focus-visible,.signin-page a:focus-visible,.signin-alert:focus-visible{outline:2px solid #007e73;outline-offset:2px}
-.signin-alert{padding:12px 14px;border:2px solid #b42318;border-radius:8px;background:#fff5f4;color:#8a1c12;font-weight:600}
+.signin-link-button{min-height:44px;padding:0 2px;border:0;background:none;color:var(--color-accent);font-size:16px;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer;text-align:left}
+.signin-link-button:hover{color:var(--color-accent-hover)}
+.signin-page input:focus-visible,.signin-page button:focus-visible,.signin-page a:focus-visible,.signin-alert:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
+.signin-alert{padding:12px 14px;border:2px solid var(--color-danger);border-radius:var(--radius);background:var(--color-danger-soft);color:var(--color-danger-text);font-weight:600}
 .signin-alert-empty{display:none}
-.signin-button{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;border:0;border-radius:8px;background:#007e73;color:#fff;font-size:16px;font-weight:700;text-decoration:none}
+.signin-button{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;border:0;border-radius:var(--radius);background:var(--color-accent);color:var(--color-surface);font-size:16px;font-weight:700;text-decoration:none}
 .signin-main>.signin-button{align-self:flex-start}
-.signin-button:hover{background:#006c63}
-.signin-button[aria-disabled="true"]{cursor:progress;background:#006c63}
+.signin-button:hover{background:var(--color-accent-hover)}
+.signin-button[aria-disabled="true"]{cursor:progress;background:var(--color-accent-hover)}
 /* Signing in again in place (story 1.6, spec 7a1): the session-ended dialog over the app, a
    native dialog opened as a modal, so it is in the browser's top layer above the app's own pop-ups
    (z-index has no effect there). It covers the viewport with an opaque background, and its
    ::backdrop is opaque too, so nothing of the app, My account or a pop-up can be read behind it.
    The z-index (above My account's and the invite panel's 4000) applies only if it could not be
    opened as a modal and is shown as an ordinary overlay. */
-.signin-dialog-backdrop{position:fixed;inset:0;z-index:5000;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;box-sizing:border-box;align-items:flex-start;justify-content:center;padding:64px 16px 16px;background:#eef3f1;overflow-y:auto;color:#17231f;font-size:15px;line-height:1.45}
+.signin-dialog-backdrop{position:fixed;inset:0;z-index:var(--layer-session);width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;box-sizing:border-box;align-items:flex-start;justify-content:center;padding:64px 16px 16px;background:var(--color-backdrop-solid);overflow-y:auto;color:var(--color-text);font-size:15px;line-height:1.45}
 .signin-dialog-backdrop[open]{display:flex}
-.signin-dialog-backdrop::backdrop{background:#eef3f1}
-.signin-dialog{width:100%;max-width:480px;display:flex;flex-direction:column;gap:18px;padding:28px 28px 24px;background:#fff;border:1px solid #d9e0db;border-radius:12px;box-shadow:0 10px 30px #183c2224;min-width:0}
+.signin-dialog-backdrop::backdrop{background:var(--color-backdrop-solid)}
+.signin-dialog{width:100%;max-width:480px;display:flex;flex-direction:column;gap:18px;padding:28px 28px 24px;background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-lg);box-shadow:var(--shadow-card);min-width:0}
 .signin-dialog h2{font-size:24px;font-weight:700;line-height:1.2;overflow-wrap:anywhere}
 .signin-dialog h3{font-size:20px;font-weight:700;line-height:1.25}
 .signin-dialog h2:focus,.signin-dialog h3:focus{outline:none}
-.signin-dialog h2:focus-visible,.signin-dialog h3:focus-visible{outline:2px solid #007e73;outline-offset:4px}
+.signin-dialog h2:focus-visible,.signin-dialog h3:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset-wide)}
 .signin-dialog-body{display:flex;flex-direction:column;gap:18px;min-width:0}
 .signin-dialog-body>.signin-button{align-self:flex-start}
-.signin-dialog input:focus-visible,.signin-dialog button:focus-visible,.signin-dialog .signin-alert:focus-visible{outline:2px solid #007e73;outline-offset:2px}
+.signin-dialog input:focus-visible,.signin-dialog button:focus-visible,.signin-dialog .signin-alert:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
 @media (max-width:900px){
   .signin-dialog-backdrop{padding:16px}
   .signin-dialog{padding:20px 16px}

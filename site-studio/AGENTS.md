@@ -8,6 +8,12 @@ When implementing from a selected generated mock, treat that image as the source
 
 Build app UI in `src/`. Keep `.openai/hosting.json`, `worker/index.js`, `scripts/prepare-sites-build.mjs`, and `tests/sites-worker.test.mjs` intact so the same local prototype can be handed to Sites. Before a Sites handoff, run `npm run build` and `npm run test:sites`; the build must leave `dist/client/index.html`, `dist/server/index.js`, and `dist/.openai/hosting.json`.
 
+## Styles
+
+- Take every colour and shadow from the theme tokens in `src/theme/tokens.css`, and radii, type sizes, the focus ring, target sizes and layers from the token whose role fits the use, never from a token that only happens to have the same value. If the tokens lack a value you need, add a token named for its role. (Standing rule 16, architecture K25.)
+- No stylesheet but `tokens.css` declares a custom property or uses a colour literal or a fallback inside `var()`. `tests/style-tokens.test.mjs` checks this; the prototype's stylesheets are listed there with counts that may only fall. A story that rebuilds a prototype screen converts that screen's stylesheet and removes it from the list.
+- Keep colour literals in JavaScript to what CSS cannot reach: map and canvas drawing, PDF and report output, the QR code, the logo, and the page-load failure message.
+
 ## Product direction
 
 - Preserve the white/teal Site Studio visual direction from ../design-mockups/04-map-overlay-studio.png.
