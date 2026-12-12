@@ -40,11 +40,15 @@ cd <folder> && ls *.css | wc -l && cat *.css | wc -c
 Get-ChildItem <folder>\*.css | Measure-Object -Property Length -Sum | Select-Object Count, Sum
 ```
 
-Then copy:
+Then copy into an empty folder. Do this for both the base and the after build, each time the comparison is run: a rebuild after a CSS change gives a new hashed name, and copied beside the old file the two collapse to one name, so the static check reports an error and the count check fails.
 
 ```
-mkdir -p <this tree>/site-studio/qa/style-equivalence/.out/base-assets
+# Git Bash
+rm -rf <this tree>/site-studio/qa/style-equivalence/.out/base-assets && mkdir -p <this tree>/site-studio/qa/style-equivalence/.out/base-assets
 cp <dir>/site-studio/dist/client/assets/*.css <this tree>/site-studio/qa/style-equivalence/.out/base-assets/
+# PowerShell
+Remove-Item -Recurse -Force <this tree>\site-studio\qa\style-equivalence\.out\base-assets -ErrorAction SilentlyContinue; New-Item -ItemType Directory <this tree>\site-studio\qa\style-equivalence\.out\base-assets | Out-Null
+Copy-Item <dir>\site-studio\dist\client\assets\*.css <this tree>\site-studio\qa\style-equivalence\.out\base-assets\
 ```
 
 Stop every server started in the temporary worktree, then remove it once the copy is checked:
@@ -53,7 +57,7 @@ Stop every server started in the temporary worktree, then remove it once the cop
 git worktree remove --force <dir>
 ```
 
-Build the tree under test (`npm run build` in `site-studio/`) and copy its CSS to `.out/after-assets/` the same way.
+Build the tree under test (`npm run build` in `site-studio/`) and copy its CSS to `.out/after-assets/` the same way (empty the folder first, each time).
 
 ## Running and reading the output
 
@@ -66,6 +70,8 @@ node qa/style-equivalence/static-check.mjs --before qa/style-equivalence/.out/ba
 - The prototype variables are listed with their resolved values in both builds.
 - Sizes are the raw bytes of each file, gzip at level 9 and brotli at its default quality, with totals for each build.
 - The last line is the summary. The exit code is 0 only when there are zero differences and zero errors.
+
+Strings are compared as written: separators (`>`, `+`, `~`, `,`) in selectors are normalised only outside quoted strings, and `var()` inside a quoted string is not resolved.
 
 Known limits: the check sees declared values, not cascade order between files at runtime or what a `::backdrop` inherits. The computed-style comparison below covers those, and the backdrop assertions that specs 3 and 6 (D-12) added to the browser tests cover the exact colours of three backdrops: the session-ended dialog's, the two-step-required dialog's and the Settings Remove key dialog's. The two-step offer's `::backdrop` is compared only by the computed-style capture.
 
@@ -82,8 +88,10 @@ npm run build
 # Git Bash
 STYLE_CAPTURE_OUT=<absolute folder> npx playwright test --config browser-tests/playwright.config.mjs --project chromium --output <scratch folder outside the repository> browser-tests/style-capture.spec.mjs
 # PowerShell
-$env:STYLE_CAPTURE_OUT = "<absolute folder>"; npx playwright test --config browser-tests/playwright.config.mjs --project chromium --output "<scratch folder outside the repository>" browser-tests/style-capture.spec.mjs
+$prior = $env:STYLE_CAPTURE_OUT; try { $env:STYLE_CAPTURE_OUT = "<absolute folder>"; npx playwright test --config browser-tests/playwright.config.mjs --project chromium --output "<scratch folder outside the repository>" browser-tests/style-capture.spec.mjs } finally { if ($null -eq $prior) { Remove-Item Env:STYLE_CAPTURE_OUT -ErrorAction SilentlyContinue } else { $env:STYLE_CAPTURE_OUT = $prior } }
 ```
+
+The PowerShell form puts the variable back as it was afterwards, because a variable left set would make a later `npm run test:browser` in the same session run the capture into that folder.
 
 Use an empty output folder for each run (a file left from an earlier run with another state list would make the comparer report a missing state). The servers start fresh for each run, so the first state (set-up before set-up) is reached on a server whose set-up is still open. The run takes a few minutes. Keep captures under `.out/` (git ignores it) or outside the repository, never in a tracked folder: the base capture is `.out/base/`, its control `.out/base-control/`. `.out/` belongs to one worktree, so a capture another worktree will use is copied to a folder outside the repository, with a SHA-256 manifest beside it, and checked before it is used (Git Bash; the story's spec records where its copy is):
 
@@ -121,7 +129,7 @@ node qa/style-equivalence/compare-computed.mjs --before <dir> --after <dir> [--l
 - Before comparing, the comparer refuses and exits 2 if: `--before` and `--after` are the same real folder; either folder has no state file (`.json`); the two folders do not hold the same file names (it lists every name missing from each side); or a state file is not valid JSON or has no elements. It does not know how many states there should be: it prints `STATES <n> state files in each folder` so the count can be checked by eye.
 - The two folders must hold the same state files, each with the same element paths in the same order (a different element count or path is an error naming the state and the first differing path).
 - Per element and pseudo-element, every property must have the same value. A property present in one capture only is a difference. The five prototype variables must be equal.
-- Left out: `width`, `height`, `inline-size`, `block-size`, `transform-origin`, `perspective-origin` (they follow text and the viewport; the static check covers their declarations), and the entries of the `--leave-out` file, one per line: `state | element path | property  # reason`. `state` is a file's name without `.json` (one width) or without its width (both). A line needs all three fields and a reason. The comparer refuses a file naming `color`, `background-color`, any `border-*-color`, any `outline-*`, `box-shadow`, any `border-*-radius`, `font-size`, `z-index`, `opacity`, `accent-color` or `min-height`: if one of those varies between two captures of one build, the state is fixed or reported, never excused. An entry that matched nothing is noted.
+- Left out: `width`, `height`, `inline-size`, `block-size`, `transform-origin`, `perspective-origin` (they follow text and the viewport; the static check covers their declarations), and the entries of the `--leave-out` file, one per line: `state | element path | property  # reason`. `state` is a file's name without `.json` (one width) or without its width (both). A line needs all three fields and a reason. The comparer refuses a file naming any property whose name is or ends in `color` (`color`, `background-color`, `border-*-color`, `accent-color`, `caret-color`, `-webkit-text-fill-color` and so on), `color-scheme`, `fill`, `stroke`, `fill-opacity`, `stroke-opacity`, `stop-opacity`, `flood-opacity`, `text-shadow`, `filter`, `backdrop-filter`, `background-image`, `border-image-source`, `mask-image` (and `-webkit-mask-image`), `list-style-image`, any `outline-*`, `box-shadow`, any `border-*-width`, `border-*-style` or `border-*-radius`, `font-size`, `z-index`, `opacity` or `min-height`. Non-colour text and size properties such as `letter-spacing`, `word-spacing`, `stroke-width` and `stroke-dasharray` remain allowed. If one of the refused properties varies between two captures of one build, the state is fixed or reported, never excused. An entry that matched nothing is noted.
 - Every difference is printed as `DIFF <state> | <element path> | <property> | before: ... | after: ...`, then a `SUMMARY` line. The exit code is 0 only with zero differences and zero errors (2 for a bad command line, a refused leave-out file or a refused folder, as above).
 
 ### The control and the base capture

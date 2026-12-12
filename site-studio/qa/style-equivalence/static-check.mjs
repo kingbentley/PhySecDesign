@@ -333,8 +333,21 @@ function normaliseValue(value, prop) {
   return spaced.replace(/\u0000/g, () => opaque[index++] ?? "");
 }
 
+// Whitespace and the separators > + ~ , are normalised outside quoted strings only; each quoted
+// string stays byte for byte as written.
 function normaliseSelector(selector) {
-  return normaliseSpaces(selector).replace(/\s*([>+~,])\s*/g, "$1");
+  const strings = [];
+  const joined = splitOpaque(selector)
+    .map((piece) => {
+      if (!("opaque" in piece)) return piece.plain;
+      strings.push(piece.opaque);
+      return "\u0000";
+    })
+    .join("");
+  let index = 0;
+  return normaliseSpaces(joined)
+    .replace(/\s*([>+~,])\s*/g, "$1")
+    .replace(/\u0000/g, () => strings[index++] ?? "");
 }
 
 // Splits at top-level commas, outside brackets, parentheses and strings.
@@ -388,6 +401,16 @@ function resolveValue(value, map, errors, where, stack = []) {
   while (i < value.length) {
     re.lastIndex = i;
     const m = re.exec(value);
+    // text inside a quoted string is copied as written; var() there is not resolved
+    const quote = /["']/.exec(value.slice(i));
+    if (quote && (!m || i + quote.index < m.index)) {
+      const start = i + quote.index;
+      let end = start + 1;
+      while (end < value.length && value[end] !== value[start]) end += value[end] === "\\" ? 2 : 1;
+      out += value.slice(i, end + 1);
+      i = end + 1;
+      continue;
+    }
     if (!m) {
       out += value.slice(i);
       break;

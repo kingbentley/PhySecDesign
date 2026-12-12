@@ -24,19 +24,31 @@ const BUILT_IN_LEFT_OUT = new Set(["width", "height", "inline-size", "block-size
 /**
  * Properties no leave-out entry may name (decisions D-11, review A2): a colour, border, outline,
  * shadow, radius, size, layer or target property that varies in a control run is fixed or reported,
- * never excused.
+ * never excused. Colour properties include every property whose name is or ends in `color`,
+ * `color-scheme`, SVG paint (`fill`, `stroke` and their opacities, `stop-opacity`, `flood-opacity`)
+ * and colour-bearing images, filters and shadows (`background-image`, `border-image-source`,
+ * `mask-image`, `list-style-image`, `filter`, `backdrop-filter`, `text-shadow`). Border properties
+ * are every `border-*-color`, `border-*-width`, `border-*-style` and `border-*-radius`. Names are
+ * matched exactly (anchored).
  */
 const NEVER_LEFT_OUT = [
-  /^color$/,
-  /^background-color$/,
-  /^border-[a-z-]+-color$/,
+  /(^|-)color$/,
+  /^(fill|stroke)(-opacity)?$/,
+  /^(stop|flood)-opacity$/,
+  /^color-scheme$/,
+  /^text-shadow$/,
+  /^(backdrop-)?filter$/,
+  /^background-image$/,
+  /^border-image-source$/,
+  /^(-webkit-)?mask-image$/,
+  /^list-style-image$/,
+  /^border(-[a-z]+)*-(width|style)$/,
   /^outline(-|$)/,
   /^box-shadow$/,
   /^border-[a-z-]+-radius$/,
   /^font-size$/,
   /^z-index$/,
   /^opacity$/,
-  /^accent-color$/,
   /^min-height$/,
 ];
 
@@ -83,7 +95,7 @@ function readLeaveOut(file) {
     }
     const [state, path, property] = fields;
     if (NEVER_LEFT_OUT.some((pattern) => pattern.test(property))) {
-      refused.push(`${file}:${index + 1}: ${property} may never be left out (a colour, border, outline, shadow, radius, size, layer, opacity or target property): ${raw}`);
+      refused.push(`${file}:${index + 1}: ${property} may never be left out (a colour property, including SVG paint and colour-bearing images and shadows, or a border, outline, shadow, radius, size, layer, opacity or target property): ${raw}`);
       return;
     }
     entries.push({ state, path, property, used: 0, line: index + 1 });

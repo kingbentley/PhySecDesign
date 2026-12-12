@@ -1272,6 +1272,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 3.4 merges near-duplicate colours and fixes contrast through token values. Near-duplicates kept apart by story 1.20 include D-2's three (`--color-backdrop-alt`, `--shadow-dialog-alt`, `--color-accent-tint`, the last also the prototype's `--mint`) and `--muted` (`#71807d`); one token per value means a change to `--color-surface` or `--color-accent` moves every role sharing it (white button text, focus ring, borders; D-3); known readings: teal on `--color-accent-soft` 4.48:1, `--muted` 4.13:1 on white. The exact-colour backdrop assertions of D-12 (`session-in-place`, `account`, `two-step-required`, `settings` browser files) change with `--color-backdrop-solid` and `--color-backdrop-alt`.
   owner: story 3.4.
   Status: open, deferred (2026-12-11; D-17 ruled (a), Claude, accepted on Kevin's instruction).
+  update (2026-12-12, story 1.20 pull request 31 review, Codacy on `site-studio/src/admin/signin.css` line 28): still open, widened. Labels on accent-coloured buttons take `--color-surface` because the value is the same white (D-3); give them a role-specific on-accent text token (for example `--color-on-accent`) when story 3.4 adjusts token values, so a change to the surface does not move button text. Not fixed in story 1.20: it adds a token the map does not hold. Claude, accepted on Kevin's instruction.
 
 - source_spec: `_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/decisions.md` (D-1, D-17)
   summary: Story 3.3's status language takes its colours from the success, danger and warning tokens of `src/theme/tokens.css` and adds any it needs (for example the overlap purple) as tokens named for their role.
@@ -1324,3 +1325,15 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Local runs of the computed-style capture stop on a server load failure (`net::ERR_TOO_MANY_RETRIES` on a stylesheet or script chunk) in about half the runs, so a capture takes several attempts from an emptied folder; seen in builds 2 and 7. Story 1.21, which reuses the capture, finds the cause (for example the local server under load) or retries a failed asset load before stopping.
   owner: story 1.21.
   Status: open, deferred (2026-12-12; recorded with the whole-story review fixes).
+
+## Deferred from: story 1.20 pull request 31 review (2026-12-12)
+
+- source_spec: `_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/stories/9-pr-31-round-1.md` (CodeRabbit's additional finding on `site-studio/qa/style-equivalence/static-check.mjs` 456 to 458)
+  summary: The static check compares at-statements (`@import`, `@charset`, `@layer a, b;`) as entries of their own and checks only that `@import` and `@charset` come before every rule; it does not compare where an `@layer` statement stands relative to the layer blocks, and that position decides the layer order. Neither build has an `@layer` today. Add the check (or compare statements and rules in one sequence) when story 1.21 or a later story introduces layers.
+  owner: story 1.21.
+  Status: open, deferred (2026-12-12; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/stories/9-pr-31-round-1.md` (review finding 7)
+  summary: That CI never uploads a QR trace or screenshot from the computed-style capture rests on `.github/workflows/test.yml` never setting `STYLE_CAPTURE_OUT`; nothing enforces it. Add a guard (the capture skips when `CI` is set, or a unit test fails if a workflow names `STYLE_CAPTURE_OUT`) when story 1.21 extends the capture.
+  owner: story 1.21.
+  Status: open, deferred (2026-12-12; low; noted by the round's review, not a reviewer's finding on the pull request).

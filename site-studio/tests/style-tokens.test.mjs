@@ -441,10 +441,11 @@ function failuresOf(rel, a) {
     if (!definedTokens.has(use.name)) failures.push(`${rel}:${use.line}: ${use.name} is not defined in src/${TOKEN_FILE} (refusal kind 3): ${use.text}`);
   }
   if (rel === TOKEN_FILE) return failures;
+  // Kind 4 applies to listed files too (D-18 over D-8).
+  failures.push(...fail(4, "custom property outside the token file", a.customProperties));
   if (!listed) {
     failures.push(...fail(1, "colour literal outside the token file", a.colours));
     failures.push(...fail(2, "var() fallback", a.fallbacks));
-    failures.push(...fail(4, "custom property outside the token file", a.customProperties));
     failures.push(...fail(5, "shadow not taken from a --shadow- token", a.shadows));
     failures.push(...fail(6, "z-index literal above 9, or not a --layer- token", a.layers));
     failures.push(...fail(7, "prototype variable outside a listed stylesheet", prototypeUses(a)));
@@ -528,7 +529,9 @@ function importStatements(source) {
     } else if (c === '"' || c === "'" || c === "`") {
       let j = i + 1;
       while (j < source.length && source[j] !== c) j += source[j] === "\\" ? 2 : 1;
-      code += source.slice(i, j + 1);
+      const literal = source.slice(i, j + 1);
+      // template literals, and strings continued over a line break, never hold a real import
+      code += c === "`" || literal.includes("\n") ? literal.replace(/[^\n]/g, " ") : literal;
       i = j + 1;
     } else {
       code += c;
@@ -577,8 +580,9 @@ function refusals(css, listed = false) {
   const a = analyse(css);
   const out = [];
   for (const use of a.vars) if (!TOKENS_FOR_READER.has(use.name)) out.push({ kind: 3, line: use.line });
+  for (const item of a.customProperties) out.push({ kind: 4, line: item.line, text: item.text });
   if (!listed) {
-    for (const [kind, items] of [[1, a.colours], [2, a.fallbacks], [4, a.customProperties], [5, a.shadows], [6, a.layers], [7, prototypeUses(a)]]) {
+    for (const [kind, items] of [[1, a.colours], [2, a.fallbacks], [5, a.shadows], [6, a.layers], [7, prototypeUses(a)]]) {
       for (const item of items) out.push({ kind, line: item.line, text: item.text });
     }
   }
@@ -657,8 +661,15 @@ test("reader: custom properties, @property, shadows and layers", () => {
   assert.deepEqual(kindsOf("a{box-shadow:initialx}"), [5]);
 });
 
-test("reader: listed files are exempt from kinds 4 to 6 and counted for 1 and 2", () => {
-  assert.deepEqual(kindsOf("a{--x:1px;box-shadow:0 0 1px #fff;z-index:99}", true), []);
+test("reader: listed files are refused custom properties (kind 4, D-18), exempt from kinds 5 and 6, and counted for 1 and 2", () => {
+  assert.deepEqual(kindsOf("a{--x:1px;box-shadow:0 0 1px #fff;z-index:99}", true), [4]);
+  assert.deepEqual(kindsOf("@property --x{syntax:'<length>';inherits:false;initial-value:0px}", true), [4]);
+  assert.deepEqual(kindsOf("a{box-shadow:0 0 1px #fff;z-index:99}", true), []);
+  assert.deepEqual(kindsOf("a{color:var(--teal)}", true), []);
+  // the suite's own path: a listed file is refused a custom property, an unlisted one too
+  assert.equal(failuresOf("styles.css", analyse("a{--x:1px;box-shadow:0 0 1px #fff;z-index:99}")).filter((line) => line.includes("(refusal kind 4)")).length, 1);
+  assert.equal(failuresOf("styles.css", analyse("a{box-shadow:0 0 1px #fff;z-index:99;color:var(--teal)}")).length, 0);
+  assert.equal(failuresOf("not-listed.css", analyse("a{--x:1px}")).filter((line) => line.includes("(refusal kind 4)")).length, 1);
   const a = analyse("a{--x:#fff;box-shadow:0 0 1px #fff;z-index:99}");
   assert.equal(a.colours.length + a.fallbacks.length, 2);
 });
@@ -688,6 +699,12 @@ test("reader: import order is read from real statements only", () => {
   assert.equal(importOrderProblems([{ rel: "a.jsx", source: "import \"../src/styles.css\";\nimport \"../src/theme/tokens.css\";\n" }]).length, 1);
   assert.equal(importOrderProblems([{ rel: "a.jsx", source: "import \"../src/styles.css\";\n" }]).length, 1);
   assert.deepEqual(importOrderProblems([{ rel: "b.jsx", source: "import \"./other.css\";\n" }]), []);
+  // an import line inside a template literal is text, not a statement
+  assert.equal(importOrderProblems([{ rel: "a.jsx", source: "const s = `\nimport \"./theme/tokens.css\";\n`;\nimport \"./styles.css\";\n" }]).length, 1);
+  // the same for a string continued over a line break
+  assert.equal(importOrderProblems([{ rel: "a.jsx", source: "const s = 'a\\\nimport \"./theme/tokens.css\";';\nimport \"./styles.css\";\n" }]).length, 1);
+  // positive control: real statements after a template literal are still found
+  assert.deepEqual(importOrderProblems([{ rel: "a.jsx", source: "const s = `\nsome text\n`;\nimport \"./theme/tokens.css\";\nimport \"./styles.css\";\n" }]), []);
 });
 
 test("the named and system colour lists are complete", () => {

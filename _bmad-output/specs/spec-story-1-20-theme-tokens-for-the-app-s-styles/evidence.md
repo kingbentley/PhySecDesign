@@ -120,7 +120,7 @@ Without the leave-out file the same pair gives `differences 2`: the one property
 
 **Checks in this tree.** `npm run typecheck` clean; `npm test` 1,122 tests, 1,122 passing, 0 failing; `npm run build` clean. Only `browser-tests/style-capture.spec.mjs` was run as a browser file, in `chromium` for captures and in both projects for the skip, always with `--output` to the scratch folder.
 
-**Follow-up (2026-12-11, the orchestrator's ruling on the QR path).** No authenticator key may be written to any file, and the QR path is the key in another form. The capture file now writes the fixed text `left-out-key-derived` as the `d` of the path inside `[data-testid="two-step-qr"]` (that one element; every other path's `d` is still captured). The existing captures were scrubbed, not recaptured: in `12-two-step-setup-1280.json` and `12-two-step-setup-390.json` of `.out/base/`, `.out/base-control/` and the durable copy, that one value was replaced by the same placeholder, so the files are what the changed capture would write (each file was checked to round-trip byte-for-byte through `JSON.parse`/`JSON.stringify` before the change). The SHA-256 manifests were regenerated. The scratch outputs that held the value (trial captures, a comparer output, Playwright traces) were deleted from the session scratchpad. The entry in `leave-out.txt` was removed. Checks after the follow-up:
+**Follow-up (2026-12-11, the orchestrator's ruling on the QR path).** No authenticator key may be written to any file, and the QR path is the key in another form. The capture file now writes the fixed text `left-out-key-derived` as the `d` of the path inside `[data-testid="two-step-qr"]` (that one element; every other path's `d` is still captured). The existing captures were scrubbed, not recaptured: in `12-two-step-setup-1280.json` and `12-two-step-setup-390.json` of `.out/base/`, `.out/base-control/` and the durable copy, that one value was replaced by the same placeholder, so the files are what the changed capture would write (each file was checked to round-trip byte-for-byte through `JSON.parse`/`JSON.stringify` before the change). The SHA-256 manifests were regenerated. The scratch outputs that held the value (trial captures, a comparer output, Playwright traces) were deleted from the session scratchpad. The entry in `leave-out.txt` was removed. This care for traces and screenshots applies to local capture runs only (pull request 31, round 1): CI never sets `STYLE_CAPTURE_OUT` (`.github/workflows/test.yml` runs `npm run test:browser` without it), so every test of the capture file is skipped there and the browser job's failure upload (`test-results/`, `playwright-report/`) holds nothing from state 12. A local run that sets the variable and fails at state 12 can keep a trace or screenshot under `site-studio/test-results/` (git-ignored, never uploaded) or the `--output` folder; delete it after reading. Checks after the follow-up:
 
 ```
 node qa/style-equivalence/compare-computed.mjs --before qa/style-equivalence/.out/base --after qa/style-equivalence/.out/base-control --leave-out qa/style-equivalence/leave-out.txt
@@ -481,3 +481,38 @@ Run at `b6ef153`; the spec 7 commit changes `qa/style-equivalence/README.md` and
   - The kept base capture's SHA-256 manifest was checked before and after: all 56 OK.
 
 **Review.** The workflow's review step ran one Blind Hunter subagent (Opus 5.5, medium effort) on the whole change: 10 findings, 6 patched in one round, the rest rejected or left to the orchestrator; the triage is in spec 8's Review Triage Log. After the patch round, `npm run typecheck` (exit 0) and `npm test` (`ℹ tests 1123`, `ℹ pass 1123`, `ℹ fail 0`) were run again. The capture was not run again, because the patch touched only README text in the capture's area.
+
+## Pull request 31, round 1 (2026-12-12)
+
+Build spec 9 (`stories/9-pr-31-round-1.md`) fixed seven Codacy and CodeRabbit findings, applied the custom-property ruling (D-8 addendum of 2026-12-12) and deferred two findings. Every check below was run by the build session (Opus 5.5, medium effort) after the review's patch round unless it says otherwise; builds and scratch folders were outside the repository.
+
+**Static check, the real builds.** Base `1b92e24` built in a temporary worktree outside the repository; each build's CSS copied into an emptied folder (9 files, 175,654 bytes base; 9 files, 186,585 bytes after, counts and bytes checked against the source):
+
+```
+SUMMARY files 9, entries compared 7558, differences 0, errors 0, prototype variables equal 5 of 5
+```
+
+The tool as it was before this round gives the same line on the same folders. The patch round did not touch `static-check.mjs`.
+
+**Fixes 5 and 6 on scratch folders** (each with the five prototype variables), old tool then new:
+
+| Pair | Before this round | After |
+|---|---|---|
+| `[data-label="A, B"]` against `[data-label="A,B"]` | differences 0, exit 0 | differences 2, exit 1 |
+| `.a > .b` against `.a>.b` | differences 0, exit 0 | differences 0, exit 0 |
+| `--label:Survey`; `content:"var(--label)"` against `content:"Survey"` | differences 0, exit 0 | differences 2, exit 1 (`"var(--label)"` kept as written) |
+| `--label:"Survey"`; `content:var(--label)` against `content:"Survey"` | differences 0, exit 0 | differences 0, exit 0 |
+
+**Fix 2, the comparer** (limit 14), on the kept base capture (56 files, `sha256sum -c` all OK) against a copy of itself in a scratch folder:
+
+```
+SUMMARY states 56, elements 5250, pseudo-elements 242, properties compared 2587012, left out (built in 32952, file 0), differences 0, errors 0
+```
+
+A scratch leave-out line `04-projects-list | html | fill  # scratch proof` is refused (`REFUSED ... fill may never be left out ...`, exit 2); the same line for `letter-spacing` is accepted (`left out (... file 2)`, differences 0, exit 0). After the patch round `filter`, `backdrop-filter`, `mask-image`, `color-scheme`, `stop-opacity`, `border-top-width` and `border-style` are refused (exit 2) and `letter-spacing`, `stroke-width`, `word-spacing` accepted (exit 0).
+
+**Fix 7 planted.** A scratch copy of `tests/style-tokens.test.mjs` with the fix reverted (`code += literal;`) fails the import-order reader test (`actual: 0, expected: 1`); the real file passes 45 of 45.
+
+**Ruling (finding 8).** Before the change, no stylesheet under `src/` other than `src/theme/tokens.css` declared a custom property or `@property` (search of every `.css` file); `npm test` passing after kind 4 was extended to listed files confirms it.
+
+**Checks in this tree.** `npm run typecheck` clean; `npm test` 1,123 tests, 1,123 passing, 0 failing (the new cases are assertions inside existing tests, so the count is unchanged); `npm run build` clean (run before the patch round, which changed no application file). The browser suite and the style capture were not run: no application file or browser test changed.
