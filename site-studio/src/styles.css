@@ -1,5 +1,5 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;450;500;550;600;650;700&display=swap');
-:root{font-family:'DM Sans',Arial,sans-serif;color:#182c2c;background:#fafbf9;font-synthesis:none;font-size:14px;--teal:#007e73;--deep:#006c63;--mint:#e5f3ef;--line:#e1e6e3;--muted:#71807d}
+:root{font-family:'DM Sans',Arial,sans-serif;color:#182c2c;background:#fafbf9;font-synthesis:none;font-size:14px}
 *{box-sizing:border-box}
 body{margin:0;min-width:860px;-webkit-font-smoothing:antialiased}
 button,input,select,textarea{font:inherit}

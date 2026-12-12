@@ -2,7 +2,7 @@
 title: "Story 1.20, spec 1: The token file, its imports and the style test"
 type: 'refactor'
 created: '2026-12-11'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '1b92e24'
 story_key: '1-20-theme-tokens-for-the-app-s-styles'
@@ -110,3 +110,34 @@ Planted cases are made in scratch files or a scratch copy and reverted; none is 
 ## Done looks like
 
 `tokens.css` loaded first on every page, the prototype still teal, `npm test` refusing literals with every file listed at its count, the static check clean against the base, `AGENTS.md` stating the rule.
+
+## Review Triage Log
+
+Review of 2026-12-11 over the diff from `7b53eb0` (the frozen spec; `site-studio/` there is identical to `1b92e24`) to the working tree. Three layers, each on `opus` at medium effort: Blind Hunter (BH, 12 findings), Edge Case Hunter (EC, 12), Verification Gap (VG, 2). 26 findings. Patch round 1 sent to the implementer (`sonnet`). `deferred-work.md` is not edited by this build (the orchestrator's instruction); "defer" items go to the build report instead.
+
+| # | Layer | Finding | Verdict | Route and evidence |
+|---|---|---|---|---|
+| 1 | VG | The font `@import` must stay first in the built `index.css`; only the manual static check sees its position | medium | defer: true (tokens now precede `styles.css`; Vite hoists the `@import` today, checked in `index-*.css`). A build-output test is outside this spec's file list (Ask First); every spec runs the static check, which errors on an `@import` after a rule. |
+| 2 | VG, BH | `static-check.mjs` has no automated test; the planted cases were a one-time run | medium | defer: true. D-10 asks for the planted cases to be shown, not kept; a new `tests/` file is outside the spec's file list (Ask First). |
+| 3 | BH | `tokens.css` keeps the comment "if D-2 is ruled (b) or (c)" after D-2 was ruled (a) | low | reject: the spec requires `token-map.md` section 1 verbatim (D-1); changing it is the map's owner's call. Reported. |
+| 4 | BH | Listed files are not checked for kinds 4 to 6, so they can grow custom properties, shadow and layer literals | low | reject: D-8 exempts listed files from kinds 4 to 6 by ruling. Reported. |
+| 5 | BH, EC | `z-index:auto`/CSS-wide keywords and `box-shadow:initial|unset|revert` are refused | low | reject: D-8's reading rule says exactly this ("neither a plain number of at most 9 nor a lone `var(--layer-…)`"); no Epic 1 file uses those values (grep), so no conversion spec meets it. Reported. |
+| 6 | BH, EC | `NAME_VALUED` misses name-valued properties (grid lines, `container`, timelines, `-webkit-transition`…) | low | patch: direct addition in both files. |
+| 7 | BH | Two copies of the colour tables; `SYSTEM_COLOURS` and the static check's map have no size check | low | reject: unlikely to drift in use and the fix adds a shared module or more cases. |
+| 8 | BH, EC | Import-order case covers only importers of `styles.css`; misses `?query` and dynamic imports | low | reject: D-7 defines the case as importers of `styles.css`; the two real entries are covered. |
+| 9 | EC | A regex literal with a quote before the imports would confuse `importStatements` | low | reject: imports come first in every entry; unlikely, fix is a JS tokenizer. |
+| 10 | BH | The JavaScript colour rule in `AGENTS.md` is not enforced | false | recorded limit 10 (`decisions.md`): review asks. |
+| 11 | BH | Prototype aliases (`var(--teal)`) pass kind 3 in an unlisted or converted file | medium | defer: true; the spec's "Never leave a prototype variable in a converted file" is not machine-checked. A new refusal is not in D-8 (Ask First). Reported for specs 3 to 6 and the orchestrator. |
+| 12 | BH | Dead `inProperty`/`atRule` in `allDecls` | low | patch: delete. |
+| 13 | BH | README's limits name tools not yet in the tree; no command for the copy check | low | patch: say spec 2 and specs 3, 6 add them; give the command. |
+| 14 | BH | `parseStylesheet` drops stray top-level or colon-less pieces silently | low | patch: report each as an error. |
+| 15 | BH, EC | `diffSequences` may allocate up to 100 MB or dump a long region | low | reject: builds hold about 7,500 entries; unlikely. |
+| 16 | EC | `var(` inside a string is resolved by the static check | low | reject: fails loudly (an error) and no build holds it. |
+| 17 | EC | An unhashed CSS name with an 8-character last segment is truncated | low | reject: every file in `dist/client/assets` is hashed by Vite; D-10 fixes the pattern. |
+| 18 | EC | `--json` (or another flag) given without a value is silently ignored | low | patch: refuse a missing value. |
+| 19 | EC | `process.exit` may cut off piped output | low | patch: `process.exitCode`. |
+| 20 | EC | At-statements inside a container lose their path | low | patch: include the path in the entry. |
+
+Patch round 1 (rows 6, 12, 13, 14, 18, 19, 20) applied by the implementer; the build session reran `npm run typecheck`, `npm test` (1,122 pass), the static check (0 differences, 0 errors, base against itself and against the tree) and the planted cases of both tools (each failing, then discarded). `sprint-status.yaml` was not synced (the orchestrator's instruction).
+
+Follow-up round (2026-12-11, the orchestrator's rulings, "Claude, accepted on Kevin's instruction"): row 11 fixed as refusal kind 7 in `tests/style-tokens.test.mjs` (a stylesheet neither listed nor `tokens.css` fails on `var(--teal|--deep|--mint|--line|--muted)`), recorded as an addendum under D-8; row 3 fixed by removing the stale `--mint` comment from `token-map.md` section 1 and `tokens.css` together; rows 1 and 2 accepted as limits 12 and 13 in `decisions.md`. D-14's `AGENTS.md` text does not list the refusals one by one, so it is unchanged.
