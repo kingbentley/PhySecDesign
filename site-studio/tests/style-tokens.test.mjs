@@ -42,16 +42,11 @@ const LISTED = [
   { file: "admin/administration.css", count: 115 },
   { file: "account/account.css", count: 60 },
   { file: "admin/invitation.css", count: 60 },
-  { file: "account-menu.css", count: 37 },
-  { file: "admin/signin.css", count: 32 },
   { file: "admin/settings.css", count: 30 },
   { file: "admin/activity.css", count: 24 },
-  { file: "admin/setup.css", count: 22 },
   { file: "projects/projects.css", count: 20 },
   { file: "projects/projectsList.css", count: 19 },
   { file: "projects/project-page.css", count: 12 },
-  { file: "account/twoStepRequired.css", count: 11 },
-  { file: "admin/resetNotice.css", count: 9 },
 ];
 
 // The token file's contents (token-map.md section 1, written out here on purpose: a changed value

@@ -146,6 +146,33 @@ async function typedName(page) {
   });
 }
 
+/**
+ * The element's own background and its `::backdrop`'s, as `{ element, backdrop }` (story 1.20, D-12).
+ * A `::backdrop` read that answers with the element's own padding is the element's style, not the
+ * backdrop's (the element has padding, its backdrop has none), so it is read as "".
+ */
+const BACKDROP_COLOUR = "rgb(238, 243, 241)";
+async function readBackdropColours(locator) {
+  return locator.evaluate((element) => {
+    const own = getComputedStyle(element);
+    const pseudo = getComputedStyle(element, "::backdrop");
+    return { element: own.backgroundColor, backdrop: pseudo.paddingTop === own.paddingTop ? "" : pseudo.backgroundColor };
+  });
+}
+
+/** Both colours are exactly #eef3f1; WebKit may answer "" for the `::backdrop`, and then only the element is asserted there, with a note on the test and in the output. */
+async function expectBackdropColours(page, locator) {
+  const read = await readBackdropColours(locator);
+  expect(read.element, "the dialog's own background").toBe(BACKDROP_COLOUR);
+  if (read.backdrop === "" && page.context().browser()?.browserType().name() === "webkit") {
+    const description = "WebKit ::backdrop read was empty or equal to the element's own style; only the element's colour asserted";
+    test.info().annotations.push({ type: "D-12", description });
+    console.log(`D-12: ${description}`);
+    return;
+  }
+  expect(read.backdrop, "the dialog's ::backdrop (\"\" = the read matched the element's own padding-top, so it was rejected)").toBe(BACKDROP_COLOUR);
+}
+
 /** The session-ended dialog covers the page with an opaque backdrop, and everything else under the body is inert and hidden. */
 async function expectNothingBehind(page) {
   const found = await page.evaluate(() => {
@@ -164,7 +191,8 @@ async function expectNothingBehind(page) {
     };
   });
   expect(found, "the session-ended dialog's backdrop").not.toBeNull();
-  expect(found.background, "the backdrop is opaque").toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+  expect(found.background, "the backdrop is opaque").toBe(BACKDROP_COLOUR);
+  await expectBackdropColours(page, page.locator('[data-testid="session-ended"]'));
   expect(found.opacity).toBe("1");
   expect(found.covers, "the backdrop covers the viewport").toBe(true);
   expect(found.hits, "every point of the viewport is the dialog's").toEqual(Array(9).fill(true));
