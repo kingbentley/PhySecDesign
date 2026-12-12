@@ -217,3 +217,47 @@ npx playwright test --config browser-tests/playwright.config.mjs --project=webki
 No run was stopped by a failed load or repeated. The existing `font-size: 16px` assertions on the fields (D-5) are among the passing tests.
 
 **Not run here** (CI runs the whole browser suite): the other browser files; the computed-style capture (spec 7).
+
+## Spec 5: Administration and Activity (2026-12-12)
+
+**Tree.** The branch `claude/story-1-20-build-5-6dcfaa`, cut from `story/1.20` at `e248295`, with spec 5's files: `src/admin/administration.css` and `src/admin/activity.css`; `tests/style-tokens.test.mjs` (the two removed from the list).
+
+**Conversion (D-13 (a)).** A throwaway script outside the repository (the implementer's) read `token-map.md` sections 2 and 5 and edited declaration values only, expanding 3- and 4-digit hex before lookup. A second, independent script (the build session's) rebuilt each file from `git show 1b92e24:<file>` and the map, section 5 rows first by file, line, selector and property, then colours by value outside comments, and compared it with the converted file line by line: `administration.css` 213 of 213 lines equal, `activity.css` 54 of 54; every one of the 84 section-5 rows for these files used once; each row's media context checked against the map's Context column; no colour literal, `rgb()`, `var()` fallback, prototype variable or undefined token left. The whole diff was also read against the map. Replacements per file, against the map:
+
+| File | Colours (in shadow, in `var()` fallback) | Shadows | Section 4 `var()` uses | Section 5 rows (literal) |
+|---|---:|---:|---:|---:|
+| `admin/administration.css` | 115 (0, 0) | 0 | 0 | 72 (14) |
+| `admin/activity.css` | 24 (0, 0) | 0 | 0 | 12 (1) |
+
+The colour counts include the focus-ring literals replaced with their whole `outline` value by section 5 (16 in `administration.css`, 2 in `activity.css`). Per value (both scripts agree):
+
+- `administration.css`: `#26322e` 12; `#17231f` 11; `#007e73` 10 (plus 16 in focus rings); `#ffffff` (written `#fff`) 10 to `--color-surface`; `#8a1c12` 7; `#36413d`, `#14532d` 6 each; `#eaf6f1`, `#005a52` 5 each; `#004d46`, `#6b1d14`, `#6b7671` 3 each; `#d9e0db`, `#4f5b57`, `#ecf7ef`, `#6a4a00`, `#fff8eb`, `#5c4000`, `#f2f8f5` 2 each; `#fafbf9`, `#006c63`, `#e1e6e3`, `#fdf1ef` 1 each.
+- `activity.css`: `#8a1c12` 5; `#17231f` 4; `#26322e`, `#ffffff` (written `#fff`), `#eaf6f1`, `#004d46` 2 each; `#d9e0db`, `#6b7671`, `#36413d`, `#fdf1ef` 1 each; `#007e73` 1 (plus 2 in focus rings).
+
+The four narrow-screen `min-height:44px` rows (`administration.css` 90 in `(max-width:720px)`, 201 and 207 in `(max-width:850px)`; `activity.css` 52 in `(max-width:850px)`) take `--target-field` (D-4). The literal rows kept include the 15, 16, 17, 21 and 24 px type sizes (the 24 px `h1` and 21 px brand inside the narrow queries among them) and the 24 px chip and mark heights. No value lacked a map row, and no row looked wrong.
+
+**Static check** against a base build of `1b92e24` (built in a temporary git worktree under the session's scratch folder, its CSS copied to `qa/style-equivalence/.out/base-assets/`, 9 files, 175,654 bytes, the copy's count and bytes checked; the worktree then removed and `git worktree list` checked). The implementer ran it, and the session reran it on its own build of the final tree:
+
+```
+node qa/style-equivalence/static-check.mjs --before qa/style-equivalence/.out/base-assets --after dist/client/assets
+SUMMARY files 9, entries compared 7558, differences 0, errors 0, prototype variables equal 5 of 5
+```
+
+Sizes (raw / gzip / brotli): before 175,654 / 39,492 / 33,666; after 184,952 / 40,607 / 34,669.
+
+**Planted breakage** (the I/O matrix row): `activity.css` 52, the narrow-screen `.activity-field select,.activity-field input{min-height:var(--target-field)}`, changed to `var(--target-desktop)`; after a rebuild the static check gave `DIFF AdministrationPage.css #132` and `#133` (`@media(max-width:850px)`, `.activity-field select` and `.activity-field input`, `min-height` `44px` only in before, `32px` only in after), `differences 4, errors 0`, exit 1. The file was restored from a kept copy and compared byte for byte (`--target-desktop` appears in neither file afterwards); `dist` was rebuilt and the static check rerun at 0, and the independent rebuild still matched every line.
+
+**Checks.** `npm run typecheck` clean; `npm test` 1,122 tests, 1,122 passing, 0 failing, with the two files judged as unlisted; `npm run build` clean.
+
+**Browser files** on the converted build, the eight the spec names, each project alone:
+
+```
+npx playwright test --config browser-tests/playwright.config.mjs --project=chromium <administration, user-detail, user-detail-security, users-links, admin-projects, project-members, membership, activity by full path> --output <scratch>
+199 passed (26.3m)
+npx playwright test --config browser-tests/playwright.config.mjs --project=webkit-iphone <the same eight files> --output <scratch>
+197 passed, 2 skipped (21.1m)
+```
+
+No run was stopped by a failed load or repeated. The two skipped tests are `activity.spec.mjs` 562 and 621, which skip themselves outside `chromium` by design (the iPhone date field is set through its picker). The `[WebServer] TLS handshake failed` lines in the logs are the servers logging browsers that refuse the self-signed certificate, not test failures. The current item's teal left border (`administration.spec.mjs` 515) is among the passing tests.
+
+**Not run here** (CI runs the whole browser suite): the other browser files; the computed-style capture (spec 7).
