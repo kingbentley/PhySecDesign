@@ -2,19 +2,19 @@
    native modals over the mounted page, behind an opaque backdrop in the session-ended dialog's
    colours, so the page beneath (inert while they are open) is not seen. Below the session-ended
    dialog (5000), which takes precedence. */
-.two-step-modal-backdrop{position:fixed;inset:0;z-index:4900;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;box-sizing:border-box;align-items:flex-start;justify-content:center;padding:64px 16px 16px;background:#eef3f1;overflow-y:auto;color:#17231f;font-size:15px;line-height:1.45}
+.two-step-modal-backdrop{position:fixed;inset:0;z-index:var(--layer-modal);width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;box-sizing:border-box;align-items:flex-start;justify-content:center;padding:64px 16px 16px;background:var(--color-backdrop-solid);overflow-y:auto;color:var(--color-text);font-size:15px;line-height:1.45}
 .two-step-modal-backdrop[open]{display:flex}
-.two-step-modal-backdrop::backdrop{background:#eef3f1}
-.two-step-modal{width:100%;max-width:520px;display:flex;flex-direction:column;gap:18px;padding:28px 28px 24px;background:#fff;border:1px solid #d9e0db;border-radius:12px;box-shadow:0 10px 30px #183c2224;min-width:0;text-align:left;white-space:normal}
+.two-step-modal-backdrop::backdrop{background:var(--color-backdrop-solid)}
+.two-step-modal{width:100%;max-width:520px;display:flex;flex-direction:column;gap:18px;padding:28px 28px 24px;background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-lg);box-shadow:var(--shadow-card);min-width:0;text-align:left;white-space:normal}
 .two-step-modal h2{margin:0;font-size:24px;font-weight:700;line-height:1.2;overflow-wrap:anywhere}
 .two-step-modal h3{margin:0;font-size:20px;font-weight:700;line-height:1.25}
 .two-step-modal h2:focus,.two-step-modal h3:focus{outline:none}
-.two-step-modal h2:focus-visible,.two-step-modal h3:focus-visible{outline:2px solid #007e73;outline-offset:4px}
-.two-step-modal-lead,.two-step-modal .invitation-lead{margin:0;color:#36413d}
+.two-step-modal h2:focus-visible,.two-step-modal h3:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset-wide)}
+.two-step-modal-lead,.two-step-modal .invitation-lead{margin:0;color:var(--color-text-secondary)}
 .two-step-modal-steps{display:flex;flex-direction:column;gap:16px;min-width:0}
-.two-step-modal-signout{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding-top:14px;border-top:1px solid #d9e0db}
-.two-step-modal-error{margin:0;color:#9a2b1f;font-weight:600}
-.two-step-modal button:focus-visible,.two-step-modal input:focus-visible{outline:2px solid #007e73;outline-offset:2px}
+.two-step-modal-signout{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding-top:14px;border-top:1px solid var(--color-border)}
+.two-step-modal-error{margin:0;color:var(--color-danger-text-alt);font-weight:600}
+.two-step-modal button:focus-visible,.two-step-modal input:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
 @media(max-width:600px){
   .two-step-modal-backdrop{padding:16px}
   .two-step-modal{padding:20px 16px}
