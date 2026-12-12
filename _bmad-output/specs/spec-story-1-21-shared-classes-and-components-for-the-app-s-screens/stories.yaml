@@ -1,0 +1,88 @@
+- id: "1"
+  title: components.css, its import, and the guards
+  description: >-
+    src/theme/components.css as class-map.md section 1, imported right after the tokens; the style test's focus
+    ratchet and import case, the src/ui boundary test, the shared-class helper, one backdrop-helper module, rule 17 in
+    site-studio/AGENTS.md. Owns criteria 1, 8, 9, 10.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Frozen 2026-12-12 on the rulings; ready-for-dev. Base 8edcf38 unless the brief names another. No element
+    gets a ui- class in this spec. Code-writing subagent Sonnet 5.5, reviewers Opus.
+- id: "2"
+  title: The capture extended and the base captured
+  description: >-
+    The computed-style capture extended with 19 states, DOM and accessibility-tree files and forced states; a DOM
+    comparer; five deferred tool fixes; the base captured twice at 8edcf38 with a zero-difference control. Owns
+    criterion 17.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Frozen 2026-12-12 on the rulings; ready-for-dev. Changes no application file and no existing browser test. Prove forced :focus-visible on the
+    base before relying on it; Ask First if Chromium refuses it.
+- id: "3"
+  title: Field, Message, CardPage, the two hooks and copyText
+  description: >-
+    Six shared parts in src/ui/ as shared-components.md sections 1 to 6, used only where they are drop-ins that keep
+    the DOM; every other copy listed. Owns criteria 4 and 6.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Frozen 2026-12-12 on the rulings; ready-for-dev. JSX only; the DOM comparison may show only added ui- tokens. The product owner's two rules
+    are binding (SPEC.md).
+- id: "4"
+  title: ModalDialog and PanelDialog, and the dialog tests
+  description: >-
+    The two dialog shells, the four dialogs moved onto them with page behaviour left in the pages, and the missing
+    trap, Escape and focus-on-close tests; the approved exception (the invite panel's trap) is not observable at 8edcf38 (D-21).
+    Owns criteria 3, 5, 12, 20.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Frozen 2026-12-12 on the rulings; ready-for-dev. Tests first, on the base, where each passes (D-21). Code-writing
+    subagent Sonnet 5.5 with Opus reviewers (D-22 (a), Kevin's). Settings' Remove key dialog untouched.
+- id: "5"
+  title: Shared classes in the JSX, part A
+  description: >-
+    The class-map.md section 3 and 6 classes added in front of the screen classes in the sign-in, set-up, invitation,
+    recovery, reset, account menu, two-step, My account, invite panel and session-ended files. No stylesheet.
+  spec_checkpoint: false
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Frozen 2026-12-12 on the rulings; ready-for-dev. className values only; DOM comparison shows only the listed ui- tokens; 0 computed
+    differences.
+- id: "6"
+  title: Stylesheets, part A
+  description: >-
+    The moved declarations and the 32 focus rules deleted from seven stylesheets, the listed exception written,
+    their ratchet lines removed and the helper called in their screens' browser files.
+  spec_checkpoint: false
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Frozen 2026-12-12 on the rulings; ready-for-dev. Deletions only, per class-map.md section 4; residuals stay; diff-read each file.
+- id: "7"
+  title: Shared classes in the JSX, part B
+  description: >-
+    The same for Administration, Activity, Settings and the projects pages. No stylesheet.
+  spec_checkpoint: false
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Frozen 2026-12-12 on the rulings; ready-for-dev. className values only; ui-button-busy-dim on exactly the D-4 buttons.
+- id: "8"
+  title: Stylesheets, part B
+  description: >-
+    The moved declarations and 36 focus rules deleted from six stylesheets; the focus ratchet ends with only the
+    exception; the helper called. Owns criteria 2, 7, 14.
+  spec_checkpoint: false
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Frozen 2026-12-12 on the rulings; ready-for-dev. Deletions only, per class-map.md section 4.
+- id: "9"
+  title: Evidence
+  description: >-
+    The full comparison of 47 states against the base, sizes before and after, the helper calls and guards checked,
+    the review question answered. Owns criteria 11, 13, 15, 16, 18, 19, 21.
+  spec_checkpoint: false
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Frozen 2026-12-12 on the rulings; ready-for-dev. Changes no application file or test.
