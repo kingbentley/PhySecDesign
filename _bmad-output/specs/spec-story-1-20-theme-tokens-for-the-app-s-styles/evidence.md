@@ -173,3 +173,47 @@ npx playwright test --config browser-tests/playwright.config.mjs --project=webki
 WebKit did not answer `""` for the `::backdrop`: no test took the fallback (it logs a `D-12:` line and annotates the test, and none appeared), so the session-ended dialog's and the two-step-required dialog's `::backdrop` are asserted at `rgb(238, 243, 241)` in both projects, beside the element's own colour. A run before the patch round gave `113 passed (14.8m)` in `chromium`.
 
 **Not run here** (CI runs the whole browser suite): the spec's other browser files `setup.spec.mjs`, `account-state.spec.mjs`, `pending-input.spec.mjs` and `reset-page.spec.mjs`; the computed-style capture (spec 7).
+
+## Spec 4: My account and the invitation pages (2026-12-11)
+
+**Tree.** The branch `claude/story-1-20-build-4-f5f04c`, cut from `story/1.20` at `9a9b579`, with spec 4's files: `src/account/account.css` and `src/admin/invitation.css`; `tests/style-tokens.test.mjs` (the two removed from the list).
+
+**Conversion (D-13 (a)).** A throwaway script outside the repository (the implementer's) read `token-map.md` sections 2, 3 and 5 and edited declaration values only, expanding 3- and 4-digit hex before lookup. A second, independent script (the build session's) rebuilt each file from `git show 1b92e24:<file>` and the map, declaration by declaration, and compared it with the converted file line by line: `account.css` 91 of 91 lines equal, `invitation.css` 95 of 95; every one of the 87 section-5 rows for these files used once; no colour literal and no prototype variable left. The whole diff was also read against the map. Replacements per file, against the map:
+
+| File | Colours (in shadow, in `var()` fallback) | Shadows | Section 4 `var()` uses | Section 5 rows (literal) |
+|---|---:|---:|---:|---:|
+| `account/account.css` | 60 (1, 0) | 1 | 0 | 39 (12) |
+| `admin/invitation.css` | 60 (1, 0) | 1 | 0 | 48 (17) |
+
+The colour counts include the focus-ring literals replaced with their whole `outline` value by section 5 (3 in `account.css`, 5 in `invitation.css`). Per value (both scripts agree):
+
+- `account.css`: `#ffffff` (written `#fff`) 7 to `--color-surface`; `#d9e0db` 7; `#007e73` 6 (3 in focus rings); `#14532d` 5; `#005a52`, `#17231f`, `#4f5b57`, `#b42318`, `#eaf6f1`, `#f6f8f6` 3 each; `#006c63`, `#36413d`, `#6f7c77`, `#8a1c12` 2 each; `#17231f66`, `#5c4000`, `#6a4a00`, `#7a4d00`, `#ecf7ef`, `#f3faf8`, `#fff5f4`, `#fff8eb` 1 each; `#183c2240` 1 inside the shadow.
+- `invitation.css`: `#007e73` 10 (5 in focus rings); `#ffffff` (written `#fff`) 9 to `--color-surface`; `#b42318` 6; `#17231f`, `#8a1c12` 5 each; `#006c63`, `#4f5b57`, `#d9e0db` 4 each; `#6f7c77` 3; `#14532d`, `#f6f8f6`, `#fff5f4` 2 each; `#005a52`, `#17231f66`, `#eaf6f1` 1 each; `#183c2240` 1 inside the shadow.
+
+Both shadows are `0 18px 48px #183c2240` to `--shadow-dialog`. No value lacked a map row, and no row looked wrong. The literal rows kept include `.two-step-heading`'s 18 px and every 16 px field text (D-5).
+
+**Static check** against a base build of `1b92e24` (built in a temporary git worktree under the session's scratch folder, its CSS copied to `qa/style-equivalence/.out/base-assets/`, 9 files, 175,654 bytes, the copy's count and bytes checked; the worktree then removed and `git worktree list` checked):
+
+```
+node qa/style-equivalence/static-check.mjs --before qa/style-equivalence/.out/base-assets --after dist/client/assets
+SUMMARY files 9, entries compared 7558, differences 0, errors 0, prototype variables equal 5 of 5
+```
+
+Sizes (raw / gzip / brotli): before 175,654 / 39,492 / 33,666; after 182,299 / 40,391 / 34,469.
+
+**Planted breakage** (the I/O matrix row): `.my-account-close`'s `border-radius:var(--radius)` in `account.css` changed to `var(--radius-md)`; after a rebuild the static check gave `DIFF account.css #40 only in before: ... .my-account-close | border-radius | 8px` and `... only in after: ... border-radius | 10px`, `differences 2, errors 0`, exit 1. The file was restored from a kept copy and compared byte for byte; `dist` was rebuilt and the static check rerun at 0.
+
+**Checks.** `npm run typecheck` clean; `npm test` 1,122 tests, 1,122 passing, 0 failing, with the two files judged as unlisted; `npm run build` clean.
+
+**Browser files** on the converted build, the seven the spec names, each project alone:
+
+```
+npx playwright test --config browser-tests/playwright.config.mjs --project=chromium <account, two-step, second-step, invitation, users-invite, recover, reset-page by full path> --output <scratch>
+151 passed (25.6m)
+npx playwright test --config browser-tests/playwright.config.mjs --project=webkit-iphone <the same seven files> --output <scratch>
+151 passed (21.1m)
+```
+
+No run was stopped by a failed load or repeated. The existing `font-size: 16px` assertions on the fields (D-5) are among the passing tests.
+
+**Not run here** (CI runs the whole browser suite): the other browser files; the computed-style capture (spec 7).
