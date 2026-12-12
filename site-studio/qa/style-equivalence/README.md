@@ -67,7 +67,7 @@ node qa/style-equivalence/static-check.mjs --before qa/style-equivalence/.out/ba
 - Sizes are the raw bytes of each file, gzip at level 9 and brotli at its default quality, with totals for each build.
 - The last line is the summary. The exit code is 0 only when there are zero differences and zero errors.
 
-Known limits: the check sees declared values, not cascade order between files at runtime or what a `::backdrop` inherits. The computed-style comparison below covers those, and the backdrop assertions in the browser tests, which specs 3 and 6 (D-12) add, are to cover the three backdrops' exact colours.
+Known limits: the check sees declared values, not cascade order between files at runtime or what a `::backdrop` inherits. The computed-style comparison below covers those, and the backdrop assertions that specs 3 and 6 (D-12) added to the browser tests cover the exact colours of three backdrops: the session-ended dialog's, the two-step-required dialog's and the Settings Remove key dialog's. The two-step offer's `::backdrop` is compared only by the computed-style capture.
 
 ## The computed-style capture and comparer (spec 2, D-11)
 
@@ -85,14 +85,19 @@ STYLE_CAPTURE_OUT=<absolute folder> npx playwright test --config browser-tests/p
 $env:STYLE_CAPTURE_OUT = "<absolute folder>"; npx playwright test --config browser-tests/playwright.config.mjs --project chromium --output "<scratch folder outside the repository>" browser-tests/style-capture.spec.mjs
 ```
 
-Use an empty output folder for each run (a file left from an earlier run with another state list would make the comparer report a missing state). The servers start fresh for each run, so the first state (set-up before set-up) is reached on a server whose set-up is still open. The run takes a few minutes. Keep captures under `.out/` (git ignores it): the base capture is `.out/base/`, its control `.out/base-control/`.
+Use an empty output folder for each run (a file left from an earlier run with another state list would make the comparer report a missing state). The servers start fresh for each run, so the first state (set-up before set-up) is reached on a server whose set-up is still open. The run takes a few minutes. Keep captures under `.out/` (git ignores it) or outside the repository, never in a tracked folder: the base capture is `.out/base/`, its control `.out/base-control/`. `.out/` belongs to one worktree, so a capture another worktree will use is copied to a folder outside the repository, with a SHA-256 manifest beside it, and checked before it is used (Git Bash; the story's spec records where its copy is):
+
+```
+cd <copy> && sha256sum *.json > ../<copy name>.sha256      # once, when the copy is made
+cd <copy> && sha256sum -c ../<copy name>.sha256            # before each use: every line OK
+```
 
 What a capture holds, per state and width:
 
 - Every element in document order with its path (tag names and child indexes from `html`), its computed style (every property, `for (const name of style)`), and, where they exist, its `::before`, `::after` (when `content` is not `none` or `normal`), `::placeholder` (inputs and textareas), `::marker` (list items) and `::backdrop` (an open modal) styles. The `<head>` and the `.leaflet-container` subtree are not captured.
 - Names starting `--` are not captured per element (the token file adds about 68 to every element). The five prototype variables (`--teal`, `--deep`, `--mint`, `--line`, `--muted`) are captured once, from `html`.
 - Before each capture: requests to other hosts (fonts, map tiles) are answered empty, `prefers-reduced-motion` is `reduce`, the mouse is parked at (0, 0) except where a state hovers (the account menu's first item), one control is focused with the Tab key (wide capture only; the focus stays when the page narrows), and the page is still: no running animation and no DOM change for 500 ms.
-- A same-origin `/assets/*.css` request that fails or is answered other than 200 or 304 stops the capture at once and names the file (deferred I1).
+- A same-origin `/assets/*.css` request that fails or is answered other than 200 or 304 stops the capture at once and names the file (deferred I1). Script chunks are not watched; when one failed in story 1.20's runs, the app showed its load-failure page, the state's landmark was not found and the test failed. A stop of either kind is a load failure, not a style difference: empty the output folder and run the whole capture again; never keep or compare a stopped run's files. Under load the local server refuses such requests now and then (`net::ERR_TOO_MANY_RETRIES`), so a capture can take a few attempts. If the same file stops every attempt, check that it is in `dist/client/assets` and is served before calling it a load failure.
 
 The states, in order: 01 set-up page, 02 sign-in, 03 sign-in with a refusal, 04 projects list, 05 create project form, 06 project page ("Project not found", the page's own frame), 07 prototype workspace, 08 account menu (first item hovered), 09 pending-changes notice, 10 sign-out warning, 11 My account, 12 two-step set-up in My account (second step), 13 two-step-required dialog, 14 session-ended dialog, 15 reset notice, 16 Users, 17 a user's detail with its reset-link panel, 18 invite panel, 19 Administration Projects, 20 a project's members, 21 Settings, 22 Remove key dialog, 23 Activity, 24 invitation page, 25 reset-password page, 26 administrator recovery page, 27 two-step offer, 28 second-step sign-in page. Activity is captured before the key is saved for the Remove key dialog, so the capture's own settings changes are not in it.
 

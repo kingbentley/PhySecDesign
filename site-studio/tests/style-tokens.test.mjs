@@ -1,7 +1,7 @@
 // Standing rule 16 and architecture K25 (story 1.20): colours, shadows and layers come from the theme
 // tokens in src/theme/tokens.css. This test reads every stylesheet under src/, refuses what the
-// rule forbids, and holds the prototype's stylesheets (and, until each is converted, Epic 1's) to a
-// recorded count of colour literals that may only fall. Decisions D-8 and D-9 of the story's spec.
+// rule forbids, and holds the prototype's stylesheets to a recorded count of colour literals that
+// may only fall. Decisions D-8 and D-9 of the story's spec.
 // Node's own modules only. STYLE_TOKENS_ROOT names another site-studio root (a scratch copy of
 // src/ and qa/), so a breakage can be planted without touching the repository.
 import assert from "node:assert/strict";

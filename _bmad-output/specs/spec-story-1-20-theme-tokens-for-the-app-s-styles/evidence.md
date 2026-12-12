@@ -311,3 +311,142 @@ npx playwright test --config browser-tests/playwright.config.mjs --project=webki
 After the review's patch to `settings.spec.mjs`, that file was run again whole, each project alone: `--project=chromium` `21 passed (4.2m)`, `--project=webkit-iphone` `21 passed (2.1m)`, with no `D-12` line. No run was stopped by a failed load or repeated. The projects form border, field radius and font size and the Create button background (`projects.spec.mjs` 400–403) are among the passing tests.
 
 **Not run here** (CI runs the whole browser suite): the other browser files; the computed-style capture (spec 7).
+
+## Spec 7: the evidence (2026-12-12)
+
+**Commits.** Base: `1b92e241bdd98dd62c499eb0785a09ab516b9fbe` (`1b92e24`, `develop`, story 1.15 merged). Tree under test: the branch `claude/story-1-20-build-7-0346f7`, cut from `story/1.20` at `b6ef153a44f39f5f3dfb8863a3bd5009e85bb9c9` (`b6ef153`, builds 1 to 6 merged). Spec 7 changes no stylesheet and no application file, so every run below is of the application at `b6ef153`, except the planted-difference capture, which ran on a temporarily changed `tokens.css` (described with it); the spec 7 commit adds this section, corrections to `qa/style-equivalence/README.md` and one comment in `tests/style-tokens.test.mjs`. All runs were made by the build session itself (no implementation subagent: the spec is running and recording).
+
+**Base build.** `git worktree add --detach <session scratch folder>\base-1b92e24 1b92e24`, then `npm ci` and `npm run build` in its `site-studio/`. Its `dist/client/assets/*.css` (9 files, 175,654 bytes) were copied to `site-studio/qa/style-equivalence/.out/base-assets/` (9 files, 175,654 bytes; the SHA-256 of every file equal to the source's). After the harness read (below) the worktree was removed with `git worktree remove --force`; `git worktree list` no longer shows it and its folder is gone. The tree's own build (`npm ci`, `npm run build`) was copied to `.out/after-assets/` the same way (9 files, 186,585 bytes).
+
+### Static check (criteria 10, 12, 14)
+
+```
+node qa/style-equivalence/static-check.mjs --before qa/style-equivalence/.out/base-assets --after qa/style-equivalence/.out/after-assets --json qa/style-equivalence/.out/summary.json
+SUMMARY files 9, entries compared 7558, differences 0, errors 0, prototype variables equal 5 of 5
+```
+
+Exit 0. The five variables resolve, in both builds, to `--teal` `rgba(0,126,115,255)`, `--deep` `rgba(0,108,99,255)`, `--mint` `rgba(229,243,239,255)`, `--line` `rgba(225,230,227,255)`, `--muted` `rgba(113,128,125,255)`. The base against itself: `SUMMARY files 9, entries compared 7558, differences 0, errors 0, prototype variables equal 5 of 5`. After the planted difference below was reverted and the tree rebuilt (the same nine hashed file names as before), `.out/after-assets/` was emptied and copied again from the new `dist/client/assets` (9 files, 186,585 bytes), and the check was run again: the same summary, 0 differences.
+
+**CSS sizes** (bytes; raw, gzip level 9, brotli default quality; as the static check prints them):
+
+| File | Base raw | Base gzip | Base brotli | After raw | After gzip | After brotli |
+|---|---:|---:|---:|---:|---:|---:|
+| `AdministrationPage.css` | 19,597 | 3,289 | 2,846 | 22,849 | 3,370 | 2,929 |
+| `CreateProjectForm.css` | 1,438 | 529 | 417 | 1,836 | 566 | 453 |
+| `ProjectPage.css` | 1,562 | 548 | 415 | 1,799 | 582 | 455 |
+| `ProjectsPage.css` | 2,103 | 725 | 574 | 2,502 | 772 | 614 |
+| `SetupPage.css` | 2,586 | 848 | 680 | 2,995 | 875 | 719 |
+| `TwoStepRequiredDialog.css` | 1,592 | 617 | 491 | 1,783 | 636 | 499 |
+| `account.css` | 6,362 | 1,579 | 1,324 | 7,544 | 1,624 | 1,378 |
+| `index.css` | 133,463 | 29,789 | 25,615 | 137,187 | 30,537 | 26,253 |
+| `invitation.css` | 6,951 | 1,568 | 1,304 | 8,090 | 1,628 | 1,368 |
+| **Total (9 files)** | **175,654** | **39,492** | **33,666** | **186,585** | **40,590** | **34,668** |
+
+The story adds 10,931 bytes raw (+6.2%), 1,098 gzip (+2.8%) and 1,002 brotli (+3.0%). **The token file's own size:** `src/theme/tokens.css` is 3,193 bytes raw, 1,235 gzip, 1,042 brotli as a source file (with its comments); built, its rule (`:root,::backdrop{…}`, directly after the font `@import` at the start of `index.css`) is 2,000 bytes raw, 733 gzip, 643 brotli measured alone. The rest of the growth comes from the 13 converted stylesheets, where `var(--…)` names are longer than the literals they replace, less the five declarations `styles.css` lost; it was not measured rule by rule.
+
+### The kept base capture
+
+Spec 2's base capture of `1b92e24` was used from its durable copy, `C:\Users\Kevin\AppData\Roaming\Claude\side-session-notes\local_f1ffae76-ec6d-4b17-84ee-06a1cf7cd849\story-1-20-base-capture-1b92e24\` (56 files, 22,780,076 bytes), checked first against its manifest, read only and not changed:
+
+```
+cd <that folder> && sha256sum -c ../story-1-20-base-capture-1b92e24.sha256
+```
+
+56 lines `OK`, none failing, exit 0.
+
+### Computed-style capture and comparison (criterion 13; supports 1, 3, 8)
+
+```
+npm run build
+STYLE_CAPTURE_OUT=<this tree>/site-studio/qa/style-equivalence/.out/after npx playwright test --config browser-tests/playwright.config.mjs --project chromium --output <session scratch folder> browser-tests/style-capture.spec.mjs
+node qa/style-equivalence/compare-computed.mjs --before <the kept base capture> --after qa/style-equivalence/.out/after --leave-out qa/style-equivalence/leave-out.txt
+```
+
+The capture took **three attempts**, each into an emptied folder: attempt 1 was stopped at state 08 by the stylesheet watcher (`The stylesheet /assets/CreateProjectForm-D_hiLXqU.css failed (net::ERR_TOO_MANY_RETRIES)`; `1 failed, 18 did not run, 5 passed (1.1m)`), attempt 2 at a later state (`The stylesheet /assets/AdministrationPage-DoArfvSq.css failed (net::ERR_TOO_MANY_RETRIES)`; `1 failed, 9 did not run, 14 passed (1.8m)`), attempt 3 passed (`24 passed (2.7m)`, 56 files). Both stops are read as load failures, the kind spec 2's control met: each named file loaded in the other attempts (the build was not changed between them), and the stop came from the stylesheet watcher, not from a comparison. No server log was kept, so the cause inside the server is not shown. Neither run's files were kept or compared.
+
+```
+SUMMARY states 56, elements 5250, pseudo-elements 242, properties compared 2587012, left out (built in 32952, file 0), differences 0, errors 0
+```
+
+Exit 0; all 56 state files present (28 states at 1280 and 390), with the same 5,250 elements and 242 pseudo-elements as the base, including the `::backdrop`s of states 13, 14 and 22 (criterion 8's two dialogs and the Settings dialog of D-12) and of the two-step offer (27). **Left-out list:** `leave-out.txt` has no entries; only the comparer's built-in `width`, `height`, `inline-size`, `block-size`, `transform-origin` and `perspective-origin` were left out. **States not captured:** none.
+
+The new capture's files are not byte-identical to the base's in ten files (states 16, 18, 19, 20 and 23, both widths; 22,780,053 bytes in all against 22,780,076). A field-by-field reading of all 56 pairs found every difference in `width`, `inline-size`, `transform-origin` and `perspective-origin` (160 values each) and nowhere else: no other property, pseudo-element or top-level field differs. These are built-in left-out properties, which follow text. Every element that differs is a table or a part of one (its caption, head, body, rows and cells): in states 16 and 18 the Users table's seventh column, "Last sign-in"; in 19 the Administration Projects table, whose columns include "Created"; in 20 the members table's "Email" and "Added" columns; in 23 the Activity table, whose first column is "Time". Each of these tables has a date or time column, whose text differs between the base run (2026-12-11) and this one (2026-12-12), and the browser's automatic table layout shares the width between the columns. The text itself is not captured, so the date is the inferred cause; every other property of these elements (padding, borders, colours, fonts, display) was compared and equal.
+
+**The QR path.** In the new capture's `12-two-step-setup-1280.json` and `12-two-step-setup-390.json` the QR code path's `d` is the placeholder `left-out-key-derived` (once in each file), and no `path(…)` value in either file is longer than an icon's: no key-derived path was written.
+
+### Limit 14: the comparer shown working
+
+**Control.** A second capture of the same tree into `.out/after-control/` took **two attempts** (attempt 1 stopped by `The stylesheet /assets/CreateProjectForm-D_hiLXqU.css failed (net::ERR_TOO_MANY_RETRIES)`, `1 failed, 5 did not run, 18 passed (2.1m)`; attempt 2 `24 passed (2.6m)`):
+
+```
+node qa/style-equivalence/compare-computed.mjs --before qa/style-equivalence/.out/after --after qa/style-equivalence/.out/after-control --leave-out qa/style-equivalence/leave-out.txt
+SUMMARY states 56, elements 5250, pseudo-elements 242, properties compared 2587012, left out (built in 32952, file 0), differences 0, errors 0
+```
+
+Exit 0.
+
+**Planted difference.** One wrong token value, made as a temporary edit: `src/theme/tokens.css` line 25, `--color-accent: #007e73;` changed to `#007e74` (the file was first copied to the session scratch folder). The tree was rebuilt and captured into `.out/after-plant/` (first attempt, `24 passed (2.6m)`), then compared:
+
+```
+node qa/style-equivalence/compare-computed.mjs --before qa/style-equivalence/.out/after --after qa/style-equivalence/.out/after-plant --leave-out qa/style-equivalence/leave-out.txt
+SUMMARY states 56, elements 5250, pseudo-elements 242, properties compared 2587012, left out (built in 32952, file 0), differences 9515, errors 0
+```
+
+Exit 1, with differences in all 56 state files, for example `DIFF 01-setup-1280.json | html | --teal | before: #007e73 | after: #007e74` and `DIFF 01-setup-1280.json | html/body[1]/div[0]/div[0]/header[0] | border-block-end-color | before: rgb(0, 126, 115) | after: rgb(0, 126, 116)`. The properties reported: `--teal` (56), `accent-color`, `background-color`, every `border-*-color`, `caret-color`, `color`, `column-rule-color`, `fill`, `outline-color`, `row-rule-color`, `text-decoration-color`, `text-emphasis-color`, `-webkit-text-fill-color` and `-webkit-text-stroke-color`. The file was restored from the kept copy (`cmp` identical; `#007e74` appears 0 times in it), the tree rebuilt (the same nine CSS file names as the captured build, 186,585 bytes), the static check rerun at 0 (above), and `git status` showed only this spec's intended edits.
+
+### The PDF harness (limit 5; criteria 1 and 3)
+
+Under `npm run dev -- --port <port> --strictPort` (this tree on 5191, then the base worktree on 5192, one at a time), a Playwright Chromium script (in the session scratch folder, not committed; requests to other hosts answered empty) opened `/qa/pdf-import-harness.html`, waited for the "Open 9-page packet" button, and read `getComputedStyle(document.documentElement).getPropertyValue(name)` for the five variables and the computed colours of that button, `button.button.primary` "Open 9-page packet", which `styles.css` styles with `.button.primary{background:var(--teal);color:white;border:1px solid var(--teal)}`. The dev server and the one element are the spec's own method for limit 5 (the harness is not part of `npm run build`). The read, in the page:
+
+```
+const root = getComputedStyle(document.documentElement);
+["--teal", "--deep", "--mint", "--line", "--muted"].map((name) => root.getPropertyValue(name).trim());
+const button = [...document.querySelectorAll("button.button.primary")].find((b) => b.textContent.includes("Open 9-page packet"));
+const style = getComputedStyle(button); [style.backgroundColor, style.borderTopColor, style.color];
+```
+
+
+| Value | Base `1b92e24` | This tree |
+|---|---|---|
+| `--teal` | `#007e73` | `#007e73` |
+| `--deep` | `#006c63` | `#006c63` |
+| `--mint` | `#e5f3ef` | `#e5f3ef` |
+| `--line` | `#e1e6e3` | `#e1e6e3` |
+| `--muted` | `#71807d` | `#71807d` |
+| button `background-color` | `rgb(0, 126, 115)` | `rgb(0, 126, 115)` |
+| button `border-top-color` | `rgb(0, 126, 115)` | `rgb(0, 126, 115)` |
+| button `color` | `rgb(255, 255, 255)` | `rgb(255, 255, 255)` |
+
+Equal in every row. Each server was stopped with its whole process tree (vite, esbuild and workerd) after its read, and nothing was left listening on either port.
+
+### Diff check (criterion 9)
+
+```
+git diff --stat 1b92e24..HEAD -- site-studio
+29 files changed, 3046 insertions(+), 345 deletions(-)
+```
+
+Run at `b6ef153`; the spec 7 commit changes `qa/style-equivalence/README.md` and `tests/style-tokens.test.mjs` again, both already in the list. The 29 files are exactly those of specs 1 to 6 in SPEC.md's file list: `.gitignore`, `AGENTS.md`, `src/theme/tokens.css`, `src/main.jsx`, `qa/pdf-import-harness.jsx`, `src/styles.css`, `tests/style-tokens.test.mjs`, `qa/style-equivalence/static-check.mjs`, `README.md`, `compare-computed.mjs` and `leave-out.txt`, `browser-tests/style-capture.spec.mjs`, the 13 converted stylesheets, and the four browser files with D-12's backdrop assertions (`account`, `session-in-place`, `two-step-required`, `settings`). The only `.js`/`.jsx` files changed are `src/main.jsx` (`import "./theme/tokens.css";` and its one comment line) and `qa/pdf-import-harness.jsx` (`import '../src/theme/tokens.css';`). `git diff --name-only 1b92e24..HEAD -- site-studio/server site-studio/shared site-studio/deploy` lists nothing. No JavaScript colour was converted.
+
+**The orchestrator's ruling on the style test's comment.** The spec's "Never: edit … a test" has one exception, ruled by the orchestrator for this build: the header comment of `tests/style-tokens.test.mjs` (lines 3 to 4) said the test holds "the prototype's stylesheets (and, until each is converted, Epic 1's)" to a count; since spec 6 no Epic 1 stylesheet is listed, so the parenthesis was removed. Comment only; no code or assertion changed.
+
+### Checks
+
+- `npm run typecheck`: exit 0, no output from `tsc`.
+- `npm test`: `tests 1122`, `pass 1122`, `fail 0`, `skipped 0`.
+- `npm run build`: exit 0 (`✓ built`, `Prepared Sites build`).
+- `npm run test:server` (first run for this story): `Test Files 88 passed (88)`, `Tests 1461 passed (1461)`.
+- Browser files: only `browser-tests/style-capture.spec.mjs`, in `chromium`, for the captures above. The whole browser suite runs in CI on the pull request.
+
+**Where the captures are kept** (git-ignored, in this worktree): `site-studio/qa/style-equivalence/.out/after/` (the comparison, 56 files, 22,780,053 bytes), `.out/after-control/` (56 files, 22,780,053 bytes) and `.out/after-plant/` (the planted build's, 56 files, 22,780,053 bytes); the CSS copies in `.out/base-assets/` and `.out/after-assets/`, and `.out/summary.json`. None is committed.
+
+### Summary for the pull request
+
+> **Story 1.20 changes nothing on screen.** Against a production build of `1b92e24`, the finished tree (`b6ef153` plus documentation and one comment in the style test):
+>
+> - **Static check:** `SUMMARY files 9, entries compared 7558, differences 0, errors 0, prototype variables equal 5 of 5`.
+> - **Computed styles** in desktop Chromium, 28 states at 1280 and 390 px, against spec 2's base capture: `SUMMARY states 56, elements 5250, pseudo-elements 242, properties compared 2587012, left out (built in 32952, file 0), differences 0, errors 0`. No left-out entries; no state uncaptured. The capture took three attempts (two stopped on a local stylesheet load failure, never compared); ten files differ from the base only in table column widths, which the comparer leaves out and which follow the date shown. A control capture of the same tree gave 0 differences; one planted wrong token (`--color-accent` `#007e74`) gave 9,515 differences in all 56 files, exit 1.
+> - **PDF harness** (under `npm run dev`, as limit 5 sets out): the five prototype variables and the primary button's colours equal on the base and the tree.
+> - **Built CSS:** 175,654 to 186,585 bytes raw (+6.2%), 39,492 to 40,590 gzip (+2.8%), 33,666 to 34,668 brotli (+3.0%); the token rule is 2,000 bytes raw built.
+> - **Diff:** only the planned files; JavaScript changes are the two token imports; nothing under `server/`, `shared/` or `deploy/`.
+> - `npm run typecheck`, `npm test` (1,122 passing), `npm run test:server` (1,461 passing) and `npm run build` green.
