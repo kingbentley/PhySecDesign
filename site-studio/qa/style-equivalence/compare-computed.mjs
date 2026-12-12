@@ -7,8 +7,15 @@
 // What is compared: the same set of state files; per state, the same element paths in the same
 // order; per element and pseudo-element, the same value for every property except the left-out
 // ones; and the five prototype variables read from `html`. A property present in one capture and
-// not in the other is a difference. Exit code 0 only with zero differences and no error.
-import { readFileSync, readdirSync, statSync } from "node:fs";
+// not in the other is a difference. Exit code 0 only with zero differences and no error, 1 with a
+// difference or an error, 2 for a bad command line, a refused leave-out file or a refused folder.
+//
+// Refused before any comparison, with a line starting `REFUSED` and exit code 2: both folders are
+// the same real folder; either folder holds no `.json` state file; the two folders do not hold the
+// same set of file names (every missing name is listed, per side); a state file is not valid JSON
+// or its `elements` is not a non-empty array. The number of states is not fixed here (the capture
+// spec holds the list): it prints `STATES <n> state files in each folder` and compares them.
+import { readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 /** Properties whose value follows text or the viewport; the static check covers their declarations. */
@@ -124,16 +131,58 @@ for (const entry of leaveOut) {
   leaveOutIndex.set(key, entry);
 }
 
+function refuse(message) {
+  console.error(`REFUSED ${message}`);
+  process.exit(2);
+}
+
+/** Refuses before any comparison: same folder, no states, different file sets, unreadable or empty state files. */
+function checkFolders(beforeDir, afterDir, beforeStates, afterStates) {
+  let one;
+  let two;
+  try {
+    // The native call gives the folder's real case on Windows, so E:\cap\A and e:\CAP\a are one folder.
+    one = realpathSync.native(beforeDir);
+    two = realpathSync.native(afterDir);
+  } catch (error) {
+    refuse(`a folder cannot be resolved: ${error.message}`);
+  }
+  if (one === two) refuse(`--before and --after are the same folder (${one}): a capture compared with itself proves nothing`);
+  if (beforeStates.length === 0) refuse(`no state file (.json) in --before ${beforeDir}`);
+  if (afterStates.length === 0) refuse(`no state file (.json) in --after ${afterDir}`);
+  const missingAfter = beforeStates.filter((name) => !afterStates.includes(name));
+  const missingBefore = afterStates.filter((name) => !beforeStates.includes(name));
+  if (missingAfter.length > 0 || missingBefore.length > 0) {
+    const lines = [];
+    if (missingAfter.length > 0) lines.push(`missing from --after ${afterDir}: ${missingAfter.join(", ")}`);
+    if (missingBefore.length > 0) lines.push(`missing from --before ${beforeDir}: ${missingBefore.join(", ")}`);
+    refuse(`the two folders do not hold the same state files; ${lines.join("; ")}`);
+  }
+  const bad = [];
+  for (const [directory, names] of [[beforeDir, beforeStates], [afterDir, afterStates]]) {
+    for (const name of names) {
+      let data;
+      try {
+        data = load(directory, name);
+      } catch (error) {
+        bad.push(`${join(directory, name)} is not readable JSON (${error.message})`);
+        continue;
+      }
+      if (!Array.isArray(data?.elements) || data.elements.length === 0) bad.push(`${join(directory, name)} has no elements (elements is not a non-empty array)`);
+    }
+  }
+  if (bad.length > 0) refuse(bad.join("; "));
+}
+
 const errors = [];
 const differences = [];
 const totals = { states: 0, elements: 0, pseudo: 0, compared: 0, builtIn: 0, fromFile: 0 };
 
 const beforeStates = listStates(options.before);
 const afterStates = listStates(options.after);
-const everyState = [...new Set([...beforeStates, ...afterStates])].sort();
-if (beforeStates.length === 0 && afterStates.length === 0) {
-  errors.push(`ERROR no state file (.json) found in either folder: ${options.before} and ${options.after}`);
-}
+checkFolders(options.before, options.after, beforeStates, afterStates);
+console.log(`STATES ${beforeStates.length} state files in each folder`);
+const everyState = beforeStates;
 
 /** Records a difference line. */
 function differ(state, path, property, before, after) {
@@ -181,12 +230,6 @@ function compareStyles(name, path, before, after, beforeNames, afterNames) {
 }
 
 for (const name of everyState) {
-  const inBefore = beforeStates.includes(name);
-  const inAfter = afterStates.includes(name);
-  if (!inBefore || !inAfter) {
-    errors.push(`ERROR state file ${name} is missing from ${inBefore ? options.after : options.before}`);
-    continue;
-  }
   totals.states += 1;
   const before = load(options.before, name);
   const after = load(options.after, name);

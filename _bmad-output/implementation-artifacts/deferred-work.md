@@ -1277,3 +1277,50 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 3.3's status language takes its colours from the success, danger and warning tokens of `src/theme/tokens.css` and adds any it needs (for example the overlap purple) as tokens named for their role.
   owner: story 3.3.
   Status: open, deferred (2026-12-11; D-17 ruled (a), Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.20 whole-story review (2026-12-12)
+
+- source_spec: `_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/stories/8-whole-story-review-fixes.md` (whole-story review N-1)
+  summary: The style guard `tests/style-tokens.test.mjs` misses colours inside a quoted or base64 `data:` URI, `.pcss` files, stylesheets outside `src/` pulled in by `@import` or from a `.jsx`, a `--x:{}` block value (any `var(--x)` still fails), escaped identifiers such as `\72 ed`, and vendor colour keywords that do not end in `color` (`-webkit-activelink`, `-moz-hyperlinktext`, `-moz-activehyperlinktext`, `-moz-visitedhyperlinktext`, `-moz-field`, `-moz-fieldtext`, `-moz-dialog`, `-moz-dialogtext`, `-moz-cellhighlight`, `-moz-buttonhoverface` and others, and `-apple-system-*`; F-4 refuses only `-webkit-`/`-moz-` identifiers ending in `color`, `-webkit-link` and `-webkit-text`). None occurs in the tree today; story 1.21 adds shared stylesheets and closes the gaps it needs.
+  owner: story 1.21.
+  Status: open, deferred (2026-12-12; noted by the whole-story review, not this story's to fix).
+
+- source_spec: `_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/stories/8-whole-story-review-fixes.md` (whole-story review N-2)
+  summary: The style test's import-order case checks only entries that import `styles.css`; today `main.jsx` and the PDF harness are the only entries and both are covered, but a future entry that imports a page stylesheet without `styles.css` would pass without the token import.
+  owner: story 1.21.
+  Status: open, deferred (2026-12-12; noted by the whole-story review, not this story's to fix).
+
+- source_spec: `_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/stories/8-whole-story-review-fixes.md` (whole-story review N-3)
+  summary: The comparer's `NEVER_LEFT_OUT` set in `qa/style-equivalence/compare-computed.mjs` misses `fill`, `stroke`, `caret-color`, `text-decoration-color`, `text-shadow`, `background-image` and others; `leave-out.txt` has no entries, so nothing is excused today. Widen it when story 1.21 extends the tools (D-15).
+  owner: story 1.21.
+  Status: open, deferred (2026-12-12; noted by the whole-story review, not this story's to fix).
+
+- source_spec: `_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/stories/8-whole-story-review-fixes.md` (whole-story review N-4)
+  summary: The comparer ignores the viewport stored in each capture file, and nothing records the browser version or commit; the static check normalises only `rgb`/`hsl` and keys custom properties by name alone, so scoped or `@media` token overrides (a theme) would be refused. Matters when story 3.4 or a theme changes token values.
+  owner: story 3.4.
+  Status: open, deferred (2026-12-12; noted by the whole-story review, not this story's to fix).
+
+- source_spec: `_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/stories/8-whole-story-review-fixes.md` (whole-story review N-5)
+  summary: `browser-tests/style-capture.spec.mjs` writes into an output folder it does not empty, so a failed run can leave stale files from an earlier one; the README asks for an emptied folder per run, and F-6's refusals catch a missing or empty state but not a stale one. Empty or refuse a non-empty folder when story 1.21 extends the capture.
+  owner: story 1.21.
+  Status: open, deferred (2026-12-12; noted by the whole-story review, not this story's to fix).
+
+- source_spec: `_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/stories/8-whole-story-review-fixes.md` (whole-story review N-6)
+  summary: The D-12 backdrop assertions do not check `:modal`; the three dialogs fall back to `setAttribute('open','')` if `showModal()` throws (`main.jsx`, `TwoStepRequiredDialog.jsx`, `SettingsPage.jsx`). Add `expect(element.matches(":modal")).toBe(true)` in the shared backdrop helper, and consider making the Settings WebKit fallback a hard assertion, since WebKit reads the exact value.
+  owner: story 1.21.
+  Status: open, deferred (2026-12-12; noted by the whole-story review, not this story's to fix).
+
+- source_spec: `_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/stories/8-whole-story-review-fixes.md` (whole-story review N-7)
+  summary: No browser test asserts the exact colour of `--color-backdrop` (`#17231f66`: My account, the invitation panel); criterion 8 names only the two opaque backdrops and the computed capture covers these states. Add the assertion when story 3.4 changes backdrop values.
+  owner: story 3.4.
+  Status: open, deferred (2026-12-12; noted by the whole-story review, not this story's to fix).
+
+- source_spec: `_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/stories/8-whole-story-review-fixes.md` (whole-story review N-8)
+  summary: In the computed-style capture, Tab is pressed at 1280 px only and the focus carries over to the 390 px capture of the same state; recorded in `evidence.md` as the build's reading. Decide whether the narrow capture should focus on its own when story 1.21 extends the capture.
+  owner: story 1.21.
+  Status: open, deferred (2026-12-12; noted by the whole-story review, not this story's to fix).
+
+- source_spec: `_bmad-output/specs/spec-story-1-20-theme-tokens-for-the-app-s-styles/stories/8-whole-story-review-fixes.md` (builds 2 and 7)
+  summary: Local runs of the computed-style capture stop on a server load failure (`net::ERR_TOO_MANY_RETRIES` on a stylesheet or script chunk) in about half the runs, so a capture takes several attempts from an emptied folder; seen in builds 2 and 7. Story 1.21, which reuses the capture, finds the cause (for example the local server under load) or retries a failed asset load before stopping.
+  owner: story 1.21.
+  Status: open, deferred (2026-12-12; recorded with the whole-story review fixes).

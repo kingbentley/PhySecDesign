@@ -342,7 +342,7 @@ Exit 0. The five variables resolve, in both builds, to `--teal` `rgba(0,126,115,
 | `invitation.css` | 6,951 | 1,568 | 1,304 | 8,090 | 1,628 | 1,368 |
 | **Total (9 files)** | **175,654** | **39,492** | **33,666** | **186,585** | **40,590** | **34,668** |
 
-The story adds 10,931 bytes raw (+6.2%), 1,098 gzip (+2.8%) and 1,002 brotli (+3.0%). **The token file's own size:** `src/theme/tokens.css` is 3,193 bytes raw, 1,235 gzip, 1,042 brotli as a source file (with its comments); built, its rule (`:root,::backdrop{…}`, directly after the font `@import` at the start of `index.css`) is 2,000 bytes raw, 733 gzip, 643 brotli measured alone. The rest of the growth comes from the 13 converted stylesheets, where `var(--…)` names are longer than the literals they replace, less the five declarations `styles.css` lost; it was not measured rule by rule.
+The story adds 10,931 bytes raw (+6.2%), 1,098 gzip (+2.8%) and 1,002 brotli (+3.0%). **The token file's own size:** `src/theme/tokens.css` is 3,100 bytes raw, 1,224 gzip, 1,033 brotli as a source file (with its comments), measured on the committed file (`git show HEAD:site-studio/src/theme/tokens.css`, LF line endings; corrected after the whole-story review, F-2: the figure first recorded here, 3,193 raw, 1,235 gzip, 1,042 brotli, was the Windows working copy with CRLF line endings); built, its rule (`:root,::backdrop{…}`, directly after the font `@import` at the start of `index.css`) is 2,000 bytes raw, 733 gzip, 643 brotli measured alone. The rest of the growth comes from the 13 converted stylesheets, where `var(--…)` names are longer than the literals they replace, less the five declarations `styles.css` lost; it was not measured rule by rule.
 
 ### The kept base capture
 
@@ -450,3 +450,34 @@ Run at `b6ef153`; the spec 7 commit changes `qa/style-equivalence/README.md` and
 > - **Built CSS:** 175,654 to 186,585 bytes raw (+6.2%), 39,492 to 40,590 gzip (+2.8%), 33,666 to 34,668 brotli (+3.0%); the token rule is 2,000 bytes raw built.
 > - **Diff:** only the planned files; JavaScript changes are the two token imports; nothing under `server/`, `shared/` or `deploy/`.
 > - `npm run typecheck`, `npm test` (1,122 passing), `npm run test:server` (1,461 passing) and `npm run build` green.
+
+## Whole-story review fixes (2026-12-12)
+
+**Why.** The whole-story review found every criterion met and six low findings, F-1 to F-6. Kevin approved fixing all six in one commit before the pull request. Build spec 8 (`stories/8-whole-story-review-fixes.md`) carries them. Its eight notes, N-1 to N-8, and one more entry (local captures stopping on load failures) are in `deferred-work.md` for stories 1.21 and 3.4. **Tree:** the branch `claude/story-1-20-review-fix-1-71c3f7`, cut from `story/1.20` at `95efdbe7076a16d3a75ae98e7fd022c05d019693`. No stylesheet, no `tokens.css`, no markup and no `LISTED` count changed, so the static check was not rerun.
+
+**What changed.**
+- **F-1:** `.memlog.md` gained four dated lines: the D-8 kind-7 addendum, limits 12 to 14, the spec 7 comment exception, and this fix round.
+- **F-2:** the token file's source size in the spec 7 size section is now the committed file's: 3,100 raw, 1,224 gzip, 1,033 brotli.
+- **F-3:** `style-capture.spec.mjs` finds the QR path with `closest('[data-testid="two-step-qr"]')`. State 12 fails unless exactly one `d` was replaced. The count is not written to the capture files.
+- **F-4:** the style test refuses `-webkit-`/`-moz-` identifiers ending in `color`, plus `-webkit-link` and `-webkit-text`. It treats `contrast-color()` as a colour function. Escaped identifiers are left (N-1).
+- **F-5:** `z-index` also accepts `auto`, `inherit`, `initial`, `unset`, `revert` and `revert-layer`. Shadows also accept `initial`, `unset`, `revert` and `revert-layer`. `inherit` and `revert-layer` were added in the review's patch round.
+- **F-6:** `compare-computed.mjs` refuses with exit 2 in four cases: the same real folder twice; a folder with no state file; different sets of state file names; or a state file that is not JSON or has no elements. It prints `STATES <n> state files in each folder`. 56 is not hard-coded, because the state list lives in the capture.
+
+**Runs, all by the build session in `site-studio/`.**
+- `npm run typecheck`: exit 0.
+- `npm test`: `ℹ tests 1123`, `ℹ pass 1123`, `ℹ fail 0`, `ℹ skipped 0`. That is one more test than before (the vendor-colour case), and the layer and shadow case has more assertions.
+- `npm run build`: exit 0, `✓ built`, `Prepared Sites build`.
+- **Capture:** `STYLE_CAPTURE_OUT=<scratch folder outside the repository> npx playwright test --config browser-tests/playwright.config.mjs --project chromium --output <scratch> browser-tests/style-capture.spec.mjs`. It took two attempts. The first stopped at state 19 on `net::ERR_TOO_MANY_RETRIES` for `AdministrationPage-*.css`, a load failure; its files were not compared. The second gave `24 passed`, with 56 files.
+- **State 12 files:** both hold `left-out-key-derived` once and no `otpauth`. Their longest `d` value is 338 characters, an icon path equal to the base's. `otpauth` appears in no capture file.
+- **Comparison with the kept base capture of `1b92e24`:** `--before <base capture> --after <this capture> --leave-out qa/style-equivalence/leave-out.txt` gave `STATES 56 state files in each folder` and `SUMMARY states 56, elements 5250, pseudo-elements 242, properties compared 2587012, left out (built in 32952, file 0), differences 0, errors 0`, exit 0.
+- **F-3 planted case:** the selector was changed by hand to `two-step-qr-planted`, and only the state 12 test was run. It failed with `state 12's QR code must have exactly one path with its key-derived "d" replaced, but 0 were`, and no file was written. The selector was then restored. The run's failure screenshot and trace were deleted.
+- **F-6 refusals,** on scratch copies of the kept base capture outside the repository:
+  - the same folder twice, and the same folder spelled through `..`: `REFUSED --before and --after are the same folder (…)`, exit 2;
+  - one state file removed: `REFUSED the two folders do not hold the same state files; missing from --after …: 14-session-ended-390.json`, exit 2;
+  - one state's `elements` emptied: `REFUSED …05-create-project-1280.json has no elements (elements is not a non-empty array)`, exit 2;
+  - an empty folder: `REFUSED no state file (.json) in --after …`, exit 2;
+  - the base against an untouched copy: `STATES 56 …` and the same `SUMMARY` with 0 differences, exit 0.
+  - after the review's patch round (`realpathSync.native`): the same scratch folder given once as typed and once in lower case: `REFUSED --before and --after are the same folder (…)`, exit 2. The base against this capture again: the same `SUMMARY`, 0 differences, exit 0.
+  - The kept base capture's SHA-256 manifest was checked before and after: all 56 OK.
+
+**Review.** The workflow's review step ran one Blind Hunter subagent (Opus 5.5, medium effort) on the whole change: 10 findings, 6 patched in one round, the rest rejected or left to the orchestrator; the triage is in spec 8's Review Triage Log. After the patch round, `npm run typecheck` (exit 0) and `npm test` (`ℹ tests 1123`, `ℹ pass 1123`, `ℹ fail 0`) were run again. The capture was not run again, because the patch touched only README text in the capture's area.

@@ -109,7 +109,7 @@ Limits of the capture:
 - Motion is captured with `prefers-reduced-motion: reduce` only.
 - 390 is desktop Chromium resized: no touch, and hover and pointer stay desktop.
 - The `<head>` and the `.leaflet-container` subtree are not captured.
-- The `d` of the two-step QR code's path (state 12) is never recorded: it is drawn from an authenticator key, so the fixed text `left-out-key-derived` is written in its place. That one element only; every other path's `d` is compared.
+- The `d` of the two-step QR code's path (state 12) is never recorded: it is drawn from an authenticator key, so the fixed text `left-out-key-derived` is written in its place, on every `path` inside the QR code's `svg` (found with `closest`), and nowhere else; every other path's `d` is compared. State 12 fails unless exactly one `d` was replaced, so a change to the QR code's markup cannot let the key through unnoticed.
 - Pseudo-elements other than `::before`, `::after`, `::placeholder`, `::marker` and `::backdrop` (for example `::-webkit-details-marker`, `::-webkit-inner-spin-button`) are not captured.
 
 ### Comparing
@@ -118,10 +118,11 @@ Limits of the capture:
 node qa/style-equivalence/compare-computed.mjs --before <dir> --after <dir> [--leave-out qa/style-equivalence/leave-out.txt]
 ```
 
-- The two folders must hold the same state files, each with the same element paths in the same order (a missing file, a different element count or path is an error naming the state and the first differing path).
+- Before comparing, the comparer refuses and exits 2 if: `--before` and `--after` are the same real folder; either folder has no state file (`.json`); the two folders do not hold the same file names (it lists every name missing from each side); or a state file is not valid JSON or has no elements. It does not know how many states there should be: it prints `STATES <n> state files in each folder` so the count can be checked by eye.
+- The two folders must hold the same state files, each with the same element paths in the same order (a different element count or path is an error naming the state and the first differing path).
 - Per element and pseudo-element, every property must have the same value. A property present in one capture only is a difference. The five prototype variables must be equal.
 - Left out: `width`, `height`, `inline-size`, `block-size`, `transform-origin`, `perspective-origin` (they follow text and the viewport; the static check covers their declarations), and the entries of the `--leave-out` file, one per line: `state | element path | property  # reason`. `state` is a file's name without `.json` (one width) or without its width (both). A line needs all three fields and a reason. The comparer refuses a file naming `color`, `background-color`, any `border-*-color`, any `outline-*`, `box-shadow`, any `border-*-radius`, `font-size`, `z-index`, `opacity`, `accent-color` or `min-height`: if one of those varies between two captures of one build, the state is fixed or reported, never excused. An entry that matched nothing is noted.
-- Every difference is printed as `DIFF <state> | <element path> | <property> | before: ... | after: ...`, then a `SUMMARY` line. The exit code is 0 only with zero differences and zero errors (2 for a bad command line or a refused leave-out file).
+- Every difference is printed as `DIFF <state> | <element path> | <property> | before: ... | after: ...`, then a `SUMMARY` line. The exit code is 0 only with zero differences and zero errors (2 for a bad command line, a refused leave-out file or a refused folder, as above).
 
 ### The control and the base capture
 
