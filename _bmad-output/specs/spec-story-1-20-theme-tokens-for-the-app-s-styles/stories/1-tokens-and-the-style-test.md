@@ -139,3 +139,5 @@ Review of 2026-12-11 over the diff from `7b53eb0` (the frozen spec; `site-studio
 | 20 | EC | At-statements inside a container lose their path | low | patch: include the path in the entry. |
 
 Patch round 1 (rows 6, 12, 13, 14, 18, 19, 20) applied by the implementer; the build session reran `npm run typecheck`, `npm test` (1,122 pass), the static check (0 differences, 0 errors, base against itself and against the tree) and the planted cases of both tools (each failing, then discarded). `sprint-status.yaml` was not synced (the orchestrator's instruction).
+
+Follow-up round (2026-12-11, the orchestrator's rulings, "Claude, accepted on Kevin's instruction"): row 11 fixed as refusal kind 7 in `tests/style-tokens.test.mjs` (a stylesheet neither listed nor `tokens.css` fails on `var(--teal|--deep|--mint|--line|--muted)`), recorded as an addendum under D-8; row 3 fixed by removing the stale `--mint` comment from `token-map.md` section 1 and `tokens.css` together; rows 1 and 2 accepted as limits 12 and 13 in `decisions.md`. D-14's `AGENTS.md` text does not list the refusals one by one, so it is unchanged.

@@ -103,6 +103,7 @@ Kevin's: D-2 (Kevin, 2026-12-11, (a)). The orchestrator's: seventeen (D-1, D-3 t
    - (b) Only what the criteria name (kinds 1 to 3). Cons: rule 16's shadows and layers unguarded.
    - (c) Stylelint. Cons: a new dependency; CA-61 ruled it out.
    - **Ruling:** Claude, accepted on Kevin's instruction, 2026-12-11: (a).
+   - **Addendum (2026-12-11, after build 1's review, row 11):** kind 7 added: a stylesheet that is neither listed (D-9) nor `src/theme/tokens.css` fails on `var(--teal)`, `var(--deep)`, `var(--mint)`, `var(--line)` or `var(--muted)`, naming file, line and text, so a converted file cannot keep a prototype variable; listed files stay exempt. Claude (the orchestrator), accepted on Kevin's instruction, 2026-12-11.
 
 9. **D-9 The ratchet** (Orchestrator; criterion 6; CA-61 "counts may only fall").
    - (a) **Ruled.** The test holds a list `{ file, count }`. A listed file fails if its count (kinds 1 and 2 of D-8) differs from the recorded number: above, "more colour literals than recorded"; below, "fewer than recorded: lower the recorded count in this list" so a reduction is locked in and cannot rise again. A listed file that no longer exists fails ("remove it from the list"). Spec 1 lists the 16 prototype files (with `styles.css` at 312) and the 13 Epic 1 files at their current counts; each conversion spec removes the files it converts; after spec 6 only the 16 prototype files remain. Pros: every spec leaves `npm test` green; a true ratchet. Cons: a later story that removes literals must edit the list (one line).
@@ -218,3 +219,5 @@ Accepted with the rulings, 2026-12-11.
 9. Built sizes were not measured at `1b92e24`; spec 1 records the base.
 10. Colours added later in JavaScript inline styles are not seen by the style test; review asks (rule 16's last sentence).
 11. The Settings dialog's translucent `::backdrop` may be unverifiable in WebKit (D-12); Chromium asserts it.
+12. The position of the font `@import` in the built `index.css` (first, before the token rule) is not checked by `npm test`; Vite hoists it today. Accepted (orchestrator, 2026-12-11, after build 1's review, row 1): the static check is run by every build spec and by story 1.21, and errors on an `@import` after a rule.
+13. `qa/style-equivalence/static-check.mjs` has no automated tests; its planted cases are shown by hand in each build spec that changes it. Accepted (orchestrator, 2026-12-11, after build 1's review, row 2): the static check is run by every build spec and by story 1.21, and errors on an `@import` after a rule.

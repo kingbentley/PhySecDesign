@@ -96,7 +96,7 @@ Written exactly as below. 38 colours, 5 shadows, 6 radii, 7 type sizes, 3 focus 
      value no Epic 1 token has, for story 3.4 to merge. */
   --teal: var(--color-accent);
   --deep: var(--color-accent-hover);
-  --mint: var(--color-accent-tint); /* if D-2 is ruled (b) or (c): --mint: #e5f3ef */
+  --mint: var(--color-accent-tint);
   --line: var(--color-border-subtle);
   --muted: #71807d;
 }

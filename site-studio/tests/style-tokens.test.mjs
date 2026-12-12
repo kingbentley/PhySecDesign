@@ -439,6 +439,10 @@ if (tokenAnalysis) {
   for (const d of allDecls(tokenAnalysis.root)) if (d.name.startsWith("--")) definedTokens.add(d.name);
 }
 
+// Kind 7: the prototype's five variables are for listed stylesheets only (with or without a fallback).
+const PROTOTYPE_VARIABLES = new Set(["--teal", "--deep", "--mint", "--line", "--muted"]);
+const prototypeUses = (a) => a.vars.filter((use) => PROTOTYPE_VARIABLES.has(use.name));
+
 // Failures of one file, as "file:line: kind N: text" lines.
 function failuresOf(rel, a) {
   const listed = LISTED.some((entry) => entry.file === rel);
@@ -454,6 +458,7 @@ function failuresOf(rel, a) {
     failures.push(...fail(4, "custom property outside the token file", a.customProperties));
     failures.push(...fail(5, "shadow not taken from a --shadow- token", a.shadows));
     failures.push(...fail(6, "z-index literal above 9, or not a --layer- token", a.layers));
+    failures.push(...fail(7, "prototype variable outside a listed stylesheet", prototypeUses(a)));
   }
   return failures;
 }
@@ -584,7 +589,7 @@ function refusals(css, listed = false) {
   const out = [];
   for (const use of a.vars) if (!TOKENS_FOR_READER.has(use.name)) out.push({ kind: 3, line: use.line });
   if (!listed) {
-    for (const [kind, items] of [[1, a.colours], [2, a.fallbacks], [4, a.customProperties], [5, a.shadows], [6, a.layers]]) {
+    for (const [kind, items] of [[1, a.colours], [2, a.fallbacks], [4, a.customProperties], [5, a.shadows], [6, a.layers], [7, prototypeUses(a)]]) {
       for (const item of items) out.push({ kind, line: item.line, text: item.text });
     }
   }
@@ -596,7 +601,7 @@ test("reader: colour literals of every form are refused, whole identifiers only"
   for (const value of ["#123456", "#FFF", "#1234", "#12345678", "white", "White", "oklch(50% .1 200)", "RGB(1,2,3)", "color-mix(in srgb, red, blue)", "hsl(0 0% 0%)", "Canvas", "Window", "linear-gradient(#fff, var(--color-text))"]) {
     assert.ok(kindsOf(`a{color:${value}}`).includes(1), value);
   }
-  for (const css of ["a{grid-column:menu}", "a{container:mark / inline-size}", "a{white-space:nowrap}", "a{color:var(--teal)}", "a{color:transparent}", "a{color:currentColor}", "a{background:none}", "#id{color:var(--color-text)}", "a{background:url(#marker)}", "a{content:\"white #fff\"}", "a{font-family:Menu,sans-serif}", "a{transition:background .2s}", "a.red-card:hover{color:var(--color-text)}"]) {
+  for (const css of ["a{grid-column:menu}", "a{container:mark / inline-size}", "a{white-space:nowrap}", "a{color:transparent}", "a{color:currentColor}", "a{background:none}", "#id{color:var(--color-text)}", "a{background:url(#marker)}", "a{content:\"white #fff\"}", "a{font-family:Menu,sans-serif}", "a{transition:background .2s}", "a.red-card:hover{color:var(--color-text)}"]) {
     assert.deepEqual(refusals(css), [], css);
   }
 });
@@ -615,6 +620,9 @@ test("reader: a var() fallback counts once and its colour is not counted again; 
   assert.deepEqual(kindsOf("a{color:var(--colour-accent)}"), [3]);
   assert.deepEqual(kindsOf("a{color:var(--colour-accent)}", true), [3]);
   assert.deepEqual(kindsOf("a{color:var(--teal)}", true), []);
+  assert.deepEqual(kindsOf("a{color:var(--teal)}"), [7]);
+  assert.deepEqual(kindsOf("a{color:var(--teal,var(--color-accent))}").sort(), [2, 7]);
+  assert.ok(!kindsOf("a{color:var(--teal-x)}").includes(7));
 });
 
 test("reader: custom properties, @property, shadows and layers", () => {
