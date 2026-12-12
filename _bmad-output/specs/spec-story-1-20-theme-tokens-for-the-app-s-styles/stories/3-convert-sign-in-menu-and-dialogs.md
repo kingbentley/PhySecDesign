@@ -2,7 +2,7 @@
 title: "Story 1.20, spec 3: Convert sign-in, set-up, the account menu, the reset notice and the two-step dialog"
 type: 'refactor'
 created: '2026-12-11'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '1b92e24'
 story_key: '1-20-theme-tokens-for-the-app-s-styles'
@@ -65,11 +65,11 @@ context:
 
 ## Tasks & Acceptance
 
-0. Add the D-12 assertions first and run their browser files in both projects on the unconverted stylesheets: they pass; record it (review A13).
-1. Convert the five files; diff-read. Acceptance: static check 0; criterion 2 for these files.
-2. Update the list. Acceptance: `npm test` green.
-3. Backdrop assertions. Acceptance: criterion 8 in both projects.
-4. `evidence.md` section for spec 3.
+0. [x] Add the D-12 assertions first and run their browser files in both projects on the unconverted stylesheets: they pass; record it (review A13).
+1. [x] Convert the five files; diff-read. Acceptance: static check 0; criterion 2 for these files.
+2. [x] Update the list. Acceptance: `npm test` green.
+3. [x] Backdrop assertions. Acceptance: criterion 8 in both projects.
+4. [x] `evidence.md` section for spec 3.
 
 ## Verification
 
@@ -79,3 +79,27 @@ context:
 ## Done looks like
 
 Five stylesheets with no colour literal, the static check still at zero, and the two opaque backdrops pinned to `#eef3f1` in both browsers.
+
+## Review Triage Log
+
+Review of 2026-12-11 over the diff from `5f9848d` (builds 1 and 2 merged into `story/1.20`; the spec's `baseline_commit` `1b92e24` is kept, but those builds' own changes were reviewed in their builds) to the working tree, `site-studio/` only. Three layers, each on `opus` at medium effort: Blind Hunter (BH, 11 findings), Edge Case Hunter (EC, 2), Verification Gap (VG, 1 gap and 1 other). 15 raw findings, grouped into 13 rows where reviewers reported the same defect. One patch round sent to the implementer (`sonnet`). `deferred-work.md` is not edited by this build (the orchestrator's instruction); notes for later stories go to the build report.
+
+**D-12 in WebKit:** WebKit did not answer `""`. On the converted tree after the patch round, `webkit-iphone` passed all 113 tests of the four files and no test logged the D-12 fallback line, so the `::backdrop` read differed from the element's own style and was exactly `rgb(238, 243, 241)` in all three files. The `::backdrop` assertion therefore holds in both projects; no WebKit limit is recorded.
+
+| # | Layer | Finding | Verdict | Route / evidence |
+|---|---|---|---|---|
+| 1 | BH, VG (other), EC | When WebKit's `::backdrop` read is rejected, the helper returns without any record, so a run cannot show whether the check was skipped | medium | Patched: the branch adds a `D-12` test annotation and logs one line. Rerun: no line in either project. |
+| 2 | VG | Token choice is checked only by the manual static check, and its result was not yet recorded for spec 3 | low | Patched by the session: static check run against `1b92e24` (0 differences) and recorded in `evidence.md`; an independent session script also compared every line of the five files with the map-derived expectation. |
+| 3 | EC | `page.context().browser()` can be null, giving a TypeError | low | Patched: optional chaining. |
+| 4 | BH | In Chromium, a rejected read fails as `expected "" to be ...`, which reads like an empty style | low | Patched: the assertion message says what `""` means. |
+| 5 | BH | `account.spec.mjs` still accepts any `rgb()` colour beside the exact check, which D-12 says replaces it | low | Patched: `opaque` checks the opacity alone; the exact colour is the helper's. |
+| 6 | BH | The helper block splits the one-line locator helpers in `two-step-required.spec.mjs` | low | Patched: moved, unchanged, after the text constants. |
+| 7 | BH | The helper is pasted into three files; story 3.4 and spec 6 will edit or add copies | low | Rejected: the fix is a shared module, outside this spec's file list; the three copies are identical (checked) and found by one search. Noted for the orchestrator. |
+| 8 | BH | `evidence.md`, the task-0 record and this log were missing; `in-review` claimed a later stage | false | The reviewers saw the tree mid-workflow; step 4 sets `in-review` and the records are written in steps 4 and 5 (this log, `evidence.md` spec 3 section). |
+| 9 | BH | Map rows look wrong: 16 px field text and 44 px targets stay literal although `--text-field` and `--target-field` exist | false | Not a defect of this build: section 5's rules keep 16 px text and 44 px outside a `max-width` query literal on purpose (D-4, D-5), and D-15 hands the unused tokens to story 1.21. Applied as the map says; reported to the orchestrator as an observation, the map not changed. |
+| 10 | BH | White text on accent and danger fills is `--color-surface`, tying text contrast to the surface colour | low | Rejected: D-3 maps by value; the fix edits the map (story 3.4's theme work). Noted for the orchestrator. |
+| 11 | BH | `session-in-place.spec.mjs` asserts the element's background twice | low | Rejected: the spec asks for both (the exact element colour replacing the "any opaque" check, and the helper's pair). |
+| 12 | BH | Comments in `twoStepRequired.css` and `resetNotice.css` restate layer numbers now held by tokens | low | Rejected: this spec may not change comments; the numbers are still true. Noted for story 1.21. |
+| 13 | BH | The padding test fails silently if `::backdrop` ever gets the element's padding | false | Not silent: in Chromium a rejected read is `""` and the exact-colour assertion fails; in WebKit the new annotation and log line show it. |
+
+Verification after the patch round (session): `npm run typecheck` exit 0; the three helper copies byte-identical; the four browser files in `chromium` `113 passed (13.4m)` and in `webkit-iphone` `113 passed (12.2m)`. No stylesheet changed in the patch round, so `npm test`, `npm run build` and the static check (run before it) stand.

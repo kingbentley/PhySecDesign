@@ -128,3 +128,48 @@ SUMMARY states 56, elements 5250, pseudo-elements 242, properties compared 25870
 ```
 
 The comparer between `.out/base/` and the durable copy also gives `differences 0, errors 0`, and the durable copy passes `sha256sum -c` against its new manifest. A new capture was not run (the file's tests run in serial from a fresh server, so a capture of state 12 alone is not cheap): that the changed capture writes the placeholder is shown by reading, not by a run.
+
+## Spec 3: sign-in, set-up, the account menu, the reset notice and the two-step dialog (2026-12-11)
+
+**Tree.** The branch `claude/story-1-20-build-3-f8a476`, cut from `story/1.20` at `5f9848d`, with spec 3's files: the five stylesheets `src/admin/signin.css`, `src/admin/resetNotice.css`, `src/account-menu.css`, `src/account/twoStepRequired.css` and `src/admin/setup.css`; `tests/style-tokens.test.mjs` (the five removed from the list); the D-12 assertions in `browser-tests/session-in-place.spec.mjs`, `account.spec.mjs` and `two-step-required.spec.mjs`.
+
+**Conversion (D-13 (a)).** A throwaway script outside the repository read `token-map.md` and edited declaration values only, expanding 3- and 4-digit hex before lookup. A second, independent script (the build session's) rebuilt each file from the base `1b92e24` and the map, declaration by declaration, and compared it with the converted file line by line: every line equal, every section-5 row used once. Replacements per file, against the map:
+
+| File | Colours (in shadow, in `var()` fallback) | Shadows | Section 4 `var()` uses | Section 5 rows (literal) |
+|---|---:|---:|---:|---:|
+| `admin/signin.css` | 32 (1, 0) | 1 | 0 | 29 (12) |
+| `admin/resetNotice.css` | 9 (1, 0) | 1 | 0 | 9 (0) |
+| `account-menu.css` | 37 (1, 1) | 1 | 14 | 42 (7) |
+| `account/twoStepRequired.css` | 11 (1, 0) | 1 | 0 | 9 (3) |
+| `admin/setup.css` | 22 (0, 0) | 0 | 0 | 16 (5) |
+
+The colour counts include the focus-ring literals replaced with their whole `outline` value by section 5, and the `rgba()` inside `resetNotice.css`'s shadow. Per value, `#fff` (`#ffffff`) went to `--color-surface` in every file. No value lacked a map row.
+
+**Static check** against a base build of `1b92e24` (built in a temporary git worktree under the session's scratch folder, its CSS copied to `qa/style-equivalence/.out/base-assets/`, 9 files, 175,654 bytes; the worktree then removed and `git worktree list` checked):
+
+```
+node qa/style-equivalence/static-check.mjs --before qa/style-equivalence/.out/base-assets --after dist/client/assets
+SUMMARY files 9, entries compared 7558, differences 0, errors 0, prototype variables equal 5 of 5
+```
+
+Sizes (raw / gzip / brotli): before 175,654 / 39,492 / 33,666; after 179,978 / 40,286 / 34,351.
+
+**Planted breakages** (each reverted and the file compared byte for byte with the kept copy; `dist` rebuilt afterwards and the static check rerun at 0):
+
+- One `color:var(--color-text)` in `signin.css` (`.signin-page`) changed to `--color-text-lead`: the static check gave `differences 2` (the `.signin-page` `color` declaration, `rgba(23,35,31,255)` before and `rgba(38,50,46,255)` after), exit 1.
+- `.planted{color:#123456}` appended to `signin.css`: the style test failed with `admin/signin.css:59: colour literal outside the token file (refusal kind 1): #123456`.
+
+**Checks.** `npm run typecheck` clean; `npm test` 1,122 tests, 1,122 passing, 0 failing, with the five files judged as unlisted; `npm run build` clean.
+
+**D-12 backdrops.** Task 0: the new assertions passed in both projects before the conversion was built (the test server serves the existing `dist`, built before the stylesheets were edited): `session-in-place`, `account` and `two-step-required` gave `92 passed` in `chromium` (13.3m) and in `webkit-iphone` (10.8m). On the converted tree, after the review's patch round, the four files `session-in-place`, `account`, `two-step-required` and `signin`, each project alone:
+
+```
+npx playwright test --config browser-tests/playwright.config.mjs --project=chromium <the four files by full path> --output <scratch>
+113 passed (13.4m)
+npx playwright test --config browser-tests/playwright.config.mjs --project=webkit-iphone <the four files by full path> --output <scratch>
+113 passed (12.2m)
+```
+
+WebKit did not answer `""` for the `::backdrop`: no test took the fallback (it logs a `D-12:` line and annotates the test, and none appeared), so the session-ended dialog's and the two-step-required dialog's `::backdrop` are asserted at `rgb(238, 243, 241)` in both projects, beside the element's own colour. A run before the patch round gave `113 passed (14.8m)` in `chromium`.
+
+**Not run here** (CI runs the whole browser suite): the spec's other browser files `setup.spec.mjs`, `account-state.spec.mjs`, `pending-input.spec.mjs` and `reset-page.spec.mjs`; the computed-style capture (spec 7).

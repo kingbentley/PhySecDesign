@@ -148,6 +148,33 @@ async function openMyAccount(page) {
 }
 
 /**
+ * The element's own background and its `::backdrop`'s, as `{ element, backdrop }` (story 1.20, D-12).
+ * A `::backdrop` read that answers with the element's own padding is the element's style, not the
+ * backdrop's (the element has padding, its backdrop has none), so it is read as "".
+ */
+const BACKDROP_COLOUR = "rgb(238, 243, 241)";
+async function readBackdropColours(locator) {
+  return locator.evaluate((element) => {
+    const own = getComputedStyle(element);
+    const pseudo = getComputedStyle(element, "::backdrop");
+    return { element: own.backgroundColor, backdrop: pseudo.paddingTop === own.paddingTop ? "" : pseudo.backgroundColor };
+  });
+}
+
+/** Both colours are exactly #eef3f1; WebKit may answer "" for the `::backdrop`, and then only the element is asserted there, with a note on the test and in the output. */
+async function expectBackdropColours(page, locator) {
+  const read = await readBackdropColours(locator);
+  expect(read.element, "the dialog's own background").toBe(BACKDROP_COLOUR);
+  if (read.backdrop === "" && page.context().browser()?.browserType().name() === "webkit") {
+    const description = "WebKit ::backdrop read was empty or equal to the element's own style; only the element's colour asserted";
+    test.info().annotations.push({ type: "D-12", description });
+    console.log(`D-12: ${description}`);
+    return;
+  }
+  expect(read.backdrop, "the dialog's ::backdrop (\"\" = the read matched the element's own padding-top, so it was rejected)").toBe(BACKDROP_COLOUR);
+}
+
+/**
  * The other browser's next action (opening My account) is refused: the account read is answered
  * `not_signed_in`, and, the session being gone, the session-ended dialog opens over the app (story
  * 1.6, spec 7a2, E1; orchestrator ruling of 2026-11-28), with none of the account's data readable
@@ -168,12 +195,13 @@ async function expectSignedOut(page) {
     const backdrop = document.querySelector('[data-testid="session-ended"]');
     const others = [...document.body.children].filter((child) => child !== backdrop && !["SCRIPT", "STYLE", "LINK", "TEMPLATE"].includes(child.tagName));
     return {
-      opaque: getComputedStyle(backdrop).opacity === "1" && /^rgb\(\d+, \d+, \d+\)$/.test(getComputedStyle(backdrop).backgroundColor),
+      opaque: getComputedStyle(backdrop).opacity === "1",
       covered: [[0.02, 0.02], [0.5, 0.5], [0.98, 0.98]].every(([x, y]) => backdrop.contains(document.elementFromPoint(Math.floor(innerWidth * x), Math.floor(innerHeight * y)))),
       others: others.map((child) => child.hasAttribute("inert") && child.getAttribute("aria-hidden") === "true"),
     };
   });
   expect(behind.opaque, "the backdrop is opaque").toBe(true);
+  await expectBackdropColours(page, page.locator('[data-testid="session-ended"]'));
   expect(behind.covered, "the dialog covers the page").toBe(true);
   expect(behind.others.length).toBeGreaterThan(0);
   expect(behind.others.every(Boolean), "everything behind is inert and hidden").toBe(true);
