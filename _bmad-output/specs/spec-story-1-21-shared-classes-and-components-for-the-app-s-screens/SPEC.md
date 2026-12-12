@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-21-shared-classes-and-components-for-the-app-s-screens
-status: draft for rulings (D-1 to D-20 open; nothing frozen; spec review pending)
+status: draft for rulings (D-1 to D-22 open; nothing frozen; spec review applied, review-spec.md)
 companions:
   - acceptance-trace.md
   - brownfield.md
@@ -26,9 +26,9 @@ sources: []
 
 The acceptance contract is story 1.21 of epics draft 0.7 (`epics.md`, "### Story 1.21", 867–903), read with standing rules 15, 16 and 17, the definition of done, CA-62 to CA-66 (each "Yes (Kevin, sprint change proposal on shared component classes, 2026-12-11)"), architecture K26 and its implementer rule, UX section 11's row, and the approved proposal (sections 5.1 to 5.9 and decision 10). Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers its 21 criteria and maps each to a capability and the build spec that owns it. Jira: SCRUM-353 (label `1-21-shared-classes-and-components-for-the-app-s-screens`).
 
-**Status: draft for rulings.** D-1 to D-20 in `decisions.md` are open, each with options and a recommendation; Kevin's are D-3, D-8 and D-10, the rest the orchestrator's. Nothing is built. Code references are to `site-studio/` at `8edcf38` (`develop`, story 1.20 merged and marked done).
+**Status: draft for rulings.** D-1 to D-22 in `decisions.md` are open, each with options and a recommendation; Kevin's are D-3, D-8, D-9, D-10, D-11, D-21 and D-22, the other fifteen the orchestrator's. The spec review (three lenses on `opus` at medium effort, 38 findings) is applied as `review-spec.md` records. Nothing is built. Code references are to `site-studio/` at `8edcf38` (`develop`, story 1.20 merged and marked done).
 
-**Planning notes (recorded here, not in the epics).** The proposal's counts predate story 1.15; the recount with Settings is `brownfield.md` section 1, and its one addition is `ui-choice` (D-6), as the story's Notes allow. Rule 17's sentence "an element the app moves focus to … carries `ui-focus-target`" would move seven alerts from today's 2 px offset to 4 px; this spec classes by today's offset instead (D-9), and `site-studio/AGENTS.md` says so (D-18). The criteria hold as written, apart from what D-3, D-8 and D-10 put to Kevin.
+**Planning notes (recorded here, not in the epics).** The proposal's counts predate story 1.15; the recount with Settings is `brownfield.md` section 1, and its one addition is `ui-choice` (D-6), as the story's Notes allow. Rule 17's sentence "an element the app moves focus to … carries `ui-focus-target`" would move seven alerts from today's 2 px offset to 4 px; this spec recommends classing by today's offset instead (D-9, Kevin's), and `site-studio/AGENTS.md` would say so (D-18). The story's one approved exception, the invite panel's Tab trap bringing back focus from outside, describes what the panel already does at `8edcf38`; the unified trap changes nothing a user can do there (D-21, Kevin's). The criteria hold as written, apart from what D-3, D-8, D-9, D-10, D-11 and D-21 put to Kevin.
 
 ## The product owner's rules for shared parts (binding)
 
@@ -52,7 +52,7 @@ Kevin asked for one set of shared classes and components (2026-12-11, CA-62 to C
   - **success:** `src/ui/` holds the eight parts of `shared-components.md`, each used where it is a drop-in and nowhere else; each renders the DOM it replaces; the boundary test passes; neither dialog closes itself or moves focus on close (criteria 3–6, 12).
 - **CAP-3**
   - **intent:** Nothing changes in appearance or behaviour, apart from the invite panel's Tab trap bringing back focus that has got outside it.
-  - **success:** zero differences in the DOM, accessibility-tree and computed-style comparisons of the 45 states at 1280 and 390 px, forced states included, after a zero-difference control; the existing browser tests pass with assertions unchanged; the invite panel's new test fails on the base and passes after (criteria 12, 13, 16, 18–20).
+  - **success:** zero differences in the DOM, accessibility-tree and computed-style comparisons of the 47 states at 1280 and 390 px, forced states included, after a zero-difference control; the existing browser tests pass with assertions unchanged; the added dialog tests, including the invite panel bringing back focus from outside, pass (D-21) (criteria 12, 13, 16, 18–20).
 - **CAP-4**
   - **intent:** Tests keep rule 17 for every later story.
   - **success:** the style test's focus case, the `src/ui/` boundary test and the shared-class helper each fail on a planted breach, naming it, and pass on the finished tree (criteria 9–11).
@@ -70,7 +70,7 @@ Kevin asked for one set of shared classes and components (2026-12-11, CA-62 to C
 
 - No change in appearance or behaviour (CA-65) apart from the invite panel's fuller Tab trap (Kevin, 2026-12-11). Anything else that would change a pixel, a ring, a DOM node, an accessible name or a key's effect is a decision for Kevin, never settled in a build.
 - No class the screens have today is removed or renamed: shared classes are added in front of them (264-plus test lookups and three code lookups depend on them).
-- A shared class holds exactly what every copy of its kind writes alike; sizes, placement and layout stay on each screen's class (CA-62, CA-65); the dialog's padding and gap are the one shared spacing.
+- A shared class holds exactly what every copy of its kind writes alike, never a size or spacing; sizes, spacing, placement and layout stay on each screen's class (CA-62, CA-65); the dialog's padding and gap are the one shared spacing.
 - Shared parts follow the two rules quoted above, and share only what repeats (R3): every class and option has two or more real uses or is named by CA-62 or CA-63.
 - `components.css` obeys rule 16 (tokens only; no custom property; no colour literal) and is imported right after `tokens.css`, before every screen stylesheet.
 - No new dependency and no CI change. Checks run in `npm test`; the capture stays skipped unless `STYLE_CAPTURE_OUT` is set.
@@ -81,8 +81,8 @@ Kevin asked for one set of shared classes and components (2026-12-11, CA-62 to C
 - Build to the decisions in `decisions.md` as ruled; a change to a ruling is recorded in `.memlog.md` first, and in `class-map.md` or `shared-components.md` before a build uses it.
 - One `bmad-build` session per spec file, strictly in the order of `stories.yaml` (1 → 9). Files, per spec (a later spec edits an earlier spec's file only for its own rows; this list governs, and each build spec's Code Map must equal its entry):
   - spec 1: `src/theme/components.css` (new), `src/main.jsx` (one import line and its comment), `tests/style-tokens.test.mjs` (focus case, ratchet list, import case), `tests/ui-boundary.test.mjs` (new; it passes while `src/ui/` does not exist yet, spec 3 creates it), `browser-tests/shared-classes.mjs` (new), `browser-tests/backdrop-helpers.mjs` (new), `browser-tests/account.spec.mjs`, `browser-tests/session-in-place.spec.mjs`, `browser-tests/two-step-required.spec.mjs`, `browser-tests/settings.spec.mjs` (the copies removed, `:modal` added), `site-studio/AGENTS.md`, `evidence.md` (this folder, new);
-  - spec 2: `browser-tests/style-capture.spec.mjs`, `qa/style-equivalence/compare-computed.mjs`, `qa/style-equivalence/compare-dom.mjs` (new), `qa/style-equivalence/leave-out.txt`, `qa/style-equivalence/README.md`, `tests/style-capture-ci-guard.test.mjs` (new), `evidence.md`;
-  - spec 3: `src/ui/Field.jsx`, `Message.jsx`, `CardPage.jsx`, `useFocusOnMount.js`, `usePageTitle.js`, `copyText.js` (new); the pages that use them (spec 3's Code Map); `evidence.md`;
+  - spec 2: `browser-tests/style-capture.spec.mjs`, `qa/style-equivalence/compare-computed.mjs`, `qa/style-equivalence/compare-dom.mjs`, `coverage.mjs`, `expected-ui-classes.json` (new), `qa/style-equivalence/leave-out.txt`, `qa/style-equivalence/README.md`, `tests/style-capture-ci-guard.test.mjs` (new), `evidence.md`;
+  - spec 3: `src/ui/Field.jsx`, `Message.jsx`, `CardPage.jsx`, `useFocusOnMount.js`, `usePageTitle.js`, `copyText.js` (new); the pages that use them (spec 3's Code Map); one added browser test in `browser-tests/users-invite.spec.mjs` (copy with no clipboard API); `evidence.md`;
   - spec 4: `src/ui/ModalDialog.jsx`, `PanelDialog.jsx`, `focusable.js` (new); `src/main.jsx`, `src/account/TwoStepRequiredDialog.jsx`, `src/admin/InvitePanel.jsx`, `src/account/MyAccount.jsx`; the dialog tests (D-16) in their existing browser files; `evidence.md`;
   - spec 5: the JSX of part A (`src/admin/SignInPage.jsx`, `SetupPage.jsx`, `InvitationPage.jsx`, `RecoverPage.jsx`, `ResetPasswordPage.jsx`, `NewPasswordForm.jsx`, `InvitePanel.jsx`; `src/account/MyAccount.jsx`, `TwoStepSetup.jsx`, `TwoStepOffer.jsx`, `TwoStepRequiredDialog.jsx`; `src/AccountMenu.jsx`; `src/main.jsx`), shared classes added only; `evidence.md`;
   - spec 6: `src/admin/signin.css`, `setup.css`, `resetNotice.css`, `invitation.css`; `src/account-menu.css`; `src/account/twoStepRequired.css`, `account.css`; `tests/style-tokens.test.mjs` (ratchet lines); part A's browser files (helper calls); `evidence.md`;
@@ -121,13 +121,13 @@ No record, route or access rule is added or changed. Nothing is restored.
 
 ## Limits recorded
 
-As listed at the end of `decisions.md` (eight, proposed with the rulings).
+As listed at the end of `decisions.md` (eleven, proposed with the rulings).
 
 ## Success signal
 
 - `npm test`: the style test's focus case and the boundary test pass on the finished tree and fail on each planted breach.
-- The capture: zero DOM, accessibility-tree and computed-style differences, forced states included, in all 45 states at both widths, after a clean control.
-- The browser tests in Chromium and WebKit iPhone pass with assertions unchanged; the added dialog tests pass; the invite panel's focus-brought-back test fails on `8edcf38` and passes after.
+- The capture: zero DOM, accessibility-tree and computed-style differences, forced states included, in all 47 states at both widths, after a clean control.
+- The browser tests in Chromium and WebKit iPhone pass with assertions unchanged; the added dialog tests pass.
 - `expectSharedClasses` passes on every converted screen.
 
 ## Assumptions
@@ -138,4 +138,4 @@ As listed at the end of `decisions.md` (eight, proposed with the rulings).
 
 ## Open Questions
 
-- D-1 to D-20 (`decisions.md`): Kevin's D-3 (look declarations that differ), D-8 (three rings that are not Epic 1's), D-10 (the Settings dialog); the rest the orchestrator's.
+- D-1 to D-22 (`decisions.md`): Kevin's D-3 (look declarations that differ), D-8 (three rings that are not Epic 1's), D-9 (focus classes by today's offset, against rule 17's wording), D-10 (the Settings dialog), D-11 (My account's key timing), D-21 (the approved exception already holds), D-22 (spec 4's model); the rest the orchestrator's.

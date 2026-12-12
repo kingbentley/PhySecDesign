@@ -32,8 +32,8 @@ context:
 - Residuals (`class-map.md` section 5: X1, X7, X8) stay exactly as written.
 - `twoStepRequired.css` and `resetNotice.css`: reword the comments that restate layer numbers ("5000", "700", "800") to name the layer tokens instead (deferred R7; comment only).
 - `tests/style-tokens.test.mjs`: remove these seven files' lines from `FOCUS_LISTED`. The test passes with them judged unlisted (the exception matched by its exact selector).
-- `expectSharedClasses(page)` called once per screen, in desktop Chromium only (`test.skip` in `webkit-iphone` as the axe checks do, or inside a chromium-only test), after the screen is shown, and again after each dialog opens, in: `signin.spec.mjs` (sign-in page; the session-ended dialog), `second-step.spec.mjs`, `setup.spec.mjs`, `invitation.spec.mjs`, `recover.spec.mjs`, `reset-page.spec.mjs` (the reset page and the reset notice), `users-invite.spec.mjs` (the invite panel: `within` the panel, as Users is part B), `two-step.spec.mjs` (My account), `two-step-required.spec.mjs` (the required dialog; the offer), `account.spec.mjs` (the account menu open: `within: '.account-menu'`), `pending-input.spec.mjs` (the pending bar: `within: '.pending-notice'`). One call per screen, not per test.
-- `compare-dom` (only `ui-` tokens added) and `compare-computed` (plain and forced: 0 differences) against the base for every part-A state.
+- `expectSharedClasses(page)` called once per screen, in desktop Chromium only (`test.skip` in `webkit-iphone` as the axe checks do, or inside a chromium-only test), after the screen is shown, and again after each dialog opens, in: `signin.spec.mjs` (sign-in page), `session-in-place.spec.mjs` (the session-ended dialog; review S9), `second-step.spec.mjs`, `setup.spec.mjs`, `invitation.spec.mjs`, `recover.spec.mjs`, `reset-page.spec.mjs` (the reset page and the reset notice), `users-invite.spec.mjs` (the invite panel: `within` the panel, as Users is part B), `two-step.spec.mjs` (My account), `two-step-required.spec.mjs` (the required dialog; the offer), `account.spec.mjs` (the account menu open: `within: '.account-menu'`), `pending-input.spec.mjs` (the pending bar: `within: '.pending-notice'`). One call per screen, not per test.
+- `compare-dom --expect` (only the expected `ui-` tokens added) and `compare-computed` (plain and forced: 0 differences) against the base for all 47 states.
 - `evidence.md`: per file, declarations deleted and focus rules deleted (counts matching `class-map.md`), the comparison summaries, the browser results.
 
 **Ask First:** a declaration whose row says Moves but whose element lacks the shared class (spec 5 missed it); any computed difference; a helper failure.
@@ -52,7 +52,7 @@ context:
 
 ## Code Map
 
-- The seven stylesheets above; `tests/style-tokens.test.mjs` (list lines); the eleven browser files above (helper import and calls only); `evidence.md`.
+- The seven stylesheets above; `tests/style-tokens.test.mjs` (list lines); the twelve browser files above (helper import and calls only); `evidence.md`.
 
 ## Tasks & Acceptance
 
@@ -64,8 +64,8 @@ context:
 ## Verification
 
 - `npm run typecheck`, `npm test`, `npm run build`.
-- The capture of this tree; both comparers against the base, every part-A state.
-- Browser files, each project alone on the machine: the eleven above, plus `account-state.spec.mjs`, `session-in-place.spec.mjs`.
+- The capture of this tree; both comparers against the base, all 47 states.
+- Browser files, each project alone on the machine: the twelve above, plus `account-state.spec.mjs`.
 
 ## Done looks like
 

@@ -22,12 +22,12 @@ context:
 
 **Problem:** The story's evidence must show, on the finished tree, that nothing changed apart from the approved exception, and what the change cost or saved.
 
-**Approach:** Capture the finished tree, compare all 45 states with the base, measure sizes, check the helper calls and the guards, and answer the review question.
+**Approach:** Capture the finished tree, compare all 47 states with the base, measure sizes, check the helper calls and the guards, and answer the review question.
 
 ## Boundaries & Constraints
 
 **Always:**
-- Verify the base capture's copy against its SHA-256 manifest before use; capture the finished tree (`npm run build`, empty output folder); run both comparers against the base: 0 differences (DOM: only `class-map.md`'s `ui-` tokens; computed: plain and forced), recorded with commands, commits and summary lines.
+- Verify the base capture's copy against its SHA-256 manifest before use; capture the finished tree (`npm run build`, empty output folder); run both comparers against the base (`compare-dom --expect`): 0 differences (DOM: only `class-map.md`'s `ui-` tokens; computed: plain and forced), recorded with commands, commits and summary lines; the masking counts as expected in every state.
 - Repeat the control (base against base-control: 0) and one planted difference per comparer (reported, exit 1), as story 1.20's limit 14 asks, then revert.
 - Sizes (D-12 step 6): the static check of story 1.20 against the base build (its errors none; its CSS sizes per file and total), and the JavaScript chunks' raw, gzip level 9 and brotli sizes, before and after, in one table.
 - Check, by listing them, that every converted screen's browser file calls `expectSharedClasses` (spec 6 and 8's lists) and that a planted missing class fails it once (then reverted).
@@ -38,6 +38,16 @@ context:
 **Ask First:** any difference; a helper call missing.
 
 **Never:** change an application file or a test.
+
+## I/O & Edge-Case Matrix
+
+| Case | Expected |
+|---|---|
+| Base against base-control | 0 differences in both comparers |
+| A planted forced-hover background change in a copy of the finished capture | `compare-computed` reports it, exit 1; removed |
+| A planted extra `ui-` token in a copy | `compare-dom --expect` reports it, exit 1; removed |
+| A planted missing `ui-button` on one button | `expectSharedClasses` fails naming it; reverted |
+| `git diff --stat 8edcf38..HEAD -- site-studio/src` | no prototype file; Epic 1 stylesheets changed by deletions only, apart from the exception line and the two comments |
 
 ## Code Map
 
@@ -57,4 +67,4 @@ context:
 
 ## Done looks like
 
-`evidence.md` shows zero differences in all 45 states, the sizes before and after, and the review question answered.
+`evidence.md` shows zero differences in all 47 states, the sizes before and after, and the review question answered.

@@ -31,7 +31,7 @@ context:
 - Shared classes first, in the order of section 3, then the existing classes unchanged. A class built in code gains the shared classes in every branch.
 - `ui-button-busy-fill` on exactly `signin-button`, `setup-button`, `two-step-button`, `invite-button`, `invitation-button` (every use, busy or not: the modifier only acts while `aria-disabled="true"`).
 - D-8: `ResetPasswordPage.jsx` 94's "Done" paragraph gets no focus class (if D-8 is ruled (a)).
-- `compare-dom` against the base for every state these files appear in (01–03, 08–15, 18, 24–36, 44, 45): the only differences are added `ui-` tokens, and each added token is the one section 3 or 6 lists for that element; `compare-computed` (plain and forced): 0 differences.
+- `compare-dom --expect` against the base for all 47 states (the account menu renders on most of them; review E8): the only differences are the expected `ui-` tokens; `compare-computed` (plain and forced): 0 differences.
 - `evidence.md`: the count of elements changed per file, and the comparison summaries.
 
 **Ask First:** an element of a part-A screen whose screen class has no row in `class-map.md`; a focusable element in neither of section 6's lists; any computed difference.

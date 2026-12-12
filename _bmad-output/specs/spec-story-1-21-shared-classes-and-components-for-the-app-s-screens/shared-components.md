@@ -23,7 +23,7 @@ Files: one component per file, named as below, each with a short header comment 
 
 ## 1. `Field` (`src/ui/Field.jsx`)
 
-Replaces: the local `Field` of `SignInPage.jsx` 53, `SetupPage.jsx` 12 and `InvitationPage.jsx` 106; `FieldError` of `MyAccount.jsx` 72 and `TwoStepSetup.jsx` 48; and, as thin wrappers kept in their files with their exported names and signatures (`onChange` still receives the value), `PasswordField` (`TwoStepSetup.jsx` 53), `CodeField` (`TwoStepSetup.jsx` 68) and `SecretField` (`MyAccount.jsx` 245). Also the inline copies with exactly the same DOM: `InvitationPage.jsx` 222–243 (password), `NewPasswordForm.jsx` 112–133 and 134–144, `InvitePanel.jsx` 212–231 (email, name), `RecoverPage.jsx` 67–80 (code; hint before error, so default order).
+Replaces: the local `Field` of `SignInPage.jsx` 53, `SetupPage.jsx` 12 and `InvitationPage.jsx` 106; `FieldError` of `MyAccount.jsx` 72 and `TwoStepSetup.jsx` 48; and, as thin wrappers kept in their files with their exported names and signatures (`onChange` still receives the value), `PasswordField` (`TwoStepSetup.jsx` 53), `CodeField` (`TwoStepSetup.jsx` 68) and `SecretField` (`MyAccount.jsx` 245). Also the inline copies with exactly the same DOM: `NewPasswordForm.jsx` 134–144 (confirm), `InvitationPage.jsx` 244 onward where it is the same shape, `InvitePanel.jsx` 212–231 (email, name), `RecoverPage.jsx` 67–80 (code; hint before error, so default order). Not `InvitationPage.jsx` 222–243 or `NewPasswordForm.jsx` 112–133: their wrapper holds the live password-rules list after the error (231–241, 122–132), which `Field` does not render; they keep their markup and get the shared classes by hand (review A1).
 
 Renders, in this order:
 ```jsx
@@ -41,7 +41,8 @@ Renders, in this order:
 - No other option: none of the replaced inputs has a class of its own, and none puts content inside the wrapper after the lines, so neither is an option (rule 6).
 - React 19.2 (`package.json`): `ref` could be a plain prop; `inputRef` is kept because every caller passes `inputRef` today.
 - Holds nothing; its ids are made from the `id` the page passes.
-- **Where the shapes differ and the page keeps its own markup** (listed so a reviewer does not take them for misses; each gets the shared classes by hand from `class-map.md` section 3): MyAccount's profile name (`MyAccount.jsx` 205–221: an unsaved row between, three described-by ids); `CreateProjectForm.jsx` 119–128 (hint and error before the input); Settings' five fields (`SettingsPage.jsx` 547–658: the hint before the input, described-by in another order, the unit span, two-id select labels) and its own `FieldError` (507, a different signature); Activity's dates and selects (`ActivityPage.jsx` 432–466: one shared error line for two fields); the members' select (`ProjectMembers.jsx` 579–595: `aria-invalid="true"` as a string; the string must stay, D-12's DOM comparison sees attributes); UserDetail's two inputs (846, 859: no `<label>`, labelled by the section heading).
+- **Set-up's calls** (`SetupPage.jsx` 171, 172, 176) pass `type="text"` explicitly, because its local `Field` defaulted the type and the shared one passes props through (review A2).
+- **Where the shapes differ and the page keeps its own markup** (listed so a reviewer does not take them for misses; each gets the shared classes by hand from `class-map.md` section 3): MyAccount's profile name (`MyAccount.jsx` 205–221: an unsaved row between, three described-by ids); `CreateProjectForm.jsx` 119–128 (hint and error before the input); Settings' five fields (`SettingsPage.jsx` 547–658: the hint before the input, described-by in another order, the unit span, two-id select labels) and its own `FieldError` (507, a different signature); the two password fields with the rules list (above); Activity's dates and selects (`ActivityPage.jsx` 432–466: one shared error line for two fields); the members' select (`ProjectMembers.jsx` 579–595: a `<select>`, which `Field` does not render); UserDetail's two inputs (846, 859: no `<label>`, labelled by the section heading).
 
 ## 2. `Message` (`src/ui/Message.jsx`)
 
@@ -68,7 +69,7 @@ Renders:
   <main className={`ui-panel ${cardClassName}`}>{children}</main>
 </div>
 ```
-- **Props:** `pageClassName` (`invitation-page`, `setup-page`), `brandClassName` (`invitation-brand`, `setup-brand`), `cardClassName` (`invitation-card`, `setup-card`), `children`. `InvitationPage.jsx` 125 passes its frame to `TwoStepOffer` as a prop: it passes a function that renders `CardPage` with the invitation classes.
+- **Props:** `pageClassName` (`invitation-page`, `setup-page`), `brandClassName` (`invitation-brand`, `setup-brand`), `cardClassName` (`invitation-card`, `setup-card`), `children`. `InvitationPage.jsx` 125 passes its frame to `TwoStepOffer` as a prop: it passes a component defined at module level (for example `function InvitationFrame({ children }) { return <CardPage … >{children}</CardPage>; }`), never one created inside a render, which React would treat as a new type each time and remount (review A9).
 - The build checks set-up's frame text against the others before converting it (the brand line must read the same).
 
 ## 4. `useFocusOnMount` (`src/ui/useFocusOnMount.js`)
@@ -102,11 +103,15 @@ Replaces: `useDocumentTitle` of `SignInPage.jsx` 40 (with `enabled`: off inside 
 ## 6. `copyText` (`src/ui/copyText.js`)
 
 ```js
-export async function copyText(text) {
+// Returns false at once when the browser has no clipboard API, so a page can fail in the same
+// handler as today (one render, focus and select inside the click); otherwise a promise of true or
+// false.
+export function copyText(text) {
   if (!navigator.clipboard?.writeText) return false;
-  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
+  return navigator.clipboard.writeText(text).then(() => true, () => false);
 }
 ```
+Each page: `const pending = copyText(text); if (pending === false) { /* today's failure path, unchanged */ return; } const ok = await pending;` Today the missing-API case throws synchronously inside the `try`, so `setCopy('idle')` and `setCopy('failed')` batch into one render and the fallback's `focus()` and `select()` run inside the click; awaiting a plain `false` would split them (review A5).
 Replaces the check and `writeText` of `InvitePanel.jsx` 265–277, `ResetLinkPanel.jsx` 24–36 and `TwoStepSetup.jsx` 129–142. Each page keeps its state (`setCopy`), its words, its fallback (focus and select the link, `selectText`), and TwoStepSetup its stale-attempt guard: `const ok = await copyText(text); if (mine !== attempt.current) return; …`. The order of `setCopy('idle')` before the copy is kept in each page.
 
 ## 7. `ModalDialog` (`src/ui/ModalDialog.jsx`): the native modal that isolates the page
@@ -126,7 +131,8 @@ Renders, through `createPortal(…, document.body)`:
 - **Keys**, exactly as both copies today: a document `keydown` listener in the capture phase, registered in a `useEffect` with `[]`; a bubble-phase listener on the element that stops propagation; nothing when the layer is not on top (`!layer.current?.isTop()`); a key whose target is outside the dialog is stopped; Escape is prevented and stopped and does nothing; Tab and Shift+Tab wrap with the trap of `main.jsx` 290–301 (out-of-order focus and focus outside both handled; nothing focusable: prevent and focus the heading).
 - **Focusable list:** `'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'`, one constant in `src/ui/focusable.js`, shared with `PanelDialog`.
 - **Stays in the pages:** the two-step wrapper keeps the name `AccountModal` (props unchanged for its two callers), the `closesOthers` event (dispatched in its own layout effect), `focusPageHeading` and `closingDone`; the session-ended page keeps the sign-in module loading, retry and `closingSignedIn`.
-- **Timing check:** child layout effects run before the parent's. The shell opens the layer and the dialog in its own layout effect, as both copies do today; the two-step wrapper's `closesOthers` dispatch therefore still comes after the layer opens, as today (`TwoStepRequiredDialog.jsx` 65 then 77).
+- **Timing check:** child layout effects run before the parent's. The shell opens the layer, the dialog and the heading focus in its own layout effect; the two-step wrapper's `closesOthers` dispatch then comes after the heading focus, where today it comes just before it (`TwoStepRequiredDialog.jsx` 77, then 78). The listeners (`AccountMenu.jsx` 163–166, `AdministrationPage.jsx` 190–194) focus elements that are already inert by then, so focus stays on the dialog's heading, as today; D-16 adds an assertion of it (review A7).
+- **Latest values:** `resumeOnClose` and `onClosed` are read through refs updated on each render, as `AccountModal` reads `closingDone` today (59–60, 85), so the shell never calls a stale function (review A8).
 
 ## 8. `PanelDialog` (`src/ui/PanelDialog.jsx`): the panel over the page
 
@@ -143,7 +149,7 @@ Renders (in place: each page keeps its own `createPortal`, as both do today, `In
 - **Props:** `className` (`invite-backdrop`, `my-account-backdrop`), `panelClassName` (`invite-panel`, `my-account-panel`), `labelledBy`, `onRequestClose` (called on Escape; the page closes or not: My account refuses while a request runs), `onResume` (My account's reload when the layer above closes with resume; passed to `openLayer`), `children`.
 - **Mechanics it holds:** its layer handle from `openLayer({ element: panel, onResume })` (not isolating), the focusable list read on Tab, and the latest `onRequestClose` in a ref, so the key listener is registered once.
 - **Keys:** a document `keydown` listener in the capture phase; nothing when `layer && !layer.isTop()`; Escape: prevent, stop, call `onRequestClose()`; Tab and Shift+Tab: My account's trap (`MyAccount.jsx` 884–898: focus outside the panel and out-of-order focus inside it are brought back; nothing focusable: nothing done). Registered in a `useLayoutEffect` with `[]` (D-11).
-- **What changes, and only this** (the approved exception and the deliberate, invisible differences, D-11): the invite panel's trap now also brings back focus that has got outside the panel and out-of-order focus inside it, as My account's does; both panels use the longer focusable list (neither contains a `select` or `textarea`; checked by search at `8edcf38`); My account's key handler is registered in a layout effect instead of a passive one.
+- **What changes, and only this** (D-11, D-21): the invite panel's trap now also handles out-of-order focus inside the panel, as My account's does (it already brings back focus from outside, `InvitePanel.jsx` 361–363; no out-of-order element sits before its first or after its last item, so nothing a user can do changes); both panels use the longer focusable list (neither contains a `select` or `textarea`; checked by search at `8edcf38`); My account's key handler is registered in a layout effect instead of a passive one; the invite panel's is registered once instead of on each `onClose` change.
 - **Stays in the pages:** initial focus (My account's heading through `useFocusOnMount`; the invite panel's Email field and result heading); focus on close (`AccountMenu.jsx` 163–166, `AdministrationPage.jsx` 190–194); My account's busy-gated close; both pages' `TWO_STEP_DIALOG_OPENED_EVENT` listeners; the invite panel's close on demotion; the "is a dialog open" checks on `[aria-modal="true"]` in eight pages (every shell keeps `aria-modal="true"`).
 
 ## Not shared (CA-63, R3, D-5)

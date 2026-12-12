@@ -29,18 +29,18 @@ context:
 **Always:**
 - Create `src/ui/Field.jsx`, `Message.jsx`, `CardPage.jsx`, `useFocusOnMount.js`, `usePageTitle.js`, `copyText.js` exactly as `shared-components.md` sections 1 to 6 give them (props, markup, order, effects), each with a header comment naming story 1.21, K26 and the copies it replaces.
 - Convert exactly the copies `shared-components.md` names in each section, and no other:
-  - `Field`: `SignInPage.jsx` 53, `SetupPage.jsx` 12 (`hintAfterError`), `InvitationPage.jsx` 106 (`describedBy`); `FieldError` in `MyAccount.jsx` 72 and `TwoStepSetup.jsx` 48 removed once nothing uses it (MyAccount's profile name field, a kept copy, still uses its `FieldError`: that one stays, and spec 5 adds `ui-field-error` to it); `PasswordField`, `CodeField` (`TwoStepSetup.jsx` 53, 68) and `SecretField` (`MyAccount.jsx` 245) rewritten as thin wrappers over `Field`, keeping their names, exports and props; inline: `InvitationPage.jsx` 222–243, `NewPasswordForm.jsx` 112–133 and 134–144, `InvitePanel.jsx` 212–231, `RecoverPage.jsx` 67–80 (its `invite-hint` class passed as `hintClassName`).
+  - `Field`: `SignInPage.jsx` 53, `SetupPage.jsx` 12 (`hintAfterError`), `InvitationPage.jsx` 106 (`describedBy`); `FieldError` in `MyAccount.jsx` 72 and `TwoStepSetup.jsx` 48 removed once nothing uses it (MyAccount's profile name field, a kept copy, still uses its `FieldError`: that one stays, and spec 5 adds `ui-field-error` to it); `PasswordField`, `CodeField` (`TwoStepSetup.jsx` 53, 68) and `SecretField` (`MyAccount.jsx` 245) rewritten as thin wrappers over `Field`, keeping their names, exports and props; inline: `NewPasswordForm.jsx` 134–144, `InvitePanel.jsx` 212–231, `RecoverPage.jsx` 67–80 (its `invite-hint` class passed as `hintClassName`). Not `InvitationPage.jsx` 222–243 or `NewPasswordForm.jsx` 112–133 (the rules list sits inside their wrapper). Set-up's calls pass `type="text"` explicitly.
   - `Message`: the seven alerts of `shared-components.md` section 2; `TwoStepSetup.jsx`'s `Alert` becomes a wrapper (its focus effect stays in it).
-  - `CardPage`: the four `Frame`s; `InvitationPage.jsx` 125 passes a frame function built on it.
+  - `CardPage`: the four `Frame`s; `InvitationPage.jsx` 125 passes a frame component defined at module level (never created inside a render).
   - `useFocusOnMount`: the three definitions removed (imported instead); the eight drop-in inline copies (`AccountMenu.jsx` 34, `SignInPage.jsx` 103, `MyAccount.jsx` 487, 560, 850, `TwoStepSetup.jsx` 173, `InvitePanel.jsx` 263, `CreateProjectForm.jsx` 57). `InvitePanel.jsx` 100 stays.
   - `usePageTitle`: the four `useDocumentTitle` and the four inline copies of `shared-components.md` section 5.
-  - `copyText`: the three files of section 6, each keeping its state, words, fallback and guard.
-- Every converted copy keeps its element order, attributes (values and presence: `null` and `undefined` both render nothing), ids, text and classes; the only DOM change is the shared part's `ui-` classes in front of the screen's. Check with `compare-dom` against the base for the states these pages appear in (every state but 07): differences only in `class` tokens starting `ui-`.
+  - `copyText`: the three files of section 6, each keeping its state, words, fallback and guard, and handling the synchronous `false` (no clipboard API) in the same handler as today, before any `await`.
+- Every converted copy keeps its element order, attributes (values and presence: `null` and `undefined` both render nothing), ids, text and classes; the only DOM change is the shared part's `ui-` classes in front of the screen's. Check with `compare-dom --expect` against the base for all 47 states: differences only in the expected `ui-` tokens.
 - Record in `evidence.md`: each copy converted (file:line), each copy kept and why (from `shared-components.md`), and the boundary test passing on `src/ui/`.
 
 **Ask First:** a copy that cannot keep its DOM through the shared part; an option the part would need that `shared-components.md` does not name; a test that fails.
 
-**Never:** add `ui-` classes outside what the parts render (specs 5 and 7 do that); edit a stylesheet; change an effect's timing (a `useLayoutEffect` stays one; `usePageTitle` is a `useEffect`, as every copy is); move a business rule, a request or a page state into `src/ui/`.
+**Never:** change an existing browser test's assertion (one test is added); add `ui-` classes outside what the parts render (specs 5 and 7 do that); edit a stylesheet; change an effect's timing (a `useLayoutEffect` stays one; `usePageTitle` is a `useEffect`, as every copy is); move a business rule, a request or a page state into `src/ui/`.
 
 ## I/O & Edge-Case Matrix
 
@@ -52,12 +52,14 @@ context:
 | A page leaving | the earlier title and body class back |
 | Sign-in inside the session-ended dialog | no title or body-class change (`enabled: false`) |
 | Copy refused by the browser | each page's own words and fallback, as before |
+| No clipboard API (plain-http install), Copy pressed twice | the status line and the focus-and-select fallback exactly as today: one render, no second announcement (a browser test with `navigator.clipboard` removed by `addInitScript`, in the invite panel's file) |
 | `compare-dom` and `compare-computed` against the base | only `ui-` class tokens added; 0 computed differences |
 
 ## Code Map
 
 - `src/ui/Field.jsx`, `Message.jsx`, `CardPage.jsx`, `useFocusOnMount.js`, `usePageTitle.js`, `copyText.js` (new).
 - `src/admin/SignInPage.jsx`, `SetupPage.jsx`, `InvitationPage.jsx`, `RecoverPage.jsx`, `ResetPasswordPage.jsx`, `NewPasswordForm.jsx`, `InvitePanel.jsx`, `ResetLinkPanel.jsx`, `AdministrationPage.jsx`; `src/account/MyAccount.jsx`, `TwoStepSetup.jsx`; `src/AccountMenu.jsx`; `src/projects/CreateProjectForm.jsx`, `ProjectsPage.jsx`, `ProjectPage.jsx`.
+- `browser-tests/users-invite.spec.mjs` (one added test: copy with no clipboard API).
 - `evidence.md`.
 
 ## Tasks & Acceptance
@@ -70,7 +72,7 @@ context:
 
 - `npm run typecheck`, `npm test`, `npm run build`.
 - The capture of this tree, then `compare-dom` and `compare-computed` against the base: only `ui-` tokens added; 0 computed differences.
-- Browser files, each project alone on the machine: `signin.spec.mjs`, `second-step.spec.mjs`, `setup.spec.mjs`, `invitation.spec.mjs`, `recover.spec.mjs`, `reset-page.spec.mjs`, `users-invite.spec.mjs`, `user-detail.spec.mjs` (the reset link copy), `two-step.spec.mjs`, `account.spec.mjs`, `projects.spec.mjs`, `project-page.spec.mjs`, `administration.spec.mjs`, `session-in-place.spec.mjs`.
+- Browser files, each project alone on the machine: `signin.spec.mjs`, `second-step.spec.mjs`, `setup.spec.mjs`, `invitation.spec.mjs`, `recover.spec.mjs`, `reset-page.spec.mjs`, `users-invite.spec.mjs`, `user-detail.spec.mjs` (the reset link copy), `two-step.spec.mjs`, `two-step-required.spec.mjs`, `account.spec.mjs`, `projects.spec.mjs`, `admin-projects.spec.mjs`, `project-page.spec.mjs`, `administration.spec.mjs`, `session-in-place.spec.mjs`.
 
 ## Done looks like
 

@@ -27,10 +27,10 @@ context:
 
 **Always:**
 - Files: `src/admin/administration.css` (22 focus rules), `src/admin/activity.css` (3), `src/admin/settings.css` (3), `src/projects/projects.css` (2), `src/projects/projectsList.css` (3), `src/projects/project-page.css` (3).
-- Delete exactly the **Moves** declarations of `class-map.md` section 4 for these files (a rule left empty is deleted), and every focus rule; diff-read each file against the rows. Residuals X2 to X6 and X9 stay exactly as written; the alternative field border colours and the chips' status colours stay.
+- Delete exactly the **Moves** declarations of `class-map.md` section 4 for these files (a rule left empty is deleted), and every focus rule; diff-read each file against the rows. Residuals X2 to X6, X9 and X10 stay exactly as written; the alternative field border colours and the chips' status colours stay.
 - `tests/style-tokens.test.mjs`: remove the last six `FOCUS_LISTED` lines and the list itself if empty (keep the code path, with a comment that a new entry is not allowed: new screens use `components.css`).
 - `expectSharedClasses(page)` once per screen in desktop Chromium, in: `administration.spec.mjs` (Users), `users-links.spec.mjs`, `user-detail.spec.mjs` (with the reset link panel shown), `admin-projects.spec.mjs`, `project-members.spec.mjs`, `activity.spec.mjs`, `settings.spec.mjs` (Settings; with the Remove key dialog open, `except: ['.settings-dialog']` if D-10 is ruled (a)), `projects.spec.mjs` (the list; the create form), `project-page.spec.mjs` (the project page's own frame; the prototype workspace state `within: '.account-menu'`).
-- Both comparers against the base for every part-B state: only `ui-` tokens added; 0 computed differences.
+- Both comparers against the base for all 47 states: only the expected `ui-` tokens added; 0 computed differences.
 - `evidence.md`: per file, declarations and focus rules deleted (counts matching `class-map.md`), comparisons, browser results.
 
 **Ask First / Never:** as spec 6, for part B.
@@ -58,7 +58,7 @@ context:
 ## Verification
 
 - `npm run typecheck`, `npm test`, `npm run build`.
-- The capture; both comparers against the base, every part-B state.
+- The capture; both comparers against the base, all 47 states.
 - Browser files, each project alone on the machine: the nine above, plus `user-detail-security.spec.mjs`, `membership.spec.mjs`, `projects-standard-create.spec.mjs`, `project-data.spec.mjs`.
 
 ## Done looks like
