@@ -261,3 +261,53 @@ npx playwright test --config browser-tests/playwright.config.mjs --project=webki
 No run was stopped by a failed load or repeated. The two skipped tests are `activity.spec.mjs` 562 and 621, which skip themselves outside `chromium` by design (the iPhone date field is set through its picker). The `[WebServer] TLS handshake failed` lines in the logs are the servers logging browsers that refuse the self-signed certificate, not test failures. The current item's teal left border (`administration.spec.mjs` 515) is among the passing tests.
 
 **Not run here** (CI runs the whole browser suite): the other browser files; the computed-style capture (spec 7).
+
+## Spec 6: Settings and the projects pages (2026-12-12)
+
+**Tree.** The branch `claude/story-1-20-build-6-dd01d9`, cut from `story/1.20` at `e4d36c9`, with spec 6's files: `src/admin/settings.css`, `src/projects/projects.css`, `src/projects/projectsList.css` and `src/projects/project-page.css`; `tests/style-tokens.test.mjs` (the four removed from the list, and the emptied "Epic 1 stylesheets being converted" part deleted with its comment, so `LISTED` holds only the 16 prototype stylesheets); `browser-tests/settings.spec.mjs` (the Settings `::backdrop` assertion, D-12).
+
+**Task 0: the backdrop assertion before the conversion.** `expectSettingsBackdrop` was added to the existing Remove key test (the dialog appears once the test's own `generatedKey()` is saved; the test removes the key afterwards, as before). It asserts the dialog's own background `rgb(255, 255, 255)`, then its `::backdrop` `rgba(23, 49, 38, 0.396)` (`#17312665`, alpha 101/255), counting the `::backdrop` read only if it differs from the element's own style. On the unconverted stylesheets (the implementer's runs): `--project=chromium` `21 passed (2.6m)`, `--project=webkit-iphone` `21 passed (2.1m)`. WebKit gives `rgba(23, 49, 38, 0.396)`, the same form as Chromium, so the assertion is exact in both projects and D-12's WebKit fallback was not used. The review's patch round then added the element's own colour and a clearer failure message (spec 6's Review Triage Log, rows 4, 5 and 11).
+
+**Conversion (D-13 (a)).** A throwaway script outside the repository (the implementer's) edited declaration values only, expanding 3- and 4-digit hex before lookup. A second, independent script (the build session's) rebuilt each file from `git show 1b92e24:<file>` and the map, section 5 rows first by file, line, selector and property (each matched exactly once, its media context checked against the map's Context column), then the section 3 shadow whole, then colours by value outside comments, and compared it with the converted file line by line: `settings.css` 52 of 52 lines equal, `projects.css` 29 of 29, `projectsList.css` 45 of 45, `project-page.css` 30 of 30; no colour literal, `rgb()`, named colour, `var()` fallback, prototype variable or undefined token left. Before the conversion, a dry run of the same script on the unconverted files gave the same row and colour counts with no context mismatch. The whole diff was also read against the map. Replacements per file, against the map:
+
+| File | Colours (in shadow, in `var()` fallback) | Shadows | Section 4 `var()` uses | Section 5 rows (literal) |
+|---|---:|---:|---:|---:|
+| `admin/settings.css` | 30 (1, 0) | 1 | 0 | 18 (3) |
+| `projects/projects.css` | 20 (0, 0) | 0 | 0 | 15 (3) |
+| `projects/projectsList.css` | 19 (0, 0) | 0 | 0 | 17 (5) |
+| `projects/project-page.css` | 12 (0, 0) | 0 | 0 | 14 (6) |
+
+The colour counts include the focus-ring literals replaced with their whole `outline` value by section 5 (2 in each file) and, in `settings.css`, the `#102f2438` inside the shadow. Per value, outside focus rings and the shadow (both scripts agree):
+
+- `settings.css`: `#17231f`, `#26322e` 4 each; `#ffffff` (written `#fff`) 3 to `--color-surface`; `#004d46`, `#007e73`, `#8a1c12`, `#d9e0db`, `#eaf6f1` 2 each; `#17312665` (to `--color-backdrop-alt`, D-2 (a)), `#36413d`, `#5c4000`, `#6a4a00`, `#6b7671`, `#fff8eb` 1 each; the shadow `0 24px 80px #102f2438` to `--shadow-dialog-alt` (D-2 (a)).
+- `projects.css`: `#ffffff` (written `#fff`) 4; `#007e73`, `#8a1c12`, `#b42318` 2 each; `#005a52`, `#006c63`, `#17231f`, `#4f5b57`, `#6f7c77`, `#d9e0db`, `#eaf6f1`, `#fff5f4` 1 each.
+- `projectsList.css`: `#17231f`, `#36413d`, `#8a5a00` 2 each; `#004d46`, `#005a52`, `#007e73`, `#4f5b57`, `#8a1c12`, `#d9e0db`, `#e1e6e3`, `#eaf6f1`, `#fafbf9`, `#fff8eb`, `#ffffff` (written `#fff`) 1 each.
+- `project-page.css`: `#005a52`, `#007e73` 2 each; `#17231f`, `#36413d`, `#8a1c12`, `#eaf6f1`, `#fafbf9`, `#ffffff` (written `#fff`) 1 each.
+
+The narrow-screen `min-height:44px` rows (`settings.css` 48 and 50, `projects.css` 27, `projectsList.css` 38, `project-page.css` 23, all in `(max-width:850px)`) take `--target-field`; the desktop `min-height:32px` rows (`projectsList.css` 29, `project-page.css` 16) take `--target-desktop` (D-4). The literal rows kept include the 15, 16, 19, 21 and 24 px type sizes, `.projects-field input`'s desktop `min-height:44px`, and the 24 px checkbox size. No value lacked a map row, and no row looked wrong.
+
+**Static check** against the base build of `1b92e24` (its CSS, 9 files and 175,654 bytes, copied into `qa/style-equivalence/.out/base-assets/` from build 5's checked copy, with the count, bytes and SHA-256 of each file checked against the source). The implementer ran it, and the session reran it on its own build of the final tree:
+
+```
+node qa/style-equivalence/static-check.mjs --before qa/style-equivalence/.out/base-assets --after dist/client/assets
+SUMMARY files 9, entries compared 7558, differences 0, errors 0, prototype variables equal 5 of 5
+```
+
+Sizes (raw / gzip / brotli): before 175,654 / 39,492 / 33,666; after 186,585 / 40,590 / 34,668.
+
+**Planted breakage** (the I/O matrix row): `settings.css` 41, `.settings-dialog::backdrop{background:var(--color-backdrop-alt)}`, changed to `var(--color-backdrop)`; after a rebuild the static check gave `DIFF AdministrationPage.css #293`, `.settings-dialog::backdrop` `background` `rgba(23,49,38,101)` only in before and `rgba(23,35,31,102)` only in after, `differences 2, errors 0`, exit 1. The Remove key test in `--project=chromium` then failed at the new assertion (`Expected: "rgba(23, 49, 38, 0.396)"`, `Received: "rgba(23, 35, 31, 0.4)"`). The file was restored from a kept copy and compared byte for byte (`var(--color-backdrop)` appears nowhere in it); `dist` was rebuilt, the static check was back at 0, and the independent rebuild still matched every line.
+
+**Checks.** `npm run typecheck` clean; `npm test` 1,122 tests, 1,122 passing, 0 failing, with only the 16 prototype stylesheets listed; `npm run build` clean (implementer, then the session).
+
+**Browser files** on the converted build, the five the spec names, each project alone (the session's runs):
+
+```
+npx playwright test --config browser-tests/playwright.config.mjs --project=chromium <settings, projects, projects-standard-create, project-page, project-data by full path> --output <scratch>
+76 passed (9.4m)
+npx playwright test --config browser-tests/playwright.config.mjs --project=webkit-iphone <the same five files> --output <scratch>
+76 passed (7.2m)
+```
+
+After the review's patch to `settings.spec.mjs`, that file was run again whole, each project alone: `--project=chromium` `21 passed (4.2m)`, `--project=webkit-iphone` `21 passed (2.1m)`, with no `D-12` line. No run was stopped by a failed load or repeated. The projects form border, field radius and font size and the Create button background (`projects.spec.mjs` 400–403) are among the passing tests.
+
+**Not run here** (CI runs the whole browser suite): the other browser files; the computed-style capture (spec 7).

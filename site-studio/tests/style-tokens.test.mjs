@@ -38,11 +38,6 @@ const LISTED = [
   { file: "zones.css", count: 19 },
   { file: "report-export.css", count: 17 },
   { file: "dori.css", count: 13 },
-  // Epic 1 stylesheets being converted by story 1.20 (each removed by its conversion spec)
-  { file: "admin/settings.css", count: 30 },
-  { file: "projects/projects.css", count: 20 },
-  { file: "projects/projectsList.css", count: 19 },
-  { file: "projects/project-page.css", count: 12 },
 ];
 
 // The token file's contents (token-map.md section 1, written out here on purpose: a changed value
