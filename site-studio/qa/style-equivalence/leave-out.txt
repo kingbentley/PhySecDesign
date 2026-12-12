@@ -1,4 +1,5 @@
-# Properties the computed-style comparison leaves out, beyond the built-in list (story 1.20, spec 2, D-11).
+# Properties the computed-style comparison leaves out, beyond the built-in list (story 1.20, spec 2, D-11;
+# story 1.21, spec 2, D-12).
 #
 # The comparer already leaves out width, height, inline-size, block-size, transform-origin and
 # perspective-origin everywhere. Every line below is one entry that a control run (two captures of
@@ -6,8 +7,15 @@
 #
 #   state | element path | property  # reason
 #
-# `state` is a capture file's name without .json (for one width) or without its width (both).
+# `state` is a capture file's name without .json or .forced.json (for one width) or without its width (both).
+# For a forced-states file the element path is the element's path followed by ` [forced <state>]`, for example
+# `html/body[1]/main[0]/button[2] [forced hover]`, and a pseudo-element adds `::before` or `::after`.
 # The comparer refuses an entry naming color, background-color, any border-*-color, any outline-*,
-# box-shadow, any border-*-radius, font-size, z-index, opacity, accent-color or min-height.
+# box-shadow, any border-*-radius, font-size, z-index, opacity, accent-color, min-height, cursor,
+# font-weight, display or text-decoration-line (and the other properties compare-computed.mjs lists).
+#
+# This file is for compare-computed.mjs. compare-dom.mjs has its own leave-out file (attributes), which is not
+# this one and may never name class, role or an aria-* attribute.
 
-# No entries: the control of 2026-12-11 shows 0 differences without any.
+# No entries: the control of 2026-12-11 shows 0 differences without any, and so does story 1.21's control of
+# 2026-12-12 (8edcf38 captured twice, 47 states, forced states included).

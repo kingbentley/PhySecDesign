@@ -1,0 +1,1180 @@
+{
+ "_about": "Written by story 1.21, spec 2, from class-map.md sections 2, 3 and 6. `rules` is what compare-dom.mjs --expect reads: the ui- tokens an element may gain, by its tag, its own screen classes (`classes`, none of `not`) and an ancestor's class (`within`); an element's allowed set is the union of its matching rules' `add` lists. Focus tokens are matched by tag (most headings, status lines and links have no class), so they are an upper bound. `coverage` is what coverage.mjs reads: every screen class of section 3, and every element of section 6 (`focus`), each with the match that finds it in a .dom.json.",
+ "rules": [
+  {
+   "tag": "button",
+   "add": [
+    "ui-button"
+   ]
+  },
+  {
+   "classes": [
+    "signin-button"
+   ],
+   "add": [
+    "ui-button",
+    "ui-button-primary",
+    "ui-button-busy-fill"
+   ]
+  },
+  {
+   "classes": [
+    "setup-button"
+   ],
+   "add": [
+    "ui-button",
+    "ui-button-primary",
+    "ui-button-busy-fill"
+   ]
+  },
+  {
+   "classes": [
+    "two-step-button"
+   ],
+   "add": [
+    "ui-button",
+    "ui-button-primary",
+    "ui-button-busy-fill"
+   ]
+  },
+  {
+   "classes": [
+    "invite-button"
+   ],
+   "add": [
+    "ui-button",
+    "ui-button-primary",
+    "ui-button-busy-fill"
+   ]
+  },
+  {
+   "classes": [
+    "invitation-button"
+   ],
+   "add": [
+    "ui-button",
+    "ui-button-primary",
+    "ui-button-busy-fill"
+   ]
+  },
+  {
+   "classes": [
+    "signin-link-button"
+   ],
+   "add": [
+    "ui-button",
+    "ui-button-link"
+   ]
+  },
+  {
+   "classes": [
+    "two-step-secondary"
+   ],
+   "add": [
+    "ui-button",
+    "ui-button-secondary"
+   ]
+  },
+  {
+   "classes": [
+    "invite-secondary"
+   ],
+   "add": [
+    "ui-button",
+    "ui-button-secondary"
+   ]
+  },
+  {
+   "classes": [
+    "project-page-button"
+   ],
+   "add": [
+    "ui-button",
+    "ui-button-secondary"
+   ]
+  },
+  {
+   "classes": [
+    "my-account-close"
+   ],
+   "add": [
+    "ui-button",
+    "ui-button-quiet"
+   ]
+  },
+  {
+   "classes": [
+    "invite-close"
+   ],
+   "add": [
+    "ui-button",
+    "ui-button-quiet"
+   ]
+  },
+  {
+   "classes": [
+    "invitation-retry"
+   ],
+   "add": [
+    "ui-button",
+    "ui-button-danger-outline"
+   ]
+  },
+  {
+   "classes": [
+    "users-button"
+   ],
+   "not": [
+    "secondary"
+   ],
+   "add": [
+    "ui-button",
+    "ui-button-primary"
+   ]
+  },
+  {
+   "classes": [
+    "users-button",
+    "secondary"
+   ],
+   "add": [
+    "ui-button",
+    "ui-button-secondary"
+   ]
+  },
+  {
+   "classes": [
+    "users-button"
+   ],
+   "within": "project-members",
+   "add": [
+    "ui-button-busy-dim"
+   ]
+  },
+  {
+   "classes": [
+    "users-button"
+   ],
+   "within": "activity-more",
+   "add": [
+    "ui-button-busy-dim"
+   ]
+  },
+  {
+   "classes": [
+    "users-button"
+   ],
+   "within": "settings-actions",
+   "add": [
+    "ui-button-busy-dim"
+   ]
+  },
+  {
+   "classes": [
+    "users-button"
+   ],
+   "within": "settings-status-area",
+   "add": [
+    "ui-button-busy-dim"
+   ]
+  },
+  {
+   "classes": [
+    "users-links-cancel"
+   ],
+   "add": [
+    "ui-button-busy-dim"
+   ]
+  },
+  {
+   "classes": [
+    "projects-button"
+   ],
+   "not": [
+    "secondary"
+   ],
+   "add": [
+    "ui-button",
+    "ui-button-primary"
+   ]
+  },
+  {
+   "classes": [
+    "projects-button",
+    "secondary"
+   ],
+   "add": [
+    "ui-button",
+    "ui-button-secondary"
+   ]
+  },
+  {
+   "classes": [
+    "reset-notice-dismiss"
+   ],
+   "add": [
+    "ui-button",
+    "ui-button-secondary",
+    "ui-button-compact"
+   ]
+  },
+  {
+   "classes": [
+    "pending-notice-review"
+   ],
+   "add": [
+    "ui-button",
+    "ui-button-primary",
+    "ui-button-compact"
+   ]
+  },
+  {
+   "classes": [
+    "pending-notice-discard"
+   ],
+   "add": [
+    "ui-button",
+    "ui-button-secondary",
+    "ui-button-compact"
+   ]
+  },
+  {
+   "classes": [
+    "signout-warning-confirm"
+   ],
+   "add": [
+    "ui-button",
+    "ui-button-danger",
+    "ui-button-compact"
+   ]
+  },
+  {
+   "classes": [
+    "signout-warning-cancel"
+   ],
+   "add": [
+    "ui-button",
+    "ui-button-quiet",
+    "ui-button-compact"
+   ]
+  },
+  {
+   "classes": [
+    "account-trigger"
+   ],
+   "add": [
+    "ui-button"
+   ]
+  },
+  {
+   "classes": [
+    "account-item"
+   ],
+   "add": [
+    "ui-button"
+   ]
+  },
+  {
+   "classes": [
+    "account-signout"
+   ],
+   "add": [
+    "ui-button"
+   ]
+  },
+  {
+   "classes": [
+    "signin-field"
+   ],
+   "add": [
+    "ui-field"
+   ]
+  },
+  {
+   "classes": [
+    "setup-field"
+   ],
+   "add": [
+    "ui-field"
+   ]
+  },
+  {
+   "classes": [
+    "two-step-field"
+   ],
+   "add": [
+    "ui-field"
+   ]
+  },
+  {
+   "classes": [
+    "invite-field"
+   ],
+   "add": [
+    "ui-field"
+   ]
+  },
+  {
+   "classes": [
+    "invitation-field"
+   ],
+   "add": [
+    "ui-field"
+   ]
+  },
+  {
+   "classes": [
+    "projects-field"
+   ],
+   "add": [
+    "ui-field"
+   ]
+  },
+  {
+   "classes": [
+    "activity-field"
+   ],
+   "add": [
+    "ui-field"
+   ]
+  },
+  {
+   "classes": [
+    "settings-field"
+   ],
+   "add": [
+    "ui-field"
+   ]
+  },
+  {
+   "classes": [
+    "project-members-field"
+   ],
+   "add": [
+    "ui-field"
+   ]
+  },
+  {
+   "tag": "input",
+   "add": [
+    "ui-field-control",
+    "ui-choice",
+    "ui-focus-ring"
+   ]
+  },
+  {
+   "tag": "select",
+   "add": [
+    "ui-field-control"
+   ]
+  },
+  {
+   "tag": "textarea",
+   "add": [
+    "ui-field-control"
+   ]
+  },
+  {
+   "classes": [
+    "signin-field-hint"
+   ],
+   "add": [
+    "ui-field-hint"
+   ]
+  },
+  {
+   "classes": [
+    "setup-hint"
+   ],
+   "add": [
+    "ui-field-hint"
+   ]
+  },
+  {
+   "classes": [
+    "two-step-hint"
+   ],
+   "add": [
+    "ui-field-hint"
+   ]
+  },
+  {
+   "classes": [
+    "invite-hint"
+   ],
+   "add": [
+    "ui-field-hint"
+   ]
+  },
+  {
+   "classes": [
+    "invite-projects-note"
+   ],
+   "add": [
+    "ui-field-hint"
+   ]
+  },
+  {
+   "classes": [
+    "projects-hint"
+   ],
+   "add": [
+    "ui-field-hint"
+   ]
+  },
+  {
+   "classes": [
+    "user-detail-hint"
+   ],
+   "add": [
+    "ui-field-hint"
+   ]
+  },
+  {
+   "classes": [
+    "activity-hint"
+   ],
+   "add": [
+    "ui-field-hint"
+   ]
+  },
+  {
+   "classes": [
+    "activity-note"
+   ],
+   "add": [
+    "ui-field-hint"
+   ]
+  },
+  {
+   "classes": [
+    "settings-hint"
+   ],
+   "add": [
+    "ui-field-hint"
+   ]
+  },
+  {
+   "classes": [
+    "signin-field-error"
+   ],
+   "add": [
+    "ui-field-error"
+   ]
+  },
+  {
+   "classes": [
+    "setup-field-error"
+   ],
+   "add": [
+    "ui-field-error"
+   ]
+  },
+  {
+   "classes": [
+    "two-step-field-error"
+   ],
+   "add": [
+    "ui-field-error"
+   ]
+  },
+  {
+   "classes": [
+    "invite-field-error"
+   ],
+   "add": [
+    "ui-field-error"
+   ]
+  },
+  {
+   "classes": [
+    "invitation-field-error"
+   ],
+   "add": [
+    "ui-field-error"
+   ]
+  },
+  {
+   "classes": [
+    "projects-field-error"
+   ],
+   "add": [
+    "ui-field-error"
+   ]
+  },
+  {
+   "classes": [
+    "project-members-error"
+   ],
+   "add": [
+    "ui-field-error"
+   ]
+  },
+  {
+   "classes": [
+    "activity-error"
+   ],
+   "add": [
+    "ui-field-error"
+   ]
+  },
+  {
+   "classes": [
+    "settings-error"
+   ],
+   "add": [
+    "ui-field-error"
+   ]
+  },
+  {
+   "classes": [
+    "users-chip"
+   ],
+   "add": [
+    "ui-chip"
+   ]
+  },
+  {
+   "classes": [
+    "account-chip"
+   ],
+   "add": [
+    "ui-chip"
+   ]
+  },
+  {
+   "classes": [
+    "two-step-chip"
+   ],
+   "add": [
+    "ui-chip"
+   ]
+  },
+  {
+   "classes": [
+    "activity-mark"
+   ],
+   "add": [
+    "ui-chip"
+   ]
+  },
+  {
+   "classes": [
+    "setup-card"
+   ],
+   "add": [
+    "ui-panel"
+   ]
+  },
+  {
+   "classes": [
+    "invitation-card"
+   ],
+   "add": [
+    "ui-panel"
+   ]
+  },
+  {
+   "classes": [
+    "my-account-panel"
+   ],
+   "add": [
+    "ui-panel",
+    "ui-panel-raised"
+   ]
+  },
+  {
+   "classes": [
+    "invite-panel"
+   ],
+   "add": [
+    "ui-panel",
+    "ui-panel-raised"
+   ]
+  },
+  {
+   "classes": [
+    "my-account-backdrop"
+   ],
+   "add": [
+    "ui-dialog-backdrop",
+    "ui-dialog-backdrop-dim"
+   ]
+  },
+  {
+   "classes": [
+    "invite-backdrop"
+   ],
+   "add": [
+    "ui-dialog-backdrop",
+    "ui-dialog-backdrop-dim"
+   ]
+  },
+  {
+   "classes": [
+    "signin-dialog-backdrop"
+   ],
+   "add": [
+    "ui-dialog-backdrop",
+    "ui-dialog-backdrop-solid"
+   ]
+  },
+  {
+   "classes": [
+    "two-step-modal-backdrop"
+   ],
+   "add": [
+    "ui-dialog-backdrop",
+    "ui-dialog-backdrop-solid"
+   ]
+  },
+  {
+   "classes": [
+    "signin-dialog"
+   ],
+   "add": [
+    "ui-dialog"
+   ]
+  },
+  {
+   "classes": [
+    "two-step-modal"
+   ],
+   "add": [
+    "ui-dialog"
+   ]
+  },
+  {
+   "tag": "p",
+   "within": "projects-admin-status",
+   "add": [
+    "ui-notice"
+   ]
+  },
+  {
+   "tag": "p",
+   "within": "project-members-status",
+   "add": [
+    "ui-notice"
+   ]
+  },
+  {
+   "tag": "p",
+   "within": "activity-status",
+   "add": [
+    "ui-notice"
+   ]
+  },
+  {
+   "tag": "p",
+   "within": "projects-status",
+   "add": [
+    "ui-notice"
+   ]
+  },
+  {
+   "tag": "p",
+   "within": "settings-status",
+   "add": [
+    "ui-notice"
+   ]
+  },
+  {
+   "classes": [
+    "signin-alert"
+   ],
+   "add": [
+    "ui-alert",
+    "ui-focus-ring"
+   ]
+  },
+  {
+   "classes": [
+    "setup-alert"
+   ],
+   "add": [
+    "ui-alert",
+    "ui-focus-ring"
+   ]
+  },
+  {
+   "classes": [
+    "two-step-alert"
+   ],
+   "add": [
+    "ui-alert",
+    "ui-focus-ring"
+   ]
+  },
+  {
+   "classes": [
+    "invite-alert"
+   ],
+   "add": [
+    "ui-alert",
+    "ui-focus-ring"
+   ]
+  },
+  {
+   "classes": [
+    "invitation-alert"
+   ],
+   "add": [
+    "ui-alert",
+    "ui-focus-ring"
+   ]
+  },
+  {
+   "classes": [
+    "account-error"
+   ],
+   "add": [
+    "ui-alert"
+   ]
+  },
+  {
+   "tag": "p",
+   "within": "projects-form-alert",
+   "add": [
+    "ui-alert"
+   ]
+  },
+  {
+   "tag": "h1",
+   "add": [
+    "ui-focus-target"
+   ]
+  },
+  {
+   "tag": "h2",
+   "add": [
+    "ui-focus-target"
+   ]
+  },
+  {
+   "tag": "h3",
+   "add": [
+    "ui-focus-target"
+   ]
+  },
+  {
+   "tag": "h4",
+   "add": [
+    "ui-focus-target"
+   ]
+  },
+  {
+   "tag": "p",
+   "add": [
+    "ui-focus-target"
+   ]
+  },
+  {
+   "tag": "div",
+   "add": [
+    "ui-focus-target"
+   ]
+  },
+  {
+   "tag": "fieldset",
+   "add": [
+    "ui-focus-target"
+   ]
+  },
+  {
+   "tag": "a",
+   "add": [
+    "ui-focus-ring"
+   ]
+  },
+  {
+   "classes": [
+    "users-scroll"
+   ],
+   "add": [
+    "ui-focus-ring"
+   ]
+  },
+  {
+   "classes": [
+    "signout-warning-heading"
+   ],
+   "add": [
+    "ui-focus-target"
+   ]
+  }
+ ],
+ "coverage": {
+  "classes": [
+   "account-chip",
+   "account-error",
+   "account-item",
+   "account-signout",
+   "account-trigger",
+   "activity-error",
+   "activity-field",
+   "activity-hint",
+   "activity-mark",
+   "activity-more",
+   "activity-note",
+   "activity-status",
+   "invitation-alert",
+   "invitation-button",
+   "invitation-card",
+   "invitation-field",
+   "invitation-field-error",
+   "invitation-retry",
+   "invite-alert",
+   "invite-backdrop",
+   "invite-button",
+   "invite-close",
+   "invite-field",
+   "invite-field-error",
+   "invite-hint",
+   "invite-link",
+   "invite-panel",
+   "invite-projects-note",
+   "invite-radio",
+   "invite-secondary",
+   "my-account-backdrop",
+   "my-account-close",
+   "my-account-panel",
+   "pending-notice-discard",
+   "pending-notice-review",
+   "project-members",
+   "project-members-error",
+   "project-members-field",
+   "project-members-roles",
+   "project-members-status",
+   "project-page-button",
+   "projects-admin-status",
+   "projects-button",
+   "projects-field",
+   "projects-field-error",
+   "projects-form-alert",
+   "projects-hint",
+   "projects-status",
+   "reset-link-field",
+   "reset-notice-dismiss",
+   "secondary",
+   "settings-actions",
+   "settings-check",
+   "settings-dialog",
+   "settings-error",
+   "settings-field",
+   "settings-hint",
+   "settings-status",
+   "settings-status-area",
+   "setup-alert",
+   "setup-button",
+   "setup-card",
+   "setup-field",
+   "setup-field-error",
+   "setup-hint",
+   "signin-alert",
+   "signin-button",
+   "signin-dialog",
+   "signin-dialog-backdrop",
+   "signin-field",
+   "signin-field-error",
+   "signin-field-hint",
+   "signin-link-button",
+   "signout-warning-cancel",
+   "signout-warning-confirm",
+   "signout-warning-heading",
+   "two-step-alert",
+   "two-step-button",
+   "two-step-chip",
+   "two-step-field",
+   "two-step-field-error",
+   "two-step-hint",
+   "two-step-modal",
+   "two-step-modal-backdrop",
+   "two-step-secondary",
+   "user-detail-hint",
+   "user-detail-row",
+   "users-button",
+   "users-chip",
+   "users-links-cancel",
+   "users-scroll"
+  ],
+  "focus": [
+   {
+    "id": "administration-nav",
+    "source": "AdministrationPage.jsx 362, 364, 369, 372",
+    "match": {
+     "tag": "a",
+     "within": "administration-nav"
+    }
+   },
+   {
+    "id": "table-links",
+    "source": "UsersTable.jsx 82; ProjectMembers.jsx 665; ProjectsAdmin.jsx 305",
+    "match": {
+     "tag": "a",
+     "within": "users-scroll"
+    }
+   },
+   {
+    "id": "back-links-users",
+    "source": "UserDetail.jsx 796",
+    "match": {
+     "tag": "a",
+     "within": "user-detail-back"
+    }
+   },
+   {
+    "id": "back-links-projects",
+    "source": "ProjectMembers.jsx 509, 616",
+    "match": {
+     "tag": "a",
+     "within": "projects-admin-back"
+    }
+   },
+   {
+    "id": "members-open-project",
+    "source": "ProjectMembers.jsx 625",
+    "match": {
+     "tag": "a",
+     "within": "project-members-open"
+    }
+   },
+   {
+    "id": "projects-list-links",
+    "source": "ProjectsPage.jsx 269",
+    "match": {
+     "tag": "a",
+     "within": "projects-list"
+    }
+   },
+   {
+    "id": "project-page-link",
+    "source": "ProjectPage.jsx 159",
+    "match": {
+     "classes": [
+      "project-page-link"
+     ]
+    }
+   },
+   {
+    "id": "setup-finished-link",
+    "source": "SetupPage.jsx 68",
+    "match": {
+     "tag": "a",
+     "within": "setup-card"
+    }
+   },
+   {
+    "id": "recover-sign-in-link",
+    "source": "RecoverPage.jsx 48",
+    "match": {
+     "tag": "a",
+     "within": "invitation-alert"
+    }
+   },
+   {
+    "id": "users-scroll",
+    "source": "UsersTable.jsx 73; UnusedLinks.jsx 33; ProjectMembers.jsx 649; ProjectsAdmin.jsx 296; ActivityPage.jsx 539",
+    "match": {
+     "classes": [
+      "users-scroll"
+     ]
+    }
+   },
+   {
+    "id": "invite-radio",
+    "source": "InvitePanel.jsx 236",
+    "match": {
+     "tag": "input",
+     "within": "invite-radio"
+    }
+   },
+   {
+    "id": "settings-checkbox",
+    "source": "SettingsPage.jsx 620",
+    "match": {
+     "tag": "input",
+     "within": "settings-check"
+    }
+   },
+   {
+    "id": "alert-signin",
+    "source": "SignInPage.jsx 586",
+    "match": {
+     "classes": [
+      "signin-alert"
+     ]
+    }
+   },
+   {
+    "id": "alert-setup",
+    "source": "SetupPage.jsx 167",
+    "match": {
+     "classes": [
+      "setup-alert"
+     ]
+    }
+   },
+   {
+    "id": "alert-invitation",
+    "source": "InvitationPage.jsx 212; RecoverPage.jsx 46; ResetPasswordPage.jsx 131",
+    "match": {
+     "classes": [
+      "invitation-alert"
+     ]
+    }
+   },
+   {
+    "id": "alert-invite",
+    "source": "InvitePanel.jsx 247",
+    "match": {
+     "classes": [
+      "invite-alert"
+     ]
+    }
+   },
+   {
+    "id": "alert-two-step",
+    "source": "TwoStepSetup.jsx 42",
+    "match": {
+     "classes": [
+      "two-step-alert"
+     ]
+    }
+   },
+   {
+    "id": "headings-h1",
+    "source": "the pages' h1s (sign-in, set-up, invitation, recovery, reset, projects list, project page)",
+    "match": {
+     "tag": "h1"
+    }
+   },
+   {
+    "id": "headings-h2",
+    "source": "dialogs' and Administration sections' h2s",
+    "match": {
+     "tag": "h2"
+    }
+   },
+   {
+    "id": "headings-h3",
+    "source": "My account's sections, the invite result, the members' and Settings' groups, the sign-out warning",
+    "match": {
+     "tag": "h3"
+    }
+   },
+   {
+    "id": "headings-h4",
+    "source": "ProjectMembers.jsx 714; UserDetail.jsx 119 (the steps)",
+    "match": {
+     "tag": "h4"
+    }
+   },
+   {
+    "id": "status-users-links",
+    "source": "UnusedLinks.jsx 29",
+    "match": {
+     "classes": [
+      "users-links-status"
+     ]
+    }
+   },
+   {
+    "id": "status-user-detail",
+    "source": "UserDetail.jsx 841",
+    "match": {
+     "classes": [
+      "user-detail-status"
+     ]
+    }
+   },
+   {
+    "id": "status-my-account",
+    "source": "MyAccount.jsx 84",
+    "match": {
+     "classes": [
+      "account-status"
+     ]
+    }
+   },
+   {
+    "id": "status-projects-admin",
+    "source": "ProjectsAdmin.jsx 284",
+    "match": {
+     "classes": [
+      "projects-admin-status"
+     ]
+    }
+   },
+   {
+    "id": "status-project-members",
+    "source": "ProjectMembers.jsx 479",
+    "match": {
+     "classes": [
+      "project-members-status"
+     ]
+    }
+   },
+   {
+    "id": "status-project-members-standard",
+    "source": "ProjectMembers.jsx 491",
+    "match": {
+     "classes": [
+      "project-members-standard"
+     ]
+    }
+   },
+   {
+    "id": "status-activity",
+    "source": "ActivityPage.jsx 478",
+    "match": {
+     "classes": [
+      "activity-status"
+     ]
+    }
+   },
+   {
+    "id": "invite-projects-fieldset",
+    "source": "InvitePanel.jsx 40",
+    "match": {
+     "tag": "fieldset",
+     "within": "invite-form"
+    }
+   },
+   {
+    "id": "signout-warning-heading",
+    "source": "AccountMenu.jsx 38",
+    "match": {
+     "classes": [
+      "signout-warning-heading"
+     ]
+    }
+   },
+   {
+    "id": "d8-role-radios",
+    "source": "ProjectMembers.jsx 600 (D-8)",
+    "match": {
+     "tag": "input",
+     "within": "project-members-roles"
+    }
+   },
+   {
+    "id": "d8-done-paragraph",
+    "source": "ResetPasswordPage.jsx 94 (D-8)",
+    "match": {
+     "tag": "p",
+     "text": "^Your password was changed"
+    }
+   },
+   {
+    "id": "d8-membership-links",
+    "source": "UserDetail.jsx 140 (D-8)",
+    "match": {
+     "tag": "a",
+     "within": "user-detail-projects",
+     "text": ".+"
+    }
+   }
+  ]
+ }
+}
