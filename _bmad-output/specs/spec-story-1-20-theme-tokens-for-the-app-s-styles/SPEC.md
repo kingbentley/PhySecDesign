@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-20-theme-tokens-for-the-app-s-styles
-status: frozen 2026-12-11, on the rulings of D-1 to D-18 (all option (a)): D-2 Kevin's ("Yes, keep all three", 2026-12-11), the rest Claude, accepted on Kevin's instruction, 2026-12-11; spec review applied (review-spec.md); ready for bmad-build
+status: done (built in specs 1 to 7, with fix specs 8 and 9, merged into develop by pull request 31 on 2026-12-12 after a whole-story review and one pull request round); frozen 2026-12-11, on the rulings of D-1 to D-18 (all option (a)): D-2 Kevin's ("Yes, keep all three", 2026-12-11), the rest Claude, accepted on Kevin's instruction, 2026-12-11; spec review applied (review-spec.md); ready for bmad-build
 companions:
   - acceptance-trace.md
   - brownfield.md
