@@ -3,6 +3,8 @@
 // loses its fragment and query (story 1.4, D-1, D-8; review finding 3). ES modules run in import
 // order, so this import must stay the first.
 import { invitationSecret, isInvitePath, isLinkPath, isRecoverPath, isResetPath, resetSecret } from "./admin/invitationAddress.js";
+// The theme tokens (story 1.20, K25): first among the stylesheets; every page's styles use them.
+import "./theme/tokens.css";
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";

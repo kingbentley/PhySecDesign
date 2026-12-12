@@ -1,0 +1,669 @@
+// Standing rule 16 and architecture K25 (story 1.20): colours, shadows and layers come from the theme
+// tokens in src/theme/tokens.css. This test reads every stylesheet under src/, refuses what the
+// rule forbids, and holds the prototype's stylesheets (and, until each is converted, Epic 1's) to a
+// recorded count of colour literals that may only fall. Decisions D-8 and D-9 of the story's spec.
+// Node's own modules only. STYLE_TOKENS_ROOT names another site-studio root (a scratch copy of
+// src/ and qa/), so a breakage can be planted without touching the repository.
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const ROOT = process.env.STYLE_TOKENS_ROOT
+  ? path.resolve(process.env.STYLE_TOKENS_ROOT)
+  : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const SRC = path.join(ROOT, "src");
+const TOKEN_FILE = "theme/tokens.css";
+
+// D-9: every stylesheet that still holds colour literals or var() fallbacks, with how many (each
+// colour literal once, each var() fallback once, a colour inside a fallback not counted again).
+// A count may only fall: a file above its number fails, and a file below it fails too, so the
+// number is lowered here and cannot rise again. A conversion removes its file from the list.
+const LISTED = [
+  // Prototype stylesheets (standing rule 16: removed when a story rebuilds the screen)
+  { file: "styles.css", count: 312 },
+  { file: "project-panels.css", count: 63 },
+  { file: "combined-coverage.css", count: 60 },
+  { file: "review.css", count: 57 },
+  { file: "floors.css", count: 55 },
+  { file: "workflow.css", count: 51 },
+  { file: "revisions.css", count: 47 },
+  { file: "capacity.css", count: 45 },
+  { file: "coverage-ui.css", count: 34 },
+  { file: "barriers.css", count: 31 },
+  { file: "routes.css", count: 31 },
+  { file: "survey.css", count: 24 },
+  { file: "materials-estimate.css", count: 19 },
+  { file: "zones.css", count: 19 },
+  { file: "report-export.css", count: 17 },
+  { file: "dori.css", count: 13 },
+  // Epic 1 stylesheets being converted by story 1.20 (each removed by its conversion spec)
+  { file: "admin/administration.css", count: 115 },
+  { file: "account/account.css", count: 60 },
+  { file: "admin/invitation.css", count: 60 },
+  { file: "account-menu.css", count: 37 },
+  { file: "admin/signin.css", count: 32 },
+  { file: "admin/settings.css", count: 30 },
+  { file: "admin/activity.css", count: 24 },
+  { file: "admin/setup.css", count: 22 },
+  { file: "projects/projects.css", count: 20 },
+  { file: "projects/projectsList.css", count: 19 },
+  { file: "projects/project-page.css", count: 12 },
+  { file: "account/twoStepRequired.css", count: 11 },
+  { file: "admin/resetNotice.css", count: 9 },
+];
+
+// The token file's contents (token-map.md section 1, written out here on purpose: a changed value
+// fails this test, so criterion 10's "every token is a value the app used" holds for tokens no
+// stylesheet uses yet, such as --text-field and --target-dense).
+const EXPECTED_TOKENS = [
+  ["--color-surface", "#ffffff"],
+  ["--color-page", "#fafbf9"],
+  ["--color-surface-sunken", "#f6f8f6"],
+  ["--color-backdrop-solid", "#eef3f1"],
+  ["--color-backdrop", "#17231f66"],
+  ["--color-backdrop-alt", "#17312665"],
+  ["--color-text", "#17231f"],
+  ["--color-text-lead", "#26322e"],
+  ["--color-text-secondary", "#36413d"],
+  ["--color-text-muted", "#4f5b57"],
+  ["--color-border", "#d9e0db"],
+  ["--color-border-subtle", "#e1e6e3"],
+  ["--color-control-border", "#6f7c77"],
+  ["--color-control-border-alt", "#6b7671"],
+  ["--color-accent", "#007e73"],
+  ["--color-accent-hover", "#006c63"],
+  ["--color-accent-text", "#005a52"],
+  ["--color-accent-text-strong", "#004d46"],
+  ["--color-accent-soft", "#eaf6f1"],
+  ["--color-accent-softer", "#f3faf8"],
+  ["--color-accent-tint", "#e5f3ef"],
+  ["--color-accent-panel", "#f2f8f5"],
+  ["--color-accent-border-soft", "#89bdb1"],
+  ["--color-accent-border-softer", "#9cc9c0"],
+  ["--color-success-text", "#14532d"],
+  ["--color-success-soft", "#ecf7ef"],
+  ["--color-danger-text", "#8a1c12"],
+  ["--color-danger", "#b42318"],
+  ["--color-danger-hover", "#912018"],
+  ["--color-danger-strong", "#6b1d14"],
+  ["--color-danger-text-alt", "#9a2b1f"],
+  ["--color-danger-soft", "#fff5f4"],
+  ["--color-danger-soft-alt", "#fdf1ef"],
+  ["--color-warning-text", "#5c4000"],
+  ["--color-warning-text-alt", "#7a4d00"],
+  ["--color-warning", "#8a5a00"],
+  ["--color-warning-border", "#6a4a00"],
+  ["--color-warning-soft", "#fff8eb"],
+  ["--shadow-dialog", "0 18px 48px #183c2240"],
+  ["--shadow-dialog-alt", "0 24px 80px #102f2438"],
+  ["--shadow-card", "0 10px 30px #183c2224"],
+  ["--shadow-menu", "0 10px 30px #183c2230"],
+  ["--shadow-toast", "0 6px 20px rgba(23,35,31,.18)"],
+  ["--radius-sm", "6px"],
+  ["--radius", "8px"],
+  ["--radius-md", "10px"],
+  ["--radius-lg", "12px"],
+  ["--radius-xl", "14px"],
+  ["--radius-pill", "999px"],
+  ["--text-xs", "12px"],
+  ["--text-sm", "13px"],
+  ["--text-base", "14px"],
+  ["--text-field", "16px"],
+  ["--text-h3", "18px"],
+  ["--text-h2", "22px"],
+  ["--text-h1", "28px"],
+  ["--focus-ring", "2px solid var(--color-accent)"],
+  ["--focus-offset", "2px"],
+  ["--focus-offset-wide", "4px"],
+  ["--target-field", "44px"],
+  ["--target-desktop", "32px"],
+  ["--target-dense", "24px"],
+  ["--layer-notice", "760"],
+  ["--layer-header", "800"],
+  ["--layer-menu", "1200"],
+  ["--layer-dialog", "4000"],
+  ["--layer-modal", "4900"],
+  ["--layer-session", "5000"],
+  ["--teal", "var(--color-accent)"],
+  ["--deep", "var(--color-accent-hover)"],
+  ["--mint", "var(--color-accent-tint)"],
+  ["--line", "var(--color-border-subtle)"],
+  ["--muted", "#71807d"],
+];
+
+// ---------------------------------------------------------------------------------------------
+// Reading CSS
+
+const NAMED_COLOURS = (
+  "aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown " +
+  "burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan " +
+  "darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid " +
+  "darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet " +
+  "deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro " +
+  "ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki " +
+  "lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow " +
+  "lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray " +
+  "lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine " +
+  "mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise " +
+  "mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab " +
+  "orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru " +
+  "pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown " +
+  "seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan " +
+  "teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen"
+).split(" ");
+const SYSTEM_COLOURS = (
+  "Canvas CanvasText LinkText VisitedText ActiveText ButtonFace ButtonText ButtonBorder Field FieldText " +
+  "Highlight HighlightText SelectedItem SelectedItemText Mark MarkText GrayText AccentColor AccentColorText " +
+  // CSS Color 4's deprecated system colours
+  "ActiveBorder ActiveCaption AppWorkspace Background ButtonHighlight ButtonShadow CaptionText " +
+  "InactiveBorder InactiveCaption InactiveCaptionText InfoBackground InfoText Menu MenuText Scrollbar " +
+  "ThreeDDarkShadow ThreeDFace ThreeDHighlight ThreeDLightShadow ThreeDShadow Window WindowFrame WindowText"
+).split(" ");
+
+const HEX = /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{4}|[0-9a-f]{3})(?![\w-])/gi;
+const COLOUR_FUNCTION = /(?<![\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\(/gi;
+const COLOUR_NAME = new RegExp(`(?<![\\w-])(?:${[...NAMED_COLOURS, ...SYSTEM_COLOURS].join("|")})(?![\\w-])`, "gi");
+// Properties whose values are names, not colours (a font called Menu, an animation or a transition
+// property called background); hex and colour functions are still refused in them.
+const NAME_VALUED = new Set([
+  "font-family", "font", "animation", "animation-name", "transition", "transition-property", "will-change",
+  "grid-area", "grid-template-areas", "grid-template", "counter-reset", "counter-increment", "content",
+  "view-transition-name", "container-name",
+  "-webkit-transition", "-webkit-transition-property", "-webkit-animation", "-webkit-animation-name",
+  "grid", "grid-row", "grid-column", "grid-row-start", "grid-row-end", "grid-column-start",
+  "grid-column-end", "grid-template-columns", "grid-template-rows", "container", "counter-set",
+  "list-style", "list-style-type", "anchor-name", "position-anchor", "animation-timeline",
+  "scroll-timeline", "scroll-timeline-name", "view-timeline", "view-timeline-name",
+  "timeline-scope",
+]);
+const SHADOW_PROPERTIES = new Set(["box-shadow", "text-shadow", "-webkit-box-shadow", "-moz-box-shadow", "-webkit-text-shadow"]);
+const SHADOW_VALUE = /^(?:none|inherit|var\(--shadow-[\w-]+\)(?:\s*,\s*var\(--shadow-[\w-]+\))*)(?:\s*!important)?$/i;
+const LAYER_VALUE = /^(?:-?[0-9]|var\(--layer-[\w-]+\))(?:\s*!important)?$/i;
+
+// One pass over the text: comments become a space and their newlines (so line numbers hold and an
+// apostrophe in a comment is not a string), strings become "" and url(...) becomes url(). A data:
+// URL is not skipped: a colour inside it is returned in `dataColours`.
+function scrub(text) {
+  let out = "";
+  let line = 1;
+  const dataColours = [];
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      const stop = end < 0 ? text.length : end + 2;
+      const newlines = text.slice(i, stop).split("\n").length - 1;
+      out += ` ${"\n".repeat(newlines)}`;
+      line += newlines;
+      i = stop;
+    } else if (c === '"' || c === "'") {
+      let j = i + 1;
+      while (j < text.length && text[j] !== c && text[j] !== "\n") j += text[j] === "\\" ? 2 : 1;
+      const stop = text[j] === c ? j + 1 : j;
+      const newlines = text.slice(i, stop).split("\n").length - 1;
+      out += `${c}${c}${"\n".repeat(newlines)}`;
+      line += newlines;
+      i = stop;
+    } else if ((c === "u" || c === "U") && /^url\(/i.test(text.slice(i, i + 4)) && !/[\w-]/.test(text[i - 1] ?? " ")) {
+      let j = i + 4;
+      while (j < text.length && /\s/.test(text[j])) j += 1;
+      let inner;
+      if (text[j] === '"' || text[j] === "'") {
+        const quote = text[j];
+        let k = j + 1;
+        while (k < text.length && text[k] !== quote) k += text[k] === "\\" ? 2 : 1;
+        inner = text.slice(j + 1, k);
+        j = k + 1;
+        while (j < text.length && text[j] !== ")") j += 1;
+      } else {
+        let k = j;
+        while (k < text.length && text[k] !== ")") k += 1;
+        inner = text.slice(j, k);
+        j = k;
+      }
+      const stop = Math.min(j + 1, text.length);
+      if (/^\s*data:/i.test(inner)) {
+        let decoded = inner;
+        try {
+          decoded = decodeURIComponent(inner);
+        } catch {
+          decoded = inner.replace(/%23/gi, "#");
+        }
+        for (const found of scanColours(decoded, true)) dataColours.push({ line, text: found });
+      }
+      const newlines = text.slice(i, stop).split("\n").length - 1;
+      out += `url()${"\n".repeat(newlines)}`;
+      line += newlines;
+      i = stop;
+    } else {
+      out += c;
+      if (c === "\n") line += 1;
+      i += 1;
+    }
+  }
+  return { clean: out, dataColours };
+}
+
+function matchingParen(text, open) {
+  let depth = 0;
+  for (let i = open; i < text.length; i += 1) {
+    if (text[i] === "(") depth += 1;
+    else if (text[i] === ")") {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+// The colour literals of a value (var() calls already taken out): hex, colour functions (counted
+// once, with their arguments), and named or system colours as whole identifiers.
+function scanColours(value, namesToo) {
+  const hits = [];
+  const found = [];
+  for (const re of namesToo ? [HEX, COLOUR_FUNCTION, COLOUR_NAME] : [HEX, COLOUR_FUNCTION]) {
+    for (const m of value.matchAll(re)) {
+      let end = m.index + m[0].length;
+      if (re === COLOUR_FUNCTION) {
+        const close = matchingParen(value, end - 1);
+        end = close < 0 ? value.length : close + 1;
+      }
+      found.push({ start: m.index, end, text: value.slice(m.index, end) });
+    }
+  }
+  found.sort((a, b) => a.start - b.start || b.end - a.end);
+  let covered = -1;
+  for (const f of found) {
+    if (f.start < covered) continue;
+    hits.push(f.text);
+    covered = f.end;
+  }
+  return hits;
+}
+
+// Takes every var(...) out of a value: returns the rest, and each call's name and whether it has a
+// fallback (fallbacks are searched for nested calls, but their colours are not counted again).
+function scanVars(value) {
+  const calls = [];
+  let rest = "";
+  let i = 0;
+  const re = /(?<![\w-])var\(/gi;
+  while (i < value.length) {
+    re.lastIndex = i;
+    const m = re.exec(value);
+    if (!m) {
+      rest += value.slice(i);
+      break;
+    }
+    rest += `${value.slice(i, m.index)} `;
+    const open = m.index + m[0].length - 1;
+    const close = matchingParen(value, open);
+    const inner = value.slice(open + 1, close < 0 ? value.length : close);
+    const named = /^\s*(--[^\s,)]*)\s*(,)?/.exec(inner);
+    calls.push({ name: named ? named[1] : inner.trim(), fallback: Boolean(named && named[2]), text: value.slice(m.index, close < 0 ? value.length : close + 1) });
+    if (named && named[2]) calls.push(...scanVars(inner.slice(named[0].length)).calls);
+    i = close < 0 ? value.length : close + 1;
+  }
+  return { rest, calls };
+}
+
+// Reads a stylesheet into nodes: { prelude, line, decls, children }, plus the at-statements of the
+// top level. Selectors and at-rule preludes are kept only to be compared or skipped; only
+// declaration values are ever searched for colours.
+function parseCss(text) {
+  const { clean, dataColours } = scrub(text);
+  const newlineAt = [];
+  for (let i = 0; i < clean.length; i += 1) if (clean[i] === "\n") newlineAt.push(i);
+  const lineOf = (index) => {
+    let lo = 0;
+    let hi = newlineAt.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (newlineAt[mid] < index) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo + 1;
+  };
+  const root = { prelude: "", line: 1, decls: [], children: [], statements: [] };
+  const stack = [root];
+  let start = 0;
+  const startOf = (end) => {
+    let s = start;
+    while (s < end && /\s/.test(clean[s])) s += 1;
+    return s;
+  };
+  const flush = (end, terminator) => {
+    const piece = clean.slice(start, end);
+    const top = stack[stack.length - 1];
+    if (piece.trim()) {
+      const at = startOf(end);
+      if (stack.length === 1) top.statements.push({ text: piece.trim(), line: lineOf(at) });
+      else if (piece.includes(":")) {
+        const colon = piece.indexOf(":");
+        top.decls.push({ name: piece.slice(0, colon).trim(), value: piece.slice(colon + 1).trim(), line: lineOf(at) });
+      }
+    }
+    start = end + (terminator ? 1 : 0);
+  };
+  for (let i = 0; i < clean.length; i += 1) {
+    const c = clean[i];
+    if (c === "{") {
+      const node = { prelude: clean.slice(start, i).trim(), line: lineOf(startOf(i)), decls: [], children: [] };
+      stack[stack.length - 1].children.push(node);
+      stack.push(node);
+      start = i + 1;
+    } else if (c === "}") {
+      flush(i, false);
+      if (stack.length > 1) stack.pop();
+      start = i + 1;
+    } else if (c === ";") {
+      flush(i, true);
+    }
+  }
+  flush(clean.length, false);
+  return { root, dataColours };
+}
+
+function* allDecls(node) {
+  for (const d of node.decls) yield { ...d, node };
+  for (const child of node.children) yield* allDecls(child);
+}
+function* allNodes(node) {
+  for (const child of node.children) {
+    yield child;
+    yield* allNodes(child);
+  }
+}
+
+// What one stylesheet holds, by kind (D-8). Line numbers are the file's own.
+function analyse(text) {
+  const { root, dataColours } = parseCss(text);
+  const colours = [...dataColours]; // kind 1
+  const fallbacks = []; // kind 2
+  const vars = []; // kind 3 needs the token file's names: judged by the caller
+  const customProperties = []; // kind 4
+  const shadows = []; // kind 5
+  const layers = []; // kind 6
+  for (const node of allNodes(root)) {
+    if (/^@property\b/i.test(node.prelude)) customProperties.push({ line: node.line, text: node.prelude });
+  }
+  for (const d of allDecls(root)) {
+    const name = d.name.toLowerCase();
+    const { rest, calls } = scanVars(d.value);
+    for (const call of calls) {
+      vars.push({ line: d.line, name: call.name, text: call.text });
+      if (call.fallback) fallbacks.push({ line: d.line, text: call.text });
+    }
+    for (const hit of scanColours(rest, !NAME_VALUED.has(name))) colours.push({ line: d.line, text: hit });
+    if (d.name.startsWith("--")) customProperties.push({ line: d.line, text: `${d.name}: ${d.value}` });
+    if (SHADOW_PROPERTIES.has(name) && !SHADOW_VALUE.test(d.value.trim())) shadows.push({ line: d.line, text: `${d.name}: ${d.value}` });
+    if (/drop-shadow\(/i.test(d.value)) shadows.push({ line: d.line, text: `${d.name}: ${d.value}` });
+    if (name === "z-index" && !LAYER_VALUE.test(d.value.trim())) layers.push({ line: d.line, text: `${d.name}: ${d.value}` });
+  }
+  return { root, colours, fallbacks, vars, customProperties, shadows, layers };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The tree under test
+
+function listFiles(dir, accept, skip = () => false) {
+  const found = [];
+  const walk = (current) => {
+    let entries;
+    try {
+      entries = readdirSync(current);
+    } catch {
+      return;
+    }
+    for (const name of entries.sort()) {
+      const full = path.join(current, name);
+      if (skip(full)) continue;
+      if (statSync(full).isDirectory()) walk(full);
+      else if (accept(name)) found.push(full);
+    }
+  };
+  walk(dir);
+  return found;
+}
+const slash = (full, base) => path.relative(base, full).split(path.sep).join("/");
+
+const cssFiles = listFiles(SRC, (name) => name.endsWith(".css")).map((full) => slash(full, SRC));
+const analysed = new Map(cssFiles.map((rel) => [rel, analyse(readFileSync(path.join(SRC, rel), "utf8"))]));
+
+const tokenAnalysis = analysed.get(TOKEN_FILE);
+const definedTokens = new Set();
+if (tokenAnalysis) {
+  for (const d of allDecls(tokenAnalysis.root)) if (d.name.startsWith("--")) definedTokens.add(d.name);
+}
+
+// Failures of one file, as "file:line: kind N: text" lines.
+function failuresOf(rel, a) {
+  const listed = LISTED.some((entry) => entry.file === rel);
+  const fail = (kind, what, items) => items.map((item) => `${rel}:${item.line}: ${what} (refusal kind ${kind}): ${item.text}`);
+  const failures = [];
+  for (const use of a.vars) {
+    if (!definedTokens.has(use.name)) failures.push(`${rel}:${use.line}: ${use.name} is not defined in src/${TOKEN_FILE} (refusal kind 3): ${use.text}`);
+  }
+  if (rel === TOKEN_FILE) return failures;
+  if (!listed) {
+    failures.push(...fail(1, "colour literal outside the token file", a.colours));
+    failures.push(...fail(2, "var() fallback", a.fallbacks));
+    failures.push(...fail(4, "custom property outside the token file", a.customProperties));
+    failures.push(...fail(5, "shadow not taken from a --shadow- token", a.shadows));
+    failures.push(...fail(6, "z-index literal above 9, or not a --layer- token", a.layers));
+  }
+  return failures;
+}
+
+for (const rel of cssFiles) {
+  test(`${rel} follows rule 16`, () => {
+    const failures = failuresOf(rel, analysed.get(rel));
+    assert.equal(failures.length, 0, `\n${failures.join("\n")}`);
+  });
+}
+
+test("every listed stylesheet exists, has no duplicate entry, and holds exactly its recorded count", () => {
+  const problems = [];
+  const seen = new Set();
+  for (const entry of LISTED) {
+    if (seen.has(entry.file)) problems.push(`${entry.file}: listed twice`);
+    seen.add(entry.file);
+    const a = analysed.get(entry.file);
+    if (!a) {
+      problems.push(`${entry.file}: listed but does not exist: remove it from the list`);
+      continue;
+    }
+    const found = a.colours.length + a.fallbacks.length;
+    if (found > entry.count) problems.push(`${entry.file}: ${found} colour literals and var() fallbacks, more than recorded (${entry.count})`);
+    if (found < entry.count) problems.push(`${entry.file}: ${found} colour literals and var() fallbacks, fewer than recorded (${entry.count}): lower the recorded count in this list`);
+  }
+  assert.equal(problems.length, 0, `\n${problems.join("\n")}`);
+});
+
+// ---------------------------------------------------------------------------------------------
+// The token file
+
+test("the token file defines exactly the tokens of the map, with their values, on one :root, ::backdrop rule", () => {
+  assert.ok(tokenAnalysis, `src/${TOKEN_FILE} does not exist`);
+  const { root } = tokenAnalysis;
+  assert.equal(root.statements.length, 0, "the token file holds no at-statement (no @import)");
+  assert.equal(root.children.length, 1, "the token file holds one rule");
+  const [rule] = root.children;
+  assert.equal(rule.prelude.replace(/\s+/g, ""), ":root,::backdrop");
+  assert.equal(rule.children.length, 0, "the rule holds declarations only");
+  const problems = [];
+  const seen = new Map();
+  for (const d of rule.decls) {
+    if (!d.name.startsWith("--")) problems.push(`${d.name}: not a custom property (line ${d.line})`);
+    if (seen.has(d.name)) problems.push(`${d.name}: declared twice (line ${d.line})`);
+    seen.set(d.name, d.value.replace(/\s+/g, " ").trim());
+  }
+  for (const [name, value] of EXPECTED_TOKENS) {
+    if (!seen.has(name)) problems.push(`${name}: missing`);
+    else if (seen.get(name) !== value) problems.push(`${name}: is ${seen.get(name)}, expected ${value}`);
+  }
+  const expectedNames = new Set(EXPECTED_TOKENS.map(([name]) => name));
+  for (const name of seen.keys()) if (!expectedNames.has(name)) problems.push(`${name}: not in the token map`);
+  assert.equal(problems.length, 0, `\n${problems.join("\n")}`);
+});
+
+test("no token is a spacing token (CA-59)", () => {
+  const spacing = [...definedTokens].filter((name) => /space|gap|padding/i.test(name));
+  assert.deepEqual(spacing, []);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Import order (D-7)
+
+// Side-effect import statements of a script, comments ignored: [{ line, specifier }].
+function importStatements(source) {
+  let code = "";
+  let i = 0;
+  while (i < source.length) {
+    const c = source[i];
+    if (c === "/" && source[i + 1] === "/") {
+      while (i < source.length && source[i] !== "\n") i += 1;
+    } else if (c === "/" && source[i + 1] === "*") {
+      const end = source.indexOf("*/", i + 2);
+      const stop = end < 0 ? source.length : end + 2;
+      code += source.slice(i, stop).replace(/[^\n]/g, " ");
+      i = stop;
+    } else if (c === '"' || c === "'" || c === "`") {
+      let j = i + 1;
+      while (j < source.length && source[j] !== c) j += source[j] === "\\" ? 2 : 1;
+      code += source.slice(i, j + 1);
+      i = j + 1;
+    } else {
+      code += c;
+      i += 1;
+    }
+  }
+  const statements = [];
+  code.split("\n").forEach((text, index) => {
+    const m = /^\s*import\s+['"]([^'"]+)['"]/.exec(text);
+    if (m) statements.push({ line: index + 1, specifier: m[1] });
+  });
+  return statements;
+}
+
+function importOrderProblems(files) {
+  const problems = [];
+  for (const { rel, source } of files) {
+    const statements = importStatements(source);
+    const sheet = statements.find((s) => /(^|\/)styles\.css$/.test(s.specifier));
+    if (!sheet) continue;
+    const tokens = statements.find((s) => /(^|\/)theme\/tokens\.css$/.test(s.specifier));
+    if (!tokens || tokens.line >= sheet.line) {
+      problems.push(`${rel}:${sheet.line}: imports styles.css without importing theme/tokens.css on an earlier line`);
+    }
+  }
+  return problems;
+}
+
+test("every entry that imports styles.css imports theme/tokens.css before it", () => {
+  const skip = (full) => slash(full, ROOT).startsWith("qa/backups") || path.basename(full) === "node_modules";
+  const scripts = [
+    ...listFiles(SRC, (name) => /\.(?:js|jsx|mjs|ts|tsx)$/.test(name), skip),
+    ...listFiles(path.join(ROOT, "qa"), (name) => /\.(?:js|jsx|mjs|ts|tsx)$/.test(name), skip),
+  ].map((full) => ({ rel: slash(full, ROOT), source: readFileSync(full, "utf8") }));
+  const importers = scripts.filter(({ source }) => importStatements(source).some((s) => /(^|\/)styles\.css$/.test(s.specifier)));
+  assert.ok(importers.length > 0, "found no file that imports styles.css, so the case would prove nothing");
+  const problems = importOrderProblems(scripts);
+  assert.equal(problems.length, 0, `\n${problems.join("\n")}`);
+});
+
+// ---------------------------------------------------------------------------------------------
+// The reader itself, on small inputs (the matrix of the spec's planted cases)
+
+const TOKENS_FOR_READER = new Set(["--color-text", "--color-accent", "--shadow-card", "--layer-dialog", "--teal"]);
+function refusals(css, listed = false) {
+  const a = analyse(css);
+  const out = [];
+  for (const use of a.vars) if (!TOKENS_FOR_READER.has(use.name)) out.push({ kind: 3, line: use.line });
+  if (!listed) {
+    for (const [kind, items] of [[1, a.colours], [2, a.fallbacks], [4, a.customProperties], [5, a.shadows], [6, a.layers]]) {
+      for (const item of items) out.push({ kind, line: item.line, text: item.text });
+    }
+  }
+  return out;
+}
+const kindsOf = (css, listed) => refusals(css, listed).map((r) => r.kind);
+
+test("reader: colour literals of every form are refused, whole identifiers only", () => {
+  for (const value of ["#123456", "#FFF", "#1234", "#12345678", "white", "White", "oklch(50% .1 200)", "RGB(1,2,3)", "color-mix(in srgb, red, blue)", "hsl(0 0% 0%)", "Canvas", "Window", "linear-gradient(#fff, var(--color-text))"]) {
+    assert.ok(kindsOf(`a{color:${value}}`).includes(1), value);
+  }
+  for (const css of ["a{grid-column:menu}", "a{container:mark / inline-size}", "a{white-space:nowrap}", "a{color:var(--teal)}", "a{color:transparent}", "a{color:currentColor}", "a{background:none}", "#id{color:var(--color-text)}", "a{background:url(#marker)}", "a{content:\"white #fff\"}", "a{font-family:Menu,sans-serif}", "a{transition:background .2s}", "a.red-card:hover{color:var(--color-text)}"]) {
+    assert.deepEqual(refusals(css), [], css);
+  }
+});
+
+test("reader: a colour function counts once, with its arguments", () => {
+  assert.equal(analyse("a{color:rgba(0,0,0,.5)}").colours.length, 1);
+  assert.equal(analyse("a{background:linear-gradient(#fff,#000)}").colours.length, 2);
+  assert.equal(analyse("a{color:color-mix(in srgb, red 50%, white)}").colours.length, 1);
+});
+
+test("reader: a var() fallback counts once and its colour is not counted again; an undefined token fails everywhere", () => {
+  const a = analyse("a{color:var(--color-accent,#007e73);border-color:var(--teal,var(--color-text,red))}");
+  assert.equal(a.fallbacks.length, 3);
+  assert.equal(a.colours.length, 0);
+  assert.deepEqual(kindsOf("a{color:var(--color-accent,#007e73)}"), [2]);
+  assert.deepEqual(kindsOf("a{color:var(--colour-accent)}"), [3]);
+  assert.deepEqual(kindsOf("a{color:var(--colour-accent)}", true), [3]);
+  assert.deepEqual(kindsOf("a{color:var(--teal)}", true), []);
+});
+
+test("reader: custom properties, @property, shadows and layers", () => {
+  assert.deepEqual(kindsOf("a{--x:1px}"), [4]);
+  assert.deepEqual(kindsOf("@property --x{syntax:'<length>';inherits:false;initial-value:0px}"), [4]);
+  assert.deepEqual(kindsOf("a{box-shadow:0 1px 2px var(--color-text)}"), [5]);
+  assert.deepEqual(kindsOf("a{filter:drop-shadow(0 1px var(--color-text))}"), [5]);
+  assert.deepEqual(kindsOf("a{-webkit-box-shadow:0 1px 2px var(--color-text)}"), [5]);
+  for (const ok of ["a{box-shadow:var(--shadow-card)}", "a{box-shadow:none}", "a{box-shadow:var(--shadow-card),var(--shadow-card)}"]) assert.deepEqual(refusals(ok).filter((r) => r.kind === 5), [], ok);
+  assert.deepEqual(kindsOf("a{z-index:4000}"), [6]);
+  assert.deepEqual(kindsOf("a{z-index:calc(var(--layer-dialog) + 1)}"), [6]);
+  assert.deepEqual(kindsOf("a{z-index:1}"), []);
+  assert.deepEqual(kindsOf("a{z-index:var(--layer-dialog)}"), []);
+});
+
+test("reader: listed files are exempt from kinds 4 to 6 and counted for 1 and 2", () => {
+  assert.deepEqual(kindsOf("a{--x:1px;box-shadow:0 0 1px #fff;z-index:99}", true), []);
+  const a = analyse("a{--x:#fff;box-shadow:0 0 1px #fff;z-index:99}");
+  assert.equal(a.colours.length + a.fallbacks.length, 2);
+});
+
+test("reader: a data: URL's colours are refused, a plain url() is skipped", () => {
+  assert.deepEqual(kindsOf("a{background:url(\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><path fill='%23fff'/></svg>\")}"), [1]);
+  assert.deepEqual(kindsOf("a{background:url('data:image/svg+xml,<svg><path fill=\"red\"/></svg>')}"), [1]);
+  assert.deepEqual(kindsOf("a{background:url(\"/img/white-card.png\")}"), []);
+});
+
+test("reader: an apostrophe in a comment does not hide the next literal, and the line is right", () => {
+  const css = "/* My account's panel,\n   two lines */\na{\n  color:#123456}\n";
+  assert.deepEqual(refusals(css), [{ kind: 1, line: 4, text: "#123456" }]);
+  assert.deepEqual(refusals("a{color:var(--color-text)}\r\n/* it's */\r\nb{color:#fff}\r\n"), [{ kind: 1, line: 3, text: "#fff" }]);
+});
+
+test("reader: the token file's selector may break across lines (CRLF)", () => {
+  const { root } = parseCss(":root,\r\n::backdrop {\r\n  --a: 1px;\r\n}\r\n");
+  assert.equal(root.children[0].prelude.replace(/\s+/g, ""), ":root,::backdrop");
+});
+
+test("reader: import order is read from real statements only", () => {
+  const ok = [{ rel: "a.jsx", source: "import \"./theme/tokens.css\";\nimport \"./styles.css\";\n" }];
+  assert.deepEqual(importOrderProblems(ok), []);
+  assert.equal(importOrderProblems([{ rel: "a.jsx", source: "// import \"./theme/tokens.css\"\nimport \"./styles.css\";\n" }]).length, 1);
+  assert.equal(importOrderProblems([{ rel: "a.jsx", source: "/* import \"./theme/tokens.css\";\n*/\nimport \"./styles.css\";\n" }]).length, 1);
+  assert.equal(importOrderProblems([{ rel: "a.jsx", source: "import \"../src/styles.css\";\nimport \"../src/theme/tokens.css\";\n" }]).length, 1);
+  assert.equal(importOrderProblems([{ rel: "a.jsx", source: "import \"../src/styles.css\";\n" }]).length, 1);
+  assert.deepEqual(importOrderProblems([{ rel: "b.jsx", source: "import \"./other.css\";\n" }]), []);
+});
+
+test("the named and system colour lists are complete", () => {
+  assert.equal(NAMED_COLOURS.length, 148);
+  assert.equal(new Set(NAMED_COLOURS).size, 148);
+});
