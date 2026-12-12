@@ -2,7 +2,7 @@
 title: "Story 1.21, spec 4: ModalDialog and PanelDialog, and the dialog tests"
 type: 'refactor'
 created: '2026-12-12'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '8edcf38'
 story_key: '1-21-shared-classes-and-components-for-the-app-s-screens'
@@ -14,9 +14,11 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/class-map.md'
 ---
 
-> Builds to D-5, D-11, D-16, D-21, D-22 and the product owner's two rules. Owns criteria 3, 5, 12, 20; supports 16. The story's one approved behaviour change (the invite panel's Tab trap bringing back focus from outside, Kevin, 2026-12-11) is already the panel's behaviour at `8edcf38`; the unified trap adds out-of-order handling no user can reach there (D-21). Needs spec 3. **Draft: not buildable until the spec is frozen on the rulings.**
+> Builds to D-5, D-11, D-16, D-21, D-22 and the product owner's two rules. Owns criteria 3, 5, 12, 20; supports 16. The story's one approved behaviour change (the invite panel's Tab trap bringing back focus from outside, Kevin, 2026-12-11) is already the panel's behaviour at `8edcf38`; the unified trap adds out-of-order handling no user can reach there (D-21). Needs spec 3. **Frozen 2026-12-12 on the rulings (all option (a)); ready for `bmad-build`.**
 >
-> Touches the session-ended dialog, which sits over the sign-in path, but no sign-in logic, request, session rule or gate: the sign-in module loading, retry, `closingSignedIn` and the session channel stay in `main.jsx` unchanged. No secret, access rule, route or server file. Code-writing model: D-22 (Kevin's; recommended Sonnet 5.5 as he ruled, with Opus reviewers).
+> The comparisons' base is `8edcf38` unless the orchestrator's brief names another.
+>
+> Touches the session-ended dialog, which sits over the sign-in path, but no sign-in logic, request, session rule or gate: the sign-in module loading, retry, `closingSignedIn` and the session channel stay in `main.jsx` unchanged. No secret, access rule, route or server file. Code-writing subagent: Sonnet 5.5; reviewers Opus (D-22 (a), Kevin's ruling).
 
 ## Intent
 

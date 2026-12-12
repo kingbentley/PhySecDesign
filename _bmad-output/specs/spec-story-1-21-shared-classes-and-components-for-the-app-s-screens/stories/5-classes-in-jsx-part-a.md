@@ -2,7 +2,7 @@
 title: "Story 1.21, spec 5: Shared classes in the JSX, part A (sign-in, set-up, invitation, account, dialogs)"
 type: 'refactor'
 created: '2026-12-12'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '8edcf38'
 story_key: '1-21-shared-classes-and-components-for-the-app-s-screens'
@@ -13,7 +13,9 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/brownfield.md'
 ---
 
-> Builds to D-2, D-4, D-6, D-8, D-9. Supports criteria 2, 7, 13, 16. Needs spec 4. **Draft: not buildable until the spec is frozen on the rulings.**
+> Builds to D-2, D-4, D-6, D-8, D-9. Supports criteria 2, 7, 13, 16. Needs spec 4. **Frozen 2026-12-12 on the rulings (all option (a)); ready for `bmad-build`.**
+>
+> The comparisons' base is `8edcf38` unless the orchestrator's brief names another.
 >
 > JSX `className` values only. No stylesheet, no logic. No secret, access rule, route, server file or gate. Code-writing subagent: Sonnet 5.5; reviewers Opus.
 
@@ -30,7 +32,7 @@ context:
 - For each element: the rows of `class-map.md` section 3 for its screen class (buttons with their variant, `ui-button-compact` and `ui-button-busy-fill` where listed; fields, hints, errors and choices not rendered by `Field`; chips `account-chip`, `two-step-chip`; the `account-error` alert; the alerts' `ui-focus-ring` comes from `Message` already) and section 6's lists A and B for the part-A elements (headings, status lines, the invite projects fieldset, links, the radio buttons; the sign-out warning heading takes `ui-focus-target`).
 - Shared classes first, in the order of section 3, then the existing classes unchanged. A class built in code gains the shared classes in every branch.
 - `ui-button-busy-fill` on exactly `signin-button`, `setup-button`, `two-step-button`, `invite-button`, `invitation-button` (every use, busy or not: the modifier only acts while `aria-disabled="true"`).
-- D-8: `ResetPasswordPage.jsx` 94's "Done" paragraph gets no focus class (if D-8 is ruled (a)).
+- D-8: `ResetPasswordPage.jsx` 94's "Done" paragraph gets no focus class (D-8 (a)).
 - `compare-dom --expect` against the base for all 47 states (the account menu renders on most of them; review E8): the only differences are the expected `ui-` tokens; `compare-computed` (plain and forced): 0 differences.
 - `evidence.md`: the count of elements changed per file, and the comparison summaries.
 

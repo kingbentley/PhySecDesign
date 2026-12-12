@@ -7,7 +7,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft for rulings: build only once the spec is frozen. Base 8edcf38 unless the brief names another. No element
+    Frozen 2026-12-12 on the rulings; ready-for-dev. Base 8edcf38 unless the brief names another. No element
     gets a ui- class in this spec. Code-writing subagent Sonnet 5.5, reviewers Opus.
 - id: "2"
   title: The capture extended and the base captured
@@ -18,7 +18,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft for rulings. Changes no application file and no existing browser test. Prove forced :focus-visible on the
+    Frozen 2026-12-12 on the rulings; ready-for-dev. Changes no application file and no existing browser test. Prove forced :focus-visible on the
     base before relying on it; Ask First if Chromium refuses it.
 - id: "3"
   title: Field, Message, CardPage, the two hooks and copyText
@@ -28,7 +28,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft for rulings. JSX only; the DOM comparison may show only added ui- tokens. The product owner's two rules
+    Frozen 2026-12-12 on the rulings; ready-for-dev. JSX only; the DOM comparison may show only added ui- tokens. The product owner's two rules
     are binding (SPEC.md).
 - id: "4"
   title: ModalDialog and PanelDialog, and the dialog tests
@@ -39,8 +39,8 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft for rulings. Tests first, on the base, where each passes (D-21). The code-writing model is D-22 (Kevin's;
-    recommended Sonnet 5.5 as he ruled, with Opus reviewers). Settings' Remove key dialog untouched.
+    Frozen 2026-12-12 on the rulings; ready-for-dev. Tests first, on the base, where each passes (D-21). Code-writing
+    subagent Sonnet 5.5 with Opus reviewers (D-22 (a), Kevin's). Settings' Remove key dialog untouched.
 - id: "5"
   title: Shared classes in the JSX, part A
   description: >-
@@ -49,7 +49,7 @@
   spec_checkpoint: false
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft for rulings. className values only; DOM comparison shows only the listed ui- tokens; 0 computed
+    Frozen 2026-12-12 on the rulings; ready-for-dev. className values only; DOM comparison shows only the listed ui- tokens; 0 computed
     differences.
 - id: "6"
   title: Stylesheets, part A
@@ -59,7 +59,7 @@
   spec_checkpoint: false
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft for rulings. Deletions only, per class-map.md section 4; residuals stay; diff-read each file.
+    Frozen 2026-12-12 on the rulings; ready-for-dev. Deletions only, per class-map.md section 4; residuals stay; diff-read each file.
 - id: "7"
   title: Shared classes in the JSX, part B
   description: >-
@@ -67,7 +67,7 @@
   spec_checkpoint: false
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft for rulings. className values only; ui-button-busy-dim on exactly the D-4 buttons.
+    Frozen 2026-12-12 on the rulings; ready-for-dev. className values only; ui-button-busy-dim on exactly the D-4 buttons.
 - id: "8"
   title: Stylesheets, part B
   description: >-
@@ -76,7 +76,7 @@
   spec_checkpoint: false
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft for rulings. Deletions only, per class-map.md section 4.
+    Frozen 2026-12-12 on the rulings; ready-for-dev. Deletions only, per class-map.md section 4.
 - id: "9"
   title: Evidence
   description: >-
@@ -85,4 +85,4 @@
   spec_checkpoint: false
   done_checkpoint: true
   invoke_dev_with: >-
-    Draft for rulings. Changes no application file or test.
+    Frozen 2026-12-12 on the rulings; ready-for-dev. Changes no application file or test.

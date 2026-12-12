@@ -2,7 +2,7 @@
 title: "Story 1.21, spec 9: Evidence"
 type: 'chore'
 created: '2026-12-12'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '8edcf38'
 story_key: '1-21-shared-classes-and-components-for-the-app-s-screens'
@@ -14,7 +14,9 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/shared-components.md'
 ---
 
-> Builds to D-12, D-15. Owns criteria 11, 13, 15, 16, 18, 19, 21; checks every criterion. Needs spec 8. **Draft: not buildable until the spec is frozen on the rulings.**
+> Builds to D-12, D-15. Owns criteria 11, 13, 15, 16, 18, 19, 21; checks every criterion. Needs spec 8. **Frozen 2026-12-12 on the rulings (all option (a)); ready for `bmad-build`.**
+>
+> The comparisons' base is `8edcf38` unless the orchestrator's brief names another.
 >
 > Changes no application file and no test. Code-writing subagent: Sonnet 5.5; reviewers Opus.
 

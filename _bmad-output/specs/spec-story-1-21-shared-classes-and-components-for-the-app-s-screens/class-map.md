@@ -1,6 +1,6 @@
-# Story 1.21: class map (draft for rulings)
+# Story 1.21: class map (frozen 2026-12-12)
 
-The build follows this file the way story 1.20's builds followed `token-map.md`. It was produced by script at `8edcf38` (`site-studio/`), from the 13 Epic 1 stylesheets as story 1.20 left them, and checked by hand. It holds what D-2 to D-10 propose; a ruling that differs from a recommendation changes this file first (recorded in `.memlog.md`), never a build.
+The build follows this file the way story 1.20's builds followed `token-map.md`. It was produced by script at `8edcf38` (`site-studio/`), from the 13 Epic 1 stylesheets as story 1.20 left them, and checked by hand. It holds what D-2 to D-10 ruled (all option (a), 2026-12-12); a later change of ruling changes this file first (recorded in `.memlog.md`), never a build.
 
 **The rule that made it.** A shared class holds exactly the declarations every member of its family writes the same way today (property and value, after story 1.20's tokens), except sizes and spacing, which never move (CA-62: the dialog's padding and gap are the one shared spacing). A member declaration equal to the shared one **moves** (is deleted from the screen rule, because the shared class now gives it). Every declaration not equal to a shared one **stays** on the screen rule; these are typically size (height, width, padding, gap, type size, line height, underline offset), placement (margin, `align-self`, position, layers), layout that not every member writes alike (display, flex, alignment), a chip's status colours, the alternative field border colour, and the **residuals** of section 5 (D-3). Two listed departures from "every member writes it": `text-decoration:none` in the primary and secondary variants (the initial value on a `<button>`, written today by every member that is a link), and the shared invalid rule, which also reaches four controls the code never marks invalid (section 1's notes). Because each shared body is a subset of what every member already declares, adding a shared class to an element changes nothing, and deleting the moved declarations changes nothing; the computed-style comparison proves both (D-12).
 
@@ -143,7 +143,7 @@ The shared classes are **added in front of** the screen's classes; no class is r
 | text-like inputs and selects of section 2 | `ui-field-control` | as above; `invite-link` (`InvitePanel.jsx` 284), `reset-link-field` (`ResetLinkPanel.jsx` 42), the two `UserDetail.jsx` inputs (846, 859), Activity (434, 445, 452, 459), Members select (581), Settings (550, 560, 587, 594, 608, 651) |
 | hints and errors of section 2 | `ui-field-hint`, `ui-field-error` | as above |
 | the invite panel's radio buttons and Settings' checkbox | `ui-choice ui-focus-ring` | `InvitePanel.jsx` 62, 236; `SettingsPage.jsx` 620 |
-| the members page's role radio buttons | `ui-choice` only (D-8 (a); `ui-choice ui-focus-ring` under D-8 (b)) | `ProjectMembers.jsx` 600 |
+| the members page's role radio buttons | `ui-choice` only (D-8 (a)) | `ProjectMembers.jsx` 600 |
 | `users-chip`, `account-chip`, `two-step-chip`, `activity-mark` | `ui-chip` | `UsersTable.jsx` 21, 45, 52; `MyAccount.jsx` 65, 387; `ActivityPage.jsx` (marks) |
 | `setup-card`, `invitation-card` | `ui-panel` | through `CardPage` |
 | `my-account-panel`, `invite-panel` | `ui-panel ui-panel-raised` | through `PanelDialog` |
@@ -301,7 +301,7 @@ Rules inside `@media` blocks are not listed: they hold only sizes and layout (mi
 
 ## 5. Residuals: look declarations that differ between copies (D-3)
 
-These stay on the screen rule exactly as written, and are listed so that a reviewer can tell them from a missed move. None is size, placement or layout, and none is one of the two colours story 1.21 leaves to screens (a chip's status colours, the alternative field border colour). D-3 asks whether to keep them (no change) or unify them (a visible change).
+These stay on the screen rule exactly as written, and are listed so that a reviewer can tell them from a missed move. None is size, placement or layout, and none is one of the two colours story 1.21 leaves to screens (a chip's status colours, the alternative field border colour). D-3 (a), ruled by Kevin on 2026-12-12: they stay as they are.
 
 | # | Where | Declaration kept | The shared class has | Why it differs |
 |---|---|---|---|---|
@@ -334,9 +334,9 @@ All 68 focus rules of the 13 stylesheets are deleted, apart from the listed exce
 
 The build checks these lists against the base capture: every element that the forced-`:focus-visible` capture shows with an outline must carry `ui-button`, `ui-field-control`, `ui-focus-ring` or `ui-focus-target` afterwards, apart from D-8's three and the exception; an element found that is in neither list is Ask First.
 
-**The listed exception (CA-62, D-9).** The sign-out warning's heading shows a 3 px offset in the account menu today (`account-menu.css` 39–40), and 4 px inside the session-ended and two-step-required dialogs, where `.signin-dialog h3:focus-visible` and `.two-step-modal h3:focus-visible` (0,2,1) outrank it. After the story it carries `ui-focus-target`, and `account-menu.css` keeps one focus rule, scoped to where 3 px shows today: `.account-panel .signout-warning-heading:focus-visible{outline-offset:3px}` (D-9 (a)). The build confirms from the base capture every place the heading appears and its offset there, and Asks First if a place shows 3 px outside `.account-panel`.
+**The listed exception (CA-62, D-9).** The sign-out warning's heading shows a 3 px offset in the account menu today (`account-menu.css` 39–40), and 4 px inside the session-ended and two-step-required dialogs, where `.signin-dialog h3:focus-visible` and `.two-step-modal h3:focus-visible` (0,2,1) outrank it. After the story it carries `ui-focus-target`, and `account-menu.css` keeps one focus rule, scoped to where 3 px shows today: `.account-panel .signout-warning-heading:focus-visible{outline-offset:3px}` (D-9 (a), ruled). The build confirms from the base capture every place the heading appears and its offset there, and Asks First if a place shows 3 px outside `.account-panel`.
 
-**Three elements whose ring today is not an Epic 1 ring** (D-8): the user detail's membership links (`UserDetail.jsx` 140: the prototype's 3 px `#53b5a8` ring at 3 px, from `styles.css` 10), the members page's role radio buttons (`ProjectMembers.jsx` 600: the same prototype ring), and the reset page's "Done" paragraph (`ResetPasswordPage.jsx` 94, focused by the app: the browser's own ring). Under D-8 (a) they get no focus class and keep those rings (the radio buttons take `ui-choice` only); under (b) they get list A's or list B's class.
+**Three elements whose ring today is not an Epic 1 ring** (D-8): the user detail's membership links (`UserDetail.jsx` 140: the prototype's 3 px `#53b5a8` ring at 3 px, from `styles.css` 10), the members page's role radio buttons (`ProjectMembers.jsx` 600: the same prototype ring), and the reset page's "Done" paragraph (`ResetPasswordPage.jsx` 94, focused by the app: the browser's own ring). Under D-8 (a), as ruled, they get no focus class and keep those rings (the radio buttons take `ui-choice` only).
 
 ## 7. Left out (D-7)
 

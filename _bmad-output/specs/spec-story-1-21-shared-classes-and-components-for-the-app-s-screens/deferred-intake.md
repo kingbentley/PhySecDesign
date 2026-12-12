@@ -1,6 +1,6 @@
-# Story 1.21: deferred intake (draft for rulings)
+# Story 1.21: deferred intake (frozen 2026-12-12)
 
-Every item `deferred-work.md` gives to story 1.21 (ten entries, lines 1264–1339), and every note story 1.20's build, whole-story review and pull request reports left for it (nine more, in the shared notes folder; not in `deferred-work.md`). Verdicts: **Taken** (a build spec does it), **Decision** (a D-n settles it), **Left** (with the reason). Nothing is written to `deferred-work.md` by this draft (D-20).
+Every item `deferred-work.md` gives to story 1.21 (ten entries, lines 1264–1339), and every note story 1.20's build, whole-story review and pull request reports left for it (nine more, in the shared notes folder; not in `deferred-work.md`). Verdicts: **Taken** (a build spec does it), **Decision** (a D-n settles it), **Left** (with the reason). The dated hand-offs of D-20 were written into `deferred-work.md` at the freeze, under "Deferred from: story 1.21 spec (2026-12-12)".
 
 ## From `deferred-work.md`
 

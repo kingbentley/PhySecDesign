@@ -2,7 +2,7 @@
 title: "Story 1.21, spec 6: Stylesheets, part A (sign-in, set-up, reset notice, account menu, two-step, account, invitation)"
 type: 'refactor'
 created: '2026-12-12'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '8edcf38'
 story_key: '1-21-shared-classes-and-components-for-the-app-s-screens'
@@ -13,7 +13,9 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/brownfield.md'
 ---
 
-> Builds to D-2, D-3, D-4, D-9, D-13, D-15. Supports criteria 2, 7, 9, 11, 13, 16. Takes deferred R7 (two layer comments). Needs spec 5. **Draft: not buildable until the spec is frozen on the rulings.**
+> Builds to D-2, D-3, D-4, D-9, D-13, D-15. Supports criteria 2, 7, 9, 11, 13, 16. Takes deferred R7 (two layer comments). Needs spec 5. **Frozen 2026-12-12 on the rulings (all option (a)); ready for `bmad-build`.**
+>
+> The comparisons' base is `8edcf38` unless the orchestrator's brief names another.
 >
 > Stylesheets, the style test's ratchet lines, and helper calls in browser files. No application logic. No secret, access rule, route, server file or gate. Code-writing subagent: Sonnet 5.5; reviewers Opus.
 

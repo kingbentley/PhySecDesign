@@ -2,7 +2,7 @@
 title: "Story 1.21, spec 3: Field, Message, CardPage, the two hooks and copyText"
 type: 'refactor'
 created: '2026-12-12'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '8edcf38'
 story_key: '1-21-shared-classes-and-components-for-the-app-s-screens'
@@ -14,7 +14,9 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/brownfield.md'
 ---
 
-> Builds to D-5 and the product owner's two rules (quoted in `SPEC.md` and `shared-components.md`). Owns criteria 4, 6; supports 3, 5, 7, 10. Needs specs 1 and 2. **Draft: not buildable until the spec is frozen on the rulings.**
+> Builds to D-5 and the product owner's two rules (quoted in `SPEC.md` and `shared-components.md`). Owns criteria 4, 6; supports 3, 5, 7, 10. Needs specs 1 and 2. **Frozen 2026-12-12 on the rulings (all option (a)); ready for `bmad-build`.**
+>
+> The comparisons' base is `8edcf38` unless the orchestrator's brief names another.
 >
 > JSX only, no stylesheet. No secret, access rule, route, server file or gate. Code-writing subagent: Sonnet 5.5; reviewers Opus.
 

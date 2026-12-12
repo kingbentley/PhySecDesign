@@ -2,7 +2,7 @@
 title: "Story 1.21, spec 2: The capture extended and the base captured"
 type: 'chore'
 created: '2026-12-12'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '8edcf38'
 story_key: '1-21-shared-classes-and-components-for-the-app-s-screens'
@@ -14,7 +14,9 @@ context:
   - '{project-root}/site-studio/qa/style-equivalence/README.md'
 ---
 
-> Builds to D-1, D-12, D-20. Owns criterion 17; supports 18, 19, 21. Takes deferred I4, I5, I7, I8, I10. Needs spec 1. **Draft: not buildable until the spec is frozen on the rulings.**
+> Builds to D-1, D-12, D-20. Owns criterion 17; supports 18, 19, 21. Takes deferred I4, I5, I7, I8, I10. Needs spec 1. **Frozen 2026-12-12 on the rulings (all option (a)); ready for `bmad-build`.**
+>
+> The comparisons' base is `8edcf38` unless the orchestrator's brief names another.
 >
 > Changes no application file and no existing browser test. No secret, access rule, route, server file or gate. The capture's names, emails and passwords are fixed made-up strings already in the file; the one map key stays generated at run time and never written or printed. Code-writing subagent: Sonnet 5.5; reviewers Opus.
 

@@ -1,4 +1,4 @@
-# Story 1.21: the shared components (draft for rulings)
+# Story 1.21: the shared components (frozen 2026-12-12)
 
 The folder `site-studio/src/ui/` holds the eight shared parts CA-63 names, with the props below (D-5, D-11). Code references are to `site-studio/src` at `8edcf38`; `brownfield.md` section 3 quotes the copies each part replaces.
 

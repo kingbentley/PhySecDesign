@@ -2,7 +2,7 @@
 title: "Story 1.21, spec 1: components.css, its import, and the guards"
 type: 'refactor'
 created: '2026-12-12'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '8edcf38'
 story_key: '1-21-shared-classes-and-components-for-the-app-s-screens'
@@ -14,7 +14,9 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/brownfield.md'
 ---
 
-> Builds to D-2, D-6, D-9, D-13, D-14, D-15, D-17, D-18. Owns criteria 1, 8, 9, 10; supports 2, 11, 20. **Draft: not buildable until the spec is frozen on the rulings.**
+> Builds to D-2, D-6, D-9, D-13, D-14, D-15, D-17, D-18. Owns criteria 1, 8, 9, 10; supports 2, 11, 20. **Frozen 2026-12-12 on the rulings (all option (a)); ready for `bmad-build`.**
+>
+> The comparisons' base is `8edcf38` unless the orchestrator's brief names another.
 >
 > Touches no markup and no screen stylesheet. No secret, access rule, route, server file or gate. Code-writing subagent: Sonnet 5.5; reviewers Opus.
 
@@ -36,7 +38,7 @@ context:
 - `tests/ui-boundary.test.mjs` (new, D-14), in `npm test`: as D-14 (a) says (imports, re-exports, dynamic `import()` and `require`; any reference to the listed network and storage names as an identifier, a member, a constructor call or an assignment; the state hooks bare or as `React.x`), using `createRequire(import.meta.url)('@babel/parser')`; parse `sourceType: 'module'`, `plugins: ['jsx']`. If `src/ui/` does not exist, the test passes with one `t.diagnostic` line saying so. Allowed imports: `react`, `react-dom`, relative `./…` inside `src/ui/`, `../modalLayer.js`, `../BrandMark.jsx`. `STATE_HOOKS_ALLOWED = []` with a comment that an entry needs a file and a reason.
 - `browser-tests/shared-classes.mjs` (new, D-15): `export async function expectSharedClasses(page, { within, except = [] } = {})`, one `page.evaluate` (or `locator.evaluate` when `within` is given, checking the `within` element itself as well as its descendants) collecting offenders as D-15 (a) lists (text-like inputs by the `.type` property, not the attribute), then `expect(offenders, '…').toEqual([])`, each offender as `tag.firstClass "accessible name"`. Visible means `element.checkVisibility()` (Chromium) or a non-zero client rect. Not called anywhere in this spec.
 - `browser-tests/backdrop-helpers.mjs` (new, D-17): move `BACKDROP_COLOUR`, `readBackdropColours` and `expectBackdropColours` (the three identical copies, `account.spec.mjs` 150–175) and `SETTINGS_BACKDROP` and `expectSettingsBackdrop` (`settings.spec.mjs` 83–106) into it unchanged, exported; add, at the start of `expectBackdropColours` and `expectSettingsBackdrop`, `expect(await locator.evaluate((element) => element.matches(':modal')), "the dialog is a modal (showModal), not the open-attribute fallback").toBe(true)`. In the four browser files, delete the copies and import from the module. No other line of those files changes.
-- `site-studio/AGENTS.md`: add D-18's "## Shared parts" section after "## Styles", verbatim (with the rulings' adjustments, if any).
+- `site-studio/AGENTS.md`: add D-18's "## Shared parts" section after "## Styles", verbatim (the ruled, final wording).
 - `evidence.md` (this folder, new): a "Spec 1" section: the Settings recount (`brownfield.md` section 1's table, D-6's outcome), the commands run and their results, the planted failures.
 
 **Ask First:** any change to `components.css`'s text; a ratchet count that differs from `brownfield.md` section 2 when counted (report the rule; do not adjust silently); `@babel/parser` not resolvable from `site-studio/`.

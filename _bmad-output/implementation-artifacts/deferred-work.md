@@ -1337,3 +1337,35 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: That CI never uploads a QR trace or screenshot from the computed-style capture rests on `.github/workflows/test.yml` never setting `STYLE_CAPTURE_OUT`; nothing enforces it. Add a guard (the capture skips when `CI` is set, or a unit test fails if a workflow names `STYLE_CAPTURE_OUT`) when story 1.21 extends the capture.
   owner: story 1.21.
   Status: open, deferred (2026-12-12; low; noted by the round's review, not a reviewer's finding on the pull request).
+
+## Deferred from: story 1.21 spec (2026-12-12)
+
+- source_spec: `_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/decisions.md` (D-3, D-20; class-map.md section 5)
+  summary: Story 1.21 keeps on their screens the look declarations that differ between copies of a shared kind (residuals X1 to X7 and X10 of its `class-map.md` section 5): the Administration fields' invalid border and field errors in `--color-danger-text` where the shared classes use `--color-danger` (`administration.css`, `activity.css`, `settings.css`, `projects.css`); Administration hints in `--color-text-secondary` where `ui-field-hint` uses `--color-text-muted`; the reset link field's monospace font; the user detail's busy buttons (`.55` opacity, `not-allowed` cursor, no hover); the sign-out warning's Cancel at weight 700 where the quiet button is 600; the account menu's Sign out busy cursor; Activity export's `:disabled` dim. Story 3.4, which merges near-duplicate colours, decides whether each joins its shared class (a visible change), then moves it into `src/theme/components.css` and deletes it from the screen.
+  owner: story 3.4.
+  Status: open, deferred (2026-12-12; D-3 ruled (a) by Kevin, "Yes, all (a)"; D-20 ruled (a), Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/decisions.md` (D-8, D-20; class-map.md section 6)
+  summary: Three focusable elements keep a focus ring that is not the app's after story 1.21: the user detail's membership links (`UserDetail.jsx` `MembershipList`) and the members page's role radio buttons (`ProjectMembers.jsx`) show the prototype's 3 px `#53b5a8` ring at 3 px offset (`styles.css` line 10), about 2.6:1 on white, below the 3:1 graphic contrast UX section 10 asks for focus rings; the reset page's "Done" paragraph (`ResetPasswordPage.jsx`, focused by the page) shows the browser's own ring. Story 3.4's focus pass gives them the shared ring (`ui-focus-ring` for the links and radio buttons, `ui-focus-target` for the paragraph), a visible change.
+  owner: story 3.4.
+  Status: open, deferred (2026-12-12; D-8 ruled (a) by Kevin, "Yes, all (a)"; D-20 ruled (a), Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/decisions.md` (D-4, D-20)
+  summary: Story 1.21 shares two busy looks for buttons while a request runs (`aria-disabled="true"`): `ui-button-busy-fill` (the hover fill and a progress cursor: sign-in, set-up, two-step, invite and invitation buttons) and `ui-button-busy-dim` (opacity `.6`, default cursor: the members page, Activity's Show older, Settings, the unused links' Cancel), beside the user detail's own `.55` look and Activity export's `:disabled` dim. Story 3.4 decides whether every button gets one busy look.
+  owner: story 3.4.
+  Status: open, deferred (2026-12-12; D-4 and D-20 ruled (a), Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/decisions.md` (D-2, D-20); the proposal's decision 10
+  summary: Sizes stay on each screen's class after story 1.21 (CA-65): primary buttons 32, 40, 44, 46 and 48 px high, fields 40, 44 and 46 px, chips 24 and 28 px, radio buttons and the checkbox 18, 20 and 24 px, side padding 12 to 22 px, type 13, 15 and 16 px, the fields' 6 px gap and the link button's 3 px underline offset; the 44 px and 16 px literals story 1.20 kept (its D-4, D-5) are among them. Story 3.4's spec decides whether each kind of control gets one size (the proposal's decision 10, ruled (c)); if so, the size moves into the shared class from the target tokens and the screens' size rules are deleted, and the account menu's 3 px sign-out heading offset (the one listed focus exception, `.account-panel .signout-warning-heading:focus-visible`) is settled with it.
+  owner: story 3.4.
+  Status: open, deferred (2026-12-12; D-2 and D-20 ruled (a), Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/decisions.md` (D-20); class-map.md sections 2, 4
+  summary: Story 1.21's four chips (`users-chip`, `account-chip`, `two-step-chip`, `activity-mark`) take their shape from `ui-chip` and keep their status colours on their screens' classes; no status chip component is built. Story 3.3 builds the status chip on `ui-chip` and decides in its spec whether these chips move onto it.
+  owner: story 3.3.
+  Status: open, deferred (2026-12-12; D-20 ruled (a), Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/decisions.md` (D-7, D-20; class-map.md section 7; brownfield.md section 3.7)
+  summary: Looks and mechanics that repeat on two or more screens but are outside story 1.21's approved list stay on their screens: the white section boxes (`user-detail-section`, `settings-group`, `projects-form`, the Activity filters' `fieldset`, `users-scroll`, `projects-list`), the grey information boxes (`two-step-notice`, `invitation-notice`), the warning notes (`settings-note`, `projects-notice`), the failure blocks with Try again (`users-failure`, `projects-failure`, `project-page-failure`), the status lines with and without `tabIndex`, the account menu popover's item look, field labels, the `requestFocus` layout effect of seven Administration screens, and the field wiring that `Field` does not fit (Settings, the create-project form, Activity's dates, the members' select, the user detail's inputs, the two password fields with the rules list). Under standing rule 17, the next story that adds or changes a screen using one of them makes it shared, with the second use as its reason.
+  owner: a later story under standing rule 17 (the next to touch one of these screens).
+  Status: open, deferred (2026-12-12; D-7 and D-20 ruled (a), Claude, accepted on Kevin's instruction).

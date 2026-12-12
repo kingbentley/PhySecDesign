@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-21-shared-classes-and-components-for-the-app-s-screens
-status: draft for rulings (D-1 to D-22 open; nothing frozen; spec review applied, review-spec.md)
+status: frozen 2026-12-12, on the rulings of D-1 to D-22 (all option (a)): D-3, D-8, D-9, D-10, D-11, D-21 and D-22 Kevin's ("Yes, all (a)", 2026-12-12), the rest Claude, accepted on Kevin's instruction, 2026-12-12; spec review applied (review-spec.md); ready for bmad-build
 companions:
   - acceptance-trace.md
   - brownfield.md
@@ -26,9 +26,9 @@ sources: []
 
 The acceptance contract is story 1.21 of epics draft 0.7 (`epics.md`, "### Story 1.21", 867–903), read with standing rules 15, 16 and 17, the definition of done, CA-62 to CA-66 (each "Yes (Kevin, sprint change proposal on shared component classes, 2026-12-11)"), architecture K26 and its implementer rule, UX section 11's row, and the approved proposal (sections 5.1 to 5.9 and decision 10). Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers its 21 criteria and maps each to a capability and the build spec that owns it. Jira: SCRUM-353 (label `1-21-shared-classes-and-components-for-the-app-s-screens`).
 
-**Status: draft for rulings.** D-1 to D-22 in `decisions.md` are open, each with options and a recommendation; Kevin's are D-3, D-8, D-9, D-10, D-11, D-21 and D-22, the other fifteen the orchestrator's. The spec review (three lenses on `opus` at medium effort, 38 findings) is applied as `review-spec.md` records. Nothing is built. Code references are to `site-studio/` at `8edcf38` (`develop`, story 1.20 merged and marked done).
+**Status: frozen 2026-12-12.** Every D-n in `decisions.md` (D-1 to D-22) was ruled on 2026-12-12 as its option (a): D-3, D-8, D-9, D-10, D-11, D-21 and D-22 by Kevin ("Yes, all (a)", shown each with its alternative), the other fifteen by the orchestrator session (Claude, accepted on Kevin's instruction; Kevin may overrule any). The eleven recorded limits are accepted with the rulings. The spec review (three lenses on `opus` at medium effort: 38 findings) is applied as `review-spec.md` records. `deferred-intake.md`'s hand-offs are in `deferred-work.md` under "Deferred from: story 1.21 spec (2026-12-12)". The build order is strictly 1 to 9. Nothing is built. Code references are to `site-studio/` at `8edcf38` (`develop`, story 1.20 merged and marked done).
 
-**Planning notes (recorded here, not in the epics).** The proposal's counts predate story 1.15; the recount with Settings is `brownfield.md` section 1, and its one addition is `ui-choice` (D-6), as the story's Notes allow. Rule 17's sentence "an element the app moves focus to … carries `ui-focus-target`" would move seven alerts from today's 2 px offset to 4 px; this spec recommends classing by today's offset instead (D-9, Kevin's), and `site-studio/AGENTS.md` would say so (D-18). The story's one approved exception, the invite panel's Tab trap bringing back focus from outside, describes what the panel already does at `8edcf38`; the unified trap changes nothing a user can do there (D-21, Kevin's). The criteria hold as written, apart from what D-3, D-8, D-9, D-10, D-11 and D-21 put to Kevin.
+**Planning notes (recorded here, not in the epics).** The proposal's counts predate story 1.15; the recount with Settings is `brownfield.md` section 1, and its one addition is `ui-choice` (D-6), as the story's Notes allow. Rule 17's sentence "an element the app moves focus to … carries `ui-focus-target`" would move seven alerts from today's 2 px offset to 4 px; this spec classes by today's offset instead (D-9, Kevin's ruling), and `site-studio/AGENTS.md` says so (D-18). The story's one approved exception, the invite panel's Tab trap bringing back focus from outside, describes what the panel already does at `8edcf38`; the unified trap changes nothing a user can do there (D-21, Kevin's). The criteria hold as written, apart from what Kevin ruled in D-3, D-8, D-9, D-10, D-11 and D-21.
 
 ## The product owner's rules for shared parts (binding)
 
@@ -78,7 +78,7 @@ Kevin asked for one set of shared classes and components (2026-12-11, CA-62 to C
 
 ### Always
 
-- Build to the decisions in `decisions.md` as ruled; a change to a ruling is recorded in `.memlog.md` first, and in `class-map.md` or `shared-components.md` before a build uses it.
+- Build to the decisions in `decisions.md` as ruled (2026-12-12); a change to a ruling is recorded in `.memlog.md` first, and in `class-map.md` or `shared-components.md` before a build uses it.
 - One `bmad-build` session per spec file, strictly in the order of `stories.yaml` (1 → 9). Files, per spec (a later spec edits an earlier spec's file only for its own rows; this list governs, and each build spec's Code Map must equal its entry):
   - spec 1: `src/theme/components.css` (new), `src/main.jsx` (one import line and its comment), `tests/style-tokens.test.mjs` (focus case, ratchet list, import case), `tests/ui-boundary.test.mjs` (new; it passes while `src/ui/` does not exist yet, spec 3 creates it), `browser-tests/shared-classes.mjs` (new), `browser-tests/backdrop-helpers.mjs` (new), `browser-tests/account.spec.mjs`, `browser-tests/session-in-place.spec.mjs`, `browser-tests/two-step-required.spec.mjs`, `browser-tests/settings.spec.mjs` (the copies removed, `:modal` added), `site-studio/AGENTS.md`, `evidence.md` (this folder, new);
   - spec 2: `browser-tests/style-capture.spec.mjs`, `qa/style-equivalence/compare-computed.mjs`, `qa/style-equivalence/compare-dom.mjs`, `coverage.mjs`, `expected-ui-classes.json` (new), `qa/style-equivalence/leave-out.txt`, `qa/style-equivalence/README.md`, `tests/style-capture-ci-guard.test.mjs` (new), `evidence.md`;
@@ -121,7 +121,7 @@ No record, route or access rule is added or changed. Nothing is restored.
 
 ## Limits recorded
 
-As listed at the end of `decisions.md` (eleven, proposed with the rulings).
+As listed at the end of `decisions.md` (eleven, accepted with the rulings).
 
 ## Success signal
 
@@ -135,7 +135,3 @@ As listed at the end of `decisions.md` (eleven, proposed with the rulings).
 - The base is `8edcf38`; nothing else merges into `develop` before story 1.21 is built (stories 1.16 to 1.19 wait).
 - Chromium's DevTools protocol forces `:focus-visible` (proposal section 9 had not tried it; spec 2 proves it or Asks First).
 - `@babel/parser` stays installed with Vite's React plugin (D-14).
-
-## Open Questions
-
-- D-1 to D-22 (`decisions.md`): Kevin's D-3 (look declarations that differ), D-8 (three rings that are not Epic 1's), D-9 (focus classes by today's offset, against rule 17's wording), D-10 (the Settings dialog), D-11 (My account's key timing), D-21 (the approved exception already holds), D-22 (spec 4's model); the rest the orchestrator's.
