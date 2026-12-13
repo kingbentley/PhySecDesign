@@ -772,3 +772,33 @@ test("Cancelled, read failed: the waiting line's Cancel, confirmed by the server
   await expect(cancelLinkButton(page)).toHaveCount(0);
   await page.unroute(detailReadMatcher);
 });
+
+test("Story 1.21 spec 4, copy: Copy link with no clipboard API says how to copy by hand and selects the link in the same click, and pressing it twice renders the status once, never emptied between", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("noclipboard", testInfo), name: "Nico Noclipboard", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("noclipboardtarget", testInfo), name: "Nia Clipboard", role: "standard" });
+  // Before any page script runs: the browser has no clipboard API (as users-invite.spec.mjs's last test).
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "clipboard", { value: undefined, configurable: true });
+  });
+  await openDetail(page, origin, admin, person);
+  expect(await page.evaluate(() => navigator.clipboard), "no clipboard API").toBeUndefined();
+  await issueButton(page).click();
+  await expect(linkField(page)).toBeVisible();
+  const status = passwordSection(page).getByRole("status");
+  const COPY_FAILED = "Select the link and copy it.";
+  await copyButton(page).click();
+  await expect(status).toHaveText(COPY_FAILED);
+  await expect(linkField(page)).toBeFocused();
+  expect(await linkField(page).evaluate((input) => input.selectionStart === 0 && input.selectionEnd === input.value.length), "the link is selected").toBe(true);
+  // The second press: the status line is never seen empty, so the line is not announced a second time.
+  await status.evaluate((element) => {
+    window.__statusTexts = [];
+    new MutationObserver(() => window.__statusTexts.push(element.textContent)).observe(element, { childList: true, characterData: true, subtree: true });
+  });
+  await copyButton(page).click();
+  await expect(linkField(page)).toBeFocused();
+  expect(await linkField(page).evaluate((input) => input.selectionStart === 0 && input.selectionEnd === input.value.length), "the link is selected again").toBe(true);
+  await expect(status).toHaveText(COPY_FAILED);
+  expect(await page.evaluate(() => window.__statusTexts), "no emptied status between the two presses").not.toContain("");
+});

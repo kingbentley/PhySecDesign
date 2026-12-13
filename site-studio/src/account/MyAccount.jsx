@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Warning, X } from '@phosphor-icons/react';
 import { normaliseCode } from '../../shared/twoStep.ts';
 import { readSession } from '../admin/setupState.js';
-import { openLayer } from '../modalLayer.js';
+import { PanelDialog } from '../ui/PanelDialog.jsx';
 import { TWO_STEP_DIALOG_OPENED_EVENT } from '../twoStepRequired.js';
 import { ruleItems } from '../admin/invitationRules.js';
 import TwoStepSetup, { Alert, CodeField, Heading, PasswordField, RecoveryCodes } from './TwoStepSetup.jsx';
@@ -36,7 +36,6 @@ import './account.css';
 // Known limit (story 1.5, finding 33, ruled): when fresh codes are made in two tabs, the tab whose set
 // was replaced keeps showing its codes until closed; the dialog does not read again on focus.
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), [tabindex]:not([tabindex="-1"])';
 const QUIET = { message: '', at: 0 };
 // The two-step views that the resume after a same-account sign-in in place leaves on screen: what
 // they hold (a key being set up, a typed password, codes not yet saved) is the person's (spec 7a2).
@@ -661,7 +660,6 @@ function Overview({ state, notice, onTurnOn, onFresh, onTurnOff }) {
 export default function MyAccount({ accountId: pageAccountId = null, onClose, onSessionLost, onAccountChanged, onSessionChanging, onSessionRotated, pendingInput }) {
   const headingId = useId();
   const sectionId = useId();
-  const dialog = useRef(null);
   const dialogHeading = useFocusOnMount();
   const sectionHeading = useRef(null);
   const firstSection = useRef(null);
@@ -850,49 +848,13 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
     }
   });
 
-  // The dialog stack (story 1.6, spec 7a1, D-10): the key handler below acts only while My account
-  // is the top dialog, so the session-ended dialog opened over it takes Tab and Escape; when that
-  // dialog closes after a sign-in as the same account, My account reads its data again, keeping a
-  // two-step step or codes on screen as they were (spec 7a2, settling spec 7a1's resume).
-  const layer = useRef(null);
+  // The dialog stack (story 1.6, spec 7a1, D-10) is the shell's (src/ui/PanelDialog.jsx): it acts on
+  // keys only while My account is the top dialog, so the session-ended dialog opened over it takes
+  // Tab and Escape; when that dialog closes after a sign-in as the same account, the shell calls
+  // `onResume`, and My account reads its data again, keeping a two-step step or codes on screen as
+  // they were (spec 7a2, settling spec 7a1's resume).
   const loadNow = useRef(load);
   loadNow.current = load;
-  useLayoutEffect(() => {
-    layer.current = openLayer({ element: dialog.current, onResume: () => { loadNow.current({ keepView: true }); } });
-    return () => {
-      layer.current?.close();
-      layer.current = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    function keydown(event) {
-      if (layer.current && !layer.current.isTop()) return;
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        close();
-        return;
-      }
-      if (event.key !== 'Tab' || !dialog.current) return;
-      const items = [...dialog.current.querySelectorAll(FOCUSABLE)].filter((element) => element.offsetParent !== null || element === document.activeElement);
-      if (items.length === 0) return;
-      const first = items[0];
-      const last = items[items.length - 1];
-      const active = document.activeElement;
-      const inside = dialog.current.contains(active);
-      // Focus on something that is not in the Tab order, such as the dialog's heading, which takes
-      // focus on opening and comes before every item: Shift+Tab from before the first item, or Tab
-      // from after the last, would leave the dialog (pull request 13, review round 2).
-      const outOfOrder = inside && !items.includes(active);
-      const beforeFirst = outOfOrder && Boolean(first.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_PRECEDING);
-      const afterLast = outOfOrder && Boolean(last.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING);
-      if (event.shiftKey && (active === first || !inside || beforeFirst)) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && (active === last || !inside || afterLast)) { event.preventDefault(); first.focus(); }
-    }
-    document.addEventListener('keydown', keydown, true);
-    return () => document.removeEventListener('keydown', keydown, true);
-  }, [close]);
 
   /** Back to the overview after a change or a cancel: everything is read again. */
   function backToOverview(nextNotice = '') {
@@ -995,15 +957,16 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
   return createPortal(
     // A press on the backdrop does not close the dialog (Escape and Close do, as the spec rules,
     // except while a request is in flight).
-    <div className="my-account-backdrop">
-      <div ref={dialog} className="my-account-panel" role="dialog" aria-modal="true" aria-labelledby={headingId}>
-        <div className="my-account-header">
-          <h2 id={headingId} ref={dialogHeading} tabIndex={-1}>My account</h2>
-          <button type="button" className="my-account-close" onClick={close} aria-disabled={busy ? true : undefined}><X size={18} aria-hidden="true"/>Close</button>
-        </div>
-        {content}
+    <PanelDialog
+      className="my-account-backdrop" panelClassName="my-account-panel" labelledBy={headingId}
+      onRequestClose={close} onResume={() => { loadNow.current({ keepView: true }); }}
+    >
+      <div className="my-account-header">
+        <h2 id={headingId} ref={dialogHeading} tabIndex={-1}>My account</h2>
+        <button type="button" className="my-account-close" onClick={close} aria-disabled={busy ? true : undefined}><X size={18} aria-hidden="true"/>Close</button>
       </div>
-    </div>,
+      {content}
+    </PanelDialog>,
     document.body,
   );
 }

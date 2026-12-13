@@ -2,7 +2,7 @@
 title: "Story 1.21, spec 4: ModalDialog and PanelDialog, and the dialog tests"
 type: 'refactor'
 created: '2026-12-12'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '8edcf38'
 story_key: '1-21-shared-classes-and-components-for-the-app-s-screens'
@@ -70,9 +70,9 @@ context:
 
 ## Tasks & Acceptance
 
-1. [ ] The added tests on the base, both projects; each passes there. Acceptance: recorded.
-2. [ ] The shells and the four conversions. Acceptance: every dialog test, old and new, passes in both projects.
-3. [ ] Comparisons for the dialog states. Acceptance: criterion 12's list recorded; 0 differences apart from `ui-` tokens.
+1. [x] The added tests on the base, both projects; each passes there. Acceptance: recorded.
+2. [x] The shells and the four conversions. Acceptance: every dialog test, old and new, passes in both projects.
+3. [x] Comparisons for the dialog states. Acceptance: criterion 12's list recorded; 0 differences apart from `ui-` tokens.
 
 ## Verification
 
@@ -83,3 +83,28 @@ context:
 ## Done looks like
 
 Two dialog shells in `src/ui/`, four dialogs on them with every page behaviour where it was, and each dialog's trap, focus brought back, Escape and focus on close tested.
+
+## Review Triage Log
+
+Review of 2026-12-12: three layers started with `model: opus`, effort medium (Blind Hunter B1–B16, Edge Case Hunter E1–E6, Verification Gap V1–V2 and one other finding), over the diff of this spec against `5d63b7d`, the worktree's start (builds 1, 2, 10 and 3 were reviewed in their own sessions; the frontmatter's `baseline_commit` `8edcf38` is the comparisons' base). One patch round (two tests and one comment). Nothing was written to `deferred-work.md` (the orchestrator's brief forbids it); the open items are in the build report.
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| B1, E1 | The two-step wrapper's `closesOthers` dispatch now runs after the shell focuses the heading, and only the page's inertness keeps the closing panel's focus-on-close from taking focus | false | Recorded as D-11's deliberate difference and in `shared-components.md` section 7 ("Timing check"); the A7 test (`two-step-required.spec.mjs`, "opening over My account and over the invite panel puts focus on its heading") passes on the base and after, and the comment in `AccountModal` states the order | rejected |
+| B2, E2 | `ModalDialog` reads `headingRef.current` with no guard, though the prop could be left out | low | All three callers pass `headingRef`, which section 7 makes the dialog's focus target; the two replaced copies read it the same way; adding a guard is an option no use needs (rule 6) | rejected (no reachable harm) |
+| B3, E3 | An omitted `className`, `cardClassName` or `panelClassName` would render a literal `undefined` class | low | Every caller passes all of them; sections 7 and 8 give the templates verbatim; build 3 ruled the same for `Message` (its B4) | rejected (no reachable harm) |
+| B4 | The screen stylesheets still declare what the shared classes now give | false | Specs 6 and 8 delete the moved declarations (D-19); spec 4 adds classes only, and the computed comparison shows 0 differences | rejected |
+| B5 | `ModalDialog` keys in a passive effect while `PanelDialog` uses a layout effect | false | D-11 (Kevin's ruling): the modal keeps the two copies' passive timing, the panel takes a layout effect | rejected |
+| B6 | `PanelDialog` does nothing when nothing is focusable and has no `aria-label` fallback | false | Section 8 gives My account's trap ("nothing focusable: nothing done") and `labelledBy` only; both panels are labelled by their headings | rejected |
+| B7, E6 | The invite panel gains out-of-order handling, and both panels the longer focusable list, without a test | false | D-11 and D-21 (Kevin's rulings) record both: no out-of-order element sits before the invite panel's first item or after its last, and neither panel holds a `select` or `textarea` (checked again by search); `evidence.md` lists them as deliberate differences | rejected |
+| B8 | The shared list counts every radio as a Tab stop, so a radio group at a panel's end would break the trap | low | Pre-existing: every replaced list already matched `input:not([disabled])`; no radio group is a first or last item in any dialog today | rejected (pre-existing, not reachable) |
+| B9 | The "never emptied" checks could pass with no mutation recorded | low | The checks assert what the matrix asks (no empty text between presses) on the same status node, as build 3's test does; one render is the expected outcome | rejected |
+| B10, V1 | No test makes `writeText` throw synchronously, so the restored `try`/`catch` in `copyText` is unguarded | medium (test gap) | Confirmed: every clipboard stub is either missing, rejecting or pending; removing the `catch` fails no test | patch (a test in `users-invite.spec.mjs`) |
+| B11 | The corrected comment in `two-step.spec.mjs` cites a line number that can go stale again | low | The comment names the function (`useCopy`) as well as the line; the brief asked for the reference to be corrected | rejected |
+| B12 | The invite-panel test leaves `tabindex="-1"` on the Users heading | false | The page is discarded at the end of the test; nothing after it reads the heading | rejected |
+| B13, E4 | The held-chunk route is never released if an assertion fails first | low | A failure still fails the test; Playwright closes the page and its routes at teardown; the fix adds structure for a failing-run nicety | rejected |
+| B14 | Escape and resume after the move have no shell-specific tests | false | Covered by existing tests that run against the shells: Escape and the busy gate (`account.spec.mjs`, `two-step.spec.mjs`, `session-in-place.spec.mjs`), the invite panel's Escape (`invitation.spec.mjs`, `users-invite.spec.mjs`), resume (`session-in-place.spec.mjs`), the native dialogs' Escape (`session-in-place.spec.mjs`, `two-step-required.spec.mjs`) | rejected |
+| B15, E5 | "Passing on the unchanged tree" cannot be checked from the diff, and the approved change is not shown failing on the base | false | The build session ran the ten tests on the unchanged tree before any shell existed (chromium and webkit-iphone, `10 passed` each, `evidence.md`); D-21 rules that the approved change already holds at the base, so its test passes there | rejected |
+| B16 | `SessionEndedDialog`'s doc comment still lists the mechanics as the dialog's own, with a bracket added | low | The comment reads as a run-on and attributes the key handling to the component | patch (comment) |
+| V2 | The matrix row "nothing focusable in a native dialog: Tab focuses its heading" has no test | medium (test gap) | Confirmed: the held-chunk test reaches the empty dialog but presses no Tab there | patch (Tab and Shift+Tab in the held-chunk test) |
+| V-o1 | The spec's `AccountModal` bullet says `closingDone.current?.()`; the code calls `closingDone?.()` | false | The callers pass a function, as before (the old code read it through a ref it set from the prop); the code is right and the spec is frozen | rejected (recorded) |

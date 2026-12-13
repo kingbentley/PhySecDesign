@@ -1772,3 +1772,85 @@ test("Round 1, the sign-in page's own read made stale by a newer one that found 
   await expect(page.getByTestId("account-name")).toHaveCount(0);
   await read.remove();
 });
+
+// ---------------------------------------------------------------------------------------------
+// Story 1.21, spec 4 (D-16; criterion 20): the session-ended dialog's trap and focus on close, added
+// before its mechanics move into the shared ModalDialog. Passing on the unchanged tree.
+
+/** The session-ended dialog's first and last items: Email, and its own Sign out. */
+function endedItems(page) {
+  const dialog = endedDialog(page);
+  return { first: dialog.getByLabel("Email"), last: dialog.getByRole("button", { name: "Sign out" }) };
+}
+
+test("Story 1.21 spec 4: session-ended dialog, Tab from the last item goes to the first and Shift+Tab from the first to the last; with focus blurred to the body, Tab goes to the first item and Shift+Tab to the last", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "d16trap", "Tess Trap");
+  await signIn(page, server.origin, account);
+  await typeNameInMyAccount(page);
+  await endSessionUnderPage(page, playwright, server.origin);
+  const dialog = endedDialog(page);
+  await expect(dialog).toBeVisible();
+  const { first, last } = endedItems(page);
+  await expect(first).toBeVisible();
+  await expect(last).toBeVisible();
+  // Tab from the last item wraps to the first, Shift+Tab from the first to the last.
+  await last.focus();
+  await expect(last).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(first).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(last).toBeFocused();
+  // Focus on the body (the page is inert, so this stands for focus lost): Tab brings it to the first item.
+  await page.evaluate(() => document.activeElement?.blur());
+  expect(await page.evaluate(() => document.activeElement === document.body), "focus is on the body").toBe(true);
+  await page.keyboard.press("Tab");
+  await expect(first).toBeFocused();
+  // And Shift+Tab, from the body again, to the last.
+  await page.evaluate(() => document.activeElement?.blur());
+  expect(await page.evaluate(() => document.activeElement === document.body), "focus is on the body again").toBe(true);
+  await page.keyboard.press("Shift+Tab");
+  await expect(last).toBeFocused();
+});
+
+test("Story 1.21 spec 4: session-ended dialog on a page reached signed in by cookie (the sign-in form's code not yet loaded as the dialog opens), signing in again returns focus to the element focused before the dialog opened", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "d16return", "Rhea Return");
+  // Signed in through the API, so the page reached signed in by cookie never showed the sign-in
+  // page; the app preloads the sign-in form's code, and here that request is held, so the code is
+  // not yet loaded as the dialog opens (the path where nothing else moves focus first).
+  const signedIn = await page.context().request.post(`${server.origin}${SIGN_IN_PATH}`, {
+    headers: { origin: server.origin, ...APP }, data: { email: account.email, password: account.password },
+  });
+  expect(signedIn.status(), "the sign-in through the API").toBe(200);
+  let releaseChunk;
+  const held = new Promise((resolve) => { releaseChunk = resolve; });
+  const chunk = (url) => /\/assets\/SignInPage-[^/]*\.js$/.test(new URL(url).pathname);
+  await page.route(chunk, async (route) => {
+    await held;
+    await route.continue().catch(() => {});
+  });
+  await page.goto(`${server.origin}/`);
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  await typeNameInMyAccount(page);
+  const nameField = myAccount(page).getByLabel("Name", { exact: true });
+  await nameField.focus();
+  await expect(nameField).toBeFocused();
+  await endSessionUnderPage(page, playwright, server.origin);
+  const dialog = endedDialog(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: ENDED_HEADING })).toBeFocused();
+  // The form's code is not loaded: the dialog shows no form yet. Then it loads, and the same account signs in again.
+  await expect(dialog.getByLabel("Email")).toHaveCount(0);
+  // Nothing in it can take focus yet, so Tab and Shift+Tab put focus on its heading.
+  const heading = dialog.getByRole("heading", { name: ENDED_HEADING });
+  await page.keyboard.press("Tab");
+  await expect(heading).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(heading).toBeFocused();
+  releaseChunk();
+  await expect(dialog.getByLabel("Email")).toBeVisible();
+  await passwordInDialog(page, account);
+  await expect(endedDialog(page)).toHaveCount(0);
+  await expect(nameField).toBeFocused();
+});

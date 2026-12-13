@@ -1,7 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { REFUSALS } from '../../shared/refusal.ts';
-import { openLayer } from '../modalLayer.js';
+import { ModalDialog } from '../ui/ModalDialog.jsx';
 import { SIGN_OUT_NOT_CONFIRMED, SignOutWarning } from '../AccountMenu.jsx';
 import { requestSignOut } from '../admin/signInClient.js';
 import { TWO_STEP_DIALOG_OPENED_EVENT } from '../twoStepRequired.js';
@@ -22,8 +21,6 @@ import './twoStepRequired.css';
 // Also exported: `AccountModal`, the modal shell it draws in, which the two-step offer after a
 // sign-in reuses (spec 7; D-14).
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
 const HEADING = 'Set up two-step verification';
 const LEAD = 'An administrator requires two-step verification for your account. Set it up to continue. Anything you were doing stays on this page.';
 
@@ -43,94 +40,31 @@ function focusPageHeading() {
 
 /**
  * A native modal dialog drawn on the document's body over the mounted page (the session-ended
- * dialog's pattern, story 1.6, spec 7a1): the top of the dialog stack (`modalLayer.js`), with
- * everything else under the body inert and hidden from assistive technology while it is open. Tab
- * and Shift+Tab stay inside; Escape does nothing, and so does a close request the browser lets
- * through (the dialog opens again at once). Focus moves to `headingRef` as it opens, in the same task
- * (a layout effect). With `closesOthers`, as it opens it raises `TWO_STEP_DIALOG_OPENED_EVENT`, so My
- * account and the invite panel close (the set-up-only dialog, D-17; the offer leaves them open
- * beneath, inert). When it unmounts, focus goes to the page's main heading if `closingDone()`
- * answers true (its work is done and the page is shown again); otherwise the next view decides focus.
+ * dialog's pattern, story 1.6, spec 7a1): the shell (`src/ui/ModalDialog.jsx`) holds its layer in
+ * the dialog stack (`modalLayer.js`), everything else under the body inert and hidden from
+ * assistive technology while it is open, Tab and Shift+Tab staying inside, Escape and a close
+ * request the browser lets through doing nothing, and focus moving to `headingRef` as it opens.
+ * With `closesOthers`, as it opens it raises `TWO_STEP_DIALOG_OPENED_EVENT`, so My account and the
+ * invite panel close (the set-up-only dialog, D-17; the offer leaves them open beneath, inert).
+ * When it unmounts, focus goes to the page's main heading if `closingDone()` answers true (its
+ * work is done and the page is shown again); otherwise the next view decides focus.
  */
 export function AccountModal({ testId, labelledBy, label, headingRef, closingDone, closesOthers = false, children }) {
-  const element = useRef(null);
-  const layer = useRef(null);
-  const live = useRef(true);
-  const closingDoneNow = useRef(closingDone);
-  closingDoneNow.current = closingDone;
-
+  // After the shell's own layout effect (its children's effects run before the parent's): My
+  // account, or another dialog of the page that listens, closes now: this one is the only one.
   useLayoutEffect(() => {
-    live.current = true;
-    const dialog = element.current;
-    layer.current = openLayer({ element: dialog, isolate: true });
-    const open = () => {
-      try { dialog?.showModal(); } catch { dialog?.setAttribute('open', ''); }
-    };
-    open();
-    const reopen = () => {
-      if (!live.current || !dialog?.isConnected || dialog.open) return;
-      open();
-      headingRef.current?.focus();
-    };
-    dialog?.addEventListener('close', reopen);
-    // My account, or another dialog of the page that listens, closes now: this one is the only one.
     if (closesOthers) window.dispatchEvent(new Event(TWO_STEP_DIALOG_OPENED_EVENT));
-    headingRef.current?.focus();
-    return () => {
-      live.current = false;
-      dialog?.removeEventListener('close', reopen);
-      if (dialog?.open) dialog.close();
-      layer.current?.close();
-      layer.current = null;
-      if (closingDoneNow.current?.() === true) focusPageHeading();
-    };
-    // Opened once; the heading is the same element for the dialog's life.
+    // Opened once, as the shell is.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    function keydown(event) {
-      if (!layer.current?.isTop()) return;
-      const dialog = element.current;
-      if (dialog && !dialog.contains(event.target)) event.stopPropagation();
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
-      if (event.key !== 'Tab' || !dialog) return;
-      const items = [...dialog.querySelectorAll(FOCUSABLE)].filter((item) => item.offsetParent !== null || item === document.activeElement);
-      if (items.length === 0) { event.preventDefault(); headingRef.current?.focus(); return; }
-      const first = items[0];
-      const last = items[items.length - 1];
-      const active = document.activeElement;
-      const inside = dialog.contains(active);
-      const outOfOrder = inside && !items.includes(active);
-      const beforeFirst = outOfOrder && Boolean(first.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_PRECEDING);
-      const afterLast = outOfOrder && Boolean(last.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING);
-      if (event.shiftKey && (active === first || !inside || beforeFirst)) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && (active === last || !inside || afterLast)) { event.preventDefault(); first.focus(); }
-    }
-    // Keys pressed in the dialog stop here, so the page's own shortcuts never act behind it.
-    const dialog = element.current;
-    const contain = (event) => event.stopPropagation();
-    document.addEventListener('keydown', keydown, true);
-    dialog?.addEventListener('keydown', contain);
-    return () => {
-      document.removeEventListener('keydown', keydown, true);
-      dialog?.removeEventListener('keydown', contain);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  return createPortal(
-    <dialog
-      ref={element} className="two-step-modal-backdrop" data-testid={testId} aria-modal="true" aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : label}
-      closedby="none" onCancel={(event) => event.preventDefault()}
+  return (
+    <ModalDialog
+      className="two-step-modal-backdrop" cardClassName="two-step-modal" testId={testId} labelledBy={labelledBy} label={label}
+      headingRef={headingRef} onClosed={() => { if (closingDone?.() === true) focusPageHeading(); }}
     >
-      <div className="two-step-modal">{children}</div>
-    </dialog>,
-    document.body,
+      {children}
+    </ModalDialog>
   );
 }
 

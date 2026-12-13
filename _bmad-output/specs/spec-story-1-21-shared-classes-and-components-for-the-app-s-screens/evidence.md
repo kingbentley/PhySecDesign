@@ -634,3 +634,103 @@ There was one patch round, made by the implementer:
 - the added test: the unused fixture removed, and the selection checked after the second press.
 
 Nothing was written to `deferred-work.md`; the open items are in the build report.
+
+## Spec 4: ModalDialog and PanelDialog, and the dialog tests
+
+Built on 2026-12-12 in the worktree `story-1-21-build-4-a8662e`, on the branch `claude/story-1-21-build-4-a8662e`, cut from `story/1.21` at `5d63b7d` (specs 1, 2, 10 and 3 merged). The implementer was Sonnet 5.5 (D-22). The build session (Opus 5.5) ran the tests-first runs, the capture, the comparisons, the browser files and the checks below, and read the diff dialog by dialog against `shared-components.md` sections 7 and 8. No stylesheet, server file, capture tool, comparer, dependency or `SettingsPage.jsx` changed, and no existing assertion. Line numbers in the spec were read at `8edcf38`; build 3 moved several, so each copy was found by what the spec says of it.
+
+### Tests first (D-16)
+
+The tests were written before any shell existed, and run by the build session on the worktree's starting tree (`5d63b7d`, where the four dialogs are unchanged since `8edcf38`), built from that tree, with `-g "Story 1.21 spec 4"` over the five files:
+
+| Project | On the unchanged tree | After the shells |
+|---|---|---|
+| `chromium` | `10 passed (1.2m)` | in the twelve files' run below, and the patched ones again (`5 passed (45.2s)`) |
+| `webkit-iphone` | `10 passed (1.1m)` | in the twelve files' run below, and the patched ones again (`5 passed (38.8s)`) |
+
+The order was kept by dispatching the implementer twice: first the tests only, with `src/` untouched (checked by `git diff --quiet HEAD -- src`), then, after the base runs above, the shells. Nothing was committed until the end. The patch round added two assertions to one of these tests and one new test (below); they assert behaviour the base has too, except the synchronous-throw copy test, which checks the `copyText` correction.
+
+### The three parts (`site-studio/src/ui/`)
+
+`focusable.js` (the one list), `ModalDialog.jsx` and `PanelDialog.jsx` follow `shared-components.md` sections 7 and 8: the same markup and attribute order, `ModalDialog`'s keys in a passive `useEffect` with `[]` plus the element's bubble-phase stop, `PanelDialog`'s in a `useLayoutEffect` with `[]` reading the latest `onRequestClose` from a ref, and `resumeOnClose`, `onClosed` (and `onResume`) read through refs updated on each render. `tests/ui-boundary.test.mjs` passes on them. `PanelDialog` passes `openLayer` a function that calls the page's latest `onResume`; for the invite panel, which passes none, a resume would call nothing, as before.
+
+### The four dialogs, and where each page behaviour now sits
+
+| Dialog | On the shell | Still in the page |
+|---|---|---|
+| Session-ended (`main.jsx` `SessionEndedDialog`) | `ModalDialog` with `signin-dialog-backdrop`, `signin-dialog`, `session-ended`, `session-ended-heading`, `headingRef`, `resumeOnClose={closingSignedIn}`, `onClosed` putting focus back on the element focused before it opened when still connected; the module `FOCUSABLE`, `openLayer` and `createPortal` imports gone | the sign-in module loading and retry (`live`, `loadSignIn`, `retryLoad`), the body it shows, `closingSignedIn`; the session channel and everything outside the component unchanged |
+| Two-step-required and the offer (`TwoStepRequiredDialog.jsx` `AccountModal`) | `ModalDialog` with `two-step-modal-backdrop`, `two-step-modal`, `testId`, `labelledBy`/`label`, `headingRef`, `onClosed={() => { if (closingDone?.() === true) focusPageHeading(); }}`; the file's `FOCUSABLE` gone | the name `AccountModal` and its props for its two callers, `closesOthers` (dispatched in the wrapper's own layout effect), `focusPageHeading`, `closingDone` |
+| Invite panel (`InvitePanel.jsx`) | `PanelDialog` inside its `createPortal`, with `invite-backdrop`, `invite-panel`, `labelledBy={headingId}`, `onRequestClose={onClose}`; its layer, key handler, trap and `FOCUSABLE` gone | the portal, the Email and result-heading focus, the alert and projects focus effects, the two-step-event listener, the close on demotion |
+| My account (`MyAccount.jsx`) | `PanelDialog` inside its `createPortal`, with `my-account-backdrop`, `my-account-panel`, `labelledBy={headingId}`, `onRequestClose={close}`, `onResume={() => { loadNow.current({ keepView: true }); }}`; its layer, key handler, trap, `dialog` ref and `FOCUSABLE` gone | the portal, the heading focus (`useFocusOnMount`), the busy-gated `close`, the two-step-event listener, `loadNow` |
+
+`closingDone?.()`: the spec's bullet writes `closingDone.current?.()`; the callers pass a function, as before build 4 (the old shell read it through a ref it set from the prop), so the code calls the function.
+
+### Deliberate differences (D-11, D-21)
+
+- One focusable list for both shells, the longer one (with `select` and `textarea`); neither panel holds either (searched again in this build).
+- The invite panel's trap now also handles out-of-order focus inside the panel, as My account's does; no out-of-order element sits before its first item or after its last, so nothing a user can do changes (D-21). It already brought back focus from outside at the base: its test passes there and after.
+- My account's key handler is now registered in a layout effect instead of a passive one.
+- The invite panel's key handler is registered once instead of on each `onClose` change.
+- The two-step wrapper's `closesOthers` dispatch now comes after the shell's heading focus; focus stays on the dialog's heading, as the A7 test shows over My account and over the invite panel.
+
+### Carried from build 3
+
+- `copyText.js`: the `writeText(…).then(…)` call is wrapped in `try { … } catch { return false; }`, so a synchronous throw takes each page's fallback, as before build 3. This corrects `shared-components.md` section 6's code, which is frozen and not edited. A test (`users-invite.spec.mjs` 431) uses a `writeText` that throws at once; with the `catch` removed it fails (`Received: ""`, chromium, one run by the build session), and passes with it.
+- Copy with no clipboard API: `user-detail-security.spec.mjs` 776 (the reset link) and `two-step.spec.mjs` 1272 (Copy key and Copy codes), asserting the status words, the focus-and-select fallback and no emptied status between two presses.
+- `two-step.spec.mjs`'s stale comment (`TwoStepSetup.jsx:131-134`) now names `useCopy`'s `copyText(text)` call at line 124.
+
+### Per-dialog coverage after this spec (`browser-tests/`, file:line of the test)
+
+| Dialog | Tab trap (both ways, target asserted) | Focus brought back from outside | Escape | Focus on close |
+|---|---|---|---|---|
+| Session-ended | `session-in-place.spec.mjs` 1786 (new); 506, 648 (stays inside) | 1786 (blurred to the body; limit 10); nothing focusable: 1816 (new, Tab and Shift+Tab keep the heading) | 506, 648, 785 onwards (does nothing) | 1816 (new: back to the element focused before, the path where the sign-in code is not yet loaded; limit 9) |
+| Two-step-required | `two-step-required.spec.mjs` 240 (`expectFocusTrapped`) | 725 (new, blurred to the body) | 241 (does nothing) | 247, 353 (the page heading); 747 (new: its heading takes focus when it opens over My account and over the invite panel) |
+| Offer after sign-in | 691 (new) | 691 (new, blurred to the body) | 691 (new, stays open, focus kept) | `two-step-required.spec.mjs` 356 onwards; `reset-page.spec.mjs` 371 onwards |
+| My account | `two-step.spec.mjs` 1244 (new); 1233 onwards | 1244 (new, the account trigger) | `two-step.spec.mjs` 327, 1016, 1154; `account.spec.mjs`; held while busy (four tests) | `two-step.spec.mjs` 329, 333 (the account trigger) |
+| Invite panel | `users-invite.spec.mjs` 392 (new); 159 onwards | 408 (new, the Users heading: the approved exception's evidence, passing on the base and after, D-21) | `users-invite.spec.mjs` 139, 164; `invitation.spec.mjs`; `session-in-place.spec.mjs` 648 | `users-invite.spec.mjs` 166, 170 (the Invite button); `account-state.spec.mjs` |
+
+### Commands run (in `site-studio/`)
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | clean (exit 0), before and after the patch round |
+| `npm test` | `ℹ tests 1190`, `ℹ pass 1190`, `ℹ fail 0`, before and after the patch round; `✔ src/ui/ imports only what a shared part may, makes no network or storage call, holds no state` |
+| `npm run build` | green (`✓ built in 12.29s`). The patch round changed tests and one comment; after a rebuild, all 51 files in `dist/client/assets` are byte-equal by SHA-256 to the build the capture and the browser files used |
+
+### The capture and the comparisons (against the v2 base)
+
+Before use, the base copy gave 376 `OK` against its manifest. This tree was built and captured once into `.out/after-build4/` (gitignored), with `STYLE_CAPTURE_OUT` set for that command only and Playwright's output in the session scratchpad: `42 passed (5.8m)`, 376 files. `FORCING PROVED` and `COMBINATION PROVED` were printed; no `FORCED WAIT TIMEOUT`, `ASSET` or `ERR_TOO_MANY_RETRIES` line; every pinned mask count held. `leave-out.txt` is unchanged. The capture was deleted afterwards.
+
+| Check | Result |
+|---|---|
+| `check-no-secrets.mjs .out/after-build4` | `NO SECRETS 376 files, 43090771 bytes, 6 kinds checked` |
+| `compare-computed.mjs --before <v2 copy> --after .out/after-build4` (no leave-out file) | `SUMMARY states 94, elements 9244, forced files 94, forced records 4232, pseudo-elements 470, properties compared 4592077, left out (built in 58332, file 0), differences 0, errors 0` |
+| `compare-dom.mjs --before <v2 copy> --after .out/after-build4 --expect qa/style-equivalence/expected-ui-classes.json` | `SUMMARY states 94, elements 9244, attributes compared 18598, ui- class tokens added 486, left out 0, differences 0, errors 0` |
+
+486 tokens: build 3's 400 and this spec's 86, all classes the two shells render:
+
+| Token | Added |
+|---|---:|
+| `ui-dialog-backdrop` | 24 |
+| `ui-dialog-backdrop-dim` | 14 |
+| `ui-panel` | 14 |
+| `ui-panel-raised` | 14 |
+| `ui-dialog-backdrop-solid` | 10 |
+| `ui-dialog` | 10 |
+
+They appear in the dialog states 11, 12, 34 (My account), 18, 35, 36 (the invite panel), 13, 44 (two-step-required), 27 (the offer) and 14, 45 (session-ended), at both widths. Attributes compared stayed at 18,598: every element given a shell class already had a `class` attribute. The titles, body classes and accessibility snapshots are equal in every state.
+
+### Browser files (one project at a time)
+
+The twelve files (the spec's eleven and `user-detail-security.spec.mjs`) ran by full path, with `--output` in the session scratchpad.
+
+| Project | Result |
+|---|---|
+| `chromium` | `293 passed (39.6m)` |
+| `webkit-iphone` | `268 passed`, `1 failed`, `24 did not run (32.9m)`. Then `invitation.spec.mjs` alone: `29 passed (2.0m)`; and the failed test ten times alone: `10 passed (1.3m)` |
+
+The one failure, `invitation.spec.mjs:304` ("when the invite request gets no answer the panel says so above its button", webkit-iphone), was not the local server. The trace shows that Playwright's `fill` of the invite panel's Email field returned without error, but the snapshot taken just after it shows the field empty. Name, filled about 3 ms later, kept its value. So the submit met the client-side email error, and the expected alert never appeared. The serial file's other 24 tests then did not run. It did not recur in 39 further runs. The form's inputs and handlers are not touched by this spec, and the panel's markup is unchanged apart from the added classes. The failure is reported to the orchestrator as an Ask First item with its facts, not explained here.
+
+### Review and the patch round
+
+Three layers were started with `model: opus` and effort medium: Blind Hunter (B1–B16), Edge Case Hunter (E1–E6) and Verification Gap (V1, V2 and one other). All three reported Opus 5.5 and thought their effort looked low. They reviewed the diff against `5d63b7d`. Each finding has a row in the spec's Review Triage Log. There was one patch round, made by the implementer: the synchronous-throw copy test, Tab and Shift+Tab in the empty session-ended dialog (the matrix row "nothing focusable"), and `SessionEndedDialog`'s doc comment. Nothing was written to `deferred-work.md`; the open items are in the build report.

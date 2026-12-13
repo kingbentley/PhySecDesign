@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from '@phosphor-icons/react';
-import { openLayer } from '../modalLayer.js';
+import { PanelDialog } from '../ui/PanelDialog.jsx';
 import { readProjects } from '../projects/projectsClient.js';
 import { TWO_STEP_DIALOG_OPENED_EVENT } from '../twoStepRequired.js';
 import { INVITATION_MESSAGES as TEXT, INVITATION_PROJECT_ROLES, INVITE_FIELDS, submitInvite } from './invitationClient.js';
@@ -23,8 +23,6 @@ import './invitation.css';
 
 const EMPTY = { email: '', name: '', role: 'standard' };
 const COPY_FAILED = 'Select the link and copy it.';
-
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), [tabindex]:not([tabindex="-1"])';
 
 /**
  * The projects section (D-6): the projects read's list (an administrator's: every project), each with
@@ -305,7 +303,6 @@ function InviteResult({ result, onAnother }) {
  */
 export default function InvitePanel({ accountId, administrator = true, onClose, onSessionLost, onAccountChanged, onInviteCreated, loadProjects = readProjects }) {
   const headingId = useId();
-  const dialog = useRef(null);
   // The link lives only in this state: closing the panel unmounts it and discards the link (D-9).
   const [result, setResult] = useState(null);
   const [form, setForm] = useState(0);
@@ -326,60 +323,25 @@ export default function InvitePanel({ accountId, administrator = true, onClose, 
     return () => window.removeEventListener(TWO_STEP_DIALOG_OPENED_EVENT, closeNow);
   }, []);
 
-  // A layout effect, so Escape and the Tab trap work from the moment the panel can be seen (it
-  // appears once its code has loaded; a passive effect could run after a first key press).
-  // The dialog stack (story 1.6, spec 7a1, D-10): the key handler below acts only while the panel
-  // is the top dialog, so the session-ended dialog opened over it takes Tab and Escape.
-  const layer = useRef(null);
-  useLayoutEffect(() => {
-    layer.current = openLayer({ element: dialog.current });
-    return () => {
-      layer.current?.close();
-      layer.current = null;
-    };
-  }, []);
-
-  useLayoutEffect(() => {
-    function keydown(event) {
-      if (layer.current && !layer.current.isTop()) return;
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        onClose();
-        return;
-      }
-      if (event.key !== 'Tab' || !dialog.current) return;
-      const items = [...dialog.current.querySelectorAll(FOCUSABLE)].filter((element) => element.offsetParent !== null || element === document.activeElement);
-      if (items.length === 0) return;
-      const first = items[0];
-      const last = items[items.length - 1];
-      const inside = dialog.current.contains(document.activeElement);
-      if (event.shiftKey && (document.activeElement === first || !inside)) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && (document.activeElement === last || !inside)) { event.preventDefault(); first.focus(); }
-    }
-    document.addEventListener('keydown', keydown, true);
-    return () => document.removeEventListener('keydown', keydown, true);
-  }, [onClose]);
-
   // Drawn on the document's body, outside the app header, so no header style reaches it.
   return createPortal(
     // The backdrop does not close the panel: a stray press must not discard the one-time link (D-9).
-    <div className="invite-backdrop">
-      <div ref={dialog} className="invite-panel" role="dialog" aria-modal="true" aria-labelledby={headingId}>
-        <div className="invite-header">
-          <h2 id={headingId}>Invite a person</h2>
-          <button type="button" className="invite-close" onClick={onClose}><X size={18} aria-hidden="true"/>Close</button>
-        </div>
-        {result
-          ? <InviteResult result={result} onAnother={() => { setResult(null); setForm((count) => count + 1); }}/>
-          : (
-            <InviteForm
-              key={form} accountId={accountId} onInvited={setResult} onCreated={onInviteCreated}
-              onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} loadProjects={loadProjects}
-            />
-          )}
+    // The shell (src/ui/PanelDialog.jsx) holds the dialog stack layer, Escape and the Tab trap; the
+    // page decides what Escape does and keeps its own focus moves.
+    <PanelDialog className="invite-backdrop" panelClassName="invite-panel" labelledBy={headingId} onRequestClose={onClose}>
+      <div className="invite-header">
+        <h2 id={headingId}>Invite a person</h2>
+        <button type="button" className="invite-close" onClick={onClose}><X size={18} aria-hidden="true"/>Close</button>
       </div>
-    </div>,
+      {result
+        ? <InviteResult result={result} onAnother={() => { setResult(null); setForm((count) => count + 1); }}/>
+        : (
+          <InviteForm
+            key={form} accountId={accountId} onInvited={setResult} onCreated={onInviteCreated}
+            onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} loadProjects={loadProjects}
+          />
+        )}
+    </PanelDialog>,
     document.body,
   );
 }

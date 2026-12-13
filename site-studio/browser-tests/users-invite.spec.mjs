@@ -384,3 +384,65 @@ test("Copy with no clipboard API (a plain-http install): Copy link says how to c
   await expect(status).toHaveText(COPY_FAILED);
   expect(await page.evaluate(() => window.__statusTexts), "no emptied status between the two presses").not.toContain("");
 });
+
+// Story 1.21, spec 4 (D-16, D-21; criterion 20): the panel's Tab trap and the approved exception
+// (focus that has got outside it is brought back), added before its mechanics move into the shared
+// PanelDialog. Both pass on the unchanged tree.
+
+test("Story 1.21 spec 4: invite panel, Tab from the last item goes to the first and Shift+Tab from the first to the last", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  await openUsers(page, origin);
+  await openInvitePanel(page);
+  const panel = invitePanel(page);
+  // The form's first item is Close, its last Create invitation.
+  const first = panel.getByRole("button", { name: "Close" });
+  const last = panel.getByRole("button", { name: "Create invitation" });
+  await last.focus();
+  await expect(last).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(first).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(last).toBeFocused();
+});
+
+test("Story 1.21 spec 4: invite panel, with focus on the Users heading outside the panel, Tab brings it to the first item and Shift+Tab to the last (the approved exception, D-21)", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  await openUsers(page, origin);
+  await openInvitePanel(page);
+  const panel = invitePanel(page);
+  const first = panel.getByRole("button", { name: "Close" });
+  const last = panel.getByRole("button", { name: "Create invitation" });
+  // A real element outside the panel: the Users heading, made focusable by script.
+  const outside = () => page.evaluate(() => {
+    const heading = [...document.querySelectorAll("h1, h2")].find((element) => element.textContent.trim() === "Users" && !element.closest(".invite-panel"));
+    if (!heading) return "no Users heading";
+    if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
+    heading.focus();
+    return document.activeElement === heading && !document.querySelector(".invite-panel").contains(document.activeElement) ? "outside" : "not focused";
+  });
+  expect(await outside(), "focus is on the Users heading, outside the panel").toBe("outside");
+  await page.keyboard.press("Tab");
+  await expect(first).toBeFocused();
+  expect(await outside(), "focus is on the Users heading again, outside the panel").toBe("outside");
+  await page.keyboard.press("Shift+Tab");
+  await expect(last).toBeFocused();
+});
+
+test("Story 1.21 spec 4, copy: Copy link with a clipboard whose write throws at once says how to copy by hand and selects the link in the same click", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  // Before any page script runs: `writeText` throws synchronously instead of returning a promise.
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "clipboard", { value: { writeText: () => { throw new Error("denied"); } }, configurable: true });
+  });
+  await openUsers(page, origin);
+  await openInvitePanel(page);
+  const invitee = { email: emailFor("throwingclipboard", testInfo), name: "Thea Throws" };
+  await fillInvite(page, invitee);
+  await invitePanel(page).getByRole("button", { name: "Create invitation" }).click();
+  const link = invitePanel(page).getByLabel(`Invitation link for ${invitee.name}`);
+  await expect(link).toBeVisible();
+  await invitePanel(page).getByRole("button", { name: "Copy link" }).click();
+  await expect(invitePanel(page).getByTestId("invite-copy-status")).toHaveText("Select the link and copy it.");
+  await expect(link).toBeFocused();
+  expect(await link.evaluate((input) => input.selectionStart === 0 && input.selectionEnd === input.value.length), "the link is selected").toBe(true);
+});
