@@ -4,6 +4,7 @@ import { signInServers } from "./playwright.config.mjs";
 import { accountThroughApi, emailFor, focusedOnAppear, watchFocusOnAppear, watchFocusOnAppearFromLoad } from "./two-step-helpers.mjs";
 import { useOwnAddress } from "./test-addresses.mjs";
 import { PROTOTYPE_PATH, SECOND, answerPrototypeProject, setUpSecondServer } from "./project-test-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // The sign-in page (S-26), the account menu and sign-out (story 1.3, CAP-1, CAP-4, CAP-5, CAP-14)
 // against the real built Worker. Each project has its own pair of servers: the first holds the
@@ -161,6 +162,7 @@ test("signed out, the sign-in page names the installation and asks only for emai
   await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
   await expect(page.getByText(/forgot/i)).toHaveCount(0);
   await expectNoSidewaysScroll(page);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
   await expectAccessible(page);
 });
 

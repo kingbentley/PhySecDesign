@@ -4,6 +4,7 @@ import { adminRecoveryForTests, signInServers } from "./playwright.config.mjs";
 import { addressFor, useOwnAddress } from "./test-addresses.mjs";
 import { SECOND, setUpSecondServer } from "./project-test-helpers.mjs";
 import { expectAccessible, signInWithPassword, turnOnThroughApi } from "./two-step-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // The recovery page (story 1.13, spec 4; D-9, D-10, D-13; wording.md) at /recover, on the second
 // sign-in server of each project (set up as the other files that use it set it up, with SECOND as its
@@ -251,6 +252,7 @@ test.describe("one real recovery (D-13)", () => {
       await expect(page.getByText(HINT, { exact: true })).toBeVisible();
       await expect(codeField(page)).toHaveAttribute("autocomplete", "off");
       await expect(codeField(page)).toHaveAttribute("spellcheck", "false");
+      if (testInfo.project.name === "chromium") await expectSharedClasses(page);
       await expectAccessible(page);
 
       // The code as printed, with its dashes.

@@ -9,6 +9,7 @@ import {
   nextCode,
   turnOnThroughApi,
 } from "./two-step-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // The set-up-only dialog and the two-step offer (story 1.11, spec 7; D-6, D-14, D-16, D-17, D-18;
 // criteria 8, 11 and 19; deferred row R19 in part), against the real built Worker. Real accounts on
@@ -233,6 +234,7 @@ test("Required at sign-in, Set up (criterion 11): signing in lands on the dialog
   await expect(dialog.getByText(LEAD, { exact: true })).toBeVisible();
   await expect(dialog.getByRole("heading", { name: DIALOG })).toBeFocused();
   await expectBackdropColours(page, dialog);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page, { within: "dialog.two-step-modal-backdrop" });
   // The projects page is beneath, hidden from assistive technology while the dialog is open.
   await expect(page.locator("#root h1")).toHaveText("Projects");
   // Nothing else is reachable: the page beneath is inert, Tab stays inside, Escape leaves it open.
@@ -364,6 +366,7 @@ test("Offer (criterion 8): after a two-step reset the next sign-in shows story 1
   await expect(heading).toBeVisible();
   await expect(heading).toBeFocused();
   await expect(page.getByRole("button", { name: "Set up two-step verification" })).toBeVisible();
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page, { within: "dialog.two-step-modal-backdrop" });
   await expectAccessible(page);
   await page.getByRole("button", { name: "Skip for now" }).click();
   await expect(heading).toHaveCount(0);

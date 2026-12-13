@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import { USERS_PATH, inviteButton, openInvitePanel } from "./invite-helpers.mjs";
 import { focusedOnAppear, watchFocusOnAppear, watchFocusOnAppearFromLoad } from "./two-step-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // The invite panel (S-30), the invitation page (S-27) and the account's identity in the page
 // (story 1.4, CAP-1, CAP-3, CAP-4, CAP-5, CAP-9, CAP-10) against the real built Worker. The tests
@@ -439,6 +440,7 @@ test("typing a password turns each rule met only once it is met, and a password 
   await page.getByRole("button", { name: "Set password and sign in" }).click();
   await expect(page.getByLabel("Password again")).toHaveAccessibleDescription("The two passwords do not match.");
   expect(accepts).toBe(0);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
   await expectAccessible(page);
 });
 

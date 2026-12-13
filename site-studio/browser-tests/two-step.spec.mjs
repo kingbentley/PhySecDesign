@@ -16,6 +16,7 @@ import {
   turnOnThroughApi,
   wrongCode,
 } from "./two-step-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // My account's two-step verification section, the set-up flow and the offer after accepting an
 // invitation (story 1.5, spec 7; CAP-1, CAP-2, CAP-7, CAP-8, CAP-13, CAP-14) against the real built
@@ -323,6 +324,7 @@ test("Open My account, off: the menu's My account opens a labelled dialog showin
     for (let index = 0; index < 4; index += 1) await page.keyboard.press("Tab");
     expect(await panel.evaluate((element) => element.contains(document.activeElement))).toBe(true);
   }
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page, { within: ".my-account-panel" });
   await expectAccessible(page, ".my-account-panel");
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);

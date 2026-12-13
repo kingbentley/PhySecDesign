@@ -3,6 +3,7 @@ import { signInServers } from "./playwright.config.mjs";
 import { SECOND, secondServerProjects, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
 import { USERS_PATH, inviteButton, invitePanel, openInvitePanel } from "./invite-helpers.mjs";
 import { emailFor as emailForSpec, expectAccessible, focusedOnAppear, watchFocusOnAppear } from "./two-step-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // The invite panel in Users (story 1.10, spec 5; D-6, D-8, D-9, D-17, D-18; criterion 3, supporting
 // 4, 9, 12 and 13; deferred row A6) against the real built Worker, on each project's second sign-in
@@ -154,6 +155,7 @@ test("Menu, Open, Escape: the account menu has no Invite a person; Users' Invite
   await expect(first.getByRole("radio", { name: "Not added" })).toBeChecked();
   await expect(first.getByRole("radio", { name: "Editor" })).not.toBeChecked();
   await expect(first.getByRole("radio", { name: "Viewer" })).not.toBeChecked();
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page, { within: ".invite-panel" });
   await expectAccessible(page, ".invite-panel");
   // Tab stays inside the panel.
   for (let index = 0; index < 4; index += 1) {

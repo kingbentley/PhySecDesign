@@ -3,12 +3,11 @@
    44 px targets (standing rule 5). */
 
 /* The dialog over the app, as the invite panel. */
-.my-account-backdrop{position:fixed;inset:0;z-index:var(--layer-dialog);display:flex;align-items:flex-start;justify-content:center;padding:64px 16px 16px;background:var(--color-backdrop);overflow-y:auto}
-.my-account-panel{width:100%;max-width:520px;padding:22px 24px 24px;display:flex;flex-direction:column;gap:16px;background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-xl);box-shadow:var(--shadow-dialog);color:var(--color-text);font-size:15px;line-height:1.45;white-space:normal;text-align:left}
+.my-account-backdrop{z-index:var(--layer-dialog);padding:64px 16px 16px}
+.my-account-panel{width:100%;max-width:520px;padding:22px 24px 24px;display:flex;flex-direction:column;gap:16px;font-size:15px;line-height:1.45;white-space:normal;text-align:left}
 .my-account-header{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .my-account-header h2{font-size:var(--text-h2);font-weight:700;line-height:1.2}
-.my-account-close{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border:1px solid var(--color-control-border);border-radius:var(--radius);background:var(--color-surface);color:var(--color-text);font-size:15px;font-weight:600}
-.my-account-close:hover{background:var(--color-accent-soft)}
+.my-account-close{gap:6px;min-height:44px;padding:0 14px;font-size:15px}
 .two-step-section,.account-section{display:flex;flex-direction:column;gap:14px;padding-top:14px;border-top:1px solid var(--color-border)}
 
 /* Profile, Password and Where you're signed in (story 1.6, spec 6, D-18). */
@@ -17,8 +16,6 @@
 /* Kept in the page while empty, so what it says next is announced; it takes no room then, its
    container's 14 px gap included. */
 .account-status:empty{margin:-14px 0 0;padding:0;line-height:0}
-.account-status:focus{outline:none}
-.account-status:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset-wide)}
 .account-load-failed{display:flex;flex-direction:column;gap:14px;padding-top:14px;border-top:1px solid var(--color-border)}
 .account-rules{margin:-6px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px}
 .account-rule{display:flex;align-items:center;gap:8px;color:var(--color-text-muted)}
@@ -30,8 +27,7 @@
 .account-session{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px solid var(--color-border);border-radius:var(--radius);background:var(--color-surface)}
 .account-session[data-current="true"]{border-color:var(--color-accent);background:var(--color-accent-softer)}
 .account-session-device{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;font-weight:700;overflow-wrap:anywhere}
-.account-chip{display:inline-flex;align-items:center;gap:6px;min-height:24px;padding:1px 10px 1px 8px;border:1px solid var(--color-accent-text);border-radius:var(--radius-pill);background:var(--color-accent-soft);color:var(--color-accent-text);font-size:var(--text-sm);font-weight:700}
-.account-chip svg{flex:none}
+.account-chip{gap:6px;min-height:24px;padding:1px 10px 1px 8px;border:1px solid var(--color-accent-text);background:var(--color-accent-soft);color:var(--color-accent-text);font-size:var(--text-sm)}
 /* The unsaved name beside the field (story 1.6, spec 8): a label and a shape (standing rule 3). */
 .account-unsaved-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
 .account-unsaved{display:inline-flex;align-items:center;gap:6px;margin:0;color:var(--color-warning-text-alt);font-weight:700;font-size:var(--text-base)}
@@ -44,8 +40,7 @@
 
 /* The section's resting view. */
 .two-step-overview{display:flex;flex-direction:column;align-items:flex-start;gap:12px}
-.two-step-chip{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:2px 12px 2px 8px;border-radius:var(--radius-pill);font-size:var(--text-base);font-weight:700}
-.two-step-chip svg{flex:none}
+.two-step-chip{gap:6px;min-height:28px;padding:2px 12px 2px 8px;font-size:var(--text-base)}
 .two-step-chip-on{border:1px solid var(--color-success-text);background:var(--color-success-soft);color:var(--color-success-text)}
 .two-step-chip-off{border:1px solid var(--color-text-muted);background:var(--color-surface-sunken);color:var(--color-text-secondary)}
 .two-step-notice{padding:10px 12px;border:1px solid var(--color-border);border-radius:var(--radius);background:var(--color-surface-sunken);font-weight:600}
@@ -55,20 +50,16 @@
 .two-step-heading{margin:0;font-size:18px;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
 .two-step-text{color:var(--color-text-secondary);overflow-wrap:anywhere}
 .two-step-form{display:flex;flex-direction:column;gap:14px}
-.two-step-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.two-step-field{gap:6px;min-width:0}
 .two-step-field label{font-weight:600}
-.two-step-field input{height:46px;width:100%;padding:0 14px;border:1px solid var(--color-control-border);border-radius:var(--radius);background:var(--color-surface);color:var(--color-text);font-size:16px}
-.two-step-field input[aria-invalid="true"]{border:2px solid var(--color-danger)}
-.two-step-hint{color:var(--color-text-muted);font-size:var(--text-base)}
-.two-step-field-error{color:var(--color-danger);font-weight:600;font-size:var(--text-base)}
-.two-step-alert{padding:12px 14px;border:2px solid var(--color-danger);border-radius:var(--radius);background:var(--color-danger-soft);color:var(--color-danger-text);font-weight:600}
+.two-step-field input{height:46px;width:100%;padding:0 14px;font-size:16px}
+.two-step-hint{font-size:var(--text-base)}
+.two-step-field-error{font-size:var(--text-base)}
+.two-step-alert{padding:12px 14px}
 .two-step-alert-empty{display:none}
 .two-step-row{display:flex;align-items:center;flex-wrap:wrap;gap:10px 12px}
-.two-step-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;border:0;border-radius:var(--radius);background:var(--color-accent);color:var(--color-surface);font-size:16px;font-weight:700}
-.two-step-button:hover{background:var(--color-accent-hover)}
-.two-step-button[aria-disabled="true"]{cursor:progress;background:var(--color-accent-hover)}
-.two-step-secondary{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border:1px solid var(--color-accent);border-radius:var(--radius);background:var(--color-surface);color:var(--color-accent-text);font-size:16px;font-weight:700}
-.two-step-secondary:hover{background:var(--color-accent-soft)}
+.two-step-button{min-height:44px;padding:0 20px;font-size:16px}
+.two-step-secondary{min-height:44px;padding:0 18px;font-size:16px}
 .two-step-qr{display:block;width:216px;height:216px;max-width:100%;border:1px solid var(--color-border);border-radius:var(--radius);background:var(--color-surface)}
 .two-step-key{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:17px;font-weight:600;letter-spacing:.04em;word-spacing:.2em;overflow-wrap:anywhere;user-select:all}
 .two-step-codes{margin:0;padding:12px 16px 12px 40px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 24px;border:1px solid var(--color-border);border-radius:var(--radius);background:var(--color-surface-sunken);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:16px}
@@ -76,9 +67,6 @@
 .two-step-copy-status{color:var(--color-success-text);font-weight:700}
 .two-step-copy-status:empty{display:none}
 .two-step-copy-failed{color:var(--color-danger-text)}
-.two-step-heading:focus,.two-step-section-heading:focus,.my-account-header h2:focus{outline:none}
-.two-step-heading:focus-visible,.two-step-section-heading:focus-visible,.my-account-header h2:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset-wide)}
-.my-account-panel input:focus-visible,.my-account-panel button:focus-visible,.two-step-step input:focus-visible,.two-step-step button:focus-visible,.two-step-alert:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
 @media (max-width:500px){
   .my-account-backdrop{padding:16px}
   .my-account-panel{padding:18px 16px 20px}

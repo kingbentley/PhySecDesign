@@ -10,6 +10,7 @@ import {
   nextCode,
   signInWithPassword,
 } from "./two-step-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // The reset page (S-27 at /reset, story 1.11, spec 4; D-4, D-6, D-7, D-8) and the notice shown once
 // at the next sign-in after a reset link's use, against the real built Worker. Real accounts on the
@@ -206,6 +207,7 @@ test("Open, Query (criterion 2): a link opened with a query shows the form with 
   await expect(newPassword(page)).toHaveAttribute("required", "");
   await expect(newPasswordAgain(page)).toHaveAttribute("required", "");
   await expect(page.locator("form.invitation-form")).toHaveJSProperty("noValidate", true);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
   await expectAccessible(page);
 });
 
@@ -272,6 +274,7 @@ test("Notice (criterion 6): the next sign-in after the use shows the issuer's na
   await expect(shown).toContainText(noticeText(await noticeDate(page, body.passwordReset.at)));
   // The notice takes no focus.
   expect(await shown.evaluate((element) => element.contains(document.activeElement))).toBe(false);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page, { within: ".reset-notice" });
   await expectAccessible(page, ".reset-notice");
   await shown.getByRole("button", { name: "Dismiss" }).click();
   await expect(notice(page)).toHaveCount(0);
