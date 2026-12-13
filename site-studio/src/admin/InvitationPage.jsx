@@ -43,7 +43,7 @@ function Reopen() {
   const heading = useFocusOnMount();
   return (
     <Frame>
-      <h1 ref={heading} tabIndex={-1}>{INVITATION_MESSAGES.reopen}</h1>
+      <h1 ref={heading} tabIndex={-1} className="ui-focus-target">{INVITATION_MESSAGES.reopen}</h1>
       <p className="invitation-lead">For your safety the link is removed from the address bar once the page has opened. The link works until it is used, replaced by a newer invitation, or expires.</p>
     </Frame>
   );
@@ -56,7 +56,7 @@ function Unusable({ message = INVITATION_MESSAGES.unusable }) {
   const { title, detail } = headingAndDetail(message);
   return (
     <Frame>
-      <h1 ref={heading} tabIndex={-1} data-testid="invitation-unusable-title">{title}</h1>
+      <h1 ref={heading} tabIndex={-1} data-testid="invitation-unusable-title" className="ui-focus-target">{title}</h1>
       <p className="invitation-lead" data-testid="invitation-unusable-detail">{detail}</p>
     </Frame>
   );
@@ -72,9 +72,9 @@ function CannotCheck({ onRetry, heading: title = 'The invitation cannot be check
   }
   return (
     <Frame>
-      <h1 ref={heading} tabIndex={-1}>{title}</h1>
+      <h1 ref={heading} tabIndex={-1} className="ui-focus-target">{title}</h1>
       <p className="invitation-lead">{message}</p>
-      <button type="button" className="invitation-button" onClick={retry} aria-disabled={checking ? true : undefined}>
+      <button type="button" className="ui-button ui-button-primary ui-button-busy-fill invitation-button" onClick={retry} aria-disabled={checking ? true : undefined}>
         {checking ? 'Checking…' : 'Try again'}
       </button>
     </Frame>
@@ -170,7 +170,7 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
   return (
     <Frame>
       <div>
-        <h1>{`Join ${invitation.installationName}`}</h1>
+        <h1 className="ui-focus-target">{`Join ${invitation.installationName}`}</h1>
         <p className="invitation-lead" data-testid="invitation-invited-as">{invitedAsLine(invitation.inviterName, invitation.role)}</p>
       </div>
       <dl className="invitation-summary">
@@ -182,23 +182,23 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
       <Message messageRef={generalRef} className="invitation-alert" empty={!general.message}>
         {general.message && <span>{general.message}</span>}
         {general.retry && (
-          <button type="button" className="invitation-retry" onClick={send} aria-disabled={sending ? true : undefined}>Try again</button>
+          <button type="button" className="ui-button ui-button-danger-outline invitation-retry" onClick={send} aria-disabled={sending ? true : undefined}>Try again</button>
         )}
       </Message>
       <form className="invitation-form" noValidate onSubmit={submit}>
         {/* The email beside the new password, so a password manager saves the pair. */}
         <input type="email" name="username" autoComplete="username" value={invitation.email} readOnly hidden/>
         <Field {...field('name')} label="Name" type="text" autoComplete="name"/>
-        <div className="invitation-field">
+        <div className="ui-field invitation-field">
           <label htmlFor="invitation-password">Password</label>
           <input
-            id="invitation-password" type="password" autoComplete="new-password"
+            id="invitation-password" className="ui-field-control" type="password" autoComplete="new-password"
             ref={(element) => { refs.current.password = element; }}
             value={values.password} onChange={change('password')}
             aria-invalid={errors.password ? true : undefined}
             aria-describedby={[errors.password ? 'invitation-password-error' : null, 'invitation-rules'].filter(Boolean).join(' ')}
           />
-          {errors.password && <p id="invitation-password-error" className="invitation-field-error">{errors.password}</p>}
+          {errors.password && <p id="invitation-password-error" className="ui-field-error invitation-field-error">{errors.password}</p>}
           <div aria-live="polite">
             <ul id="invitation-rules" className="invitation-rules" aria-label="Password rules">
               {rules.map((rule) => (
@@ -212,7 +212,7 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
           </div>
         </div>
         <Field {...field('passwordAgain')} label="Password again" type="password" autoComplete="new-password"/>
-        <button type="submit" className="invitation-button" aria-disabled={sending ? true : undefined}>
+        <button type="submit" className="ui-button ui-button-primary ui-button-busy-fill invitation-button" aria-disabled={sending ? true : undefined}>
           {sending ? 'Setting password…' : 'Set password and sign in'}
         </button>
       </form>

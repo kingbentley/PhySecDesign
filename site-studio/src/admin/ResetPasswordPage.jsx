@@ -31,7 +31,7 @@ function Reopen() {
   const heading = useFocusOnMount();
   return (
     <Frame>
-      <h1 ref={heading} tabIndex={-1}>{RESET_MESSAGES.reopen}</h1>
+      <h1 ref={heading} tabIndex={-1} className="ui-focus-target">{RESET_MESSAGES.reopen}</h1>
     </Frame>
   );
 }
@@ -41,7 +41,7 @@ function Refused({ message }) {
   const { title, detail } = headingAndDetail(message);
   return (
     <Frame>
-      <h1 ref={heading} tabIndex={-1} data-testid="reset-refused-title">{title}</h1>
+      <h1 ref={heading} tabIndex={-1} data-testid="reset-refused-title" className="ui-focus-target">{title}</h1>
       <p className="invitation-lead" data-testid="reset-refused-detail">{detail}</p>
     </Frame>
   );
@@ -57,9 +57,9 @@ function CannotCheck({ onRetry, message }) {
   }
   return (
     <Frame>
-      <h1 ref={heading} tabIndex={-1}>{RESET_MESSAGES.cannotCheckHeading}</h1>
+      <h1 ref={heading} tabIndex={-1} className="ui-focus-target">{RESET_MESSAGES.cannotCheckHeading}</h1>
       <p className="invitation-lead">{message}</p>
-      <button type="button" className="invitation-button" onClick={retry} aria-disabled={checking ? true : undefined}>Try again</button>
+      <button type="button" className="ui-button ui-button-primary ui-button-busy-fill invitation-button" onClick={retry} aria-disabled={checking ? true : undefined}>Try again</button>
     </Frame>
   );
 }
@@ -70,7 +70,7 @@ function Done() {
     <Frame>
       <h1>Set a new password</h1>
       <p ref={line} tabIndex={-1} className="invitation-lead" data-testid="reset-done">{RESET_MESSAGES.success}</p>
-      <a className="invitation-button" href="/">Sign in</a>
+      <a className="ui-button ui-button-primary ui-button-busy-fill invitation-button" href="/">Sign in</a>
     </Frame>
   );
 }
@@ -101,7 +101,7 @@ function ResetForm({ secret, link, onRefused, onDone }) {
   return (
     <Frame>
       <div>
-        <h1>Set a new password</h1>
+        <h1 className="ui-focus-target">Set a new password</h1>
         <p className="invitation-lead" data-testid="reset-lead">
           {`${link.issuerName} issued this link to reset the password of the account ${link.email} on ${link.installationName}.`}
         </p>

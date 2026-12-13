@@ -15,7 +15,7 @@ import './account.css';
  */
 function Heading({ level, headingRef, children }) {
   const Tag = `h${Math.min(Math.max(level, 1), 6)}`;
-  return <Tag ref={headingRef} tabIndex={-1}>{children}</Tag>;
+  return <Tag ref={headingRef} tabIndex={-1} className="ui-focus-target">{children}</Tag>;
 }
 
 /** Shows `children` as they are: the default frame, for a host that draws its own. */
@@ -67,8 +67,8 @@ export default function TwoStepOffer({ state, onContinue, onSessionLost, Frame =
         Turn on two-step verification now? After your password, signing in will also ask for a code from an authenticator app on your phone. You can turn it on later from My account.
       </p>
       <div className="two-step-row">
-        <button type="button" className="two-step-button" onClick={setUp}>Set up two-step verification</button>
-        <button type="button" className="two-step-secondary" onClick={onContinue}>Skip for now</button>
+        <button type="button" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" onClick={setUp}>Set up two-step verification</button>
+        <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={onContinue}>Skip for now</button>
       </div>
     </Frame>
   );

@@ -40,14 +40,14 @@ function ProjectsSection({ projects, choices, onChoose, line, sectionRef }) {
   const groupName = useId();
   return (
     <fieldset
-      ref={sectionRef} tabIndex={-1} className="invite-projects"
+      ref={sectionRef} tabIndex={-1} className="ui-focus-target invite-projects"
       aria-describedby={line ? `${hintId} ${lineId}` : hintId}
     >
       <legend>{TEXT.projectsHeading}</legend>
-      <p id={hintId} className="invite-hint">{TEXT.projectsHint}</p>
-      {line && <p id={lineId} className="invite-field-error">{line}</p>}
-      {projects.state === 'failed' && <p role="status" className="invite-projects-note">{TEXT.projectsNotLoaded}</p>}
-      {projects.state === 'loaded' && projects.list.length === 0 && <p className="invite-projects-note">{TEXT.noProjects}</p>}
+      <p id={hintId} className="ui-field-hint invite-hint">{TEXT.projectsHint}</p>
+      {line && <p id={lineId} className="ui-field-error invite-field-error">{line}</p>}
+      {projects.state === 'failed' && <p role="status" className="ui-field-hint invite-projects-note">{TEXT.projectsNotLoaded}</p>}
+      {projects.state === 'loaded' && projects.list.length === 0 && <p className="ui-field-hint invite-projects-note">{TEXT.noProjects}</p>}
       {projects.state === 'loaded' && projects.list.length > 0 && (
         <ul className="invite-project-list">
           {projects.list.map((project) => (
@@ -62,7 +62,7 @@ function ProjectsSection({ projects, choices, onChoose, line, sectionRef }) {
                   {INVITATION_PROJECT_ROLES.map(([value, label]) => (
                     <label key={value} className="invite-radio">
                       <input
-                        type="radio" name={`${groupName}-${project.id}`} value={value}
+                        className="ui-choice ui-focus-ring" type="radio" name={`${groupName}-${project.id}`} value={value}
                         checked={(choices[project.id] ?? 'none') === value} onChange={() => onChoose(project.id, value)}
                       />
                       <span>{label}</span>
@@ -207,7 +207,7 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
   }
 
   const describedBy = (field) => (errors[field] ? `invite-${field}-error` : undefined);
-  const fieldError = (field) => errors[field] && <p id={`invite-${field}-error`} className="invite-field-error">{errors[field]}</p>;
+  const fieldError = (field) => errors[field] && <p id={`invite-${field}-error`} className="ui-field-error invite-field-error">{errors[field]}</p>;
 
   return (
     <form className="invite-form" noValidate onSubmit={submit}>
@@ -228,7 +228,7 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
         {[['standard', 'Standard user'], ['administrator', 'Administrator']].map(([value, label], index) => (
           <label key={value} className="invite-radio">
             <input
-              type="radio" name="invite-role" value={value}
+              className="ui-choice ui-focus-ring" type="radio" name="invite-role" value={value}
               ref={index === 0 ? (element) => { refs.current.role = element; } : undefined}
               checked={values.role === value} onChange={change('role')}
             />
@@ -241,7 +241,7 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
       <Message messageRef={generalRef} className="invite-alert" empty={!general.message}>
         {general.message}
       </Message>
-      <button type="submit" className="invite-button" aria-disabled={sending ? true : undefined}>
+      <button type="submit" className="ui-button ui-button-primary ui-button-busy-fill invite-button" aria-disabled={sending ? true : undefined}>
         {sending ? 'Creating invitation…' : 'Create invitation'}
       </button>
     </form>
@@ -271,21 +271,21 @@ function InviteResult({ result, onAnother }) {
 
   return (
     <div className="invite-result">
-      <h3 ref={headingRef} tabIndex={-1} className="invite-result-heading">
+      <h3 ref={headingRef} tabIndex={-1} className="ui-focus-target invite-result-heading">
         <label htmlFor="invite-link">{`Invitation link for ${result.name}`}</label>
       </h3>
       <input
-        id="invite-link" ref={linkRef} className="invite-link" type="text" readOnly value={result.link}
+        id="invite-link" ref={linkRef} className="ui-field-control invite-link" type="text" readOnly value={result.link}
         spellCheck={false} onFocus={(event) => event.target.select()}
       />
       <div className="invite-copy-row">
-        <button type="button" className="invite-button" onClick={copyLink}>Copy link</button>
+        <button type="button" className="ui-button ui-button-primary ui-button-busy-fill invite-button" onClick={copyLink}>Copy link</button>
         <p role="status" className={copy === 'failed' ? 'invite-copy-status invite-copy-failed' : 'invite-copy-status'} data-testid="invite-copy-status">
           {copy === 'copied' ? 'Copied' : copy === 'failed' ? COPY_FAILED : ''}
         </p>
       </div>
       <p className="invite-expiry" data-testid="invite-expiry">{expirySentence(result.expiresAt)}</p>
-      <button type="button" className="invite-secondary" onClick={onAnother}>Invite another person</button>
+      <button type="button" className="ui-button ui-button-secondary invite-secondary" onClick={onAnother}>Invite another person</button>
     </div>
   );
 }
@@ -331,7 +331,7 @@ export default function InvitePanel({ accountId, administrator = true, onClose, 
     <PanelDialog className="invite-backdrop" panelClassName="invite-panel" labelledBy={headingId} onRequestClose={onClose}>
       <div className="invite-header">
         <h2 id={headingId}>Invite a person</h2>
-        <button type="button" className="invite-close" onClick={onClose}><X size={18} aria-hidden="true"/>Close</button>
+        <button type="button" className="ui-button ui-button-quiet invite-close" onClick={onClose}><X size={18} aria-hidden="true"/>Close</button>
       </div>
       {result
         ? <InviteResult result={result} onAnother={() => { setResult(null); setForm((count) => count + 1); }}/>

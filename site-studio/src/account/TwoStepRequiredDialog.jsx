@@ -174,7 +174,7 @@ export default function TwoStepRequiredDialog({ onCheck, onHold, onSessionLost, 
 
   return (
     <AccountModal testId="two-step-required" labelledBy={headingId} headingRef={heading} closingDone={closingDone} closesOthers>
-      <h2 id={headingId} ref={heading} tabIndex={-1}>{HEADING}</h2>
+      <h2 id={headingId} ref={heading} tabIndex={-1} className="ui-focus-target">{HEADING}</h2>
       <p className="two-step-modal-lead">{LEAD}</p>
       <div className="two-step-modal-steps">
         <TwoStepSetup
@@ -187,7 +187,7 @@ export default function TwoStepRequiredDialog({ onCheck, onHold, onSessionLost, 
         {warning ? (
           <SignOutWarning onConfirm={confirmSignOut} onCancel={() => setWarning(false)}/>
         ) : (
-          <button type="button" className="two-step-secondary" onClick={signOut} aria-disabled={signingOut ? true : undefined}>
+          <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={signOut} aria-disabled={signingOut ? true : undefined}>
             {signingOut ? 'Signing out…' : 'Sign out'}
           </button>
         )}

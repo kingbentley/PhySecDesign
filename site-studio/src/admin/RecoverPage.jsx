@@ -31,7 +31,7 @@ function GeneralLine({ line, lineRef }) {
   return (
     <Message messageRef={lineRef} className="invitation-alert" empty={!line} data-testid="recover-general">
       {line && <span>{line.message}</span>}
-      {line?.signIn && <a href="/">{M.signIn}</a>}
+      {line?.signIn && <a href="/" className="ui-focus-ring">{M.signIn}</a>}
     </Message>
   );
 }
@@ -45,7 +45,7 @@ function CodeStep({ code, onCode, codeError, general, generalRef, sending, onCon
   return (
     <Frame>
       <div>
-        <h1 ref={heading} tabIndex={-1}>{M.heading}</h1>
+        <h1 ref={heading} tabIndex={-1} className="ui-focus-target">{M.heading}</h1>
         <p className="invitation-lead">{M.lead}</p>
       </div>
       <GeneralLine line={general} lineRef={generalRef}/>
@@ -59,7 +59,7 @@ function CodeStep({ code, onCode, codeError, general, generalRef, sending, onCon
           error={codeError} hint={M.hint}
           className="invitation-field" hintClassName="invite-hint" errorClassName="invitation-field-error"
         />
-        <button type="submit" className="invitation-button" aria-disabled={sending ? true : undefined}>
+        <button type="submit" className="ui-button ui-button-primary ui-button-busy-fill invitation-button" aria-disabled={sending ? true : undefined}>
           {sending ? M.checking : M.continue}
         </button>
       </form>
@@ -72,12 +72,12 @@ function PasswordStep({ account, general, generalRef, heading, onAttempt, onSubm
   return (
     <Frame>
       <div>
-        <h1 ref={heading} tabIndex={-1}>{M.heading}</h1>
+        <h1 ref={heading} tabIndex={-1} className="ui-focus-target">{M.heading}</h1>
         <p className="invitation-lead" data-testid="recover-account">{M.stepTwoLead(account, expiryWording(account.expiresAt))}</p>
       </div>
       <GeneralLine line={general} lineRef={generalRef}/>
       <NewPasswordForm email={account.email} idPrefix="recover" onAttempt={onAttempt} onSubmit={onSubmit} onOutcome={onOutcome}/>
-      <button type="button" className="invite-secondary" onClick={onBack}>{M.back}</button>
+      <button type="button" className="ui-button ui-button-secondary invite-secondary" onClick={onBack}>{M.back}</button>
     </Frame>
   );
 }
@@ -85,10 +85,10 @@ function PasswordStep({ account, general, generalRef, heading, onAttempt, onSubm
 function DoneStep({ heading, signedInAs }) {
   return (
     <Frame>
-      <h1 ref={heading} tabIndex={-1}>{M.doneHeading}</h1>
+      <h1 ref={heading} tabIndex={-1} className="ui-focus-target">{M.doneHeading}</h1>
       <p className="invitation-lead" data-testid="recover-done">{M.done}</p>
       {signedInAs && <p className="invitation-notice" data-testid="recover-signed-in">{M.signedInElsewhere(signedInAs)}</p>}
-      <a className="invitation-button" href="/">{M.signIn}</a>
+      <a className="ui-button ui-button-primary ui-button-busy-fill invitation-button" href="/">{M.signIn}</a>
     </Frame>
   );
 }

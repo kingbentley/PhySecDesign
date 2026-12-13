@@ -734,3 +734,107 @@ The one failure, `invitation.spec.mjs:304` ("when the invite request gets no ans
 ### Review and the patch round
 
 Three layers were started with `model: opus` and effort medium: Blind Hunter (B1–B16), Edge Case Hunter (E1–E6) and Verification Gap (V1, V2 and one other). All three reported Opus 5.5 and thought their effort looked low. They reviewed the diff against `5d63b7d`. Each finding has a row in the spec's Review Triage Log. There was one patch round, made by the implementer: the synchronous-throw copy test, Tab and Shift+Tab in the empty session-ended dialog (the matrix row "nothing focusable"), and `SessionEndedDialog`'s doc comment. Nothing was written to `deferred-work.md`; the open items are in the build report.
+
+## Spec 5: shared classes in the JSX, part A
+
+Built on 2026-12-13 in the worktree `story-1-21-build-5-58e664`, on the branch `claude/story-1-21-build-5-58e664`, cut from `story/1.21` at `7678e62` (specs 1, 2, 10, 3 and 4 merged). The implementer was Sonnet 5.5. The build session (Opus 5.5) ran the checks, the capture, the comparisons and the browser files below, and read each file's diff against `class-map.md` sections 3 and 6, element by element: shared classes in front, in section 3's order, every branch of a built class, no screen class removed or reordered. Only `className` values changed; no stylesheet, `src/ui/` file, test, tool or dependency. Line numbers in the spec were read at `8edcf38`; builds 3 and 4 moved most of them, so each element was found by its screen class and what the documents say of it.
+
+### Elements changed, per file (`site-studio/src/`)
+
+| File | Elements | What |
+|---|---:|---|
+| `admin/SignInPage.jsx` | 9 | three `signin-button`, three `signin-link-button`; `ui-focus-target` on `SignInUnknown`'s heading, `SecondHeading` and the page `h1` |
+| `admin/SetupPage.jsx` | 8 | three `setup-button` (one `<a>`); four `h1`; `setup-hint`. The finished page's Sign in link is left unchanged (Ask First below) |
+| `admin/InvitationPage.jsx` | 10 | three focused `h1` and the form's; two `invitation-button`; `invitation-retry`; the password field's wrapper, input and error (not a `Field` drop-in: it holds the rules list) |
+| `admin/RecoverPage.jsx` | 7 | three `h1`; two `invitation-button` (one `<a>`); `invite-secondary`; the Sign in link inside the alert (`ui-focus-ring`) |
+| `admin/ResetPasswordPage.jsx` | 6 | three focused `h1` and the form's; two `invitation-button` (one `<a>`). The "Done" paragraph gets no focus class (D-8 (a)) |
+| `admin/NewPasswordForm.jsx` | 4 | the password field's wrapper, input and error; `invitation-button` |
+| `admin/InvitePanel.jsx` | 14 | the projects fieldset and the result `h3` (`ui-focus-target`); `invite-hint`; two `invite-field-error`; two `invite-projects-note`; the two radio groups' inputs (`ui-choice ui-focus-ring`); `invite-link`; two `invite-button`; `invite-secondary`; `invite-close` |
+| `account/MyAccount.jsx` | 28 | four section `h3`, two `Heading` calls, the dialog `h2` and the status line (`ui-focus-target`); six `two-step-button`, six `two-step-secondary`, `my-account-close`; the name field's wrapper and input, two `two-step-hint`, `FieldError`; `two-step-chip`, `account-chip` |
+| `account/TwoStepSetup.jsx` | 11 | three `Heading` calls (`ui-focus-target`, passed through its `...rest`); three `two-step-button`, five `two-step-secondary` |
+| `account/TwoStepOffer.jsx` | 3 | its local `Heading` (`ui-focus-target` on the tag it renders); `two-step-button`, `two-step-secondary` |
+| `account/TwoStepRequiredDialog.jsx` | 2 | the `h2` (`ui-focus-target`); `two-step-secondary` |
+| `AccountMenu.jsx` | 11 | the sign-out warning's heading (`ui-focus-target`), Confirm and Cancel; the pending bar's two buttons; `account-trigger`, three `account-item`, `account-signout` (`ui-button` only, D-7); `account-error` (`ui-alert`) |
+| `main.jsx` | 3 | the session-ended `h2`; its load-failure Try again (`signin-button`); `reset-notice-dismiss`. The load-failure page's inline Reload button is left as it is (D-7) |
+| **All** | **116** | |
+
+Elements a shared part renders (`Field`, `Message`, `CardPage`, `ModalDialog`, `PanelDialog`) already carried that part's classes and were not given them again. No element needed a class its part does not render. Left plain, with no row in `class-map.md` and taking no focus: `two-step-notice`, `two-step-modal-error`, the copy status lines, and three `h1`s in neither of section 6's lists (the invitation's checking view, the reset page's Done and reading views). The four form `h1`s that section 6 names ("the form's") carry `ui-focus-target` though they have no `tabIndex`; the class acts only on focus, so it is inert there.
+
+### Commands run (in `site-studio/`)
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | clean (exit 0), before and after the Ask First revert |
+| `npm test` | `ℹ tests 1190`, `ℹ pass 1190`, `ℹ fail 0`, before and after the revert |
+| `npm run build` | green (`✓ built in 15.22s`; after the revert `✓ built in 17.45s`) |
+
+### The capture and the comparisons (against the v2 base)
+
+Before use, the base copy gave 376 `OK` against its manifest. This tree was built and captured once into `.out/build5/` (gitignored), with `STYLE_CAPTURE_OUT` set for that command only and Playwright's output in the session scratchpad: `42 passed (6.3m)`, 376 files. `FORCING PROVED` and `COMBINATION PROVED` were printed; no `FORCED WAIT TIMEOUT`, `ASSET` or `ERR_TOO_MANY_RETRIES` line; the known 127 `CertificateUnknown` lines; every pinned mask count held. `leave-out.txt` is unchanged. The capture was taken before the one-element revert below; that link appears in no state (coverage lists it unseen), so no captured file can differ. The capture was deleted afterwards.
+
+| Check | Result |
+|---|---|
+| `check-no-secrets.mjs .out/build5` | `NO SECRETS 376 files, 43103223 bytes, 6 kinds checked` |
+| `compare-computed.mjs --before <v2 copy> --after .out/build5` (no leave-out file) | `SUMMARY states 94, elements 9244, forced files 94, forced records 4232, pseudo-elements 470, properties compared 4592077, left out (built in 58332, file 0), differences 0, errors 0` |
+| `compare-dom.mjs --before <v2 copy> --after .out/build5 --expect qa/style-equivalence/expected-ui-classes.json` | `SUMMARY states 94, elements 9244, attributes compared 18696, ui- class tokens added 1196, left out 0, differences 0, errors 0` |
+| `coverage.mjs --base .out/build5 --expect qa/style-equivalence/expected-ui-classes.json` | `SUMMARY classes 91, seen 87, unseen 4; section 6 elements 33, seen 31, unseen 2` (the same four classes and two elements as spec 2's listing on the base, each covered by the browser test named there) |
+
+The deny rules (D-8's three elements, the Settings dialog, the prototype screens) stayed silent: no `denied` line. Of the 1,196 tokens, builds 3 and 4 add 486; this spec adds 710:
+
+| Token | Added by this spec | All so far |
+|---|---:|---:|
+| `ui-button` | 222 | 222 |
+| `ui-focus-target` | 118 | 118 |
+| `ui-button-primary` | 70 | 70 |
+| `ui-button-busy-fill` | 68 | 68 |
+| `ui-focus-ring` | 34 | 98 |
+| `ui-choice` | 32 | 32 |
+| `ui-button-secondary` | 30 | 30 |
+| `ui-field-hint` | 24 | 42 |
+| `ui-field-control` | 22 | 126 |
+| `ui-field` | 20 | 124 |
+| `ui-button-quiet` | 20 | 20 |
+| `ui-button-compact` | 18 | 18 |
+| `ui-chip` | 14 | 14 |
+| `ui-button-danger` | 6 | 6 |
+| `ui-button-link` | 6 | 6 |
+| `ui-field-error` | 4 | 30 |
+| `ui-button-danger-outline` | 2 | 2 |
+
+The dialog and panel tokens (86) and `ui-alert` (64) are unchanged from build 4; `account-error`, this spec's one `ui-alert`, shows in no state. Attributes compared rose from 18,598 to 18,696 (+98): elements with no `class` attribute before (headings, links, radio buttons, the name field) now have one holding only `ui-` tokens.
+
+**The focus lists against the capture.** Every record of this capture with forced `focus,focus-visible` and an outline was matched to its element: 470 carry `ui-button`, `ui-field-control`, `ui-focus-ring` or `ui-focus-target`. In the states that show part A, every outlined element without one is on a part-B page behind (the projects list's `h1`, links and buttons; Administration's navigation, Users heading, table, status line and buttons) or is D-8's "Done" paragraph (state 47). No part-A element is in neither list. The sign-out warning heading shows the same outline in states 10, 44 and 45 as on the base (0 computed differences).
+
+### Browser files (one project at a time)
+
+The spec's thirteen files ran by full path, with `--output` in the session scratchpad.
+
+| Project | Result |
+|---|---|
+| `chromium` | `278 passed`, `2 failed`, `20 did not run (44.0m)`. After the revert: `signin.spec.mjs` `21 passed (2.6m)`; `pending-input.spec.mjs` without the header-stacking test `20 passed (2.6m)` |
+| `webkit-iphone` (after the revert) | `298 passed`, `2 failed (37.7m)`. Then `session-in-place.spec.mjs:1816` ten times alone: `10 passed (1.3m)` |
+
+The failures:
+
+- **`signin.spec.mjs:141`** (chromium): it asserts the set-up finished page's Sign in link's whole `outerHTML` as `<a href="/">Sign in</a>`, and section 6 list A gives that link `ui-focus-ring`. Changing the assertion is not allowed, so the element was put back as it was (Ask First, in the build report). Until it is ruled, the link keeps its ring from `setup.css`'s page-wide rule, which spec 6 must therefore not delete as it stands.
+- **`pending-input.spec.mjs:790`** (both projects; its line 804 is never reached): it reads the My account and invite backdrops' `className` and expects exactly `my-account-backdrop` and `invite-backdrop`. `PanelDialog` (build 4) renders `ui-dialog-backdrop ui-dialog-backdrop-dim` in front, so this fails on `7678e62` as well (read from the code; not run on that commit). Build 4 did not run this file. Reported as Ask First; not caused by this spec.
+- **`session-in-place.spec.mjs:1816`** (webkit-iphone, build 4's test holding the sign-in chunk): the first `page.goto("/")` timed out after 150 s waiting for `load`, before the page showed anything, so no converted code was reached. It did not recur in ten re-runs.
+
+### Review
+
+Three layers were started with `model: opus` and effort medium: Blind Hunter (B1–B10), Edge Case Hunter (no findings) and Verification Gap (V1 and one other). All three reported Opus 5.5 and thought their effort looked low. They reviewed the diff against `7678e62`. Each finding has a row in the spec's Review Triage Log, with the two browser findings above. No patch round: no finding needed a code change. Open for the orchestrator (V1, B4): the variant, modifier and focus classes are pinned only by the local capture; after spec 6 a dropped class would not fail CI. Nothing was written to `deferred-work.md`.
+
+### Follow-up: the two pinned class assertions (orchestrator's rulings, 2026-12-13)
+
+Both rulings are Claude's, accepted on Kevin's instruction, 2026-12-13, and reported to the product owner, who can overrule them. Each test pinned a literal class string that the story's shared classes must change, so "assertions unchanged" could not hold for them. Each change keeps the assertion exactly as strict as it was.
+
+1. **The set-up finished page's Sign in link: option (a).** `SetupPage.jsx` (`Finished`) now gives the link `ui-focus-ring`, as section 6 list A says (`<a href="/" className="ui-focus-ring">Sign in</a>`). In `browser-tests/signin.spec.mjs` only the expected string changed. It is still an exact `outerHTML` match: `toBe('<a href="/" class="ui-focus-ring">Sign in</a>')`, in the attribute order the browser gave in the failed run. The link appears in no captured state (coverage lists it unseen), so no re-capture is needed: the comparisons above stand. With this, every element of section 6 list A in part A carries its class, and SetupPage has 9 changed elements (117 in all).
+2. **`pending-input.spec.mjs`'s header-stacking test: option (a), the narrow form.** Only the helper `drawnOverTrigger` changed. For a panel backdrop, `layer` is now the screen class it matched (`my-account-backdrop` or `invite-backdrop`) instead of the whole `className`. A `dialog` still gives `"DIALOG"`. The expectations at lines 790 and 804 are word for word as before.
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | clean (exit 0) |
+| `npm test` | `ℹ tests 1190`, `ℹ pass 1190`, `ℹ fail 0` |
+| `npm run build` | green (`✓ built in 11.41s`) |
+| `signin.spec.mjs`, `setup.spec.mjs`, `pending-input.spec.mjs` in full, `chromium` | `59 passed (6.2m)` |
+| the same three, `webkit-iphone` | `59 passed (4.9m)` |

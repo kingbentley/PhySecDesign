@@ -138,7 +138,7 @@ test("the set-up done page says to sign in, with a plain Sign in link (D-9)", as
   expect(await focusedOnAppear(page, "Set-up is complete"), "the heading has focus as it appears").toBe(true);
   const link = page.getByRole("link", { name: "Sign in" });
   await expect(link).toHaveAttribute("href", "/");
-  expect(await link.evaluate((element) => element.outerHTML)).toBe('<a href="/">Sign in</a>');
+  expect(await link.evaluate((element) => element.outerHTML)).toBe('<a href="/" class="ui-focus-ring">Sign in</a>');
   await expect(page.getByRole("link", { name: "Open Site Survey Design" })).toHaveCount(0);
   await expectAccessible(page);
 });

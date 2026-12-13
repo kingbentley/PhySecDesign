@@ -63,7 +63,7 @@ function StateChip({ on, required = false }) {
   else if (kind === 'required') shape = <Warning size={16} weight="fill" aria-hidden="true" data-shape="warning"/>;
   else shape = <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="2"/></svg>;
   return (
-    <span className={`two-step-chip two-step-chip-${kind}`} data-testid="two-step-chip" data-state={kind}>
+    <span className={`ui-chip two-step-chip two-step-chip-${kind}`} data-testid="two-step-chip" data-state={kind}>
       {shape}{kind === 'on' ? 'On' : kind === 'required' ? REQUIRED_CHIP : 'Off'}
     </span>
   );
@@ -71,7 +71,7 @@ function StateChip({ on, required = false }) {
 
 /** A field's message under it, named by the field's `aria-describedby`. */
 function FieldError({ id, error }) {
-  return error ? <p id={id} className="two-step-field-error">{error}</p> : null;
+  return error ? <p id={id} className="ui-field-error two-step-field-error">{error}</p> : null;
 }
 
 /**
@@ -82,7 +82,7 @@ function StatusLine({ status, focusOnShow = false, testId }) {
   const ref = useRef(null);
   useLayoutEffect(() => { if (focusOnShow && status.message) ref.current?.focus(); }, [status, focusOnShow]);
   return (
-    <p ref={ref} tabIndex={-1} role="status" className="account-status" data-testid={testId}>{status.message}</p>
+    <p ref={ref} tabIndex={-1} role="status" className="ui-focus-target account-status" data-testid={testId}>{status.message}</p>
   );
 }
 
@@ -200,13 +200,13 @@ function ProfileSection({ account, headingRef, onSaved, onSessionLost, onWrongAc
   const unsavedId = `${fieldId}-unsaved`;
   return (
     <section className="account-section" data-testid="account-profile" aria-labelledby={headingId}>
-      <h3 id={headingId} ref={headingRef} tabIndex={-1} className="two-step-section-heading">Profile</h3>
+      <h3 id={headingId} ref={headingRef} tabIndex={-1} className="ui-focus-target two-step-section-heading">Profile</h3>
       <Alert alert={alert}/>
       <form className="two-step-form" noValidate onSubmit={submit}>
-        <div className="two-step-field">
+        <div className="ui-field two-step-field">
           <label htmlFor={fieldId}>Name</label>
           <input
-            id={fieldId} ref={fieldRef} type="text" autoComplete="name" value={name}
+            id={fieldId} ref={fieldRef} className="ui-field-control" type="text" autoComplete="name" value={name}
             onChange={(event) => { setName(event.target.value); setError(''); setStatus(QUIET); }}
             aria-invalid={error ? true : undefined}
             aria-describedby={[error ? errorId : null, held !== null ? unsavedId : null, hintId].filter(Boolean).join(' ')}
@@ -214,20 +214,20 @@ function ProfileSection({ account, headingRef, onSaved, onSessionLost, onWrongAc
           {held !== null && (
             <div className="account-unsaved-row">
               <p id={unsavedId} className="account-unsaved" data-testid="account-name-unsaved"><UnsavedShape/>{NOT_SAVED}</p>
-              <button type="button" className="two-step-secondary" onClick={discard}>Discard change</button>
+              <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={discard}>Discard change</button>
             </div>
           )}
-          <p id={hintId} className="two-step-hint">{ACCOUNT_MESSAGES.nameHint}</p>
+          <p id={hintId} className="ui-field-hint two-step-hint">{ACCOUNT_MESSAGES.nameHint}</p>
           <FieldError id={errorId} error={error}/>
         </div>
         <div className="two-step-row">
-          <button type="submit" className="two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Saving…' : 'Save name'}</button>
+          <button type="submit" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Saving…' : 'Save name'}</button>
         </div>
         <StatusLine status={status} testId="account-name-status"/>
       </form>
       <div className="account-email">
         <p className="two-step-text" data-testid="account-email">Email: {account.email}</p>
-        <p className="two-step-hint">{ACCOUNT_MESSAGES.emailNote}</p>
+        <p className="ui-field-hint two-step-hint">{ACCOUNT_MESSAGES.emailNote}</p>
       </div>
     </section>
   );
@@ -339,7 +339,7 @@ function PasswordSection({ account, onChanged, onUnsettled, onSessionLost, onWro
 
   return (
     <section className="account-section" data-testid="account-password" aria-labelledby={headingId}>
-      <h3 id={headingId} tabIndex={-1} className="two-step-section-heading">Password</h3>
+      <h3 id={headingId} tabIndex={-1} className="ui-focus-target two-step-section-heading">Password</h3>
       <p className="two-step-text">{ACCOUNT_MESSAGES.passwordIntro}</p>
       <Alert alert={alert}/>
       <form className="two-step-form" noValidate onSubmit={submit} data-testid="account-password-form">
@@ -368,7 +368,7 @@ function PasswordSection({ account, onChanged, onUnsettled, onSessionLost, onWro
           value={values.newPasswordAgain} onChange={change('newPasswordAgain')} error={errors.newPasswordAgain} inputRef={refs.newPasswordAgain}
         />
         <div className="two-step-row">
-          <button type="submit" className="two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Changing…' : 'Change password'}</button>
+          <button type="submit" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Changing…' : 'Change password'}</button>
         </div>
         <StatusLine status={status} testId="account-password-status"/>
       </form>
@@ -379,7 +379,7 @@ function PasswordSection({ account, onChanged, onUnsettled, onSessionLost, onWro
 /** "This device": a filled dot and the label (standing rule 3). */
 function ThisDeviceChip() {
   return (
-    <span className="account-chip" data-testid="account-this-device">
+    <span className="ui-chip account-chip" data-testid="account-this-device">
       <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="currentColor"/></svg>
       {ACCOUNT_MESSAGES.thisDevice}
     </span>
@@ -441,7 +441,7 @@ function SessionsSection({ account, onChanged, onUnsettled, onSessionLost, onWro
 
   return (
     <section className="account-section" data-testid="account-sessions-section" aria-labelledby={headingId}>
-      <h3 id={headingId} tabIndex={-1} className="two-step-section-heading">Where you&apos;re signed in</h3>
+      <h3 id={headingId} tabIndex={-1} className="ui-focus-target two-step-section-heading">Where you&apos;re signed in</h3>
       <Alert alert={alert}/>
       <ul className="account-sessions" data-testid="account-sessions">
         {account.sessions.map((session, index) => (
@@ -458,7 +458,7 @@ function SessionsSection({ account, onChanged, onUnsettled, onSessionLost, onWro
       </ul>
       {others ? (
         <div className="two-step-row">
-          <button type="button" className="two-step-secondary" onClick={signOutElsewhere} aria-disabled={sending ? true : undefined}>
+          <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={signOutElsewhere} aria-disabled={sending ? true : undefined}>
             {sending ? 'Signing out…' : 'Sign out everywhere else'}
           </button>
         </div>
@@ -526,7 +526,7 @@ function FreshCodesForm({ email, onCodes, onCancel, onSessionLost, onBusy }) {
 
   return (
     <div className="two-step-step" data-step="fresh">
-      <Heading level={4} className="two-step-heading">Make fresh recovery codes</Heading>
+      <Heading level={4} className="ui-focus-target two-step-heading">Make fresh recovery codes</Heading>
       <p className="two-step-text">Your current recovery codes stop working.</p>
       <Alert alert={alert}/>
       <form className="two-step-form" noValidate onSubmit={submit}>
@@ -534,9 +534,9 @@ function FreshCodesForm({ email, onCodes, onCancel, onSessionLost, onBusy }) {
         <PasswordField id="two-step-fresh-password" value={values.password} onChange={change('password')} error={errors.password} inputRef={passwordRef}/>
         <CodeField id="two-step-fresh-code" value={values.code} onChange={change('code')} error={errors.code} inputRef={codeRef}/>
         <div className="two-step-row">
-          <button type="submit" className="two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Making codes…' : 'Make fresh codes'}</button>
+          <button type="submit" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Making codes…' : 'Make fresh codes'}</button>
           {/* Nothing while the request is in flight: leaving would lose codes the server made. */}
-          <button type="button" className="two-step-secondary" onClick={() => { if (!inFlight.current) onCancel(); }} aria-disabled={sending ? true : undefined}>Cancel</button>
+          <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={() => { if (!inFlight.current) onCancel(); }} aria-disabled={sending ? true : undefined}>Cancel</button>
         </div>
       </form>
     </div>
@@ -591,17 +591,17 @@ function TurnOffForm({ email, onOff, onCancel, onSessionLost, onBusy }) {
 
   return (
     <div className="two-step-step" data-step="turn-off">
-      <Heading level={4} className="two-step-heading">Turn off two-step verification</Heading>
+      <Heading level={4} className="ui-focus-target two-step-heading">Turn off two-step verification</Heading>
       <p className="two-step-text">Signing in will need only your password, and your recovery codes stop working.</p>
       <Alert alert={alert}/>
       <form className="two-step-form" noValidate onSubmit={submit}>
         <input type="email" name="username" autoComplete="username" value={email} readOnly hidden/>
         <PasswordField id="two-step-off-password" value={password} onChange={(value) => { setPassword(value); setError(''); }} error={error} inputRef={passwordRef}/>
         <div className="two-step-row">
-          <button type="submit" className="two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Turning off…' : 'Turn off'}</button>
+          <button type="submit" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Turning off…' : 'Turn off'}</button>
           {/* Nothing while the request is in flight: the overview would show On and then change
               when the request turns it off (pull request 13, review round 1). */}
-          <button type="button" className="two-step-secondary" onClick={() => { if (!inFlight.current) onCancel(); }} aria-disabled={sending ? true : undefined}>Cancel</button>
+          <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={() => { if (!inFlight.current) onCancel(); }} aria-disabled={sending ? true : undefined}>Cancel</button>
         </div>
       </form>
     </div>
@@ -630,7 +630,7 @@ function Overview({ state, notice, onTurnOn, onFresh, onTurnOff }) {
             After your password, signing in will also ask for a code from an authenticator app on your phone, so a stolen password alone is not enough.
           </p>
           <div className="two-step-row">
-            <button type="button" className="two-step-button" onClick={onTurnOn}>Turn on two-step verification</button>
+            <button type="button" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" onClick={onTurnOn}>Turn on two-step verification</button>
           </div>
         </>
       )}
@@ -638,8 +638,8 @@ function Overview({ state, notice, onTurnOn, onFresh, onTurnOff }) {
         <>
           <p className="two-step-text" data-testid="two-step-count">{recoveryCodesLeftLine(recoveryCodesRemaining, availability)}</p>
           <div className="two-step-row">
-            {availability === 'available' && <button type="button" className="two-step-secondary" onClick={onFresh}>Make fresh recovery codes</button>}
-            <button type="button" className="two-step-secondary" onClick={onTurnOff}>Turn off two-step verification</button>
+            {availability === 'available' && <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={onFresh}>Make fresh recovery codes</button>}
+            <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={onTurnOff}>Turn off two-step verification</button>
           </div>
         </>
       )}
@@ -894,7 +894,7 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
     <>
       <p className="two-step-text" data-testid="two-step-load-failed">{failedLine || ACCOUNT_MESSAGES.loadFailed}</p>
       <div className="two-step-row">
-        <button type="button" className="two-step-button" onClick={retry} aria-disabled={retrying ? true : undefined}>Try again</button>
+        <button type="button" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" onClick={retry} aria-disabled={retrying ? true : undefined}>Try again</button>
       </div>
     </>
   );
@@ -942,7 +942,7 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
           onSessionChanging={sessionChanging} onBusy={onBusy}
         />
         <section className="two-step-section" data-testid="two-step-section" aria-labelledby={sectionId} aria-busy={view === 'loading' ? true : undefined}>
-          <h3 id={sectionId} ref={sectionHeading} tabIndex={-1} className="two-step-section-heading">Two-step verification</h3>
+          <h3 id={sectionId} ref={sectionHeading} tabIndex={-1} className="ui-focus-target two-step-section-heading">Two-step verification</h3>
           {body}
         </section>
         <SessionsSection
@@ -962,8 +962,8 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
       onRequestClose={close} onResume={() => { loadNow.current({ keepView: true }); }}
     >
       <div className="my-account-header">
-        <h2 id={headingId} ref={dialogHeading} tabIndex={-1}>My account</h2>
-        <button type="button" className="my-account-close" onClick={close} aria-disabled={busy ? true : undefined}><X size={18} aria-hidden="true"/>Close</button>
+        <h2 id={headingId} ref={dialogHeading} tabIndex={-1} className="ui-focus-target">My account</h2>
+        <button type="button" className="ui-button ui-button-quiet my-account-close" onClick={close} aria-disabled={busy ? true : undefined}><X size={18} aria-hidden="true"/>Close</button>
       </div>
       {content}
     </PanelDialog>,

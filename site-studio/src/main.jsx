@@ -279,7 +279,7 @@ function SessionEndedDialog({ installationName, checkFailed, onRecheck, onSigned
     body = (
       <div className="signin-dialog-body">
         <p className="signin-lead" role="alert">{SIGN_IN_FORM_NOT_LOADED}</p>
-        <button type="button" className="signin-button" onClick={retryLoad} aria-disabled={loading ? true : undefined}>Try again</button>
+        <button type="button" className="ui-button ui-button-primary ui-button-busy-fill signin-button" onClick={retryLoad} aria-disabled={loading ? true : undefined}>Try again</button>
       </div>
     );
   }
@@ -300,7 +300,7 @@ function SessionEndedDialog({ installationName, checkFailed, onRecheck, onSigned
       headingRef={heading} resumeOnClose={closingSignedIn}
       onClosed={({ previous }) => { if (previous instanceof HTMLElement && previous.isConnected) previous.focus(); }}
     >
-      <h2 id="session-ended-heading" ref={heading} tabIndex={-1}>{SESSION_ENDED_HEADING}</h2>
+      <h2 id="session-ended-heading" ref={heading} tabIndex={-1} className="ui-focus-target">{SESSION_ENDED_HEADING}</h2>
       <p className="signin-lead">{SESSION_ENDED_TEXT}</p>
       {body}
     </ModalDialog>
@@ -509,7 +509,7 @@ function ResetNotice({ notice, onDismiss }) {
           <p className="reset-notice-text">
             {`Your password was reset by ${notice.by} on ${noticeDate(notice.at)}. If you did not ask for this, tell an administrator.`}
           </p>
-          <button type="button" className="reset-notice-dismiss" onClick={dismiss}>Dismiss</button>
+          <button type="button" className="ui-button ui-button-secondary ui-button-compact reset-notice-dismiss" onClick={dismiss}>Dismiss</button>
         </div>
       )}
     </div>
