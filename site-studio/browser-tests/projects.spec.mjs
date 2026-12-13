@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import { SECOND, answerPrototypeProject, setUpSecondServer } from "./project-test-helpers.mjs";
 import { SIGN_IN_ADMIN, completeSetupThroughApi, emailFor as emailForSpec, expectAccessible } from "./two-step-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // The projects list page (story 1.7, spec 3; criteria 1, 2, 5, 7, 9 and 12, supporting 11; D-5,
 // D-6, D-7, D-9, D-11, D-12) against the real built Worker. Real projects are made only on each
@@ -433,6 +434,7 @@ test("Create, bad: an empty name and one of 121 characters are refused by the fi
   await expect(nameField(page)).toBeFocused();
   await expect(nameField(page)).toHaveCSS("font-size", "16px");
   await expect(nameField(page)).toHaveAccessibleDescription("1 to 120 characters. Two projects can have the same name.");
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
   await expectAccessible(page, ".projects-form");
   await nameField(page).fill("   ");
   await page.getByRole("button", { name: "Create", exact: true }).click();
@@ -536,6 +538,7 @@ test("Land, admin, two: an administrator signing in at / lands on /projects list
   await expectNotice(page);
   await expect(page).toHaveTitle("Projects · Site Survey Design");
   await expectNoSidewaysScroll(page);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
   await expectAccessible(page);
 });
 

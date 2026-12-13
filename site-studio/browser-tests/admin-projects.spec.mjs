@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import { SECOND, secondServerProjects, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
 import { emailFor as emailForSpec, expectAccessible } from "./two-step-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // Administration's Projects (story 1.12, spec 2; criteria 1 and 2, supporting 5; D-1, D-2, D-4, D-14;
 // deferred rows I6 and I7) against the real built Worker, on each project's second sign-in server
@@ -281,6 +282,7 @@ test("Table: projects made through the API show their stored names, their member
   }
   await expect(page.getByText(EMPTY)).toHaveCount(0);
   await expect(page.getByText(CAPPED)).toHaveCount(0);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
   await expectAccessible(page);
 });
 

@@ -5,6 +5,7 @@ import {
   setUpSecondServer, signInThroughApi,
 } from "./project-test-helpers.mjs";
 import { SIGN_IN_ADMIN, completeSetupThroughApi, expectAccessible } from "./two-step-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // A project's address (story 1.7, spec 4; criteria 3, 4, 8, 10 and 13; D-6, D-8, D-10, D-11) against
 // the real built Worker. Real projects are made only on each project's second sign-in server, as
@@ -84,6 +85,7 @@ test("Open from list, two addresses: two projects have different addresses; open
   await expect(prototype(page)).toHaveText("Site Survey Design");
   await expect(page).toHaveTitle(`${north.name} · Site Survey Design`);
   // The prototype's own header has colour-contrast failures of its own (`App.jsx`, unchanged here; build record), so axe checks the account menu in it.
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page, { within: ".account-menu" });
   await expectAccessible(page, ".account-menu");
   await renameDraft(page, "One draft for every project");
   await expect.poll(async () => (await readProjectData(page)).draftName).toBe("One draft for every project");
@@ -206,6 +208,7 @@ test("Load fails: a record read answering 500 shows the load-failure line with T
   await expect(page.getByText(LOAD_FAILED)).toBeVisible();
   await expect(prototype(page)).toHaveCount(0);
   await expect(page.locator(".account-trigger")).toBeVisible();
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
   await expectAccessible(page);
   // A second failure keeps the line, with focus on the new Try again.
   await page.getByRole("button", { name: "Try again" }).click();
