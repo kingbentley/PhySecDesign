@@ -682,3 +682,96 @@ test("Required and off in My account (D-18): the chip says Required but not set 
   await expect(section.getByText(REQUIRED_LINE, { exact: true })).toBeVisible();
   await expectAccessible(page, '[data-testid="two-step-section"]');
 });
+
+// ---------------------------------------------------------------------------------------------
+// Story 1.21, spec 4 (D-16; criterion 20): the offer's and the set-up-only dialog's trap, focus
+// brought back and focus on opening, added before their shell moves into the shared ModalDialog.
+// Passing on the unchanged tree.
+
+test("Story 1.21 spec 4: the offer, Tab from the last item goes to the first and Shift+Tab from the first to the last, Escape leaves it open, and with focus blurred to the body Tab goes to the first item and Shift+Tab to the last", async ({ page, playwright }, testInfo) => {
+  const server = servers(testInfo)[1];
+  const account = await newAccount(playwright, server.origin, testInfo, "d16offer", "Ona Offertrap", { twoStep: true });
+  await asAdministrator(playwright, server.origin, (admin) => admin.resetTwoStep(account.email));
+  await signInOnPage(page, server.origin, account.email, PASSWORD);
+  const offer = page.getByTestId("two-step-offer");
+  await expect(offer).toBeVisible();
+  await expect(page.getByRole("heading", { name: OFFER })).toBeFocused();
+  const first = offer.getByRole("button", { name: "Set up two-step verification" });
+  const last = offer.getByRole("button", { name: "Skip for now" });
+  // Tab from the last item wraps to the first, Shift+Tab from the first to the last.
+  await last.focus();
+  await expect(last).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(first).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(last).toBeFocused();
+  // Escape leaves it open, with focus where it was.
+  await page.keyboard.press("Escape");
+  await expect(offer).toBeVisible();
+  await expect(last).toBeFocused();
+  // Focus on the body (the page beneath is inert): Tab brings it to the first item, Shift+Tab to the last.
+  await page.evaluate(() => document.activeElement?.blur());
+  expect(await page.evaluate(() => document.activeElement === document.body), "focus is on the body").toBe(true);
+  await page.keyboard.press("Tab");
+  await expect(first).toBeFocused();
+  await page.evaluate(() => document.activeElement?.blur());
+  expect(await page.evaluate(() => document.activeElement === document.body), "focus is on the body again").toBe(true);
+  await page.keyboard.press("Shift+Tab");
+  await expect(last).toBeFocused();
+  await last.click();
+  await expect(offer).toHaveCount(0);
+});
+
+test("Story 1.21 spec 4: the set-up-only dialog, with focus blurred to the body Tab goes to the first item and Shift+Tab to the last", async ({ page, playwright }, testInfo) => {
+  const server = servers(testInfo)[1];
+  const account = await newAccount(playwright, server.origin, testInfo, "d16required", "Rex Requiredtrap");
+  await asAdministrator(playwright, server.origin, (admin) => admin.require(account.email, true));
+  await signInOnPage(page, server.origin, account.email, PASSWORD);
+  const dialog = setupDialog(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: DIALOG })).toBeFocused();
+  // Step 1 of the set-up: the password is the first item, the dialog's own Sign out the last.
+  const first = dialog.getByLabel("Password", { exact: true });
+  const last = dialog.getByRole("button", { name: "Sign out" });
+  await expect(first).toBeVisible();
+  await page.evaluate(() => document.activeElement?.blur());
+  expect(await page.evaluate(() => document.activeElement === document.body), "focus is on the body").toBe(true);
+  await page.keyboard.press("Tab");
+  await expect(first).toBeFocused();
+  await page.evaluate(() => document.activeElement?.blur());
+  expect(await page.evaluate(() => document.activeElement === document.body), "focus is on the body again").toBe(true);
+  await page.keyboard.press("Shift+Tab");
+  await expect(last).toBeFocused();
+});
+
+test("Story 1.21 spec 4: the set-up-only dialog opening over My account and over the invite panel puts focus on its heading", async ({ page, playwright }, testInfo) => {
+  const server = servers(testInfo)[1];
+  const account = await newAccount(playwright, server.origin, testInfo, "d16heading", "Hana Headingfocus", { role: "administrator" });
+  await signInThroughApi(page, server.origin, account);
+  await page.goto(`${server.origin}/administration/users`);
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  const dialog = setupDialog(page);
+
+  // Over My account: the refused Save name opens it, My account closes, focus goes to its heading.
+  const myAccount = await openMyAccount(page);
+  await myAccount.getByLabel("Name", { exact: true }).fill("A name typed and not yet saved");
+  await asAdministrator(playwright, server.origin, (admin) => admin.require(account.email, true));
+  await myAccount.getByRole("button", { name: "Save name" }).click();
+  await expect(dialog).toBeVisible();
+  await expect(myAccount).toHaveCount(0);
+  await expect(dialog.getByRole("heading", { name: DIALOG })).toBeFocused();
+  await completeSetup(page, PASSWORD);
+  await expect(dialog).toHaveCount(0);
+
+  // Over the invite panel: the refused Create invitation opens it, the panel closes, focus goes to its heading.
+  await page.getByRole("button", { name: "Invite a person" }).click();
+  const panel = page.getByRole("dialog", { name: "Invite a person" });
+  await expect(panel.getByLabel("Email")).toBeFocused();
+  await panel.getByLabel("Email").fill(emailFor("d16headinginvitee", testInfo));
+  await panel.getByLabel("Name", { exact: true }).fill("Ines Invitee");
+  await asAdministrator(playwright, server.origin, (admin) => admin.resetTwoStep(account.email));
+  await panel.getByRole("button", { name: "Create invitation" }).click();
+  await expect(dialog).toBeVisible();
+  await expect(page.locator(".invite-panel")).toHaveCount(0);
+  await expect(dialog.getByRole("heading", { name: DIALOG })).toBeFocused();
+});

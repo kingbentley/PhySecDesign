@@ -5,5 +5,9 @@
 
 export function copyText(text) {
   if (!navigator.clipboard?.writeText) return false;
-  return navigator.clipboard.writeText(text).then(() => true, () => false);
+  try {
+    return navigator.clipboard.writeText(text).then(() => true, () => false);
+  } catch {
+    return false;
+  }
 }

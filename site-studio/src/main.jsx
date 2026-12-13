@@ -8,13 +8,12 @@ import "./theme/tokens.css";
 // The shared ui- classes (story 1.21, K26): right after the tokens, before every screen's styles.
 import "./theme/components.css";
 import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.jsx";
 import { RevisionReviewPage } from "./RevisionReview.jsx";
 import { readReviewLink } from "./reviewClient.js";
 import { SETUP_PATH, isSetupPath, readSession, readSetupState } from "./admin/setupState.js";
-import { openLayer } from "./modalLayer.js";
+import { ModalDialog } from "./ui/ModalDialog.jsx";
 import { createUsePing, firstShowPingDue } from "./sessionUse.js";
 import { needsConfirmingRead, postSessionChange, subscribeSessionChanges } from "./sessionChannel.js";
 import {
@@ -220,99 +219,38 @@ function strongerSource(a, b) {
   if (!b) return a;
   return SOURCE_STRENGTH[b] > SOURCE_STRENGTH[a] ? b : a;
 }
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
  * The session-ended dialog (story 1.6, spec 7a1; D-10, finding 18): drawn on the document's body
- * over the mounted app, behind an opaque backdrop. It is the top of the dialog stack
- * (`modalLayer.js`): everything else under the body is inert and hidden from assistive technology
- * while it is open, only its key handler acts (Tab and Shift+Tab stay inside; Escape does
- * nothing), and no key pressed in it reaches the app's own handlers. Focus moves to its heading as
- * it opens and goes back where it was when it closes. It shows `SignInPage` with
- * `variant="dialog"`, or, when the read after its sign-in could not be checked, `SignInUnknown`'s
- * text and Try again; when the sign-in form's code could not be loaded, a line and Try again,
- * which loads it again.
+ * over the mounted app, behind an opaque backdrop. The shell (`src/ui/ModalDialog.jsx`) holds the
+ * dialog stack layer (`modalLayer.js`), the native modal, its reopening if the browser closes it,
+ * and the keys: everything else under the body is inert and hidden from assistive technology while
+ * it is open, Tab and Shift+Tab stay inside, Escape does nothing, and no key pressed in it reaches
+ * the app's own handlers. This component keeps the sign-in module loading and retry, the body it
+ * shows (`SignInPage` with `variant="dialog"`; `SignInUnknown`'s text and Try again when the read
+ * after its sign-in could not be checked; a line and Try again when the sign-in form's code could
+ * not be loaded), `resumeOnClose` (My account beneath reads again only after a same-account
+ * sign-in) and putting focus back on the element that had it before the dialog opened, when it
+ * closes.
  */
 function SessionEndedDialog({ installationName, checkFailed, onRecheck, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, closingSignedIn, pendingSignOut }) {
-  const backdrop = useRef(null);
   const heading = useRef(null);
   const [module, setModule] = useState(signInModule);
   const [loadFailed, setLoadFailed] = useState(false);
   const [loading, setLoading] = useState(false);
   const live = useRef(true);
-  const layer = useRef(null);
 
+  // The sign-in module loading below is the page's; the dialog's layer, opening, reopening and keys
+  // are the shell's (src/ui/ModalDialog.jsx). `live` tells the loads whether the dialog is still open.
   useLayoutEffect(() => {
     live.current = true;
-    const previous = document.activeElement;
-    layer.current = openLayer({ element: backdrop.current, isolate: true });
-    const element = backdrop.current;
-    // Opened as a modal; should that fail, it is shown as an ordinary fixed overlay over the inert
-    // page (its style's z-index), so the sign-in form is never hidden.
-    const open = () => {
-      try { element?.showModal(); } catch { element?.setAttribute("open", ""); }
-    };
-    open();
-    // Only signing in or the dialog's Sign out closes it: should the browser close it anyway (a
-    // close request it lets through), it is opened again at once, with focus on its heading.
-    const reopen = () => {
-      if (!live.current || !element?.isConnected || element.open) return;
-      open();
-      heading.current?.focus();
-    };
-    element?.addEventListener("close", reopen);
-    heading.current?.focus();
-    return () => {
-      live.current = false;
-      element?.removeEventListener("close", reopen);
-      if (element?.open) element.close();
-      // My account, if open beneath, reads its data again, only after a same-account sign-in (D-10).
-      layer.current?.close({ resume: closingSignedIn?.() === true });
-      layer.current = null;
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
-    };
+    return () => { live.current = false; };
   }, []);
 
   useEffect(() => {
     if (module) return;
     loadSignIn().then((loaded) => { if (live.current) setModule(loaded); }, () => { if (live.current) setLoadFailed(true); });
   }, [module]);
-
-  useEffect(() => {
-    function keydown(event) {
-      if (!layer.current?.isTop()) return;
-      // A key whose target is outside the dialog (focus fell to the page's body as the dialog's
-      // content changed) goes no further either: nothing behind the dialog acts on it.
-      if (backdrop.current && !backdrop.current.contains(event.target)) event.stopPropagation();
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
-      if (event.key !== "Tab" || !backdrop.current) return;
-      const items = [...backdrop.current.querySelectorAll(FOCUSABLE)].filter((element) => element.offsetParent !== null || element === document.activeElement);
-      if (items.length === 0) { event.preventDefault(); heading.current?.focus(); return; }
-      const first = items[0];
-      const last = items[items.length - 1];
-      const active = document.activeElement;
-      const inside = backdrop.current.contains(active);
-      const outOfOrder = inside && !items.includes(active);
-      const beforeFirst = outOfOrder && Boolean(first.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_PRECEDING);
-      const afterLast = outOfOrder && Boolean(last.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING);
-      if (event.shiftKey && (active === first || !inside || beforeFirst)) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && (active === last || !inside || afterLast)) { event.preventDefault(); first.focus(); }
-    }
-    // Keys pressed in the dialog stop here, so the app's own shortcuts (Escape, undo) never act on
-    // the page behind it.
-    const element = backdrop.current;
-    const contain = (event) => event.stopPropagation();
-    document.addEventListener("keydown", keydown, true);
-    element?.addEventListener("keydown", contain);
-    return () => {
-      document.removeEventListener("keydown", keydown, true);
-      element?.removeEventListener("keydown", contain);
-    };
-  }, []);
 
   async function retryLoad() {
     if (loading) return;
@@ -353,18 +291,19 @@ function SessionEndedDialog({ installationName, checkFailed, onRecheck, onSigned
   // browser that supports it to send the dialog no close request at all (Android's back gesture, an
   // assistive technology's escape), as a precaution: unverified on phones (spec 7a2; the check is
   // story 10.6's). A browser without it ignores the attribute.
-  return createPortal(
-    <dialog
-      ref={backdrop} className="signin-dialog-backdrop" data-testid="session-ended" aria-modal="true" aria-labelledby="session-ended-heading"
-      closedby="none" onCancel={(event) => event.preventDefault()}
+  // On closing, My account beneath reads its data again only after a same-account sign-in (D-10:
+  // `resumeOnClose`), and focus goes back where it was when the dialog opened, if that element is
+  // still there (`onClosed`); both are the page's to say, the shell only calls them.
+  return (
+    <ModalDialog
+      className="signin-dialog-backdrop" cardClassName="signin-dialog" testId="session-ended" labelledBy="session-ended-heading"
+      headingRef={heading} resumeOnClose={closingSignedIn}
+      onClosed={({ previous }) => { if (previous instanceof HTMLElement && previous.isConnected) previous.focus(); }}
     >
-      <div className="signin-dialog">
-        <h2 id="session-ended-heading" ref={heading} tabIndex={-1}>{SESSION_ENDED_HEADING}</h2>
-        <p className="signin-lead">{SESSION_ENDED_TEXT}</p>
-        {body}
-      </div>
-    </dialog>,
-    document.body,
+      <h2 id="session-ended-heading" ref={heading} tabIndex={-1}>{SESSION_ENDED_HEADING}</h2>
+      <p className="signin-lead">{SESSION_ENDED_TEXT}</p>
+      {body}
+    </ModalDialog>
   );
 }
 
