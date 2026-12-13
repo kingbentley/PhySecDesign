@@ -1401,3 +1401,404 @@ Rejected:
 - B11: D-14 (a).
 
 The patch round changed no stylesheet and no file the build reads, so the capture and comparisons stand. Nothing was written to `deferred-work.md`.
+
+## Spec 9: the finished tree
+
+Built on 2026-12-13 in the worktree `story-1-21-build-9-133bd8`, on the branch `claude/story-1-21-build-9-133bd8`, cut from `story/1.21` at `56d4202` (`56d4202777f5f34cca641a6f2567f9d7d8129b4e`: specs 1, 2, 10 and 3 to 8 merged). Its tree is the tree of build 8's commit `96ab593` (both `8a15741…`), so build 8's browser runs were made on this tree. The base is `8edcf38` (`8edcf38b5b5eedf570007ff3a13501231cafbc0c`).
+
+This spec changes no application file and no test. The build session (Opus 5.5) ran every check, capture, comparison, planted case and measurement below and wrote this section; no implementation subagent was used (departure 13). Captures, Playwright output and the copied builds were kept in the session scratchpad, outside the repository. The control capture, the temporary worktree and the Playwright output were deleted during the build; the finished tree's capture, the copied builds and the plant backups were deleted after the review.
+
+**Where each quoted line comes from.** The capture, comparer, coverage, static-check, plant and `npm test` lines were kept as log files in the scratchpad until the build ended, and the review layers checked them there. These were read from the console and not kept: `npm ci`'s exit code, `npm run typecheck`, the two `✓ built in` times, both `sha256sum -c` results, the control's `NO SECRETS` line, the exit codes on the comparer rows, and the first, uncounted plant at `SignInPage.jsx` 589.
+
+**Line numbers.** File:line references are to this tree, except those the tools print from their own fixed lists, which are at `8edcf38`: the six `FORCED SELECTOR` entries and coverage's element labels (`SetupPage.jsx` 68 and `ProjectMembers.jsx` 491). These are marked "at `8edcf38`" below.
+
+### The base
+
+| Check | Result |
+|---|---|
+| `sha256sum -c story-1-21-base-capture-8edcf38-v2.sha256`, in the v2 copy | 376 `OK`; 376 files, 43,082,283 bytes |
+
+### Commands run (in `site-studio/`)
+
+| Command | Result |
+|---|---|
+| `npm ci` | exit 0 |
+| `npm run typecheck` | clean (`tsc -p tsconfig.json --noEmit`, exit 0) |
+| `npm test` | `ℹ tests 1206`, `ℹ pass 1206`, `ℹ fail 0`, `ℹ skipped 0` |
+| `npm run build` | green (`✓ built in 14.43s`); 51 files in `dist/client/assets` |
+
+### The finished tree's capture
+
+`STYLE_CAPTURE_OUT=<scratch>/cap-final npx playwright test --config browser-tests/playwright.config.mjs --project chromium --output <scratch> browser-tests/style-capture.spec.mjs`, into an empty folder, `STYLE_CAPTURE_OUT` set for that command only.
+
+- `42 passed (6.6m)`; 376 files (94 of each kind: `.json`, `.forced.json`, `.dom.json`, `.aria.yml`), 43,124,031 bytes; all 47 states at both widths.
+- `FORCING PROVED` and `COMBINATION PROVED` were printed.
+- No `FORCED WAIT TIMEOUT`, `ASSET`, `ERR_TOO_MANY_RETRIES` or `ERR_NO_BUFFER_SPACE` line. The known 127 `CertificateUnknown` lines.
+- 94 `MASKED` lines, and no state failed its masking counts: every pinned count in `EXPECTED_MASKS` held, DOM and aria.
+- `FORCED KIND` lines, the same as the v2 base's: `hover` 698, `focus,focus-visible` 1,219, `focus` 1,219, `attr:aria-disabled` 172, `+hover` 172, `+focus,focus-visible` 172, `attr:disabled` 16, `+hover` 16, `attr:aria-invalid` 188, `+focus,focus-visible` 180, `+focus` 180.
+- The same six `FORCED SELECTOR` entries reach no element (at `8edcf38`: `ActivityPage.jsx` 497, `InvitationPage.jsx` 99, `ResetPasswordPage.jsx` 84, `SettingsPage.jsx` 526, `SignInPage.jsx` 115, `main.jsx` 344; spec 2's list).
+- `leave-out.txt` is unchanged and holds no entry.
+
+| Check | Result |
+|---|---|
+| `check-no-secrets.mjs <cap-final>` | `NO SECRETS 376 files, 43124031 bytes, 6 kinds checked` |
+| `compare-computed.mjs --before <v2 copy> --after <cap-final>` | `STATES 94 state files and 94 forced-state files in each folder`; `SUMMARY states 94, elements 9244, forced files 94, forced records 4232, pseudo-elements 470, properties compared 4592077, left out (built in 58332, file 0), differences 0, errors 0` (exit 0) |
+| the same, with `--leave-out qa/style-equivalence/leave-out.txt` | the same line (exit 0) |
+| `compare-dom.mjs --before <v2 copy> --after <cap-final> --expect qa/style-equivalence/expected-ui-classes.json` | `SUMMARY states 94, elements 9244, attributes compared 19088, ui- class tokens added 2268, left out 0, differences 0, errors 0` (exit 0); no `denied` line |
+| the same, without `--expect` | the same line (exit 0) |
+| `coverage.mjs --base <cap-final> --expect qa/style-equivalence/expected-ui-classes.json` | `SUMMARY classes 91, seen 87, unseen 4; section 6 elements 33, seen 31, unseen 2`: `account-error`, `activity-note`, `invite-projects-note`, `project-page-button`; `setup-finished-link` (`SetupPage.jsx` 68 at `8edcf38`; line 35 on this tree), `status-project-members-standard` (`ProjectMembers.jsx` 491 at `8edcf38`). The same as on the base and in specs 5 to 8 |
+
+So both comparers report 0 differences in all 47 states at both widths, forced states included, and the titles, body classes and accessibility snapshots are equal byte for byte. The DOM differs from the base only by `ui-` tokens the expected map gives each element (`class-map.md` sections 3 and 6), and no deny rule fired. Attributes compared are 19,088 here and 18,494 in the control: the 594 more are `class` attributes on elements that had none at `8edcf38` and now hold only `ui-` tokens (spec 3's 104, spec 5's 98 and spec 7's 392).
+
+**The 2,268 tokens**, counted by a script over the `.dom.json` files, base against this capture (states with an added token: all 47):
+
+| Token | Added | Token | Added |
+|---|---:|---|---:|
+| `ui-button` | 370 | `ui-alert` | 64 |
+| `ui-focus-ring` | 350 | `ui-button-busy-dim` | 54 |
+| `ui-focus-target` | 244 | `ui-choice` | 50 |
+| `ui-field-control` | 198 | `ui-field-error` | 44 |
+| `ui-field` | 186 | `ui-panel` | 34 |
+| `ui-button-primary` | 146 | `ui-dialog-backdrop` | 24 |
+| `ui-chip` | 142 | `ui-button-quiet` | 20 |
+| `ui-button-secondary` | 102 | `ui-button-compact` | 18 |
+| `ui-field-hint` | 90 | `ui-dialog-backdrop-dim`, `ui-panel-raised` | 14 each |
+| `ui-button-busy-fill` | 68 | `ui-dialog-backdrop-solid`, `ui-dialog` | 10 each |
+| `ui-button-danger`, `ui-button-link` | 6 each | `ui-notice`, `ui-button-danger-outline` | 2 each |
+
+These are spec 7's counts, token for token: specs 8 and 9 added none. Every class `components.css` defines appears on some element.
+
+### The control
+
+No control capture of the base was kept, so one was made (the orchestrator's ruling):
+
+- `git worktree add --detach <scratch>/base-8edcf38 8edcf38`, outside the repository; `npm ci` and `npm run build` there (`✓ built in 14.11s`).
+- This tree's `browser-tests/style-capture.spec.mjs` was copied in (`cmp`: byte-equal). The files it imports (`playwright.config.mjs`, `invite-helpers.mjs`, `project-test-helpers.mjs`, `two-step-helpers.mjs`) are byte-equal in both trees, unchanged since `8edcf38`.
+- Captured as above into an empty scratch folder: `42 passed (5.8m)`, 376 files, 43,082,283 bytes; `FORCING PROVED`, `COMBINATION PROVED`, 94 `MASKED`, 127 `CertificateUnknown`, no timeout, `ASSET` or socket line, no masking failure.
+
+| Check | Result |
+|---|---|
+| `check-no-secrets.mjs <control>` | `NO SECRETS 376 files, 43082283 bytes, 6 kinds checked` |
+| `compare-computed.mjs --before <v2 copy> --after <control>` | `SUMMARY states 94, elements 9244, forced files 94, forced records 4232, pseudo-elements 470, properties compared 4592077, left out (built in 58332, file 0), differences 0, errors 0` |
+| `compare-dom.mjs --before <v2 copy> --after <control>`, with and without `--expect` | `SUMMARY states 94, elements 9244, attributes compared 18494, ui- class tokens added 0, left out 0, differences 0, errors 0` (each) |
+| `sha256sum -c` of the v2 manifest, run in the control folder | 376 `OK`: the control is byte-identical to the kept v2 base |
+
+The temporary worktree was then removed (`git worktree remove --force`; `git worktree list` no longer shows it), and the control capture deleted.
+
+**Paths these plants do not cover.** Neither comparer plant here changes an accessibility snapshot, a title or a body class. A changed aria line was planted and reported in spec 2 ("The button's name changed in the aria file"), and spec 10's `tests/style-equivalence-comparers.test.mjs` plants one in `npm test`. A changed title or body class was not planted in any build.
+
+### Planted cases
+
+Each was planted, shown failing, and reverted. The two comparer cases were made in copies of the finished capture; the other three in the working tree.
+
+| Planted | Result | Reverted |
+|---|---|---|
+| In a copy: state 02 at 1280, the sign-in button's (`…/main[1]/form[2]/button[2]`) forced-`hover` `background-color` changed from `rgb(0, 108, 99)` to `rgb(1, 2, 3)` | `compare-computed` against the v2 base: `DIFF 02-sign-in-1280.forced.json \| html/body[1]/div[0]/div[0]/main[1]/form[2]/button[2] [forced hover] \| background-color \| before: rgb(0, 108, 99) \| after: rgb(1, 2, 3)`, `… differences 1, errors 0`, exit 1 | copy deleted |
+| In a copy: `ui-chip` added to the same button's class list | `compare-dom --expect`: `DIFF 02-sign-in-1280.dom.json \| … \| class: ui- token not in the expected map for this element (ui-chip) \| before: signin-button \| after: signin-button ui-button ui-button-busy-fill ui-button-primary ui-chip`, `… differences 1, errors 0`, exit 1 | copy deleted |
+| `ui-button` removed from the sign-in page's Sign in button (`SignInPage.jsx` 611), then `npm run build` and `signin.spec.mjs` "signed out, the sign-in page names the installation…" (147) in `chromium` | `1 failed`: `Error: every control on this screen carries the shared class of its kind (standing rule 17)`, listing `"button.ui-button-primary \"Sign in\" lacks ui-button"` | file restored from its copy, `git diff` empty; rebuilt (all 51 files in `dist/client/assets` byte-equal by SHA-256 to the build captured above); the same test: `1 passed (30.1s)` |
+| `ui-chip` removed from the account chip (`MyAccount.jsx` 382) | `node --test tests/shared-class-pairs.test.mjs`: `ℹ pass 14`, `ℹ fail 1`, `src/account/MyAccount.jsx:382: "account-chip" is missing "ui-chip" (class string: account-chip)` | restored, `git diff` empty; `ℹ pass 15`, `ℹ fail 0` |
+| `.project-page-planted:focus-visible{outline:2px solid var(--color-accent)}` appended to `projects/project-page.css` | `node --test tests/style-tokens.test.mjs`: `ℹ pass 52`, `ℹ fail 1`, `projects/project-page.css:26: focus rule with an outline (refusal kind 8): .project-page-planted:focus-visible` | restored, `git diff` empty; `ℹ pass 53`, `ℹ fail 0` |
+
+**A first attempt that did not count.** The first `expectSharedClasses` plant took `ui-button` off `SignInPage.jsx` 589, which is the second-step view's button, not shown on the sign-in page; the test passed (`1 passed (30.7s)`), as it should when the element is not on screen. It was reverted and the plant moved to line 611, the button the test's page shows.
+
+After the plants, `git status` shows only this spec's own files.
+
+### Sizes (D-12 step 6)
+
+Both builds' `dist/client/assets` were copied into empty scratch folders and checked by count and bytes: `8edcf38` 46 files, 5,600,190 bytes (9 CSS, 186,585 bytes; 34 JavaScript, 2,067,125 bytes); this tree 51 files, 5,588,177 bytes (9 CSS, 171,394 bytes; 39 JavaScript, 2,070,303 bytes). The JavaScript counts are the `.js` files. The other three files are byte-equal in both builds (`cmp`) and are not measured below: `pdf.worker.min-CIqJB0yW.mjs` (the PDF worker, JavaScript, the same hashed name), `demo-campus-plans.pdf` and `ground-floor.png`. Each `.css` and `.js` file was measured by a short Node script: raw bytes, `zlib.gzipSync(b, { level: 9 })` and `zlib.brotliCompressSync(b)` (default quality), with the hash taken off each name:
+
+```
+node sizes.mjs <assets folder>   # per .css and .js file: { raw, gz: gzipSync(b,{level:9}).length, br: brotliCompressSync(b).length }
+```
+
+Each cell is raw / gzip 9 / brotli, in bytes.
+
+| File | `8edcf38` | This tree | Change |
+|---|---|---|---|
+| **CSS** | | | |
+| `index.css` | 137,187 / 30,537 / 26,253 | 136,749 / 30,509 / 26,322 | −438 / −28 / +69 |
+| `AdministrationPage.css` | 22,849 / 3,370 / 2,929 | 18,029 / 2,985 / 2,578 | −4,820 / −385 / −351 |
+| `invitation.css` | 8,090 / 1,628 / 1,368 | 4,692 / 1,228 / 1,018 | −3,398 / −400 / −350 |
+| `account.css` | 7,544 / 1,624 / 1,378 | 5,037 / 1,276 / 1,077 | −2,507 / −348 / −301 |
+| `SetupPage.css` | 2,995 / 875 / 719 | 1,761 / 647 / 534 | −1,234 / −228 / −185 |
+| `ProjectsPage.css` | 2,502 / 772 / 614 | 2,157 / 707 / 554 | −345 / −65 / −60 |
+| `CreateProjectForm.css` | 1,836 / 566 / 453 | 782 / 365 / 282 | −1,054 / −201 / −171 |
+| `ProjectPage.css` | 1,799 / 582 / 455 | 1,258 / 472 / 355 | −541 / −110 / −100 |
+| `TwoStepRequiredDialog.css` | 1,783 / 636 / 499 | 929 / 405 / 310 | −854 / −231 / −189 |
+| **CSS total (9 files)** | **186,585 / 40,590 / 34,668** | **171,394 / 38,594 / 33,030** | **−15,191 / −1,996 / −1,638** |
+| **JavaScript, changed or new** | | | |
+| `index.js` | 1,108,258 / 322,011 / 256,998 | 1,109,437 / 322,429 / 257,182 | +1,179 / +418 / +184 |
+| `AdministrationPage.js` | 121,618 / 33,618 / 28,334 | 124,904 / 33,995 / 28,535 | +3,286 / +377 / +201 |
+| `TwoStepSetup.js` | 30,473 / 11,011 / 9,629 | 30,303 / 10,917 / 9,559 | −170 / −94 / −70 |
+| `MyAccount.js` | 29,126 / 8,691 / 7,718 | 28,500 / 8,343 / 7,464 | −626 / −348 / −254 |
+| `designReport.js` | 14,117 / 6,298 / 5,634 | 14,118 / 6,299 / 5,635 | +1 / +1 / +1 |
+| `SetupPage.js` | 10,713 / 3,811 / 3,322 | 10,367 / 3,679 / 3,205 | −346 / −132 / −117 |
+| `SignInPage.js` | 10,265 / 3,716 / 3,307 | 10,027 / 3,586 / 3,189 | −238 / −130 / −118 |
+| `RecoverPage.js` | 9,078 / 3,265 / 2,881 | 8,824 / 3,213 / 2,834 | −254 / −52 / −47 |
+| `InvitePanel.js` | 8,760 / 3,128 / 2,808 | 7,891 / 2,847 / 2,558 | −869 / −281 / −250 |
+| `InvitationPage.js` | 8,069 / 2,903 / 2,587 | 7,774 / 2,866 / 2,549 | −295 / −37 / −38 |
+| `ResetPasswordPage.js` | 6,148 / 2,252 / 2,003 | 6,026 / 2,248 / 2,004 | −122 / −4 / +1 |
+| `ProjectsPage.js` | 5,600 / 2,164 / 1,958 | 5,597 / 2,181 / 1,974 | −3 / +17 / +16 |
+| `TwoStepRequiredDialog.js` | 5,309 / 2,332 / 2,048 | 3,554 / 1,668 / 1,477 | −1,755 / −664 / −571 |
+| `ProjectPage.js` | 3,808 / 1,415 / 1,266 | 3,878 / 1,456 / 1,293 | +70 / +41 / +27 |
+| `NewPasswordForm.js` | 3,446 / 1,364 / 1,225 | 3,314 / 1,412 / 1,261 | −132 / +48 / +36 |
+| `CreateProjectForm.js` | 2,645 / 1,218 / 1,073 | 2,751 / 1,251 / 1,098 | +106 / +33 / +25 |
+| `TwoStepOffer.js` | 1,894 / 987 / 878 | 2,065 / 1,061 / 944 | +171 / +74 / +66 |
+| `PanelDialog.js` (new) | — | 1,460 / 755 / 637 | +1,460 / +755 / +637 |
+| `Message.js` (new) | — | 927 / 496 / 435 | +927 / +496 / +435 |
+| `CardPage.js` (new) | — | 343 / 230 / 198 | +343 / +230 / +198 |
+| `usePageTitle.js` (new) | — | 271 / 201 / 176 | +271 / +201 / +176 |
+| `copyText.js` (new) | — | 174 / 145 / 124 | +174 / +145 / +124 |
+| **JavaScript, the same raw size** (17 files) | | | |
+| `pdf.js` 501,336; `setup.js` 97,229; `routes.js` 21,778; `activity.js` 20,241; `PdfPagePicker.js` 7,794; `twoStepClient.js` 6,170; `pdfImport.js` 5,714; `projectsClient.js` 5,451; `signInClient.js` 5,251; `invitationClient.js` 4,590; `invitation.js` 3,695; `Warning.es.js` 3,322; `invitationRules.js` 1,945; `projects.js` 1,888; `twoStep.js` 851; `waitWording.js` 274; `signin.js` 269 | raw unchanged | raw unchanged | 0 raw; in seven of them gzip −3 to +1 and brotli −15 to +2 (`invitationClient`, `pdfImport`, `PdfPagePicker`, `projectsClient`, `signInClient`, `twoStepClient`, `Warning.es`), from the changed hashed names of the chunks they import |
+| **JavaScript total** | **34 files, 2,067,125 / 618,738 / 510,176** | **39 files, 2,070,303 / 619,828 / 510,805** | **+3,178 / +1,090 / +629** |
+
+Counting the rows: 22 changed or new (17 changed, 5 new) and 17 the same raw size make 39 after; 17 + 17 make 34 before.
+
+**Net change.**
+
+- **CSS:** −15,191 bytes raw (−8.1%), −1,996 gzip (−4.9%), −1,638 brotli (−4.7%). Every page bundle shrank. `index.css` lost 438 bytes raw and 28 gzip but gained 69 brotli, because it now holds `components.css` (3,634 bytes once minified into `index.css`, spec 1; the source file is 5,173 bytes) as well as the deletions from the account menu, sign-in and reset notice.
+- **JavaScript grew:** +3,178 bytes raw (+0.15%), +1,090 gzip (+0.18%), +629 brotli (+0.12%). The five new shared chunks add 3,175 bytes raw. Six chunks grew: `AdministrationPage.js` (+3,286), `index.js` (+1,179, which holds `ModalDialog`, `Field`, `focusable.js` and `useFocusOnMount` for the session-ended dialog, the account menu and sign-in), `TwoStepOffer.js` (+171), `CreateProjectForm.js` (+106) and `ProjectPage.js` (+70), mostly by the longer class strings, and `designReport.js` (+1). Eleven chunks shrank, by 4,810 bytes raw in all, mostly the pages whose copies were replaced (`TwoStepRequiredDialog.js` most, −1,755). Raw: +3,175 new, +4,813 in the six that grew, −4,810 in the eleven that shrank: +3,178.
+- Story 1.21 adds no dependency, so no third-party chunk changed.
+
+**The static check** (story 1.20's `static-check.mjs`, for its errors and its CSS size table; D-12 step 6):
+
+```
+node qa/style-equivalence/static-check.mjs --before <css of 8edcf38> --after <css of this tree> --json <scratch>/static.json
+SUMMARY files 9, entries compared 7558, differences 11880, errors 0, prototype variables equal 5 of 5
+```
+
+- No `ERROR` line: no `@import` after a rule, no undefined `var()`. The five prototype variables are equal.
+- Its size table gives the CSS figures above, file by file and in total.
+- As in specs 6 and 8, the check lists by position, so the net was taken from its JSON as a multiset (`file | at-rules | selector | property | value`, before against after). **Only before: 638** (`index` 142, `SetupPage` 41, `TwoStepRequiredDialog` 33, `account` 90, `invitation` 121, `AdministrationPage` 155, `CreateProjectForm` 31, `ProjectsPage` 9, `ProjectPage` 16): spec 8's 638, bundle by bundle. **Only after: 120**, all in `index`: 119 `.ui-` entries (spec 1) and `.account-panel .signout-warning-heading:focus-visible | outline-offset | 3px`, the exception.
+- The 638 entries and the 527 source declarations of the deletion check below count different things. The static check writes one entry per selector and per declaration, after the minifier: a deleted declaration in a rule with several selectors counts once per selector, and `inset:0` counts four times. Specs 6 and 8 tied the 638 to the source, bundle by bundle, on that basis.
+
+### The diff (`git diff --stat 8edcf38..HEAD -- site-studio/src`)
+
+`48 files changed, 898 insertions(+), 1078 deletions(-)`:
+
+- 13 stylesheets: the 13 Epic 1 stylesheets, no other;
+- 25 JSX files: the Epic 1 screens of `src/admin/`, `src/account/` and `src/projects/`, `AccountMenu.jsx` and `main.jsx`;
+- 10 new files: `src/theme/components.css` and the nine files of `src/ui/`.
+
+**No prototype file changed** (criterion 15): none of the 16 prototype stylesheets of story 1.20's D-9 list (`styles.css` to `dori.css`), no prototype screen, Every changed file in `site-studio/src` is in `src/admin/`, `src/account/`, `src/projects/` or `src/ui/`, or is `src/theme/components.css`, `AccountMenu.jsx`, `account-menu.css` or `main.jsx`: Epic 1's or the story's own. `tokens.css` is unchanged. Outside `src`, `git diff --name-status 8edcf38..HEAD -- site-studio` lists 39 more files: 26 in `browser-tests/`, 7 in `qa/`, 5 in `tests/`, and `AGENTS.md`. They are tests, tools and guidance; the prototype's stylesheets, classes, focus rule and screens are all in `src`.
+
+**The Epic 1 stylesheets changed only by deletions.** `git diff --stat` shows insertions in every one, because the files hold one rule per line and a line that loses a declaration is counted as one line out and one line in. So each file was checked by a script (kept in the scratchpad): it reads the file at `8edcf38` and at `HEAD` into comments and rules (with their `@media` context), and requires every item of the new file to match, in order, an item of the old one: a comment word for word, or a rule with the same context and selector whose declarations are the old ones with some removed.
+
+| File | Rules | Declarations removed | Not a deletion |
+|---|---|---:|---|
+| `admin/signin.css` | 48 → 36 | 65 | — |
+| `admin/setup.css` | 35 → 29 | 35 | — |
+| `admin/resetNotice.css` | 6 → 4 | 11 | the reworded comment (spec 6, deferred R7) |
+| `account-menu.css` | 53 → 40 | 40 | `.account-panel .signout-warning-heading:focus-visible{outline-offset:3px}`, the exception |
+| `account/twoStepRequired.css` | 15 → 10 | 25 | the reworded comment (spec 6, deferred R7) |
+| `account/account.css` | 69 → 57 | 73 | — |
+| `admin/invitation.css` | 80 → 65 | 102 | — |
+| `admin/administration.css` | 163 → 135 | 82 | — |
+| `admin/activity.css` | 39 → 34 | 22 | — |
+| `admin/settings.css` | 38 → 34 | 18 | — |
+| `projects/projects.css` | 17 → 11 | 31 | — |
+| `projects/projectsList.css` | 28 → 25 | 9 | — |
+| `projects/project-page.css` | 20 → 16 | 14 | — |
+| **All** | **611 → 496** | **527** | **3** |
+
+- 611 rules is `brownfield.md` section 1's count. 116 were deleted: 34 left empty in spec 6, 14 in spec 8, and the 68 focus rules. One was added, the exception: 611 − 116 + 1 = 496.
+- 527 declarations = 411 moved (spec 6's 297 and spec 8's 114, section 4's 405 and the preamble's six) + 116, the declarations of the 68 focus rules at `8edcf38` (counted by the same script).
+- The three items that are not deletions are exactly the exception line and the two reworded comments.
+
+### The helper calls (criterion 11)
+
+`expectSharedClasses` is called 28 times in 22 browser files, each in desktop Chromium only (`if (testInfo.project.name === "chromium")`), plus its own self-test (`shared-classes.spec.mjs`, eleven cases):
+
+| File:line | Screen | Scope | Spec |
+|---|---|---|---|
+| `signin.spec.mjs` 165 | the sign-in page | page | 6 |
+| `session-in-place.spec.mjs` 300 | the session-ended dialog | `[data-testid="session-ended"]` | 6 |
+| `second-step.spec.mjs` 145 | the second-step page | page | 6 |
+| `setup.spec.mjs` 79 | the set-up page | page | 6 |
+| `invitation.spec.mjs` 443 | the invitation page | page | 6 |
+| `recover.spec.mjs` 255 | the recovery page | page | 6 |
+| `reset-page.spec.mjs` 210, 277 | the reset page; the reset notice | page; `.reset-notice` | 6 |
+| `users-invite.spec.mjs` 158 | the invite panel | `.invite-panel` | 6 |
+| `two-step.spec.mjs` 327 | My account | `.my-account-panel` | 6 |
+| `two-step-required.spec.mjs` 237, 369 | the required dialog; the offer | `dialog.two-step-modal-backdrop` | 6 |
+| `account.spec.mjs` 930 | the account menu open | `.account-menu` | 6 |
+| `pending-input.spec.mjs` 332, 462 | the pending bar; the sign-out warning | `.pending-notice`; `.signout-warning` | 6 |
+| `administration.spec.mjs` 205 | Users | page | 8 |
+| `users-links.spec.mjs` 265 | Users with unused links | page | 8 |
+| `user-detail.spec.mjs` 283 | a user's detail | page | 8 |
+| `user-detail-security.spec.mjs` 295 | the detail with the reset link panel | page | 8 (departure 3) |
+| `admin-projects.spec.mjs` 285 | Administration Projects | page | 8 |
+| `project-members.spec.mjs` 273 | a project's members | page | 8 |
+| `activity.spec.mjs` 369 | Activity | page | 8 |
+| `settings.spec.mjs` 312, 689 | Settings; the Remove key dialog open | page; `except: ['.settings-dialog']` (D-10) | 8 |
+| `projects.spec.mjs` 437, 541 | the projects list; the create form | page | 8 |
+| `project-page.spec.mjs` 88, 211 | the prototype workspace; the project page's own frame | `within: '.account-menu'`; page | 8 |
+
+Every screen in spec 6's and spec 8's lists has its call, and no call is missing, so nothing fell under Ask First. Each converted dialog and panel is covered: the session-ended dialog, the required dialog and the offer, My account, the invite panel and the Remove key dialog (with its D-10 exception). The calls ran in builds 6 and 8 (spec 8's calls on this very tree); in this build only `signin.spec.mjs` 147 ran, for the planted case.
+
+### The guards
+
+| Guard | On the finished tree | Planted |
+|---|---|---|
+| The style test's focus case (`tests/style-tokens.test.mjs`, kind 8) | passes in `npm test`; `FOCUS_LISTED` is empty; only the exception is allowed | fails on a focus rule in `project-page.css` (above); also shown in specs 1, 6 and 8 |
+| The import-order case | passes | shown in spec 1 |
+| The boundary test (`tests/ui-boundary.test.mjs`) | passes on the nine files of `src/ui/` | shown in spec 1 (seven breaks in a planted file); its reader cases run in `npm test` |
+| The pairs test (`tests/shared-class-pairs.test.mjs`) | passes; 74 screen classes in its `REQUIRED` table (spec 8's section says 77: departure 7), 16 named run-time places, 2 D-8 focus exceptions | fails on the account chip without `ui-chip` (above); also four cases in spec 8 |
+| `expectSharedClasses` | the 28 calls above | fails on a button without `ui-button` (above); its self-test's eleven cases |
+| The comparers | 0 differences | each reports a planted difference (above); 55 cases in `tests/style-equivalence-comparers.test.mjs` |
+
+### The review question of CA-66
+
+**Each shared part's uses** (files importing it, in `site-studio/src`):
+
+| Part | Uses |
+|---|---|
+| `Field` | 8 files: `SignInPage.jsx`, `SetupPage.jsx`, `InvitationPage.jsx` (each through a one-line wrapper with its screen's classes), `TwoStepSetup.jsx` (`PasswordField`, `CodeField`), `MyAccount.jsx` (`SecretField`), `NewPasswordForm.jsx`, `InvitePanel.jsx`, `RecoverPage.jsx` |
+| `Message` | 7 files: `SignInPage.jsx`, `SetupPage.jsx`, `InvitationPage.jsx`, `InvitePanel.jsx`, `RecoverPage.jsx`, `ResetPasswordPage.jsx`, `TwoStepSetup.jsx` (`Alert`) |
+| `CardPage` | 4 files: `InvitationPage.jsx`, `RecoverPage.jsx`, `ResetPasswordPage.jsx`, `SetupPage.jsx` |
+| `ModalDialog` | 2: `main.jsx` (the session-ended dialog) and `TwoStepRequiredDialog.jsx` (`AccountModal`, itself used twice: the required dialog and the offer) |
+| `PanelDialog` | 2: `InvitePanel.jsx` and `MyAccount.jsx` |
+| `useFocusOnMount` | 9 files, 18 calls: `AccountMenu.jsx`, `SignInPage.jsx`, `SetupPage.jsx`, `InvitationPage.jsx`, `ResetPasswordPage.jsx`, `MyAccount.jsx`, `TwoStepSetup.jsx`, `InvitePanel.jsx`, `CreateProjectForm.jsx` |
+| `usePageTitle` | 8 files, 9 calls: `SignInPage.jsx` (two), `SetupPage.jsx`, `InvitationPage.jsx`, `RecoverPage.jsx`, `ResetPasswordPage.jsx`, `AdministrationPage.jsx`, `ProjectsPage.jsx`, `ProjectPage.jsx` |
+| `copyText` | 3: `TwoStepSetup.jsx` 124, `InvitePanel.jsx` 266, `ResetLinkPanel.jsx` 34 |
+| `focusable.js` (not a CA-63 part: the one list) | 2: `ModalDialog` and `PanelDialog` |
+
+Every part has two or more uses.
+
+**Each option's use** (beyond the page's classes, content and refs, which every use passes):
+
+| Part | Option | Used by |
+|---|---|---|
+| `Field` | `hintAfterError` | set-up (`SetupPage.jsx` 17): one use, as `shared-components.md` names |
+| `Field` | `describedBy` | `SecretField` (`MyAccount.jsx` 251), whose caller passes the rules list's id for the new password (353). `shared-components.md` also names the invitation's rules list, but that field is not a drop-in and keeps its markup (review A1), so one use remains (departure 8) |
+| `usePageTitle` | `bodyClass` left out | `ProjectPage.jsx` 110 (its body class has its own conditional effect) |
+| `usePageTitle` | `enabled` | `SignInPage.jsx` 75 and 138 (off inside the session-ended dialog); `ProjectPage.jsx` 110 (on once the name is known) |
+| `ModalDialog` | `labelledBy` / `label` | `labelledBy`: the session-ended dialog (`main.jsx` 299) and the required dialog (`TwoStepRequiredDialog.jsx` 176); `label`: the offer (80) |
+| `ModalDialog` | `resumeOnClose` | the session-ended dialog (`main.jsx` 300, `closingSignedIn`): one use |
+| `ModalDialog` | `onClosed` | `main.jsx` 301 (focus back on the element focused before, if still connected) and `TwoStepRequiredDialog.jsx` 64 (the page heading when `closingDone()` says so) |
+| `PanelDialog` | `onRequestClose` | the invite panel (`onClose`) and My account (`close`, which refuses while a request runs) |
+| `PanelDialog` | `onResume` | My account (`MyAccount.jsx` 962, its reload): one use, as `shared-components.md` names |
+
+No part has an option that nothing passes.
+
+**Page data in a ref or module state.** None. Read in the nine files:
+
+- **Module level:** the only binding is `FOCUSABLE`, a constant string (`focusable.js`). The boundary test fails on any module-level `let`, `var` or mutable container, and passes.
+- **State hooks:** none (`useState`, `useReducer`, `useContext`, `useSyncExternalStore`); the boundary test's list of allowed uses is empty.
+- **`Field`, `Message`, `CardPage`, `copyText`:** hold nothing. `copyText` keeps no result; each page keeps its own copy state.
+- **`useFocusOnMount`:** the ref it returns points at the element the page puts it on.
+- **`usePageTitle`:** the title it replaced, in its effect's closure, to put back on leaving (mechanics, CA-64).
+- **`ModalDialog`:** `element` (its `<dialog>` node), `layer` (the layer handle), `live` (whether it is still mounted, so a browser-forced close reopens it only while mounted), `previous` in the effect's closure (the element focused before it opened, handed to `onClosed`), and `resumeOnCloseNow` and `onClosedNow` (the page's latest two functions, so it never calls a stale one). The dialog's open state is the `<dialog>` element's own.
+- **`PanelDialog`:** `panel` (its node), `layer` (the layer handle), and `onRequestCloseNow` and `onResumeNow` (the page's latest two functions, so the key listener is registered once).
+
+So the shells hold what the spec expected (the layer handle, the dialog's open state, the element focused before opening) and, beyond that list, only these mechanics: the DOM node refs, `live`, and refs to the page's latest handler functions. A function the page passes is not page data: the shells call it and keep none of what it returns. One return value is read: at close, `ModalDialog` hands `resumeOnClose()`'s answer (`true` or not) to `layer.close({ resume })`, as the page asks (`ModalDialog.jsx` 46). Neither shell closes itself or moves focus on close: `ModalDialog` ignores Escape and calls `onClosed` when the page unmounts it; `PanelDialog` calls `onRequestClose` on Escape and the page decides.
+
+### `qa/style-equivalence/README.md`
+
+No correction was needed. Checked against the tools and the tree: the file table (every file in the folder is listed); the 47 states and the note on states 30, 31 and 46; the masking kinds; the forced kinds and the four combinations; the five deny rules (`expected-ui-classes.json` has 5, with 97 `rules`); the properties `compare-computed.mjs` refuses to leave out; `leave-out.txt` "empty so far" (it has no entry); the five capture constants `check-no-secrets.mjs` reads; the v2 base paragraph. The file is unchanged.
+
+### Departures from the frozen documents
+
+None of the frozen documents was changed. Each departure below is recorded here, as the orchestrator asked; "orchestrator" means Claude, accepted on Kevin's instruction, on the date given, which Kevin may overrule.
+
+| # | Departure | Where | Why | Who ruled |
+|---|---|---|---|---|
+| 1 | Two existing browser assertions changed, against SPEC.md's "assertions unchanged" and its Never list | `signin.spec.mjs`: the set-up finished link's exact `outerHTML` now includes `class="ui-focus-ring"`; `pending-input.spec.mjs`: the helper `drawnOverTrigger` returns the matched screen class (its expectations word for word) | each pinned a literal class string that the story's classes must change; each stays exactly as strict (spec 5's follow-up) | orchestrator, 2026-12-13 |
+| 2 | The ratchet's reader test in `tests/style-tokens.test.mjs` rewritten, beyond "ratchet lines" in the Code Maps of specs 6 and 8 | build 6 (its lookups moved to a listed file; the exception case); build 8 (`focusProblemsOf` takes a list; a synthetic list; a separate empty-list test) | the lookups threw once files left the list, and again once it emptied | orchestrator, 2026-12-13 |
+| 3 | `user-detail-security.spec.mjs` given the reset link panel's helper call, instead of `user-detail.spec.mjs` | spec 8 | no test in `user-detail.spec.mjs` shows the panel | orchestrator, 2026-12-13 |
+| 4 | Build 10 (capture fixes: the forced combinations, the deny list, `check-no-secrets.mjs`, the `password` and `app-address` masking, `tests/style-equivalence-comparers.test.mjs`) and the v2 base, added after the spec was frozen; specs 3 to 9 compare against the v2 base | `stories/10-capture-fixes.md`; spec 10's section | spec 2's review (forced combinations, B6; no comparer test, V1) and the secrets check, which found made-up passwords and the test address in the first base | orchestrator, 2026-12-12 |
+| 5 | Two guards added beyond the specs: `browser-tests/shared-classes.spec.mjs` (the helper's self-test, build 6) and `tests/shared-class-pairs.test.mjs` (build 8) | specs 6 and 8 | spec 1's matrix chose a throwaway helper test; reviews of specs 5 to 7 found that a dropped variant or kind class would fail no CI check | orchestrator, 2026-12-13 |
+| 6a | `copyText` wraps `writeText(…).then(…)` in `try`/`catch`, unlike `shared-components.md` section 6's code | `src/ui/copyText.js` (build 4), with a test of a `writeText` that throws at once (`users-invite.spec.mjs`) and two no-clipboard tests (`user-detail-security.spec.mjs`, `two-step.spec.mjs`) beyond spec 4's file list | a synchronous throw went to each page's fallback before build 3; build 3 left it for the orchestrator | no ruling is recorded: build 3 left it for the orchestrator (its report, open item 1); build 4 made it and recorded it in its section |
+| 6b | `shared-components.md` section 7 writes `closingDone.current?.()`; the code calls `closingDone?.()` | `TwoStepRequiredDialog.jsx` 64 (build 4) | the callers pass a function, as before build 4 | none: build 4 read the wording as the old ref's and recorded it |
+| 6c | States 30 and 31 show field errors without the alert; state 46 is the accept-failed alert, not the "cannot be checked" view | spec 2's state list, against `brownfield.md` section 7 | no form shows its field errors and alert at once; the danger-outline Try again is in the accept-failed alert | none: build 2 reported it to the orchestrator for the record |
+| 6d | `ui-focus-target` on elements the app never focuses: the two Activity `h2`s (build 7) and the four form `h1`s (build 5), which section 6 names | `ActivityPage.jsx`; the set-up, invitation and reset forms | section 6 list B names them; the class acts only on focus, so it is inert there (0 computed differences) | none needed: section 6 names them; build 7's session read it so for the Activity `h2`s |
+| 7 | Two figures in earlier sections are wrong: spec 5's gives the dialog and panel tokens as 86 (106 by spec 7's count and this build's; its total of 1,196 is right), and spec 8's says the pairs test's table holds 77 screen classes (it holds 74) | the sections of specs 5 and 8 (not edited) | counting slips, found by spec 7 and by this build's review | none: a correction of the record, not of code |
+| 8 | `Field`'s `describedBy` has one use, not the two `shared-components.md` section 1 names | `MyAccount.jsx` (`SecretField`) | the invitation's password field is not a drop-in (the same section's review A1), so it keeps its own markup | found in this build; follows from D-5 (a) |
+| 9 | State 35 is reached by an empty submit of the invite panel that no existing test makes, against D-12's "each reached as the screen's existing browser file reaches it" | the capture file, state 35 (spec 2) | no browser test submits the panel empty | build 2, recorded in its state table |
+| 10 | The moved declarations were deleted by throwaway scripts kept outside the repository | specs 6 and 8 | story 1.20's D-13 exception, extended to these thirteen files; each result was checked by an independent rebuild from `8edcf38` | orchestrator, 2026-12-13 |
+| 11 | A `uuid` masking kind (spec 2) and the `password` and `app-address` kinds (spec 10), beyond D-12 step 2's list of examples | the capture file | the control showed server ids varying; the secrets check found secrets in the first base | within D-12 step 2's rule (values that are secrets or differ between runs); builds 2 and 10 |
+| 12 | The control was made fresh from `8edcf38` and compared with the kept v2 base, not a kept control | this build | no control capture was kept | orchestrator, 2026-12-13 (this build's brief) |
+| 13 | No implementation subagent; the build session ran and wrote everything | this build, against `bmad-build` step 3's dispatch | every step is a capture, comparison, plant or measurement, which the brief gives to the build session; the writing was not delegated | this build, under the brief |
+| 14 | Sprint status not synced by `bmad-build` steps 3 and 5, and nothing written to `deferred-work.md` by step 4, in every build | every build | each brief forbids those files | orchestrator, in each brief |
+
+### Each criterion (`acceptance-trace.md`)
+
+"Shown" means a check ran on this tree, or on a tree whose difference from it cannot reach what the criterion is about, and passed. "In part" says what is missing. Nothing is "not shown".
+
+| # | Criterion (short) | Evidence | Verdict |
+|---|---|---|---|
+| 1 | `components.css` defines the `ui-` classes from tokens; imported right after the token file | `src/theme/components.css` equals `class-map.md` section 1's block (`diff`, this build); the import-order case and the `components.css` assertion pass in `npm test` (`ℹ pass 1206`); every class it defines is on some element in the capture (the token table above) | shown |
+| 2 | All focus styling on classes in that file (2 px ring, 4 px target, none after a click); the one exception | `FOCUS_LISTED` is empty and the focus case passes; a planted focus rule fails (this build, and specs 1, 6, 8); the deletion check above finds the exception as the only new rule; forced `focus,focus-visible` and `focus` comparisons at 0 differences (4,232 forced records) | shown |
+| 3 | `src/ui/` holds the eight parts, each replacing repeated code, with only the options used | the nine files; spec 3's and 4's "copies converted" and "copies kept"; the uses and options tables above (every part has two or more uses; every option is passed) | shown |
+| 4 | Shared parts carry generic mechanics only; the page owns every business rule | the boundary test passes (imports only `react`, `react-dom`, `src/ui/`, `modalLayer.js`, `BrandMark.jsx`); the review question above | shown (the boundary test cannot see what a ref holds, limit 5; the review answers it) |
+| 5 | No business or page data; neither dialog closes itself; `PanelDialog` asks the page on Escape, `ModalDialog` ignores it; focus on close stays with the page | the boundary test; the review question above; D-16's Escape and focus-on-close tests (spec 4's coverage table), run in build 4 in both projects; the session-ended and two-step-required files last ran in build 6 (both projects), the invite panel's and My account's in build 8 on this tree | in part: `session-in-place.spec.mjs` and `two-step-required.spec.mjs` did not run on this tree. The dialog code and those two test files are unchanged since build 6's merge `c501945` (`git diff c501945 HEAD` on `main.jsx`, `src/account/`, `src/ui/`, `AccountMenu.jsx`, `account-menu.css`, `InvitePanel.jsx`, `SignInPage.jsx`, `src/theme/` and the two files: empty), but the pages behind them changed in builds 7 and 8. CI runs them on the pull request |
+| 6 | A part is shared only where several screens repeat it, with only the options they use | `class-map.md` section 2's counts; the uses and options tables above; the one-use options (`hintAfterError`, `resumeOnClose`, `onResume`, `label`, `describedBy`) are the ones `shared-components.md` names under D-5 (a) | shown |
+| 7 | Every button, field, chip, panel, notice, alert and dialog of 1.2–1.15 and the account menu uses its shared class and component; screens keep only size, placement, layout and the two colours; no class removed or renamed | `compare-dom --expect` at 0 differences (no class removed, only mapped `ui-` tokens added); the pairs test passes and its plant fails; the 28 helper calls; specs 6 and 8's independent rebuilds of the 13 stylesheets from section 4, and this build's deletion check; the listed exceptions (D-3 residuals, D-5's kept copies, D-7, D-8, D-10) | shown, with the listed exceptions. The four unseen classes are checked statically by the pairs test, not by a capture. Whether the helper calls pass on this tree is criterion 20's question |
+| 8 | `site-studio/AGENTS.md` states rule 17 | its "## Shared parts" section (line 17), D-18's text (spec 1) | shown |
+| 9 | The style test fails on an outline in a `:focus` or `:focus-visible` rule outside `components.css`, apart from the prototype list and the exception | planted in `project-page.css` (this build): fails naming file, line and selector; specs 1, 6 and 8 | shown |
+| 10 | The `src/ui/` test fails on a foreign import, a network or storage call, a module-level mutable binding, or an unlisted state hook | spec 1's planted file (seven failures, each named); passes on the nine real files (`npm test`); its reader cases run in `npm test` | shown (planted in spec 1 only, before `src/ui/` existed) |
+| 11 | A browser helper fails when a visible button, text field, select or dialog lacks its class; each converted screen's tests call it in desktop Chromium | planted here: `"button.ui-button-primary \"Sign in\" lacks ui-button"`; the self-test's eleven cases (builds 6 and 8); the 28 calls above, complete against specs 6 and 8 | shown (the calls exist and the helper fails when it should; whether each call passes on this tree is criterion 20's question: spec 8's calls ran on it, spec 6's last ran in build 6) |
+| 12 | Inside the dialogs, only the listed differences; only the invite panel's trap changes what a user can do | spec 4's "deliberate differences" and coverage table; the invite panel's focus-brought-back test passed on the base and after (build 4, both projects); the DOM and accessibility comparisons at 0 in every dialog state | in part: as criterion 5, the session-ended and two-step-required dialog tests did not run on this tree |
+| 13 | Every focus ring shows at the same offset for keyboard users and hides after a click | forced `focus,focus-visible` and `focus` at 0 differences in all 47 states; D-8's three listed and denied by the comparer's deny rules | in part: two elements no state shows (`setup-finished-link`; the members' standard-user area, `ProjectMembers.jsx` 491 at `8edcf38`) are checked by their class (the `outerHTML` assertion and the pairs test's focus rule) and the class's rule, not by a comparison |
+| 14 | No status chip component; chips get `ui-chip` and keep their colours | no chip component in `src/ui/`; `ui-chip` on 142 elements; the computed comparison at 0 shows the colours unchanged; class-map section 4 keeps the colours on the screen rules, and specs 6 and 8 checked each file against it | shown |
+| 15 | The prototype's classes, focus rule and screens untouched | `git diff --stat 8edcf38..HEAD -- site-studio/src`: no prototype file (above) | shown |
+| 16 | Nothing changes apart from the approved exception; sizes stay on each screen's class | criteria 18 to 20 together; the deletion check (only moved declarations and focus rules left the screens) | in part: as criteria 19 and 20 |
+| 17 | The states captured per screen, at 1280 and 390 px, in desktop Chromium | 47 states (spec 2's table and the README); coverage's list of what no state shows, each with the browser test that covers it (spec 2) | shown |
+| 18 | A DOM and accessibility-tree comparison: same elements, roles, names and ARIA attributes, apart from added `ui-` classes | `compare-dom.mjs --expect`: `differences 0, errors 0`, all 47 states, both widths; the control at 0; a planted token reported | shown |
+| 19 | A computed-style comparison of every element, with pseudo-elements and `::backdrop`, hover, focus-visible, disabled, busy and invalid forced | `compare-computed.mjs`: `differences 0, errors 0`, 94 state files, 4,232 forced records; the control at 0; a planted forced-hover change reported | in part: six forced-attribute selectors reach no state, so those six buttons' busy looks were checked by hand from the built CSS (specs 6 and 8), not compared; so were the five status paragraphs no state shows with text |
+| 20 | The existing browser tests pass with assertions unchanged; dialog tests added; the invite panel bringing back focus | D-16's tests (spec 4); each build's browser files in both projects; two assertions changed by ruling (departure 1) | in part: the whole browser suite has not run on this tree (CI runs it on the pull request); intermittent WebKit failures were recorded in builds 4, 5 and 8 (known limits); two assertions changed, by ruling |
+| 21 | The size of the built CSS and JavaScript before and after, raw and compressed | the size table above | shown |
+
+**Open for the orchestrator.** Six criteria are shown in part: 5, 12, 13, 16, 19 and 20. Three of them (13, 16, 19) are this spec's own. No one accepted these gaps in this build; each closes, or stays open, on the orchestrator's ruling. For 5, 12, 16 and 20 what is missing is the whole browser suite on this tree, which CI runs on the pull request. For 13 and 19 it is the elements and buttons no state shows, which were checked by class and by hand.
+
+### Known limits
+
+1. **Looks no captured state shows**, and how each was checked instead:
+   - **Busy looks of six buttons** (spec 2: six `FORCED SELECTOR` entries reach no state). The four "cannot be checked" Try again buttons (`ui-button-busy-fill`) were checked by hand from the built CSS in spec 6; Activity's Show older entries and a Settings group's Reload (`ui-button-busy-dim`) in spec 8. No browser test asserts a busy look.
+   - **The five status and alert paragraphs** (`projects-form-alert`, `projects-status`, `activity-status`, `projects-admin-status`, `project-members-status`): only Settings' status line (state 41) shows a `ui-notice`. Checked by hand from the built CSS in spec 8; their classes read in the code in spec 7; the pairs test requires them.
+   - **`project-page-button`** and the standard user's projects link: checked by hand in spec 8; `project-page.spec.mjs` "Load fails" runs the helper on the button.
+   - **Coverage's unseen items** (`account-error`, `activity-note`, `invite-projects-note`, `project-page-button`; `setup-finished-link`, the members' standard-user area): each covered by the browser test spec 2 names, and statically by the pairs test.
+   - **Activity's failed chip** (`activity-mark-failed`): no state shows it; its class read in the code (spec 7).
+   - **Set-up's alert**: states 30 and 31 cannot show it with the field errors; covered by `setup.spec.mjs`'s refusal tests (spec 2).
+2. **What CI does not check** (build 8's leftover note 3): focus classes on elements focused only through a ref (a heading with no `tabIndex`); anything a component renders into a container from another file; `ui-field-control` and `ui-choice` on bare inputs and selects, which only the browser helper checks, in Chromium. The capture and its comparers are not CI checks (the CI guard keeps them out).
+3. **Intermittent WebKit failures**, none in a file the failing test's build changed, each reported with its count:
+   - `invitation.spec.mjs:304`: once in build 4's full run; 39 further runs passed.
+   - `session-in-place.spec.mjs:1816`: once in build 5 (a `page.goto` timeout); 10 of 10 re-runs passed.
+   - `users-invite.spec.mjs:229`: once in build 8's first full run; 10 of 10 isolated runs passed, and it passed in the second full run.
+   - `activity.spec.mjs:582`: 1 of 10 on build 8's tree (this tree), and 2 of 10 at `fe18a97`, before it; the same WebKit date-fill symptom.
+   - Also recorded, as local server or socket failures before any converted code ran: build 3's `session-in-place.spec.mjs:1373` (chromium, a chunk failed to load) and `setup.spec.mjs:66` (webkit, "Could not connect to server"); build 7's first capture run (`net::ERR_NO_BUFFER_SPACE`), run again.
+4. **The whole browser suite was not run locally** in any build; CI runs it on the story's pull request (Kevin's standing rule). This build ran no browser file except the capture, the control capture and the planted `expectSharedClasses` case (`signin.spec.mjs` 147, three runs: two planted, one after the revert).
+5. **The comparisons run in desktop Chromium at 1280 and 390 px only** (limits 1 and 7 of `decisions.md`); WebKit is covered by the browser tests.
+6. **The DOM comparison does not see event handlers** (limit 4): a behaviour change inside a shell shows only in the browser tests and in review.
+
+### Review and the patch round
+
+Three layers were started with `model: opus` and effort medium: Blind Hunter (B1–B12), Edge Case Hunter (E1–E3) and Verification Gap (no gap; V1–V7 under "other findings"). They reviewed the diff against this build's start, `56d4202`, and were asked to check the section's claims against the earlier sections, the tree and the kept logs. Each reported Opus 5.5. Two could not see their effort; one saw a value of 10, which names no level. Every finding has a row in the spec's Review Triage Log.
+
+The reviewers re-derived most of the numbers on their own: the size table and its sums, the static check's 638 and 120, the deletion check's table, the 28 helper calls, the part uses, and the plant and comparer lines. They found them right.
+
+One patch round, made by the build session (the section is its own writing):
+
+- the pairs test holds 74 screen classes, not 77 (spec 8's figure, recorded as departure 7);
+- file:line references the tools print at `8edcf38` are now marked;
+- which quoted lines were kept as logs and which were read from the console;
+- the 638 against 527 reconciled, and `components.css`'s minified size named;
+- criterion 15's scope sentence, with the 39 changed files outside `src`;
+- the open "in part" criteria listed for the orchestrator;
+- departures 6a to 6d each say who ruled, or that no one did;
+- the six chunks that grew, and the three assets not measured;
+- the 594 more attributes compared explained;
+- the comparer paths not planted here;
+- `ModalDialog` reads `resumeOnClose()`'s answer;
+- criterion 19 is now "in part", and 7, 11 and 14 cite what they rest on.
+
+Rejected: V6, the scratch deletion-check script reading a wrong path as an empty file. The script is not in the repository, and the recorded run has non-zero counts for every file.
+
+The patch changed only this section. `npm run typecheck`, `npm test` and `npm run build` were run again afterwards (below).
+
+| Command, after the patch round | Result |
+|---|---|
+| `npm run typecheck` (`tsc -p tsconfig.json --noEmit`) | exit 0 |
+| `npm test` | `ℹ tests 1206`, `ℹ pass 1206`, `ℹ fail 0`, `ℹ skipped 0` |
+| `npm run build` | green (`✓ built in 12.39s`) |
