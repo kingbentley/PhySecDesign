@@ -1,6 +1,7 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { PROJECT_NAME_MAX, projectNameField } from '../../shared/projects.ts';
 import { PROJECTS_MESSAGES as TEXT, createProject } from './projectsClient.js';
+import { useFocusOnMount } from '../ui/useFocusOnMount.js';
 // The form's styles, so a load straight into Administration, which does not load the projects list,
 // draws it styled (story 1.12, D-4; review A5).
 import './projects.css';
@@ -43,7 +44,7 @@ export function Line({ line, role, className }) {
  */
 export function CreateProjectForm({ accountId, role, onCancel, onCreated, onUnsettled, onLateSuccess, onSessionLost, onAccountChanged, onCreationClosed }) {
   const fieldId = useId();
-  const field = useRef(null);
+  const field = useFocusOnMount();
   const [name, setName] = useState('');
   const [error, setError] = useState('');
   const [alert, setAlert] = useState(null);
@@ -54,7 +55,6 @@ export function CreateProjectForm({ accountId, role, onCancel, onCreated, onUnse
     live.current = true;
     return () => { live.current = false; };
   }, []);
-  useLayoutEffect(() => { field.current?.focus(); }, []);
 
   async function submit(event) {
     event.preventDefault();

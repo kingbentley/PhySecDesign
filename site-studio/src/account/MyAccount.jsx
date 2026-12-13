@@ -22,6 +22,8 @@ import {
   signOutOthers,
   signedOutOthersLine,
 } from './accountClient.js';
+import { Field } from '../ui/Field.jsx';
+import { useFocusOnMount } from '../ui/useFocusOnMount.js';
 import './account.css';
 
 // My account (S-29; story 1.5, spec 7, D-1; story 1.6, spec 6, D-18): a dialog from the account
@@ -243,18 +245,12 @@ function RuleIcon({ met }) {
 
 /** One of the password form's fields. */
 function SecretField({ id, label, autoComplete, value, onChange, error, inputRef, describedBy }) {
-  const errorId = `${id}-error`;
   return (
-    <div className="two-step-field">
-      <label htmlFor={id}>{label}</label>
-      <input
-        id={id} ref={inputRef} type="password" autoComplete={autoComplete} value={value}
-        onChange={(event) => onChange(event.target.value)}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={[error ? errorId : null, describedBy].filter(Boolean).join(' ') || undefined}
-      />
-      <FieldError id={errorId} error={error}/>
-    </div>
+    <Field
+      id={id} label={label} inputRef={inputRef} type="password" autoComplete={autoComplete} value={value}
+      onChange={(event) => onChange(event.target.value)}
+      error={error} describedBy={describedBy} className="two-step-field" errorClassName="two-step-field-error"
+    />
   );
 }
 
@@ -477,14 +473,13 @@ function SessionsSection({ account, onChanged, onUnsettled, onSessionLost, onWro
 
 /** "Make fresh recovery codes": the password and a current code (CAP-13). */
 function FreshCodesForm({ email, onCodes, onCancel, onSessionLost, onBusy }) {
-  const passwordRef = useRef(null);
+  const passwordRef = useFocusOnMount();
   const codeRef = useRef(null);
   const [values, setValues] = useState({ password: '', code: '' });
   const [errors, setErrors] = useState({});
   const [alert, setAlert] = useState(QUIET);
   const [sending, setSending] = useState(false);
   const inFlight = useRef(false);
-  useLayoutEffect(() => { passwordRef.current?.focus(); }, []);
 
   const change = (field) => (value) => {
     setValues((current) => ({ ...current, [field]: value }));
@@ -551,13 +546,12 @@ function FreshCodesForm({ email, onCodes, onCancel, onSessionLost, onBusy }) {
 
 /** "Turn off two-step verification": the password (CAP-7). */
 function TurnOffForm({ email, onOff, onCancel, onSessionLost, onBusy }) {
-  const passwordRef = useRef(null);
+  const passwordRef = useFocusOnMount();
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [alert, setAlert] = useState(QUIET);
   const [sending, setSending] = useState(false);
   const inFlight = useRef(false);
-  useLayoutEffect(() => { passwordRef.current?.focus(); }, []);
 
   async function submit(event) {
     event.preventDefault();
@@ -668,7 +662,7 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
   const headingId = useId();
   const sectionId = useId();
   const dialog = useRef(null);
-  const dialogHeading = useRef(null);
+  const dialogHeading = useFocusOnMount();
   const sectionHeading = useRef(null);
   const firstSection = useRef(null);
   // The two-step section's view: 'loading', 'failed', 'overview', 'setup', 'fresh', 'codes' or 'off'.
@@ -847,7 +841,6 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
 
   // Focus moves into the dialog in the same task that shows it (a layout effect): the dialog
   // appears after its code has loaded, not straight from the click.
-  useLayoutEffect(() => { dialogHeading.current?.focus(); }, []);
   useEffect(() => { load(); }, [load]);
   // Try again after a failed first read: the first section's heading takes focus as it is drawn.
   useLayoutEffect(() => {

@@ -1,10 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { BrandMark } from '../BrandMark.jsx';
 import { isWellFormedInvitationSecret } from '../../shared/invitation.ts';
 import { ACCEPT_FIELDS, INVITATION_MESSAGES, readInvitation, submitAccept } from './invitationClient.js';
 import { ACCEPT_FIELD_MESSAGES, checkAcceptFields, invitedAsLine, ruleItems, signedInNotice } from './invitationRules.js';
 import { readTwoStepState } from '../account/twoStepClient.js';
 import TwoStepOffer from '../account/TwoStepOffer.jsx';
+import { CardPage } from '../ui/CardPage.jsx';
+import { Field as SharedField } from '../ui/Field.jsx';
+import { Message } from '../ui/Message.jsx';
+import { useFocusOnMount } from '../ui/useFocusOnMount.js';
+import { usePageTitle } from '../ui/usePageTitle.js';
 import './invitation.css';
 import '../account/account.css';
 
@@ -23,34 +27,8 @@ function headingAndDetail(message) {
   return { title: `${title}.`, detail: rest.join('. ') };
 }
 
-function useDocumentTitle() {
-  useEffect(() => {
-    document.body.classList.add('invitation-open');
-    const previous = document.title;
-    document.title = 'Invitation · Site Survey Design';
-    return () => {
-      document.body.classList.remove('invitation-open');
-      document.title = previous;
-    };
-  }, []);
-}
-
-// Focus moves that follow a reply or a newly shown view are layout effects, so focus has moved
-// before the person can start typing (story 1.5 spec 7: a passive effect can run after typing has
-// begun and lose keystrokes). Focus calls made straight in a handler stay as they are.
-function useFocusOnMount() {
-  const ref = useRef(null);
-  useLayoutEffect(() => { ref.current?.focus(); }, []);
-  return ref;
-}
-
 function Frame({ children }) {
-  return (
-    <div className="invitation-page">
-      <header className="invitation-brand"><BrandMark size={40}/><span>Site Survey Design</span></header>
-      <main className="invitation-card">{children}</main>
-    </div>
-  );
+  return <CardPage pageClassName="invitation-page" brandClassName="invitation-brand" cardClassName="invitation-card">{children}</CardPage>;
 }
 
 function RuleIcon({ met }) {
@@ -103,16 +81,8 @@ function CannotCheck({ onRetry, heading: title = 'The invitation cannot be check
   );
 }
 
-function Field({ id, label, error, inputRef, describedBy, ...rest }) {
-  const errorId = error ? `${id}-error` : null;
-  const described = [errorId, describedBy].filter(Boolean).join(' ') || undefined;
-  return (
-    <div className="invitation-field">
-      <label htmlFor={id}>{label}</label>
-      <input id={id} ref={inputRef} aria-invalid={error ? true : undefined} aria-describedby={described} {...rest}/>
-      {error && <p id={errorId} className="invitation-field-error">{error}</p>}
-    </div>
-  );
+function Field(props) {
+  return <SharedField className="invitation-field" errorClassName="invitation-field-error" {...props}/>;
 }
 
 /**
@@ -209,12 +179,12 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
       {session?.kind === 'signedIn' && (
         <p className="invitation-notice" data-testid="invitation-signed-in">{signedInNotice(session.name)}</p>
       )}
-      <div ref={generalRef} tabIndex={-1} role="alert" className={general.message ? 'invitation-alert' : 'invitation-alert invitation-alert-empty'}>
+      <Message messageRef={generalRef} className="invitation-alert" empty={!general.message}>
         {general.message && <span>{general.message}</span>}
         {general.retry && (
           <button type="button" className="invitation-retry" onClick={send} aria-disabled={sending ? true : undefined}>Try again</button>
         )}
-      </div>
+      </Message>
       <form className="invitation-form" noValidate onSubmit={submit}>
         {/* The email beside the new password, so a password manager saves the pair. */}
         <input type="email" name="username" autoComplete="username" value={invitation.email} readOnly hidden/>
@@ -255,7 +225,7 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
  * read answered (`null` while it has not, or `{ kind: 'unknown' }`): the page shows whatever it is.
  */
 export default function InvitationPage({ secret, session }) {
-  useDocumentTitle();
+  usePageTitle('Invitation · Site Survey Design', 'invitation-open');
   const wellFormed = typeof secret === 'string' && isWellFormedInvitationSecret(secret);
   // 'reopen', 'reading', 'unknown', 'updating', 'unusable' or 'form'.
   const [view, setView] = useState(() => (secret === null || secret === undefined ? { kind: 'reopen' } : wellFormed ? { kind: 'reading' } : { kind: 'unusable' }));

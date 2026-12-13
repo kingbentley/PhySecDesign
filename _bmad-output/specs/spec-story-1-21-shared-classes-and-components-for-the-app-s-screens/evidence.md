@@ -512,3 +512,125 @@ There was one patch round, made by the implementer (Sonnet 5.5):
 - the escaped forms of the made-up values;
 - more test cases;
 - README sentences.
+
+## Spec 3: Field, Message, CardPage, the two hooks and copyText
+
+Built on 2026-12-12 in the worktree `story-1-21-build-3-2a73c4`, on the branch `claude/story-1-21-build-3-2a73c4`, cut from `story/1.21` at `dc899e1` (specs 1, 2 and 10 merged). The implementer was Sonnet 5.5. The build session (Opus 5.5) ran every capture, comparison, browser run and check below, and read the diff copy by copy against `shared-components.md`. No stylesheet, server file, capture tool or comparer changed. The line numbers below are those at `8edcf38`; `src/` had not changed since, and each copy was found where the spec says.
+
+### The six parts (`site-studio/src/ui/`)
+
+`Field.jsx`, `Message.jsx`, `CardPage.jsx`, `useFocusOnMount.js`, `usePageTitle.js` and `copyText.js` follow `shared-components.md` sections 1 to 6. Each has a header comment naming story 1.21, K26 and the copies it replaces. `tests/ui-boundary.test.mjs` passes on them: `✔ src/ui/ imports only what a shared part may, makes no network or storage call, holds no state`.
+
+### Copies converted
+
+| Part | Copies (file:line at `8edcf38`) |
+|---|---|
+| `Field` | The local `Field` of `SignInPage.jsx` 53, `SetupPage.jsx` 12 and `InvitationPage.jsx` 106 is now a one-line module-level wrapper that passes the screen's classes, so the calls are unchanged. Set-up's wrapper sets `hintAfterError`, and its `code`, `installationName` and `name` calls (171, 172, 176) pass `type="text"`. `PasswordField` (`TwoStepSetup.jsx` 53), `CodeField` (68) and `SecretField` (`MyAccount.jsx` 245) wrap `Field` and keep their names, exports and props. `TwoStepSetup.jsx`'s `FieldError` (48) is removed. Inline copies: `NewPasswordForm.jsx` 134–144 (the confirm field; its now-unused `passwordAgainError` id key is removed, because `Field` makes the same id), `InvitePanel.jsx` 212–231 (email and name), and `RecoverPage.jsx` 67–80 (the code field, with `hintClassName="invite-hint"`) |
+| `Message` | `SignInPage.jsx` 586, `SetupPage.jsx` 167, `InvitationPage.jsx` 212 (the `<span>` and Try again stay inside), `InvitePanel.jsx` 247, `RecoverPage.jsx` 46 (`data-testid="recover-general"` passed through; the Sign in link stays inside), `ResetPasswordPage.jsx` 131, and `TwoStepSetup.jsx` 42 (`Alert`, now a wrapper that keeps its own focus effect) |
+| `CardPage` | The `Frame` of `InvitationPage.jsx` 47, `RecoverPage.jsx` 34, `ResetPasswordPage.jsx` 43 and `SetupPage.jsx` 36. Set-up's brand line reads the same as the others'. Each `Frame` is a one-line module-level component over `CardPage`, so the frame `InvitationPage.jsx` passes to `TwoStepOffer` is never created inside a render |
+| `useFocusOnMount` | The definitions in `SetupPage.jsx` 51, `InvitationPage.jsx` 41 and `ResetPasswordPage.jsx` 37 are removed and the hook is imported instead. Inline copies: `AccountMenu.jsx` 34, `SignInPage.jsx` 103, `MyAccount.jsx` 487, 560 and 850, `TwoStepSetup.jsx` 173, `InvitePanel.jsx` 263, and `CreateProjectForm.jsx` 57. No layout effect, including one inside a custom hook, sits between a ref's old `useRef` and its old effect, so layout effects run in the same order |
+| `usePageTitle` | The `useDocumentTitle` of `SignInPage.jsx` 40 (both calls, with `enabled: !inDialog`), `InvitationPage.jsx` 26, `RecoverPage.jsx` 22 and `ResetPasswordPage.jsx` 23. The inline effects of `SetupPage.jsx` 201–209, `ProjectsPage.jsx` 75–83, `AdministrationPage.jsx` 149–152 with 156–162 (now one call), and `ProjectPage.jsx` 109–114 (the title only; its body-class effect at 117–121 stays) |
+| `copyText` | `InvitePanel.jsx` 265–277, `ResetLinkPanel.jsx` 24–36 and `TwoStepSetup.jsx` 129–142. Each still calls `setCopy('idle')` first, keeps its words and fallback, and handles `false` in the same handler, before any `await`. `TwoStepSetup.jsx` keeps its stale-attempt guard |
+
+### Copies kept, and why (from `shared-components.md`)
+
+- `InvitationPage.jsx` 222–243 and `NewPasswordForm.jsx` 112–133: the live password-rules list sits inside the field's wrapper, after the error, and `Field` does not render it (review A1).
+- `MyAccount.jsx` 205–221, the profile name field: an unsaved row sits between its lines, and it has three described-by ids. It still uses MyAccount's `FieldError` (`MyAccount.jsx` 72), so that `FieldError` stays; spec 5 adds `ui-field-error` to it.
+- Copies with a different shape:
+  - `CreateProjectForm.jsx` 119–128 (the hint and error come before the input);
+  - Settings' five fields and its own `FieldError` (`SettingsPage.jsx` 547–658 and 507);
+  - Activity's dates and selects (`ActivityPage.jsx` 432–466);
+  - the members' select (`ProjectMembers.jsx` 579–595);
+  - UserDetail's two inputs (846, 859).
+
+  Specs 5 and 7 add the shared classes to these by hand.
+- `SignInPage.jsx` 67, sign-in's `Shell`: it has a side panel, the installation name and `BrandMark size={44}`.
+- `InvitePanel.jsx` 100: it focuses `refs.current.email`, a member of a refs object the form fills, so the hook is not a drop-in.
+- The sixteen conditional focus effects (`brownfield.md` section 3.2) stay in their pages.
+
+### Commands run (in `site-studio/`)
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | clean (exit 0), before and after the patch round |
+| `npm test` | `ℹ tests 1190`, `ℹ pass 1190`, `ℹ fail 0`, `ℹ skipped 0`, before and after the patch round |
+| `npm run build` | green (`✓ built in 12.90s`). The patch round changed comments, one import's position and the added test. After a rebuild, all 50 files in `dist/client/assets` are byte-equal by SHA-256, so the capture below stands for the committed tree |
+
+### The capture and the comparisons (against the v2 base)
+
+Before use, the base copy gave 376 `OK` against its manifest. This tree was built and captured once into `.out/after-build3/`, which git ignores. `STYLE_CAPTURE_OUT` was set for that command only, and Playwright's output went to the session scratchpad. The run gave `42 passed (5.6m)` and 376 files.
+
+What the capture's log shows:
+
+- `FORCING PROVED` and `COMBINATION PROVED` were both printed.
+- No `FORCED WAIT TIMEOUT`, `ASSET` or `ERR_TOO_MANY_RETRIES` line.
+- The known 127 `CertificateUnknown` lines.
+- The same six `FORCED SELECTOR` entries that reach no state.
+- Every pinned mask count held; a count that differs fails its state.
+
+`leave-out.txt` is unchanged.
+
+| Check | Result |
+|---|---|
+| `check-no-secrets.mjs .out/after-build3` | `NO SECRETS 376 files, 43089121 bytes, 6 kinds checked` |
+| `compare-computed.mjs --before <v2 copy> --after .out/after-build3` (no leave-out file) | `SUMMARY states 94, elements 9244, forced files 94, forced records 4232, pseudo-elements 470, properties compared 4592077, left out (built in 58332, file 0), differences 0, errors 0` |
+| `compare-dom.mjs --before <v2 copy> --after .out/after-build3 --expect qa/style-equivalence/expected-ui-classes.json` | `SUMMARY states 94, elements 9244, attributes compared 18598, ui- class tokens added 400, left out 0, differences 0, errors 0` |
+
+The DOM files give the 400 added tokens:
+
+| Token | Added |
+|---|---:|
+| `ui-field` | 104 |
+| `ui-field-control` | 104 |
+| `ui-alert` | 64 |
+| `ui-focus-ring` | 64 |
+| `ui-field-error` | 26 |
+| `ui-panel` | 20 |
+| `ui-field-hint` | 18 |
+
+Every one is a class the parts render. They appear in 23 states: 01, 02, 03, 11, 12, 13, 14, 18, 24, 25, 26, 28, 29, 30, 31, 32, 33, 34, 35, 44, 45, 46 and 47.
+
+Attributes compared rose from 18,494 to 18,598 (+104). The inputs inside `Field` had no `class` attribute before; each now has one holding only `ui-field-control`. The comparer counts that as an added `ui-` token, not as a difference.
+
+The titles and body classes are equal in every state. That includes state 14, where the sign-in is drawn inside the session-ended dialog (`enabled: false`).
+
+### Browser files (one project at a time)
+
+The sixteen files of the spec's Verification ran by full path, with `--output` in the session scratchpad.
+
+| Project | Result |
+|---|---|
+| `chromium` | `376 passed`, `1 failed (49.6m)`. Re-run after the patch round, the failed test and `users-invite.spec.mjs` gave `10 passed (1.4m)` |
+| `webkit-iphone` | `360 passed`, `1 failed`, `16 did not run (40.2m)`. Re-run alone, `setup.spec.mjs` gave `17 passed (1.4m)` |
+
+The two failures:
+
+- **chromium, `session-in-place.spec.mjs:1373`**: it failed at its first `page.goto`, before the test reaches any converted code. The page snapshot showed the app's load-failure page ("The projects page could not be loaded"). A script chunk had failed to load from the local server, the kind of failure deferred item I8 describes.
+- **webkit-iphone, `setup.spec.mjs:66`**: `page.goto` failed with "Could not connect to server", and the file's other 16 tests did not run.
+
+The added test is `users-invite.spec.mjs` 355, "Copy with no clipboard API…". It passed on both projects; the chromium pass is the re-run, which includes the patch round's selection check after the second press. The test works like this:
+
+1. `addInitScript` removes `navigator.clipboard` before the page loads.
+2. After one press, the status line says how to copy by hand, and the link is focused and selected.
+3. A second press focuses and selects the link again.
+4. A `MutationObserver` on the status line sees no empty text between the two presses.
+
+### Review and the patch round
+
+Three layers were started with `model: opus` and effort medium:
+
+- Blind Hunter (B1–B12);
+- Edge Case Hunter (E1–E2);
+- Verification Gap (V1, plus two other findings).
+
+All three reported Opus 5.5. None could confirm its effort, and each thought it looked low. They reviewed the diff against `dc899e1`. Each finding has a row in the spec's Review Triage Log.
+
+There was one patch round, made by the implementer:
+
+- the copy handlers' comment;
+- `Field.jsx`'s header comment;
+- in `CreateProjectForm.jsx`, an import moved back above its neighbour's comment;
+- `AdministrationPage.jsx`'s citation of the review finding;
+- the added test: the unused fixture removed, and the selection checked after the second press.
+
+Nothing was written to `deferred-work.md`; the open items are in the build report.

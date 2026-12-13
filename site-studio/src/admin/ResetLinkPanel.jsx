@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { SECURITY_MESSAGES as TEXT, linkExpiryText } from './usersClient.js';
+import { copyText } from '../ui/copyText.js';
 
 // The reset link panel in a user's detail (story 1.11, spec 5; D-2, D-12, D-19), shown in the
 // Password section after Issue a reset link, as the invite panel's `InviteResult` shows an
@@ -21,18 +22,19 @@ export function ResetLinkPanel({ result, linkRef }) {
   // 'idle', 'copied' or 'failed': the status line says "Copied" or how to copy by hand.
   const [copy, setCopy] = useState('idle');
 
+  function copyFailed() {
+    setCopy('failed');
+    linkRef.current?.focus();
+    linkRef.current?.select();
+  }
+
   async function copyLink() {
-    // Cleared first, so each attempt's outcome is announced afresh.
+    // Cleared first, so a refused or successful copy is announced afresh; with no clipboard API the failure is set in the same handler, so it renders once.
     setCopy('idle');
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('No clipboard');
-      await navigator.clipboard.writeText(result.link);
-      setCopy('copied');
-    } catch {
-      setCopy('failed');
-      linkRef.current?.focus();
-      linkRef.current?.select();
-    }
+    const pending = copyText(result.link);
+    if (pending === false) { copyFailed(); return; }
+    if (await pending) setCopy('copied');
+    else copyFailed();
   }
 
   return (

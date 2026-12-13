@@ -7,6 +7,10 @@ import { SIGN_IN_FIELDS, createSecondStepRun, requestSignOut, submitSignIn } fro
 import { SECOND_STEP_FIELD_MESSAGES, checkSecondStepCode } from './secondStepRules.js';
 import { SIGN_OUT_NOT_CONFIRMED, SignOutWarning } from '../AccountMenu.jsx';
 import { postSessionChange } from '../sessionChannel.js';
+import { Field as SharedField } from '../ui/Field.jsx';
+import { Message } from '../ui/Message.jsx';
+import { useFocusOnMount } from '../ui/useFocusOnMount.js';
+import { usePageTitle } from '../ui/usePageTitle.js';
 import './signin.css';
 
 // The sign-in page (S-26, FR-67, story 1.3). Shown to anyone not signed in once an administrator
@@ -36,32 +40,8 @@ function checkFields(values) {
   return errors;
 }
 
-/** The page's title and body class; nothing in the dialog variant (story 1.6, spec 7a1). */
-function useDocumentTitle(title, { enabled = true } = {}) {
-  useEffect(() => {
-    if (!enabled) return undefined;
-    document.body.classList.add('signin-open');
-    const previous = document.title;
-    document.title = title;
-    return () => {
-      document.body.classList.remove('signin-open');
-      document.title = previous;
-    };
-  }, [title, enabled]);
-}
-
-function Field({ id, label, error, hint, inputRef, ...rest }) {
-  const errorId = error ? `${id}-error` : undefined;
-  const hintId = hint ? `${id}-hint` : undefined;
-  const describedBy = [errorId, hintId].filter(Boolean).join(' ') || undefined;
-  return (
-    <div className="signin-field">
-      <label htmlFor={id}>{label}</label>
-      <input id={id} ref={inputRef} aria-invalid={error ? true : undefined} aria-describedby={describedBy} {...rest}/>
-      {hint && <p id={hintId} className="signin-field-hint">{hint}</p>}
-      {error && <p id={errorId} className="signin-field-error">{error}</p>}
-    </div>
-  );
+function Field(props) {
+  return <SharedField className="signin-field" hintClassName="signin-field-hint" errorClassName="signin-field-error" {...props}/>;
 }
 
 function Frame({ installationName, children }) {
@@ -92,15 +72,14 @@ function DialogBody({ children }) {
  */
 export function SignInUnknown({ onRetry, variant = 'page' }) {
   const inDialog = variant === 'dialog';
-  useDocumentTitle('Sign in · Site Survey Design', { enabled: !inDialog });
-  const heading = useRef(null);
+  usePageTitle('Sign in · Site Survey Design', 'signin-open', { enabled: !inDialog });
+  const heading = useFocusOnMount();
   const [checking, setChecking] = useState(false);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  useLayoutEffect(() => { heading.current?.focus(); }, []);
   async function retry() {
     if (checking) return;
     setChecking(true);
@@ -156,7 +135,7 @@ function signedInInfo(result) {
  */
 export default function SignInPage({ installationName, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, pendingSignOut, variant = 'page' }) {
   const inDialog = variant === 'dialog';
-  useDocumentTitle('Sign in · Site Survey Design', { enabled: !inDialog });
+  usePageTitle('Sign in · Site Survey Design', 'signin-open', { enabled: !inDialog });
   const [values, setValues] = useState({ email: '', password: '' });
   // Which form is shown: the password form, or the second step asking for a code from the
   // authenticator app or a recovery code (story 1.5).
@@ -583,9 +562,9 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
   });
 
   const alert = (
-    <div ref={generalRef} tabIndex={-1} role="alert" className={general.message ? 'signin-alert' : 'signin-alert signin-alert-empty'}>
+    <Message messageRef={generalRef} className="signin-alert" empty={!general.message}>
       {general.message}
-    </div>
+    </Message>
   );
 
   if (view !== 'password') {
