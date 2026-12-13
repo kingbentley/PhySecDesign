@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { normalisePassword } from '../../shared/setup.ts';
 import { ACCEPT_FIELD_MESSAGES, ruleItems } from './invitationRules.js';
+import { Field } from '../ui/Field.jsx';
 
 // Story 1.11's new-password form (S-27; D-7), taken out of `ResetPasswordPage.jsx` unchanged so the
 // recovery page (story 1.13, spec 4; D-9) uses the same fields, rules, messages and button: New
@@ -57,7 +58,6 @@ export function NewPasswordForm({ email, idPrefix, onAttempt, onSubmit, onOutcom
     passwordError: `${idPrefix}-password-error`,
     rules: `${idPrefix}-rules`,
     passwordAgain: `${idPrefix}-password-again`,
-    passwordAgainError: `${idPrefix}-password-again-error`,
   };
 
   const change = (field) => (event) => {
@@ -131,17 +131,12 @@ export function NewPasswordForm({ email, idPrefix, onAttempt, onSubmit, onOutcom
           </ul>
         </div>
       </div>
-      <div className="invitation-field">
-        <label htmlFor={ids.passwordAgain}>New password again</label>
-        <input
-          id={ids.passwordAgain} type="password" autoComplete="new-password" required
-          ref={(element) => { refs.current.passwordAgain = element; }}
-          readOnly={sending} value={values.passwordAgain} onChange={change('passwordAgain')}
-          aria-invalid={errors.passwordAgain ? true : undefined}
-          aria-describedby={errors.passwordAgain ? ids.passwordAgainError : undefined}
-        />
-        {errors.passwordAgain && <p id={ids.passwordAgainError} className="invitation-field-error">{errors.passwordAgain}</p>}
-      </div>
+      <Field
+        id={ids.passwordAgain} label="New password again" type="password" autoComplete="new-password" required
+        inputRef={(element) => { refs.current.passwordAgain = element; }}
+        readOnly={sending} value={values.passwordAgain} onChange={change('passwordAgain')}
+        error={errors.passwordAgain} className="invitation-field" errorClassName="invitation-field-error"
+      />
       <button type="submit" className="invitation-button" aria-disabled={sending ? true : undefined}>
         {sending ? 'Setting…' : 'Set password'}
       </button>

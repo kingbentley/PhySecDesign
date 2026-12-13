@@ -5,6 +5,7 @@ import { AccountMenu, PendingNotice } from '../AccountMenu.jsx';
 import { PROJECTS_MESSAGES as TEXT, createdLine, readProjects } from './projectsClient.js';
 import { CreateProjectForm, Line } from './CreateProjectForm.jsx';
 import { LIST_PATH, currentPath, projectPath, replaceAddress } from './projectAddress.js';
+import { usePageTitle } from '../ui/usePageTitle.js';
 // The list page's own rules; the buttons and the form are styled by projects.css, which
 // CreateProjectForm.jsx imports (story 1.12, D-4).
 import './projectsList.css';
@@ -72,15 +73,7 @@ export default function ProjectsPage({
     return () => { live.current = false; };
   }, []);
 
-  useEffect(() => {
-    const before = document.title;
-    document.title = TEXT.title;
-    document.body.classList.add('projects-open');
-    return () => {
-      document.title = before;
-      document.body.classList.remove('projects-open');
-    };
-  }, []);
+  usePageTitle(TEXT.title, 'projects-open');
 
   // Story 1.15 (spec 4; ruling on review finding B1 / E2, 2026-12-11): set while a standard user's
   // create, refused because the installation no longer allows it, has the list read again; when a

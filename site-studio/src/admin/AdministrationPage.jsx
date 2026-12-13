@@ -14,6 +14,7 @@ import { ActivityPage } from './ActivityPage.jsx';
 import { ACTIVITY_MESSAGES } from './activityClient.js';
 import { SettingsPage } from './SettingsPage.jsx';
 import { SETTINGS_MESSAGES } from './settingsClient.js';
+import { usePageTitle } from '../ui/usePageTitle.js';
 import './administration.css';
 
 // Administration (S-30; story 1.10, spec 4; CAP-1, CAP-2; D-1, D-17, D-18). Shown by main.jsx's
@@ -146,20 +147,9 @@ export default function AdministrationPage({
     return () => { live.current = false; };
   }, []);
 
-  useEffect(() => {
-    document.body.classList.add('administration-open');
-    return () => document.body.classList.remove('administration-open');
-  }, []);
-
-  // The tab's title, as the other pages set theirs, put back on leaving (wording.md; whole-story
-  // review, finding 4).
-  useEffect(() => {
-    const previous = document.title;
-    document.title = ADMINISTRATION_TITLE;
-    return () => {
-      document.title = previous;
-    };
-  }, []);
+  // The tab's title (wording.md; whole-story review, finding 4) and the body class, both put back
+  // on leaving.
+  usePageTitle(ADMINISTRATION_TITLE, 'administration-open');
 
   // The invite panel's component once loaded and chosen; null while it is closed. Each press takes
   // the next request number, so only the latest load may open it.

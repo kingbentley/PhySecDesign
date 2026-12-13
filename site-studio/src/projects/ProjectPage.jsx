@@ -5,6 +5,7 @@ import { App } from '../App.jsx';
 import { PROJECT_ID_PATTERN } from '../../shared/projects.ts';
 import { PROJECT_MESSAGES as TEXT, readProject } from './projectsClient.js';
 import { LIST_PATH, canonicalProjectPath, replaceAddress } from './projectAddress.js';
+import { usePageTitle } from '../ui/usePageTitle.js';
 import './project-page.css';
 
 // A project's address (story 1.7, spec 4; CAP-3, CAP-4; D-4, D-6, D-8). `main.jsx`'s `Signed` shows
@@ -106,12 +107,7 @@ export default function ProjectPage({
   const projectName = record.state === 'found' ? record.project.name : null;
 
   // The title names the project once its record is read (`wording.md`).
-  useEffect(() => {
-    if (projectName === null) return undefined;
-    const before = document.title;
-    document.title = TEXT.title(projectName);
-    return () => { document.title = before; };
-  }, [projectName]);
+  usePageTitle(TEXT.title(projectName), undefined, { enabled: projectName !== null });
 
   // The prototype keeps its own page width; the page's own states fit a phone.
   useEffect(() => {

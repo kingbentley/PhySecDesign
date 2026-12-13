@@ -2,7 +2,7 @@
 title: "Story 1.21, spec 3: Field, Message, CardPage, the two hooks and copyText"
 type: 'refactor'
 created: '2026-12-12'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '8edcf38'
 story_key: '1-21-shared-classes-and-components-for-the-app-s-screens'
@@ -66,9 +66,9 @@ context:
 
 ## Tasks & Acceptance
 
-1. [ ] The six parts. Acceptance: the boundary test passes on them.
-2. [ ] Each conversion, page by page, with `compare-dom` for its states.
-3. [ ] `evidence.md`: converted and kept lists; comparisons.
+1. [x] The six parts. Acceptance: the boundary test passes on them.
+2. [x] Each conversion, page by page, with `compare-dom` for its states.
+3. [x] `evidence.md`: converted and kept lists; comparisons.
 
 ## Verification
 
@@ -79,3 +79,24 @@ context:
 ## Done looks like
 
 Six shared parts in `src/ui/`, every drop-in copy replaced, the rest listed, and the screens identical apart from added `ui-` classes.
+
+## Review Triage Log
+
+Review of 2026-12-12: three layers started with `model: opus`, effort medium (Blind Hunter B1–B12, Edge Case Hunter E1–E2, Verification Gap V1–V3), over the diff of this spec against `dc899e1` (builds 1, 2 and 10 were reviewed in their own sessions). One patch round (comments and the added test only). Nothing was written to `deferred-work.md` (the orchestrator's brief forbids it); the open items are in the build report.
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| B1, E1, V-o1 | `copyText` calls `writeText` outside a `try`, so a synchronous throw from it now escapes the click handler, where the old `try` sent it to the fallback | low | True for a non-conforming `writeText` that throws instead of returning a rejected promise; the standard API returns a promise, and a missing API is handled (`false`). The fix adds a guard to the part's code, which `shared-components.md` section 6 gives verbatim | rejected (unlikely; the fix departs from the frozen part); left for the orchestrator |
+| B2 | "Cleared first, so each attempt's outcome is announced afresh" reads as true on every path, but with no clipboard API nothing is emptied between presses | low | The behaviour is as before (the old synchronous throw batched too) and as the matrix asks; only the comment is incomplete | patch (comment in the three handlers) |
+| B3 | `Field.jsx`'s header says it replaces MyAccount's `FieldError`, which stays for the profile name | low | `MyAccount.jsx` still defines and uses it | patch (comment) |
+| B4, E2 | `Message` without `className` renders a bare `-empty` class; `Field` renders trailing spaces with its `''` defaults | low | Every caller passes a class (seven alerts); `shared-components.md` section 2 gives this template and rule 6 forbids options for unused uses; trailing spaces make no token | rejected (no reachable harm) |
+| B5 | `Message` should carry `ui-focus-target`, not `ui-focus-ring`, as the app focuses it | false | D-9 (Kevin's ruling) classes the seven alerts by today's 2 px offset: `ui-focus-ring` (`class-map.md` section 6, list A); the computed comparison shows 0 differences | rejected |
+| B6 | `ProjectPage` calls `TEXT.title(null)` while the project is unread | false | `shared-components.md` section 5 prescribes this call; `TEXT.title` is a template (`projectsClient.js` 215) and the effect does nothing while `enabled` is false | rejected |
+| B7 | `CreateProjectForm.jsx`: the hook import splits the stylesheet comment from its import | low | Seen in the diff | patch (import moved) |
+| B8 | `AdministrationPage.jsx`: the merged comment cites the review finding for the body class too | low | The finding was about the title | patch (comment) |
+| B9a | The added test destructures `playwright` and never uses it; it checks selection only after the first press | low | Seen in the diff | patch (fixture removed, selection asserted after the second press) |
+| B9b, V1 | No no-clipboard test for `ResetLinkPanel` or `TwoStepSetup`'s `useCopy`; no test removes the `pending === false` branch there | medium | `user-detail-security.spec.mjs` 255–262 and `two-step.spec.mjs` 271–276 use a rejecting `writeText`; nothing reaches the `false` branch in those two files. The spec's matrix and Code Map name one test, in the invite panel's file; the two pages use the same helper and pattern | rejected for this build (the Code Map limits the added test to `users-invite.spec.mjs`); left for the orchestrator |
+| B10 | The six parts have no unit tests | low | The DOM comparison checks every converted copy's markup (0 differences, 400 expected tokens); the spec asks for no unit test | rejected; left for the orchestrator |
+| B11 | No `evidence.md` in the diff | false | Written by the build session after the comparisons (task 3) | rejected (order of the workflow) |
+| B12 | A `copyWithFallback` helper would hold the "handle `false` before any await" rule in one place | low | A different part from `shared-components.md` section 6 (frozen) | rejected (needs a ruling) |
+| V-o2 | `two-step.spec.mjs` 1048 cites `TwoStepSetup.jsx` 131–134, now 115–131 | low | A comment in a browser file outside the Code Map | rejected; left for the orchestrator |

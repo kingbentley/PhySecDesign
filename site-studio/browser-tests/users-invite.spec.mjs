@@ -351,3 +351,36 @@ test("Unchecked read: a deactivated administrator's invite whose session read fa
   await expect(invitePanel(page).getByLabel("Name", { exact: true })).toHaveValue("Una Invitee");
   await page.unroute(pathIs(SESSION_PATH));
 });
+
+test("Copy with no clipboard API (a plain-http install): Copy link says how to copy by hand and selects the link in the same click, and pressing it twice renders the status once, never emptied between (story 1.21, spec 3)", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  // Before any page script runs: the browser has no clipboard API.
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "clipboard", { value: undefined, configurable: true });
+  });
+  await openUsers(page, origin);
+  expect(await page.evaluate(() => navigator.clipboard), "no clipboard API").toBeUndefined();
+  await openInvitePanel(page);
+  const invitee = { email: emailFor("noclipboard", testInfo), name: "Cora Clipboard" };
+  await fillInvite(page, invitee);
+  await invitePanel(page).getByRole("button", { name: "Create invitation" }).click();
+  const link = invitePanel(page).getByLabel(`Invitation link for ${invitee.name}`);
+  await expect(link).toBeVisible();
+  const status = invitePanel(page).getByTestId("invite-copy-status");
+  const copy = invitePanel(page).getByRole("button", { name: "Copy link" });
+  const COPY_FAILED = "Select the link and copy it.";
+  await copy.click();
+  await expect(status).toHaveText(COPY_FAILED);
+  await expect(link).toBeFocused();
+  expect(await link.evaluate((input) => input.selectionStart === 0 && input.selectionEnd === input.value.length), "the link is selected").toBe(true);
+  // The second press: the status line is never seen empty, so the line is not announced a second time.
+  await status.evaluate((element) => {
+    window.__statusTexts = [];
+    new MutationObserver(() => window.__statusTexts.push(element.textContent)).observe(element, { childList: true, characterData: true, subtree: true });
+  });
+  await copy.click();
+  await expect(link).toBeFocused();
+  expect(await link.evaluate((input) => input.selectionStart === 0 && input.selectionEnd === input.value.length), "the link is selected again").toBe(true);
+  await expect(status).toHaveText(COPY_FAILED);
+  expect(await page.evaluate(() => window.__statusTexts), "no emptied status between the two presses").not.toContain("");
+});

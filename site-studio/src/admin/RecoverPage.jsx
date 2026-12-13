@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { BrandMark } from '../BrandMark.jsx';
 import {
   ADMIN_RECOVERY_MESSAGES as M,
   isEmptyAdminRecoveryCode,
@@ -9,6 +8,10 @@ import {
 import { expiryWording } from './invitationRules.js';
 import { NewPasswordForm } from './NewPasswordForm.jsx';
 import { readSession } from './setupState.js';
+import { CardPage } from '../ui/CardPage.jsx';
+import { Field } from '../ui/Field.jsx';
+import { Message } from '../ui/Message.jsx';
+import { usePageTitle } from '../ui/usePageTitle.js';
 import './invitation.css';
 
 // The recovery page (story 1.13, spec 4; D-9, D-10; wording.md) at /recover: drawn before, and
@@ -19,34 +22,17 @@ import './invitation.css';
 // the address, storage or a log, and is cleared on Done and on "Use a different code". A reload starts
 // again at step one with nothing kept.
 
-function useDocumentTitle() {
-  useEffect(() => {
-    document.body.classList.add('invitation-open');
-    const previous = document.title;
-    document.title = M.title;
-    return () => {
-      document.body.classList.remove('invitation-open');
-      document.title = previous;
-    };
-  }, []);
-}
-
 function Frame({ children }) {
-  return (
-    <div className="invitation-page">
-      <header className="invitation-brand"><BrandMark size={40}/><span>Site Survey Design</span></header>
-      <main className="invitation-card">{children}</main>
-    </div>
-  );
+  return <CardPage pageClassName="invitation-page" brandClassName="invitation-brand" cardClassName="invitation-card">{children}</CardPage>;
 }
 
 /** A line that belongs to no field (busy, updating, no answer), focused when shown; `line.signIn` adds the Sign in link. */
 function GeneralLine({ line, lineRef }) {
   return (
-    <div ref={lineRef} tabIndex={-1} role="alert" className={line ? 'invitation-alert' : 'invitation-alert invitation-alert-empty'} data-testid="recover-general">
+    <Message messageRef={lineRef} className="invitation-alert" empty={!line} data-testid="recover-general">
       {line && <span>{line.message}</span>}
       {line?.signIn && <a href="/">{M.signIn}</a>}
-    </div>
+    </Message>
   );
 }
 
@@ -64,20 +50,15 @@ function CodeStep({ code, onCode, codeError, general, generalRef, sending, onCon
       </div>
       <GeneralLine line={general} lineRef={generalRef}/>
       <form className="invitation-form" noValidate onSubmit={submit}>
-        <div className="invitation-field">
-          <label htmlFor="recover-code">{M.label}</label>
-          <input
-            id="recover-code" ref={field} type="text" name="administrator-recovery-code"
-            autoComplete="off" spellCheck="false" autoCapitalize="characters" autoCorrect="off"
-            // Held while the read is sent, so step two always shows the account of the code it will send.
-            readOnly={sending}
-            value={code} onChange={(event) => onCode(event.target.value)}
-            aria-invalid={codeError ? true : undefined}
-            aria-describedby={[codeError ? 'recover-code-error' : null, 'recover-code-hint'].filter(Boolean).join(' ')}
-          />
-          <p id="recover-code-hint" className="invite-hint">{M.hint}</p>
-          {codeError && <p id="recover-code-error" className="invitation-field-error">{codeError}</p>}
-        </div>
+        <Field
+          id="recover-code" label={M.label} inputRef={field} type="text" name="administrator-recovery-code"
+          autoComplete="off" spellCheck="false" autoCapitalize="characters" autoCorrect="off"
+          // Held while the read is sent, so step two always shows the account of the code it will send.
+          readOnly={sending}
+          value={code} onChange={(event) => onCode(event.target.value)}
+          error={codeError} hint={M.hint}
+          className="invitation-field" hintClassName="invite-hint" errorClassName="invitation-field-error"
+        />
         <button type="submit" className="invitation-button" aria-disabled={sending ? true : undefined}>
           {sending ? M.checking : M.continue}
         </button>
@@ -114,7 +95,7 @@ function DoneStep({ heading, signedInAs }) {
 
 /** The page. */
 export default function RecoverPage() {
-  useDocumentTitle();
+  usePageTitle(M.title, 'invitation-open');
   // 'code', 'password' or 'done'.
   const [step, setStep] = useState('code');
   const [code, setCode] = useState('');

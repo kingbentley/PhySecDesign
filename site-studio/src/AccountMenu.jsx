@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { CaretDown, Folders, ShieldCheck, SignOut, UserCircle, UserGear } from '@phosphor-icons/react';
 import { USERS_PATH } from './admin/administrationAddress.js';
+import { useFocusOnMount } from './ui/useFocusOnMount.js';
 import './account-menu.css';
 
 // The account menu in the app header (story 1.3, CAP-4): the signed-in person's name and Sign out.
@@ -30,8 +31,7 @@ const NOTICE_TEXT = 'A change to your name was not saved.';
  */
 export function SignOutWarning({ onConfirm, onCancel, headingLevel = 3 }) {
   const headingId = useId();
-  const heading = useRef(null);
-  useLayoutEffect(() => { heading.current?.focus(); }, []);
+  const heading = useFocusOnMount();
   const Heading = `h${headingLevel}`;
   return (
     <div className="signout-warning" role="group" aria-labelledby={headingId}>

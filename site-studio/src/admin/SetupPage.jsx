@@ -1,7 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { BrandMark } from '../BrandMark.jsx';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { FIELD_HINTS, SETUP_FIELDS, checkSetupFields, submitSetup } from './setupClient.js';
 import { readSetupState } from './setupState.js';
+import { CardPage } from '../ui/CardPage.jsx';
+import { Field as SharedField } from '../ui/Field.jsx';
+import { Message } from '../ui/Message.jsx';
+import { useFocusOnMount } from '../ui/useFocusOnMount.js';
+import { usePageTitle } from '../ui/usePageTitle.js';
 import './setup.css';
 
 // First-run set-up (S-25, FR-66, story 1.2). Shown only while the installation has no users; once
@@ -9,49 +13,12 @@ import './setup.css';
 
 const EMPTY = { code: '', installationName: '', name: '', email: '', password: '', passwordAgain: '' };
 
-function Field({ id, label, type = 'text', value, onChange, error, hint, inputRef, autoComplete, ...rest }) {
-  const hintId = hint ? `${id}-hint` : null;
-  const errorId = error ? `${id}-error` : null;
-  const describedBy = [errorId, hintId].filter(Boolean).join(' ') || undefined;
-  return (
-    <div className="setup-field">
-      <label htmlFor={id}>{label}</label>
-      <input
-        id={id}
-        ref={inputRef}
-        type={type}
-        value={value}
-        onChange={onChange}
-        autoComplete={autoComplete}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={describedBy}
-        {...rest}
-      />
-      {error && <p id={errorId} className="setup-field-error">{error}</p>}
-      {hint && <p id={hintId} className="setup-hint">{hint}</p>}
-    </div>
-  );
+function Field(props) {
+  return <SharedField className="setup-field" hintClassName="setup-hint" errorClassName="setup-field-error" hintAfterError {...props}/>;
 }
 
 function Frame({ children }) {
-  return (
-    <div className="setup-page">
-      <header className="setup-brand">
-        <BrandMark size={40}/>
-        <span>Site Survey Design</span>
-      </header>
-      <main className="setup-card">{children}</main>
-    </div>
-  );
-}
-
-// Focus moves that follow a reply or a newly shown view are layout effects, so focus has moved
-// before the person can start typing (story 1.5 spec 7: a passive effect can run after typing has
-// begun and lose keystrokes). Focus calls made straight in a handler stay as they are.
-function useFocusOnMount() {
-  const ref = useRef(null);
-  useLayoutEffect(() => { ref.current?.focus(); }, []);
-  return ref;
+  return <CardPage pageClassName="setup-page" brandClassName="setup-brand" cardClassName="setup-card">{children}</CardPage>;
 }
 
 function Finished({ installationName, email }) {
@@ -164,16 +131,16 @@ function SetupForm({ onDone, onClosed }) {
       <p className="setup-lead" id="setup-statement">
         This page appears because no one has an account yet. It disappears once an administrator exists.
       </p>
-      <div ref={generalRef} tabIndex={-1} role="alert" className={general.message ? 'setup-alert' : 'setup-alert setup-alert-empty'}>
+      <Message messageRef={generalRef} className="setup-alert" empty={!general.message}>
         {general.message}
-      </div>
+      </Message>
       <form className="setup-form" noValidate onSubmit={submit} aria-describedby="setup-statement">
-        <Field {...field('code')} label="Set-up code" hint={FIELD_HINTS.code} autoComplete="off" spellCheck={false} autoCapitalize="characters"/>
-        <Field {...field('installationName')} label="Name of this installation" hint={FIELD_HINTS.installationName} autoComplete="organization"/>
+        <Field {...field('code')} type="text" label="Set-up code" hint={FIELD_HINTS.code} autoComplete="off" spellCheck={false} autoCapitalize="characters"/>
+        <Field {...field('installationName')} type="text" label="Name of this installation" hint={FIELD_HINTS.installationName} autoComplete="organization"/>
         <fieldset className="setup-admin">
           <legend>First administrator</legend>
           <div className="setup-grid">
-            <Field {...field('name')} label="Your name" autoComplete="name"/>
+            <Field {...field('name')} type="text" label="Your name" autoComplete="name"/>
             <Field {...field('email')} label="Email" type="email" autoComplete="email" spellCheck={false} autoCapitalize="none"/>
             <Field {...field('password')} label="Password" type="password" hint={FIELD_HINTS.password} autoComplete="new-password"/>
             <Field {...field('passwordAgain')} label="Password again" type="password" autoComplete="new-password"/>
@@ -198,15 +165,7 @@ function SetupForm({ onDone, onClosed }) {
 export default function SetupPage({ initialState, onStateRead }) {
   const [view, setView] = useState(() => (initialState === 'open' ? { kind: 'form' } : { kind: initialState }));
 
-  useEffect(() => {
-    document.body.classList.add('setup-open');
-    const title = document.title;
-    document.title = 'Set up · Site Survey Design';
-    return () => {
-      document.body.classList.remove('setup-open');
-      document.title = title;
-    };
-  }, []);
+  usePageTitle('Set up · Site Survey Design', 'setup-open');
 
   async function retry() {
     const state = await readSetupState();

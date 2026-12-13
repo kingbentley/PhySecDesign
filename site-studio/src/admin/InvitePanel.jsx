@@ -6,6 +6,10 @@ import { readProjects } from '../projects/projectsClient.js';
 import { TWO_STEP_DIALOG_OPENED_EVENT } from '../twoStepRequired.js';
 import { INVITATION_MESSAGES as TEXT, INVITATION_PROJECT_ROLES, INVITE_FIELDS, submitInvite } from './invitationClient.js';
 import { INVITE_FIELD_MESSAGES, checkInviteFields, expirySentence } from './invitationRules.js';
+import { Field } from '../ui/Field.jsx';
+import { Message } from '../ui/Message.jsx';
+import { copyText } from '../ui/copyText.js';
+import { useFocusOnMount } from '../ui/useFocusOnMount.js';
 import './invitation.css';
 
 // The invite panel (S-30, story 1.4, CAP-1, D-9, D-11). Since story 1.10 (spec 5, D-8) it is opened
@@ -209,26 +213,18 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
 
   return (
     <form className="invite-form" noValidate onSubmit={submit}>
-      <div className="invite-field">
-        <label htmlFor="invite-email">Email</label>
-        <input
-          id="invite-email" type="email" autoComplete="off" spellCheck={false} autoCapitalize="none"
-          ref={(element) => { refs.current.email = element; }}
-          value={values.email} onChange={change('email')}
-          aria-invalid={errors.email ? true : undefined} aria-describedby={describedBy('email')}
-        />
-        {fieldError('email')}
-      </div>
-      <div className="invite-field">
-        <label htmlFor="invite-name">Name</label>
-        <input
-          id="invite-name" type="text" autoComplete="off"
-          ref={(element) => { refs.current.name = element; }}
-          value={values.name} onChange={change('name')}
-          aria-invalid={errors.name ? true : undefined} aria-describedby={describedBy('name')}
-        />
-        {fieldError('name')}
-      </div>
+      <Field
+        id="invite-email" label="Email" type="email" autoComplete="off" spellCheck={false} autoCapitalize="none"
+        inputRef={(element) => { refs.current.email = element; }}
+        value={values.email} onChange={change('email')}
+        error={errors.email} className="invite-field" errorClassName="invite-field-error"
+      />
+      <Field
+        id="invite-name" label="Name" type="text" autoComplete="off"
+        inputRef={(element) => { refs.current.name = element; }}
+        value={values.name} onChange={change('name')}
+        error={errors.name} className="invite-field" errorClassName="invite-field-error"
+      />
       <fieldset className="invite-role" aria-describedby={describedBy('role')}>
         <legend>Role</legend>
         {[['standard', 'Standard user'], ['administrator', 'Administrator']].map(([value, label], index) => (
@@ -244,9 +240,9 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
         {fieldError('role')}
       </fieldset>
       <ProjectsSection projects={projects} choices={choices} onChoose={choose} line={projectsLine.message} sectionRef={projectsRef}/>
-      <div ref={generalRef} tabIndex={-1} role="alert" className={general.message ? 'invite-alert' : 'invite-alert invite-alert-empty'}>
+      <Message messageRef={generalRef} className="invite-alert" empty={!general.message}>
         {general.message}
-      </div>
+      </Message>
       <button type="submit" className="invite-button" aria-disabled={sending ? true : undefined}>
         {sending ? 'Creating invitation…' : 'Create invitation'}
       </button>
@@ -256,24 +252,23 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
 
 function InviteResult({ result, onAnother }) {
   const linkRef = useRef(null);
-  const headingRef = useRef(null);
+  const headingRef = useFocusOnMount();
   // 'idle', 'copied' or 'failed': the status line says "Copied" or how to copy by hand.
   const [copy, setCopy] = useState('idle');
-  // A layout effect: the result appears after the invite's reply (story 1.5 spec 7).
-  useLayoutEffect(() => { headingRef.current?.focus(); }, []);
+
+  function copyFailed() {
+    setCopy('failed');
+    linkRef.current?.focus();
+    linkRef.current?.select();
+  }
 
   async function copyLink() {
-    // Cleared first, so each attempt's outcome is announced afresh.
+    // Cleared first, so a refused or successful copy is announced afresh; with no clipboard API the failure is set in the same handler, so it renders once.
     setCopy('idle');
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('No clipboard');
-      await navigator.clipboard.writeText(result.link);
-      setCopy('copied');
-    } catch {
-      setCopy('failed');
-      linkRef.current?.focus();
-      linkRef.current?.select();
-    }
+    const pending = copyText(result.link);
+    if (pending === false) { copyFailed(); return; }
+    if (await pending) setCopy('copied');
+    else copyFailed();
   }
 
   return (
