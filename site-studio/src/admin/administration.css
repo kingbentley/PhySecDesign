@@ -16,22 +16,15 @@ body.administration-open{min-width:0;background:var(--color-page)}
 .administration-nav a{display:flex;align-items:center;min-height:40px;padding:0 12px;border-radius:var(--radius);color:var(--color-text);font-weight:600;text-decoration:none}
 .administration-nav a:hover{background:var(--color-accent-soft)}
 .administration-nav a[aria-current=page]{border-left:4px solid var(--color-accent);background:var(--color-accent-soft);color:var(--color-accent-text-strong);font-weight:700}
-.administration-nav a:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
 
 .administration-section{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:14px}
 .administration-section h2{font-size:21px;font-weight:700;line-height:1.25}
-.administration-section h2:focus{outline:none}
-.administration-section h2:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset-wide)}
 
 /* The standard user's page and text (D-1, D-18). */
 .administration-standard{display:flex;flex-direction:column;align-items:flex-start;gap:12px}
 .administration-standard p{font-size:16px;font-weight:600}
 
-.users-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 18px;border:0;border-radius:var(--radius);background:var(--color-accent);color:var(--color-surface);font-size:15px;font-weight:700;text-decoration:none}
-.users-button:hover{background:var(--color-accent-hover)}
-.users-button.secondary{border:1px solid var(--color-accent);background:var(--color-surface);color:var(--color-accent-text)}
-.users-button.secondary:hover{background:var(--color-accent-soft)}
-.users-button:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
+.users-button{gap:8px;min-height:40px;padding:0 18px;font-size:15px}
 
 /* Invite a person above the table (spec 5, D-8), with the panel's load-failure line beside it. */
 .users-actions{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
@@ -43,7 +36,6 @@ body.administration-open{min-width:0;background:var(--color-page)}
 
 /* The table (D-2, D-20), in a region that scrolls sideways on its own. */
 .users-scroll{align-self:stretch;max-width:100%;overflow-x:auto;border:1px solid var(--color-border);border-radius:var(--radius-md);background:var(--color-surface)}
-.users-scroll:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
 .users-table{width:100%;border-collapse:collapse;font-size:var(--text-base)}
 .users-table caption{padding:12px 16px 4px;text-align:left;font-weight:700;color:var(--color-text)}
 .users-table th,.users-table td{padding:10px 16px;border-top:1px solid var(--color-border-subtle);text-align:left;vertical-align:middle}
@@ -54,11 +46,9 @@ body.administration-open{min-width:0;background:var(--color-page)}
 .users-table td:nth-child(n+3){white-space:nowrap}
 .users-table a{color:var(--color-accent-text);font-weight:700}
 .users-table a:hover{color:var(--color-accent)}
-.users-table a:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
 .users-invited th{font-weight:600;color:var(--color-text-lead)}
 
-.users-chip{display:inline-flex;align-items:center;gap:6px;min-height:24px;padding:1px 10px;border-radius:var(--radius-pill);font-size:var(--text-sm);font-weight:700;white-space:nowrap}
-.users-chip svg{flex:none}
+.users-chip{gap:6px;min-height:24px;padding:1px 10px;font-size:var(--text-sm);white-space:nowrap}
 .users-role{border:1px solid var(--color-text-muted);background:var(--color-surface);color:var(--color-text-lead)}
 .users-state{padding-left:8px}
 .users-state-active{border:1px solid var(--color-success-text);background:var(--color-success-soft);color:var(--color-success-text)}
@@ -79,14 +69,11 @@ body.administration-open{min-width:0;background:var(--color-page)}
 .users-links h3{font-size:var(--text-h3);font-weight:700;line-height:1.3}
 .users-links-status{font-weight:600;color:var(--color-text)}
 .users-links-status:empty{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-.users-links-status:focus{outline:none}
-.users-links-status:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset-wide)}
 .users-links-none{color:var(--color-text-secondary)}
 /* The row header (the link's kind) in the table's own text colour, not the prototype's light `th`. */
 .users-links-table tbody th{color:var(--color-text);background:none;font-size:var(--text-base);position:static}
 .users-links-table td:nth-child(3){white-space:normal;overflow-wrap:anywhere;min-width:140px}
 .users-links-cancel{min-height:36px;padding:0 14px}
-.users-links-cancel[aria-disabled=true]{opacity:.6;cursor:default}
 @media (max-width:720px){.users-links-cancel{min-height:var(--target-field)}}
 
 /* A user's detail (spec 6; D-1, D-5, D-15, D-19, D-20): the name as its heading, the chips, the
@@ -95,11 +82,8 @@ body.administration-open{min-width:0;background:var(--color-page)}
    and is drawn faded, with its reason beside it in text. */
 .user-detail{align-self:stretch;display:flex;flex-direction:column;align-items:flex-start;gap:14px;min-width:0}
 .user-detail h2{font-size:24px;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
-.user-detail h2:focus,.user-detail h4:focus,.user-detail [role=status]:focus,.user-detail [role=alert]:focus{outline:none}
-.user-detail h2:focus-visible,.user-detail h4:focus-visible,.user-detail [role=status]:focus-visible,.user-detail [role=alert]:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset-wide)}
 .user-detail-back a{color:var(--color-accent-text);font-weight:700}
 .user-detail-back a:hover{color:var(--color-accent)}
-.user-detail-back a:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
 .user-detail-missing{font-size:16px;font-weight:600}
 .user-detail-summary{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
 .user-detail-email{color:var(--color-text-lead);overflow-wrap:anywhere}
@@ -109,8 +93,7 @@ body.administration-open{min-width:0;background:var(--color-page)}
 .user-detail-section{align-self:stretch;display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:16px;border:1px solid var(--color-border);border-radius:var(--radius-md);background:var(--color-surface)}
 .user-detail-section h3{font-size:17px;font-weight:700}
 .user-detail-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;max-width:100%}
-.user-detail-row input{width:min(360px,100%);min-height:40px;padding:0 12px;border:1px solid var(--color-control-border-alt);border-radius:var(--radius);font:inherit;color:var(--color-text);background:var(--color-surface)}
-.user-detail-row input:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
+.user-detail-row input{width:min(360px,100%);min-height:40px;padding:0 12px;border:1px solid var(--color-control-border-alt);font:inherit}
 .user-detail-row input[aria-invalid=true]{border-color:var(--color-danger-text);border-width:2px}
 .user-detail .users-button[aria-disabled=true]{opacity:.55;cursor:not-allowed}
 .user-detail .users-button[aria-disabled=true]:hover{background:var(--color-surface)}
@@ -134,8 +117,7 @@ body.administration-open{min-width:0;background:var(--color-page)}
 .reset-link-panel{align-self:stretch;display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:14px;border-left:4px solid var(--color-accent);border-radius:var(--radius);background:var(--color-accent-panel)}
 .reset-link-panel h4{font-size:16px;font-weight:700;overflow-wrap:anywhere}
 .reset-link-label{font-weight:700;color:var(--color-text)}
-.reset-link-field{width:100%;min-height:40px;padding:0 12px;border:1px solid var(--color-control-border-alt);border-radius:var(--radius);font:inherit;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:var(--text-base);color:var(--color-text);background:var(--color-surface)}
-.reset-link-field:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
+.reset-link-field{width:100%;min-height:40px;padding:0 12px;border:1px solid var(--color-control-border-alt);font:inherit;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:var(--text-base)}
 .reset-link-copy{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
 .reset-link-copy-status{min-height:1.45em;color:var(--color-success-text);font-weight:700}
 .reset-link-copy-status.failed{color:var(--color-danger-text)}
@@ -149,14 +131,11 @@ body.administration-open{min-width:0;background:var(--color-page)}
 .projects-admin-body:empty{display:none}
 .projects-admin-quiet{color:var(--color-text-secondary)}
 .projects-admin-table td{white-space:nowrap}
-.projects-admin-status p{padding:8px 12px;border-radius:var(--radius);background:var(--color-accent-soft);color:var(--color-accent-text-strong);font-weight:600}
+.projects-admin-status p{padding:8px 12px}
 .projects-admin-status:empty{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-.projects-admin-status:focus{outline:none}
-.projects-admin-status:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset-wide)}
 .administration-section .projects-form{max-width:640px}
 .projects-admin-back a{color:var(--color-accent-text);font-weight:700}
 .projects-admin-back a:hover{color:var(--color-accent)}
-.projects-admin-back a:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
 
 /* A project's members (story 1.12, spec 3a; S-31; D-5 to D-7, D-9): Back to Projects, the project's
    name as heading, Open project, the line about administrators, one status line (with Read again
@@ -164,15 +143,12 @@ body.administration-open{min-width:0;background:var(--color-page)}
    holds the Administrator chip beside the link; the row's button stays on one line. */
 .project-members h2{overflow-wrap:anywhere;min-height:1.25em}
 .project-members h3{font-size:var(--text-h3);font-weight:700;line-height:1.3}
-.project-members h3:focus,.project-members-status:focus,.project-members-standard:focus{outline:none}
-.project-members h3:focus-visible,.project-members-status:focus-visible,.project-members-standard:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset-wide)}
 .project-members-open a{color:var(--color-accent-text);font-weight:700}
 .project-members-open a:hover{color:var(--color-accent)}
-.project-members-open a:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
 .project-members-note{max-width:720px;color:var(--color-text-lead)}
 .project-members-missing{font-size:16px;font-weight:600}
 .project-members-status-area{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
-.project-members-status p{padding:8px 12px;border-radius:var(--radius);background:var(--color-accent-soft);color:var(--color-accent-text-strong);font-weight:600}
+.project-members-status p{padding:8px 12px}
 .project-members-status:empty{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 .project-members-part{align-self:stretch;display:flex;flex-direction:column;align-items:flex-start;gap:12px;min-width:0}
 .project-members-name{display:inline-flex;flex-wrap:wrap;align-items:center;gap:8px}
@@ -181,21 +157,17 @@ body.administration-open{min-width:0;background:var(--color-page)}
 /* Spec 3b: the row's Make and Remove side by side; the Remove step under the table (D-8). */
 .project-members-actions{display:inline-flex;gap:8px}
 .project-members-step{max-width:720px}
-.project-members-step h4:focus{outline:none}
-.project-members-step h4:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset-wide)}
 .project-members-step-extra{font-weight:700;color:var(--color-text-lead)}
-.project-members .users-button[aria-disabled=true]{opacity:.6;cursor:default}
 .project-members-form{display:flex;flex-direction:column;align-items:flex-start;gap:12px;max-width:100%}
-.project-members-field{display:flex;flex-direction:column;align-items:flex-start;gap:6px;max-width:100%}
+.project-members-field{align-items:flex-start;gap:6px;max-width:100%}
 .project-members-field label,.project-members-roles legend{font-weight:700;color:var(--color-text)}
-.project-members-field select{width:min(480px,100%);min-height:40px;padding:0 10px;border:1px solid var(--color-control-border-alt);border-radius:var(--radius);font:inherit;color:var(--color-text);background:var(--color-surface)}
-.project-members-field select:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
+.project-members-field select{width:min(480px,100%);min-height:40px;padding:0 10px;border:1px solid var(--color-control-border-alt);font:inherit}
 .project-members-field select[aria-invalid=true]{border-color:var(--color-danger-text);border-width:2px}
-.project-members-error{color:var(--color-danger-text);font-weight:600}
+.project-members-error{color:var(--color-danger-text)}
 .project-members-roles{display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin:0;padding:0;border:0}
 .project-members-roles legend{float:left;margin-right:6px;padding:0}
 .project-members-roles label{display:inline-flex;align-items:center;gap:6px;min-height:40px}
-.project-members-roles input{width:18px;height:18px;accent-color:var(--color-accent)}
+.project-members-roles input{width:18px;height:18px}
 
 @media(max-width:850px){
  .project-members-action,.project-members-field select,.project-members-open a,.project-members-roles label{min-height:var(--target-field)}

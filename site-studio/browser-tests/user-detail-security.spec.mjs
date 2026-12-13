@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import { SECOND, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 import { emailFor as emailForSpec, expectAccessible, focusedOnAppear, turnOnThroughApi, watchFocusOnAppear } from "./two-step-helpers.mjs";
 
 // A user's detail: Password and Two-step verification (story 1.11, spec 5; D-2, D-3, D-10 to D-13,
@@ -291,6 +292,7 @@ test("Issue: Issue a reset link (with its hint) shows the link panel with focus 
     return sent >= 0 && requests.indexOf(`GET ${DETAIL_PATH}`, sent) > sent && requests.indexOf("GET /api/v1/accounts", sent) > sent;
   }, { message: "the person and Users read again after the issue" }).toBe(true);
   await expect(waitingLine(page)).toHaveText(`A reset link is waiting, expires ${expiry}.`);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
   await expectAccessible(page);
   // Copy.
   await copyButton(page).click();

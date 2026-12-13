@@ -637,8 +637,9 @@ test("reader: the entry order is read from real statements, any stylesheet count
 // A rule whose selector list has the pseudo-class :focus or :focus-visible (also inside :is(),
 // :where() or :not(); not :focus-within) and that declares outline or outline-* is refused outside
 // src/theme/components.css, where the one focus rule lives. Exempt: the prototype stylesheets (story
-// 1.20's list), and the one exception below. The 13 Epic 1 stylesheets are on a ratchet until their
-// conversion specs remove their lines: a count above or below the recorded one fails.
+// 1.20's list), and the one exception below. The 13 Epic 1 stylesheets have all been converted (story
+// 1.21, specs 6 and 8), so the ratchet list below is empty and a focus rule in any of them fails as
+// unlisted.
 const COMPONENTS_FILE = "theme/components.css";
 const FOCUS_PSEUDO = /:focus(?![-\w])|:focus-visible(?![-\w])/i;
 const FOCUS_PROTOTYPE_FILES = [
@@ -648,14 +649,12 @@ const FOCUS_PROTOTYPE_FILES = [
 ];
 // By file and exact selector text, whitespace collapsed to one space. Written by spec 6.
 const FOCUS_EXCEPTIONS = [{ file: "account-menu.css", selector: ".account-panel .signout-warning-heading:focus-visible" }];
-const FOCUS_LISTED = [
-  { file: "admin/administration.css", count: 22 },
-  { file: "admin/activity.css", count: 3 },
-  { file: "admin/settings.css", count: 3 },
-  { file: "projects/projects.css", count: 2 },
-  { file: "projects/projectsList.css", count: 3 },
-  { file: "projects/project-page.css", count: 3 },
-];
+// The ratchet: a file listed here may hold exactly `count` focus rules with an outline, no more and no
+// fewer. The list is empty and a new entry is not allowed: a new screen takes its focus styling from
+// components.css (`ui-button`, `ui-field-control`, `ui-focus-ring`, `ui-focus-target`) and declares no
+// focus rule of its own. The code path stays so that the counting is still tested (the reader test
+// passes its own list).
+const FOCUS_LISTED = [];
 
 // The focus rules with an outline in one analysed stylesheet, each rule once: [{ line, selector }].
 function focusRulesOf(a) {
@@ -668,10 +667,10 @@ function focusRulesOf(a) {
   return found;
 }
 
-function focusProblemsOf(rel, a) {
+function focusProblemsOf(rel, a, ratchet = FOCUS_LISTED) {
   if (rel === COMPONENTS_FILE || FOCUS_PROTOTYPE_FILES.includes(rel)) return [];
   const rules = focusRulesOf(a).filter((r) => !FOCUS_EXCEPTIONS.some((e) => e.file === rel && e.selector === r.selector));
-  const listed = FOCUS_LISTED.find((entry) => entry.file === rel);
+  const listed = ratchet.find((entry) => entry.file === rel);
   const lines = rules.map((r) => `${rel}:${r.line}: focus rule with an outline (refusal kind 8): ${r.selector}`);
   if (!listed) return lines;
   if (rules.length === listed.count) return [];
@@ -695,6 +694,10 @@ test("every file on the focus ratchet exists, is listed once and is not a protot
     if (FOCUS_PROTOTYPE_FILES.includes(entry.file)) problems.push(`${entry.file}: both a prototype file and on the ratchet`);
   }
   assert.equal(problems.length, 0, `\n${problems.join("\n")}`);
+});
+
+test("the focus ratchet list is empty: a new entry is not allowed, new screens use components.css", () => {
+  assert.deepEqual(FOCUS_LISTED, [], "FOCUS_LISTED takes no new entry: a new screen takes its focus styling from components.css (ui-button, ui-field-control, ui-focus-ring, ui-focus-target) and declares no focus rule of its own");
 });
 
 test("components.css declares no custom property (story 1.20's kind 4 still holds for it)", () => {
@@ -723,20 +726,26 @@ test("reader: focus rules (kind 8) are read by pseudo-class and property, each r
   // exempt: components.css and the prototype files
   assert.deepEqual(problems(".x:focus{outline:none}", COMPONENTS_FILE), []);
   assert.deepEqual(problems(".x:focus{outline:none}", "styles.css"), []);
-  // the ratchet: above and below the recorded count
-  const ratcheted = "admin/administration.css"; // a file still on the ratchet (spec 8 removes it: use the last one left)
-  const recorded = FOCUS_LISTED.find((e) => e.file === ratcheted).count;
+  // the ratchet code path, on a list passed in by this test only (the module's own list is empty and
+  // takes no new entry): at, above and below a recorded count, and a file that is not on the list
+  const ratcheted = "admin/synthetic.css";
+  const recorded = 4;
+  const testList = [{ file: ratcheted, count: recorded }];
+  const ratchetProblems = (css, rel) => focusProblemsOf(rel, analyse(css), testList);
   const rules = (n) => Array.from({ length: n }, (_, i) => `.r${i}:focus-visible{outline:none}`).join("\n");
-  assert.deepEqual(problems(rules(recorded), ratcheted), []);
-  assert.match(problems(rules(recorded + 1), ratcheted)[0], /more focus rules than recorded/);
-  assert.match(problems(rules(recorded - 1), ratcheted)[0], /fewer than recorded/);
+  assert.deepEqual(ratchetProblems(rules(recorded), ratcheted), []);
+  assert.match(ratchetProblems(rules(recorded + 1), ratcheted)[0], /more focus rules than recorded/);
+  assert.match(ratchetProblems(rules(recorded - 1), ratcheted)[0], /fewer than recorded/);
+  assert.equal(ratchetProblems(rules(1), "admin/other.css").length, 1, "a file not on the list takes none");
+  // with no list passed, the module's own list applies, and it is empty: the same file fails as unlisted
+  assert.equal(problems(rules(recorded), ratcheted).length, recorded);
   // the one exception: by file and exact selector, whitespace collapsed to one space (not removed)
   const exception = ".account-panel   .signout-warning-heading:focus-visible{outline-offset:3px}";
   // account-menu.css is off the ratchet (spec 6): the exception alone passes there, and anything else fails as unlisted
   assert.deepEqual(problems(exception, "account-menu.css"), []);
   assert.match(problems(".account-panel.signout-warning-heading:focus-visible{outline-offset:3px}", "account-menu.css")[0], /focus rule with an outline/);
   assert.equal(problems(exception, "src-new.css").length, 1, "the exception is for account-menu.css only");
-  // a file taken off the ratchet takes no focus rule: it fails as unlisted, naming the rule
+  // a file off the ratchet takes no focus rule: it fails as unlisted, naming the rule
   const planted = problems(".signin-planted:focus-visible{outline:2px solid red}", "admin/signin.css");
   assert.equal(planted.length, 1);
   assert.match(planted[0], /admin\/signin\.css:\d+: focus rule with an outline .*\.signin-planted:focus-visible/);

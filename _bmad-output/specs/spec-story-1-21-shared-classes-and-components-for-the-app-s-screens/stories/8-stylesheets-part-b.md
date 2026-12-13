@@ -2,7 +2,7 @@
 title: "Story 1.21, spec 8: Stylesheets, part B (Administration, Activity, Settings, projects)"
 type: 'refactor'
 created: '2026-12-12'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '8edcf38'
 story_key: '1-21-shared-classes-and-components-for-the-app-s-screens'
@@ -53,9 +53,9 @@ context:
 
 ## Tasks & Acceptance
 
-1. [ ] Deletions file by file; focus rules.
-2. [ ] Ratchet emptied; `npm test`.
-3. [ ] Helper calls; comparisons; `evidence.md`.
+1. [x] Deletions file by file; focus rules.
+2. [x] Ratchet emptied; `npm test`.
+3. [x] Helper calls; comparisons; `evidence.md`.
 
 ## Verification
 
@@ -66,3 +66,24 @@ context:
 ## Done looks like
 
 Every Epic 1 stylesheet holds only what the shared classes leave to it, no focus rule remains outside `components.css` but the one exception, and every screen is unchanged.
+
+## Review Triage Log
+
+Review of 2026-12-13: three layers started with `model: opus`, effort medium (Blind Hunter B1–B13, Edge Case Hunter E1–E5, Verification Gap V1 and two other findings), over the diff of this build against `fe18a97`, the worktree's start (the frontmatter's `baseline_commit` `8edcf38` is the comparisons' base). Each layer reported Opus 5.5. None could see its effort; one thought its run looked low. One patch round (P1–P9), sent to the same implementer. Nothing was written to `deferred-work.md` (the orchestrator's brief forbids it); the open items are in the build report.
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| B1, V-o1 | The helper call in `user-detail.spec.mjs` runs before any reset link exists, so the panel is never checked in a browser | low | True: no test in `user-detail.spec.mjs` shows the panel; only `user-detail-security.spec.mjs` does. The orchestrator ruled (2026-12-13) that this file joins the scope for the import and one call | patch (P1) |
+| B2, V-o2 | `evidence.md` has no spec 8 section; the tasks are unticked | false | The review ran on the diff before step 5; the capture and comparisons had already run (0 differences); the section and the ticks are written in step 5 | rejected |
+| B3 | `tests/shared-class-pairs.test.mjs` is outside the Code Map and recorded nowhere | false | Added to this build's scope by the orchestrator's brief (2026-12-13), and recorded in `evidence.md`'s spec 8 section | rejected |
+| B4, B5, V1 | Focus rings, `ui-button-busy-dim` and `ui-notice` now depend only on JSX classes that no CI check verifies | medium | True: the pairs test left these kinds out, and the helper does not judge them (D-15). The static read can judge busy-dim by container and notices by parent within a file, and `tabIndex` elements and links by element; the helper itself stays as D-15 ruled | patch (P2; any kind the static read cannot judge left out and reported) |
+| B6 | Residuals X3 and X4 tie with the shared rules at (0,1,0) and win only by stylesheet order | false | The order is the design (`class-map.md` section 1's cascade notes), and it is pinned in CI: the style test's import case requires `components.css` as the import right after `tokens.css` in `main.jsx`, so every screen stylesheet loads after it | rejected |
+| B7, E1 | `cap()` drops branches past 64 without a report | low | True; the fix is direct | patch (P3) |
+| B8, E4 | `OPEN_PLACES` matches presence, so a second identical run-time class string in the same file passes unlisted | low | True; the fix is a count per entry | patch (P4) |
+| B9, E5 | `readAll()` reads only the folders' top level | low | True; the fix is a recursive read | patch (P5) |
+| B10 | A default or namespace import of a shared component is not recognised | low | True, but it fails loudly (the forwarded classes are not credited, so the test reports the missing classes); no such import exists; the fix adds branches | rejected (low; noted) |
+| B11 | `@babel/parser` is a transitive, undeclared dependency | false | D-14 (a) ruled this for the boundary test: it is loaded through `createRequire` with a clear message, and adding it to `devDependencies` is the Ask First alternative; the brief forbids a dependency | rejected |
+| B12 | "No new ratchet entry" is enforced only inside a reader test | low | True; moving the assertion into a named test is direct | patch (P6) |
+| B13 | The `.settings-dialog` exemption is explained in neither test | low | True; a comment is direct | patch (P7) |
+| E2 | The forwarding test accepts a component whose class string drops its `ui-` class on one branch | low | True (`some` over holders and branches); the fix is `every` | patch (P8) |
+| E3 | A local component named like a shared one (`SetupPage.jsx` and `InvitationPage.jsx` define their own `Field`) would be credited with `ui-field` | low | True, though both local `Field`s take no `className` today; the fix is to credit only names bound to a `ui/` import | patch (P9) |

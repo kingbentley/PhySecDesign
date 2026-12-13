@@ -4,6 +4,7 @@ import { expectSettingsBackdrop } from "./backdrop-helpers.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import { SECOND, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
 import { emailFor as emailForSpec, expectAccessible } from "./two-step-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // Administration's Settings (story 1.15, spec 6; criteria 1, 2, 3, 12 and 17, supporting 5, 9, 10, 11
 // and 16; D-4, D-9, D-10, D-12 to D-14, D-18, D-19) against the real built Worker, on each project's
@@ -308,6 +309,7 @@ test("List (criterion 1): the left-hand list holds Users, Projects, Settings, Ac
   await expect(keyField(page)).toHaveAttribute("autocomplete", "new-password");
   await expect(maps.getByRole("button", { name: "Save key", exact: true })).toBeVisible();
   await expect(maps.getByRole("button", { name: "Remove key" })).toHaveCount(0);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
   await expectAccessible(page, ".settings");
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow, "no sideways scroll").toBeLessThanOrEqual(0);
@@ -683,6 +685,8 @@ test("Key (supporting 9, 10, 16), Remove: a generated key saved; the field is em
   // Story 1.20, D-12, criterion 8: the Settings dialog's ::backdrop is #17312665.
   await expectSettingsBackdrop(page, removeDialog(page));
   await expect(removeDialog(page)).toContainText("Members will no longer be offered Google maps once keys are delivered to browsers. You can save a key again later.");
+  // D-10 (a): the Remove key dialog keeps its own look and mechanics, so it takes no shared dialog class.
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page, { except: [".settings-dialog"] });
   await expect(removeDialog(page).getByRole("button", { name: "Keep it" })).toBeFocused();
   await expectAccessible(page);
   await removeDialog(page).getByRole("button", { name: "Keep it" }).click();

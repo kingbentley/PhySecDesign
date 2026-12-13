@@ -1080,3 +1080,324 @@ The spec's thirteen files, plus `users-invite.spec.mjs` and `two-step.spec.mjs`,
 Three layers were started with `model: opus` and effort medium: Blind Hunter (B1–B10), Edge Case Hunter (no findings) and Verification Gap (V1). They reviewed the diff against `c501945`. Each layer reported Opus 5.5 and thought its effort looked low. Every finding has a row in the spec's Review Triage Log. There was no patch round, because no finding needed a code change.
 
 Open for the orchestrator and spec 8 (V1, the same root as spec 5's V1 and spec 6's B3–B5): part B's variant, modifier, notice, chip, hint, error and focus classes are checked only by this local capture. Spec 8 adds `expectSharedClasses` to the part-B browser files, but the helper does not judge notices, chips, hints, errors or focus classes. Nothing was written to `deferred-work.md`.
+
+## Spec 8: stylesheets, part B
+
+Built on 2026-12-13 in the worktree `story-1-21-build-8-5f7f1a`, on the branch `claude/story-1-21-build-8-5f7f1a`, cut from `story/1.21` at `fe18a97` (specs 1, 2, 10 and 3 to 7 merged). The implementer was Sonnet 5.5.
+
+**How the deletions were made and checked.**
+
+- The implementer deleted the moved declarations with a throwaway script driven by `class-map.md` section 4's rows. It was kept outside the repository and not committed, as the orchestrator allowed for these six files (2026-12-13). It then read each file's diff against the rows.
+- The build session (Opus 5.5) rebuilt the six files from `8edcf38` with a script of its own, before reading the implementer's result. That script applied section 4's rows (each row's selector must match its line exactly, and each Moves declaration must be present) and deleted every rule with `:focus` or `:focus-visible` and an outline. All six results equal the files in this tree.
+- The build session also ran the planted cases, the capture, the comparisons, the static check and the browser files below.
+
+Nothing else in `src/` changed: no JSX file, no `src/theme/` file, no part-A stylesheet, no `@media` block.
+
+### Declarations and focus rules deleted, per file (`site-studio/src/`)
+
+| File | Section 4 rows | Declarations deleted (section 4) | Rules left empty and deleted | Focus rules deleted (section 6) |
+|---|---:|---:|---:|---:|
+| `admin/administration.css` | 19 | 44 (44) | 6 | 22 (22) |
+| `admin/activity.css` | 9 | 17 (17) | 2 | 3 (3) |
+| `admin/settings.css` | 8 | 13 (13) | 1 | 3 (3) |
+| `projects/projects.css` | 10 | 27 (27) | 4 | 2 (2) |
+| `projects/projectsList.css` | 1 | 4 (4) | 0 | 3 (3) |
+| `projects/project-page.css` | 2 | 9 (9) | 1 | 3 (3) |
+| **All** | **49** | **114** | **14** | **36** |
+
+**How these counts add up.**
+
+- Parts A and B together: 86 + 49 = 135 rows, and 32 + 36 = 68 focus rules, as section 4 and `brownfield.md` section 2 give.
+- Section 4's "405 declarations move" is the sum of the Moves cells. Part A's cells hold 291. Spec 6's 297 adds the six that section 4's preamble moves in the two rules written for both warning and both pending buttons. So part B's 114 is 405 − 291.
+- In the `projects.css` row, six of the 7 declarations section 4 marks as staying in `.projects-field input` sit in the rule the row names. The seventh, `.projects-field input[aria-invalid=true]`, moves whole.
+
+**What stays, and the matrix.**
+
+- The residuals X2 to X6, X9 and X10 are as written, and so are the alternative field border colours and the chips' status colours.
+- `.users-button` is now `{gap:8px;min-height:40px;padding:0 18px;font-size:15px}`. `.users-button.secondary`, its `:hover` and `.users-button:hover` are gone.
+- `.activity-field input[aria-invalid=true]` is unchanged (X2).
+- Outside `src/theme/components.css` and the 16 prototype stylesheets, a search of `src/**/*.css` for `:focus` finds one line: `account-menu.css`'s exception.
+
+### The style test
+
+- `tests/style-tokens.test.mjs`: `FOCUS_LISTED` is now empty. A comment says that a new entry is not allowed, because new screens take their focus styling from `components.css`.
+- The code path stays. `focusProblemsOf` takes the list as a third parameter, which defaults to the module's empty list.
+- **The reader test, before:** its ratchet cases looked up `admin/administration.css` in `FOCUS_LISTED`. Once the list emptied, that lookup threw (spec 6's review, B8 and E2).
+- **The reader test, after:** the ratchet cases use a list passed in by the test only, `[{ file: "admin/synthetic.css", count: 4 }]`. It checks:
+  - at the count: passes;
+  - above it: "more focus rules than recorded";
+  - below it: "fewer than recorded";
+  - a file not on the list: fails;
+  - with the module's own list: `FOCUS_LISTED` equals `[]`, and the same file fails as unlisted.
+  The exception case and the planted `signin.css` case are unchanged.
+- The comment above the kind-8 code says the 13 stylesheets are converted. The test "every file on the focus ratchet exists…" now ends "(the list is empty now)".
+- **Patch round (P6):** the assertion that the list is empty is now its own test: "the focus ratchet list is empty: a new entry is not allowed, new screens use components.css".
+- **Planted case** (run by the build session): `.activity-planted:focus-visible{outline:2px solid var(--color-accent)}` was appended to `activity.css`. `node --test tests/style-tokens.test.mjs` then gave `ℹ fail 1`, naming `admin/activity.css:49: focus rule with an outline (refusal kind 8): .activity-planted:focus-visible`. The file was restored and checked identical to its copy.
+
+### The shared-class pairs test (`tests/shared-class-pairs.test.mjs`, new; added to this spec by the orchestrator, 2026-12-13)
+
+Reviews of specs 5 to 7 raised the same gap (V1, B3 to B5): once the screen rules no longer hold the look, a dropped variant or kind class fails no CI check. This test reads the JSX statically and runs in `npm test`, so it runs in CI. It does not change the frozen documents.
+
+**What it reads.** It parses (`@babel/parser`, through `createRequire`) every `.js` and `.jsx` file in `src/admin`, `src/account`, `src/projects` and `src/ui`, plus `src/AccountMenu.jsx` and `src/main.jsx`. The prototype's files are not read.
+
+**How it judges a class string.**
+
+- Each `className` is expanded into its branches: a string, a template, or a conditional, logical or `+` expression.
+- Any branch that names a screen class of its table must also name that class's shared classes.
+- The shared components of `src/ui/` (`Field`, `Message`, `CardPage`, `ModalDialog`, `PanelDialog`) add their own classes to the props a page passes. The test knows what each adds (`FORWARDED`) and checks that each component's source really adds it.
+- A `*ClassName` prop it does not know fails.
+
+**The table.** It holds 77 screen classes, from `class-map.md` sections 2, 3 and 6:
+
+- every button screen class with its variant;
+- `ui-button-busy-fill` on the five form buttons, and `ui-button-compact`;
+- `users-button` and `projects-button`: `ui-button-secondary` when the class string has `secondary`, otherwise `ui-button-primary`;
+- `users-links-cancel` with `ui-button-busy-dim`;
+- `ui-button` on the account menu's trigger, items and Sign out;
+- the nine field wrappers, `invite-link`, `reset-link-field` and `settings-number`;
+- the ten hints and nine errors;
+- the four chips and the four panels;
+- the six alerts with a screen class;
+- the two dialog cards and the four backdrops.
+
+**Its own checks.**
+
+- It fails if a table class is found nowhere (a stale row).
+- It fails on a class string built at run time that `OPEN_PLACES` does not list, and on a listed place that no longer exists.
+- It has self-checks on small sources:
+  - a planted element missing a class fails, naming file, class and missing class;
+  - a conforming element passes;
+  - the `secondary` rule;
+  - every branch of a conditional, logical, template and `+` expression;
+  - open parts;
+  - forwarding;
+  - an aliased import (`Field as SharedField`).
+
+**Named exceptions (`OPEN_PLACES`): 16.** Each is a class string built at run time:
+
+- Four status-colour suffixes are never table classes. The fixed parts around each are still judged:
+  - `ActivityPage.jsx` `activity-mark-${mark}`;
+  - `UsersTable.jsx` `users-state-${kind}` and `users-twostep-${kind}`;
+  - `MyAccount.jsx` `two-step-chip-${kind}`.
+- `CreateProjectForm.jsx`'s `Line` container, `{className}`. Its caller passes `projects-form-alert`, a container that is not in the table.
+- Eleven in `src/ui/`: `CardPage` ×3, `Field` ×3, `Message`, `ModalDialog` ×2 and `PanelDialog` ×2. Each is a page's class forwarded in, and is judged at the call site.
+
+**Rules by place in the JSX** (added in the patch round, P2). These read an element's ancestors in the same file:
+
+- **`ui-button-busy-dim`:**
+  - required on every `users-button` under an `activity-more`, `settings-actions` or `settings-status-area` element;
+  - required on every `users-button` in `ProjectMembers.jsx` (all of them render inside `.project-members`, D-4);
+  - refused on a `users-button` in `UserDetail.jsx` (X6) and on any button under `activity-export` (X10).
+- **Notices:**
+  - a `<p>` directly under `activity-status`, `project-members-status`, `projects-admin-status` or `settings-status` must carry `ui-notice`;
+  - the `Line` component's `<p>` in `CreateProjectForm.jsx` must be exactly `ui-alert` or `ui-notice`.
+- **Focus:**
+  - every intrinsic element with a `tabIndex` must carry `ui-focus-target`, `ui-focus-ring`, `ui-button` or `ui-field-control`;
+  - every intrinsic `<a href>` must carry `ui-focus-ring` or `ui-button`.
+
+  Two exceptions are listed, each with a count and a reason, both D-8 (a): the reset page's "Done" paragraph and the user detail's membership link. No other element needed one.
+- **Branch limit:** a class expression with more than 64 branches fails; it is no longer cut short.
+
+**Further fixes from the patch round:**
+
+- Each `OPEN_PLACES` entry has a count.
+- The four folders are read recursively.
+- An element is credited as a shared component only when its name is bound to an import from a `ui/` module, because `SetupPage.jsx` and `InvitationPage.jsx` have local `Field`s.
+- The forwarding check requires every branch of the component's class string to carry the shared class.
+
+**Left out**, because neither a screen class nor the element's place in its own file decides them (stated at the top of the file):
+
+- anything a component renders into a container from another component or file;
+- `ui-focus-*` on an element with neither a `tabIndex` nor an `href` (a heading focused by code through a ref);
+- `ui-field-control` and `ui-choice` on a bare `<input>` or `<select>` (`expectSharedClasses` covers these in the browser);
+- `.settings-dialog` (D-10, X9);
+- classes set outside `className` (none exist).
+
+**Results.**
+
+- On this tree the test found no element missing a class the map gives it.
+- **Planted cases** (run by the build session in real JSX; each file was restored and `git diff` showed it unchanged):
+  - before the patch round, `ui-button-busy-dim` was removed from `users-links-cancel` in `UnusedLinks.jsx`. Result: `ℹ fail 1`, `src/admin/UnusedLinks.jsx:53: "users-links-cancel" is missing "ui-button-busy-dim" (class string: ui-button ui-button-secondary users-button secondary users-links-cancel)`;
+  - after the patch round, `ui-button-busy-dim` was removed from Settings' Save. Result: `src/admin/SettingsPage.jsx:520: "users-button" in a busy container (activity-more, settings-actions, settings-status-area) is missing "ui-button-busy-dim"`;
+  - `className="ui-notice"` was removed from Activity's status `<p>`. Result: `src/admin/ActivityPage.jsx:479: a <p> in a status container (…) is missing "ui-notice"`;
+  - `ui-focus-target` was removed from Projects' status line. Result: `src/admin/ProjectsAdmin.jsx:284: <div> with a tabIndex and class "projects-admin-status" has no focus class (…)`.
+
+### The helper calls
+
+`expectSharedClasses` is now called in desktop Chromium only, with the inline `if (testInfo.project.name === "chromium")` that spec 6 used:
+
+| File | Test | Screen | Scope |
+|---|---|---|---|
+| `administration.spec.mjs` | "Open: an administrator's menu offers Administration…" | Users | page |
+| `users-links.spec.mjs` | "List: one invitation and one reset link…" | Users with unused links | page |
+| `user-detail.spec.mjs` | "Open: a row's name opens the person's detail…" | a user's detail | page |
+| `admin-projects.spec.mjs` | "Table: projects made through the API…" | Administration Projects | page |
+| `project-members.spec.mjs` | "Open, Empty, Add Editor…" | a project's members | page |
+| `activity.spec.mjs` | "Open: an administrator opens Activity…" | Activity | page |
+| `settings.spec.mjs` | "List (criterion 1)…" | Settings | page |
+| `settings.spec.mjs` | "Key (supporting 9, 10, 16), Remove…" | Settings with the Remove key dialog open | `except: ['.settings-dialog']` (D-10 (a)) |
+| `projects.spec.mjs` | "Land, admin, two…" | the projects list | page |
+| `projects.spec.mjs` | "Create, bad…" | the create form | page |
+| `project-page.spec.mjs` | "Load fails: a record read answering 500…" | the project page's own frame | page |
+| `project-page.spec.mjs` | "Open from list, two addresses…" | the prototype workspace | `within: '.account-menu'` |
+| `user-detail-security.spec.mjs` | "Issue: Issue a reset link…" | a user's detail with the reset link panel shown | page (patch round, P1) |
+
+**The reset link panel.** The spec asks for the call in `user-detail.spec.mjs` "with the reset link panel shown", but no test in that file shows the panel. Only `user-detail-security.spec.mjs` does. The orchestrator ruled (Claude, accepted on Kevin's instruction, 2026-12-13) that this file joins the scope for the import and one call only. The call runs after the panel and its waiting line show, before the test's first axe check, and no assertion changed. The call in `user-detail.spec.mjs` stays, on the detail without the panel. In `settings.spec.mjs` a comment above the `except` call cites D-10 (a) (patch round, P7).
+
+Build 6's scoped calls (`two-step-required`, `two-step`, `users-invite`, `session-in-place`) are left as they are (the orchestrator's ruling).
+
+### Commands run (in `site-studio/`)
+
+| Command | Who | Result |
+|---|---|---|
+| `npm run typecheck` | the implementer and the build session | clean (exit 0) |
+| `npm test` | the implementer and the build session | before the patch round, `ℹ tests 1199`, `ℹ pass 1199`, `ℹ fail 0` (1,190 at the start; the pairs test added 9); after it, `ℹ tests 1206`, `ℹ pass 1206`, `ℹ fail 0` |
+| `npm run build` | the implementer and the build session | green (`✓ built in 15.01s`); the patch round changed no file the build reads |
+
+### The capture and the comparisons (against the v2 base)
+
+Before use, the base copy gave 376 `OK` against its manifest. This tree was built and captured once into `.out/build8/` (gitignored), with `STYLE_CAPTURE_OUT` set for that command only and Playwright's output in the session scratchpad.
+
+- The result was `42 passed (6.6m)`, 376 files.
+- `FORCING PROVED` and `COMBINATION PROVED` were printed.
+- There was no `FORCED WAIT TIMEOUT`, `ASSET`, `ERR_TOO_MANY_RETRIES` or `ERR_NO_BUFFER_SPACE` line. The known 127 `CertificateUnknown` lines appeared.
+- 94 `MASKED` lines; every pinned mask and forced count held.
+- `leave-out.txt` is unchanged.
+
+| Check | Result |
+|---|---|
+| `check-no-secrets.mjs .out/build8` | `NO SECRETS 376 files, 43124031 bytes, 6 kinds checked` |
+| `compare-computed.mjs --before <v2 copy> --after .out/build8` (no leave-out file) | `SUMMARY states 94, elements 9244, forced files 94, forced records 4232, pseudo-elements 470, properties compared 4592077, left out (built in 58332, file 0), differences 0, errors 0` |
+| `compare-dom.mjs --before <v2 copy> --after .out/build8 --expect qa/style-equivalence/expected-ui-classes.json` | `SUMMARY states 94, elements 9244, attributes compared 19088, ui- class tokens added 2268, left out 0, differences 0, errors 0` (the same 2,268 tokens as spec 7: this spec adds none; no `denied` line) |
+| `coverage.mjs --base .out/build8 --expect qa/style-equivalence/expected-ui-classes.json` | `SUMMARY classes 91, seen 87, unseen 4; section 6 elements 33, seen 31, unseen 2` (the same as the base: `account-error`, `activity-note`, `invite-projects-note`, `project-page-button`; `setup-finished-link`, `ProjectMembers.jsx` 491) |
+
+### Looks no captured state shows (checked by hand from the built CSS)
+
+**What "before" and "after" mean here.** "Before" is `8edcf38`'s build. "After" is this tree's build, where the shared rules are in `index` (loaded first) and the screen rules in the page bundles (loaded after).
+
+**The five status and alert paragraphs.** No state shows the `projects-form-alert` `<p>`, or a `projects-status`, `activity-status`, `projects-admin-status` or `project-members-status` `<p>` with text (only Settings' status line, state 41, which compares at 0 differences).
+
+- **Before:** each screen rule set every look declaration itself.
+  - `.projects-form-alert p{padding:8px 12px;border:2px solid var(--color-danger);border-radius:var(--radius);background:var(--color-danger-soft);color:var(--color-danger-text);font-size:var(--text-base);font-weight:600}`.
+  - The four `… p{padding:8px 12px;border-radius:var(--radius);background:var(--color-accent-soft);color:var(--color-accent-text-strong);font-weight:600}`.
+- **After:** each screen rule keeps its padding (and the alert its type size). The `<p>` carries `ui-alert` or `ui-notice` (spec 7).
+  - `.ui-alert{border:2px solid var(--color-danger);border-radius:var(--radius);background:var(--color-danger-soft);color:var(--color-danger-text);font-weight:600}`.
+  - `.ui-notice{border-radius:var(--radius);background:var(--color-accent-soft);color:var(--color-accent-text-strong);font-weight:600}`.
+  - These are the same declarations at (0,1,0).
+- **What else reaches these `<p>`s.** A search of the built CSS for every rule that names a `p` found none that sets border, radius, background, colour or weight on them. The `p` rules nearest to them name other containers: `.activity-export-status p`, `.users-failure p`, `.user-detail-line p`, `.administration-standard p`. The only conflicts are inherited values, which a declaration on the element outranks.
+- **The result:** the shared rule is the only source of each moved declaration on these elements, as the screen rule was before. The look is the same.
+- **Browser tests:** none asserts the colours, border or background of these paragraphs. `projects.spec.mjs` and the members, Activity and Projects files assert their text and focus.
+
+**Busy looks on part-B buttons no state reaches** (spec 2's section): Activity's Show older entries (`.activity-more`) and a Settings group's Reload (`.settings-status-area`).
+
+- **Before:** `.activity-more .users-button[aria-disabled=true]` and `.settings-actions .users-button[aria-disabled=true],.settings-status-area .users-button[aria-disabled=true]` gave `{opacity:.6;cursor:default}`, at (0,3,0).
+- **After:** both are gone. `.ui-button-busy-dim[aria-disabled=true]{opacity:.6;cursor:default}` at (0,2,0) is on both buttons (spec 7).
+- **What else reaches these buttons.** The built CSS has these other rules that set `opacity` or `cursor` on them, and the busy rule still outranks each:
+  - `button{cursor:pointer}` (0,0,1);
+  - `button:disabled{cursor:not-allowed;opacity:.5}` (0,1,1).
+  
+  The rules for the user detail (X6), Activity's export (`:disabled`, X10) and the account menu's Sign out (X7) never reach these buttons. The variants' `:hover` rules set only `background`, so a busy hovered button shows the same as before.
+- The same holds for `users-links-cancel` and the members' buttons, which the capture's forced `aria-disabled` does reach (0 differences).
+- **Browser tests:** none asserts the busy look (no `opacity` or `cursor` assertion on these buttons). `activity.spec.mjs` 665 and `settings.spec.mjs` 550 show the buttons.
+
+**The project page's buttons** (`project-page-button`, which no state shows; coverage's unseen class).
+
+- **Before:** `.project-page-button{…border:1px solid var(--color-accent);border-radius:var(--radius);background:var(--color-surface);color:var(--color-accent-text);font-weight:700…}`, with its `:hover`, and the focus rule `.project-page-link:focus-visible,.project-page-button:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}`.
+- **After:**
+  - `.ui-button-secondary` and its `:hover` give the same declarations.
+  - `.ui-button:focus-visible` gives the same ring at (0,2,0).
+  - The only competing rule, `button{border:0;background:none}`, is (0,0,1).
+- `project-page.spec.mjs` ("Load fails…") shows the button and now runs `expectSharedClasses` on that frame.
+
+**The standard user's projects link** (`AdministrationPage.jsx`, `ui-button ui-button-secondary users-button secondary`, no `ui-button-busy-dim`) never carries `aria-disabled`. So `.project-members .users-button[aria-disabled=true]`, deleted here, never reached it, and the deletion changes nothing for it. The capture's members states (20, 39, 40) compare at 0 differences.
+
+No capture state was added.
+
+### The static check (`static-check.mjs`, against `8edcf38`)
+
+The base and this spec's start (`fe18a97`) were built in two temporary worktrees outside the repository. Their CSS was copied to `.out/base-assets/` (9 files, 186,585 bytes) and `.out/start-assets/` (9 files, 178,154 bytes). Each copy was checked by count and bytes, and both worktrees were removed. This tree's build was copied to `.out/after-assets/` (9 files, 171,394 bytes).
+
+```
+SUMMARY files 9, entries compared 7558, differences 11880, errors 0, prototype variables equal 5 of 5
+```
+
+As in spec 6, the check lists by position, so the net is taken as a multiset of entries, before against after.
+
+- **Only before: 638.**
+  - Spec 6's bundles: `index` 142, `SetupPage` 41, `TwoStepRequiredDialog` 33, `account` 90 and `invitation` 121. That is 427, exactly spec 6's figure.
+  - This spec's bundles: `AdministrationPage` 155, `CreateProjectForm` 31, `ProjectsPage` 9 and `ProjectPage` 16, which is 211.
+  - The build session counted the part-B deletions from the source, each deleted declaration once per selector of its rule. It found 155, 31, 9 and 16, equal bundle by bundle. No part-B rule writes `inset`.
+- **Only after: 120.** These are the 119 entries of `components.css` (spec 1) and the exception.
+
+So the differences are exactly the deleted declarations and focus rules of specs 6 and 8, spec 1's `ui-` rules and the one exception.
+
+### CSS sizes (raw, gzip level 9, brotli)
+
+| Build | raw | gzip | brotli |
+|---|---:|---:|---:|
+| `8edcf38` (the base) | 186,585 | 40,590 | 34,668 |
+| `fe18a97` (this spec's start) | 178,154 | 39,355 | 33,712 |
+| this tree | 171,394 | 38,594 | 33,030 |
+
+Per changed file, from `fe18a97` to this tree:
+
+- `AdministrationPage`: 22,849 → 18,029;
+- `CreateProjectForm`: 1,836 → 782;
+- `ProjectsPage`: 2,502 → 2,157;
+- `ProjectPage`: 1,799 → 1,258.
+
+The other five are unchanged.
+
+### Browser files (one project at a time)
+
+The thirteen files the spec's Verification lists, plus `shared-classes.spec.mjs`, `users-invite.spec.mjs` and `two-step.spec.mjs`, ran by full path, one project at a time, with `--output` in the session scratchpad.
+
+| Project | Run | Result |
+|---|---|---|
+| `chromium` | before the patch round | `319 passed (38.4m)` |
+| `chromium` | after the patch round, the two files it changed (`user-detail-security`, `settings`) | `42 passed (5.0m)` |
+| `webkit-iphone` | after the patch round, first run | `305 passed`, `13 skipped`, `1 failed` `(28.7m)` |
+| `webkit-iphone` | after the patch round, second run | `305 passed`, `13 skipped`, `1 failed` `(28.8m)` |
+
+The 13 skipped are the eleven self-test cases (Chromium only) and `activity.spec.mjs` 563 and 622 (skipped outside Chromium).
+
+**The two WebKit failures.** Each appeared in one full run and not in the other. Neither test changed in this build. The rule for intermittent failures was followed: keep the trace's facts, run the test ten times, report the count.
+
+- **`users-invite.spec.mjs` 229, "Project gone…"** (first run).
+  - `toContainText` timed out after 10 s, waiting for the project-gone line in the invite panel's Projects group.
+  - The page snapshot shows the click on Create invitation had no visible effect: Gone P1 still listed, the chosen roles still checked, no line.
+  - The project list was long, because earlier files in the same run had added projects to the shared server.
+  - Neither the test nor `InvitePanel.jsx` changed in this build, and both replies it waits on are mocked by the test.
+  - Ten runs, each its own invocation with a fresh server: `10 passed`. A first attempt with `--repeat-each 10` is not counted. The test makes projects with fixed names, so on one server each repeat found one more copy and failed strict mode (1 passed, 9 failed, all on that).
+  - In the second full run it passed.
+- **`activity.spec.mjs` 582, "Refused date, nothing applied…"** (second run).
+  - `toBeVisible` timed out waiting for "\"To\" must be on or after \"From\"." after a date fill and Apply. This is the WebKit date-field symptom recorded before (a field reading empty after a fill, build 4).
+  - Ten runs on this tree, each with a fresh server: `9 passed`, `1 failed`, with the same symptom.
+  - To tell whether this build's change to the date field's rule (its radius, colour and background moved to `ui-field-control`) plays a part, the same test was run ten times at `fe18a97`, this spec's start, built in a temporary worktree outside the repository and removed afterwards. Result: `8 passed`, `2 failed`, with the same symptom.
+  - So the failure predates this build. It is not caused by it.
+
+### Review and the patch round
+
+Three layers were started with `model: opus` and effort medium: Blind Hunter (B1–B13), Edge Case Hunter (E1–E5) and Verification Gap (V1 and two others). They reviewed the diff against `fe18a97`. Each reported Opus 5.5; none could see its effort, and one thought its run looked low. Every finding has a row in the spec's Review Triage Log.
+
+One patch round, P1–P9, was sent to the same implementer:
+
+- P1: the reset link panel call (the orchestrator's ruling).
+- P2: the pairs test's rules for busy-dim, notices and focus.
+- P3: the branch limit fails instead of cutting.
+- P4: `OPEN_PLACES` counts.
+- P5: the recursive read.
+- P6: the empty-ratchet test.
+- P7: the D-10 comment.
+- P8: the forwarding check on every branch.
+- P9: shared components credited only through a `ui/` import.
+
+Rejected:
+
+- B2 and V-o2: the evidence is written in step 5.
+- B3: the pairs test was added by the brief.
+- B6: the stylesheet order is pinned by the import-order case.
+- B10: a low risk that fails loudly.
+- B11: D-14 (a).
+
+The patch round changed no stylesheet and no file the build reads, so the capture and comparisons stand. Nothing was written to `deferred-work.md`.
