@@ -476,11 +476,11 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
 
   const statusArea = (
     <div className="project-members-status-area">
-      <div ref={statusLine} className="project-members-status" role="status" tabIndex={-1}>
-        {status && <p key={status.at}>{status.message}</p>}
+      <div ref={statusLine} className="ui-focus-target project-members-status" role="status" tabIndex={-1}>
+        {status && <p key={status.at} className="ui-notice">{status.message}</p>}
       </div>
       {status?.readAgain && (
-        <button type="button" className="users-button secondary" aria-disabled={sending ? 'true' : undefined} onClick={readAgain}>{TEXT.readAgain}</button>
+        <button type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" aria-disabled={sending ? 'true' : undefined} onClick={readAgain}>{TEXT.readAgain}</button>
       )}
     </div>
   );
@@ -488,7 +488,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
   if (adminOnly) {
     return (
       <div className="administration-section project-members">
-        <div ref={standardArea} role="status" tabIndex={-1} className="project-members-standard">{standardOnly}</div>
+        <div ref={standardArea} role="status" tabIndex={-1} className="ui-focus-target project-members-standard">{standardOnly}</div>
         {statusArea}
       </div>
     );
@@ -504,9 +504,9 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
   if (notFoundMessage !== null) {
     return (
       <section className="administration-section project-members" aria-labelledby={headingId}>
-        <h2 id={headingId} ref={heading} tabIndex={-1}>{TEXT.notFoundHeading}</h2>
+        <h2 id={headingId} ref={heading} tabIndex={-1} className="ui-focus-target">{TEXT.notFoundHeading}</h2>
         <p className="project-members-missing">{notFoundMessage}</p>
-        <p className="projects-admin-back"><a href={PROJECTS_PATH}>{TEXT.backToProjects}</a></p>
+        <p className="projects-admin-back"><a href={PROJECTS_PATH} className="ui-focus-ring">{TEXT.backToProjects}</a></p>
         {statusArea}
       </section>
     );
@@ -553,7 +553,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     membersBody = (
       <div className="users-failure" role="alert">
         <p>{members.message}</p>
-        <button ref={membersRetry} type="button" className="users-button secondary" onClick={() => retry(setMembers, readMembersPart, 'members', 'membersRetry')}>{TEXT.tryAgain}</button>
+        <button ref={membersRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={() => retry(setMembers, readMembersPart, 'members', 'membersRetry')}>{TEXT.tryAgain}</button>
       </div>
     );
   } else {
@@ -567,7 +567,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
     addBody = (
       <div className="users-failure" role="alert">
         <p>{people.message}</p>
-        <button ref={peopleRetry} type="button" className="users-button secondary" onClick={() => retry(setPeople, readPeoplePart, 'add', 'peopleRetry')}>{TEXT.tryAgain}</button>
+        <button ref={peopleRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={() => retry(setPeople, readPeoplePart, 'add', 'peopleRetry')}>{TEXT.tryAgain}</button>
       </div>
     );
   } else if (offered && offered.length === 0) {
@@ -576,10 +576,10 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
   } else if (offered) {
     addBody = (
       <form className="project-members-form" onSubmit={add} noValidate>
-        <div className="project-members-field">
+        <div className="ui-field project-members-field">
           <label htmlFor={personId}>{TEXT.personLabel}</label>
           <select
-            id={personId} ref={personField} value={chosen}
+            id={personId} ref={personField} className="ui-field-control" value={chosen}
             aria-invalid={personError ? 'true' : undefined} aria-describedby={personError ? personErrorId : undefined}
             onChange={(event) => {
               setChosen(event.target.value);
@@ -591,19 +591,19 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
               <option key={entry.id} value={entry.id}>{TEXT.personOption(entry.name, entry.email, entry.role === 'administrator')}</option>
             ))}
           </select>
-          {personError && <p id={personErrorId} className="project-members-error">{TEXT.noPerson}</p>}
+          {personError && <p id={personErrorId} className="ui-field-error project-members-error">{TEXT.noPerson}</p>}
         </div>
         <fieldset className="project-members-roles">
           <legend>{TEXT.roleLegend}</legend>
           {['editor', 'viewer'].map((value) => (
             <label key={value}>
-              <input type="radio" name={roleName} value={value} checked={role === value} onChange={() => setRole(value)}/>
+              <input type="radio" className="ui-choice" name={roleName} value={value} checked={role === value} onChange={() => setRole(value)}/>
               {memberRoleText(value)}
             </label>
           ))}
         </fieldset>
         <div>
-          <button type="submit" className="users-button" aria-disabled={busy ? 'true' : undefined}>{sending === 'add' ? TEXT.adding : TEXT.add}</button>
+          <button type="submit" className="ui-button ui-button-primary ui-button-busy-dim users-button" aria-disabled={busy ? 'true' : undefined}>{sending === 'add' ? TEXT.adding : TEXT.add}</button>
         </div>
         {people.accountsTruncated && <p className="users-capped">{TEXT.peopleCapped}</p>}
       </form>
@@ -613,24 +613,24 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
 
   return (
     <section className="administration-section project-members" aria-labelledby={headingId}>
-      <p className="projects-admin-back"><a href={PROJECTS_PATH}>{TEXT.backToProjects}</a></p>
-      <h2 id={headingId} ref={heading} tabIndex={-1}>{project.state === 'loaded' ? project.name : ''}</h2>
+      <p className="projects-admin-back"><a href={PROJECTS_PATH} className="ui-focus-ring">{TEXT.backToProjects}</a></p>
+      <h2 id={headingId} ref={heading} tabIndex={-1} className="ui-focus-target">{project.state === 'loaded' ? project.name : ''}</h2>
       {project.state === 'loading' && <p className="projects-admin-quiet">{TEXT.loadingProject}</p>}
       {project.state === 'failed' && (
         <div className="users-failure" role="alert">
           <p>{project.message}</p>
-          <button ref={projectRetry} type="button" className="users-button secondary" onClick={() => retry(setProject, readProjectPart, 'heading', 'projectRetry')}>{TEXT.tryAgain}</button>
+          <button ref={projectRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={() => retry(setProject, readProjectPart, 'heading', 'projectRetry')}>{TEXT.tryAgain}</button>
         </div>
       )}
-      <p className="project-members-open"><a href={projectPath(projectId)}>{TEXT.openProject}</a></p>
+      <p className="project-members-open"><a href={projectPath(projectId)} className="ui-focus-ring">{TEXT.openProject}</a></p>
       <p className="project-members-note">{TEXT.administratorsLine}</p>
       {statusArea}
       <section className="project-members-part" aria-labelledby={membersHeadingId}>
-        <h3 id={membersHeadingId} ref={membersHeading} tabIndex={-1}>{TEXT.membersHeading}</h3>
+        <h3 id={membersHeadingId} ref={membersHeading} tabIndex={-1} className="ui-focus-target">{TEXT.membersHeading}</h3>
         {membersBody}
       </section>
       <section className="project-members-part" aria-labelledby={addHeadingId}>
-        <h3 id={addHeadingId} ref={addHeading} tabIndex={-1}>{TEXT.addHeading}</h3>
+        <h3 id={addHeadingId} ref={addHeading} tabIndex={-1} className="ui-focus-target">{TEXT.addHeading}</h3>
         {addBody}
       </section>
     </section>
@@ -646,7 +646,7 @@ export function ProjectMembers({ projectId, account, standardOnly, refresh = 0, 
 function MembersTable({ members, isAdministratorAccount, busy, onChangeRole, onRemove, registerRemove }) {
   const captionId = useId();
   return (
-    <div className="users-scroll" role="region" aria-labelledby={captionId} tabIndex={0}>
+    <div className="ui-focus-ring users-scroll" role="region" aria-labelledby={captionId} tabIndex={0}>
       <table className="users-table project-members-table">
         <caption id={captionId}>{TEXT.caption}</caption>
         <thead>
@@ -662,7 +662,7 @@ function MembersTable({ members, isAdministratorAccount, busy, onChangeRole, onR
               <tr key={member.accountId}>
                 <th scope="row">
                   <span className="project-members-name">
-                    <a href={userPath(member.accountId)}>{member.name}</a>
+                    <a href={userPath(member.accountId)} className="ui-focus-ring">{member.name}</a>
                     {isAdministratorAccount(member.accountId) && <RoleChip role="administrator"/>}
                   </span>
                 </th>
@@ -677,7 +677,7 @@ function MembersTable({ members, isAdministratorAccount, busy, onChangeRole, onR
                 <td>
                   <span className="project-members-actions">
                     <button
-                      type="button" className="users-button secondary project-members-action"
+                      type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary project-members-action"
                       aria-label={TEXT.rowLabel(label, member.name, member.email)} aria-disabled={busy ? 'true' : undefined}
                       onClick={() => onChangeRole(member)}
                     >
@@ -685,7 +685,7 @@ function MembersTable({ members, isAdministratorAccount, busy, onChangeRole, onR
                     </button>
                     <button
                       ref={(element) => registerRemove(member.accountId, element)}
-                      type="button" className="users-button secondary project-members-action"
+                      type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary project-members-action"
                       aria-label={TEXT.rowLabel(TEXT.remove, member.name, member.email)} aria-disabled={busy ? 'true' : undefined}
                       onClick={() => onRemove(member)}
                     >
@@ -711,12 +711,12 @@ function RemoveStep({ question, extra, headingRef, busy, onConfirm, onCancel }) 
   const headingId = useId();
   return (
     <div role="group" aria-labelledby={headingId} className="user-detail-step project-members-step">
-      <h4 id={headingId} ref={headingRef} tabIndex={-1}>{question}</h4>
+      <h4 id={headingId} ref={headingRef} tabIndex={-1} className="ui-focus-target">{question}</h4>
       <p>{TEXT.removeDetail}</p>
       {extra && <p className="project-members-step-extra">{extra}</p>}
       <div className="user-detail-step-actions">
-        <button type="button" className="users-button" aria-disabled={busy ? 'true' : undefined} onClick={onConfirm}>{TEXT.remove}</button>
-        <button type="button" className="users-button secondary" onClick={onCancel}>{TEXT.cancel}</button>
+        <button type="button" className="ui-button ui-button-primary ui-button-busy-dim users-button" aria-disabled={busy ? 'true' : undefined} onClick={onConfirm}>{TEXT.remove}</button>
+        <button type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={onCancel}>{TEXT.cancel}</button>
       </div>
     </div>
   );

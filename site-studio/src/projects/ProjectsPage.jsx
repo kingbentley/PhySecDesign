@@ -244,7 +244,7 @@ export default function ProjectsPage({
     body = (
       <div className="projects-failure" role="alert">
         <p>{list.message}</p>
-        <button ref={retryButton} type="button" className="projects-button secondary" onClick={retry}>{TEXT.tryAgain}</button>
+        <button ref={retryButton} type="button" className="ui-button ui-button-secondary projects-button secondary" onClick={retry}>{TEXT.tryAgain}</button>
       </div>
     );
   } else if (list.projects.length === 0) {
@@ -259,7 +259,7 @@ export default function ProjectsPage({
       <ul className="projects-list">
         {list.projects.map((project) => (
           <li key={project.id}>
-            <a href={projectPath(project.id)}>{project.name}</a>
+            <a href={projectPath(project.id)} className="ui-focus-ring">{project.name}</a>
             <span className="projects-role"><span className="sr-only">{TEXT.rolePrefix}</span>{' '}{TEXT.roles[project.role]}</span>
             <span className="projects-created">{createdLine(project.createdAt)}</span>
           </li>
@@ -281,13 +281,13 @@ export default function ProjectsPage({
       </header>
       {pendingOffer && <PendingNotice onReview={pendingOffer.onReview} onDiscard={pendingOffer.onDiscard}/>}
       <main className="projects-main">
-        <h1 ref={heading} tabIndex={-1}>{TEXT.heading}</h1>
+        <h1 ref={heading} tabIndex={-1} className="ui-focus-target">{TEXT.heading}</h1>
         <div className="projects-notice" role="note" aria-labelledby={noticeId}>
           <p id={noticeId} className="projects-notice-label"><WarningCircle size={20} weight="fill" aria-hidden="true"/>{TEXT.noticeLabel}</p>
           <p>{TEXT.notice}</p>
         </div>
         {canCreate && !formOpen && (
-          <button ref={createButton} type="button" className="projects-button projects-create" onClick={openForm}>
+          <button ref={createButton} type="button" className="ui-button ui-button-primary projects-button projects-create" onClick={openForm}>
             <Plus size={18} aria-hidden="true"/>{TEXT.create}
           </button>
         )}

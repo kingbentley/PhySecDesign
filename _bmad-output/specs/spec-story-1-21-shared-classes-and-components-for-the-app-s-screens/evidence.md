@@ -980,3 +980,103 @@ One patch round, P1–P4, sent to the same implementer:
 - P4: the self-test rethrows other errors.
 
 Open for the orchestrator (B3–B5 with V1, the same root as spec 5's V1 and B4): the variant, modifier, alert, chip, panel and focus classes are pinned only by the local capture. Now that the screen rules no longer hold the look, a dropped class would fail no CI check. Nothing was written to `deferred-work.md`.
+
+## Spec 7: shared classes in the JSX, part B
+
+Built on 2026-12-13 in the worktree `story-1-21-build-7-85147f`, on the branch `claude/story-1-21-build-7-85147f`, cut from `story/1.21` at `c501945` (specs 1, 2, 10, 3, 4, 5 and 6 merged). The implementer was Sonnet 5.5. The build session (Opus 5.5) read every line of its diff against `class-map.md` sections 3 and 6, element by element: shared classes in front, in section 3's order, every branch of a built class, no screen class removed or reordered. A script then confirmed that each of the twelve files equals its `c501945` text once every `className` value is removed from both, so only `className` values changed; no stylesheet, `src/ui/` file, test, tool or dependency. The session ran the checks, the capture, the comparisons and the browser files below. Line numbers in the spec were read at `8edcf38`; each element was found by its screen class and what the documents say of it.
+
+### Elements changed, per file (`site-studio/src/`)
+
+| File | Elements | What |
+|---|---:|---|
+| `admin/AdministrationPage.jsx` | 7 | the standard user's projects link (`<a>`, `users-button secondary`); the four navigation links (`ui-focus-ring`); the Users `h2` (`ui-focus-target`); the Invite button |
+| `admin/UsersTable.jsx` | 6 | three `users-chip` (`ui-chip`, the state and two-step chips built in code); Try again; `users-scroll` and the name link (`ui-focus-ring`) |
+| `admin/UnusedLinks.jsx` | 3 | the status line (`ui-focus-target`); `users-scroll`; `users-links-cancel` (`ui-button ui-button-secondary ui-button-busy-dim`) |
+| `admin/UserDetail.jsx` | 23 | 15 `users-button` (12 secondary, 3 primary; no `ui-button-busy-dim`, X6); the `h2`, the status line, the `Line` alert `<p>` and the step `h4` (`ui-focus-target`); the back link (`ui-focus-ring`); the name and email inputs (`ui-field-control`); `user-detail-hint`. The membership links get no class (D-8 (a)) |
+| `admin/ResetLinkPanel.jsx` | 2 | `reset-link-field` (`ui-field-control`); Copy |
+| `admin/ProjectsAdmin.jsx` | 8 | two Try again, Create; the `h2` and the status line (`ui-focus-target`); the status `<p>` (`ui-notice`); `users-scroll` and the table link |
+| `admin/ProjectMembers.jsx` | 26 | nine `users-button`, every one with `ui-button-busy-dim` (seven secondary, two primary: Add and the remove step's Remove); the status line, the standard user's area, two `h2`, two `h3` and the step `h4` (`ui-focus-target`); the status `<p>` (`ui-notice`); two back links, the open-project link, `users-scroll` and the member link (`ui-focus-ring`); the field wrapper, select and error; the role radio buttons (`ui-choice` only, D-8 (a)) |
+| `admin/ActivityPage.jsx` | 26 | four `ui-field` wrappers; two selects and two date inputs (`ui-field-control`); two `activity-note` and `activity-hint` (`ui-field-hint`); two `activity-error` (`ui-field-error`); Apply, Clear and the table's Try again; the two `.activity-more` buttons (with `ui-button-busy-dim`); the two export buttons (variant only, X10); the status line (`ui-focus-target`) and its `<p>` (`ui-notice`); `users-scroll activity-scroll`; `activity-mark` (`ui-chip`, in the class built in code); the two heading `h2`s (`ui-focus-target`, below) |
+| `admin/SettingsPage.jsx` | 31 | Try again; Save (primary), Reload and Remove key (secondary), each with `ui-button-busy-dim` (Save and Remove key in `.settings-actions`, Reload in `.settings-status-area`); the dialog's Remove and Keep it (primary, secondary; no modifier; the dialog element unchanged, D-10); the `h2` and three group `h3`s (`ui-focus-target`); six `ui-field` wrappers (the checkbox's included); six `settings-hint`; six controls (name, address, the two numeric fields, the period `select`, the key); the checkbox (`ui-choice ui-focus-ring`); `FieldError`'s `<p>` (`ui-field-error`); the status `<p>` (`ui-notice`) |
+| `projects/CreateProjectForm.jsx` | 7 | `Line`'s `<p>` (below); the field wrapper, hint, error and input; Send (primary) and Cancel (secondary) |
+| `projects/ProjectsPage.jsx` | 4 | Try again; the list link (`ui-focus-ring`); the `h1` (`ui-focus-target`); Create |
+| `projects/ProjectPage.jsx` | 4 | the `h1` (`ui-focus-target`); `project-page-link` (`ui-focus-ring`); the two `project-page-button` (secondary) |
+| **All** | **147** | |
+
+**Status `<p>`s rendered through a small component** (the spec asks each to be named):
+
+- `CreateProjectForm.jsx`'s `Line` renders the `<p>` inside `projects-form-alert` (its own call, `role="alert"`) and, imported by `ProjectsPage.jsx`, the `<p>` inside `projects-status` (`role="status"`). Its `<p>` now has `className={role === 'alert' ? 'ui-alert' : 'ui-notice'}`, so each caller's `<p>` gets its section 3 class. Neither `<p>` shows in a captured state; the classes were read in the code.
+- `UserDetail.jsx`'s `Line` renders an alert `<p>` with `tabIndex`, which takes `ui-focus-target` (list B, "its `Line` alert (108)"). No row gives it `ui-alert`.
+- The other three notices are rendered in place: `ProjectsAdmin.jsx`, `ProjectMembers.jsx` (inside `statusArea`), `ActivityPage.jsx`, and `SettingsPage.jsx`'s `GroupFooter`.
+
+**Judged by the build session:**
+
+- **The Activity `h2`s.** Section 6 list B names "the Users and Activity sections'" `h2`s. Both Activity `h2`s (the standard user's branch and the page's) have no `tabIndex`, so the app never focuses them. The build session ruled the class on, as spec 5 did for the four form `h1`s that section 6 names. It is inert there (0 computed differences); the implementer added it in a second message.
+- **The standard user's projects link** (`AdministrationPage.jsx`, `<a className="users-button secondary">`) is one element passed to every section, including inside `.project-members`. It gets `ui-button ui-button-secondary` and no `ui-button-busy-dim`. One static class cannot follow its container, and adding the modifier would put it on the same link outside `.project-members`, which D-4 forbids. The link never carries `aria-disabled`, so `.project-members .users-button[aria-disabled=true]` never reaches it today, and spec 8 deleting that rule changes nothing for it.
+- **Left plain, with no row in `class-map.md` and taking no focus:** `users-invite-error`, `reset-link-copy-status`, the `user-detail-line` wrapper, `activity-export-failed` and `activity-export-status`, `project-page-quiet`, `projects-admin-quiet`, the section 7 elements (`users-failure`, `settings-note`, `settings-notice` and the like), and the Administration `h1` (in neither list, no `tabIndex`).
+
+### Commands run (in `site-studio/`)
+
+| Command | Who | Result |
+|---|---|---|
+| `npm run typecheck` | the implementer (after each of its two passes) and the build session | clean (exit 0) |
+| `npm test` | the implementer (after each pass) and the build session | `ℹ tests 1190`, `ℹ pass 1190`, `ℹ fail 0` |
+| `npm run build` | the implementer and the build session | green (`✓ built in 12.83s`) |
+
+### The capture and the comparisons (against the v2 base)
+
+Before use, the base copy gave 376 `OK` against its manifest. This tree was built and captured into `.out/build7/` (gitignored), with `STYLE_CAPTURE_OUT` set for that command only and Playwright's output in the session scratchpad.
+
+- **The first run stopped** at state 11: `page.goto: net::ERR_NO_BUFFER_SPACE at https://127.0.0.1:8793/projects`, before the page loaded (`8 passed`, `1 failed`, `33 did not run`). That is the local socket layer refusing a connection, not a page or style failure. Under the orchestrator's rule the folder was emptied and the capture run once more.
+- **The second run:** `42 passed (6.2m)`, 376 files. `FORCING PROVED` and `COMBINATION PROVED` were printed. There was no `FORCED WAIT TIMEOUT`, `ASSET` or `ERR_TOO_MANY_RETRIES` line. The known 127 `CertificateUnknown` lines appeared, and 94 `MASKED` lines; every pinned mask and forced count held. `leave-out.txt` is unchanged. The capture was deleted afterwards.
+
+| Check | Result |
+|---|---|
+| `check-no-secrets.mjs .out/build7` | `NO SECRETS 376 files, 43124031 bytes, 6 kinds checked` |
+| `compare-computed.mjs --before <v2 copy> --after .out/build7` (no leave-out file) | `SUMMARY states 94, elements 9244, forced files 94, forced records 4232, pseudo-elements 470, properties compared 4592077, left out (built in 58332, file 0), differences 0, errors 0` |
+| `compare-dom.mjs --before <v2 copy> --after .out/build7 --expect qa/style-equivalence/expected-ui-classes.json` | `SUMMARY states 94, elements 9244, attributes compared 19088, ui- class tokens added 2268, left out 0, differences 0, errors 0` |
+| `coverage.mjs --base .out/build7 --expect qa/style-equivalence/expected-ui-classes.json` | `SUMMARY classes 91, seen 87, unseen 4; section 6 elements 33, seen 31, unseen 2` |
+
+The deny rules (D-8's three elements, the Settings dialog, the prototype screens) stayed silent: no `denied` line. Coverage lists the same as on the base and in spec 6: the classes `account-error`, `activity-note`, `invite-projects-note` and `project-page-button`, and the elements `setup-finished-link` and `ProjectMembers.jsx` 491. The part-B ones (`activity-note`, `project-page-button`, the members' standard-user area) are covered by the browser tests spec 2's section names. Attributes compared rose from 18,696 to 19,088 (+392): elements with no `class` attribute before (headings, links, inputs, status `<p>`s) now have one holding only `ui-` tokens.
+
+Of the 2,268 tokens, specs 3 to 6 add 1,196; this spec adds 1,072. The counts below were taken by a script over the `.dom.json` files, base against this capture:
+
+| Token | Added by this spec | All so far |
+|---|---:|---:|
+| `ui-focus-ring` | 252 | 350 |
+| `ui-button` | 148 | 370 |
+| `ui-chip` | 128 | 142 |
+| `ui-focus-target` | 126 | 244 |
+| `ui-button-primary` | 76 | 146 |
+| `ui-button-secondary` | 72 | 102 |
+| `ui-field-control` | 72 | 198 |
+| `ui-field` | 62 | 186 |
+| `ui-button-busy-dim` | 54 | 54 |
+| `ui-field-hint` | 48 | 90 |
+| `ui-choice` | 18 | 50 |
+| `ui-field-error` | 14 | 44 |
+| `ui-notice` | 2 | 2 |
+
+The other tokens are unchanged: `ui-alert` 64, `ui-button-busy-fill` 68, `ui-button-quiet` 20, `ui-button-compact` 18, `ui-button-danger` 6, `ui-button-link` 6, `ui-button-danger-outline` 2, and the dialog and panel tokens 106 (`ui-panel` 34, `ui-dialog-backdrop` 24, `ui-panel-raised` 14, `ui-dialog-backdrop-dim` 14, `ui-dialog-backdrop-solid` 10, `ui-dialog` 10). Spec 5's section gives the dialog and panel tokens as 86; by this count they are 106, which is what makes spec 5's 1,196 add up. Only state 41 (Settings with a group's status line) shows a status `<p>` with text, so `ui-notice` counts 2, and no state shows the `projects-form-alert` `<p>` (`ui-alert` unchanged).
+
+**The I/O matrix.**
+
+- **Members Add while saving:** `ui-button ui-button-primary ui-button-busy-dim users-button`. The capture's forced `aria-disabled` on it gives the same computed values as the base.
+- **A `users-button` on the user detail:** no `ui-button-busy-dim`. The DOM comparison confirms the class set, and the forced `aria-disabled` records equal the base.
+- **The Settings status `<p>`:** `ui-notice`, state 41.
+- **Activity's failed chip:** `ui-chip activity-mark activity-mark-failed`, built in code from one template for every mark. No state shows the failed chip (spec 2's coverage note names the browser test that does). Its colours stay on `activity-mark-failed`, unchanged.
+
+### Browser files (one project at a time)
+
+The spec's thirteen files, plus `users-invite.spec.mjs` and `two-step.spec.mjs`, ran by full path, with `--output` in the session scratchpad.
+
+| Project | Result |
+|---|---|
+| `chromium` | `308 passed (34.9m)` |
+| `webkit-iphone` | `306 passed`, `2 skipped` (`activity.spec.mjs` 562 and 621, skipped outside chromium: the iPhone's date field is set through its picker) `(28.5m)`; no failure, no re-run |
+
+### Review
+
+Three layers were started with `model: opus` and effort medium: Blind Hunter (B1–B10), Edge Case Hunter (no findings) and Verification Gap (V1). They reviewed the diff against `c501945`. Each layer reported Opus 5.5 and thought its effort looked low. Every finding has a row in the spec's Review Triage Log. There was no patch round, because no finding needed a code change.
+
+Open for the orchestrator and spec 8 (V1, the same root as spec 5's V1 and spec 6's B3–B5): part B's variant, modifier, notice, chip, hint, error and focus classes are checked only by this local capture. Spec 8 adds `expectSharedClasses` to the part-B browser files, but the helper does not judge notices, chips, hints, errors or focus classes. Nothing was written to `deferred-work.md`.

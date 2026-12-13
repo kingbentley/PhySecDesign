@@ -470,7 +470,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
     body = (
       <div className="users-failure" role="alert">
         <p>{load.message}</p>
-        <button ref={retryButton} type="button" className="users-button secondary" onClick={retry}>{TEXT.tryAgain}</button>
+        <button ref={retryButton} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={retry}>{TEXT.tryAgain}</button>
       </div>
     );
   } else if (groups) {
@@ -495,7 +495,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
 
   return (
     <section className="administration-section settings" aria-labelledby={headingId}>
-      <h2 id={headingId} ref={heading} tabIndex={-1}>{TEXT.heading}</h2>
+      <h2 id={headingId} ref={heading} tabIndex={-1} className="ui-focus-target">{TEXT.heading}</h2>
       {load.state !== 'adminOnly' && <p className="settings-lead">{TEXT.lead}</p>}
       {body}
       {removing && <RemoveKeyDialog onConfirm={removeKey} onKeep={closeRemove}/>}
@@ -506,7 +506,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
 /** A field's line under it: its bounds sentence while it is out of bounds. */
 function FieldError({ id, field, shown }) {
   if (!shown.errors[field]) return null;
-  return <p id={id} className="settings-error">{BOUNDS[field]}</p>;
+  return <p id={id} className="ui-field-error settings-error">{BOUNDS[field]}</p>;
 }
 
 /** The ids a field is described by: its hint, its note or notice, and its bounds sentence when shown. */
@@ -517,13 +517,13 @@ function GroupFooter({ shown, saveLabel, onReload, extra = null }) {
   return (
     <>
       <div className="settings-actions">
-        <button type="submit" className="users-button" aria-disabled={shown.busy || undefined}>{shown.busy ? TEXT.saving : saveLabel}</button>
+        <button type="submit" className="ui-button ui-button-primary ui-button-busy-dim users-button" aria-disabled={shown.busy || undefined}>{shown.busy ? TEXT.saving : saveLabel}</button>
         {extra}
       </div>
       <div className="settings-status-area">
-        <div className="settings-status" role="status">{shown.status && <p>{shown.status.message}</p>}</div>
+        <div className="settings-status" role="status">{shown.status && <p className="ui-notice">{shown.status.message}</p>}</div>
         {shown.status?.reload && (
-          <button type="button" className="users-button secondary" onClick={onReload} aria-disabled={shown.busy || undefined}>{TEXT.reload}</button>
+          <button type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={onReload} aria-disabled={shown.busy || undefined}>{TEXT.reload}</button>
         )}
       </div>
     </>
@@ -543,22 +543,22 @@ function InstallationGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onRel
   const T = TEXT.installation;
   return (
     <form className="settings-group" aria-labelledby={ids.heading} noValidate onSubmit={submitted(onSave)}>
-      <h3 id={ids.heading} ref={headingRef} tabIndex={-1}>{TEXT.groups.installation}</h3>
-      <div className="settings-field">
+      <h3 id={ids.heading} ref={headingRef} tabIndex={-1} className="ui-focus-target">{TEXT.groups.installation}</h3>
+      <div className="ui-field settings-field">
         <label htmlFor={ids.name}>{T.nameLabel}</label>
-        <p id={ids.nameHint} className="settings-hint">{T.nameHint}</p>
+        <p id={ids.nameHint} className="ui-field-hint settings-hint">{T.nameHint}</p>
         <input
-          ref={fieldRefs.name} id={ids.name} type="text" value={shown.fields.name} autoComplete="off"
+          ref={fieldRefs.name} id={ids.name} className="ui-field-control" type="text" value={shown.fields.name} autoComplete="off"
           aria-invalid={shown.errors.name || undefined} aria-describedby={describedBy(ids.nameHint, shown.errors.name && ids.nameError)}
           onChange={(event) => onEdit('name', event.target.value)}
         />
         <FieldError id={ids.nameError} field="name" shown={shown}/>
       </div>
-      <div className="settings-field">
+      <div className="ui-field settings-field">
         <label htmlFor={ids.address}>{T.addressLabel}</label>
-        <p id={ids.addressHint} className="settings-hint">{T.addressHint}</p>
+        <p id={ids.addressHint} className="ui-field-hint settings-hint">{T.addressHint}</p>
         <input
-          ref={fieldRefs.address} id={ids.address} type="url" inputMode="url" value={shown.fields.address} autoComplete="off" spellCheck={false}
+          ref={fieldRefs.address} id={ids.address} className="ui-field-control" type="url" inputMode="url" value={shown.fields.address} autoComplete="off" spellCheck={false}
           aria-invalid={shown.errors.address || undefined}
           aria-describedby={describedBy(ids.addressHint, note && ids.addressNote, shown.errors.address && ids.addressError)}
           onChange={(event) => onEdit('address', event.target.value)}
@@ -579,20 +579,20 @@ function SignInGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload })
   const T = TEXT.signIn;
   return (
     <form className="settings-group" aria-labelledby={ids.heading} noValidate onSubmit={submitted(onSave)}>
-      <h3 id={ids.heading} ref={headingRef} tabIndex={-1}>{TEXT.groups.signIn}</h3>
-      <div className="settings-field">
+      <h3 id={ids.heading} ref={headingRef} tabIndex={-1} className="ui-focus-target">{TEXT.groups.signIn}</h3>
+      <div className="ui-field settings-field">
         <label id={ids.periodLabel} htmlFor={ids.period}>{T.periodLabel}</label>
-        <p id={ids.periodHint} className="settings-hint">{T.periodHint}</p>
+        <p id={ids.periodHint} className="ui-field-hint settings-hint">{T.periodHint}</p>
         <div className="settings-inline">
           <input
-            ref={fieldRefs.periodN} id={ids.period} type="text" inputMode="numeric" className="settings-number" value={shown.fields.periodN} autoComplete="off"
+            ref={fieldRefs.periodN} id={ids.period} type="text" inputMode="numeric" className="ui-field-control settings-number" value={shown.fields.periodN} autoComplete="off"
             aria-invalid={shown.errors.periodN || undefined} aria-describedby={describedBy(ids.periodHint, shown.errors.periodN && ids.periodError)}
             onChange={(event) => onEdit('periodN', event.target.value)}
           />
           {/* The unit's own name, read after the period's label (finding B10; Kevin, 2026-12-11). */}
           <span id={ids.periodUnitName} className="settings-hidden">{T.periodUnitName}</span>
           <select
-            aria-labelledby={`${ids.periodLabel} ${ids.periodUnitName}`} value={shown.fields.periodUnit}
+            className="ui-field-control" aria-labelledby={`${ids.periodLabel} ${ids.periodUnitName}`} value={shown.fields.periodUnit}
             aria-describedby={describedBy(ids.periodHint, shown.errors.periodN && ids.periodError)}
             onChange={(event) => onEdit('periodUnit', event.target.value)}
           >
@@ -601,12 +601,12 @@ function SignInGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload })
         </div>
         <FieldError id={ids.periodError} field="periodN" shown={shown}/>
       </div>
-      <div className="settings-field">
+      <div className="ui-field settings-field">
         <label htmlFor={ids.invitation}>{T.invitationLabel}</label>
-        <p id={ids.invitationHint} className="settings-hint">{T.invitationHint}</p>
+        <p id={ids.invitationHint} className="ui-field-hint settings-hint">{T.invitationHint}</p>
         <div className="settings-inline">
           <input
-            ref={fieldRefs.invitation} id={ids.invitation} type="text" inputMode="numeric" className="settings-number" value={shown.fields.invitation} autoComplete="off"
+            ref={fieldRefs.invitation} id={ids.invitation} type="text" inputMode="numeric" className="ui-field-control settings-number" value={shown.fields.invitation} autoComplete="off"
             aria-invalid={shown.errors.invitation || undefined}
             aria-describedby={describedBy(ids.invitationUnit, ids.invitationHint, shown.errors.invitation && ids.invitationError)}
             onChange={(event) => onEdit('invitation', event.target.value)}
@@ -615,15 +615,15 @@ function SignInGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload })
         </div>
         <FieldError id={ids.invitationError} field="invitation" shown={shown}/>
       </div>
-      <div className="settings-field settings-check">
+      <div className="ui-field settings-field settings-check">
         <div className="settings-inline">
           <input
-            ref={fieldRefs.creation} id={ids.creation} type="checkbox" checked={shown.fields.creation} aria-describedby={ids.creationHint}
+            ref={fieldRefs.creation} id={ids.creation} className="ui-choice ui-focus-ring" type="checkbox" checked={shown.fields.creation} aria-describedby={ids.creationHint}
             onChange={(event) => onEdit('creation', event.target.checked)}
           />
           <label htmlFor={ids.creation}>{T.creationLabel}</label>
         </div>
-        <p id={ids.creationHint} className="settings-hint">{T.creationHint}</p>
+        <p id={ids.creationHint} className="ui-field-hint settings-hint">{T.creationHint}</p>
       </div>
       <GroupFooter shown={shown} saveLabel={TEXT.save} onReload={onReload}/>
     </form>
@@ -635,21 +635,21 @@ function MapsGroup({ shown, headingRef, fieldRefs, removeRef, onEdit, onSave, on
   const T = TEXT.maps;
   const saved = shown.stored.googleMapsKey;
   const remove = saved
-    ? <button ref={removeRef} type="button" className="users-button secondary" onClick={onRemove} aria-disabled={shown.busy || undefined}>{T.removeKey}</button>
+    ? <button ref={removeRef} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={onRemove} aria-disabled={shown.busy || undefined}>{T.removeKey}</button>
     : null;
   return (
     <form className="settings-group" aria-labelledby={ids.heading} aria-describedby={ids.lead} noValidate onSubmit={submitted(onSave)}>
-      <h3 id={ids.heading} ref={headingRef} tabIndex={-1}>{TEXT.groups.maps}</h3>
+      <h3 id={ids.heading} ref={headingRef} tabIndex={-1} className="ui-focus-target">{TEXT.groups.maps}</h3>
       <p id={ids.lead} className="settings-group-lead">{T.lead}</p>
       <p id={ids.state} className="settings-key-state">
         {saved ? savedKeyText(saved.last4, saved.savedByName, linkExpiryText(saved.savedAt)) : T.none}
       </p>
       <div className="settings-key">
-        <div className="settings-field">
+        <div className="ui-field settings-field">
           <label htmlFor={ids.key}>{T.keyLabel}</label>
-          <p id={ids.keyHint} className="settings-hint">{T.keyHint}</p>
+          <p id={ids.keyHint} className="ui-field-hint settings-hint">{T.keyHint}</p>
           <input
-            ref={fieldRefs.key} id={ids.key} type="password" autoComplete="new-password" spellCheck={false} autoCapitalize="off" autoCorrect="off"
+            ref={fieldRefs.key} id={ids.key} className="ui-field-control" type="password" autoComplete="new-password" spellCheck={false} autoCapitalize="off" autoCorrect="off"
             value={shown.fields.key} aria-invalid={shown.errors.key || undefined}
             aria-describedby={describedBy(ids.keyHint, ids.notice, shown.errors.key && ids.keyError)}
             onChange={(event) => onEdit('key', event.target.value)}
@@ -694,8 +694,8 @@ function RemoveKeyDialog({ onConfirm, onKeep }) {
       <h3 id={headingId}>{T.removeHeading}</h3>
       <p id={textId}>{T.removeText}</p>
       <div className="settings-dialog-actions">
-        <button type="button" className="users-button" onClick={onConfirm}>{T.removeConfirm}</button>
-        <button ref={keep} type="button" className="users-button secondary" onClick={onKeep}>{T.removeKeep}</button>
+        <button type="button" className="ui-button ui-button-primary users-button" onClick={onConfirm}>{T.removeConfirm}</button>
+        <button ref={keep} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={onKeep}>{T.removeKeep}</button>
       </div>
     </dialog>
   );
