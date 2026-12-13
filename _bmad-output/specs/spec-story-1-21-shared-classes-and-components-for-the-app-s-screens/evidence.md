@@ -329,3 +329,186 @@ After the patches:
 | `main.jsx` 344, the same view inside the session-ended dialog | `ui-button-busy-fill` | `session-in-place.spec.mjs` "Cannot be checked after sign-in…" (454) |
 
 These browser tests show the buttons. Whether any of them asserts the busy look was not checked.
+
+## Spec 10: capture fixes and a new base
+
+Built on 2026-12-12 in the worktree `story-1-21-capture-fix-4fc6cd`, on the branch cut from `story/1.21` at `d451983` (specs 1 and 2 merged). The implementer was Sonnet 5.5. The build session (Opus 5.5) ran every capture, comparison and check below. No application file, other browser test or `playwright.config.mjs` changed.
+
+**From this spec on, every later spec compares against the v2 base:** `C:\Users\Kevin\AppData\Roaming\Claude\side-session-notes\local_f1ffae76-ec6d-4b17-84ee-06a1cf7cd849\story-1-21-base-capture-8edcf38-v2\`, with `story-1-21-base-capture-8edcf38-v2.sha256` beside it. The base commit stays `8edcf38`.
+
+The first base (Spec 2 above) is kept untouched, but do not use it. It was captured before the `password` and `app-address` masking existed, and `check-no-secrets.mjs` exits 1 on it (24 files).
+
+Specs 3 to 9 and `SPEC.md` name the base only as "the base" or `8edcf38`, never by its folder's path. A search for `base-capture`, `kept base` and `side-session-notes` found no such line, so none of them changed.
+
+### Commands run (in `site-studio/`)
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | clean (exit 0) |
+| `npm test` | `ℹ tests 1190`, `ℹ pass 1190`, `ℹ fail 0`, `ℹ skipped 0` (spec 2's 1135 plus the 55 cases of `tests/style-equivalence-comparers.test.mjs`) |
+| `npm run build` | green (`✓ built in 12.46s`) |
+
+### The v2 base, its control and this tree
+
+How the v2 base was made:
+
+- `8edcf38` was built in a temporary worktree outside the repository (`npm ci`, `npm run build`).
+- The final capture file was copied in; `cmp` confirmed the copy byte-equal.
+- It was captured twice, into this tree's `.out/base-v2/` and `.out/base-v2-control/`, given by absolute path. `STYLE_CAPTURE_OUT` was set for each command only, and Playwright's output went to the session scratchpad.
+- The worktree was removed after the copy was checked.
+
+| Run | Result | Files |
+|---|---|---|
+| v2 base | `42 passed (5.2m)` | 376 |
+| v2 control | `42 passed (5.2m)` | 376 |
+| This tree (built, captured into `.out/after-v2/`) | `42 passed (5.6m)` | 376 |
+
+| Comparison | Result |
+|---|---|
+| `compare-computed.mjs --before .out/base-v2 --after .out/base-v2-control --leave-out leave-out.txt` | `SUMMARY states 94, elements 9244, forced files 94, forced records 4232, pseudo-elements 470, properties compared 4592077, left out (built in 58332, file 0), differences 0, errors 0` |
+| `compare-dom.mjs`, the same pair, with and without `--expect expected-ui-classes.json` | `SUMMARY states 94, elements 9244, attributes compared 18494, ui- class tokens added 0, left out 0, differences 0, errors 0` |
+| `compare-computed.mjs`, the v2 copy against this tree | `… forced records 4232 … differences 0, errors 0` (same counts) |
+| `compare-dom.mjs --expect …`, the v2 copy against this tree | `… differences 0, errors 0` (same counts) |
+
+What the three runs' logs show:
+
+- `leave-out.txt` gained no entry.
+- Every run printed `FORCING PROVED` and `COMBINATION PROVED`.
+- None logged `FORCED WAIT TIMEOUT`, `ASSET` or `ERR_TOO_MANY_RETRIES`.
+- Each log has the known 127 `CertificateUnknown` lines.
+- Six `FORCED SELECTOR` entries reach no state, as in spec 2.
+
+### The forced combinations
+
+Each base folder holds 4,232 forced records (spec 2: 3,684). The counts by kind are the `FORCED KIND` lines of the run, the same in all three runs. The last two columns count the records whose values differ from the same element's record with the attribute alone, or with the pseudo-class alone.
+
+| Kind | Records | Differs from the attribute alone | Differs from the pseudo-class alone |
+|---|---|---|---|
+| `attr:aria-invalid+focus,focus-visible` | 180 | 158 | 134 |
+| `attr:aria-invalid+focus` | 180 | 0 | 134 |
+| `attr:disabled+hover` | 16 | 16 | 14 |
+| `attr:aria-disabled+focus,focus-visible` | 172 | 172 | 134 |
+| (spec 2's `attr:aria-disabled+hover`) | 172 | 94 | 134 |
+
+- `attr:aria-invalid` has 188 records. The 8 without combinations are the invite panel's projects fieldset, which takes no focus.
+- `attr:aria-invalid+focus` equals `attr:aria-invalid` everywhere. That is expected: forced `focus` alone draws no ring.
+
+**The proof, on the v2 base**, for the sign-in email field (state 02, 1280):
+
+- The capture printed `COMBINATION PROVED on 02-sign-in`.
+- Against `aria-invalid` alone, the combination differs in `outline-color`, `outline-offset`, `outline-style` and `outline-width`.
+- Against `focus` alone, it differs in every border colour and width property, physical and logical.
+
+So when a field is invalid and has keyboard focus, both its invalid border and its focus ring show.
+
+### Masking (counts only)
+
+A trial capture of the base, made before the patch round, showed that `check-no-secrets.mjs` was right to fail:
+
+- The DOM files held the `value` of password fields: the capture's made-up passwords in states 33, 34 and 46, and short typed test strings in states 31, 32 and 41.
+- The aria files held the same values, found by value.
+- Settings' URL field held the test server's absolute address, in states 21, 22 and 41.
+
+The first base holds the same values. The patch round added two masking kinds, `password` and `app-address`, each pinned exactly in `EXPECTED_MASKS`.
+
+Totals over both widths in the v2 base (`MASKED` lines):
+
+| Kind | DOM | Aria |
+|---|---|---|
+| `password` (new) | 22 | 22 |
+| `app-address` (new) | 6 | 6 |
+| `two-step-key` | 2 | 2 |
+| `qr-path` | 2 | 0 |
+| `reset-link` | 2 | 2 |
+| `invite-link` | 2 | 2 |
+| `key-last4` | 2 | 2 |
+| `time` | 326 | 470 |
+| `href-id` | 80 | 76 |
+| `uuid` | 54 | 76 |
+
+### No secrets
+
+| Folder | `check-no-secrets.mjs` |
+|---|---|
+| `.out/base-v2/` and `.out/base-v2-control/` | `NO SECRETS 376 files, 43082283 bytes, 6 kinds checked` (each) |
+| The v2 copy | the same line |
+| `.out/after-v2/` (this tree) | the same line |
+| The first base (spec 2's copy, for the record) | `FOUND 24 findings in 24 of 376 files`: the made-up passwords and the test address; no value was printed |
+
+### The kept v2 base
+
+- The source `.out/base-v2/` and the copy each hold 376 files and 43,082,283 bytes.
+- The manifest, `story-1-21-base-capture-8edcf38-v2.sha256`, has 376 lines (`sha256sum *.json *.yml`).
+- `sha256sum -c` gives 376 `OK` in the copy and 376 in the source.
+- The first base was then checked against its own manifest: 376 `OK`, unchanged.
+
+### Planted cases
+
+All of them are in `tests/style-equivalence-comparers.test.mjs`, which `npm test` runs.
+
+**The comparers.**
+
+| Planted | Result |
+|---|---|
+| Identical folders | 0 differences |
+| A computed property changed | DIFF |
+| A forced record changed | `[forced hover]` DIFF |
+| A `ui-` class added | 0 differences |
+| An unexpected `ui-` token, with `--expect` | DIFF |
+| A class removed | DIFF |
+| A non-`ui-` class added | DIFF |
+| An attribute changed | DIFF |
+| An element moved | ERROR naming the first differing path |
+| The aria file changed | DIFF |
+| A `.forced.json` without its `.json`, on both sides | REFUSED, exit 2 |
+| Leave-out lines for `color`, and for `class`, `role` and `aria-label` | REFUSED, exit 2 |
+| The same folder twice, and an empty folder, for each comparer | REFUSED, exit 2 |
+
+**The deny list.** Each of the five rules refuses on the real `expected-ui-classes.json`:
+
+| Rule | Refused tokens |
+|---|---|
+| D-8, the membership links | `ui-focus-ring`, `ui-focus-target` |
+| D-8, the role radio buttons | `ui-field-control`, `ui-focus-ring` |
+| D-8, the reset page's Done paragraph | `ui-focus-ring`, `ui-focus-target` |
+| D-10, the Settings dialog | the four dialog classes |
+| The prototype screens | `ui-button`, inside `.app` |
+
+These pass, as they should:
+
+- the radio gaining `ui-choice`;
+- a Settings dialog button gaining `ui-button ui-button-primary`;
+- the account trigger inside `.app .account-menu`;
+- the `account-menu` element itself;
+- a `p` with a different `data-testid`.
+
+A deny rule wins over an allow rule that gives the same token; a control run without the deny rule passes. Sixteen malformed expect files are refused, exit 2: fifteen bad deny rules, and a `deny` that is not an array.
+
+**The secrets script.** Every planted value is built at run time from pieces, and the test checks that none is printed. Each kind is caught and named once per file and kind:
+
+- `otpauth`;
+- `base32`, as one run and in groups;
+- `app-address`, over `http`, `https`, `localhost` and `[::1]`;
+- `link-fragment`, for `/invite#`, `/reset#` and `/reset/#`;
+- `uuid`, in either case;
+- each made-up constant, plain, JSON-escaped and YAML-quoted.
+
+The other cases:
+
+- near-misses pass, and a clean folder passes;
+- a missing folder, an empty folder and a bad command line each exit 2;
+- a capture file holding four constants exits 2;
+- the real capture file's constants are found.
+
+### Review and the patch round
+
+The review ran three layers, each on `opus` at medium effort: Blind Hunter, Edge Case Hunter and Verification Gap. They reported 25 findings. The build session added one of its own, S1, from the trial capture. Each has a row in the spec's Review Triage Log.
+
+There was one patch round, made by the implementer (Sonnet 5.5):
+
+- the `password` and `app-address` masking, with pinned counts;
+- a tally by kind that fails a run in which a combination kind has no record;
+- stricter validation of deny rules;
+- the escaped forms of the made-up values;
+- more test cases;
+- README sentences.

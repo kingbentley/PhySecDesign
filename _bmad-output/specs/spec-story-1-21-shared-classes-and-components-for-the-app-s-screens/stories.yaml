@@ -86,3 +86,15 @@
   done_checkpoint: true
   invoke_dev_with: >-
     Frozen 2026-12-12 on the rulings; ready-for-dev. Changes no application file or test.
+- id: "10"
+  title: Capture fixes and a new base
+  description: >-
+    Spec 2's leftover notes fixed before any markup changes: forced combinations (aria-invalid with focus,
+    disabled with hover, aria-disabled with focus), a committed test of both comparers, a deny list for
+    compare-dom --expect, a no-secrets script, and the base 8edcf38 captured again as v2. Runs after spec 2,
+    before spec 3.
+  spec_checkpoint: false
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Written by the build session from the orchestrator's brief (2026-12-12), its approval; ready-for-dev.
+    Changes no application file or other browser test. Code-writing subagent Sonnet 5.5, reviewers Opus.

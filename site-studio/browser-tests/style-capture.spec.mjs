@@ -327,7 +327,9 @@ const KEY_LAST4 = { source: String.raw`\bending in \S{4}`, replacement: "ending 
 const UUID = { source: "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", replacement: "[uuid]" };
 /** The path segments of the app's own addresses; any other segment of an `href` is an id and becomes `[id]`. */
 const STATIC_SEGMENTS = ["administration", "users", "projects", "activity", "settings", "invite", "reset", "recover", "setup"];
-const DOM_CONFIG = { times: TIME_PATTERNS, last4: KEY_LAST4, uuid: UUID, staticSegments: STATIC_SEGMENTS };
+/** The app's own absolute address (the test server's), which differs per run: Settings' URL field shows it. */
+const APP_ADDRESS = { source: "https?://(?:127\\.0\\.0\\.1|localhost|\\[::1\\])(?::[0-9]+)?[^\\s\"'<>]*", replacement: "[app-address]" };
+const DOM_CONFIG = { times: TIME_PATTERNS, last4: KEY_LAST4, uuid: UUID, address: APP_ADDRESS, staticSegments: STATIC_SEGMENTS };
 
 /**
  * Each state's expected replacement counts in the DOM file, by kind, exact (D-12 step 2: a count that
@@ -335,7 +337,8 @@ const DOM_CONFIG = { times: TIME_PATTERNS, last4: KEY_LAST4, uuid: UUID, staticS
  * key's text, state 12) and `qr-path` (the QR code's path data, state 12), `invite-link` (the link
  * field's value, state 36), `reset-link` (the reset link field's value, state 17), `recovery-code` (a
  * recovery code list item, or the recovery code field's value: none in any state), `key-last4`
- * (Settings' saved-key line, state 22). `time`, `href-id` and `uuid` (a server-made id outside an `href`) follow the states' data (rows, sessions,
+ * (Settings' saved-key line, state 22), `password` (the value attribute of an `input[type="password"]`, found by value in the
+ * aria snapshot too) and `app-address` (the test server's absolute `http://127.0.0.1:<port>...` address, a pattern, in text and attributes). `time`, `href-id` and `uuid` (a server-made id outside an `href`) follow the states' data (rows, sessions,
  * links), which the fixed flow of this file makes the same on every run. The counts are the ones two
  * runs of the base (8edcf38) measured from the `MASKED` lines each capture prints (story 1.21, spec 2,
  * 2026-12-12); a state whose screen gains or loses a row, a date or a link changes its count here.
@@ -360,19 +363,24 @@ const EXPECTED_MASKS = {
   "18-invite-panel": { "href-id": 2, time: 3, uuid: 10, "aria:time": 6, "aria:uuid": 2, "aria:href-id": 2 },
   "19-admin-projects": { "href-id": 2, time: 2, "aria:time": 4, "aria:uuid": 2, "aria:href-id": 2 },
   "20-project-members": { "href-id": 2, time: 1, uuid: 1, "aria:time": 2, "aria:uuid": 2, "aria:href-id": 2 },
-  "22-remove-key": { time: 1, "key-last4": 1, "aria:time": 1, "aria:key-last4": 1 },
+  "21-settings": { "app-address": 1, "aria:app-address": 1 },
+  "22-remove-key": { time: 1, "key-last4": 1, "aria:time": 1, "aria:key-last4": 1, "app-address": 1, "aria:app-address": 1 },
   "23-activity": { time: 34, uuid: 2, "aria:time": 52 },
-  "33-recover-alert": { time: 1, "aria:time": 1 },
-  "34-my-account-errors": { "href-id": 2, time: 4, "aria:time": 4, "aria:uuid": 2, "aria:href-id": 2 },
+  "31-invitation-field-errors": { password: 2, "aria:password": 2 },
+  "32-reset-field-errors": { password: 2, "aria:password": 2 },
+  "33-recover-alert": { time: 1, "aria:time": 1, password: 2, "aria:password": 2 },
+  "34-my-account-errors": { password: 2, "aria:password": 2, "href-id": 2, time: 4, "aria:time": 4, "aria:uuid": 2, "aria:href-id": 2 },
   "35-invite-field-errors": { "href-id": 2, time: 3, uuid: 10, "aria:time": 6, "aria:uuid": 2, "aria:href-id": 2 },
   "36-invite-result": { "href-id": 2, time: 6, "invite-link": 1, "aria:invite-link": 1, "aria:time": 11, "aria:uuid": 2, "aria:href-id": 2 },
   "37-users-links-status": { "href-id": 2, time: 5, "aria:time": 10, "aria:uuid": 2, "aria:href-id": 2 },
   "38-user-detail-step": { "href-id": 1, time: 1, "aria:time": 1, "aria:uuid": 1, "aria:href-id": 1 },
   "39-members-field-error": { "href-id": 2, time: 1, uuid: 1, "aria:time": 2, "aria:uuid": 2, "aria:href-id": 2 },
   "40-members-remove-step": { "href-id": 2, time: 1, uuid: 1, "aria:time": 2, "aria:uuid": 2, "aria:href-id": 2 },
+  "41-settings-errors": { password: 1, "aria:password": 1, "app-address": 1, "aria:app-address": 1 },
   "42-activity-date-error": { time: 66, uuid: 2, "aria:time": 101 },
   "43-create-project-error": { "href-id": 2, time: 2, "aria:time": 2, "aria:uuid": 2, "aria:href-id": 2 },
   "45-ended-signout-warning": { time: 2 },
+  "46-invitation-accept-failed": { password: 2, "aria:password": 2 },
 };
 
 /**
@@ -389,8 +397,9 @@ function collectDom(config) {
   const times = config.times.map((entry) => ({ regex: new RegExp(entry.source, "g"), replacement: entry.replacement }));
   const last4 = new RegExp(config.last4.source, "g");
   const uuid = new RegExp(config.uuid.source, "g");
+  const address = new RegExp(config.address.source, "g");
   const maskText = (text) => {
-    let out = text;
+    let out = text.replace(address, () => { count("app-address"); return config.address.replacement; });
     for (const { regex, replacement } of times) out = out.replace(regex, () => { count("time"); return replacement; });
     out = out.replace(last4, () => { count("key-last4"); return config.last4.replacement; });
     return out.replace(uuid, () => { count("uuid"); return config.uuid.replacement; });
@@ -433,6 +442,7 @@ function collectDom(config) {
       if (name === "value" && element.matches("input#invite-link")) value = secret("invite-link", value);
       else if (name === "value" && element.matches("input.reset-link-field")) value = secret("reset-link", value);
       else if (name === "value" && element.matches("input#recover-code") && value !== "") value = secret("recovery-code", value);
+      else if (name === "value" && element.matches('input[type="password"]') && value !== "") value = secret("password", value);
       else if (name === "href") value = maskHref(value);
       else if (name === "d" && element.localName === "path" && element.closest('[data-testid="two-step-qr"]')) { count("qr-path"); value = "[qr-path]"; }
       else value = maskText(value);
@@ -464,6 +474,7 @@ function maskAria(yaml, secrets) {
       }
     }
   }
+  out = out.replace(new RegExp(APP_ADDRESS.source, "g"), () => { add("app-address", 1); return APP_ADDRESS.replacement; });
   for (const entry of TIME_PATTERNS) {
     out = out.replace(new RegExp(entry.source, "g"), () => { add("time", 1); return entry.replacement; });
   }
@@ -511,6 +522,7 @@ function checkMasks(name, dom, yaml, ariaCounts) {
     if (new RegExp(entry.source).test(written)) problems.push("time: a date or time is still present after masking");
   }
   if (new RegExp(UUID.source).test(written)) problems.push("uuid: an id is still present after masking");
+  if (new RegExp(APP_ADDRESS.source).test(written)) problems.push("app-address: the app's address is still present after masking");
   // (The placeholder itself, "ending in [key-last4]", is four non-space characters too: it is not a residue.)
   if (new RegExp(String.raw`\bending in (?!\[key-last4\])\S{4}`).test(written)) problems.push("key-last4: a saved key's last characters are still present after masking");
   if (problems.length > 0) {
@@ -618,6 +630,10 @@ const FORCED_ATTRIBUTES = {
 };
 /** How many targets each `[attribute, selector]` of FORCED_ATTRIBUTES reached over the whole run, printed by `afterAll`. */
 const FORCED_SELECTOR_TALLY = new Map();
+/** How many forced records of each kind `f` were written over the run, printed by `afterAll`. */
+const FORCED_KIND_TALLY = new Map();
+/** The combination kinds of spec 10: a run that captured a state must have written each at least once. */
+const REQUIRED_FORCED_KINDS = ["attr:aria-invalid+focus,focus-visible", "attr:aria-invalid+focus", "attr:disabled+hover", "attr:aria-disabled+focus,focus-visible"];
 /** What the forced attributes are set to (`disabled` is a boolean attribute). */
 const FORCED_ATTRIBUTE_VALUES = { "aria-disabled": "true", disabled: "", "aria-invalid": "true" };
 const FORCE_CONFIG = {
@@ -736,6 +752,12 @@ function forcedRecord(target, forced, plain, read) {
  * each attribute the code can set on it, read, and for `aria-disabled` read again with `hover` forced
  * too (review E18), restored. One CDP session, `CSS.forcePseudoState`; every forced state is cleared
  * before the next.
+ *
+ * Story 1.21 spec 10 adds four records, each with the attribute still set (so a rule that moves between
+ * files cannot change the cascade of an invalid field under focus, or a disabled or busy button under
+ * hover or focus unseen): `attr:aria-invalid+focus,focus-visible` and `attr:aria-invalid+focus` (on a
+ * focus target), `attr:disabled+hover` (on a hover target) and `attr:aria-disabled+focus,focus-visible`
+ * (on a focus target, after `attr:aria-disabled+hover`).
  */
 async function captureForced(page, label) {
   const targets = await page.evaluate(markForcedTargets, FORCE_CONFIG);
@@ -781,6 +803,23 @@ async function captureForced(page, label) {
             await force(nodeId, ["hover"]);
             await record("attr:aria-disabled+hover");
             await force(nodeId, []);
+            if (target.focus) {
+              await force(nodeId, ["focus", "focus-visible"]);
+              await record("attr:aria-disabled+focus,focus-visible");
+              await force(nodeId, []);
+            }
+          }
+          if (name === "disabled" && target.hover) {
+            await force(nodeId, ["hover"]);
+            await record("attr:disabled+hover");
+            await force(nodeId, []);
+          }
+          if (name === "aria-invalid" && target.focus) {
+            await force(nodeId, ["focus", "focus-visible"]);
+            await record("attr:aria-invalid+focus,focus-visible");
+            await force(nodeId, ["focus"]);
+            await record("attr:aria-invalid+focus");
+            await force(nodeId, []);
           }
         } finally {
           await page.evaluate(setForcedAttribute, { id: target.id, name, value: earlier });
@@ -814,6 +853,35 @@ async function proveForcing(page, records) {
   if (outlineOf("focus") !== "none") problems.push(`forced focus alone gave outline-style ${outlineOf("focus")}, not none`);
   if (problems.length > 0) throw new Error(`The forcing proof failed on state 02: ${problems.join("; ")}. Stop and ask (D-12, limit 3).`);
   console.log(`FORCING PROVED on 02-sign-in: hover changes background-color, focus-visible gives outline-style ${outlineOf("focus,focus-visible")}, focus alone ${outlineOf("focus")}`);
+}
+
+/**
+ * Proves on the base that a forced combination reads something the single forced states do not (state 02,
+ * the first `.signin-field input`, the email field): its `attr:aria-invalid+focus,focus-visible` record's
+ * `d` must differ from its `attr:aria-invalid` record's and from its `focus,focus-visible` record's, each in
+ * at least one property. Logs the names of the differing properties only. If it fails the run stops.
+ */
+async function proveCombination(page, records) {
+  // The field's path, built as markForcedTargets builds it (tag names and child indexes from `html`).
+  const path = await page.locator(".signin-field input").first().evaluate((element) => {
+    const parts = [];
+    for (let node = element; node.parentElement; node = node.parentElement) {
+      parts.unshift(`${node.localName}[${Array.prototype.indexOf.call(node.parentElement.children, node)}]`);
+    }
+    return `html/${parts.join("/")}`;
+  });
+  const byForced = Object.fromEntries(records.filter((record) => record.p === path).map((record) => [record.f, record]));
+  const combined = byForced["attr:aria-invalid+focus,focus-visible"];
+  if (!combined) throw new Error(`The combination proof (state 02) found no attr:aria-invalid+focus,focus-visible record for ${path}.`);
+  const differing = (other, label) => {
+    if (!other) throw new Error(`The combination proof (state 02) found no ${label} record for ${path}.`);
+    const names = [...new Set([...Object.keys(combined.d), ...Object.keys(other.d)])].filter((name) => combined.d[name] !== other.d[name]);
+    if (names.length === 0) throw new Error(`The combination proof failed on state 02: attr:aria-invalid+focus,focus-visible reads the same as ${label}. Stop and ask (D-12).`);
+    return names;
+  };
+  const fromInvalid = differing(byForced["attr:aria-invalid"], "attr:aria-invalid");
+  const fromFocus = differing(byForced["focus,focus-visible"], "focus,focus-visible");
+  console.log(`COMBINATION PROVED on 02-sign-in: aria-invalid with focus differs from aria-invalid alone in ${fromInvalid.join(", ")} and from focus alone in ${fromFocus.join(", ")}`);
 }
 
 /**
@@ -874,7 +942,11 @@ function captureFor(page, stylesheets) {
     // above never saw.
     const forced = await captureForced(page, stem);
     stylesheets.check();
-    if (name === "02-sign-in" && width === 1280) await proveForcing(page, forced.records);
+    if (name === "02-sign-in" && width === 1280) {
+      await proveForcing(page, forced.records);
+      await proveCombination(page, forced.records);
+    }
+    for (const record of forced.records) FORCED_KIND_TALLY.set(record.f, (FORCED_KIND_TALLY.get(record.f) ?? 0) + 1);
     await writeFile(join(OUT, `${stem}.forced.json`), JSON.stringify({
       state: name,
       width,
@@ -912,6 +984,11 @@ test.beforeAll(() => {
 
 // A selector of FORCED_ATTRIBUTES that matched no target in any state leaves its attribute state uncompared: say so.
 test.afterAll(() => {
+  for (const [kind, total] of [...FORCED_KIND_TALLY].sort()) console.log(`FORCED KIND ${kind}: ${total}`);
+  if (FORCED_KIND_TALLY.size > 0) {
+    const missing = REQUIRED_FORCED_KINDS.filter((kind) => !FORCED_KIND_TALLY.get(kind));
+    if (missing.length > 0) throw new Error(`No forced record of kind ${missing.join(", ")} was written in this run: a combination branch never ran.`);
+  }
   for (const [attribute, list] of Object.entries(FORCED_ATTRIBUTES)) {
     for (const [file, line, selector] of list) {
       console.log(`FORCED SELECTOR ${attribute} ${file}:${line} ${selector}: ${FORCED_SELECTOR_TALLY.get(`${attribute}\u0000${selector}`) ?? 0} targets`);

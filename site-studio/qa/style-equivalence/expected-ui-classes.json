@@ -1,5 +1,5 @@
 {
- "_about": "Written by story 1.21, spec 2, from class-map.md sections 2, 3 and 6. `rules` is what compare-dom.mjs --expect reads: the ui- tokens an element may gain, by its tag, its own screen classes (`classes`, none of `not`) and an ancestor's class (`within`); an element's allowed set is the union of its matching rules' `add` lists. Focus tokens are matched by tag (most headings, status lines and links have no class), so they are an upper bound. `coverage` is what coverage.mjs reads: every screen class of section 3, and every element of section 6 (`focus`), each with the match that finds it in a .dom.json.",
+ "_about": "Written by story 1.21, spec 2, from class-map.md sections 2, 3 and 6. `rules` is what compare-dom.mjs --expect reads: the ui- tokens an element may gain, by its tag, its own screen classes (`classes`, none of `not`) and an ancestor's class (`within`); an element's allowed set is the union of its matching rules' `add` lists. Focus tokens are matched by tag (most headings, status lines and links have no class), so they are an upper bound. `deny` (also read by compare-dom.mjs --expect) lists refusals that win over `rules`: each deny rule names its decision in `why`, matches an element by `tag`, `classes`, `not`, `attrs` (attribute name to exact value), `inside` and `notInside` (a screen class on the element itself or any ancestor, inclusive; at least one of tag, classes, attrs or inside is needed), and holds exactly one of `tokens` (the ui- tokens it refuses) or `only` (the only ui- tokens it allows; [] refuses all); an added ui- token it refuses is a DIFF even where a rule gives it. `coverage` is what coverage.mjs reads: every screen class of section 3, and every element of section 6 (`focus`), each with the match that finds it in a .dom.json.",
  "rules": [
   {
    "tag": "button",
@@ -802,6 +802,52 @@
    "add": [
     "ui-focus-target"
    ]
+  }
+ ],
+ "deny": [
+  {
+   "why": "D-8 (class-map.md section 6): the user detail's membership links keep the prototype's ring, so they take no focus class",
+   "tag": "a",
+   "inside": "user-detail-projects",
+   "tokens": [
+    "ui-focus-ring",
+    "ui-focus-target"
+   ]
+  },
+  {
+   "why": "D-8 (class-map.md section 6): the members page's role radio buttons keep the prototype's ring, so they take ui-choice only",
+   "tag": "input",
+   "inside": "project-members-roles",
+   "only": [
+    "ui-choice"
+   ]
+  },
+  {
+   "why": "D-8 (class-map.md section 6): the reset page's Done paragraph keeps the browser's own ring, so it takes no focus class",
+   "tag": "p",
+   "attrs": {
+    "data-testid": "reset-done"
+   },
+   "tokens": [
+    "ui-focus-ring",
+    "ui-focus-target"
+   ]
+  },
+  {
+   "why": "D-10 (class-map.md section 7): the Settings Remove key dialog uses no shared dialog class; its buttons still gain ui-button and their variants",
+   "inside": "settings-dialog",
+   "tokens": [
+    "ui-dialog",
+    "ui-dialog-backdrop",
+    "ui-dialog-backdrop-dim",
+    "ui-dialog-backdrop-solid"
+   ]
+  },
+  {
+   "why": "D-7 (class-map.md section 7): prototype screens are given no shared look; only the account menu's buttons inside the prototype take ui-button",
+   "inside": "app",
+   "notInside": "account-menu",
+   "only": []
   }
  ],
  "coverage": {
