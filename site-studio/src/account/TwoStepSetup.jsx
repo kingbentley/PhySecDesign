@@ -166,7 +166,7 @@ export function RecoveryCodes({ codes, installationName, email, headingLevel, do
 
   return (
     <div className="two-step-step" data-step="codes">
-      <Heading level={headingLevel} headingRef={heading} className="two-step-heading">Save your recovery codes</Heading>
+      <Heading level={headingLevel} headingRef={heading} className="ui-focus-target two-step-heading">Save your recovery codes</Heading>
       <p className="two-step-text">
         Each code signs you in once if you cannot use your authenticator app. Keep them somewhere safe, such as a password manager. They are shown only now.
       </p>
@@ -174,13 +174,13 @@ export function RecoveryCodes({ codes, installationName, email, headingLevel, do
         {codes.map((code) => <li key={code}><code>{code}</code></li>)}
       </ol>
       <div className="two-step-row">
-        <button type="button" className="two-step-secondary" onClick={() => copy.run(codes.join('\n'), list)}>Copy codes</button>
-        <button type="button" className="two-step-secondary" onClick={save}>Download codes</button>
+        <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={() => copy.run(codes.join('\n'), list)}>Copy codes</button>
+        <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={save}>Download codes</button>
       </div>
       <p role="status" className={copy.failed ? 'two-step-copy-status two-step-copy-failed' : 'two-step-copy-status'} data-testid="two-step-codes-copy-status">
         {copy.status}
       </p>
-      <button type="button" className="two-step-button" onClick={onDone}>{doneLabel}</button>
+      <button type="button" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" onClick={onDone}>{doneLabel}</button>
     </div>
   );
 }
@@ -353,12 +353,12 @@ export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, o
   if (step === 'scan') {
     return (
       <div className="two-step-step" data-step="scan">
-        <Heading level={headingLevel} headingRef={heading} className="two-step-heading">Scan this code with your authenticator app</Heading>
+        <Heading level={headingLevel} headingRef={heading} className="ui-focus-target two-step-heading">Scan this code with your authenticator app</Heading>
         <QrCode text={setup.otpauthUri} label={qrLabel(setup.installationName)}/>
         <p className="two-step-text">Can&apos;t scan it? Enter this key in the app instead:</p>
         <p ref={keyRef} className="two-step-key" data-testid="two-step-key">{groupedKey(setup.secret)}</p>
         <div className="two-step-row">
-          <button type="button" className="two-step-secondary" onClick={() => copyKey.run(setup.secret, keyRef)}>Copy key</button>
+          <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={() => copyKey.run(setup.secret, keyRef)}>Copy key</button>
           <p role="status" className={copyKey.failed ? 'two-step-copy-status two-step-copy-failed' : 'two-step-copy-status'} data-testid="two-step-key-copy-status">
             {copyKey.status}
           </p>
@@ -368,8 +368,8 @@ export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, o
         <form className="two-step-form" noValidate onSubmit={submitCode}>
           <CodeField id="two-step-setup-code" value={code} onChange={(value) => { setCode(value); setErrors({}); }} error={errors.code} inputRef={codeRef}/>
           <div className="two-step-row">
-            <button type="submit" className="two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Turning on…' : 'Turn on'}</button>
-            <button type="button" className="two-step-secondary" onClick={cancel} aria-disabled={sending ? true : undefined}>Cancel</button>
+            <button type="submit" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Turning on…' : 'Turn on'}</button>
+            <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={cancel} aria-disabled={sending ? true : undefined}>Cancel</button>
           </div>
         </form>
       </div>
@@ -378,15 +378,15 @@ export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, o
 
   return (
     <div className="two-step-step" data-step="password">
-      <Heading level={headingLevel} headingRef={heading} className="two-step-heading">Confirm it is you</Heading>
+      <Heading level={headingLevel} headingRef={heading} className="ui-focus-target two-step-heading">Confirm it is you</Heading>
       <p className="two-step-text">Enter your password to set up two-step verification.</p>
       <Alert alert={alert}/>
       <form className="two-step-form" noValidate onSubmit={submitPassword}>
         <input type="email" name="username" autoComplete="username" value={email} readOnly hidden/>
         <PasswordField id="two-step-setup-password" value={password} onChange={(value) => { setPassword(value); setErrors({}); }} error={errors.password} inputRef={passwordRef}/>
         <div className="two-step-row">
-          <button type="submit" className="two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Checking…' : 'Continue'}</button>
-          <button type="button" className="two-step-secondary" onClick={cancel} aria-disabled={sending ? true : undefined}>Cancel</button>
+          <button type="submit" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Checking…' : 'Continue'}</button>
+          <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={cancel} aria-disabled={sending ? true : undefined}>Cancel</button>
         </div>
       </form>
     </div>

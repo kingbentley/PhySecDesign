@@ -89,9 +89,9 @@ export function SignInUnknown({ onRetry, variant = 'page' }) {
   const Heading = inDialog ? 'h3' : 'h1';
   return (
     <Shell installationName={null}>
-      <Heading ref={heading} tabIndex={-1}>Sign-in cannot be checked</Heading>
+      <Heading ref={heading} tabIndex={-1} className="ui-focus-target">Sign-in cannot be checked</Heading>
       <p className="signin-lead">The server did not say whether you are signed in. Check the connection and try again.</p>
-      <button type="button" className="signin-button" onClick={retry} aria-disabled={checking ? true : undefined}>
+      <button type="button" className="ui-button ui-button-primary ui-button-busy-fill signin-button" onClick={retry} aria-disabled={checking ? true : undefined}>
         {checking ? 'Checking…' : 'Try again'}
       </button>
     </Shell>
@@ -452,7 +452,7 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
   if (inDialog && signOutWarning) {
     dialogSignOut = <SignOutWarning onConfirm={confirmSignOut} onCancel={cancelSignOut}/>;
   } else if (inDialog) {
-    dialogSignOut = <button ref={signOutButton} type="button" className="signin-link-button" onClick={askSignOut} aria-disabled={signingOut ? true : undefined}>Sign out</button>;
+    dialogSignOut = <button ref={signOutButton} type="button" className="ui-button ui-button-link signin-link-button" onClick={askSignOut} aria-disabled={signingOut ? true : undefined}>Sign out</button>;
   }
   const Shell = inDialog ? DialogBody : Frame;
 
@@ -572,7 +572,7 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
     const SecondHeading = inDialog ? 'h3' : 'h1';
     return (
       <Shell installationName={installationName}>
-        <SecondHeading ref={secondHeading} tabIndex={-1}>Two-step verification</SecondHeading>
+        <SecondHeading ref={secondHeading} tabIndex={-1} className="ui-focus-target">Two-step verification</SecondHeading>
         <p className="signin-lead">
           {recovery
             ? 'Enter one of the recovery codes you saved when you turned on two-step verification. Each code works once.'
@@ -586,15 +586,15 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
             <Field {...codeField('code')} label="Code" hint="6 digits. Spaces are ignored." type="text" inputMode="numeric"
               autoComplete="one-time-code" pattern="[0-9]*" maxLength={CODE_FIELD_MAX_LENGTH}/>
           )}
-          <button type="submit" className="signin-button" aria-disabled={sending ? true : undefined}>
+          <button type="submit" className="ui-button ui-button-primary ui-button-busy-fill signin-button" aria-disabled={sending ? true : undefined}>
             {sending ? 'Checking…' : recovery ? 'Sign in with recovery code' : 'Verify and sign in'}
           </button>
         </form>
         <div className="signin-second-actions">
-          <button type="button" className="signin-link-button" onClick={() => switchMode(recovery ? 'code' : 'recovery')}>
+          <button type="button" className="ui-button ui-button-link signin-link-button" onClick={() => switchMode(recovery ? 'code' : 'recovery')}>
             {recovery ? 'Use a code from your authenticator app' : 'Use a recovery code'}
           </button>
-          <button type="button" className="signin-link-button" onClick={backToSignIn}>Back to sign in</button>
+          <button type="button" className="ui-button ui-button-link signin-link-button" onClick={backToSignIn}>Back to sign in</button>
           {dialogSignOut}
         </div>
       </Shell>
@@ -603,12 +603,12 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
 
   return (
     <Shell installationName={installationName}>
-      {!inDialog && <h1>{installationName ? `Sign in to ${installationName}` : 'Sign in'}</h1>}
+      {!inDialog && <h1 className="ui-focus-target">{installationName ? `Sign in to ${installationName}` : 'Sign in'}</h1>}
       {alert}
       <form className="signin-form" noValidate onSubmit={submit}>
         <Field {...field('email')} label="Email" type="email" autoComplete="username" spellCheck={false} autoCapitalize="none"/>
         <Field {...field('password')} label="Password" type="password" autoComplete="current-password"/>
-        <button type="submit" className="signin-button" aria-disabled={sending ? true : undefined}>
+        <button type="submit" className="ui-button ui-button-primary ui-button-busy-fill signin-button" aria-disabled={sending ? true : undefined}>
           {sending ? 'Signing in…' : 'Sign in'}
         </button>
       </form>

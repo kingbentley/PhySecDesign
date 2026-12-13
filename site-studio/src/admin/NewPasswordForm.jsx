@@ -109,16 +109,16 @@ export function NewPasswordForm({ email, idPrefix, onAttempt, onSubmit, onOutcom
     <form className="invitation-form" noValidate onSubmit={submit}>
       {/* The email beside the new password, so a password manager saves the pair. */}
       <input type="email" name="username" autoComplete="username" value={email} readOnly hidden/>
-      <div className="invitation-field">
+      <div className="ui-field invitation-field">
         <label htmlFor={ids.password}>New password</label>
         <input
-          id={ids.password} type="password" autoComplete="new-password" required
+          id={ids.password} className="ui-field-control" type="password" autoComplete="new-password" required
           ref={(element) => { refs.current.password = element; }}
           readOnly={sending} value={values.password} onChange={change('password')}
           aria-invalid={errors.password ? true : undefined}
           aria-describedby={[errors.password ? ids.passwordError : null, ids.rules].filter(Boolean).join(' ')}
         />
-        {errors.password && <p id={ids.passwordError} className="invitation-field-error">{errors.password}</p>}
+        {errors.password && <p id={ids.passwordError} className="ui-field-error invitation-field-error">{errors.password}</p>}
         <div aria-live="polite">
           <ul id={ids.rules} className="invitation-rules" aria-label="Password rules">
             {rules.map((rule) => (
@@ -137,7 +137,7 @@ export function NewPasswordForm({ email, idPrefix, onAttempt, onSubmit, onOutcom
         readOnly={sending} value={values.passwordAgain} onChange={change('passwordAgain')}
         error={errors.passwordAgain} className="invitation-field" errorClassName="invitation-field-error"
       />
-      <button type="submit" className="invitation-button" aria-disabled={sending ? true : undefined}>
+      <button type="submit" className="ui-button ui-button-primary ui-button-busy-fill invitation-button" aria-disabled={sending ? true : undefined}>
         {sending ? 'Setting…' : 'Set password'}
       </button>
     </form>

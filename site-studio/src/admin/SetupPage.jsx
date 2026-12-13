@@ -25,7 +25,7 @@ function Finished({ installationName, email }) {
   const heading = useFocusOnMount();
   return (
     <Frame>
-      <h1 ref={heading} tabIndex={-1}>Set-up is complete</h1>
+      <h1 ref={heading} tabIndex={-1} className="ui-focus-target">Set-up is complete</h1>
       <p className="setup-lead">You are this installation's first administrator. This page is no longer available.</p>
       <dl className="setup-summary">
         <div><dt>Installation</dt><dd data-testid="setup-done-installation">{installationName}</dd></div>
@@ -41,9 +41,9 @@ function AlreadyComplete() {
   const heading = useFocusOnMount();
   return (
     <Frame>
-      <h1 ref={heading} tabIndex={-1}>Set-up is already complete</h1>
+      <h1 ref={heading} tabIndex={-1} className="ui-focus-target">Set-up is already complete</h1>
       <p className="setup-lead">This installation already has an administrator, so the set-up page is no longer available.</p>
-      <a className="setup-button" href="/">Open Site Survey Design</a>
+      <a className="ui-button ui-button-primary ui-button-busy-fill setup-button" href="/">Open Site Survey Design</a>
     </Frame>
   );
 }
@@ -52,9 +52,9 @@ function StateUnknown({ onRetry }) {
   const heading = useFocusOnMount();
   return (
     <Frame>
-      <h1 ref={heading} tabIndex={-1}>Set-up cannot be checked</h1>
+      <h1 ref={heading} tabIndex={-1} className="ui-focus-target">Set-up cannot be checked</h1>
       <p className="setup-lead">The server did not say whether set-up is open. Check the connection and try again.</p>
-      <button type="button" className="setup-button" onClick={onRetry}>Try again</button>
+      <button type="button" className="ui-button ui-button-primary ui-button-busy-fill setup-button" onClick={onRetry}>Try again</button>
     </Frame>
   );
 }
@@ -127,7 +127,7 @@ function SetupForm({ onDone, onClosed }) {
 
   return (
     <Frame>
-      <h1>Set up this installation</h1>
+      <h1 className="ui-focus-target">Set up this installation</h1>
       <p className="setup-lead" id="setup-statement">
         This page appears because no one has an account yet. It disappears once an administrator exists.
       </p>
@@ -145,10 +145,10 @@ function SetupForm({ onDone, onClosed }) {
             <Field {...field('password')} label="Password" type="password" hint={FIELD_HINTS.password} autoComplete="new-password"/>
             <Field {...field('passwordAgain')} label="Password again" type="password" autoComplete="new-password"/>
           </div>
-          <p className="setup-hint">An administrator manages users, projects, backups and updates. You can add more administrators later.</p>
+          <p className="ui-field-hint setup-hint">An administrator manages users, projects, backups and updates. You can add more administrators later.</p>
         </fieldset>
         <div className="setup-actions">
-          <button type="submit" className="setup-button" aria-disabled={sending ? true : undefined}>
+          <button type="submit" className="ui-button ui-button-primary ui-button-busy-fill setup-button" aria-disabled={sending ? true : undefined}>
             {sending ? 'Creating administrator…' : 'Create administrator and finish'}
           </button>
         </div>
