@@ -11,6 +11,7 @@ import {
   watchFocusOnAppear,
   wrongCode,
 } from "./two-step-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // The sign-in page's second step (story 1.5, spec 8; CAP-2's recovery-code sign-in, CAP-3, CAP-4,
 // CAP-13, CAP-14; D-3, D-13) against the real built Worker, which has a per-run test deployment key
@@ -141,6 +142,7 @@ test("Password, two-step on, Code, Phone attributes, axe (code mode): the right 
   await expect(field).toHaveAccessibleDescription("6 digits. Spaces are ignored.");
   expect(await field.evaluate((element) => element.form.noValidate)).toBe(true);
   for (const name of ["Verify and sign in", "Use a recovery code", "Back to sign in"]) await expectTarget(page.getByRole("button", { name, exact: true }));
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
   await expectAccessible(page);
 
   // The set-up confirmed a code at `account.step`; a code is accepted only for a later step (D-6).

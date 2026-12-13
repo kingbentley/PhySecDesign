@@ -646,16 +646,9 @@ const FOCUS_PROTOTYPE_FILES = [
   "revisions.css", "capacity.css", "coverage-ui.css", "barriers.css", "routes.css", "survey.css",
   "materials-estimate.css", "zones.css", "report-export.css", "dori.css",
 ];
-// By file and exact selector text, whitespace collapsed to one space. It does not exist yet (spec 6 writes it).
+// By file and exact selector text, whitespace collapsed to one space. Written by spec 6.
 const FOCUS_EXCEPTIONS = [{ file: "account-menu.css", selector: ".account-panel .signout-warning-heading:focus-visible" }];
 const FOCUS_LISTED = [
-  { file: "account-menu.css", count: 6 },
-  { file: "admin/signin.css", count: 6 },
-  { file: "admin/resetNotice.css", count: 1 },
-  { file: "account/twoStepRequired.css", count: 3 },
-  { file: "admin/setup.css", count: 3 },
-  { file: "account/account.css", count: 5 },
-  { file: "admin/invitation.css", count: 8 },
   { file: "admin/administration.css", count: 22 },
   { file: "admin/activity.css", count: 3 },
   { file: "admin/settings.css", count: 3 },
@@ -731,17 +724,22 @@ test("reader: focus rules (kind 8) are read by pseudo-class and property, each r
   assert.deepEqual(problems(".x:focus{outline:none}", COMPONENTS_FILE), []);
   assert.deepEqual(problems(".x:focus{outline:none}", "styles.css"), []);
   // the ratchet: above and below the recorded count
-  const recorded = FOCUS_LISTED.find((e) => e.file === "admin/resetNotice.css").count;
+  const ratcheted = "admin/administration.css"; // a file still on the ratchet (spec 8 removes it: use the last one left)
+  const recorded = FOCUS_LISTED.find((e) => e.file === ratcheted).count;
   const rules = (n) => Array.from({ length: n }, (_, i) => `.r${i}:focus-visible{outline:none}`).join("\n");
-  assert.deepEqual(problems(rules(recorded), "admin/resetNotice.css"), []);
-  assert.match(problems(rules(recorded + 1), "admin/resetNotice.css")[0], /more focus rules than recorded/);
-  assert.match(problems(rules(recorded - 1), "admin/resetNotice.css")[0], /fewer than recorded/);
+  assert.deepEqual(problems(rules(recorded), ratcheted), []);
+  assert.match(problems(rules(recorded + 1), ratcheted)[0], /more focus rules than recorded/);
+  assert.match(problems(rules(recorded - 1), ratcheted)[0], /fewer than recorded/);
   // the one exception: by file and exact selector, whitespace collapsed to one space (not removed)
   const exception = ".account-panel   .signout-warning-heading:focus-visible{outline-offset:3px}";
-  const menu = FOCUS_LISTED.find((e) => e.file === "account-menu.css").count;
-  assert.deepEqual(problems(`${rules(menu)}\n${exception}`, "account-menu.css"), []);
-  assert.match(problems(`${rules(menu)}\n.account-panel.signout-warning-heading:focus-visible{outline-offset:3px}`, "account-menu.css")[0], /more focus rules than recorded/);
+  // account-menu.css is off the ratchet (spec 6): the exception alone passes there, and anything else fails as unlisted
+  assert.deepEqual(problems(exception, "account-menu.css"), []);
+  assert.match(problems(".account-panel.signout-warning-heading:focus-visible{outline-offset:3px}", "account-menu.css")[0], /focus rule with an outline/);
   assert.equal(problems(exception, "src-new.css").length, 1, "the exception is for account-menu.css only");
+  // a file taken off the ratchet takes no focus rule: it fails as unlisted, naming the rule
+  const planted = problems(".signin-planted:focus-visible{outline:2px solid red}", "admin/signin.css");
+  assert.equal(planted.length, 1);
+  assert.match(planted[0], /admin\/signin\.css:\d+: focus rule with an outline .*\.signin-planted:focus-visible/);
 });
 
 // ---------------------------------------------------------------------------------------------

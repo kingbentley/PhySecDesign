@@ -838,3 +838,145 @@ Both rulings are Claude's, accepted on Kevin's instruction, 2026-12-13, and repo
 | `npm run build` | green (`✓ built in 11.41s`) |
 | `signin.spec.mjs`, `setup.spec.mjs`, `pending-input.spec.mjs` in full, `chromium` | `59 passed (6.2m)` |
 | the same three, `webkit-iphone` | `59 passed (4.9m)` |
+
+## Spec 6: stylesheets, part A
+
+Built on 2026-12-13 in the worktree `story-1-21-build-6-b2cb93`, on the branch `claude/story-1-21-build-6-b2cb93`, cut from `story/1.21` at `bb19a16` (specs 1, 2, 10, 3, 4 and 5 merged). The implementer was Sonnet 5.5. It deleted the moved declarations with a throwaway script driven by `class-map.md` section 4's rows, kept outside the repository and not committed (story 1.20's D-13 exception, extended to these seven files by the orchestrator, 2026-12-13), and read each file's diff against the rows. The build session (Opus 5.5) then checked every file again with its own script: it took each file at `8edcf38`, applied section 4's rows (with the preamble's note for the two rules written for both warning and both pending buttons) and section 6's deletions, and compared the result rule by rule with the file in this tree. All seven were equal. The session also ran the planted case, the capture, the comparisons, the static check and the browser files below. Nothing else in `src/` changed: no JSX, no `src/theme/` file, no `@media` block.
+
+### Declarations and focus rules deleted, per file (`site-studio/src/`)
+
+| File | Section 4 rows | Declarations deleted (section 4) | Rules left empty and deleted | Focus rules deleted (section 6) |
+|---|---:|---:|---:|---:|
+| `admin/signin.css` | 15 | 55 (55) | 6 | 6 (6) |
+| `admin/setup.css` | 10 | 30 (30) | 3 | 3 (3) |
+| `admin/resetNotice.css` | 2 | 9 (9) | 1 | 1 (1) |
+| `account-menu.css` | 11 | 29 (29) | 8 | 6 (6): five deleted, lines 39–40 replaced by the exception |
+| `account/twoStepRequired.css` | 4 | 20 (20) | 2 | 3 (3) |
+| `account/account.css` | 19 | 65 (65) | 7 | 5 (5) |
+| `admin/invitation.css` | 25 | 89 (89) | 7 | 8 (8) |
+| **All** | **86** | **297** | **34** | **32** |
+
+`account-menu.css`'s 29 counts the two rules written for two members as section 4's preamble says: in `.signout-warning-confirm,.signout-warning-cancel` the radius, `display` and `align-items` move (`justify-content` and `font-weight:700`, X1, stay); in `.pending-notice-review,.pending-notice-discard` the radius, `display`, `align-items`, `justify-content` and `font-weight:700` move. Their Moves cells list only the radius; the rest is marked "moves: see the note above" in the Stays cells. The residuals X1, X7 and X8 are as written. The matrix row holds: `.signin-button` is now `{min-height:48px;padding:0 22px;font-size:16px}`, and `.signin-button:hover` and `.signin-button[aria-disabled="true"]` are gone.
+
+**The listed exception.** Before writing it, the base's forced files were read for every place the sign-out warning heading appears: state 10 (the account menu) shows `outline-offset` 3 px under forced `focus,focus-visible`, states 44 and 45 (inside the two-step-required and session-ended dialogs) 4 px, at both widths. No other state shows the heading, so no Ask First. `account-menu.css` now holds `.account-panel .signout-warning-heading:focus-visible{outline-offset:3px}` in place of lines 39–40, and this tree's capture gives the same values (0 computed differences).
+
+**Comments (deferred R7).** `twoStepRequired.css`: "(5000)" is now "(--layer-session)". `resetNotice.css`: "above the map's floating cards (z-index 700) and below the account menu while it is open (800)" is now "at --layer-notice, above the map's floating cards and below the account menu while it is open (--layer-header)". The 700 is the prototype's map cards' own z-index, which has no token. The open menu is drawn above the notice because its header is raised to `--layer-header`. `signin.css`'s "4000" is outside R7 and was left as it is.
+
+### The style test
+
+- `tests/style-tokens.test.mjs`: the seven files' lines are removed from `FOCUS_LISTED`, leaving six (part B).
+- **A change beyond the seven lines.** The test "reader: focus rules (kind 8)…" looked up `admin/resetNotice.css` and `account-menu.css` in `FOCUS_LISTED`, and it threw once they were gone. Its ratchet cases now use `admin/administration.css` (still listed). Its exception case now asserts two things: `account-menu.css` holding only the exception passes, and a near-miss selector fails as unlisted. The review's patch round added a third assertion there: a focus rule in `admin/signin.css` fails as unlisted, naming its selector. Spec 8 will have to change this test again when `FOCUS_LISTED` empties. The comment above `FOCUS_EXCEPTIONS` ("It does not exist yet") now says "Written by spec 6."
+- **Planted case** (run by the build session): `.signin-planted:focus-visible{outline:2px solid var(--color-accent)}` was appended to `signin.css`. `npm test` then gave `ℹ pass 1189` / `ℹ fail 1`, naming `admin/signin.css:47: focus rule with an outline (refusal kind 8): .signin-planted:focus-visible`. The file was restored and `npm test` gave `ℹ pass 1190` / `ℹ fail 0`.
+
+### The helper calls and its self-test
+
+`expectSharedClasses` is now called in desktop Chromium only, with an inline `if (testInfo.project.name === "chromium")` as `invitation.spec.mjs` and `two-step.spec.mjs` already guard their Chromium-only checks:
+
+| File | Screen | Scope |
+|---|---|---|
+| `signin.spec.mjs` | the sign-in page | page |
+| `session-in-place.spec.mjs` | the session-ended dialog | `[data-testid="session-ended"]` (the `<dialog>`) |
+| `second-step.spec.mjs` | the second-step page | page |
+| `setup.spec.mjs` | the set-up page | page |
+| `invitation.spec.mjs` | the invitation page | page |
+| `recover.spec.mjs` | the recovery page | page |
+| `reset-page.spec.mjs` | the reset page; the reset notice | page; `.reset-notice` |
+| `users-invite.spec.mjs` | the invite panel | `.invite-panel` |
+| `two-step.spec.mjs` | My account | `.my-account-panel` |
+| `two-step-required.spec.mjs` | the required dialog; the offer | `dialog.two-step-modal-backdrop`, twice |
+| `account.spec.mjs` | the account menu open | `.account-menu` (after the panel is visible: patch round) |
+| `pending-input.spec.mjs` | the pending bar; the sign-out warning in the menu | `.pending-notice`; `.signout-warning` (patch round) |
+
+The dialogs are scoped because the pages behind them are part B, not converted yet. **Added to this spec by the orchestrator (2026-12-13):** `browser-tests/shared-classes.spec.mjs`, eleven tests, chromium only (skipped on `browserName`), on static markup through `page.setContent`. They cover:
+
+- conforming markup passes;
+- what the helper ignores: hidden elements, non-text-like input types and a closed dialog;
+- a failure naming the element for each kind: a button; a text input, typed and untyped; a select; a textarea; a radio; a checkbox; an open native dialog, with `open` and with `showModal`; a visible `[role=dialog]`;
+- every offender is listed;
+- `within`: offenders outside are ignored, the root itself is checked, a panel as root;
+- `except`.
+
+`failure()` rethrows any error that is not the helper's own assertion (patch round).
+
+### Commands run (in `site-studio/`)
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | clean (exit 0), by the implementer and by the build session, before and after the patch round |
+| `npm test` | `ℹ tests 1190`, `ℹ pass 1190`, `ℹ fail 0`, before and after the patch round |
+| `npm run build` | green (`✓ built in 12.28s`; after the patch round `✓ built in 12.45s`) |
+
+### The capture and the comparisons (against the v2 base)
+
+Before use, the base copy gave 376 `OK` against its manifest. This tree was built and captured once into a folder in the session scratchpad, outside the repository, with `STYLE_CAPTURE_OUT` set for that command only and Playwright's output in the scratchpad. The result was `42 passed (5.7m)`, 376 files.
+
+- `FORCING PROVED` and `COMBINATION PROVED` were printed.
+- There was no `FORCED WAIT TIMEOUT`, `ASSET` or `ERR_TOO_MANY_RETRIES` line. The known 127 `CertificateUnknown` lines appeared.
+- 94 `MASKED` lines; every pinned mask and forced count held.
+- `leave-out.txt` is unchanged.
+- The patch round changed no stylesheet, so the capture stands. It was deleted afterwards.
+
+| Check | Result |
+|---|---|
+| `check-no-secrets.mjs <capture>` | `NO SECRETS 376 files, 43103223 bytes, 6 kinds checked` |
+| `compare-computed.mjs --before <v2 copy> --after <capture>` (no leave-out file) | `SUMMARY states 94, elements 9244, forced files 94, forced records 4232, pseudo-elements 470, properties compared 4592077, left out (built in 58332, file 0), differences 0, errors 0` |
+| `compare-dom.mjs --before <v2 copy> --after <capture> --expect qa/style-equivalence/expected-ui-classes.json` | `SUMMARY states 94, elements 9244, attributes compared 18696, ui- class tokens added 1196, left out 0, differences 0, errors 0` (the same 1,196 tokens as spec 5; this spec adds none; deny rules silent) |
+| `coverage.mjs --base <capture> --expect qa/style-equivalence/expected-ui-classes.json` | `SUMMARY classes 91, seen 87, unseen 4; section 6 elements 33, seen 31, unseen 2` (the same as on the base: `account-error`, `activity-note`, `invite-projects-note`, `project-page-button`; the set-up finished link, `ProjectMembers.jsx` 491) |
+
+This is the first spec that deletes screen copies, so it is the first in which a rule-order or specificity change could show. None did: 0 differences, forced records included.
+
+**Busy looks no state shows (part A).** The four "cannot be checked" Try again buttons are `InvitationPage.jsx` (the checking view's), `ResetPasswordPage.jsx`, `SignInPage.jsx` and `main.jsx` (the session-ended dialog's). Each carries `ui-button-busy-fill`; spec 2's section names the browser test that shows each. None of those tests asserts the busy look: no cursor, background or colour assertion while `aria-disabled` is set. So the look was confirmed by hand from the built CSS:
+
+- **Before** (`8edcf38`): `.signin-button[aria-disabled=true]{cursor:progress;background:var(--color-accent-hover)}` (in `index`) and `.invitation-button[aria-disabled=true]{…the same…}` (in `invitation`).
+- **After:** both are gone. `.ui-button-busy-fill[aria-disabled=true]{cursor:progress;background:var(--color-accent-hover)}` (in `index`) gives the same two declarations at the same specificity, (0,2,0).
+- **Hover:** `.ui-button-primary:hover` (0,2,0) comes before it in the same file. The busy rule therefore still wins on a busy hovered button, as the screen's busy rule followed its `:hover` rule before.
+
+No test was added.
+
+### The static check (`static-check.mjs`, against `8edcf38`)
+
+The base was built in a temporary worktree outside the repository: 9 CSS files, 186,585 bytes, copied to `.out/base-assets/` (the copy checked at 9 files and 186,585 bytes) before the worktree was removed. This tree's build was copied to `.out/after-assets/` (9 files, 178,154 bytes).
+
+```
+SUMMARY files 9, entries compared 7558, differences 11669, errors 0, prototype variables equal 5 of 5
+```
+
+The check compares entry sequences by position, so every entry that moved up after a deletion is listed twice. Taken as a multiset (each entry `file | at-rules | selector | property | value` counted, before against after), the net differences are:
+
+- **Only before: 427 entries.** These are the deleted declarations expanded one per selector, 323 (`index` 104, `SetupPage` 30, `TwoStepRequiredDialog` 23, `account` 68, `invitation` 98), and the 32 focus rules' declarations, 104.
+- **Only after: 120 entries.** 119 are the rules of `components.css` (build 1), and one is the exception (`.account-panel .signout-warning-heading:focus-visible | outline-offset | 3px`).
+
+From section 4's rows and the files at `8edcf38` the build session expected 101, 30, 20, 65 and 95 per bundle, and 116 for `components.css`. Each of the four bundles holding a backdrop, and `components.css`, has exactly three more. The minifier writes `inset:0` as `top`, `right`, `bottom` and `left`, four entries for one declaration, in each of `.signin-dialog-backdrop`, `.two-step-modal-backdrop`, `.my-account-backdrop`, `.invite-backdrop` and `.ui-dialog-backdrop`. So the differences are exactly the deleted declarations and focus rules, build 1's `ui-` rules and the exception. No `ERROR` line.
+
+### CSS sizes (raw, gzip level 9, brotli)
+
+| Build | raw | gzip | brotli |
+|---|---:|---:|---:|
+| `8edcf38` (the base) | 186,585 | 40,590 | 34,668 |
+| `bb19a16` (this spec's start: `components.css` added) | 190,219 | 41,034 | 35,037 |
+| this tree | 178,154 | 39,355 | 33,712 |
+
+Per changed file, from `bb19a16` to this tree: `index` 140,821 → 136,749; `SetupPage` 2,995 → 1,761; `TwoStepRequiredDialog` 1,783 → 929; `account` 7,544 → 5,037; `invitation` 8,090 → 4,692. The other four are unchanged. `bb19a16` was built in a second temporary worktree outside the repository, which was then removed.
+
+### Browser files (one project at a time)
+
+The twelve files, `account-state.spec.mjs` and `shared-classes.spec.mjs` ran by full path, with `--output` in the session scratchpad.
+
+| Project | Result |
+|---|---|
+| `chromium` (before the patch round) | `311 passed (42.3m)` |
+| `chromium`, the three files the patch round changed (`account`, `pending-input`, `shared-classes`) | `59 passed (6.8m)` |
+| `webkit-iphone` (after the patch round) | `300 passed`, `11 skipped` (the self-test, chromium only) `(35.0m)`; no failure, no re-run |
+
+### Review and the patch round
+
+Three layers were started with `model: opus` and effort medium: Blind Hunter (B1–B13), Edge Case Hunter (E1–E3) and Verification Gap (V1, V2 and two others). They reviewed the diff against `bb19a16`. Every finding has a row in the spec's Review Triage Log.
+
+One patch round, P1–P4, sent to the same implementer:
+
+- P1: the account menu call waits for the panel.
+- P2: a call on the sign-out warning.
+- P3: the unit assertion for a file taken off the ratchet.
+- P4: the self-test rethrows other errors.
+
+Open for the orchestrator (B3–B5 with V1, the same root as spec 5's V1 and B4): the variant, modifier, alert, chip, panel and focus classes are pinned only by the local capture. Now that the screen rules no longer hold the look, a dropped class would fail no CI check. Nothing was written to `deferred-work.md`.

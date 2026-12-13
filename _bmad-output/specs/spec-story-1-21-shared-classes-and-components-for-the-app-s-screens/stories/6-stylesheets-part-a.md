@@ -2,7 +2,7 @@
 title: "Story 1.21, spec 6: Stylesheets, part A (sign-in, set-up, reset notice, account menu, two-step, account, invitation)"
 type: 'refactor'
 created: '2026-12-12'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '8edcf38'
 story_key: '1-21-shared-classes-and-components-for-the-app-s-screens'
@@ -58,10 +58,10 @@ context:
 
 ## Tasks & Acceptance
 
-1. [ ] Deletions file by file, diff-read against section 4.
-2. [ ] Focus rules and the exception.
-3. [ ] Ratchet lines; `npm test`.
-4. [ ] Helper calls; comparisons; `evidence.md`.
+1. [x] Deletions file by file, diff-read against section 4.
+2. [x] Focus rules and the exception.
+3. [x] Ratchet lines; `npm test`.
+4. [x] Helper calls; comparisons; `evidence.md`.
 
 ## Verification
 
@@ -72,3 +72,24 @@ context:
 ## Done looks like
 
 Seven stylesheets holding only size, placement, layout, the allowed colours and the listed residuals, no focus rule but the one exception, and every part-A screen unchanged.
+
+## Review Triage Log
+
+Review of 2026-12-13: three layers started with `model: opus`, effort medium (Blind Hunter B1–B13, Edge Case Hunter E1–E3, Verification Gap V1, V2 and one other finding), over the diff of this spec against `bb19a16`, the worktree's start (the frontmatter's `baseline_commit` `8edcf38` is the comparisons' base). Each layer reported Opus 5.5; two said no effort was given to them, one that it was low. One patch round (P1–P4). Nothing was written to `deferred-work.md` (the orchestrator's brief forbids it); the deferred items are in the build report.
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| B1 | `evidence.md` has no spec 6 section; status `in-review` with the tasks unticked | false | The review ran before step 5 writes the evidence; the comparisons had already run (both at 0 differences); the section and the ticks are written in step 5 | rejected |
+| B2 | `browser-tests/shared-classes.spec.mjs` is outside the Code Map | false | Added to this spec's scope by the orchestrator's brief (2026-12-13); recorded in `evidence.md` | rejected |
+| B3, B4, B5, V1 | The helper checks `ui-button` but not the variants, `<a>` drawn as buttons, `ui-focus-ring` on choices, alerts, chips, panels or focus targets; after this spec only the opt-in capture would see a dropped class | medium | True: the screen rules no longer carry the look, so a later dropped variant or focus class fails no CI check. The helper's reach is D-15's ruling and the capture stays out of CI by design; extending either is outside this spec's files (the brief forbids editing the helper). Same root as build 5's V1/B4 | defer (orchestrator) |
+| B6 | A `within` selector matching nothing waits for the action timeout with a generic message | low | True of `locator.first().elementHandle()`; every call here names an element the test has already shown; the fix is in the helper, outside this spec's files | rejected (low; noted) |
+| B7, V2 | No helper call covers the sign-out warning, whose button look this diff moves to the shared classes | low | True: no call ran while the warning showed | patch (P2) |
+| B8, E2 | The reader test's ratchet case names `admin/administration.css`; when spec 8 empties `FOCUS_LISTED`, `.find` gives `undefined` and the test throws | low | True for spec 8, which edits these lines anyway; `focusProblemsOf` reads the module's list, so a synthetic list would need a new parameter | rejected (low; noted for spec 8) |
+| B9 | The planted-focus-rule row has no lasting unit assertion for a file just taken off the ratchet | low | True: only the manual planted run showed it | patch (P3) |
+| B10, V-o2 | `signin.css`'s comment still says "4000" | low | True, but deferred R7 names only `twoStepRequired.css` and `resetNotice.css`; the spec changes nothing else in the comments | rejected (low; noted) |
+| B11 | `resetNotice.css` names `--layer-header`, but the open menu uses `--layer-menu` | false | The open menu's header is raised to `--layer-header` (`account-menu.css`, `.app-header:has(.account-panel)`); that stacking context is what the notice sits under, as the original "800" said | rejected |
+| B12 | The reset page's "Done" paragraph has no `ui-focus-target` | false | D-8 (a), Kevin's: it keeps the browser's own ring; the deny list refuses a focus class there | rejected |
+| B13 | Inline `if (project === "chromium")` instead of `test.skip`; the new file skips on `browserName` | false | The spec allows "inside a chromium-only test"; the inline guard is the files' existing pattern (`invitation.spec.mjs` 252, `two-step.spec.mjs` 323); the new file has no other test to keep running | rejected |
+| E1 | `account.spec.mjs` calls the helper right after the trigger click, before the panel is known to show | low | True: the menu's items could be unrendered when it runs | patch (P1) |
+| E3 | The self-test's `failure()` turns any error (a timeout) into a message string | low | True; a direct fix rethrows errors that are not the helper's assertion | patch (P4) |
+| V-o1 | `style-tokens.test.mjs` 640 says "The 13 Epic 1 stylesheets are on a ratchet" | false | The sentence goes on "until their conversion specs remove their lines", which describes the process accurately | rejected |

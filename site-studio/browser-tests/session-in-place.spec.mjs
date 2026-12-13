@@ -13,6 +13,7 @@ import {
   expectAccessible,
   nextCode,
 } from "./two-step-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // Signing in again in place (story 1.6, spec 7a1; criteria 12 and 13; D-10, D-12, D-13; SPEC.md's
 // "The session on the page", events E3, E6, E7 and E10) against the real built Worker, on the first
@@ -296,6 +297,7 @@ test("Criterion 12: a session ended under My account asks to sign in again in pl
   await expect(page.getByTestId("account-name")).toHaveCount(1);
   expect(await typedName(page)).toBe(TYPED_NAME);
   expect(await documentMarked(page), "the page did not reload").toBe(true);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page, { within: '[data-testid="session-ended"]' });
   await expectAccessible(page);
 });
 

@@ -2,45 +2,36 @@
    4.5:1; 16 px fields; 2 px focus ring; 44 px targets on a phone, 32 px or more on desktop. */
 
 /* The invite panel: a dialog over the app. */
-.invite-backdrop{position:fixed;inset:0;z-index:var(--layer-dialog);display:flex;align-items:flex-start;justify-content:center;padding:64px 16px 16px;background:var(--color-backdrop);overflow-y:auto}
-.invite-panel{width:100%;max-width:460px;padding:22px 24px 24px;display:flex;flex-direction:column;gap:16px;background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-xl);box-shadow:var(--shadow-dialog);color:var(--color-text);font-size:15px;line-height:1.45;white-space:normal;text-align:left}
+.invite-backdrop{z-index:var(--layer-dialog);padding:64px 16px 16px}
+.invite-panel{width:100%;max-width:460px;padding:22px 24px 24px;display:flex;flex-direction:column;gap:16px;font-size:15px;line-height:1.45;white-space:normal;text-align:left}
 .invite-header{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .invite-header h2{font-size:var(--text-h2);font-weight:700;line-height:1.2}
-.invite-close{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border:1px solid var(--color-control-border);border-radius:var(--radius);background:var(--color-surface);color:var(--color-text);font-size:var(--text-base);font-weight:600}
-.invite-close:hover,.invite-secondary:hover{background:var(--color-accent-soft)}
+.invite-close{gap:6px;min-height:36px;padding:0 12px;font-size:var(--text-base)}
 .invite-form,.invite-result{display:flex;flex-direction:column;gap:16px}
-.invite-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.invite-field{gap:6px;min-width:0}
 .invite-field label,.invite-role legend{font-weight:600}
-.invite-field input,.invite-link{height:44px;width:100%;padding:0 12px;border:1px solid var(--color-control-border);border-radius:var(--radius);background:var(--color-surface);color:var(--color-text);font-size:16px}
-.invite-field input[aria-invalid="true"]{border:2px solid var(--color-danger)}
+.invite-field input,.invite-link{height:44px;width:100%;padding:0 12px;font-size:16px}
 .invite-role{margin:0;padding:0;border:0;display:flex;flex-direction:column;gap:4px;min-width:0}
 .invite-role legend{padding:0;margin-bottom:6px}
 .invite-radio{display:flex;align-items:center;gap:10px;min-height:36px;font-size:16px}
-.invite-radio input{width:20px;height:20px;accent-color:var(--color-accent);margin:0}
-.invite-field-error{color:var(--color-danger);font-weight:600;font-size:var(--text-base)}
-.invite-alert{padding:12px 14px;border:2px solid var(--color-danger);border-radius:var(--radius);background:var(--color-danger-soft);color:var(--color-danger-text);font-weight:600}
+.invite-radio input{width:20px;height:20px;margin:0}
+.invite-field-error{font-size:var(--text-base)}
+.invite-alert{padding:12px 14px}
 .invite-alert-empty{display:none}
-.invite-button{display:inline-flex;align-items:center;justify-content:center;align-self:flex-start;min-height:44px;padding:0 20px;border:0;border-radius:var(--radius);background:var(--color-accent);color:var(--color-surface);font-size:16px;font-weight:700}
-.invite-button:hover{background:var(--color-accent-hover)}
-.invite-button[aria-disabled="true"]{cursor:progress;background:var(--color-accent-hover)}
-.invite-secondary{display:inline-flex;align-items:center;justify-content:center;align-self:flex-start;min-height:44px;padding:0 18px;border:1px solid var(--color-accent);border-radius:var(--radius);background:var(--color-surface);color:var(--color-accent-text);font-size:16px;font-weight:700}
+.invite-button{align-self:flex-start;min-height:44px;padding:0 20px;font-size:16px}
+.invite-secondary{align-self:flex-start;min-height:44px;padding:0 18px;font-size:16px}
 .invite-result-heading{font-size:17px;font-weight:700;overflow-wrap:anywhere}
-.invite-result-heading:focus{outline:none}
-.invite-result-heading:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset-wide)}
 .invite-link{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:16px;text-overflow:ellipsis}
 .invite-copy-row{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
 .invite-copy-status{color:var(--color-success-text);font-weight:700}
 .invite-copy-status:empty{display:none}
 .invite-copy-failed{color:var(--color-danger-text)}
 .invite-expiry{color:var(--color-text-muted)}
-.invite-panel input:focus-visible,.invite-panel button:focus-visible,.invite-alert:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
 /* The projects section (story 1.10, D-6): each project's name over its three choices, wrapping on a
    phone. Focused by script after a refusal naming it, with the same ring. */
 .invite-projects{margin:0;padding:0;border:0;display:flex;flex-direction:column;gap:6px;min-width:0}
 .invite-projects>legend{padding:0;margin-bottom:2px;font-weight:600}
-.invite-projects:focus{outline:none}
-.invite-projects:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset-wide)}
-.invite-hint,.invite-projects-note{color:var(--color-text-muted);font-size:var(--text-base)}
+.invite-hint,.invite-projects-note{font-size:var(--text-base)}
 .invite-project-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .invite-project{margin:0;padding:8px 10px;border:1px solid var(--color-border);border-radius:var(--radius);min-width:0}
 .invite-project legend{padding:0 4px;font-weight:600;overflow-wrap:anywhere}
@@ -58,10 +49,8 @@
 body.invitation-open{min-width:0;background:var(--color-surface-sunken)}
 .invitation-page{min-height:100vh;display:flex;flex-direction:column;align-items:center;gap:20px;padding:40px 16px;color:var(--color-text);font-size:15px;line-height:1.45}
 .invitation-brand{display:flex;align-items:center;gap:10px;font-size:22px;font-weight:700;color:var(--color-accent)}
-.invitation-card{width:100%;max-width:620px;padding:32px 36px;background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-xl);display:flex;flex-direction:column;gap:18px;min-width:0}
+.invitation-card{width:100%;max-width:620px;padding:32px 36px;display:flex;flex-direction:column;gap:18px;min-width:0}
 .invitation-card h1{font-size:26px;font-weight:700;line-height:1.2;overflow-wrap:anywhere}
-.invitation-card h1:focus{outline:none}
-.invitation-card h1:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset-wide)}
 .invitation-lead{color:var(--color-text-muted);overflow-wrap:anywhere}
 .invitation-summary{margin:0;display:flex;flex-direction:column;gap:8px}
 .invitation-summary div{display:flex;flex-wrap:wrap;gap:4px 12px}
@@ -69,24 +58,20 @@ body.invitation-open{min-width:0;background:var(--color-surface-sunken)}
 .invitation-summary dd{margin:0;overflow-wrap:anywhere}
 .invitation-notice{padding:12px 14px;border:1px solid var(--color-border);border-radius:var(--radius);background:var(--color-surface-sunken)}
 .invitation-form{display:flex;flex-direction:column;gap:18px}
-.invitation-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.invitation-field{gap:6px;min-width:0}
 .invitation-field label{font-weight:600}
-.invitation-field input{height:46px;width:100%;padding:0 14px;border:1px solid var(--color-control-border);border-radius:var(--radius);background:var(--color-surface);color:var(--color-text);font-size:16px}
-.invitation-field input[aria-invalid="true"]{border:2px solid var(--color-danger)}
-.invitation-field-error{color:var(--color-danger);font-weight:600;font-size:var(--text-base)}
+.invitation-field input{height:46px;width:100%;padding:0 14px;font-size:16px}
+.invitation-field-error{font-size:var(--text-base)}
 .invitation-rules{margin:4px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px}
 .invitation-rule{display:flex;align-items:center;gap:8px;color:var(--color-text-muted)}
 .invitation-rule[data-met="true"]{color:var(--color-success-text);font-weight:600}
 .invitation-rule svg{flex:none}
 .invitation-rule-state{font-size:var(--text-base)}
 .invitation-rule-state::before{content:"· "}
-.invitation-alert{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:12px 14px;border:2px solid var(--color-danger);border-radius:var(--radius);background:var(--color-danger-soft);color:var(--color-danger-text);font-weight:600}
+.invitation-alert{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:12px 14px}
 .invitation-alert-empty{display:none}
-.invitation-button{display:inline-flex;align-items:center;justify-content:center;align-self:flex-start;min-height:48px;padding:0 22px;border:0;border-radius:var(--radius);background:var(--color-accent);color:var(--color-surface);font-size:16px;font-weight:700;text-decoration:none}
-.invitation-button:hover{background:var(--color-accent-hover)}
-.invitation-button[aria-disabled="true"]{cursor:progress;background:var(--color-accent-hover)}
-.invitation-retry{min-height:44px;padding:0 18px;border:1px solid var(--color-danger-text);border-radius:var(--radius);background:var(--color-surface);color:var(--color-danger-text);font-size:16px;font-weight:700}
-.invitation-page input:focus-visible,.invitation-page button:focus-visible,.invitation-page a:focus-visible,.invitation-alert:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
+.invitation-button{align-self:flex-start;min-height:48px;padding:0 22px;font-size:16px}
+.invitation-retry{min-height:44px;padding:0 18px;font-size:16px}
 @media (max-width:640px){
   .invitation-page{padding:24px 16px}
   .invitation-card{padding:22px 18px}

@@ -13,6 +13,7 @@ import {
   signInWithPassword,
   watchFocusOnAppear,
 } from "./two-step-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // My account's Profile, Password and "Where you're signed in" beside two-step verification (story
 // 1.6, spec 6; criteria 1, 2 and 5, supporting 3, 4 and 7; D-4, D-5, D-7, D-8, D-9, D-17, D-18; C1
@@ -925,6 +926,8 @@ test("Menu load fails (row 32): when My account's code cannot be loaded, the men
   await page.route(/\/assets\/MyAccount[^/]*\.js(\?.*)?$/, (route) => route.abort("connectionrefused"));
   await signIn(page, server.origin, account);
   await page.locator(".account-trigger").click();
+  await expect(page.locator(".account-panel")).toBeVisible();
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page, { within: ".account-menu" });
   await page.getByRole("button", { name: "My account" }).click();
   await expect(page.locator(".account-panel").getByRole("alert")).toHaveText(LOAD_FAILED);
   await expect(dialog(page)).toHaveCount(0);
