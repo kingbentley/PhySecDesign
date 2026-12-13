@@ -758,7 +758,8 @@ async function drawnOverTrigger(page) {
     const element = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     const header = document.querySelector(".app-header");
     const layer = element?.closest(".my-account-backdrop, .invite-backdrop, dialog");
-    return { inHeader: header.contains(element), layer: layer ? (layer.tagName === "DIALOG" ? "DIALOG" : layer.className) : null };
+    const screenClass = layer && ["my-account-backdrop", "invite-backdrop"].find((name) => layer.classList.contains(name));
+    return { inHeader: header.contains(element), layer: layer ? (layer.tagName === "DIALOG" ? "DIALOG" : screenClass) : null };
   });
 }
 

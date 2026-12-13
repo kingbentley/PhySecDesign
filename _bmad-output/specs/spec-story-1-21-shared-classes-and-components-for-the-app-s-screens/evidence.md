@@ -823,3 +823,18 @@ The failures:
 ### Review
 
 Three layers were started with `model: opus` and effort medium: Blind Hunter (B1–B10), Edge Case Hunter (no findings) and Verification Gap (V1 and one other). All three reported Opus 5.5 and thought their effort looked low. They reviewed the diff against `7678e62`. Each finding has a row in the spec's Review Triage Log, with the two browser findings above. No patch round: no finding needed a code change. Open for the orchestrator (V1, B4): the variant, modifier and focus classes are pinned only by the local capture; after spec 6 a dropped class would not fail CI. Nothing was written to `deferred-work.md`.
+
+### Follow-up: the two pinned class assertions (orchestrator's rulings, 2026-12-13)
+
+Both rulings are Claude's, accepted on Kevin's instruction, 2026-12-13, and reported to the product owner, who can overrule them. Each test pinned a literal class string that the story's shared classes must change, so "assertions unchanged" could not hold for them. Each change keeps the assertion exactly as strict as it was.
+
+1. **The set-up finished page's Sign in link: option (a).** `SetupPage.jsx` (`Finished`) now gives the link `ui-focus-ring`, as section 6 list A says (`<a href="/" className="ui-focus-ring">Sign in</a>`). In `browser-tests/signin.spec.mjs` only the expected string changed. It is still an exact `outerHTML` match: `toBe('<a href="/" class="ui-focus-ring">Sign in</a>')`, in the attribute order the browser gave in the failed run. The link appears in no captured state (coverage lists it unseen), so no re-capture is needed: the comparisons above stand. With this, every element of section 6 list A in part A carries its class, and SetupPage has 9 changed elements (117 in all).
+2. **`pending-input.spec.mjs`'s header-stacking test: option (a), the narrow form.** Only the helper `drawnOverTrigger` changed. For a panel backdrop, `layer` is now the screen class it matched (`my-account-backdrop` or `invite-backdrop`) instead of the whole `className`. A `dialog` still gives `"DIALOG"`. The expectations at lines 790 and 804 are word for word as before.
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | clean (exit 0) |
+| `npm test` | `ℹ tests 1190`, `ℹ pass 1190`, `ℹ fail 0` |
+| `npm run build` | green (`✓ built in 11.41s`) |
+| `signin.spec.mjs`, `setup.spec.mjs`, `pending-input.spec.mjs` in full, `chromium` | `59 passed (6.2m)` |
+| the same three, `webkit-iphone` | `59 passed (4.9m)` |

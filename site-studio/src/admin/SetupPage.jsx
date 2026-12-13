@@ -32,7 +32,7 @@ function Finished({ installationName, email }) {
         <div><dt>Administrator</dt><dd data-testid="setup-done-email">{email}</dd></div>
       </dl>
       <p className="setup-lead" data-testid="setup-done-next">Sign in with the email and password you just chose.</p>
-      <a href="/">Sign in</a>
+      <a href="/" className="ui-focus-ring">Sign in</a>
     </Frame>
   );
 }
