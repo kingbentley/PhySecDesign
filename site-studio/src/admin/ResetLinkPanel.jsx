@@ -42,11 +42,11 @@ export function ResetLinkPanel({ result, linkRef }) {
       <h4 id={headingId}>{TEXT.panelHeading(result.name)}</h4>
       <label htmlFor={fieldId} className="reset-link-label">{TEXT.linkLabel}</label>
       <input
-        id={fieldId} ref={linkRef} className="reset-link-field" type="text" readOnly value={result.link}
+        id={fieldId} ref={linkRef} className="ui-field-control reset-link-field" type="text" readOnly value={result.link}
         spellCheck={false} autoComplete="off" onFocus={(event) => event.target.select()}
       />
       <div className="reset-link-copy">
-        <button type="button" className="users-button" onClick={copyLink}>{TEXT.copyLink}</button>
+        <button type="button" className="ui-button ui-button-primary users-button" onClick={copyLink}>{TEXT.copyLink}</button>
         <p role="status" className={copy === 'failed' ? 'reset-link-copy-status failed' : 'reset-link-copy-status'}>
           {copy === 'copied' ? TEXT.copied : copy === 'failed' ? TEXT.copyFailed : ''}
         </p>

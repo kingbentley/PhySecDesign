@@ -240,7 +240,7 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
     body = (
       <div className="users-failure" role="alert">
         <p>{table.message}</p>
-        <button ref={retryButton} type="button" className="users-button secondary" onClick={retry}>{TEXT.tryAgain}</button>
+        <button ref={retryButton} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={retry}>{TEXT.tryAgain}</button>
       </div>
     );
   } else if (table.state === 'loaded') {
@@ -249,7 +249,7 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
         {table.failure && (
           <div className="users-failure" role="alert">
             <p>{table.failure}</p>
-            <button ref={retryButton} type="button" className="users-button secondary" onClick={retry}>{TEXT.tryAgain}</button>
+            <button ref={retryButton} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={retry}>{TEXT.tryAgain}</button>
           </div>
         )}
         {table.projects.length === 0
@@ -262,13 +262,13 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
 
   return (
     <section className="administration-section" aria-labelledby={headingId}>
-      <h2 id={headingId} ref={heading} tabIndex={-1}>{TEXT.heading}</h2>
+      <h2 id={headingId} ref={heading} tabIndex={-1} className="ui-focus-target">{TEXT.heading}</h2>
       {table.state === 'adminOnly'
         ? <div role="status">{standardOnly}</div>
         : (
           <>
             {!formOpen && (
-              <button ref={createButton} type="button" className="users-button" onClick={openForm}>
+              <button ref={createButton} type="button" className="ui-button ui-button-primary users-button" onClick={openForm}>
                 <Plus size={18} aria-hidden="true"/>{TEXT.create}
               </button>
             )}
@@ -281,8 +281,8 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
           </>
         )}
       {/* One status line, always rendered, scoped by its own class for tests. */}
-      <div ref={statusLine} className="projects-admin-status" role="status" tabIndex={-1}>
-        {status && <p key={status.at}>{status.message}</p>}
+      <div ref={statusLine} className="ui-focus-target projects-admin-status" role="status" tabIndex={-1}>
+        {status && <p key={status.at} className="ui-notice">{status.message}</p>}
       </div>
       {table.state !== 'adminOnly' && <div ref={tableArea} className="projects-admin-body">{body}</div>}
     </section>
@@ -293,7 +293,7 @@ export function ProjectsAdmin({ account, refresh = 0, standardOnly, onSessionLos
 function ProjectsTable({ projects }) {
   const captionId = useId();
   return (
-    <div className="users-scroll" role="region" aria-labelledby={captionId} tabIndex={0}>
+    <div className="ui-focus-ring users-scroll" role="region" aria-labelledby={captionId} tabIndex={0}>
       <table className="users-table projects-admin-table">
         <caption id={captionId}>{TEXT.caption}</caption>
         <thead>
@@ -302,7 +302,7 @@ function ProjectsTable({ projects }) {
         <tbody>
           {projects.map((project) => (
             <tr key={project.id}>
-              <th scope="row"><a href={projectAdminPath(project.id)}>{project.name}</a></th>
+              <th scope="row"><a href={projectAdminPath(project.id)} className="ui-focus-ring">{project.name}</a></th>
               <td>{membersText(project.memberCount)}</td>
               <td>{createdDate(project.createdAt)}</td>
             </tr>

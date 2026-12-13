@@ -403,7 +403,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
   if (table.state === 'adminOnly') {
     return (
       <section className="administration-section activity" aria-labelledby={headingId}>
-        <h2 id={headingId}>{TEXT.heading}</h2>
+        <h2 id={headingId} className="ui-focus-target">{TEXT.heading}</h2>
         <div role="status">{standardOnly}</div>
       </section>
     );
@@ -423,50 +423,50 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
 
   return (
     <section className="administration-section activity" aria-labelledby={headingId}>
-      <h2 id={headingId}>{TEXT.heading}</h2>
+      <h2 id={headingId} className="ui-focus-target">{TEXT.heading}</h2>
       <p className="activity-lead">{TEXT.lead}</p>
       <form className="activity-filters" onSubmit={apply} noValidate>
         <fieldset>
           <legend>{TEXT.filtersLabel}</legend>
           <div className="activity-fields">
-            <div className="activity-field">
+            <div className="ui-field activity-field">
               <label htmlFor={fieldIds.person}>{TEXT.personLabel}</label>
-              <select id={fieldIds.person} value={form.person} onChange={setField('person')} aria-describedby={personHelp}>
+              <select id={fieldIds.person} className="ui-field-control" value={form.person} onChange={setField('person')} aria-describedby={personHelp}>
                 <option value="">{TEXT.everyone}</option>
                 {people.state === 'loaded' && people.accounts.map((person) => (
                   <option key={person.id} value={person.id}>{personChoice(person)}</option>
                 ))}
               </select>
-              {peopleFailed && <p id={fieldIds.people} className="activity-note">{TEXT.peopleFailed}</p>}
-              {peopleCapped && <p id={fieldIds.capped} className="activity-note">{TEXT.peopleCapped}</p>}
+              {peopleFailed && <p id={fieldIds.people} className="ui-field-hint activity-note">{TEXT.peopleFailed}</p>}
+              {peopleCapped && <p id={fieldIds.capped} className="ui-field-hint activity-note">{TEXT.peopleCapped}</p>}
             </div>
-            <div className="activity-field">
+            <div className="ui-field activity-field">
               <label htmlFor={fieldIds.group}>{TEXT.kindLabel}</label>
-              <select id={fieldIds.group} value={form.group} onChange={setField('group')}>
+              <select id={fieldIds.group} className="ui-field-control" value={form.group} onChange={setField('group')}>
                 <option value="">{TEXT.allKinds}</option>
                 {ACTIVITY_GROUPS.map((group) => <option key={group.id} value={group.id}>{group.label}</option>)}
               </select>
             </div>
-            <div className="activity-field">
+            <div className="ui-field activity-field">
               <label htmlFor={fieldIds.from}>{TEXT.fromLabel}</label>
               <input
-                ref={dateInputs.from} id={fieldIds.from} type="date" value={form.from} onChange={setField('from')}
+                ref={dateInputs.from} id={fieldIds.from} className="ui-field-control" type="date" value={form.from} onChange={setField('from')}
                 aria-describedby={dateHelp('from')} aria-invalid={refused('from') ? 'true' : undefined}
               />
             </div>
-            <div className="activity-field">
+            <div className="ui-field activity-field">
               <label htmlFor={fieldIds.to}>{TEXT.toLabel}</label>
               <input
-                ref={dateInputs.to} id={fieldIds.to} type="date" value={form.to} onChange={setField('to')}
+                ref={dateInputs.to} id={fieldIds.to} className="ui-field-control" type="date" value={form.to} onChange={setField('to')}
                 aria-describedby={dateHelp('to')} aria-invalid={refused('to') ? 'true' : undefined}
               />
             </div>
           </div>
-          <p id={fieldIds.hint} className="activity-hint">{TEXT.datesHint}</p>
-          {formError && <p id={fieldIds.error} className="activity-error" role="alert">{formError.text}</p>}
+          <p id={fieldIds.hint} className="ui-field-hint activity-hint">{TEXT.datesHint}</p>
+          {formError && <p id={fieldIds.error} className="ui-field-error activity-error" role="alert">{formError.text}</p>}
           <div className="activity-buttons">
-            <button type="submit" className="users-button">{TEXT.apply}</button>
-            <button type="button" className="users-button secondary" onClick={clear}>{TEXT.clear}</button>
+            <button type="submit" className="ui-button ui-button-primary users-button">{TEXT.apply}</button>
+            <button type="button" className="ui-button ui-button-secondary users-button secondary" onClick={clear}>{TEXT.clear}</button>
           </div>
         </fieldset>
       </form>
@@ -475,11 +475,11 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
         blockedBy={formError?.blocksExport ? fieldIds.error : null}
       />
       <div className="activity-status-area">
-        <div ref={statusLine} className="activity-status" role="status" tabIndex={-1}>
-          {statusText && <p>{statusText}</p>}
+        <div ref={statusLine} className="ui-focus-target activity-status" role="status" tabIndex={-1}>
+          {statusText && <p className="ui-notice">{statusText}</p>}
         </div>
         {table.state === 'failed' && (
-          <button type="button" className="users-button secondary" onClick={retry}>{TEXT.tryAgain}</button>
+          <button type="button" className="ui-button ui-button-secondary users-button secondary" onClick={retry}>{TEXT.tryAgain}</button>
         )}
       </div>
       {table.state === 'loaded' && table.entries.length > 0 && (
@@ -488,12 +488,12 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
           <div className="activity-more">
             {more === 'failed' ? (
               <>
-                <p role="alert" className="activity-error">{TEXT.olderFailed}</p>
-                <button ref={olderRetry} type="button" className="users-button secondary" onClick={showOlder}>{TEXT.tryAgain}</button>
+                <p role="alert" className="ui-field-error activity-error">{TEXT.olderFailed}</p>
+                <button ref={olderRetry} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={showOlder}>{TEXT.tryAgain}</button>
               </>
             ) : table.next && (
               <button
-                ref={olderButton} type="button" className="users-button secondary" onClick={showOlder}
+                ref={olderButton} type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={showOlder}
                 aria-disabled={more === 'loading' ? 'true' : undefined}
               >
                 {more === 'loading' ? TEXT.loadingOlder : TEXT.showOlder}
@@ -518,12 +518,12 @@ function ExportControl({ exported, onExport, onCancel, exportRef, cancelRef, blo
     <div className="activity-export">
       <div className="activity-buttons">
         <button
-          ref={exportRef} type="button" className="users-button secondary" onClick={onExport}
+          ref={exportRef} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={onExport}
           disabled={running || Boolean(blockedBy)} aria-describedby={blockedBy ?? undefined}
         >
           {TEXT.exportButton}
         </button>
-        {running && <button ref={cancelRef} type="button" className="users-button secondary" onClick={onCancel}>{TEXT.exportCancel}</button>}
+        {running && <button ref={cancelRef} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={onCancel}>{TEXT.exportCancel}</button>}
       </div>
       <div className={`activity-export-status${exported.state === 'failed' ? ' activity-export-failed' : ''}`} role="status">
         {status && <p>{status}</p>}
@@ -536,7 +536,7 @@ function ExportControl({ exported, onExport, onCancel, exportRef, cancelRef, blo
 function ActivityTable({ entries, regionRef }) {
   const captionId = useId();
   return (
-    <div ref={regionRef} className="users-scroll activity-scroll" role="region" aria-labelledby={captionId} tabIndex={0}>
+    <div ref={regionRef} className="ui-focus-ring users-scroll activity-scroll" role="region" aria-labelledby={captionId} tabIndex={0}>
       <table className="users-table activity-table">
         <caption id={captionId}>{TEXT.caption}</caption>
         <thead>
@@ -562,7 +562,7 @@ function ActivityRow({ entry }) {
         {marks.map((mark) => {
           const Icon = MARK_ICONS[mark];
           return (
-            <span key={mark} className={`activity-mark activity-mark-${mark}`}>
+            <span key={mark} className={`ui-chip activity-mark activity-mark-${mark}`}>
               <Icon size={16} weight="bold" aria-hidden="true"/>
               {ACTIVITY_MARK_LABELS[mark]}
             </span>

@@ -150,23 +150,23 @@ export default function ProjectPage({
   if (record.state === 'notFound') {
     body = (
       <>
-        <h1 ref={notFoundHeading} tabIndex={-1}>{TEXT.notFoundHeading}</h1>
+        <h1 ref={notFoundHeading} tabIndex={-1} className="ui-focus-target">{TEXT.notFoundHeading}</h1>
         <p>{record.message}</p>
-        <a className="project-page-link" href={LIST_PATH}>{TEXT.toProjects}</a>
+        <a className="ui-focus-ring project-page-link" href={LIST_PATH}>{TEXT.toProjects}</a>
       </>
     );
   } else if (record.state === 'failed') {
     body = (
       <div className="project-page-failure" role="alert">
         <p>{record.message}</p>
-        <button ref={retryButton} type="button" className="project-page-button" onClick={retryRecord}>{TEXT.tryAgain}</button>
+        <button ref={retryButton} type="button" className="ui-button ui-button-secondary project-page-button" onClick={retryRecord}>{TEXT.tryAgain}</button>
       </div>
     );
   } else if (claim === 'blocked' || claim === 'failed') {
     body = (
       <div className="project-page-failure" role="alert">
         <p>{claim === 'blocked' ? TEXT.claimBlocked : TEXT.claimFailed}</p>
-        <button ref={retryButton} type="button" className="project-page-button" onClick={retryClaim}>{TEXT.tryAgain}</button>
+        <button ref={retryButton} type="button" className="ui-button ui-button-secondary project-page-button" onClick={retryClaim}>{TEXT.tryAgain}</button>
       </div>
     );
   } else {

@@ -26,11 +26,11 @@ export function UnusedLinks({ users, status, statusRef, sending, onCancel }) {
       <h3 id={headingId}>{TEXT.heading}</h3>
       {/* Always present, and when empty hidden only visually (never display:none), so a message put in
           it is announced; focused after a Cancel (the row is gone). */}
-      <p ref={statusRef} role="status" tabIndex={-1} className="users-links-status">{status}</p>
+      <p ref={statusRef} role="status" tabIndex={-1} className="ui-focus-target users-links-status">{status}</p>
       {rows.length === 0 ? (
         <p className="users-links-none">{TEXT.none}</p>
       ) : (
-        <div className="users-scroll" role="region" aria-labelledby={captionId} tabIndex={0}>
+        <div className="ui-focus-ring users-scroll" role="region" aria-labelledby={captionId} tabIndex={0}>
           <table className="users-table users-links-table">
             <caption id={captionId}>{TEXT.caption}</caption>
             <thead>
@@ -50,7 +50,7 @@ export function UnusedLinks({ users, status, statusRef, sending, onCancel }) {
                     {/* Held with aria-disabled while a cancel is out, never disabled, so the pressed
                         button keeps focus; a press meanwhile does nothing (whole-story review, finding 8). */}
                     <button
-                      type="button" className="users-button secondary users-links-cancel" aria-label={cancelLabel(row)}
+                      type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary users-links-cancel" aria-label={cancelLabel(row)}
                       aria-disabled={sending !== null || undefined} onClick={() => { if (sending === null) onCancel(row); }}
                     >
                       {TEXT.cancel}

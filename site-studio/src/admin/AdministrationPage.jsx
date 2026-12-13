@@ -331,7 +331,7 @@ export default function AdministrationPage({
   const standardOnly = (
     <div className="administration-standard">
       <p>{TEXT.standardOnly}</p>
-      <a href={LIST_PATH} className="users-button secondary">{TEXT.toProjects}</a>
+      <a href={LIST_PATH} className="ui-button ui-button-secondary users-button secondary">{TEXT.toProjects}</a>
     </div>
   );
 
@@ -349,17 +349,17 @@ export default function AdministrationPage({
             <ul>
               {/* At a detail or a project's members the item is the current section, not the current
                   page (story 1.10's finding 7). */}
-              <li><a href={USERS_PATH} aria-current={readsUsers ? (detailId === null ? 'page' : 'true') : undefined}>{TEXT.usersItem}</a></li>
+              <li><a href={USERS_PATH} className="ui-focus-ring" aria-current={readsUsers ? (detailId === null ? 'page' : 'true') : undefined}>{TEXT.usersItem}</a></li>
               <li>
-                <a href={PROJECTS_PATH} aria-current={inProjects ? (view.view === 'projects' ? 'page' : 'true') : undefined}>
+                <a href={PROJECTS_PATH} className="ui-focus-ring" aria-current={inProjects ? (view.view === 'projects' ? 'page' : 'true') : undefined}>
                   {PROJECTS_ADMIN_MESSAGES.projectsItem}
                 </a>
               </li>
               <li>
-                <a href={SETTINGS_PATH} aria-current={inSettings ? 'page' : undefined}>{SETTINGS_MESSAGES.settingsItem}</a>
+                <a href={SETTINGS_PATH} className="ui-focus-ring" aria-current={inSettings ? 'page' : undefined}>{SETTINGS_MESSAGES.settingsItem}</a>
               </li>
               <li>
-                <a href={ACTIVITY_PATH} aria-current={inActivity ? 'page' : undefined}>{ACTIVITY_MESSAGES.activityItem}</a>
+                <a href={ACTIVITY_PATH} className="ui-focus-ring" aria-current={inActivity ? 'page' : undefined}>{ACTIVITY_MESSAGES.activityItem}</a>
               </li>
             </ul>
           </nav>
@@ -396,13 +396,13 @@ export default function AdministrationPage({
             </div>
           ) : (
             <section className="administration-section" aria-labelledby={usersHeadingId}>
-              <h2 id={usersHeadingId} ref={usersHeading} tabIndex={-1}>{TEXT.usersHeading}</h2>
+              <h2 id={usersHeadingId} ref={usersHeading} tabIndex={-1} className="ui-focus-target">{TEXT.usersHeading}</h2>
               {users.state === 'adminOnly'
                 ? <div role="status">{standardOnly}</div>
                 : (
                   <>
                     <div className="users-actions">
-                      <button ref={inviteButton} type="button" className="users-button" onClick={openInvite}>{INVITE_LABEL}</button>
+                      <button ref={inviteButton} type="button" className="ui-button ui-button-primary users-button" onClick={openInvite}>{INVITE_LABEL}</button>
                       {inviteError && <p role="alert" className="users-invite-error">{inviteError}</p>}
                     </div>
                     <UsersTable users={users} onRetry={retry} retryRef={retryButton}/>
