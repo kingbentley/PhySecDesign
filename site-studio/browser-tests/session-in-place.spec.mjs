@@ -1827,10 +1827,29 @@ test("Story 1.21 spec 4: session-ended dialog on a page reached signed in by coo
   expect(signedIn.status(), "the sign-in through the API").toBe(200);
   let releaseChunk;
   const held = new Promise((resolve) => { releaseChunk = resolve; });
+  let chunkAsked = 0;
+  let chunkAskedBeforeLoad = 0;
+  let loadFired = false;
+  page.once("load", () => { loadFired = true; });
   const chunk = (url) => /\/assets\/SignInPage-[^/]*\.js$/.test(new URL(url).pathname);
   await page.route(chunk, async (route) => {
+    chunkAsked += 1;
+    if (!loadFired) chunkAskedBeforeLoad += 1;
     await held;
     await route.continue().catch(() => {});
+  });
+  // The app asks for the sign-in code once the session reads as signed in. Under Playwright's
+  // WebKit (the iPhone profile), when that request began before the window's load event and was
+  // held here, load never fired (so page.goto timed out) and the page rendered no frames
+  // (requestAnimationFrame did not run, so clicks never passed Playwright's stability check) until
+  // the code arrived; Chromium did neither (pull request 32, round 2). So this test holds the app's
+  // session read until load, and the code is always asked for, and held, after it; a pending
+  // session read does not hold load. The app gives up on that read after 5 s (STATE_TIMEOUT_MS), so
+  // this relies on load coming well within 5 s of the app's script running, as it normally does.
+  const loaded = page.waitForEvent("load").catch(() => {});
+  await page.route(pathIs(SESSION_PATH), async (route) => {
+    if (route.request().method() === "GET") await loaded;
+    await route.fallback().catch(() => {});
   });
   await page.goto(`${server.origin}/`);
   await expect(page.getByTestId("account-name")).toHaveText(account.name);
@@ -1843,6 +1862,8 @@ test("Story 1.21 spec 4: session-ended dialog on a page reached signed in by coo
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("heading", { name: ENDED_HEADING })).toBeFocused();
   // The form's code is not loaded: the dialog shows no form yet. Then it loads, and the same account signs in again.
+  expect(chunkAsked, "the sign-in form's code was asked for, and is held").toBeGreaterThan(0);
+  expect(chunkAskedBeforeLoad, "the sign-in form's code was not asked for before the window's load").toBe(0);
   await expect(dialog.getByLabel("Email")).toHaveCount(0);
   // Nothing in it can take focus yet, so Tab and Shift+Tab put focus on its heading.
   const heading = dialog.getByRole("heading", { name: ENDED_HEADING });

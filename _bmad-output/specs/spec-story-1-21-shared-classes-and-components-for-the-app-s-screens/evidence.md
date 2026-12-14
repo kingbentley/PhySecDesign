@@ -1901,3 +1901,45 @@ CodeRabbit's first review of pull request 32, at `fc9d850`, left two minor findi
 **CI.** The whole browser suite passed on `fc9d850` in both projects: chromium and webkit-iphone, five shards each, in GitHub Actions run 49277899761, with the `site-studio` job and the other checks also green. This is the run that criteria 5, 12 and 20 were waiting for ("CI runs it on the pull request"); the criterion table above is left as it was written.
 
 **This round's checks** (`site-studio/`, at the round's tree): `npm run typecheck` exited 0; `npm test` gave `tests 1226`, `pass 1226`, `fail 0`. No browser run and no capture: the round changes no file that either reads.
+
+## Pull request 32, round 2
+
+This round is `stories/13-pull-request-32-round-2.md`.
+
+**The CI failure.** On pull request 32's second CI run (a documents-only commit), one test failed on webkit-iphone: `session-in-place.spec.mjs:1818`, "Story 1.21 spec 4: session-ended dialog on a page reached signed in by cookie (the sign-in form's code not yet loaded as the dialog opens) …". The error was `page.goto: Test timeout of 150000ms exceeded`, while it navigated to `/` and waited for `load`. The test had passed on the first CI run.
+
+**The cause (proven).** The test holds the sign-in form's code (`SignInPage-*.js`) until the dialog has opened. Once the session reads as signed in, the app preloads that code (`src/main.jsx`, `preloadSignIn`): Vite's preload helper appends a `<link rel="modulepreload">` for it, then imports it. Usually the window's `load` event has fired by then. When it has not, Playwright's WebKit (the iPhone profile) counts the held request as part of the page's load. Then:
+- `load` never fires, so the `goto` times out.
+- The page renders no frames until the code arrives, so a click never passes Playwright's stability check.
+
+This was shown in a scratch copy of the test, never committed and since deleted. An image added at DOMContentLoaded and delayed 4 s kept `load` pending:
+- **WebKit, `goto` waiting for `load`:** 3 of 3 timed out.
+- **WebKit, `waitUntil: "commit"`:** 3 of 3 failed at the next click, which waited 150 s on "visible, enabled and stable".
+- **WebKit, probe:** no `requestAnimationFrame` in 3 s while the code was held (`readyState` `interactive`); frames ran once it was released.
+- **Chromium:** 3 of 3 passed, with `load` firing at about 4.2 s while the code was held.
+
+So the fix first planned, a `goto` that does not wait for `load`, cannot work. The orchestrator ruled for a test-only fix (Claude's, accepted on Kevin's instruction).
+
+**The fix (this test only).**
+- The test holds the app's session read (`GET /api/v1/session`) until the window's `load` event. A pending read does not hold `load`, so the code is always asked for, and held, after it.
+- Two assertions are added as the dialog opens: the code was asked for, and none of it was asked for before `load`.
+- A comment says why, and notes that the app gives up on the session read after 5 s (`STATE_TIMEOUT_MS`).
+- The hold and every existing assertion are unchanged.
+- No application file changed.
+- No other browser test holds a script or stylesheet across a `goto`: the others abort the request, or hold it only after the page has loaded.
+
+**Repeat counts.**
+
+| When | Run | Result |
+|---|---|---|
+| Before | The test as it was, webkit-iphone, `--repeat-each` 20 then 40 | `20 passed (3.9m)`, `40 passed (4.6m)`: 0 of 60 failed |
+| After | `--repeat-each 40`, webkit-iphone | `40 passed (4.5m)` |
+| After | `--repeat-each 10`, chromium | `10 passed (2.2m)` |
+| After | Scratch copy with `load` held open as above | `5 passed` on webkit-iphone, `2 passed` on chromium |
+| After | The whole file, once on each project | `49 passed (6.2m)` on webkit-iphone, `49 passed (5.4m)` on chromium |
+
+**Other checks.** `npm run typecheck` exited 0. `npm test` gave `tests 1226`, `pass 1226`, `fail 0`. No capture was run, nor the whole suite.
+
+**Correction to the known limits (item 3).** The build 5 failure of this test (listed there as `session-in-place.spec.mjs:1816`, "a `page.goto` timeout") matches this cause: a `goto` that timed out waiting for `load` before the page showed anything. That run's trace was not kept, so this is very likely rather than shown. The test no longer depends on that order.
+
+**Deferred.** The application behaviour is recorded in `_bmad-output/implementation-artifacts/deferred-work.md` for a later look: on WebKit under Playwright, a held `modulepreload` of the sign-in code that began before `load` keeps `load` from firing and stops frames. It is unshown whether a real slow network on Safari does the same. The preload is older than this story: it came in with `293c007` (story 1.6 spec 7a1), before the base `8edcf38`.
