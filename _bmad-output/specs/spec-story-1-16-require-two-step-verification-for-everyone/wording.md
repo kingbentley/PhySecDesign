@@ -1,6 +1,6 @@
-# Story 1.16: wording (draft, D-11 and D-12 awaiting rulings)
+# Story 1.16: wording (D-11 and D-12 ruled (a) by Kevin, 2026-12-14)
 
-Every line this story shows or logs. "Reused" lines are unchanged and already tested; "New" lines are new wording for the product owner (Kevin) to approve with D-11 and D-12. Placeholders: ‹name›.
+Every line this story shows or logs. "Reused" lines are unchanged and already tested; "New" lines are new wording, approved by Kevin with D-11 and D-12 (2026-12-14, "A"). Placeholders: ‹name›.
 
 ## Settings, Sign-in group (S-33; spec 3)
 

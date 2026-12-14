@@ -2,7 +2,7 @@
 title: "Story 1.16, spec 3: The Settings control, Users and the user detail"
 type: 'feature'
 created: '2026-12-14'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '2efc27f'
 story_key: '1-16-require-two-step-verification-for-everyone'
@@ -15,7 +15,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/class-map.md'
 ---
 
-> **Implementer: screens, wording and tests of screens only; touches no secret, access rule or gate — Sonnet-eligible.** Builds to D-3 (page), D-10, D-12, D-13, D-14, D-17, D-20. Needs spec 2. Owns criteria 1, 5, 11; supports 7, 8, 9, 10. Changes no server file. **Draft, awaiting rulings: do not build until the orchestrator freezes the spec.**
+> **Implementer: screens, wording and tests of screens only; touches no secret, access rule or gate — Sonnet-eligible.** Builds to D-3 (page), D-10, D-12, D-13, D-14, D-17, D-20. Needs spec 2. Owns criteria 1, 5, 11; supports 7, 8, 9, 10. Changes no server file. **Frozen 2026-12-14 on the rulings (all option (a)); ready for `bmad-build`.**
 
 ## Intent
 

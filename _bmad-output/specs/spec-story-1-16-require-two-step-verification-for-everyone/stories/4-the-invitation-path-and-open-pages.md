@@ -2,7 +2,7 @@
 title: "Story 1.16, spec 4: The invitation path and open pages under the setting"
 type: 'feature'
 created: '2026-12-14'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '2efc27f'
 story_key: '1-16-require-two-step-verification-for-everyone'
@@ -13,7 +13,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/brownfield.md'
 ---
 
-> **Implementer: screens and tests of screens only (the page's flow after the server has decided); touches no secret, access rule or gate — Sonnet-eligible.** Builds to D-4 (page), D-8, D-9 (page), D-14, D-15. Needs spec 3. Owns criterion 4; supports 2, 3, 12. Changes no server file. **Draft, awaiting rulings: do not build until the orchestrator freezes the spec.**
+> **Implementer: screens and tests of screens only (the page's flow after the server has decided); touches no secret, access rule or gate — Sonnet-eligible.** Builds to D-4 (page), D-8, D-9 (page), D-14, D-15. Needs spec 3. Owns criterion 4; supports 2, 3, 12. Changes no server file. **Frozen 2026-12-14 on the rulings (all option (a)); ready for `bmad-build`.**
 
 ## Intent
 

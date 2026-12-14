@@ -2,7 +2,7 @@
 title: "Story 1.16, spec 5: Evidence"
 type: 'chore'
 created: '2026-12-14'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '2efc27f'
 story_key: '1-16-require-two-step-verification-for-everyone'
@@ -12,7 +12,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/deferred-intake.md'
 ---
 
-> **Implementer: evidence only; changes no product code, secret, access rule or gate — Sonnet-eligible.** If a criterion fails, stop and report: the fix goes to the owning spec's implementer kind. Needs spec 4. Owns criterion 16. **Draft, awaiting rulings.**
+> **Implementer: evidence only; changes no product code, secret, access rule or gate — Sonnet-eligible.** If a criterion fails, stop and report: the fix goes to the owning spec's implementer kind. Needs spec 4. Owns criterion 16. **Frozen 2026-12-14 on the rulings (all option (a)); ready for `bmad-build`.**
 
 ## Intent
 

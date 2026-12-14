@@ -1,6 +1,6 @@
-# Story 1.16: deferred intake (draft)
+# Story 1.16: deferred intake (frozen 2026-12-14)
 
-`_bmad-output/implementation-artifacts/deferred-work.md` at `2efc27f` was searched for "1.16", "story 1.16", "two-step", "required" and for entries with no owner ("none named", or no `owner:` line). Line numbers are that file's. Nothing is written to it from this spec: the dated lines below are proposals for the orchestrator to add at the freeze.
+`_bmad-output/implementation-artifacts/deferred-work.md` at `2efc27f` was searched for "1.16", "story 1.16", "two-step", "required" and for entries with no owner ("none named", or no `owner:` line). Line numbers are that file's. At the freeze (2026-12-14, on the orchestrator's instruction) the dated lines below were written to it under "Deferred from: story 1.16 spec (2026-12-14)".
 
 ## Items that name story 1.16
 

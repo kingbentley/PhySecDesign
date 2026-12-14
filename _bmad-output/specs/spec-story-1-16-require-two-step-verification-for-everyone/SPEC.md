@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-16-require-two-step-verification-for-everyone
-status: draft, awaiting rulings (not frozen). Written on the recommended option (a) of every D-n in decisions.md (D-1 to D-20), none ruled yet. Spec review applied (review-spec.md: three reviewers on opus, medium effort). Not ready for bmad-build until the orchestrator rules and freezes.
+status: frozen 2026-12-14 on the rulings of D-1 to D-20 (all option (a)): D-1, D-5, D-6, D-7, D-8, D-11, D-12 and D-19 Kevin's ("A", 2026-12-14), the rest Claude, accepted on Kevin's instruction, 2026-12-14; spec review applied (review-spec.md); ready for bmad-build, strictly 1 to 5
 companions:
   - acceptance-trace.md
   - brownfield.md
@@ -30,7 +30,7 @@ sources: []
 
 The acceptance contract is story 1.16 of epics draft 0.7 (`epics.md`, "### Story 1.16: Require two-step verification for everyone", lines 676–695), read with standing rules 1–17, the definition of done, FR-67 ("let an administrator require it for everyone; a user who has not set it up when it becomes required must do so at their next sign-in before doing anything else"), FR-70 (Settings: "whether two-step verification is required"), AD-12 ("When two-step verification is required, an account without it can do nothing but set it up"), UX S-27 ("required to set it up if the administrator requires it"), S-30 and S-33 (sections 17.2, 17.4) and the status family of 17.5. Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers 16 criteria (the story's eight lines and eight that follow from the rules) and maps each to the one build spec that owns it. The decisions of stories 1.2 to 1.15, 1.20 and 1.21 hold; "story 1.n's D-n" names one of them, a bare "D-n" one of this story's. Jira: SCRUM-150 (label `1-16-require-two-step-verification-for-everyone`).
 
-**Status: draft, awaiting rulings.** Every D-n in `decisions.md` is written as its recommended option (a) and marked awaiting a ruling, with its kind: the product owner's (an earlier ruling of Kevin's, security or access, or visible wording) or the orchestrator's (design within those). The spec review (three lenses on `opus` at medium effort, one an attacker of the access rule) is applied as `review-spec.md` records. `deferred-intake.md` proposes the dated lines for `deferred-work.md`; none is written. Nothing is built. Code references are to `site-studio/` at `2efc27f` (`develop`).
+**Status: frozen 2026-12-14.** Every D-n in `decisions.md` (D-1 to D-20) was ruled on 2026-12-14 as its option (a): D-1, D-5, D-6, D-7, D-8, D-11, D-12 and D-19 by Kevin ("A", after the orchestrator showed him each with its main alternative and three consequences), the other twelve by the orchestrator session (Claude, accepted on Kevin's instruction; Kevin may overrule any). The six recorded limits are accepted with the rulings. The spec review (three lenses on `opus` at medium effort, one an attacker of the access rule) is applied as `review-spec.md` records. The proposed dated lines of `deferred-intake.md` are in `deferred-work.md` under "Deferred from: story 1.16 spec (2026-12-14)". Ready for `bmad-build`, strictly in the order 1, 2, 3, 4, 5. Nothing is built. Code references are to `site-studio/` at `2efc27f` (`develop`).
 
 ## Why
 

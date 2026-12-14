@@ -1,4 +1,4 @@
-# Story 1.16: acceptance trace (draft)
+# Story 1.16: acceptance trace (frozen 2026-12-14)
 
 Criteria 1–8 are the story's lines in order; 9–16 follow from FR-67, FR-70, AD-12, the standing rules and this spec's decisions. Each criterion has one owning build spec; others may support it. Tests named are added by the owning spec or a supporting spec; "both" means `chromium` and `webkit-iphone`. Every browser case with the setting on is in `browser-tests/two-step-everyone.spec.mjs` (D-14).
 

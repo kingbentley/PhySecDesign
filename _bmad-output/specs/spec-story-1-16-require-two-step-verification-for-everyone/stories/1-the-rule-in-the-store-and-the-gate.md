@@ -2,7 +2,7 @@
 title: "Story 1.16, spec 1: The rule in the store and the gate"
 type: 'feature'
 created: '2026-12-14'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '2efc27f'
 story_key: '1-16-require-two-step-verification-for-everyone'
@@ -13,7 +13,7 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/brownfield.md'
 ---
 
-> **Implementer: touches the access rule and the gate — build with an Opus implementer.** Builds to D-1, D-2, D-3 (data), D-4, D-6, D-7 (export), D-9, D-10 (data), D-19. Owns criteria 2, 3, 7, 8, 12, 13, 14; supports 4, 5, 15. **Draft, awaiting rulings: do not build until the orchestrator freezes the spec.**
+> **Implementer: touches the access rule and the gate — build with an Opus implementer.** Builds to D-1, D-2, D-3 (data), D-4, D-6, D-7 (export), D-9, D-10 (data), D-19. Owns criteria 2, 3, 7, 8, 12, 13, 14; supports 4, 5, 15. **Frozen 2026-12-14 on the rulings (all option (a)); ready for `bmad-build`.**
 
 ## Intent
 

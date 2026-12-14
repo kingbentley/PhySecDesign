@@ -7,7 +7,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Opus implementer: touches the access rule and the gate. Draft, awaiting rulings. Builds to D-1, D-2, D-3 (data),
+    Opus implementer: touches the access rule and the gate. Frozen 2026-12-14 on the rulings; ready-for-dev. Builds to D-1, D-2, D-3 (data),
     D-4, D-6, D-7 (export), D-9, D-10 (data), D-19 (other sessions end on completing owed set-up). SETUP_ONLY_ROUTES unchanged. Tests set the column directly (no save yet).
     Re-create every local installation afterwards.
 - id: "2"
@@ -18,7 +18,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Opus implementer: touches the access rule and the deployment key's state. Draft, awaiting rulings. Builds to D-2,
+    Opus implementer: touches the access rule and the deployment key's state. Frozen 2026-12-14 on the rulings; ready-for-dev. Builds to D-2,
     D-5, D-11, D-12. Needs spec 1. The key's state read in the gate's await only when requireTwoStep is true, as
     requireAccountTwoStep does; requireTwoStep optional (absent = unchanged).
 - id: "3"
@@ -29,7 +29,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Sonnet-eligible: screens, wording and tests of screens only; no server file. Draft, awaiting rulings. Builds to
+    Sonnet-eligible: screens, wording and tests of screens only; no server file. Frozen 2026-12-14 on the rulings; ready-for-dev. Builds to
     D-3 (page), D-10, D-12, D-13, D-14, D-17, D-20. Needs spec 2. Creates two-step-everyone.spec.mjs (the only file that turns the setting on). Standing rules 16 and 17; expectSharedClasses in each file.
 - id: "4"
   title: The invitation path and open pages under the setting
@@ -39,7 +39,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Sonnet-eligible: screens and tests of screens only; no server file. Draft, awaiting rulings. Builds to D-4 (page),
+    Sonnet-eligible: screens and tests of screens only; no server file. Frozen 2026-12-14 on the rulings; ready-for-dev. Builds to D-4 (page),
     D-8, D-9 (page), D-14, D-15. Needs spec 3. Extends two-step-everyone.spec.mjs; the offer hold is separate from setupHeld.
 - id: "5"
   title: Evidence
@@ -49,5 +49,5 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Sonnet-eligible: evidence only, no product code. Draft, awaiting rulings. Needs spec 4. A failing criterion stops
+    Sonnet-eligible: evidence only, no product code. Frozen 2026-12-14 on the rulings; ready-for-dev. Needs spec 4. A failing criterion stops
     the build and goes back to its owning spec's implementer kind.
