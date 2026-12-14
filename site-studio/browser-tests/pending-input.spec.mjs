@@ -9,6 +9,7 @@ import {
   emailFor as emailForSpec,
   expectAccessible,
 } from "./two-step-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // Pending input bound to its account (story 1.6, spec 8; criteria 14 to 17; D-14, CA-20, CA-48;
 // SPEC.md's "The session on the page", the pending-input column, E5's drop, E7's and E8's warning)
@@ -328,6 +329,7 @@ test("Criterion 15, offered again: A's unsaved name; B signs in and out on that 
   await signInOnPage(page, server.origin, ann);
   await expect(notice(page)).toBeVisible();
   await expect(notice(page)).toContainText(NOTICE_TEXT);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page, { within: ".pending-notice" });
   await expectAccessible(page, '[data-testid="pending-notice"]');
   await notice(page).getByRole("button", { name: "Review" }).click();
   await expect(myAccount(page)).toBeVisible();
@@ -457,6 +459,7 @@ test("Criterion 16, the menu's sign-out: A's entry present and B's seeded; the w
   await expect(warning(page)).toBeVisible();
   await expect(warning(page).getByRole("heading", { name: WARNING_HEADING })).toBeFocused();
   await expect(warning(page)).toContainText(WARNING_TEXT);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page, { within: ".signout-warning" });
   await expectAccessible(page, ".account-panel");
   await warning(page).getByRole("button", { name: "Cancel" }).click();
   await expect(warning(page)).toHaveCount(0);
@@ -758,7 +761,8 @@ async function drawnOverTrigger(page) {
     const element = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     const header = document.querySelector(".app-header");
     const layer = element?.closest(".my-account-backdrop, .invite-backdrop, dialog");
-    return { inHeader: header.contains(element), layer: layer ? (layer.tagName === "DIALOG" ? "DIALOG" : layer.className) : null };
+    const screenClass = layer && ["my-account-backdrop", "invite-backdrop"].find((name) => layer.classList.contains(name));
+    return { inHeader: header.contains(element), layer: layer ? (layer.tagName === "DIALOG" ? "DIALOG" : screenClass) : null };
   });
 }
 

@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from '@phosphor-icons/react';
-import { openLayer } from '../modalLayer.js';
+import { PanelDialog } from '../ui/PanelDialog.jsx';
 import { readProjects } from '../projects/projectsClient.js';
 import { TWO_STEP_DIALOG_OPENED_EVENT } from '../twoStepRequired.js';
 import { INVITATION_MESSAGES as TEXT, INVITATION_PROJECT_ROLES, INVITE_FIELDS, submitInvite } from './invitationClient.js';
 import { INVITE_FIELD_MESSAGES, checkInviteFields, expirySentence } from './invitationRules.js';
+import { Field } from '../ui/Field.jsx';
+import { Message } from '../ui/Message.jsx';
+import { copyText } from '../ui/copyText.js';
+import { useFocusOnMount } from '../ui/useFocusOnMount.js';
 import './invitation.css';
 
 // The invite panel (S-30, story 1.4, CAP-1, D-9, D-11). Since story 1.10 (spec 5, D-8) it is opened
@@ -19,8 +23,6 @@ import './invitation.css';
 
 const EMPTY = { email: '', name: '', role: 'standard' };
 const COPY_FAILED = 'Select the link and copy it.';
-
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), [tabindex]:not([tabindex="-1"])';
 
 /**
  * The projects section (D-6): the projects read's list (an administrator's: every project), each with
@@ -38,14 +40,14 @@ function ProjectsSection({ projects, choices, onChoose, line, sectionRef }) {
   const groupName = useId();
   return (
     <fieldset
-      ref={sectionRef} tabIndex={-1} className="invite-projects"
+      ref={sectionRef} tabIndex={-1} className="ui-focus-target invite-projects"
       aria-describedby={line ? `${hintId} ${lineId}` : hintId}
     >
       <legend>{TEXT.projectsHeading}</legend>
-      <p id={hintId} className="invite-hint">{TEXT.projectsHint}</p>
-      {line && <p id={lineId} className="invite-field-error">{line}</p>}
-      {projects.state === 'failed' && <p role="status" className="invite-projects-note">{TEXT.projectsNotLoaded}</p>}
-      {projects.state === 'loaded' && projects.list.length === 0 && <p className="invite-projects-note">{TEXT.noProjects}</p>}
+      <p id={hintId} className="ui-field-hint invite-hint">{TEXT.projectsHint}</p>
+      {line && <p id={lineId} className="ui-field-error invite-field-error">{line}</p>}
+      {projects.state === 'failed' && <p role="status" className="ui-field-hint invite-projects-note">{TEXT.projectsNotLoaded}</p>}
+      {projects.state === 'loaded' && projects.list.length === 0 && <p className="ui-field-hint invite-projects-note">{TEXT.noProjects}</p>}
       {projects.state === 'loaded' && projects.list.length > 0 && (
         <ul className="invite-project-list">
           {projects.list.map((project) => (
@@ -60,7 +62,7 @@ function ProjectsSection({ projects, choices, onChoose, line, sectionRef }) {
                   {INVITATION_PROJECT_ROLES.map(([value, label]) => (
                     <label key={value} className="invite-radio">
                       <input
-                        type="radio" name={`${groupName}-${project.id}`} value={value}
+                        className="ui-choice ui-focus-ring" type="radio" name={`${groupName}-${project.id}`} value={value}
                         checked={(choices[project.id] ?? 'none') === value} onChange={() => onChoose(project.id, value)}
                       />
                       <span>{label}</span>
@@ -205,36 +207,28 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
   }
 
   const describedBy = (field) => (errors[field] ? `invite-${field}-error` : undefined);
-  const fieldError = (field) => errors[field] && <p id={`invite-${field}-error`} className="invite-field-error">{errors[field]}</p>;
+  const fieldError = (field) => errors[field] && <p id={`invite-${field}-error`} className="ui-field-error invite-field-error">{errors[field]}</p>;
 
   return (
     <form className="invite-form" noValidate onSubmit={submit}>
-      <div className="invite-field">
-        <label htmlFor="invite-email">Email</label>
-        <input
-          id="invite-email" type="email" autoComplete="off" spellCheck={false} autoCapitalize="none"
-          ref={(element) => { refs.current.email = element; }}
-          value={values.email} onChange={change('email')}
-          aria-invalid={errors.email ? true : undefined} aria-describedby={describedBy('email')}
-        />
-        {fieldError('email')}
-      </div>
-      <div className="invite-field">
-        <label htmlFor="invite-name">Name</label>
-        <input
-          id="invite-name" type="text" autoComplete="off"
-          ref={(element) => { refs.current.name = element; }}
-          value={values.name} onChange={change('name')}
-          aria-invalid={errors.name ? true : undefined} aria-describedby={describedBy('name')}
-        />
-        {fieldError('name')}
-      </div>
+      <Field
+        id="invite-email" label="Email" type="email" autoComplete="off" spellCheck={false} autoCapitalize="none"
+        inputRef={(element) => { refs.current.email = element; }}
+        value={values.email} onChange={change('email')}
+        error={errors.email} className="invite-field" errorClassName="invite-field-error"
+      />
+      <Field
+        id="invite-name" label="Name" type="text" autoComplete="off"
+        inputRef={(element) => { refs.current.name = element; }}
+        value={values.name} onChange={change('name')}
+        error={errors.name} className="invite-field" errorClassName="invite-field-error"
+      />
       <fieldset className="invite-role" aria-describedby={describedBy('role')}>
         <legend>Role</legend>
         {[['standard', 'Standard user'], ['administrator', 'Administrator']].map(([value, label], index) => (
           <label key={value} className="invite-radio">
             <input
-              type="radio" name="invite-role" value={value}
+              className="ui-choice ui-focus-ring" type="radio" name="invite-role" value={value}
               ref={index === 0 ? (element) => { refs.current.role = element; } : undefined}
               checked={values.role === value} onChange={change('role')}
             />
@@ -244,10 +238,10 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
         {fieldError('role')}
       </fieldset>
       <ProjectsSection projects={projects} choices={choices} onChoose={choose} line={projectsLine.message} sectionRef={projectsRef}/>
-      <div ref={generalRef} tabIndex={-1} role="alert" className={general.message ? 'invite-alert' : 'invite-alert invite-alert-empty'}>
+      <Message messageRef={generalRef} className="invite-alert" empty={!general.message}>
         {general.message}
-      </div>
-      <button type="submit" className="invite-button" aria-disabled={sending ? true : undefined}>
+      </Message>
+      <button type="submit" className="ui-button ui-button-primary ui-button-busy-fill invite-button" aria-disabled={sending ? true : undefined}>
         {sending ? 'Creating invitation…' : 'Create invitation'}
       </button>
     </form>
@@ -256,43 +250,42 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
 
 function InviteResult({ result, onAnother }) {
   const linkRef = useRef(null);
-  const headingRef = useRef(null);
+  const headingRef = useFocusOnMount();
   // 'idle', 'copied' or 'failed': the status line says "Copied" or how to copy by hand.
   const [copy, setCopy] = useState('idle');
-  // A layout effect: the result appears after the invite's reply (story 1.5 spec 7).
-  useLayoutEffect(() => { headingRef.current?.focus(); }, []);
+
+  function copyFailed() {
+    setCopy('failed');
+    linkRef.current?.focus();
+    linkRef.current?.select();
+  }
 
   async function copyLink() {
-    // Cleared first, so each attempt's outcome is announced afresh.
+    // Cleared first, so a refused or successful copy is announced afresh; with no clipboard API the failure is set in the same handler, so it renders once.
     setCopy('idle');
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('No clipboard');
-      await navigator.clipboard.writeText(result.link);
-      setCopy('copied');
-    } catch {
-      setCopy('failed');
-      linkRef.current?.focus();
-      linkRef.current?.select();
-    }
+    const pending = copyText(result.link);
+    if (pending === false) { copyFailed(); return; }
+    if (await pending) setCopy('copied');
+    else copyFailed();
   }
 
   return (
     <div className="invite-result">
-      <h3 ref={headingRef} tabIndex={-1} className="invite-result-heading">
+      <h3 ref={headingRef} tabIndex={-1} className="ui-focus-target invite-result-heading">
         <label htmlFor="invite-link">{`Invitation link for ${result.name}`}</label>
       </h3>
       <input
-        id="invite-link" ref={linkRef} className="invite-link" type="text" readOnly value={result.link}
+        id="invite-link" ref={linkRef} className="ui-field-control invite-link" type="text" readOnly value={result.link}
         spellCheck={false} onFocus={(event) => event.target.select()}
       />
       <div className="invite-copy-row">
-        <button type="button" className="invite-button" onClick={copyLink}>Copy link</button>
+        <button type="button" className="ui-button ui-button-primary ui-button-busy-fill invite-button" onClick={copyLink}>Copy link</button>
         <p role="status" className={copy === 'failed' ? 'invite-copy-status invite-copy-failed' : 'invite-copy-status'} data-testid="invite-copy-status">
           {copy === 'copied' ? 'Copied' : copy === 'failed' ? COPY_FAILED : ''}
         </p>
       </div>
       <p className="invite-expiry" data-testid="invite-expiry">{expirySentence(result.expiresAt)}</p>
-      <button type="button" className="invite-secondary" onClick={onAnother}>Invite another person</button>
+      <button type="button" className="ui-button ui-button-secondary invite-secondary" onClick={onAnother}>Invite another person</button>
     </div>
   );
 }
@@ -310,7 +303,6 @@ function InviteResult({ result, onAnother }) {
  */
 export default function InvitePanel({ accountId, administrator = true, onClose, onSessionLost, onAccountChanged, onInviteCreated, loadProjects = readProjects }) {
   const headingId = useId();
-  const dialog = useRef(null);
   // The link lives only in this state: closing the panel unmounts it and discards the link (D-9).
   const [result, setResult] = useState(null);
   const [form, setForm] = useState(0);
@@ -331,60 +323,25 @@ export default function InvitePanel({ accountId, administrator = true, onClose, 
     return () => window.removeEventListener(TWO_STEP_DIALOG_OPENED_EVENT, closeNow);
   }, []);
 
-  // A layout effect, so Escape and the Tab trap work from the moment the panel can be seen (it
-  // appears once its code has loaded; a passive effect could run after a first key press).
-  // The dialog stack (story 1.6, spec 7a1, D-10): the key handler below acts only while the panel
-  // is the top dialog, so the session-ended dialog opened over it takes Tab and Escape.
-  const layer = useRef(null);
-  useLayoutEffect(() => {
-    layer.current = openLayer({ element: dialog.current });
-    return () => {
-      layer.current?.close();
-      layer.current = null;
-    };
-  }, []);
-
-  useLayoutEffect(() => {
-    function keydown(event) {
-      if (layer.current && !layer.current.isTop()) return;
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        onClose();
-        return;
-      }
-      if (event.key !== 'Tab' || !dialog.current) return;
-      const items = [...dialog.current.querySelectorAll(FOCUSABLE)].filter((element) => element.offsetParent !== null || element === document.activeElement);
-      if (items.length === 0) return;
-      const first = items[0];
-      const last = items[items.length - 1];
-      const inside = dialog.current.contains(document.activeElement);
-      if (event.shiftKey && (document.activeElement === first || !inside)) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && (document.activeElement === last || !inside)) { event.preventDefault(); first.focus(); }
-    }
-    document.addEventListener('keydown', keydown, true);
-    return () => document.removeEventListener('keydown', keydown, true);
-  }, [onClose]);
-
   // Drawn on the document's body, outside the app header, so no header style reaches it.
   return createPortal(
     // The backdrop does not close the panel: a stray press must not discard the one-time link (D-9).
-    <div className="invite-backdrop">
-      <div ref={dialog} className="invite-panel" role="dialog" aria-modal="true" aria-labelledby={headingId}>
-        <div className="invite-header">
-          <h2 id={headingId}>Invite a person</h2>
-          <button type="button" className="invite-close" onClick={onClose}><X size={18} aria-hidden="true"/>Close</button>
-        </div>
-        {result
-          ? <InviteResult result={result} onAnother={() => { setResult(null); setForm((count) => count + 1); }}/>
-          : (
-            <InviteForm
-              key={form} accountId={accountId} onInvited={setResult} onCreated={onInviteCreated}
-              onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} loadProjects={loadProjects}
-            />
-          )}
+    // The shell (src/ui/PanelDialog.jsx) holds the dialog stack layer, Escape and the Tab trap; the
+    // page decides what Escape does and keeps its own focus moves.
+    <PanelDialog className="invite-backdrop" panelClassName="invite-panel" labelledBy={headingId} onRequestClose={onClose}>
+      <div className="invite-header">
+        <h2 id={headingId}>Invite a person</h2>
+        <button type="button" className="ui-button ui-button-quiet invite-close" onClick={onClose}><X size={18} aria-hidden="true"/>Close</button>
       </div>
-    </div>,
+      {result
+        ? <InviteResult result={result} onAnother={() => { setResult(null); setForm((count) => count + 1); }}/>
+        : (
+          <InviteForm
+            key={form} accountId={accountId} onInvited={setResult} onCreated={onInviteCreated}
+            onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} loadProjects={loadProjects}
+          />
+        )}
+    </PanelDialog>,
     document.body,
   );
 }

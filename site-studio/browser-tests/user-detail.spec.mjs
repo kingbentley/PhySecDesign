@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import { SECOND, secondServerProjects, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
 import { emailFor as emailForSpec, expectAccessible, focusedOnAppear, watchFocusOnAppear } from "./two-step-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // A user's detail (story 1.10, spec 6; D-1, D-5, D-10, D-15, D-17 to D-20; criteria 7, 11, 12 and 13,
 // supporting 5; deferred rows A2, A7, B1 in part, B2) against the real built Worker, on each
@@ -279,6 +280,7 @@ test("Open: a row's name opens the person's detail at its address, with the name
   await expect(deactivateButton(page)).toBeVisible();
   await expect(reactivateButton(page)).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "no sideways scroll of the page").toBe(true);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
   await expectAccessible(page);
   await backLink(page).click();
   await expect(page).toHaveURL(`${origin}${USERS_PATH}`);

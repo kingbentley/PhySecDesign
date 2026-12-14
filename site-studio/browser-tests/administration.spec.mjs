@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import { SECOND, secondServerProjects, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
 import { emailFor as emailForSpec, expectAccessible, turnOnThroughApi } from "./two-step-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // The Administration area and the Users table (story 1.10, spec 4; D-1 to D-5, D-17, D-18, D-20;
 // criteria 1, 2 and 8) against the real built Worker, on each project's second sign-in server
@@ -201,6 +202,7 @@ test("Open: an administrator's menu offers Administration above My account; it o
     // Only the table's own region scrolls sideways, never the page (a phone in webkit-iphone).
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "no sideways scroll of the page").toBe(true);
     if (pass === 0) {
+      if (testInfo.project.name === "chromium") await expectSharedClasses(page);
       await expectAccessible(page);
       await page.reload();
       await expect(page).toHaveURL(`${origin}${USERS_PATH}`);

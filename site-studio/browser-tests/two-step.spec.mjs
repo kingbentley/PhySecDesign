@@ -16,6 +16,7 @@ import {
   turnOnThroughApi,
   wrongCode,
 } from "./two-step-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // My account's two-step verification section, the set-up flow and the offer after accepting an
 // invitation (story 1.5, spec 7; CAP-1, CAP-2, CAP-7, CAP-8, CAP-13, CAP-14) against the real built
@@ -323,6 +324,7 @@ test("Open My account, off: the menu's My account opens a labelled dialog showin
     for (let index = 0; index < 4; index += 1) await page.keyboard.press("Tab");
     expect(await panel.evaluate((element) => element.contains(document.activeElement))).toBe(true);
   }
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page, { within: ".my-account-panel" });
   await expectAccessible(page, ".my-account-panel");
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
@@ -1045,7 +1047,7 @@ test("Round 1, mocked replies: a copy of an earlier key that settles after the s
   const keys = [madeUpKey(), madeUpKey()];
   await mockSetUpReplies(page, account, keys, account.email);
   await page.route(`**${STATE_PATH}/confirm`, (route) => route.fulfill(jsonReply({ error: { code: "two_step_setup_expired", message: "This set-up has expired or was replaced. Start again." } }, 409)));
-  // A clipboard whose write stays pending until the test releases it (TwoStepSetup.jsx:131-134).
+  // A clipboard whose write stays pending until the test releases it (TwoStepSetup.jsx:124, the `copyText(text)` call in `useCopy`, which writes through `navigator.clipboard`).
   await page.evaluate(() => {
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -1235,4 +1237,89 @@ test("Round 2, dialog: Shift+Tab from the heading that has focus on opening move
   expect(await panel.evaluate((element) => element.contains(document.activeElement)), "focus stays in the dialog").toBe(true);
   // The last item of the Off view is its Turn on button.
   await expect(panel.getByRole("button", { name: "Turn on two-step verification" })).toBeFocused();
+});
+
+// ---------------------------------------------------------------------------------------------
+// Story 1.21, spec 4 (D-16; criterion 20): My account's trap, added before its mechanics move into
+// the shared PanelDialog; and spec 3's copy fallback for two-step set-up. Passing on the unchanged tree.
+
+test("Story 1.21 spec 4: My account, Tab from the last item goes to the first and Shift+Tab from the first to the last; with focus on the account trigger outside the panel, Tab brings it to the first item and Shift+Tab to the last", async ({ page, context, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, context, server.origin, emailFor("d16trap", testInfo), "Tia Trap");
+  await openApp(page, server.origin, account.name);
+  await openMyAccount(page);
+  const panel = dialog(page);
+  // The Off view: Close is the first item, Turn on two-step verification the last.
+  const first = panel.getByRole("button", { name: "Close" });
+  const last = panel.getByRole("button", { name: "Turn on two-step verification" });
+  await last.focus();
+  await expect(last).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(first).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(last).toBeFocused();
+  // Focus on the account trigger, a real element outside the panel.
+  const outside = async () => page.evaluate(() => {
+    document.querySelector(".account-trigger").focus();
+    return document.activeElement === document.querySelector(".account-trigger") && !document.querySelector(".my-account-panel").contains(document.activeElement);
+  });
+  expect(await outside(), "focus is on the account trigger, outside the panel").toBe(true);
+  await page.keyboard.press("Tab");
+  await expect(first).toBeFocused();
+  expect(await outside(), "focus is on the account trigger again, outside the panel").toBe(true);
+  await page.keyboard.press("Shift+Tab");
+  await expect(last).toBeFocused();
+});
+
+test("Story 1.21 spec 4, copy: two-step set-up's Copy key and Copy codes with no clipboard API say how to copy by hand and select the key or the codes in the same click, and pressing each twice renders its status once, never emptied between", async ({ page, context, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, context, server.origin, emailFor("noclipboard", testInfo), "Nora Noclipboard");
+  // Before any page script runs: the browser has no clipboard API (as users-invite.spec.mjs's last test).
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "clipboard", { value: undefined, configurable: true });
+  });
+  await openApp(page, server.origin, account.name);
+  expect(await page.evaluate(() => navigator.clipboard), "no clipboard API").toBeUndefined();
+  await openMyAccount(page);
+  const panel = dialog(page);
+  await panel.getByRole("button", { name: "Turn on two-step verification" }).click();
+  await panel.getByTestId("two-step-section").getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await panel.getByRole("button", { name: "Continue" }).click();
+  await expect(panel.getByRole("heading", { name: "Scan this code with your authenticator app" })).toBeVisible();
+  const key = await shownKey(panel);
+
+  // Copy key.
+  const keyStatus = panel.getByTestId("two-step-key-copy-status");
+  const KEY_FAILED = "The key could not be copied. Select it and copy it.";
+  await panel.getByRole("button", { name: "Copy key" }).click();
+  await expect(keyStatus).toHaveText(KEY_FAILED);
+  expectSecretEqual((await page.evaluate(() => window.getSelection().toString())).replace(/\s/g, ""), key, "the key is selected");
+  await keyStatus.evaluate((element) => {
+    window.__statusTexts = [];
+    new MutationObserver(() => window.__statusTexts.push(element.textContent)).observe(element, { childList: true, characterData: true, subtree: true });
+  });
+  await panel.getByRole("button", { name: "Copy key" }).click();
+  await expect(keyStatus).toHaveText(KEY_FAILED);
+  expectSecretEqual((await page.evaluate(() => window.getSelection().toString())).replace(/\s/g, ""), key, "the key is selected again");
+  expect(await page.evaluate(() => window.__statusTexts), "no emptied key status between the two presses").not.toContain("");
+
+  // Copy codes.
+  await panel.getByLabel("Code from the app").fill(currentCode(key).code);
+  await panel.getByRole("button", { name: "Turn on" }).click();
+  await expect(panel.getByRole("heading", { name: "Save your recovery codes" })).toBeVisible();
+  const codes = await shownCodes(panel);
+  expect(codes).toHaveLength(10);
+  const codesStatus = panel.getByTestId("two-step-codes-copy-status");
+  const CODES_FAILED = "The codes could not be copied. Select them and copy them, or download them.";
+  await panel.getByRole("button", { name: "Copy codes" }).click();
+  await expect(codesStatus).toHaveText(CODES_FAILED);
+  expectSecretIn(await page.evaluate(() => window.getSelection().toString()), codes[0], "the codes are selected");
+  await codesStatus.evaluate((element) => {
+    window.__statusTexts = [];
+    new MutationObserver(() => window.__statusTexts.push(element.textContent)).observe(element, { childList: true, characterData: true, subtree: true });
+  });
+  await panel.getByRole("button", { name: "Copy codes" }).click();
+  await expect(codesStatus).toHaveText(CODES_FAILED);
+  expectSecretIn(await page.evaluate(() => window.getSelection().toString()), codes[0], "the codes are selected again");
+  expect(await page.evaluate(() => window.__statusTexts), "no emptied codes status between the two presses").not.toContain("");
 });

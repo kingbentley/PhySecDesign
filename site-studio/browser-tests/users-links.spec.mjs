@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import { SECOND, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
 import { emailFor as emailForSpec, expectAccessible, focusedOnAppear, watchFocusOnAppear } from "./two-step-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // Unused links in Users (story 1.11, spec 6; D-9 to D-12, D-20; criteria 13 and 16, supporting 4;
 // deferred rows R1, R4, R9, R10), against the real built Worker on each project's second sign-in
@@ -261,6 +262,7 @@ test("List: one invitation and one reset link (made through the routes) are two 
   // Each row has its own Cancel, named for its link and person.
   await expect(cancelFor(page, "password reset", person.name)).toBeVisible();
   await expect(cancelFor(page, "invitation", invitee.name)).toBeVisible();
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
   await expect(resetRows.getByRole("button")).toHaveCount(1);
   // No link is shown again (D-12): no field, no link text, no secret anywhere in the section.
   await expect(linksSection(page).getByRole("textbox")).toHaveCount(0);

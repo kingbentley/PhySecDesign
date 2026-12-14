@@ -8,16 +8,12 @@ body.project-page-shell{min-width:0;background:var(--color-page)}
 .project-page-header .brand{font-size:24px}
 .project-page-main{width:100%;max-width:880px;margin:0 auto;padding:28px 22px 48px;display:flex;flex-direction:column;align-items:flex-start;gap:14px}
 .project-page-main h1{font-size:var(--text-h1);font-weight:700;line-height:1.2}
-.project-page-main h1:focus{outline:none}
-.project-page-main h1:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset-wide)}
 .project-page-quiet{color:var(--color-text-secondary)}
 .project-page-failure{display:flex;flex-direction:column;align-items:flex-start;gap:10px}
 .project-page-failure p{color:var(--color-danger-text);font-weight:600}
 .project-page-link{display:inline-flex;align-items:center;min-height:var(--target-desktop);color:var(--color-accent-text);font-size:16px;font-weight:700}
 .project-page-link:hover{color:var(--color-accent)}
-.project-page-link:focus-visible,.project-page-button:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
-.project-page-button{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:0 18px;border:1px solid var(--color-accent);border-radius:var(--radius);background:var(--color-surface);color:var(--color-accent-text);font-size:15px;font-weight:700}
-.project-page-button:hover{background:var(--color-accent-soft)}
+.project-page-button{min-height:40px;padding:0 18px;font-size:15px}
 
 @media(max-width:850px){
  .project-page-button,.project-page-link{min-height:var(--target-field)}

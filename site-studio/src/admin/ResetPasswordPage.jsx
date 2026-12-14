@@ -1,8 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { BrandMark } from '../BrandMark.jsx';
 import { isWellFormedResetLinkSecret } from '../../shared/resetLink.ts';
 import { RESET_MESSAGES, readResetLink, submitResetUse } from './resetLinkClient.js';
 import { NewPasswordForm } from './NewPasswordForm.jsx';
+import { CardPage } from '../ui/CardPage.jsx';
+import { Message } from '../ui/Message.jsx';
+import { useFocusOnMount } from '../ui/useFocusOnMount.js';
+import { usePageTitle } from '../ui/usePageTitle.js';
 import './invitation.css';
 
 // The reset page (S-27 at /reset, story 1.11, spec 4; D-4, D-7, D-8; wording.md). Shown after set-up
@@ -20,40 +23,15 @@ function headingAndDetail(message) {
   return { title: `${title}.`, detail: rest.join('. ') };
 }
 
-function useDocumentTitle() {
-  useEffect(() => {
-    document.body.classList.add('invitation-open');
-    const previous = document.title;
-    document.title = TITLE;
-    return () => {
-      document.body.classList.remove('invitation-open');
-      document.title = previous;
-    };
-  }, []);
-}
-
-// Focus moves that follow a reply or a newly shown view are layout effects, so focus has moved
-// before the person can start typing (story 1.5 spec 7).
-function useFocusOnMount() {
-  const ref = useRef(null);
-  useLayoutEffect(() => { ref.current?.focus(); }, []);
-  return ref;
-}
-
 function Frame({ children }) {
-  return (
-    <div className="invitation-page">
-      <header className="invitation-brand"><BrandMark size={40}/><span>Site Survey Design</span></header>
-      <main className="invitation-card">{children}</main>
-    </div>
-  );
+  return <CardPage pageClassName="invitation-page" brandClassName="invitation-brand" cardClassName="invitation-card">{children}</CardPage>;
 }
 
 function Reopen() {
   const heading = useFocusOnMount();
   return (
     <Frame>
-      <h1 ref={heading} tabIndex={-1}>{RESET_MESSAGES.reopen}</h1>
+      <h1 ref={heading} tabIndex={-1} className="ui-focus-target">{RESET_MESSAGES.reopen}</h1>
     </Frame>
   );
 }
@@ -63,7 +41,7 @@ function Refused({ message }) {
   const { title, detail } = headingAndDetail(message);
   return (
     <Frame>
-      <h1 ref={heading} tabIndex={-1} data-testid="reset-refused-title">{title}</h1>
+      <h1 ref={heading} tabIndex={-1} data-testid="reset-refused-title" className="ui-focus-target">{title}</h1>
       <p className="invitation-lead" data-testid="reset-refused-detail">{detail}</p>
     </Frame>
   );
@@ -79,9 +57,9 @@ function CannotCheck({ onRetry, message }) {
   }
   return (
     <Frame>
-      <h1 ref={heading} tabIndex={-1}>{RESET_MESSAGES.cannotCheckHeading}</h1>
+      <h1 ref={heading} tabIndex={-1} className="ui-focus-target">{RESET_MESSAGES.cannotCheckHeading}</h1>
       <p className="invitation-lead">{message}</p>
-      <button type="button" className="invitation-button" onClick={retry} aria-disabled={checking ? true : undefined}>Try again</button>
+      <button type="button" className="ui-button ui-button-primary ui-button-busy-fill invitation-button" onClick={retry} aria-disabled={checking ? true : undefined}>Try again</button>
     </Frame>
   );
 }
@@ -92,7 +70,7 @@ function Done() {
     <Frame>
       <h1>Set a new password</h1>
       <p ref={line} tabIndex={-1} className="invitation-lead" data-testid="reset-done">{RESET_MESSAGES.success}</p>
-      <a className="invitation-button" href="/">Sign in</a>
+      <a className="ui-button ui-button-primary ui-button-busy-fill invitation-button" href="/">Sign in</a>
     </Frame>
   );
 }
@@ -123,14 +101,14 @@ function ResetForm({ secret, link, onRefused, onDone }) {
   return (
     <Frame>
       <div>
-        <h1>Set a new password</h1>
+        <h1 className="ui-focus-target">Set a new password</h1>
         <p className="invitation-lead" data-testid="reset-lead">
           {`${link.issuerName} issued this link to reset the password of the account ${link.email} on ${link.installationName}.`}
         </p>
       </div>
-      <div ref={generalRef} tabIndex={-1} role="alert" className={general ? 'invitation-alert' : 'invitation-alert invitation-alert-empty'}>
+      <Message messageRef={generalRef} className="invitation-alert" empty={!general}>
         {general && <span>{general}</span>}
-      </div>
+      </Message>
       <NewPasswordForm
         email={link.email} idPrefix="reset"
         onAttempt={() => setGeneral('')}
@@ -143,7 +121,7 @@ function ResetForm({ secret, link, onRefused, onDone }) {
 
 /** The page. `secret` is the one taken from the address, or null. */
 export default function ResetPasswordPage({ secret }) {
-  useDocumentTitle();
+  usePageTitle(TITLE, 'invitation-open');
   const wellFormed = typeof secret === 'string' && isWellFormedResetLinkSecret(secret);
   // 'reopen', 'reading', 'unknown', 'updating', 'refused', 'form' or 'done'.
   const [view, setView] = useState(() => {

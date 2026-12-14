@@ -18,7 +18,7 @@ const STATE_ICONS = new Map([['active', CheckCircle], ['deactivated', Prohibit],
 export function StateChip({ kind, children }) {
   const Icon = STATE_ICONS.get(kind);
   return (
-    <span className={`users-chip users-state users-state-${kind}`}>
+    <span className={`ui-chip users-chip users-state users-state-${kind}`}>
       <Icon size={16} weight={kind === 'active' ? 'fill' : 'bold'} aria-hidden="true"/>{children}
     </span>
   );
@@ -42,14 +42,14 @@ export function TwoStepChip({ state, prefix = null }) {
   const { Icon, weight, shape } = TWO_STEP_ICONS.get(state) ?? TWO_STEP_ICONS.get('off');
   const kind = TWO_STEP_ICONS.has(state) ? state : 'off';
   return (
-    <span className={`users-chip users-twostep users-twostep-${kind}`}>
+    <span className={`ui-chip users-chip users-twostep users-twostep-${kind}`}>
       <Icon size={16} weight={weight} aria-hidden="true" data-shape={shape}/>{prefix && <span className="sr-only">{prefix}</span>}{twoStepLabel(kind)}
     </span>
   );
 }
 
 export function RoleChip({ role }) {
-  return <span className="users-chip users-role">{roleText(role)}</span>;
+  return <span className="ui-chip users-chip users-role">{roleText(role)}</span>;
 }
 
 /**
@@ -64,13 +64,13 @@ export function UsersTable({ users, onRetry, retryRef }) {
     return (
       <div className="users-failure" role="alert">
         <p>{users.message}</p>
-        <button ref={retryRef} type="button" className="users-button secondary" onClick={onRetry}>{TEXT.tryAgain}</button>
+        <button ref={retryRef} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={onRetry}>{TEXT.tryAgain}</button>
       </div>
     );
   }
   return (
     <>
-      <div className="users-scroll" role="region" aria-labelledby={captionId} tabIndex={0}>
+      <div className="ui-focus-ring users-scroll" role="region" aria-labelledby={captionId} tabIndex={0}>
         <table className="users-table">
           <caption id={captionId}>{TEXT.caption}</caption>
           <thead>
@@ -79,7 +79,7 @@ export function UsersTable({ users, onRetry, retryRef }) {
           <tbody>
             {users.accounts.map((account) => (
               <tr key={`account:${account.id}`}>
-                <th scope="row"><a href={userPath(account.id)}>{account.name}</a></th>
+                <th scope="row"><a href={userPath(account.id)} className="ui-focus-ring">{account.name}</a></th>
                 <td>{account.email}</td>
                 <td><RoleChip role={account.role}/></td>
                 <td>

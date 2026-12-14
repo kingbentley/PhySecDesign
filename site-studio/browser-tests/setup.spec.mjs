@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import { setupCodeVariable } from "./playwright.config.mjs";
 import { useOwnAddress } from "./test-addresses.mjs";
 import { focusedOnAppear, watchFocusOnAppear, watchFocusOnAppearFromLoad } from "./two-step-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // The set-up page (S-25, story 1.2) against the real built Worker. Each project has one fresh
 // installation, so these tests run in order: refusals first, then the set-up that closes it.
@@ -63,7 +64,7 @@ function refusalReply(code, extra = {}, status = 400) {
   return { status, contentType: "application/json", body: JSON.stringify({ error: { code, message: "x", ...extra } }) };
 }
 
-test("shows the set-up page with every field and the statement when set-up is open", async ({ page }) => {
+test("shows the set-up page with every field and the statement when set-up is open", async ({ page }, testInfo) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/setup$/);
   await expect(page.getByRole("heading", { name: "Set up this installation" })).toBeVisible();
@@ -75,6 +76,7 @@ test("shows the set-up page with every field and the statement when set-up is op
   await expect(page.getByText("It disappears once an administrator exists.")).toBeVisible();
   await expect(page.getByLabel("Set-up code")).toHaveCSS("font-size", "16px");
   await expectNoSidewaysScroll(page);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
   await expectAccessible(page);
 });
 

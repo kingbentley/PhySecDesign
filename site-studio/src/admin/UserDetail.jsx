@@ -105,8 +105,8 @@ function Line({ line, lineRef, id, onReadAgain }) {
   if (!line) return null;
   return (
     <div className={line.notice ? 'user-detail-line notice' : 'user-detail-line'}>
-      <p role="alert" ref={lineRef} id={id} tabIndex={-1}>{line.message}</p>
-      {line.readAgain && <button type="button" className="users-button secondary" onClick={onReadAgain}>{TEXT.readAgain}</button>}
+      <p role="alert" ref={lineRef} id={id} tabIndex={-1} className="ui-focus-target">{line.message}</p>
+      {line.readAgain && <button type="button" className="ui-button ui-button-secondary users-button secondary" onClick={onReadAgain}>{TEXT.readAgain}</button>}
     </div>
   );
 }
@@ -116,13 +116,13 @@ function Step({ text, self, headingRef, onConfirm, onCancel }) {
   const headingId = useId();
   return (
     <div role="group" aria-labelledby={headingId} className="user-detail-step">
-      <h4 id={headingId} ref={headingRef} tabIndex={-1}>{text.question}</h4>
+      <h4 id={headingId} ref={headingRef} tabIndex={-1} className="ui-focus-target">{text.question}</h4>
       <p>{text.detail}</p>
       {text.kept && <p className="user-detail-kept">{text.kept}</p>}
       {self && <p className="user-detail-self">{self}</p>}
       <div className="user-detail-step-actions">
-        <button type="button" className="users-button" onClick={onConfirm}>{text.confirm}</button>
-        <button type="button" className="users-button secondary" onClick={onCancel}>{TEXT.cancel}</button>
+        <button type="button" className="ui-button ui-button-primary users-button" onClick={onConfirm}>{text.confirm}</button>
+        <button type="button" className="ui-button ui-button-secondary users-button secondary" onClick={onCancel}>{TEXT.cancel}</button>
       </div>
     </div>
   );
@@ -793,7 +793,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
     else if (kind === 'require') await sendSecurity('twoStepRequire', 'twoStep', { required: true }, { focusLine: true });
   }
 
-  const back = <p className="user-detail-back"><a href={USERS_PATH}>{TEXT.backToUsers}</a></p>;
+  const back = <p className="user-detail-back"><a href={USERS_PATH} className="ui-focus-ring">{TEXT.backToUsers}</a></p>;
 
   if (view.state === 'loading') return <div className="user-detail"><div className="users-loading" aria-busy="true"/></div>;
   if (view.state === 'adminOnly') return <div className="user-detail" role="status">{standardOnly}</div>;
@@ -811,7 +811,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         {back}
         <div className="users-failure" role="alert">
           <p>{view.message}</p>
-          <button ref={retryButton} type="button" className="users-button secondary" onClick={retry}>{TEXT.tryAgain}</button>
+          <button ref={retryButton} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={retry}>{TEXT.tryAgain}</button>
         </div>
       </div>
     );
@@ -826,7 +826,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
   return (
     <div className="user-detail" role="region" aria-labelledby={headingId} aria-busy={sending || undefined}>
       {back}
-      <h2 id={headingId} ref={headingRef} tabIndex={-1}>{person.name}</h2>
+      <h2 id={headingId} ref={headingRef} tabIndex={-1} className="ui-focus-target">{person.name}</h2>
       <div className="user-detail-summary">
         <span className="user-detail-email">{person.email}</span>
         <RoleChip role={person.role}/>
@@ -838,17 +838,17 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         <TwoStepChip state={twoStepState(person)} prefix={`${SEC.sections.twoStep}: `}/>
       </div>
       <Memberships person={person}/>
-      <p ref={statusRef} role="status" tabIndex={-1} className="user-detail-status">{status}</p>
+      <p ref={statusRef} role="status" tabIndex={-1} className="ui-focus-target user-detail-status">{status}</p>
 
       <section className="user-detail-section" aria-labelledby={nameHeadingId}>
         <h3 id={nameHeadingId}>{TEXT.sections.name}</h3>
         <form className="user-detail-row" onSubmit={rename} noValidate>
           <input
-            ref={nameFieldRef} type="text" value={nameValue} onChange={(event) => setNameValue(event.target.value)}
+            ref={nameFieldRef} className="ui-field-control" type="text" value={nameValue} onChange={(event) => setNameValue(event.target.value)}
             aria-labelledby={nameHeadingId} autoComplete="off"
             aria-invalid={nameRefused || undefined} aria-describedby={nameRefused ? nameLineId : undefined}
           />
-          <button type="submit" className="users-button">{TEXT.saveName}</button>
+          <button type="submit" className="ui-button ui-button-primary users-button">{TEXT.saveName}</button>
         </form>
         <Line line={lines.name} lineRef={lineRefs.name} id={nameLineId} onReadAgain={() => readAgain('name')}/>
       </section>
@@ -857,11 +857,11 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         <h3 id={emailHeadingId}>{TEXT.sections.email}</h3>
         <form className="user-detail-row" onSubmit={openEmailStep} noValidate>
           <input
-            ref={emailFieldRef} type="email" value={emailValue} onChange={(event) => setEmailValue(event.target.value)}
+            ref={emailFieldRef} className="ui-field-control" type="email" value={emailValue} onChange={(event) => setEmailValue(event.target.value)}
             aria-labelledby={emailHeadingId} autoComplete="off" spellCheck={false}
             aria-invalid={emailRefused || undefined} aria-describedby={emailRefused ? emailLineId : undefined}
           />
-          <button ref={emailButton} type="submit" className="users-button">{TEXT.changeEmail}</button>
+          <button ref={emailButton} type="submit" className="ui-button ui-button-primary users-button">{TEXT.changeEmail}</button>
         </form>
         {confirm === 'email' && (
           <Step
@@ -875,7 +875,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
       <section className="user-detail-section" aria-labelledby={roleHeadingId}>
         <h3 id={roleHeadingId}>{TEXT.sections.role}</h3>
         <button
-          ref={roleButton} type="button" className="users-button secondary" onClick={() => openStep('role')}
+          ref={roleButton} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={() => openStep('role')}
           aria-disabled={lastAdministrator || undefined} aria-describedby={lastAdministrator ? roleReasonId : undefined}
         >{TEXT.changeRole}</button>
         {reason(roleReasonId)}
@@ -891,7 +891,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
       {person.active && (
         <section className="user-detail-section" aria-labelledby={sessionsHeadingId}>
           <h3 id={sessionsHeadingId}>{TEXT.sections.sessions}</h3>
-          <button ref={signOutButton} type="button" className="users-button secondary" onClick={() => openStep('signOut')}>{TEXT.signOutEverywhere}</button>
+          <button ref={signOutButton} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={() => openStep('signOut')}>{TEXT.signOutEverywhere}</button>
           {confirm === 'signOut' && (
             <Step
               text={TEXT.confirmSignOut(person.name)} self={isSelf ? TEXT.selfSignedOut : null}
@@ -908,8 +908,8 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         {person.active && isSelf && <p className="user-detail-note">{SEC.ownAccount}</p>}
         {person.active && !isSelf && (
           <div className="user-detail-issue">
-            <button type="button" className="users-button secondary" onClick={issueLink} aria-describedby={issueHintId}>{SEC.issue}</button>
-            <p id={issueHintId} className="user-detail-hint">{SEC.issueHint}</p>
+            <button type="button" className="ui-button ui-button-secondary users-button secondary" onClick={issueLink} aria-describedby={issueHintId}>{SEC.issue}</button>
+            <p id={issueHintId} className="ui-field-hint user-detail-hint">{SEC.issueHint}</p>
           </div>
         )}
         {person.active && linkResult && <ResetLinkPanel key={linkResult.linkId} result={linkResult} linkRef={linkFieldRef}/>}
@@ -917,7 +917,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
           <div className="user-detail-row">
             <p id={waitingId} className="user-detail-waiting">{SEC.waiting(linkExpiryText(person.resetLink.expiresAt))}</p>
             {/* Described by the waiting line, so it is told from a step's Cancel (whole-story review, finding 18). */}
-            <button type="button" className="users-button secondary" onClick={cancelLink} aria-describedby={waitingId}>{SEC.cancelLink}</button>
+            <button type="button" className="ui-button ui-button-secondary users-button secondary" onClick={cancelLink} aria-describedby={waitingId}>{SEC.cancelLink}</button>
           </div>
         )}
         <Line line={lines.password} lineRef={lineRefs.password} onReadAgain={() => readAgain('password')}/>
@@ -930,14 +930,14 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         {person.twoStep && isSelf && <p className="user-detail-note">{SEC.ownAccount}</p>}
         <div className="user-detail-actions">
           {person.twoStep && !isSelf && (
-            <button ref={resetButton} type="button" className="users-button secondary" onClick={() => openStep('twoStepReset')}>{SEC.resetTwoStep}</button>
+            <button ref={resetButton} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={() => openStep('twoStepReset')}>{SEC.resetTwoStep}</button>
           )}
           {person.twoStepRequired && (
-            <button ref={requireButton} type="button" className="users-button secondary" onClick={removeRequirement}>{SEC.removeRequirement}</button>
+            <button ref={requireButton} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={removeRequirement}>{SEC.removeRequirement}</button>
           )}
           {/* On one's own account Require is offered only with two-step on (D-15). */}
           {!person.twoStepRequired && (!isSelf || person.twoStep) && (
-            <button ref={requireButton} type="button" className="users-button secondary" onClick={() => openStep('require')}>{SEC.requireTwoStep}</button>
+            <button ref={requireButton} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={() => openStep('require')}>{SEC.requireTwoStep}</button>
           )}
         </div>
         {confirm === 'twoStepReset' && (
@@ -957,11 +957,11 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         {person.active
           ? (
             <button
-              ref={accountButton} type="button" className="users-button secondary" onClick={() => openStep('deactivate')}
+              ref={accountButton} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={() => openStep('deactivate')}
               aria-disabled={lastAdministrator || undefined} aria-describedby={lastAdministrator ? accountReasonId : undefined}
             >{TEXT.deactivate}</button>
           )
-          : <button ref={accountButton} type="button" className="users-button secondary" onClick={() => send('reactivate', 'account')}>{TEXT.reactivate}</button>}
+          : <button ref={accountButton} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={() => send('reactivate', 'account')}>{TEXT.reactivate}</button>}
         {person.active && reason(accountReasonId)}
         {confirm === 'deactivate' && (
           <Step

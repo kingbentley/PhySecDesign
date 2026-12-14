@@ -513,8 +513,9 @@ test("no token is a spacing token (CA-59)", () => {
 // ---------------------------------------------------------------------------------------------
 // Import order (D-7)
 
-// Side-effect import statements of a script, comments ignored: [{ line, specifier }].
-function importStatements(source) {
+// Side-effect import statements of a script, comments ignored: [{ line, specifier }] (with `allKinds`, every
+// static import statement, the others with a null specifier).
+function importStatements(source, allKinds = false) {
   let code = "";
   let i = 0;
   while (i < source.length) {
@@ -542,6 +543,8 @@ function importStatements(source) {
   code.split("\n").forEach((text, index) => {
     const m = /^\s*import\s+['"]([^'"]+)['"]/.exec(text);
     if (m) statements.push({ line: index + 1, specifier: m[1] });
+    // every other static import statement (story 1.21, D-13: the next statement after the tokens)
+    else if (allKinds && /^\s*import(?![\w$(.])/.test(text)) statements.push({ line: index + 1, specifier: null });
   });
   return statements;
 }
@@ -570,6 +573,212 @@ test("every entry that imports styles.css imports theme/tokens.css before it", (
   assert.ok(importers.length > 0, "found no file that imports styles.css, so the case would prove nothing");
   const problems = importOrderProblems(scripts);
   assert.equal(problems.length, 0, `\n${problems.join("\n")}`);
+});
+
+// Import order for the shared classes (story 1.21, D-13; deferred N-2). The entries are named by
+// path. In each, the real import of theme/tokens.css comes before every other stylesheet import (any
+// .css); in src/main.jsx only, theme/components.css is the next import statement after it. The QA
+// harness renders no Epic 1 screen and does not import components.css (proposal 5.7). Page modules that
+// import their own stylesheet (SignInPage.jsx, MyAccount.jsx, App.jsx and so on) are not entries.
+const ENTRIES = ["src/main.jsx", "qa/pdf-import-harness.jsx"];
+const isSheet = (s) => s.specifier !== null && /\.css$/.test(s.specifier);
+const isTokens = (s) => s.specifier !== null && /(^|\/)theme\/tokens\.css$/.test(s.specifier);
+const isComponents = (s) => s.specifier !== null && /(^|\/)theme\/components\.css$/.test(s.specifier);
+function entryOrderProblems(rel, source) {
+  const problems = [];
+  const statements = importStatements(source, true);
+  const tokensAt = statements.findIndex(isTokens);
+  if (tokensAt < 0) return [`${rel}: does not import theme/tokens.css`];
+  const tokens = statements[tokensAt];
+  for (const s of statements) {
+    if (isSheet(s) && s !== tokens && s.line < tokens.line) problems.push(`${rel}:${s.line}: imports ${s.specifier} before theme/tokens.css`);
+  }
+  if (rel === "src/main.jsx") {
+    const next = statements[tokensAt + 1];
+    if (!next || !isComponents(next)) problems.push(`${rel}:${(next ?? tokens).line}: the import right after theme/tokens.css must be theme/components.css`);
+    if (statements.filter(isComponents).length !== 1) problems.push(`${rel}: must import theme/components.css exactly once`);
+  }
+  return problems;
+}
+
+test("the entries import theme/tokens.css before every other stylesheet, and main.jsx imports components.css next", () => {
+  const problems = [];
+  for (const rel of ENTRIES) {
+    let source;
+    try {
+      source = readFileSync(path.join(ROOT, rel), "utf8");
+    } catch {
+      problems.push(`${rel}: cannot be read`);
+      continue;
+    }
+    problems.push(...entryOrderProblems(rel, source));
+  }
+  assert.equal(problems.length, 0, `\n${problems.join("\n")}`);
+});
+
+test("reader: the entry order is read from real statements, any stylesheet counts", () => {
+  const main = (body) => entryOrderProblems("src/main.jsx", body);
+  assert.deepEqual(main('import "./a.js";\nimport "./theme/tokens.css";\nimport "./theme/components.css";\nimport React from "react";\nimport "./App.css";\n'), []);
+  assert.equal(main('import "./theme/tokens.css";\nimport React from "react";\nimport "./theme/components.css";\n').length, 1);
+  assert.equal(main('import "./theme/tokens.css";\nimport { App } from "./App.jsx";\nimport "./theme/components.css";\n').length, 1);
+  assert.equal(main('import "./theme/tokens.css";\nimport "./theme/components.css";\nimport "./theme/components.css";\n').length, 1);
+  assert.equal(main('import "./theme/tokens.css";\n').length, 2);
+  assert.equal(main('import "./App.css";\nimport "./theme/tokens.css";\nimport "./theme/components.css";\n').length, 1);
+  assert.equal(main('import "./theme/components.css";\nimport "./theme/tokens.css";\n').length, 2);
+  assert.equal(main('// import "./theme/tokens.css";\nimport "./theme/components.css";\n').length, 1);
+  // the harness: tokens first, no components.css required
+  assert.deepEqual(entryOrderProblems("qa/pdf-import-harness.jsx", "import X from 'x';\nimport '../src/theme/tokens.css';\nimport '../src/styles.css';\n"), []);
+  assert.equal(entryOrderProblems("qa/pdf-import-harness.jsx", "import '../src/other.css';\nimport '../src/theme/tokens.css';\n").length, 1);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Kind 8: focus outlines (story 1.21, D-13)
+
+// A rule whose selector list has the pseudo-class :focus or :focus-visible (also inside :is(),
+// :where() or :not(); not :focus-within) and that declares outline or outline-* is refused outside
+// src/theme/components.css, where the one focus rule lives. Exempt: the prototype stylesheets (story
+// 1.20's list), and the one exception below. The 13 Epic 1 stylesheets have all been converted (story
+// 1.21, specs 6 and 8), so the ratchet list below is empty and a focus rule in any of them fails as
+// unlisted.
+// Also refused in the same files (review G2): an `outline`, `outline-*` or `all` declaration in any
+// other rule (no :focus or :focus-visible in its selector, so also :hover, :focus-within or a plain
+// class), and `all` in a focus rule. A screen rule of the same weight as a components.css focus rule
+// loads after it, so `.signin-form .signin-button{outline:none}` or `:focus-visible{all:unset}` would
+// remove a shared ring. No converted stylesheet declares one today, so this part has no exception list.
+const COMPONENTS_FILE = "theme/components.css";
+const FOCUS_PSEUDO = /:focus(?![-\w])|:focus-visible(?![-\w])/i;
+const FOCUS_PROTOTYPE_FILES = [
+  "styles.css", "project-panels.css", "combined-coverage.css", "review.css", "floors.css", "workflow.css",
+  "revisions.css", "capacity.css", "coverage-ui.css", "barriers.css", "routes.css", "survey.css",
+  "materials-estimate.css", "zones.css", "report-export.css", "dori.css",
+];
+// By file and exact selector text, whitespace collapsed to one space. Written by spec 6.
+const FOCUS_EXCEPTIONS = [{ file: "account-menu.css", selector: ".account-panel .signout-warning-heading:focus-visible" }];
+// The ratchet: a file listed here may hold exactly `count` focus rules with an outline, no more and no
+// fewer. The list is empty and a new entry is not allowed: a new screen takes its focus styling from
+// components.css (`ui-button`, `ui-field-control`, `ui-focus-ring`, `ui-focus-target`) and declares no
+// focus rule of its own. The code path stays so that the counting is still tested (the reader test
+// passes its own list).
+const FOCUS_LISTED = [];
+
+// The rules of one analysed stylesheet that are not focus rules (or are, and declare `all`) and declare
+// outline, outline-* or all, each rule once: [{ line, selector }] (review G2).
+const OUTLINE_OR_ALL = (name) => /^outline(?:-|$)/i.test(name) || /^all$/i.test(name);
+function outlineRulesOf(a) {
+  const found = [];
+  for (const node of allNodes(a.root)) {
+    if (node.prelude.startsWith("@")) continue;
+    const focus = FOCUS_PSEUDO.test(node.prelude);
+    if (!node.decls.some((d) => (focus ? /^all$/i.test(d.name) : OUTLINE_OR_ALL(d.name)))) continue;
+    found.push({ line: node.line, selector: node.prelude.replace(/\s+/g, " ").trim() });
+  }
+  return found;
+}
+
+// The focus rules with an outline in one analysed stylesheet, each rule once: [{ line, selector }].
+function focusRulesOf(a) {
+  const found = [];
+  for (const node of allNodes(a.root)) {
+    if (node.prelude.startsWith("@") || !FOCUS_PSEUDO.test(node.prelude)) continue;
+    if (!node.decls.some((d) => /^outline(?:-|$)/i.test(d.name))) continue;
+    found.push({ line: node.line, selector: node.prelude.replace(/\s+/g, " ").trim() });
+  }
+  return found;
+}
+
+function focusProblemsOf(rel, a, ratchet = FOCUS_LISTED) {
+  if (rel === COMPONENTS_FILE || FOCUS_PROTOTYPE_FILES.includes(rel)) return [];
+  const rules = focusRulesOf(a).filter((r) => !FOCUS_EXCEPTIONS.some((e) => e.file === rel && e.selector === r.selector));
+  const listed = ratchet.find((entry) => entry.file === rel);
+  const lines = rules.map((r) => `${rel}:${r.line}: focus rule with an outline (refusal kind 8): ${r.selector}`);
+  const others = outlineRulesOf(a).map((r) => `${rel}:${r.line}: outline or all outside a focus rule, or all in one (refusal kind 8): ${r.selector}`);
+  if (!listed) return [...lines, ...others];
+  if (rules.length === listed.count) return others;
+  const direction = rules.length > listed.count ? "more focus rules than recorded" : "fewer than recorded: lower or remove the line";
+  return [`${rel}: ${rules.length} focus rules with an outline, ${direction} (${listed.count})`, ...lines, ...others];
+}
+
+test("no stylesheet draws a focus outline outside components.css, beyond the recorded Epic 1 counts (kind 8)", () => {
+  const failures = [];
+  for (const rel of cssFiles) failures.push(...focusProblemsOf(rel, analysed.get(rel)));
+  assert.equal(failures.length, 0, `\n${failures.join("\n")}`);
+});
+
+test("every file on the focus ratchet exists, is listed once and is not a prototype file", () => {
+  const problems = [];
+  const seen = new Set();
+  for (const entry of FOCUS_LISTED) {
+    if (seen.has(entry.file)) problems.push(`${entry.file}: listed twice`);
+    seen.add(entry.file);
+    if (!analysed.has(entry.file)) problems.push(`${entry.file}: listed but does not exist: remove it from the list`);
+    if (FOCUS_PROTOTYPE_FILES.includes(entry.file)) problems.push(`${entry.file}: both a prototype file and on the ratchet`);
+  }
+  assert.equal(problems.length, 0, `\n${problems.join("\n")}`);
+});
+
+test("the focus ratchet list is empty: a new entry is not allowed, new screens use components.css", () => {
+  assert.deepEqual(FOCUS_LISTED, [], "FOCUS_LISTED takes no new entry: a new screen takes its focus styling from components.css (ui-button, ui-field-control, ui-focus-ring, ui-focus-target) and declares no focus rule of its own");
+});
+
+test("components.css declares no custom property (story 1.20's kind 4 still holds for it)", () => {
+  const a = analysed.get(COMPONENTS_FILE);
+  assert.ok(a, `src/${COMPONENTS_FILE} does not exist`);
+  assert.deepEqual(a.customProperties, []);
+});
+
+test("reader: focus rules (kind 8) are read by pseudo-class and property, each rule once", () => {
+  const problems = (css, rel = "src-new.css") => focusProblemsOf(rel, analyse(css));
+  for (const css of [
+    ".x:focus-visible{outline:none}", ".x:focus{outline-offset:2px}", ".x:focus,.y:hover{outline:0}", "a:is(.x:focus){outline:none}",
+    "a:where(:focus-visible){outline:none}", "a:not(:focus-visible){outline:none}", "@media (min-width:1px){.x:focus{outline:none}}",
+    ".x:FOCUS-VISIBLE{OUTLINE:none}", ".x:focus-visible{outline-width:3px}", ".x:focus,.y:focus-visible{outline:none}",
+  ]) {
+    assert.equal(problems(css).length, 1, css);
+  }
+  for (const css of [".x:focus-visible{color:var(--color-text)}", "/* .x:focus{outline:none} */", ".x{color:var(--color-text)}", "/* .x{all:unset} */"]) {
+    assert.deepEqual(problems(css), [], css);
+  }
+  // review G2: outline, outline-* and all in a rule that is not a focus rule, and all in a focus rule
+  for (const css of [
+    ".x{outline:none}", ".x:hover{outline:none}", ".signin-form .signin-button{outline:none}", ".x{outline-offset:0}",
+    ".x:focus-within{outline:2px solid var(--color-accent)}", "[data-a=\":focus\"]{outline:none}", ".x:focus-visibles{outline:none}",
+    ".x{all:unset}", ".x:focus-visible{all:unset}", "@media (max-width:1px){.x{OUTLINE-WIDTH:0}}", ".x{ALL:revert}",
+  ]) {
+    const found = problems(css);
+    assert.equal(found.length, 1, css);
+    assert.match(found[0], /outline or all outside a focus rule, or all in one \(refusal kind 8\)/, css);
+  }
+  assert.deepEqual(problems(".x{outline:none}", COMPONENTS_FILE), [], "components.css may");
+  assert.deepEqual(problems(".x{outline:none}", "styles.css"), [], "a prototype file may");
+  assert.equal(problems(".x:focus-visible{outline:none;all:unset}").length, 2, "a focus rule with an outline and all is refused for each");
+  assert.equal(problems(".x:focus-visible{outline:none;outline-offset:1px}").length, 1);
+  assert.match(problems("a{color:var(--color-text)}\n.x:focus-visible{outline:none}")[0], /^src-new\.css:2: /);
+  // exempt: components.css and the prototype files
+  assert.deepEqual(problems(".x:focus{outline:none}", COMPONENTS_FILE), []);
+  assert.deepEqual(problems(".x:focus{outline:none}", "styles.css"), []);
+  // the ratchet code path, on a list passed in by this test only (the module's own list is empty and
+  // takes no new entry): at, above and below a recorded count, and a file that is not on the list
+  const ratcheted = "admin/synthetic.css";
+  const recorded = 4;
+  const testList = [{ file: ratcheted, count: recorded }];
+  const ratchetProblems = (css, rel) => focusProblemsOf(rel, analyse(css), testList);
+  const rules = (n) => Array.from({ length: n }, (_, i) => `.r${i}:focus-visible{outline:none}`).join("\n");
+  assert.deepEqual(ratchetProblems(rules(recorded), ratcheted), []);
+  assert.match(ratchetProblems(rules(recorded + 1), ratcheted)[0], /more focus rules than recorded/);
+  assert.match(ratchetProblems(rules(recorded - 1), ratcheted)[0], /fewer than recorded/);
+  assert.equal(ratchetProblems(rules(1), "admin/other.css").length, 1, "a file not on the list takes none");
+  // with no list passed, the module's own list applies, and it is empty: the same file fails as unlisted
+  assert.equal(problems(rules(recorded), ratcheted).length, recorded);
+  // the one exception: by file and exact selector, whitespace collapsed to one space (not removed)
+  const exception = ".account-panel   .signout-warning-heading:focus-visible{outline-offset:3px}";
+  // account-menu.css is off the ratchet (spec 6): the exception alone passes there, and anything else fails as unlisted
+  assert.deepEqual(problems(exception, "account-menu.css"), []);
+  assert.match(problems(".account-panel.signout-warning-heading:focus-visible{outline-offset:3px}", "account-menu.css")[0], /focus rule with an outline/);
+  assert.equal(problems(exception, "src-new.css").length, 1, "the exception is for account-menu.css only");
+  // a file off the ratchet takes no focus rule: it fails as unlisted, naming the rule
+  const planted = problems(".signin-planted:focus-visible{outline:2px solid red}", "admin/signin.css");
+  assert.equal(planted.length, 1);
+  assert.match(planted[0], /admin\/signin\.css:\d+: focus rule with an outline .*\.signin-planted:focus-visible/);
 });
 
 // ---------------------------------------------------------------------------------------------

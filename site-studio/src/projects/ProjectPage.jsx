@@ -5,6 +5,7 @@ import { App } from '../App.jsx';
 import { PROJECT_ID_PATTERN } from '../../shared/projects.ts';
 import { PROJECT_MESSAGES as TEXT, readProject } from './projectsClient.js';
 import { LIST_PATH, canonicalProjectPath, replaceAddress } from './projectAddress.js';
+import { usePageTitle } from '../ui/usePageTitle.js';
 import './project-page.css';
 
 // A project's address (story 1.7, spec 4; CAP-3, CAP-4; D-4, D-6, D-8). `main.jsx`'s `Signed` shows
@@ -106,12 +107,7 @@ export default function ProjectPage({
   const projectName = record.state === 'found' ? record.project.name : null;
 
   // The title names the project once its record is read (`wording.md`).
-  useEffect(() => {
-    if (projectName === null) return undefined;
-    const before = document.title;
-    document.title = TEXT.title(projectName);
-    return () => { document.title = before; };
-  }, [projectName]);
+  usePageTitle(TEXT.title(projectName), undefined, { enabled: projectName !== null });
 
   // The prototype keeps its own page width; the page's own states fit a phone.
   useEffect(() => {
@@ -154,23 +150,23 @@ export default function ProjectPage({
   if (record.state === 'notFound') {
     body = (
       <>
-        <h1 ref={notFoundHeading} tabIndex={-1}>{TEXT.notFoundHeading}</h1>
+        <h1 ref={notFoundHeading} tabIndex={-1} className="ui-focus-target">{TEXT.notFoundHeading}</h1>
         <p>{record.message}</p>
-        <a className="project-page-link" href={LIST_PATH}>{TEXT.toProjects}</a>
+        <a className="ui-focus-ring project-page-link" href={LIST_PATH}>{TEXT.toProjects}</a>
       </>
     );
   } else if (record.state === 'failed') {
     body = (
       <div className="project-page-failure" role="alert">
         <p>{record.message}</p>
-        <button ref={retryButton} type="button" className="project-page-button" onClick={retryRecord}>{TEXT.tryAgain}</button>
+        <button ref={retryButton} type="button" className="ui-button ui-button-secondary project-page-button" onClick={retryRecord}>{TEXT.tryAgain}</button>
       </div>
     );
   } else if (claim === 'blocked' || claim === 'failed') {
     body = (
       <div className="project-page-failure" role="alert">
         <p>{claim === 'blocked' ? TEXT.claimBlocked : TEXT.claimFailed}</p>
-        <button ref={retryButton} type="button" className="project-page-button" onClick={retryClaim}>{TEXT.tryAgain}</button>
+        <button ref={retryButton} type="button" className="ui-button ui-button-secondary project-page-button" onClick={retryClaim}>{TEXT.tryAgain}</button>
       </div>
     );
   } else {

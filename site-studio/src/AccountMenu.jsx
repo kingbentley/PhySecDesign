@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { CaretDown, Folders, ShieldCheck, SignOut, UserCircle, UserGear } from '@phosphor-icons/react';
 import { USERS_PATH } from './admin/administrationAddress.js';
+import { useFocusOnMount } from './ui/useFocusOnMount.js';
 import './account-menu.css';
 
 // The account menu in the app header (story 1.3, CAP-4): the signed-in person's name and Sign out.
@@ -30,16 +31,15 @@ const NOTICE_TEXT = 'A change to your name was not saved.';
  */
 export function SignOutWarning({ onConfirm, onCancel, headingLevel = 3 }) {
   const headingId = useId();
-  const heading = useRef(null);
-  useLayoutEffect(() => { heading.current?.focus(); }, []);
+  const heading = useFocusOnMount();
   const Heading = `h${headingLevel}`;
   return (
     <div className="signout-warning" role="group" aria-labelledby={headingId}>
-      <Heading id={headingId} ref={heading} tabIndex={-1} className="signout-warning-heading">{WARNING_HEADING}</Heading>
+      <Heading id={headingId} ref={heading} tabIndex={-1} className="ui-focus-target signout-warning-heading">{WARNING_HEADING}</Heading>
       <p className="signout-warning-text">{WARNING_TEXT}</p>
       <div className="signout-warning-actions">
-        <button type="button" className="signout-warning-confirm" onClick={onConfirm}>Sign out and remove it</button>
-        <button type="button" className="signout-warning-cancel" onClick={onCancel}>Cancel</button>
+        <button type="button" className="ui-button ui-button-danger ui-button-compact signout-warning-confirm" onClick={onConfirm}>Sign out and remove it</button>
+        <button type="button" className="ui-button ui-button-quiet ui-button-compact signout-warning-cancel" onClick={onCancel}>Cancel</button>
       </div>
     </div>
   );
@@ -61,8 +61,8 @@ export function PendingNotice({ onReview, onDiscard, inert }) {
     <section className="pending-notice" data-testid="pending-notice" aria-labelledby={textId} inert={inert}>
       <p id={textId} className="pending-notice-text">{NOTICE_TEXT}</p>
       <div className="pending-notice-actions">
-        <button type="button" className="pending-notice-review" onClick={onReview}>Review</button>
-        <button type="button" className="pending-notice-discard" onClick={discard}>Discard</button>
+        <button type="button" className="ui-button ui-button-primary ui-button-compact pending-notice-review" onClick={onReview}>Review</button>
+        <button type="button" className="ui-button ui-button-secondary ui-button-compact pending-notice-discard" onClick={discard}>Discard</button>
       </div>
     </section>
   );
@@ -247,7 +247,7 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
       <button
         ref={trigger}
         type="button"
-        className="account-trigger"
+        className="ui-button account-trigger"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         aria-label={`Account: ${name}`}
@@ -262,22 +262,22 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
         <div id={panelId} className="account-panel" role="group" aria-label="Account">
           <p className="account-caption">Signed in as</p>
           <p className="account-full-name" data-testid="account-full-name">{name}</p>
-          {error && <p role="alert" className="account-error">{error}</p>}
-          <a href="/projects" className="account-item" aria-current={projectsCurrent ? 'page' : undefined}>
+          {error && <p role="alert" className="ui-alert account-error">{error}</p>}
+          <a href="/projects" className="ui-button account-item" aria-current={projectsCurrent ? 'page' : undefined}>
             <Folders size={18} aria-hidden="true"/>Projects
           </a>
           {isAdministrator && (
-            <a ref={administrationItemRef} href={USERS_PATH} className="account-item" aria-current={administrationCurrent ? 'page' : undefined}>
+            <a ref={administrationItemRef} href={USERS_PATH} className="ui-button account-item" aria-current={administrationCurrent ? 'page' : undefined}>
               <ShieldCheck size={18} aria-hidden="true"/>Administration
             </a>
           )}
-          <button type="button" className="account-item" onClick={openMyAccount}>
+          <button type="button" className="ui-button account-item" onClick={openMyAccount}>
             <UserGear size={18} aria-hidden="true"/>My account
           </button>
           {warning ? (
             <SignOutWarning onConfirm={confirmSignOut} onCancel={cancelSignOut}/>
           ) : (
-            <button ref={signOutButton} type="button" className="account-signout" onClick={signOut} aria-disabled={busy ? true : undefined}>
+            <button ref={signOutButton} type="button" className="ui-button account-signout" onClick={signOut} aria-disabled={busy ? true : undefined}>
               <SignOut size={18} aria-hidden="true"/>{busy ? 'Signing out…' : 'Sign out'}
             </button>
           )}

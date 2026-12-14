@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { BACKDROP_COLOUR, expectBackdropColours } from "./backdrop-helpers.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import { PROTOTYPE_PATH, answerPrototypeProject } from "./project-test-helpers.mjs";
 import { openInvitePanel } from "./invite-helpers.mjs";
@@ -12,6 +13,7 @@ import {
   expectAccessible,
   nextCode,
 } from "./two-step-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // Signing in again in place (story 1.6, spec 7a1; criteria 12 and 13; D-10, D-12, D-13; SPEC.md's
 // "The session on the page", events E3, E6, E7 and E10) against the real built Worker, on the first
@@ -144,33 +146,6 @@ async function typedName(page) {
     const label = [...document.querySelectorAll(".my-account-panel label")].find((element) => element.textContent === "Name");
     return label ? document.getElementById(label.htmlFor)?.value ?? null : null;
   });
-}
-
-/**
- * The element's own background and its `::backdrop`'s, as `{ element, backdrop }` (story 1.20, D-12).
- * A `::backdrop` read that answers with the element's own padding is the element's style, not the
- * backdrop's (the element has padding, its backdrop has none), so it is read as "".
- */
-const BACKDROP_COLOUR = "rgb(238, 243, 241)";
-async function readBackdropColours(locator) {
-  return locator.evaluate((element) => {
-    const own = getComputedStyle(element);
-    const pseudo = getComputedStyle(element, "::backdrop");
-    return { element: own.backgroundColor, backdrop: pseudo.paddingTop === own.paddingTop ? "" : pseudo.backgroundColor };
-  });
-}
-
-/** Both colours are exactly #eef3f1; WebKit may answer "" for the `::backdrop`, and then only the element is asserted there, with a note on the test and in the output. */
-async function expectBackdropColours(page, locator) {
-  const read = await readBackdropColours(locator);
-  expect(read.element, "the dialog's own background").toBe(BACKDROP_COLOUR);
-  if (read.backdrop === "" && page.context().browser()?.browserType().name() === "webkit") {
-    const description = "WebKit ::backdrop read was empty or equal to the element's own style; only the element's colour asserted";
-    test.info().annotations.push({ type: "D-12", description });
-    console.log(`D-12: ${description}`);
-    return;
-  }
-  expect(read.backdrop, "the dialog's ::backdrop (\"\" = the read matched the element's own padding-top, so it was rejected)").toBe(BACKDROP_COLOUR);
 }
 
 /** The session-ended dialog covers the page with an opaque backdrop, and everything else under the body is inert and hidden. */
@@ -322,6 +297,7 @@ test("Criterion 12: a session ended under My account asks to sign in again in pl
   await expect(page.getByTestId("account-name")).toHaveCount(1);
   expect(await typedName(page)).toBe(TYPED_NAME);
   expect(await documentMarked(page), "the page did not reload").toBe(true);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page, { within: '[data-testid="session-ended"]' });
   await expectAccessible(page);
 });
 
@@ -1797,4 +1773,107 @@ test("Round 1, the sign-in page's own read made stale by a newer one that found 
   await expect(signInHeading(page)).toBeVisible();
   await expect(page.getByTestId("account-name")).toHaveCount(0);
   await read.remove();
+});
+
+// ---------------------------------------------------------------------------------------------
+// Story 1.21, spec 4 (D-16; criterion 20): the session-ended dialog's trap and focus on close, added
+// before its mechanics move into the shared ModalDialog. Passing on the unchanged tree.
+
+/** The session-ended dialog's first and last items: Email, and its own Sign out. */
+function endedItems(page) {
+  const dialog = endedDialog(page);
+  return { first: dialog.getByLabel("Email"), last: dialog.getByRole("button", { name: "Sign out" }) };
+}
+
+test("Story 1.21 spec 4: session-ended dialog, Tab from the last item goes to the first and Shift+Tab from the first to the last; with focus blurred to the body, Tab goes to the first item and Shift+Tab to the last", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "d16trap", "Tess Trap");
+  await signIn(page, server.origin, account);
+  await typeNameInMyAccount(page);
+  await endSessionUnderPage(page, playwright, server.origin);
+  const dialog = endedDialog(page);
+  await expect(dialog).toBeVisible();
+  const { first, last } = endedItems(page);
+  await expect(first).toBeVisible();
+  await expect(last).toBeVisible();
+  // Tab from the last item wraps to the first, Shift+Tab from the first to the last.
+  await last.focus();
+  await expect(last).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(first).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(last).toBeFocused();
+  // Focus on the body (the page is inert, so this stands for focus lost): Tab brings it to the first item.
+  await page.evaluate(() => document.activeElement?.blur());
+  expect(await page.evaluate(() => document.activeElement === document.body), "focus is on the body").toBe(true);
+  await page.keyboard.press("Tab");
+  await expect(first).toBeFocused();
+  // And Shift+Tab, from the body again, to the last.
+  await page.evaluate(() => document.activeElement?.blur());
+  expect(await page.evaluate(() => document.activeElement === document.body), "focus is on the body again").toBe(true);
+  await page.keyboard.press("Shift+Tab");
+  await expect(last).toBeFocused();
+});
+
+test("Story 1.21 spec 4: session-ended dialog on a page reached signed in by cookie (the sign-in form's code not yet loaded as the dialog opens), signing in again returns focus to the element focused before the dialog opened", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "d16return", "Rhea Return");
+  // Signed in through the API, so the page reached signed in by cookie never showed the sign-in
+  // page; the app preloads the sign-in form's code, and here that request is held, so the code is
+  // not yet loaded as the dialog opens (the path where nothing else moves focus first).
+  const signedIn = await page.context().request.post(`${server.origin}${SIGN_IN_PATH}`, {
+    headers: { origin: server.origin, ...APP }, data: { email: account.email, password: account.password },
+  });
+  expect(signedIn.status(), "the sign-in through the API").toBe(200);
+  let releaseChunk;
+  const held = new Promise((resolve) => { releaseChunk = resolve; });
+  let chunkAsked = 0;
+  let chunkAskedBeforeLoad = 0;
+  let loadFired = false;
+  page.once("load", () => { loadFired = true; });
+  const chunk = (url) => /\/assets\/SignInPage-[^/]*\.js$/.test(new URL(url).pathname);
+  await page.route(chunk, async (route) => {
+    chunkAsked += 1;
+    if (!loadFired) chunkAskedBeforeLoad += 1;
+    await held;
+    await route.continue().catch(() => {});
+  });
+  // The app asks for the sign-in code once the session reads as signed in. Under Playwright's
+  // WebKit (the iPhone profile), when that request began before the window's load event and was
+  // held here, load never fired (so page.goto timed out) and the page rendered no frames
+  // (requestAnimationFrame did not run, so clicks never passed Playwright's stability check) until
+  // the code arrived; Chromium did neither (pull request 32, round 2). So this test holds the app's
+  // session read until load, and the code is always asked for, and held, after it; a pending
+  // session read does not hold load. The app gives up on that read after 5 s (STATE_TIMEOUT_MS), so
+  // this relies on load coming well within 5 s of the app's script running, as it normally does.
+  const loaded = page.waitForEvent("load").catch(() => {});
+  await page.route(pathIs(SESSION_PATH), async (route) => {
+    if (route.request().method() === "GET") await loaded;
+    await route.fallback().catch(() => {});
+  });
+  await page.goto(`${server.origin}/`);
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  await typeNameInMyAccount(page);
+  const nameField = myAccount(page).getByLabel("Name", { exact: true });
+  await nameField.focus();
+  await expect(nameField).toBeFocused();
+  await endSessionUnderPage(page, playwright, server.origin);
+  const dialog = endedDialog(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: ENDED_HEADING })).toBeFocused();
+  // The form's code is not loaded: the dialog shows no form yet. Then it loads, and the same account signs in again.
+  expect(chunkAsked, "the sign-in form's code was asked for, and is held").toBeGreaterThan(0);
+  expect(chunkAskedBeforeLoad, "the sign-in form's code was not asked for before the window's load").toBe(0);
+  await expect(dialog.getByLabel("Email")).toHaveCount(0);
+  // Nothing in it can take focus yet, so Tab and Shift+Tab put focus on its heading.
+  const heading = dialog.getByRole("heading", { name: ENDED_HEADING });
+  await page.keyboard.press("Tab");
+  await expect(heading).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(heading).toBeFocused();
+  releaseChunk();
+  await expect(dialog.getByLabel("Email")).toBeVisible();
+  await passwordInDialog(page, account);
+  await expect(endedDialog(page)).toHaveCount(0);
+  await expect(nameField).toBeFocused();
 });

@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import { SECOND, secondServerProjects, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
 import { emailFor as emailForSpec, expectAccessible } from "./two-step-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // A project's members in Administration (story 1.12, spec 3a; criterion 3's add and change; D-1,
 // D-5 to D-7, D-9, D-11 to D-13, D-18; deferred rows I1, I4, I8, I9's stale part) against the real
@@ -269,6 +270,7 @@ test("Open, Empty, Add Editor; add Viewer: the Projects table's row opens the me
   await expect(page.getByRole("heading", { name: "Add a member", exact: true, level: 3 })).toBeVisible();
   await expect(personField(page).locator("option").first()).toHaveText("Choose a person");
   await expect(personField(page)).toHaveValue("");
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
   await expectAccessible(page);
 
   const adds = watchRequests(page, MEMBERS_API, "POST");

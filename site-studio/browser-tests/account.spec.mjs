@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import { expectBackdropColours } from "./backdrop-helpers.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import { addressFor, useOwnAddress } from "./test-addresses.mjs";
 import {
@@ -12,6 +13,7 @@ import {
   signInWithPassword,
   watchFocusOnAppear,
 } from "./two-step-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // My account's Profile, Password and "Where you're signed in" beside two-step verification (story
 // 1.6, spec 6; criteria 1, 2 and 5, supporting 3, 4 and 7; D-4, D-5, D-7, D-8, D-9, D-17, D-18; C1
@@ -145,33 +147,6 @@ async function openMyAccount(page) {
   await page.getByRole("button", { name: "My account" }).click();
   await expect(dialog(page)).toBeVisible();
   await expect(dialog(page).getByTestId("account-sessions").or(dialog(page).getByTestId("two-step-load-failed"))).toBeVisible();
-}
-
-/**
- * The element's own background and its `::backdrop`'s, as `{ element, backdrop }` (story 1.20, D-12).
- * A `::backdrop` read that answers with the element's own padding is the element's style, not the
- * backdrop's (the element has padding, its backdrop has none), so it is read as "".
- */
-const BACKDROP_COLOUR = "rgb(238, 243, 241)";
-async function readBackdropColours(locator) {
-  return locator.evaluate((element) => {
-    const own = getComputedStyle(element);
-    const pseudo = getComputedStyle(element, "::backdrop");
-    return { element: own.backgroundColor, backdrop: pseudo.paddingTop === own.paddingTop ? "" : pseudo.backgroundColor };
-  });
-}
-
-/** Both colours are exactly #eef3f1; WebKit may answer "" for the `::backdrop`, and then only the element is asserted there, with a note on the test and in the output. */
-async function expectBackdropColours(page, locator) {
-  const read = await readBackdropColours(locator);
-  expect(read.element, "the dialog's own background").toBe(BACKDROP_COLOUR);
-  if (read.backdrop === "" && page.context().browser()?.browserType().name() === "webkit") {
-    const description = "WebKit ::backdrop read was empty or equal to the element's own style; only the element's colour asserted";
-    test.info().annotations.push({ type: "D-12", description });
-    console.log(`D-12: ${description}`);
-    return;
-  }
-  expect(read.backdrop, "the dialog's ::backdrop (\"\" = the read matched the element's own padding-top, so it was rejected)").toBe(BACKDROP_COLOUR);
 }
 
 /**
@@ -951,6 +926,8 @@ test("Menu load fails (row 32): when My account's code cannot be loaded, the men
   await page.route(/\/assets\/MyAccount[^/]*\.js(\?.*)?$/, (route) => route.abort("connectionrefused"));
   await signIn(page, server.origin, account);
   await page.locator(".account-trigger").click();
+  await expect(page.locator(".account-panel")).toBeVisible();
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page, { within: ".account-menu" });
   await page.getByRole("button", { name: "My account" }).click();
   await expect(page.locator(".account-panel").getByRole("alert")).toHaveText(LOAD_FAILED);
   await expect(dialog(page)).toHaveCount(0);

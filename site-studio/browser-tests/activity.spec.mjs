@@ -4,6 +4,7 @@ import { signInServers } from "./playwright.config.mjs";
 import { SECOND, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
 import { addressFor } from "./test-addresses.mjs";
 import { emailFor as emailForSpec, expectAccessible } from "./two-step-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // Administration's Activity (story 1.14, spec 4; criteria 1 and 9, supporting 8, 10 and 13; D-7 to
 // D-10, D-18, D-19) against the real built Worker, on each project's second sign-in server
@@ -365,6 +366,7 @@ test("Open: an administrator opens Activity from the list; the heading, lead, fi
   // The Users table is not drawn here.
   await expect(page.getByRole("table", { name: "People on this installation" })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "no sideways scroll of the page").toBe(true);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
   if (testInfo.project.name === "webkit-iphone") {
     // On a phone the table's own region scrolls sideways instead (D-9).
     await expect(rows(page).first()).toBeVisible();

@@ -1337,3 +1337,93 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: That CI never uploads a QR trace or screenshot from the computed-style capture rests on `.github/workflows/test.yml` never setting `STYLE_CAPTURE_OUT`; nothing enforces it. Add a guard (the capture skips when `CI` is set, or a unit test fails if a workflow names `STYLE_CAPTURE_OUT`) when story 1.21 extends the capture.
   owner: story 1.21.
   Status: open, deferred (2026-12-12; low; noted by the round's review, not a reviewer's finding on the pull request).
+
+## Deferred from: story 1.21 spec (2026-12-12)
+
+- source_spec: `_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/decisions.md` (D-3, D-20; class-map.md section 5)
+  summary: Story 1.21 keeps on their screens the look declarations that differ between copies of a shared kind (residuals X1 to X7 and X10 of its `class-map.md` section 5): the Administration fields' invalid border and field errors in `--color-danger-text` where the shared classes use `--color-danger` (`administration.css`, `activity.css`, `settings.css`, `projects.css`); Administration hints in `--color-text-secondary` where `ui-field-hint` uses `--color-text-muted`; the reset link field's monospace font; the user detail's busy buttons (`.55` opacity, `not-allowed` cursor, no hover); the sign-out warning's Cancel at weight 700 where the quiet button is 600; the account menu's Sign out busy cursor; Activity export's `:disabled` dim. Story 3.4, which merges near-duplicate colours, decides whether each joins its shared class (a visible change), then moves it into `src/theme/components.css` and deletes it from the screen.
+  owner: story 3.4.
+  Status: open, deferred (2026-12-12; D-3 ruled (a) by Kevin, "Yes, all (a)"; D-20 ruled (a), Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/decisions.md` (D-8, D-20; class-map.md section 6)
+  summary: Three focusable elements keep a focus ring that is not the app's after story 1.21: the user detail's membership links (`UserDetail.jsx` `MembershipList`) and the members page's role radio buttons (`ProjectMembers.jsx`) show the prototype's 3 px `#53b5a8` ring at 3 px offset (`styles.css` line 10), about 2.6:1 on white, below the 3:1 graphic contrast UX section 10 asks for focus rings; the reset page's "Done" paragraph (`ResetPasswordPage.jsx`, focused by the page) shows the browser's own ring. Story 3.4's focus pass gives them the shared ring (`ui-focus-ring` for the links and radio buttons, `ui-focus-target` for the paragraph), a visible change.
+  owner: story 3.4.
+  Status: open, deferred (2026-12-12; D-8 ruled (a) by Kevin, "Yes, all (a)"; D-20 ruled (a), Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/decisions.md` (D-4, D-20)
+  summary: Story 1.21 shares two busy looks for buttons while a request runs (`aria-disabled="true"`): `ui-button-busy-fill` (the hover fill and a progress cursor: sign-in, set-up, two-step, invite and invitation buttons) and `ui-button-busy-dim` (opacity `.6`, default cursor: the members page, Activity's Show older, Settings, the unused links' Cancel), beside the user detail's own `.55` look and Activity export's `:disabled` dim. Story 3.4 decides whether every button gets one busy look.
+  owner: story 3.4.
+  Status: open, deferred (2026-12-12; D-4 and D-20 ruled (a), Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/decisions.md` (D-2, D-20); the proposal's decision 10
+  summary: Sizes stay on each screen's class after story 1.21 (CA-65): primary buttons 32, 40, 44, 46 and 48 px high, fields 40, 44 and 46 px, chips 24 and 28 px, radio buttons and the checkbox 18, 20 and 24 px, side padding 12 to 22 px, type 13, 15 and 16 px, the fields' 6 px gap and the link button's 3 px underline offset; the 44 px and 16 px literals story 1.20 kept (its D-4, D-5) are among them. Story 3.4's spec decides whether each kind of control gets one size (the proposal's decision 10, ruled (c)); if so, the size moves into the shared class from the target tokens and the screens' size rules are deleted, and the account menu's 3 px sign-out heading offset (the one listed focus exception, `.account-panel .signout-warning-heading:focus-visible`) is settled with it.
+  owner: story 3.4.
+  Status: open, deferred (2026-12-12; D-2 and D-20 ruled (a), Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/decisions.md` (D-20); class-map.md sections 2, 4
+  summary: Story 1.21's four chips (`users-chip`, `account-chip`, `two-step-chip`, `activity-mark`) take their shape from `ui-chip` and keep their status colours on their screens' classes; no status chip component is built. Story 3.3 builds the status chip on `ui-chip` and decides in its spec whether these chips move onto it.
+  owner: story 3.3.
+  Status: open, deferred (2026-12-12; D-20 ruled (a), Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/decisions.md` (D-7, D-20; class-map.md section 7; brownfield.md section 3.7)
+  summary: Looks and mechanics that repeat on two or more screens but are outside story 1.21's approved list stay on their screens: the white section boxes (`user-detail-section`, `settings-group`, `projects-form`, the Activity filters' `fieldset`, `users-scroll`, `projects-list`), the grey information boxes (`two-step-notice`, `invitation-notice`), the warning notes (`settings-note`, `projects-notice`), the failure blocks with Try again (`users-failure`, `projects-failure`, `project-page-failure`), the status lines with and without `tabIndex`, the account menu popover's item look, field labels, the `requestFocus` layout effect of seven Administration screens, and the field wiring that `Field` does not fit (Settings, the create-project form, Activity's dates, the members' select, the user detail's inputs, the two password fields with the rules list). Under standing rule 17, the next story that adds or changes a screen using one of them makes it shared, with the second use as its reason.
+  owner: a later story under standing rule 17 (the next to touch one of these screens).
+  Status: open, deferred (2026-12-12; D-7 and D-20 ruled (a), Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.21 whole-story review (2026-12-13)
+
+- source_spec: `_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/stories/11-whole-story-review-fixes.md` (review D5)
+  summary: A late copy result can overwrite a newer one: neither `InvitePanel.jsx`'s copy handler nor `ResetLinkPanel.jsx`'s `copyLink` guards against a stale attempt, so pressing Copy link twice can let the first `writeText`, settling after the second, show its result (Copied, or a failure that refocuses the field) over the newer one. `TwoStepSetup`'s `useCopy` keeps an attempt counter; the two panels should do the same. There since before story 1.21 (the story moved the clipboard call into `copyText` and kept the race).
+  owner: the next story that changes the invite panel or the reset link panel.
+  Status: open, deferred (2026-12-13; low, pre-existing; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/stories/11-whole-story-review-fixes.md` (review G6)
+  summary: No routinely run test checks what `src/theme/components.css` draws: outside the manual style capture, nothing asserts the focus outline and offset, the invalid field border, the busy cursor and fill, or hover, so deleting `.ui-focus-target:focus:not(:focus-visible){outline:none}` or changing `.ui-field-control[aria-invalid="true"]` passes `npm test` and the browser suite; the pairs test also accepts `ui-focus-ring` where `ui-focus-target` is meant. Add a few `toHaveCSS` or focus-ring assertions in one or two existing browser files.
+  owner: story 3.4 (its focus and look pass), or the next story that changes `components.css`.
+  Status: open, deferred (2026-12-13; medium; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/stories/11-whole-story-review-fixes.md` (review G4 (d))
+  summary: `expectSharedClasses` (`browser-tests/shared-classes.mjs`) does not check `<a>` links styled as buttons or `[role=button]` elements for `ui-button`; only the static pairs test covers the links that carry a screen class.
+  owner: the next story under standing rule 17 that adds a button-styled link.
+  Status: open, deferred (2026-12-13; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/stories/11-whole-story-review-fixes.md` (review G8)
+  summary: Smaller holes in `tests/shared-class-pairs.test.mjs`: spread props, a `class=` attribute and a lowercase `tabindex` are never read (none exists today, but nothing enforces it); contradicting variants (`ui-button-primary ui-button-secondary ui-button-danger` together) are not refused; a screen class with a run-time part glued to it is judged only through `OPEN_PLACES`; the import pattern `/(^|\/)ui\/\w+\.jsx$/` also matches a look-alike `ui/Field.jsx` in another folder.
+  owner: the next story that changes the pairs test.
+  Status: open, deferred (2026-12-13; low; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/stories/11-whole-story-review-fixes.md` (review G10)
+  summary: The entry-order case of `tests/style-tokens.test.mjs` reads only `main.jsx`'s own import lines: a JS module imported before `theme/tokens.css` (today `./admin/invitationAddress.js`) that pulled in a stylesheet would emit that CSS before `components.css` unnoticed. Require `tokens.css` to be the first import, or check that nothing imported before it brings in CSS.
+  owner: the next story that changes `main.jsx`'s imports or the style test.
+  Status: open, deferred (2026-12-13; low; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/stories/11-whole-story-review-fixes.md` (review G11)
+  summary: `tests/style-equivalence-comparers.test.mjs` pins none of these code paths, which exist and read correctly: in compare-dom, an element missing or extra (by count only), a changed tag, changed own text, a changed title or body class, a removed attribute, a leave-out actually honoured; in compare-computed, a path difference, a pseudo-element on one side only, a property missing on one side, a duplicate forced record. Add one fixture case for each.
+  owner: the next story that changes the equivalence comparers.
+  Status: open, deferred (2026-12-13; low; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/stories/11-whole-story-review-fixes.md` (review observation 7)
+  summary: Ten screen rules beat a `ui-` rule of the same specificity only because they load after `components.css`: `.activity-error`, `.settings-error`, `.project-members-error` and `.projects-field-error` against `.ui-field-error`; `.activity-note,.activity-hint` and `.settings-hint` against `.ui-field-hint`; `.reset-link-field` against `.ui-field-control`; `.signout-warning-cancel` against `.ui-button-quiet`; the small-screen dialog padding in `twoStepRequired.css` and `signin.css` against `.ui-dialog`. Correct today and guarded by the import-order case; raising each selector one step would remove the dependency.
+  owner: story 3.4 (which settles these residual looks).
+  Status: open, deferred (2026-12-13; no change needed now; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/stories/11-whole-story-review-fixes.md` (review observation 8)
+  summary: `site-studio/AGENTS.md` "Shared parts": the focus bullet calls `ui-focus-target` "the 4 px ring", but it is the 2 px ring at a 4 px offset; the first bullet's list of shared parts does not name `src/ui/focusable.js`. Correct the wording.
+  owner: the next story that edits `site-studio/AGENTS.md`'s "Shared parts".
+  Status: open, deferred (2026-12-13; low, agent-context wording; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/stories/11-whole-story-review-fixes.md` (its review, Blind Hunter 3 and the rulings audit's 10)
+  summary: A failed style capture still keeps a screenshot: `browser-tests/playwright.config.mjs` sets `screenshot: "only-on-failure"`, and the capture turns off only traces (review S3). A failing state's screenshot can show the values the capture masks in its files (the two-step key, the invite and reset links); they are throwaway local test values, written to the `--output` folder or the ignored `test-results/`. Add `screenshot: "off"` (and `video: "off"`) to the capture's `test.use`.
+  owner: the next story that changes the style capture.
+  Status: open, deferred (2026-12-13; low, beyond this round's rulings; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/stories/11-whole-story-review-fixes.md` (its review, Blind Hunter 9)
+  summary: `expectSharedClasses` judges `PanelDialog`'s panel (`[role=dialog]`, `ui-panel-raised`) but not its backdrop, a role-less `<div className="ui-dialog-backdrop ui-dialog-backdrop-dim">` (`src/ui/PanelDialog.jsx`), so dropping either backdrop class passes every helper call; only the pairs test's forwarding check (static) covers it. Judge a panel's backdrop by kind too.
+  owner: the next story that changes `browser-tests/shared-classes.mjs` (with G4 (d)).
+  Status: open, deferred (2026-12-13; low, beyond review G4 (c)'s ruling; Claude, accepted on Kevin's instruction).
+
+- source_spec: story 1.21 pull request 32 round 2 (`_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/stories/13-pull-request-32-round-2.md`)
+  summary: Once the session reads as signed in, the app preloads the sign-in page's code (`site-studio/src/main.jsx`, `preloadSignIn` and `loadSignIn`; through Vite's preload helper, a `<link rel="modulepreload">` for `SignInPage-*.js` and its dependencies, then `import()`). On WebKit under Playwright (the iPhone profile), when that request began before the window's load event and was held by a test, load never fired and `requestAnimationFrame` did not run until the request was released. Chromium was unaffected. For a later look: start the preload after load (or when idle). It is unshown whether a real slow network on Safari does the same, or how long a real user would wait. The preload is older than story 1.21: it came in with `293c007` (story 1.6 spec 7a1, 2026-11-27) and is at story 1.21's base `8edcf38`.
+  evidence: scratch runs in round 2, never committed. With load held open for 4 s by an image, `page.goto` timed out 3 of 3 on webkit-iphone, a click after `waitUntil: "commit"` hung 150 s 3 of 3, and a probe found no animation frame in 3 s while the code was held (`readyState` `interactive`). Chromium passed 3 of 3 with load firing at about 4.2 s. The test now holds the session read until load (round 2).
+  owner: a later story that changes how pages load their code; application change, Ask First.
+  Status: open, deferred (2026-12-14; unshown outside Playwright; orchestrator's ruling, Claude, accepted on Kevin's instruction).

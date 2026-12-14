@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { expectBackdropColours } from "./backdrop-helpers.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import { SECOND, setUpSecondServer } from "./project-test-helpers.mjs";
 import {
@@ -8,6 +9,7 @@ import {
   nextCode,
   turnOnThroughApi,
 } from "./two-step-helpers.mjs";
+import { expectSharedClasses } from "./shared-classes.mjs";
 
 // The set-up-only dialog and the two-step offer (story 1.11, spec 7; D-6, D-14, D-16, D-17, D-18;
 // criteria 8, 11 and 19; deferred row R19 in part), against the real built Worker. Real accounts on
@@ -47,33 +49,6 @@ const projectsHeading = (page) => page.getByRole("heading", { name: "Projects", 
 const STANDARD_EMPTY = "You have not been added to a project yet. Ask an administrator.";
 const PROJECTS_LOAD_FAILED = "The projects could not be loaded. Check the connection and try again.";
 const notice = (page) => page.getByRole("status").filter({ hasText: "Your password was reset by" });
-
-/**
- * The element's own background and its `::backdrop`'s, as `{ element, backdrop }` (story 1.20, D-12).
- * A `::backdrop` read that answers with the element's own padding is the element's style, not the
- * backdrop's (the element has padding, its backdrop has none), so it is read as "".
- */
-const BACKDROP_COLOUR = "rgb(238, 243, 241)";
-async function readBackdropColours(locator) {
-  return locator.evaluate((element) => {
-    const own = getComputedStyle(element);
-    const pseudo = getComputedStyle(element, "::backdrop");
-    return { element: own.backgroundColor, backdrop: pseudo.paddingTop === own.paddingTop ? "" : pseudo.backgroundColor };
-  });
-}
-
-/** Both colours are exactly #eef3f1; WebKit may answer "" for the `::backdrop`, and then only the element is asserted there, with a note on the test and in the output. */
-async function expectBackdropColours(page, locator) {
-  const read = await readBackdropColours(locator);
-  expect(read.element, "the dialog's own background").toBe(BACKDROP_COLOUR);
-  if (read.backdrop === "" && page.context().browser()?.browserType().name() === "webkit") {
-    const description = "WebKit ::backdrop read was empty or equal to the element's own style; only the element's colour asserted";
-    test.info().annotations.push({ type: "D-12", description });
-    console.log(`D-12: ${description}`);
-    return;
-  }
-  expect(read.backdrop, "the dialog's ::backdrop (\"\" = the read matched the element's own padding-top, so it was rejected)").toBe(BACKDROP_COLOUR);
-}
 
 /** The administrator's API, from a request context of its own (SECOND). */
 async function administratorApi(playwright, origin) {
@@ -259,6 +234,7 @@ test("Required at sign-in, Set up (criterion 11): signing in lands on the dialog
   await expect(dialog.getByText(LEAD, { exact: true })).toBeVisible();
   await expect(dialog.getByRole("heading", { name: DIALOG })).toBeFocused();
   await expectBackdropColours(page, dialog);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page, { within: "dialog.two-step-modal-backdrop" });
   // The projects page is beneath, hidden from assistive technology while the dialog is open.
   await expect(page.locator("#root h1")).toHaveText("Projects");
   // Nothing else is reachable: the page beneath is inert, Tab stays inside, Escape leaves it open.
@@ -390,6 +366,7 @@ test("Offer (criterion 8): after a two-step reset the next sign-in shows story 1
   await expect(heading).toBeVisible();
   await expect(heading).toBeFocused();
   await expect(page.getByRole("button", { name: "Set up two-step verification" })).toBeVisible();
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page, { within: "dialog.two-step-modal-backdrop" });
   await expectAccessible(page);
   await page.getByRole("button", { name: "Skip for now" }).click();
   await expect(heading).toHaveCount(0);
@@ -707,4 +684,97 @@ test("Required and off in My account (D-18): the chip says Required but not set 
   await expect(section.locator(".two-step-chip-line")).toHaveText("Two-step verification: Required but not set up");
   await expect(section.getByText(REQUIRED_LINE, { exact: true })).toBeVisible();
   await expectAccessible(page, '[data-testid="two-step-section"]');
+});
+
+// ---------------------------------------------------------------------------------------------
+// Story 1.21, spec 4 (D-16; criterion 20): the offer's and the set-up-only dialog's trap, focus
+// brought back and focus on opening, added before their shell moves into the shared ModalDialog.
+// Passing on the unchanged tree.
+
+test("Story 1.21 spec 4: the offer, Tab from the last item goes to the first and Shift+Tab from the first to the last, Escape leaves it open, and with focus blurred to the body Tab goes to the first item and Shift+Tab to the last", async ({ page, playwright }, testInfo) => {
+  const server = servers(testInfo)[1];
+  const account = await newAccount(playwright, server.origin, testInfo, "d16offer", "Ona Offertrap", { twoStep: true });
+  await asAdministrator(playwright, server.origin, (admin) => admin.resetTwoStep(account.email));
+  await signInOnPage(page, server.origin, account.email, PASSWORD);
+  const offer = page.getByTestId("two-step-offer");
+  await expect(offer).toBeVisible();
+  await expect(page.getByRole("heading", { name: OFFER })).toBeFocused();
+  const first = offer.getByRole("button", { name: "Set up two-step verification" });
+  const last = offer.getByRole("button", { name: "Skip for now" });
+  // Tab from the last item wraps to the first, Shift+Tab from the first to the last.
+  await last.focus();
+  await expect(last).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(first).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(last).toBeFocused();
+  // Escape leaves it open, with focus where it was.
+  await page.keyboard.press("Escape");
+  await expect(offer).toBeVisible();
+  await expect(last).toBeFocused();
+  // Focus on the body (the page beneath is inert): Tab brings it to the first item, Shift+Tab to the last.
+  await page.evaluate(() => document.activeElement?.blur());
+  expect(await page.evaluate(() => document.activeElement === document.body), "focus is on the body").toBe(true);
+  await page.keyboard.press("Tab");
+  await expect(first).toBeFocused();
+  await page.evaluate(() => document.activeElement?.blur());
+  expect(await page.evaluate(() => document.activeElement === document.body), "focus is on the body again").toBe(true);
+  await page.keyboard.press("Shift+Tab");
+  await expect(last).toBeFocused();
+  await last.click();
+  await expect(offer).toHaveCount(0);
+});
+
+test("Story 1.21 spec 4: the set-up-only dialog, with focus blurred to the body Tab goes to the first item and Shift+Tab to the last", async ({ page, playwright }, testInfo) => {
+  const server = servers(testInfo)[1];
+  const account = await newAccount(playwright, server.origin, testInfo, "d16required", "Rex Requiredtrap");
+  await asAdministrator(playwright, server.origin, (admin) => admin.require(account.email, true));
+  await signInOnPage(page, server.origin, account.email, PASSWORD);
+  const dialog = setupDialog(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: DIALOG })).toBeFocused();
+  // Step 1 of the set-up: the password is the first item, the dialog's own Sign out the last.
+  const first = dialog.getByLabel("Password", { exact: true });
+  const last = dialog.getByRole("button", { name: "Sign out" });
+  await expect(first).toBeVisible();
+  await page.evaluate(() => document.activeElement?.blur());
+  expect(await page.evaluate(() => document.activeElement === document.body), "focus is on the body").toBe(true);
+  await page.keyboard.press("Tab");
+  await expect(first).toBeFocused();
+  await page.evaluate(() => document.activeElement?.blur());
+  expect(await page.evaluate(() => document.activeElement === document.body), "focus is on the body again").toBe(true);
+  await page.keyboard.press("Shift+Tab");
+  await expect(last).toBeFocused();
+});
+
+test("Story 1.21 spec 4: the set-up-only dialog opening over My account and over the invite panel puts focus on its heading", async ({ page, playwright }, testInfo) => {
+  const server = servers(testInfo)[1];
+  const account = await newAccount(playwright, server.origin, testInfo, "d16heading", "Hana Headingfocus", { role: "administrator" });
+  await signInThroughApi(page, server.origin, account);
+  await page.goto(`${server.origin}/administration/users`);
+  await expect(page.getByTestId("account-name")).toHaveText(account.name);
+  const dialog = setupDialog(page);
+
+  // Over My account: the refused Save name opens it, My account closes, focus goes to its heading.
+  const myAccount = await openMyAccount(page);
+  await myAccount.getByLabel("Name", { exact: true }).fill("A name typed and not yet saved");
+  await asAdministrator(playwright, server.origin, (admin) => admin.require(account.email, true));
+  await myAccount.getByRole("button", { name: "Save name" }).click();
+  await expect(dialog).toBeVisible();
+  await expect(myAccount).toHaveCount(0);
+  await expect(dialog.getByRole("heading", { name: DIALOG })).toBeFocused();
+  await completeSetup(page, PASSWORD);
+  await expect(dialog).toHaveCount(0);
+
+  // Over the invite panel: the refused Create invitation opens it, the panel closes, focus goes to its heading.
+  await page.getByRole("button", { name: "Invite a person" }).click();
+  const panel = page.getByRole("dialog", { name: "Invite a person" });
+  await expect(panel.getByLabel("Email")).toBeFocused();
+  await panel.getByLabel("Email").fill(emailFor("d16headinginvitee", testInfo));
+  await panel.getByLabel("Name", { exact: true }).fill("Ines Invitee");
+  await asAdministrator(playwright, server.origin, (admin) => admin.resetTwoStep(account.email));
+  await panel.getByRole("button", { name: "Create invitation" }).click();
+  await expect(dialog).toBeVisible();
+  await expect(page.locator(".invite-panel")).toHaveCount(0);
+  await expect(dialog.getByRole("heading", { name: DIALOG })).toBeFocused();
 });

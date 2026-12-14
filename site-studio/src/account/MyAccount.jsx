@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Warning, X } from '@phosphor-icons/react';
 import { normaliseCode } from '../../shared/twoStep.ts';
 import { readSession } from '../admin/setupState.js';
-import { openLayer } from '../modalLayer.js';
+import { PanelDialog } from '../ui/PanelDialog.jsx';
 import { TWO_STEP_DIALOG_OPENED_EVENT } from '../twoStepRequired.js';
 import { ruleItems } from '../admin/invitationRules.js';
 import TwoStepSetup, { Alert, CodeField, Heading, PasswordField, RecoveryCodes } from './TwoStepSetup.jsx';
@@ -22,6 +22,8 @@ import {
   signOutOthers,
   signedOutOthersLine,
 } from './accountClient.js';
+import { Field } from '../ui/Field.jsx';
+import { useFocusOnMount } from '../ui/useFocusOnMount.js';
 import './account.css';
 
 // My account (S-29; story 1.5, spec 7, D-1; story 1.6, spec 6, D-18): a dialog from the account
@@ -34,7 +36,6 @@ import './account.css';
 // Known limit (story 1.5, finding 33, ruled): when fresh codes are made in two tabs, the tab whose set
 // was replaced keeps showing its codes until closed; the dialog does not read again on focus.
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), [tabindex]:not([tabindex="-1"])';
 const QUIET = { message: '', at: 0 };
 // The two-step views that the resume after a same-account sign-in in place leaves on screen: what
 // they hold (a key being set up, a typed password, codes not yet saved) is the person's (spec 7a2).
@@ -62,7 +63,7 @@ function StateChip({ on, required = false }) {
   else if (kind === 'required') shape = <Warning size={16} weight="fill" aria-hidden="true" data-shape="warning"/>;
   else shape = <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="2"/></svg>;
   return (
-    <span className={`two-step-chip two-step-chip-${kind}`} data-testid="two-step-chip" data-state={kind}>
+    <span className={`ui-chip two-step-chip two-step-chip-${kind}`} data-testid="two-step-chip" data-state={kind}>
       {shape}{kind === 'on' ? 'On' : kind === 'required' ? REQUIRED_CHIP : 'Off'}
     </span>
   );
@@ -70,7 +71,7 @@ function StateChip({ on, required = false }) {
 
 /** A field's message under it, named by the field's `aria-describedby`. */
 function FieldError({ id, error }) {
-  return error ? <p id={id} className="two-step-field-error">{error}</p> : null;
+  return error ? <p id={id} className="ui-field-error two-step-field-error">{error}</p> : null;
 }
 
 /**
@@ -81,7 +82,7 @@ function StatusLine({ status, focusOnShow = false, testId }) {
   const ref = useRef(null);
   useLayoutEffect(() => { if (focusOnShow && status.message) ref.current?.focus(); }, [status, focusOnShow]);
   return (
-    <p ref={ref} tabIndex={-1} role="status" className="account-status" data-testid={testId}>{status.message}</p>
+    <p ref={ref} tabIndex={-1} role="status" className="ui-focus-target account-status" data-testid={testId}>{status.message}</p>
   );
 }
 
@@ -199,13 +200,13 @@ function ProfileSection({ account, headingRef, onSaved, onSessionLost, onWrongAc
   const unsavedId = `${fieldId}-unsaved`;
   return (
     <section className="account-section" data-testid="account-profile" aria-labelledby={headingId}>
-      <h3 id={headingId} ref={headingRef} tabIndex={-1} className="two-step-section-heading">Profile</h3>
+      <h3 id={headingId} ref={headingRef} tabIndex={-1} className="ui-focus-target two-step-section-heading">Profile</h3>
       <Alert alert={alert}/>
       <form className="two-step-form" noValidate onSubmit={submit}>
-        <div className="two-step-field">
+        <div className="ui-field two-step-field">
           <label htmlFor={fieldId}>Name</label>
           <input
-            id={fieldId} ref={fieldRef} type="text" autoComplete="name" value={name}
+            id={fieldId} ref={fieldRef} className="ui-field-control" type="text" autoComplete="name" value={name}
             onChange={(event) => { setName(event.target.value); setError(''); setStatus(QUIET); }}
             aria-invalid={error ? true : undefined}
             aria-describedby={[error ? errorId : null, held !== null ? unsavedId : null, hintId].filter(Boolean).join(' ')}
@@ -213,20 +214,20 @@ function ProfileSection({ account, headingRef, onSaved, onSessionLost, onWrongAc
           {held !== null && (
             <div className="account-unsaved-row">
               <p id={unsavedId} className="account-unsaved" data-testid="account-name-unsaved"><UnsavedShape/>{NOT_SAVED}</p>
-              <button type="button" className="two-step-secondary" onClick={discard}>Discard change</button>
+              <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={discard}>Discard change</button>
             </div>
           )}
-          <p id={hintId} className="two-step-hint">{ACCOUNT_MESSAGES.nameHint}</p>
+          <p id={hintId} className="ui-field-hint two-step-hint">{ACCOUNT_MESSAGES.nameHint}</p>
           <FieldError id={errorId} error={error}/>
         </div>
         <div className="two-step-row">
-          <button type="submit" className="two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Saving…' : 'Save name'}</button>
+          <button type="submit" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Saving…' : 'Save name'}</button>
         </div>
         <StatusLine status={status} testId="account-name-status"/>
       </form>
       <div className="account-email">
         <p className="two-step-text" data-testid="account-email">Email: {account.email}</p>
-        <p className="two-step-hint">{ACCOUNT_MESSAGES.emailNote}</p>
+        <p className="ui-field-hint two-step-hint">{ACCOUNT_MESSAGES.emailNote}</p>
       </div>
     </section>
   );
@@ -243,18 +244,12 @@ function RuleIcon({ met }) {
 
 /** One of the password form's fields. */
 function SecretField({ id, label, autoComplete, value, onChange, error, inputRef, describedBy }) {
-  const errorId = `${id}-error`;
   return (
-    <div className="two-step-field">
-      <label htmlFor={id}>{label}</label>
-      <input
-        id={id} ref={inputRef} type="password" autoComplete={autoComplete} value={value}
-        onChange={(event) => onChange(event.target.value)}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={[error ? errorId : null, describedBy].filter(Boolean).join(' ') || undefined}
-      />
-      <FieldError id={errorId} error={error}/>
-    </div>
+    <Field
+      id={id} label={label} inputRef={inputRef} type="password" autoComplete={autoComplete} value={value}
+      onChange={(event) => onChange(event.target.value)}
+      error={error} describedBy={describedBy} className="two-step-field" errorClassName="two-step-field-error"
+    />
   );
 }
 
@@ -344,7 +339,7 @@ function PasswordSection({ account, onChanged, onUnsettled, onSessionLost, onWro
 
   return (
     <section className="account-section" data-testid="account-password" aria-labelledby={headingId}>
-      <h3 id={headingId} tabIndex={-1} className="two-step-section-heading">Password</h3>
+      <h3 id={headingId} tabIndex={-1} className="ui-focus-target two-step-section-heading">Password</h3>
       <p className="two-step-text">{ACCOUNT_MESSAGES.passwordIntro}</p>
       <Alert alert={alert}/>
       <form className="two-step-form" noValidate onSubmit={submit} data-testid="account-password-form">
@@ -373,7 +368,7 @@ function PasswordSection({ account, onChanged, onUnsettled, onSessionLost, onWro
           value={values.newPasswordAgain} onChange={change('newPasswordAgain')} error={errors.newPasswordAgain} inputRef={refs.newPasswordAgain}
         />
         <div className="two-step-row">
-          <button type="submit" className="two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Changing…' : 'Change password'}</button>
+          <button type="submit" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Changing…' : 'Change password'}</button>
         </div>
         <StatusLine status={status} testId="account-password-status"/>
       </form>
@@ -384,7 +379,7 @@ function PasswordSection({ account, onChanged, onUnsettled, onSessionLost, onWro
 /** "This device": a filled dot and the label (standing rule 3). */
 function ThisDeviceChip() {
   return (
-    <span className="account-chip" data-testid="account-this-device">
+    <span className="ui-chip account-chip" data-testid="account-this-device">
       <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="currentColor"/></svg>
       {ACCOUNT_MESSAGES.thisDevice}
     </span>
@@ -446,7 +441,7 @@ function SessionsSection({ account, onChanged, onUnsettled, onSessionLost, onWro
 
   return (
     <section className="account-section" data-testid="account-sessions-section" aria-labelledby={headingId}>
-      <h3 id={headingId} tabIndex={-1} className="two-step-section-heading">Where you&apos;re signed in</h3>
+      <h3 id={headingId} tabIndex={-1} className="ui-focus-target two-step-section-heading">Where you&apos;re signed in</h3>
       <Alert alert={alert}/>
       <ul className="account-sessions" data-testid="account-sessions">
         {account.sessions.map((session, index) => (
@@ -463,7 +458,7 @@ function SessionsSection({ account, onChanged, onUnsettled, onSessionLost, onWro
       </ul>
       {others ? (
         <div className="two-step-row">
-          <button type="button" className="two-step-secondary" onClick={signOutElsewhere} aria-disabled={sending ? true : undefined}>
+          <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={signOutElsewhere} aria-disabled={sending ? true : undefined}>
             {sending ? 'Signing out…' : 'Sign out everywhere else'}
           </button>
         </div>
@@ -477,14 +472,13 @@ function SessionsSection({ account, onChanged, onUnsettled, onSessionLost, onWro
 
 /** "Make fresh recovery codes": the password and a current code (CAP-13). */
 function FreshCodesForm({ email, onCodes, onCancel, onSessionLost, onBusy }) {
-  const passwordRef = useRef(null);
+  const passwordRef = useFocusOnMount();
   const codeRef = useRef(null);
   const [values, setValues] = useState({ password: '', code: '' });
   const [errors, setErrors] = useState({});
   const [alert, setAlert] = useState(QUIET);
   const [sending, setSending] = useState(false);
   const inFlight = useRef(false);
-  useLayoutEffect(() => { passwordRef.current?.focus(); }, []);
 
   const change = (field) => (value) => {
     setValues((current) => ({ ...current, [field]: value }));
@@ -532,7 +526,7 @@ function FreshCodesForm({ email, onCodes, onCancel, onSessionLost, onBusy }) {
 
   return (
     <div className="two-step-step" data-step="fresh">
-      <Heading level={4} className="two-step-heading">Make fresh recovery codes</Heading>
+      <Heading level={4} className="ui-focus-target two-step-heading">Make fresh recovery codes</Heading>
       <p className="two-step-text">Your current recovery codes stop working.</p>
       <Alert alert={alert}/>
       <form className="two-step-form" noValidate onSubmit={submit}>
@@ -540,9 +534,9 @@ function FreshCodesForm({ email, onCodes, onCancel, onSessionLost, onBusy }) {
         <PasswordField id="two-step-fresh-password" value={values.password} onChange={change('password')} error={errors.password} inputRef={passwordRef}/>
         <CodeField id="two-step-fresh-code" value={values.code} onChange={change('code')} error={errors.code} inputRef={codeRef}/>
         <div className="two-step-row">
-          <button type="submit" className="two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Making codes…' : 'Make fresh codes'}</button>
+          <button type="submit" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Making codes…' : 'Make fresh codes'}</button>
           {/* Nothing while the request is in flight: leaving would lose codes the server made. */}
-          <button type="button" className="two-step-secondary" onClick={() => { if (!inFlight.current) onCancel(); }} aria-disabled={sending ? true : undefined}>Cancel</button>
+          <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={() => { if (!inFlight.current) onCancel(); }} aria-disabled={sending ? true : undefined}>Cancel</button>
         </div>
       </form>
     </div>
@@ -551,13 +545,12 @@ function FreshCodesForm({ email, onCodes, onCancel, onSessionLost, onBusy }) {
 
 /** "Turn off two-step verification": the password (CAP-7). */
 function TurnOffForm({ email, onOff, onCancel, onSessionLost, onBusy }) {
-  const passwordRef = useRef(null);
+  const passwordRef = useFocusOnMount();
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [alert, setAlert] = useState(QUIET);
   const [sending, setSending] = useState(false);
   const inFlight = useRef(false);
-  useLayoutEffect(() => { passwordRef.current?.focus(); }, []);
 
   async function submit(event) {
     event.preventDefault();
@@ -598,17 +591,17 @@ function TurnOffForm({ email, onOff, onCancel, onSessionLost, onBusy }) {
 
   return (
     <div className="two-step-step" data-step="turn-off">
-      <Heading level={4} className="two-step-heading">Turn off two-step verification</Heading>
+      <Heading level={4} className="ui-focus-target two-step-heading">Turn off two-step verification</Heading>
       <p className="two-step-text">Signing in will need only your password, and your recovery codes stop working.</p>
       <Alert alert={alert}/>
       <form className="two-step-form" noValidate onSubmit={submit}>
         <input type="email" name="username" autoComplete="username" value={email} readOnly hidden/>
         <PasswordField id="two-step-off-password" value={password} onChange={(value) => { setPassword(value); setError(''); }} error={error} inputRef={passwordRef}/>
         <div className="two-step-row">
-          <button type="submit" className="two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Turning off…' : 'Turn off'}</button>
+          <button type="submit" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" aria-disabled={sending ? true : undefined}>{sending ? 'Turning off…' : 'Turn off'}</button>
           {/* Nothing while the request is in flight: the overview would show On and then change
               when the request turns it off (pull request 13, review round 1). */}
-          <button type="button" className="two-step-secondary" onClick={() => { if (!inFlight.current) onCancel(); }} aria-disabled={sending ? true : undefined}>Cancel</button>
+          <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={() => { if (!inFlight.current) onCancel(); }} aria-disabled={sending ? true : undefined}>Cancel</button>
         </div>
       </form>
     </div>
@@ -637,7 +630,7 @@ function Overview({ state, notice, onTurnOn, onFresh, onTurnOff }) {
             After your password, signing in will also ask for a code from an authenticator app on your phone, so a stolen password alone is not enough.
           </p>
           <div className="two-step-row">
-            <button type="button" className="two-step-button" onClick={onTurnOn}>Turn on two-step verification</button>
+            <button type="button" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" onClick={onTurnOn}>Turn on two-step verification</button>
           </div>
         </>
       )}
@@ -645,8 +638,8 @@ function Overview({ state, notice, onTurnOn, onFresh, onTurnOff }) {
         <>
           <p className="two-step-text" data-testid="two-step-count">{recoveryCodesLeftLine(recoveryCodesRemaining, availability)}</p>
           <div className="two-step-row">
-            {availability === 'available' && <button type="button" className="two-step-secondary" onClick={onFresh}>Make fresh recovery codes</button>}
-            <button type="button" className="two-step-secondary" onClick={onTurnOff}>Turn off two-step verification</button>
+            {availability === 'available' && <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={onFresh}>Make fresh recovery codes</button>}
+            <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={onTurnOff}>Turn off two-step verification</button>
           </div>
         </>
       )}
@@ -667,8 +660,9 @@ function Overview({ state, notice, onTurnOn, onFresh, onTurnOff }) {
 export default function MyAccount({ accountId: pageAccountId = null, onClose, onSessionLost, onAccountChanged, onSessionChanging, onSessionRotated, pendingInput }) {
   const headingId = useId();
   const sectionId = useId();
-  const dialog = useRef(null);
-  const dialogHeading = useRef(null);
+  // Focus moves into the dialog in the same task that shows it (useFocusOnMount's layout effect):
+  // the dialog appears after its code has loaded, not straight from the click.
+  const dialogHeading = useFocusOnMount();
   const sectionHeading = useRef(null);
   const firstSection = useRef(null);
   // The two-step section's view: 'loading', 'failed', 'overview', 'setup', 'fresh', 'codes' or 'off'.
@@ -845,9 +839,6 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
     refreshAccount();
   }, [refreshAccount]);
 
-  // Focus moves into the dialog in the same task that shows it (a layout effect): the dialog
-  // appears after its code has loaded, not straight from the click.
-  useLayoutEffect(() => { dialogHeading.current?.focus(); }, []);
   useEffect(() => { load(); }, [load]);
   // Try again after a failed first read: the first section's heading takes focus as it is drawn.
   useLayoutEffect(() => {
@@ -857,49 +848,13 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
     }
   });
 
-  // The dialog stack (story 1.6, spec 7a1, D-10): the key handler below acts only while My account
-  // is the top dialog, so the session-ended dialog opened over it takes Tab and Escape; when that
-  // dialog closes after a sign-in as the same account, My account reads its data again, keeping a
-  // two-step step or codes on screen as they were (spec 7a2, settling spec 7a1's resume).
-  const layer = useRef(null);
+  // The dialog stack (story 1.6, spec 7a1, D-10) is the shell's (src/ui/PanelDialog.jsx): it acts on
+  // keys only while My account is the top dialog, so the session-ended dialog opened over it takes
+  // Tab and Escape; when that dialog closes after a sign-in as the same account, the shell calls
+  // `onResume`, and My account reads its data again, keeping a two-step step or codes on screen as
+  // they were (spec 7a2, settling spec 7a1's resume).
   const loadNow = useRef(load);
   loadNow.current = load;
-  useLayoutEffect(() => {
-    layer.current = openLayer({ element: dialog.current, onResume: () => { loadNow.current({ keepView: true }); } });
-    return () => {
-      layer.current?.close();
-      layer.current = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    function keydown(event) {
-      if (layer.current && !layer.current.isTop()) return;
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        close();
-        return;
-      }
-      if (event.key !== 'Tab' || !dialog.current) return;
-      const items = [...dialog.current.querySelectorAll(FOCUSABLE)].filter((element) => element.offsetParent !== null || element === document.activeElement);
-      if (items.length === 0) return;
-      const first = items[0];
-      const last = items[items.length - 1];
-      const active = document.activeElement;
-      const inside = dialog.current.contains(active);
-      // Focus on something that is not in the Tab order, such as the dialog's heading, which takes
-      // focus on opening and comes before every item: Shift+Tab from before the first item, or Tab
-      // from after the last, would leave the dialog (pull request 13, review round 2).
-      const outOfOrder = inside && !items.includes(active);
-      const beforeFirst = outOfOrder && Boolean(first.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_PRECEDING);
-      const afterLast = outOfOrder && Boolean(last.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING);
-      if (event.shiftKey && (active === first || !inside || beforeFirst)) { event.preventDefault(); last.focus(); }
-      else if (!event.shiftKey && (active === last || !inside || afterLast)) { event.preventDefault(); first.focus(); }
-    }
-    document.addEventListener('keydown', keydown, true);
-    return () => document.removeEventListener('keydown', keydown, true);
-  }, [close]);
 
   /** Back to the overview after a change or a cancel: everything is read again. */
   function backToOverview(nextNotice = '') {
@@ -939,7 +894,7 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
     <>
       <p className="two-step-text" data-testid="two-step-load-failed">{failedLine || ACCOUNT_MESSAGES.loadFailed}</p>
       <div className="two-step-row">
-        <button type="button" className="two-step-button" onClick={retry} aria-disabled={retrying ? true : undefined}>Try again</button>
+        <button type="button" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" onClick={retry} aria-disabled={retrying ? true : undefined}>Try again</button>
       </div>
     </>
   );
@@ -987,7 +942,7 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
           onSessionChanging={sessionChanging} onBusy={onBusy}
         />
         <section className="two-step-section" data-testid="two-step-section" aria-labelledby={sectionId} aria-busy={view === 'loading' ? true : undefined}>
-          <h3 id={sectionId} ref={sectionHeading} tabIndex={-1} className="two-step-section-heading">Two-step verification</h3>
+          <h3 id={sectionId} ref={sectionHeading} tabIndex={-1} className="ui-focus-target two-step-section-heading">Two-step verification</h3>
           {body}
         </section>
         <SessionsSection
@@ -1002,15 +957,16 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
   return createPortal(
     // A press on the backdrop does not close the dialog (Escape and Close do, as the spec rules,
     // except while a request is in flight).
-    <div className="my-account-backdrop">
-      <div ref={dialog} className="my-account-panel" role="dialog" aria-modal="true" aria-labelledby={headingId}>
-        <div className="my-account-header">
-          <h2 id={headingId} ref={dialogHeading} tabIndex={-1}>My account</h2>
-          <button type="button" className="my-account-close" onClick={close} aria-disabled={busy ? true : undefined}><X size={18} aria-hidden="true"/>Close</button>
-        </div>
-        {content}
+    <PanelDialog
+      className="my-account-backdrop" panelClassName="my-account-panel" labelledBy={headingId}
+      onRequestClose={close} onResume={() => { loadNow.current({ keepView: true }); }}
+    >
+      <div className="my-account-header">
+        <h2 id={headingId} ref={dialogHeading} tabIndex={-1} className="ui-focus-target">My account</h2>
+        <button type="button" className="ui-button ui-button-quiet my-account-close" onClick={close} aria-disabled={busy ? true : undefined}><X size={18} aria-hidden="true"/>Close</button>
       </div>
-    </div>,
+      {content}
+    </PanelDialog>,
     document.body,
   );
 }

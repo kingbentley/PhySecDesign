@@ -5,11 +5,10 @@
 .account-trigger[aria-expanded=true]{border-color:var(--color-accent)}
 .account-trigger svg{color:var(--color-accent)}
 .account-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.account-trigger:focus-visible,.account-signout:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
 .account-panel{position:absolute;right:0;top:calc(100% + 8px);z-index:var(--layer-menu);width:280px;max-width:calc(100vw - 24px);padding:14px;display:flex;flex-direction:column;gap:8px;background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-md);box-shadow:var(--shadow-menu);white-space:normal;color:var(--color-text)}
 .account-caption{font-size:var(--text-xs);color:var(--color-text-muted)}
 .account-full-name{font-size:15px;font-weight:650;overflow-wrap:anywhere}
-.account-error{padding:8px 10px;border:2px solid var(--color-danger);border-radius:var(--radius);background:var(--color-danger-soft);color:var(--color-danger-text);font-size:var(--text-sm);font-weight:600}
+.account-error{padding:8px 10px;font-size:var(--text-sm)}
 .account-signout{display:inline-flex;align-items:center;gap:8px;min-height:var(--target-desktop);padding:0 10px;margin-top:4px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-sm);color:var(--color-text);font-size:var(--text-sm);font-weight:600}
 .account-signout:hover{background:var(--color-accent-tint)}
 .account-signout[aria-disabled=true]{cursor:progress}
@@ -17,7 +16,6 @@
 .account-item{display:inline-flex;align-items:center;gap:8px;min-height:var(--target-desktop);padding:0 10px;margin-top:4px;border:1px solid var(--color-border-subtle);border-radius:var(--radius-sm);color:var(--color-text);font-size:var(--text-sm);font-weight:600}
 .account-item svg{color:var(--color-accent)}
 .account-item:hover{background:var(--color-accent-tint)}
-.account-item:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
 /* Story 1.7: "Projects", a link drawn as the other items; the current page's is marked. */
 a.account-item{text-decoration:none}
 a.account-item[aria-current=page]{border-color:var(--color-accent);background:var(--color-accent-tint)}
@@ -36,17 +34,11 @@ a.account-item[aria-current=page]{border-color:var(--color-accent);background:va
    menu and in the session-ended dialog. */
 .signout-warning{display:flex;flex-direction:column;gap:8px;margin-top:4px;padding:12px;border:2px solid var(--color-warning);border-radius:var(--radius);background:var(--color-warning-soft);color:var(--color-text);white-space:normal}
 .signout-warning-heading{margin:0;font-size:15px;font-weight:700;line-height:1.3}
-.signout-warning-heading:focus{outline:none}
-.signout-warning-heading:focus-visible{outline:var(--focus-ring);outline-offset:3px}
+.account-panel .signout-warning-heading:focus-visible{outline-offset:3px}
 .signout-warning-text{margin:0;font-size:var(--text-sm);line-height:1.45;color:var(--color-text-secondary)}
 .signout-warning-actions{display:flex;flex-wrap:wrap;gap:8px}
-.signout-warning-confirm,.signout-warning-cancel{display:inline-flex;align-items:center;justify-content:center;min-height:var(--target-desktop);padding:0 12px;border-radius:var(--radius-sm);font-size:var(--text-sm);font-weight:700}
+.signout-warning-confirm,.signout-warning-cancel{justify-content:center;min-height:var(--target-desktop);padding:0 12px;font-size:var(--text-sm);font-weight:700}
 /* Removing the input is the destructive choice: red, unlike the app's teal actions. */
-.signout-warning-confirm{border:0;background:var(--color-danger);color:var(--color-surface)}
-.signout-warning-confirm:hover{background:var(--color-danger-hover)}
-.signout-warning-cancel{border:1px solid var(--color-control-border);background:var(--color-surface);color:var(--color-text)}
-.signout-warning-cancel:hover{background:var(--color-accent-soft)}
-.signout-warning button:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
 .signin-dialog .signout-warning{margin-top:8px;text-align:left}
 .signin-dialog .signout-warning-heading{font-size:17px}
 .signin-dialog .signout-warning-text{font-size:15px}
@@ -56,12 +48,7 @@ a.account-item[aria-current=page]{border-color:var(--color-accent);background:va
 .pending-notice{flex-shrink:0;display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;padding:8px 22px;border-bottom:1px solid var(--color-border);background:var(--color-accent-softer);color:var(--color-text);font-size:var(--text-base)}
 .pending-notice-text{margin:0;font-weight:600}
 .pending-notice-actions{display:flex;flex-wrap:wrap;gap:8px}
-.pending-notice-review,.pending-notice-discard{display:inline-flex;align-items:center;justify-content:center;min-height:var(--target-desktop);padding:0 14px;border-radius:var(--radius-sm);font-size:var(--text-sm);font-weight:700}
-.pending-notice-review{border:0;background:var(--color-accent);color:var(--color-surface)}
-.pending-notice-review:hover{background:var(--color-accent-hover)}
-.pending-notice-discard{border:1px solid var(--color-accent);background:var(--color-surface);color:var(--color-accent-text)}
-.pending-notice-discard:hover{background:var(--color-accent-soft)}
-.pending-notice button:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset)}
+.pending-notice-review,.pending-notice-discard{min-height:var(--target-desktop);padding:0 14px;font-size:var(--text-sm)}
 @media(max-width:850px){
  .signout-warning-confirm,.signout-warning-cancel,.pending-notice-review,.pending-notice-discard{min-height:var(--target-field)}
  .pending-notice{padding:8px 16px}
