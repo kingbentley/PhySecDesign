@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-21-shared-classes-and-components-for-the-app-s-screens
-status: frozen 2026-12-12, on the rulings of D-1 to D-22 (all option (a)): D-3, D-8, D-9, D-10, D-11, D-21 and D-22 Kevin's ("Yes, all (a)", 2026-12-12), the rest Claude, accepted on Kevin's instruction, 2026-12-12; spec review applied (review-spec.md); ready for bmad-build
+status: done (built in specs 1 to 10, with fix specs 11 to 13, merged into develop by pull request 32 on 2026-12-14 after a whole-story review and two pull request rounds); frozen 2026-12-12, on the rulings of D-1 to D-22 (all option (a)): D-3, D-8, D-9, D-10, D-11, D-21 and D-22 Kevin's ("Yes, all (a)", 2026-12-12), the rest Claude, accepted on Kevin's instruction, 2026-12-12; spec review applied (review-spec.md); ready for bmad-build
 companions:
   - acceptance-trace.md
   - brownfield.md
