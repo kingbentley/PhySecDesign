@@ -1,7 +1,9 @@
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readdirSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import { invitePanel, openInvitePanel } from "./invite-helpers.mjs";
@@ -45,6 +47,9 @@ import { SIGN_IN_ADMIN, accountThroughApi, completeSetupThroughApi } from "./two
 
 test.skip(!process.env.STYLE_CAPTURE_OUT || Boolean(process.env.CI), "style capture runs only when asked, never in CI (story 1.20, D-11; story 1.21, deferred I10)");
 test.skip(({ browserName }) => browserName !== "chromium", "the style capture runs in desktop Chromium only (story 1.20, D-11)");
+
+// No trace: a trace would hold the capture's pages, requests and typed values, and the capture needs none.
+test.use({ trace: "off" });
 
 // Serial and in order: the first test needs the project's own server fresh (set-up still open), and
 // the later ones build on the accounts the earlier ones made. The forced states make a capture of a
@@ -974,9 +979,43 @@ function captureFor(page, stylesheets) {
   };
 }
 
+/**
+ * The capture writes pages' text (names, emails, masked values) into the folder, so a folder inside the
+ * repository must be one git ignores: refused before anything is written. A folder outside the repository
+ * is allowed. Paths are compared without regard to case on Windows. If git cannot answer (not installed,
+ * not on the PATH), the repository is taken to be the folder two levels above this file, and any folder
+ * inside it is refused, since whether git ignores it cannot be asked.
+ */
+function refuseTrackedFolder(folder) {
+  const here = dirname(fileURLToPath(import.meta.url));
+  let top;
+  let gitAnswered = true;
+  try {
+    top = resolve(execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: dirname(here), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim());
+  } catch {
+    gitAnswered = false;
+    top = resolve(here, "..", "..");
+  }
+  const fold = (path) => (process.platform === "win32" ? path.toLowerCase() : path);
+  const inside = relative(fold(top), fold(folder));
+  if (inside === ".." || inside.startsWith("../") || inside.startsWith("..\\") || isAbsolute(inside)) return;
+  if (!gitAnswered) {
+    throw new Error(`STYLE_CAPTURE_OUT ${folder} is inside the repository (${top}) and git could not be asked whether it ignores it: use a folder outside the repository. Nothing was written.`);
+  }
+  // every file kind the capture writes must be ignored there (a folder pattern ignores them all)
+  for (const name of ["a.json", "a.dom.json", "a.aria.yml", "a.forced.json"]) {
+    try {
+      execFileSync("git", ["check-ignore", "-q", join(folder, name)], { cwd: top, stdio: "ignore" });
+    } catch {
+      throw new Error(`STYLE_CAPTURE_OUT ${folder} is inside the repository and git does not ignore it: the capture's files would be committed by mistake. Use a folder outside the repository or an ignored one. Nothing was written.`);
+    }
+  }
+}
+
 // Deferred I5: a capture writes into an empty folder only. A folder with anything in it (an earlier run, a
 // stopped run's files) would mix two runs, so the capture fails before the first state, naming it.
 test.beforeAll(() => {
+  if (OUT) refuseTrackedFolder(OUT);
   if (OUT && existsSync(OUT) && readdirSync(OUT).length > 0) {
     throw new Error(`STYLE_CAPTURE_OUT ${OUT} is not empty: the capture needs an empty folder, so a stopped or earlier run's files are never mixed with this one. Nothing was written.`);
   }

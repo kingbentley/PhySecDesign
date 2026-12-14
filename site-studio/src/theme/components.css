@@ -1,7 +1,7 @@
 /* Shared ui- classes (story 1.21, standing rule 17, architecture K26). Each class holds what every
    copy of its kind writes alike; size, placement and layout stay on each screen's class, which loads
    after this file. Every value comes from src/theme/tokens.css, apart from the dialog's padding and
-   gap, which have no token (spacing has none). */
+   gap, which have no token (spacing has none), and the busy dim's opacity:.6. */
 
 /* Buttons: ui-button on every button (its focus ring), plus one variant. */
 .ui-button-primary{display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:var(--radius);background:var(--color-accent);color:var(--color-surface);font-weight:700;text-decoration:none}

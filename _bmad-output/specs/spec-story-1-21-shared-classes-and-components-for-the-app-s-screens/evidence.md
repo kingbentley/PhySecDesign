@@ -1802,3 +1802,91 @@ The patch changed only this section. `npm run typecheck`, `npm test` and `npm ru
 | `npm run typecheck` (`tsc -p tsconfig.json --noEmit`) | exit 0 |
 | `npm test` | `ℹ tests 1206`, `ℹ pass 1206`, `ℹ fail 0`, `ℹ skipped 0` |
 | `npm run build` | green (`✓ built in 12.39s`) |
+
+## After the whole-story review
+
+Made on 2026-12-13 in the worktree `story-1-21-review-fix-1-139dba`, on the branch `claude/story-1-21-review-fix-1-139dba`, cut from `story/1.21` at `4fcca31` ("Merge story 1.21 build 9: evidence").
+
+- **Rulings:** the orchestrator's (Claude, accepted on Kevin's instruction, 2026-12-13), on the whole-story review (`bmad-code-review`, eight Opus layers). Its report is kept outside the repository (`<side-session-notes>/story-1-21-whole-review-report.md`), and the finding ids below are its ids.
+- **Build spec:** `stories/11-whole-story-review-fixes.md` (`bmad-build`, one-shot route).
+- **Earlier sections:** not edited. Where this section corrects one, it says so.
+
+### Corrections and additions to the record
+
+- **P1, departure 15.** D-17 (a) asks for one `:modal` assertion in each of the four dialog files. The check sits instead in the shared backdrop helpers (`browser-tests/backdrop-helpers.mjs`, `expectSettingsBackdrop`), so it runs at every call, in both projects. This is stricter than specified and weakens nothing. Accepted (orchestrator, 2026-12-13).
+- **P2, exception 16 (ruled).** The standard user's Projects link keeps no `ui-button-busy-dim`, against `class-map.md` section 2. It is built at `AdministrationPage.jsx` 334, and `ProjectMembers.jsx` draws it inside `.project-members` through `standardOnly`. It never sets `aria-disabled`, so the class could change nothing a user sees, and adding it would change the captured DOM for no visible effect. Ruled an exception (orchestrator, 2026-12-13).
+- **P3, correction to departure 1.** `pending-input.spec.mjs`'s `drawnOverTrigger` no longer compares the top layer's whole class string. It now checks only which layer is on top (the matched screen class), so an extra or missing class on that layer goes unnoticed. "Stays exactly as strict" overstated it. What the test is about is still checked. Accepted (orchestrator, 2026-12-13).
+- **P4, departure 17.** `FieldError` stays in `MyAccount.jsx`, used by the profile name field. `shared-components.md` section 1 says `Field` replaces it, but D-5 (a) keeps the profile field's own markup, so the spec contradicts itself; the build followed D-5 (a). Until now this was listed only under spec 3's "copies kept".
+- **D3, departure 18.** The header of `src/theme/components.css` now also names the busy dim's `opacity:.6` among the literal exceptions. So the file no longer equals `class-map.md` section 1's block byte for byte: the one comment line differs. The section is frozen and was not edited. Criterion 1's "equals section 1's block" now reads "equals it apart from the header comment's last line".
+- **P5, criterion 18 is now "in part".** No captured state shows these elements, so their DOM and accessibility tree were never compared:
+  - `account-error`, `activity-note`, `invite-projects-note` and `project-page-button`;
+  - the five status and alert paragraphs with text: `projects-form-alert`, `projects-status`, `activity-status`, `projects-admin-status` and `project-members-status`;
+  - `activity-mark-failed`;
+  - the six busy buttons that spec 2's `FORCED SELECTOR` entries reach in no state.
+
+  Only the pairs test and reading the code cover them. **Seven criteria are now in part (5, 12, 13, 16, 18, 19, 20), and 14 are shown.**
+
+### What changed
+
+`git diff --stat 4fcca31..HEAD -- site-studio/src` gives 4 files, 6 insertions and 6 deletions, all of them comment lines:
+
+- `account/MyAccount.jsx` (D1): the focus comment moved from above the `load()` effect to the `useFocusOnMount()` line it describes, reworded to name that hook's layout effect.
+- `admin/invitation.css` (D2): "with the same ring" now reads "with ui-focus-target's ring".
+- `admin/signin.css` (D4): "4000" now reads `--layer-session`, above `--layer-dialog`.
+- `theme/components.css` (D3): as above.
+
+**The guards and tools.** Each check was planted (shown failing), then reverted (shown passing):
+
+| Ruling | Change | Plant, then revert |
+|---|---|---|
+| G1 `tests/shared-class-pairs.test.mjs` | A capitalised name bound to a tag string counts as an intrinsic element: a constant, a conditional of strings, a template such as `h${level}`, or a prop defaulting to one. A component that puts the caller's class on an element is judged at its call sites, in its own file and in the files that import it. It is the "tabIndex" kind when the element has its own `tabIndex`, and the "spread" kind when the caller's props are spread onto it. A binding only partly made of tag strings is reported, and so is a name bound to a tag string and also to a component, import or parameter. Pinned: the one pass-through component (`TwoStepSetup.jsx#Heading`), and the counts of what the rule reads (by tag: SignInPage 2, AccountMenu 1, TwoStepOffer 1; by pass-through: TwoStepSetup 3, MyAccount 2) | Plant: `ui-focus-target` removed from `AccountMenu.jsx` 38 and from the `<Heading>` at `MyAccount.jsx` 529. Result: `ℹ pass 17`, `ℹ fail 1`, both named (`src/account/MyAccount.jsx:529: <Heading> with a tabIndex and class "two-step-heading" has no focus class…`, `src/AccountMenu.jsx:38: <Heading> … "signout-warning-heading" has no focus class…`). Revert: both files restored, `src` diff back to the four comments; `ℹ pass 18`, `ℹ fail 0` |
+| G2 `tests/style-tokens.test.mjs`, kind 8 | Outside `components.css` and the prototype files, `outline`, `outline-*` or `all` is refused in any rule that is not a focus rule, and `all` is refused in a focus rule. No converted stylesheet holds one today, so no exception list was needed. The reader test was updated: `.x{outline:none}` and `.x:hover{outline:none}` now fail | Plant: `.signin-form .signin-button{outline:none}` appended to `admin/signin.css`. Result: `ℹ pass 52`, `ℹ fail 1`, `admin/signin.css:47: outline or all outside a focus rule, or all in one (refusal kind 8): .signin-form .signin-button`. Revert: `ℹ pass 53` |
+| G3 `tests/ui-boundary.test.mjs` | Now caught: the local names react's hooks are imported or destructured under; a hook called as a member of `React` or of react's default or namespace import, written or computed; `use`, counted bare only when imported from react; `document.cookie` reached through `window`, `globalThis` or `self`, or by a computed template key. The test fails when `src/ui/` is missing or empty. Each new fixture asserts which rule fires. Deliberate evasions are out of scope, as ruled | Plants in a scratch copy (`UI_BOUNDARY_ROOT`): a file using `useState as useLocal` and `window.document.cookie` gave `ℹ fail 1`, naming `calls useState (imported as useLocal)` and `refers to document.cookie`. An empty `src/ui/` gave `ℹ fail 1`, and a missing one `ℹ fail 1` (`…does not exist…`). In the test file itself, dropping `use` from the hooks and dropping the alias map each failed one fixture. Real tree: `ℹ pass 3` |
+| G4 `browser-tests/shared-classes.mjs` and its self-test `shared-classes.spec.mjs` | (a) Inputs of type submit, button, reset and image need `ui-button`, and are not asked for `ui-field-control`. (b) The helper fails when it checked nothing, and returns the count. `allowEmpty: true` opts out; it is used only in five self-test fixtures, each commented, and no real call uses it. (c) An open native dialog that is `:modal` needs `ui-dialog-backdrop` and either `-solid` or `-dim`. Any other open dialog, and `[role=dialog]`, needs `ui-panel-raised`. The stricter rule held for every kind on every screen. Four self-test cases were added and three updated to the kind rule | Plant: each rule switched off in turn, then the self-test run in chromium. (a), (b) and (c) each gave `1 failed`, `13 passed`. Revert: the file is `cmp`-equal to the saved copy; `14 passed (52.4s)` |
+| G5 `qa/style-equivalence/compare-dom.mjs`, its README and the comparers' test | Without `--expect`, an added `ui-` token is a difference unless `--no-expect` is given; giving both flags exits 2. `NEVER_LEFT_OUT` now also refuses `tabindex`, `hidden`, `style`, `href`, `disabled`, `type`, `id`, `inert` and `open`. An unused leave-out line is an `ERROR`, exit 1 | Plants, run through `node --test tests/style-equivalence-comparers.test.mjs`: the no-expect rule off gave `ℹ fail 1`; the list narrowed back to three gave `ℹ fail 9`; the unused line turned back into a note gave `ℹ fail 1`. Revert: `ℹ pass 69`. On real data, see "The capture" below |
+| G7 `compare-computed.mjs` | Refuses, with exit 2, an element or pseudo-element whose value list is not as long as its property list (its own `n`, else the file's `props`). Also refuses a forced file whose `recordCount` differs from the number of its `records` | Plant: each refusal switched off gave `ℹ fail 1`. Revert: `ℹ pass 69` |
+| G9 `tests/style-capture-ci-guard.test.mjs` | The skip must be a real top-level `test.skip(!process.env.STYLE_CAPTURE_OUT \|\| Boolean(process.env.CI), …)` call, read with `@babel/parser`. A comment, a string, a function body or an `if` does not count. The test scans every file under `.github/` and the `scripts` of `site-studio/package.json`, and a committed fixture test covers the scan | Plant: a scratch root (`CI_GUARD_ROOT`) whose `.github/actions/cap/action.yml` and a `capture` script both name the variable. Both scan tests fail, `ℹ fail 2`. A commented-out skip fails the reader cases. Real tree: `ℹ pass 5` |
+| G12 `check-no-secrets.mjs` | Two kinds added, eight in all. `recovery-code`: 16 symbols of `RECOVERY_CODE_ALPHABET` (`shared/twoStep.ts`; made by `newRecoveryCode` in `server/installation/twoStepStore.ts`), plain or as `formatRecoveryCode` shows it. `admin-code`: 24 symbols of `SETUP_CODE_ALPHABET` (`generateSetupCode` in `scripts/deploy-cloudflare.mjs`; `generateRecoveryCode` in `scripts/recover-administrator.mjs`), plain or as `groupCode` prints it. The tests build their values at run time from the alphabets, and no code value is written anywhere. Neither kind tripped on either capture, so none was narrowed | Plant: each kind replaced by a pattern that never matches gave `ℹ fail 1`. Revert: `ℹ pass 69` |
+| S1 `browser-tests/style-capture.spec.mjs` | `beforeAll` refuses a `STYLE_CAPTURE_OUT` inside the repository unless git ignores all four kinds of file there. If git cannot be asked, it refuses any folder inside the repository | Plant: `STYLE_CAPTURE_OUT=capture-plant-out` (a tracked folder), test 01 only, gave `1 failed`: `…is inside the repository and git does not ignore it…Nothing was written.` Run again with git removed from `PATH`: `1 failed`, `…git could not be asked whether it ignores it…`. Both times the folder was never created |
+| S3, same file | `test.use({ trace: "off" })` | No plant: it is a setting |
+
+This change had its own review: two Opus 5.5 layers, then one patch round in G1, G3, G9 and S1. Their findings are in the build spec's Review Triage Log. Every plant above was run on the patched code. The one exception is the capture, run before S1's git-missing branch was added; a capture into a folder outside the repository never reaches that branch.
+
+### Commands run (in `site-studio/`)
+
+| Command | Result |
+|---|---|
+| `npm ci` | exit 0 |
+| `npm run typecheck` | exit 0, before and after the patch round |
+| `npm test` | `ℹ tests 1226`, `ℹ pass 1226`, `ℹ fail 0`, `ℹ skipped 0` after the patch round (1225 before it; 1206 at `4fcca31`) |
+| `npm run build` | exit 0, `✓ built in 1.06s` and `✓ built in 17.62s` |
+| the 22 browser files that call `expectSharedClasses`, plus `shared-classes.spec.mjs`, by full path, `--project chromium`, `--output` to the session scratchpad | `556 passed (1.2h)`; nothing failed or was flaky. Every real call checked at least one element |
+
+- **Not run, as the brief asked:** `webkit-iphone` and the whole suite.
+- **The subagent's earlier run:** the browser subagent ran the same files before the patch round. It ended `528 passed`, `1 failed` and `13 did not run`. The failure was `invitation.spec.mjs:507`, a `page.goto` timeout before any helper call; on its own, the whole file then passed (`29 passed`).
+
+### The capture (against the v2 base)
+
+| Check | Result |
+|---|---|
+| `sha256sum -c story-1-21-base-capture-8edcf38-v2.sha256`, in the v2 folder | 376 `OK`; 376 files, 43,082,283 bytes |
+| the capture of this tree, chromium, with `STYLE_CAPTURE_OUT` naming an empty scratch folder outside the repository | `42 passed (5.5m)`; 376 files, 43,124,031 bytes, the same as spec 9's. `FORCING PROVED` and `COMBINATION PROVED`; 94 `MASKED`; no masking failure (every pinned count held); the `FORCED KIND` counts equal spec 9's |
+| `check-no-secrets.mjs <capture>` | `NO SECRETS 376 files, 43124031 bytes, 8 kinds checked` |
+| `check-no-secrets.mjs <v2 base>` | `NO SECRETS 376 files, 43082283 bytes, 8 kinds checked` |
+| `compare-computed.mjs --before <v2> --after <capture>` | `SUMMARY states 94, elements 9244, forced files 94, forced records 4232, pseudo-elements 470, properties compared 4592077, left out (built in 58332, file 0), differences 0, errors 0` (exit 0) |
+| `compare-dom.mjs … --expect qa/style-equivalence/expected-ui-classes.json` | `SUMMARY states 94, elements 9244, attributes compared 19088, ui- class tokens added 2268, left out 0, differences 0, errors 0` (exit 0) |
+| the same with no flag: G5 on real data | `… ui- class tokens added 0, left out 0, differences 2268, errors 0` (exit 1) |
+| the same with `--no-expect` | `… ui- class tokens added 2268, … differences 0, errors 0` (exit 0) |
+| `coverage.mjs` | `SUMMARY classes 91, seen 87, unseen 4; section 6 elements 33, seen 31, unseen 2`, as before |
+
+- **Control:** the comparers subagent compared the v2 base with a throwaway copy of itself, using `--no-expect`: `… ui- class tokens added 0, … differences 0, errors 0`.
+- **Clean-up:** the capture, the Playwright output and the copies were deleted afterwards.
+
+### Deferred
+
+Appended to `deferred-work.md` under "Deferred from: story 1.21 whole-story review (2026-12-13)":
+
+- **From the review:** D5, G6, G4 (d), G8, G10, G11, observation 7 and observation 8.
+- **From this round's own review:** the capture's screenshots on failure, and `PanelDialog`'s backdrop, which the helper does not check.
+
+**No change, as ruled:** S4, G3's deliberate evasions, and observations 1–6 and 9–14.

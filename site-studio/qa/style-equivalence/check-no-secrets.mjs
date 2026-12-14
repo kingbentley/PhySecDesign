@@ -3,7 +3,7 @@
 //
 //   node qa/style-equivalence/check-no-secrets.mjs <folder> [--capture-file <path>]
 //
-// It reads every file under the folder, recursively, and fails (exit 1) on any of six kinds, printing
+// It reads every file under the folder, recursively, and fails (exit 1) on any of eight kinds, printing
 // `SECRET <relative file> | <kind>` once per file and kind (never the value), then a count:
 //   otpauth          `otpauth:` in any case;
 //   base32           16 or more of [A-Z2-7] in a row, or four or more groups of four separated by one space or hyphen;
@@ -11,12 +11,18 @@
 //   link-fragment    `/invite` or `/reset`, an optional `/`, then `#` and one or more characters other than
 //                    whitespace, a quote or `]`;
 //   uuid             the 8-4-4-4-12 hex form, any case;
+//   recovery-code    a two-step recovery code (shared/twoStep.ts, `RECOVERY_CODE_ALPHABET`, 16 symbols), plain or
+//                    as shown (four groups of four joined by hyphens): lower case, the symbols 0-9 and a-z without
+//                    i, l, o and u, with at least one letter, not part of a longer run of letters and digits;
+//   admin-code       an administrator recovery code or set-up code (scripts/deploy-cloudflare.mjs `SETUP_CODE_ALPHABET`,
+//                    24 symbols), plain or as printed (six groups of four joined by hyphens): upper case, the
+//                    symbols A-Z without I and O, and 2-9, not part of a longer run of letters and digits;
 //   made-up-secret   any string constant of the capture file whose name contains PASSWORD or is
 //                    MADE_UP_RECOVERY_CODE.
 // The constants are read from browser-tests/style-capture.spec.mjs (or `--capture-file`) with a regular
 // expression; the file is never imported. If it holds fewer than five such constants the script exits 2.
 //
-// On a clean folder it prints one line, `NO SECRETS <files> files, <bytes> bytes, 6 kinds checked`, and exits 0.
+// On a clean folder it prints one line, `NO SECRETS <files> files, <bytes> bytes, 8 kinds checked`, and exits 0.
 // A missing, empty or unreadable folder, an unreadable capture file or a bad command line exits 2.
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -26,13 +32,21 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_CAPTURE_FILE = resolve(HERE, "..", "..", "browser-tests", "style-capture.spec.mjs");
 const MINIMUM_CONSTANTS = 5;
 
-/** The patterns of the five kinds that are found by shape. */
+/** The patterns of the seven kinds that are found by shape. */
 const KINDS = [
   ["otpauth", /otpauth:/i],
   ["base32", /[A-Z2-7]{16,}|[A-Z2-7]{4}(?:[ -][A-Z2-7]{4}){3,}/],
   ["app-address", /https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])/i],
   ["link-fragment", /\/(?:invite|reset)\/?#[^\s"'`\]]+/],
   ["uuid", /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i],
+  // A two-step recovery code: made by `newRecoveryCode` (server/installation/twoStepStore.ts: 16 symbols of
+  // shared/twoStep.ts's lower-case Crockford alphabet `RECOVERY_CODE_ALPHABET`) and shown by
+  // `formatRecoveryCode` (shared/twoStep.ts) as four groups of four joined by hyphens. The base32 kind misses it: upper case only.
+  ["recovery-code", /(?<![0-9A-Za-z])(?=[0-9a-hjkmnp-tv-z]{0,15}[a-hjkmnp-tv-z])[0-9a-hjkmnp-tv-z]{16}(?![0-9A-Za-z])|(?<![0-9A-Za-z-])[0-9a-hjkmnp-tv-z]{4}(?:-[0-9a-hjkmnp-tv-z]{4}){3}(?![0-9A-Za-z-])/],
+  // The administrator recovery code and the set-up code: both made from `SETUP_CODE_ALPHABET` (scripts/deploy-cloudflare.mjs `generateSetupCode`,
+  // scripts/recover-administrator.mjs `generateRecoveryCode`), 24 symbols, printed by `groupCode` (scripts/recover-administrator.mjs) as six groups
+  // of four joined by hyphens. The base32 kind misses a code holding 8 or 9, which are not base32 symbols.
+  ["admin-code", /(?<![0-9A-Za-z])[A-HJ-NP-Z2-9]{24}(?![0-9A-Za-z])|(?<![0-9A-Za-z-])[A-HJ-NP-Z2-9]{4}(?:-[A-HJ-NP-Z2-9]{4}){5}(?![0-9A-Za-z-])/],
 ];
 
 function usage(message) {
@@ -159,4 +173,4 @@ if (findings.length > 0) {
   console.log(`FOUND ${findings.length} findings in ${flagged.size} of ${files.length} files`);
   process.exit(1);
 }
-console.log(`NO SECRETS ${files.length} files, ${bytes} bytes, 6 kinds checked`);
+console.log(`NO SECRETS ${files.length} files, ${bytes} bytes, 8 kinds checked`);

@@ -28,7 +28,7 @@
 .invite-copy-failed{color:var(--color-danger-text)}
 .invite-expiry{color:var(--color-text-muted)}
 /* The projects section (story 1.10, D-6): each project's name over its three choices, wrapping on a
-   phone. Focused by script after a refusal naming it, with the same ring. */
+   phone. Focused by script after a refusal naming it, with ui-focus-target's ring. */
 .invite-projects{margin:0;padding:0;border:0;display:flex;flex-direction:column;gap:6px;min-width:0}
 .invite-projects>legend{padding:0;margin-bottom:2px;font-weight:600}
 .invite-hint,.invite-projects-note{font-size:var(--text-base)}

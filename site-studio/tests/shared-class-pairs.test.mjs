@@ -31,7 +31,11 @@
 //     exactly `ui-alert` or `ui-notice`;
 //   - focus: every intrinsic element with a `tabIndex` carries `ui-focus-target`, `ui-focus-ring`,
 //     `ui-button` or `ui-field-control`, and every intrinsic <a href> carries `ui-focus-ring` or
-//     `ui-button`, apart from D-8 (a)'s two listed elements (FOCUS_EXCEPTIONS, class-map.md section 6);
+//     `ui-button`, apart from D-8 (a)'s two listed elements (FOCUS_EXCEPTIONS, class-map.md section 6).
+//     A capitalised name bound to a tag string (`const Heading = 'h2'`, a conditional of strings, a
+//     template such as `h${level}`, a prop defaulting to one) is intrinsic too; a component whose
+//     tabIndex element takes its class from the caller (a spread of the props, or a class prop) is
+//     judged at each call site, in its own file or in a file that imports it (review G1);
 //   - a class expression with more than 64 branches fails; it is never cut short.
 //
 // Still left out, because neither a screen class nor the element's own place decides them:
@@ -279,27 +283,144 @@ function readAttribute(source, attr) {
   }
 }
 
+// A capitalised JSX name bound to a tag string is an intrinsic element too (review G1): `const Heading =
+// inDialog ? 'h3' : 'h1'`, `` const Tag = `h${level}` `` or a prop that defaults to one
+// (`({ as: Tag = 'h2' })`). The binding's value must expand (as a class value does) to branches that
+// each start with a lower-case letter; the tags it can be are kept where they are fully known. A value
+// only some of whose branches are tag strings (`as ?? 'h2'`, `x ? 'h3' : Other`) is `partial`: the reader
+// cannot tell what is drawn, so such an element is reported, never skipped.
+function tagBinding(init) {
+  if (!init || /Function|Class/.test(init.type)) return null;
+  let branches;
+  try {
+    branches = expand(init);
+  } catch (error) {
+    if (error instanceof TooManyBranches) return null;
+    throw error;
+  }
+  const tagLike = branches.filter((b) => /^[a-z]/.test(b));
+  if (tagLike.length === 0) return null;
+  if (tagLike.length !== branches.length) return { partial: true, tags: new Set() };
+  return { tags: new Set(branches.map((b) => (b.includes(OPEN) ? null : b))) };
+}
+
+const isComponentName = (name) => /^[A-Z]/.test(name);
+const componentFunction = (init) => {
+  if (!init) return null;
+  if (/^(ArrowFunctionExpression|FunctionExpression)$/.test(init.type)) return init;
+  // forwardRef(...), memo(...): the component is the function passed in
+  if (init.type === "CallExpression") return init.arguments.find((a) => /^(ArrowFunctionExpression|FunctionExpression)$/.test(a.type)) ?? null;
+  return null;
+};
+
+// What one source text declares that the element reader needs: the local names bound to a tag string,
+// the components it defines (and the exported name of each), and where each imported name comes from.
+function scanFile(ast) {
+  const tagNames = new Map(); // local name -> { tags }
+  const componentNames = new Set();
+  const imports = new Map(); // local name -> { source, imported }
+  const exported = new Map(); // exported name -> local component name
+  const conflicts = new Set();
+  const partial = new Set();
+  const params = new Set(); // capitalised parameters with no default (a component passed in)
+  const bind = (name, init) => {
+    const binding = tagBinding(init);
+    if (!binding) return;
+    if (binding.partial) {
+      partial.add(name);
+      return;
+    }
+    const before = tagNames.get(name);
+    if (before) for (const t of binding.tags) before.tags.add(t);
+    else tagNames.set(name, binding);
+  };
+  const param = (node) => {
+    if (node.type === "Identifier" && isComponentName(node.name)) params.add(node.name);
+    if (node.type === "ObjectPattern") for (const prop of node.properties) if (prop.type === "ObjectProperty") param(prop.value);
+  };
+  const walk = (node) => {
+    if (node.type === "ImportDeclaration") {
+      for (const spec of node.specifiers) {
+        if (spec.type === "ImportSpecifier") imports.set(spec.local.name, { source: node.source.value, imported: spec.imported.name ?? spec.imported.value });
+        else if (spec.type === "ImportDefaultSpecifier") imports.set(spec.local.name, { source: node.source.value, imported: "default" });
+      }
+    }
+    if (node.type === "FunctionDeclaration" && node.id && isComponentName(node.id.name)) componentNames.add(node.id.name);
+    if (/^(FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/.test(node.type)) node.params.forEach(param);
+    if (node.type === "VariableDeclarator" && node.id.type === "Identifier" && isComponentName(node.id.name)) {
+      if (componentFunction(node.init)) componentNames.add(node.id.name);
+      else bind(node.id.name, node.init);
+    }
+    if (node.type === "AssignmentPattern" && node.left.type === "Identifier" && isComponentName(node.left.name)) bind(node.left.name, node.right);
+    if (node.type === "ExportNamedDeclaration") {
+      const decl = node.declaration;
+      if (decl?.type === "FunctionDeclaration" && decl.id) exported.set(decl.id.name, decl.id.name);
+      if (decl?.type === "VariableDeclaration") for (const d of decl.declarations) if (d.id.type === "Identifier") exported.set(d.id.name, d.id.name);
+      for (const spec of node.specifiers ?? []) if (spec.type === "ExportSpecifier") exported.set(spec.exported.name ?? spec.exported.value, spec.local.name);
+    }
+    if (node.type === "ExportDefaultDeclaration" && node.declaration.type === "FunctionDeclaration" && node.declaration.id) exported.set("default", node.declaration.id.name);
+    if (node.type === "ExportDefaultDeclaration" && node.declaration.type === "Identifier") exported.set("default", node.declaration.name);
+    for (const child of children(node)) walk(child);
+  };
+  walk(ast.program);
+  // a name bound to a tag string and also to a component, an import or a parameter somewhere in the file
+  for (const name of tagNames.keys()) if (componentNames.has(name) || imports.has(name) || params.has(name)) conflicts.add(name);
+  return { tagNames, componentNames, imports, exported, conflicts, partial };
+}
+
+// The files an import's source may name, as paths relative to the site root (src/...), or [] for a
+// package: the path as written, and, for a path written without an extension, the .jsx and .js file or
+// the folder's index file. (A re-export through another module is not followed.)
+function resolveImport(rel, spec) {
+  if (!spec.startsWith(".")) return [];
+  const base = path.posix.normalize(path.posix.join(path.posix.dirname(rel), spec));
+  if (/\.[a-z]+$/i.test(base)) return [base];
+  return [base, `${base}.jsx`, `${base}.js`, `${base}/index.jsx`, `${base}/index.js`];
+}
+
 // Every JSX element of one source text, with its ancestors in the same file. `shared` is the name of the
 // src/ui component the element is, only when its local name is bound to an import from a ui/*.jsx module
 // (named or aliased); a local function that happens to be called Field is not the shared Field.
-function readElements(source) {
+// `passThrough` (from passThroughComponents) maps the components, in any file read, that put the
+// caller's class on an intrinsic element to how: "tabIndex" (the element has its own tabIndex) or
+// "spread" (the caller's props, a tabIndex among them, are spread onto it). An element that is one of
+// them is judged by the focus rule as if it were that element: always for "tabIndex", and for "spread"
+// when the call site passes a tabIndex.
+function readElements(source, rel = "", passThrough = new Map()) {
   const ast = parse(source, { sourceType: "module", plugins: ["jsx"] });
+  const { tagNames, imports, componentNames, exported, conflicts, partial } = scanFile(ast);
   const aliases = new Map();
-  for (const node of ast.program.body) {
-    if (node.type !== "ImportDeclaration" || !/(^|\/)ui\/\w+\.jsx$/.test(node.source.value)) continue;
-    for (const spec of node.specifiers) {
-      if (spec.type === "ImportSpecifier") aliases.set(spec.local.name, spec.imported.name ?? spec.imported.value);
-    }
+  for (const [local, { source: from, imported }] of imports) {
+    if (/(^|\/)ui\/\w+\.jsx$/.test(from)) aliases.set(local, imported);
   }
+  // the pass-through component an element's name stands for: one defined here, or imported from a file read
+  const passKind = (local) => {
+    if (componentNames.has(local)) return passThrough.get(`${rel}#${local}`) ?? null;
+    const from = imports.get(local);
+    if (!from) return null;
+    for (const file of resolveImport(rel, from.source)) {
+      const kind = passThrough.get(`${file}#${from.imported}`);
+      if (kind) return kind;
+    }
+    return null;
+  };
   const elements = [];
-  const visit = (node, stack) => {
+  const visit = (node, stack, component) => {
     let inner = stack;
+    let within = component;
+    if (node.type === "FunctionDeclaration" && node.id && isComponentName(node.id.name)) within = node.id.name;
+    if (node.type === "VariableDeclarator" && node.id.type === "Identifier" && isComponentName(node.id.name) && componentFunction(node.init)) within = node.id.name;
     if (node.type === "JSXElement") {
       const name = node.openingElement.name;
       const local = name.type === "JSXIdentifier" ? name.name : null;
-      const record = { local, shared: local ? (aliases.get(local) ?? null) : null, intrinsic: !!local && /^[a-z]/.test(local), line: node.loc.start.line, attrs: new Map(), ancestors: stack };
+      const bound = local && isComponentName(local) ? tagNames.get(local) : null;
+      const intrinsic = !!local && (/^[a-z]/.test(local) || (!!bound && !conflicts.has(local)));
+      const tags = !local ? new Set() : /^[a-z]/.test(local) ? new Set([local]) : bound ? bound.tags : new Set();
+      const kind = local && !intrinsic ? passKind(local) : null;
+      const record = { local, tags, shared: local ? (aliases.get(local) ?? null) : null, intrinsic, bound: !!bound, conflict: !!local && conflicts.has(local), partial: !!local && partial.has(local), passKind: kind, component: within, line: node.loc.start.line, attrs: new Map(), spread: false, ancestors: stack };
       for (const attr of node.openingElement.attributes) {
-        if (attr.type === "JSXAttribute" && attr.name.type === "JSXIdentifier") record.attrs.set(attr.name.name, { ...readAttribute(source, attr), line: attr.loc.start.line });
+        if (attr.type === "JSXSpreadAttribute") record.spread = true;
+        else if (attr.type === "JSXAttribute" && attr.name.type === "JSXIdentifier") record.attrs.set(attr.name.name, { ...readAttribute(source, attr), line: attr.loc.start.line });
       }
       const cls = record.attrs.get("className");
       record.branches = cls ? cls.branches : [];
@@ -307,16 +428,43 @@ function readElements(source) {
       elements.push(record);
       inner = [...stack, record];
     }
-    for (const child of children(node)) visit(child, inner);
+    for (const child of children(node)) visit(child, inner, within);
   };
-  visit(ast.program, []);
+  visit(ast.program, [], null);
+  elements.exported = exported;
   return elements;
+}
+
+// An intrinsic element inside a component whose class comes from its caller: no className of its own
+// but a spread of the props, or a className with a part built at run time that names no focus class.
+// With its own tabIndex its place cannot be judged; the component's call sites are (review G1). Outside
+// a component (module-level JSX, a lower-case helper) it is judged where it is drawn, as any element.
+const takesCallerClass = (record) => record.intrinsic && !!record.component && ((!record.attrs.has("className") && record.spread) || (record.branches.some((b) => b.includes(OPEN)) && !everyBranchHas(record, FOCUS_CLASSES)));
+const passesOwnTabIndex = (record) => takesCallerClass(record) && record.attrs.has("tabIndex");
+// The same, with no tabIndex of its own but the props spread onto it: a caller's tabIndex lands there.
+const passesCallerTabIndex = (record) => takesCallerClass(record) && !record.attrs.has("tabIndex") && record.spread;
+
+// Every component, in the files given, that draws such an element, under "file#localName" and
+// "file#exportedName", mapped to "tabIndex" or "spread" (tabIndex wins when it draws both).
+export function passThroughComponents(files) {
+  const found = new Map();
+  for (const { rel, source } of files) {
+    const elements = readElements(source, rel);
+    const kinds = new Map();
+    for (const r of elements) {
+      if (passesOwnTabIndex(r)) kinds.set(r.component, "tabIndex");
+      else if (passesCallerTabIndex(r) && !kinds.has(r.component)) kinds.set(r.component, "spread");
+    }
+    for (const [name, kind] of kinds) found.set(`${rel}#${name}`, kind);
+    for (const [exportedName, local] of elements.exported) if (kinds.has(local)) found.set(`${rel}#${exportedName}`, kinds.get(local));
+  }
+  return found;
 }
 
 // The class attributes of one source text: [{ prop, element, shared, line, value, branches, tooMany }]
 function classAttributes(rel, source) {
   const found = [];
-  for (const record of readElements(source)) {
+  for (const record of readElements(source, rel)) {
     for (const [prop, attr] of record.attrs) {
       if (!/^(className|\w+ClassName)$/.test(prop)) continue;
       found.push({ file: rel, line: attr.line, element: record.shared ?? record.local, shared: record.shared, prop, value: attr.value, branches: attr.branches, tooMany: attr.tooMany });
@@ -333,13 +481,17 @@ const BUSY_DIM = "ui-button-busy-dim";
 const everyBranchHas = (record, names) => record.branches.length > 0 && record.branches.every((b) => { const t = definiteTokens(b); return names.some((n) => t.has(n)); });
 
 // What one source text breaks: { problems, seen (screen classes found), open (the open places found),
-// focus (elements the two focus rules find without a class) }
-export function judgeSource(rel, source) {
+// focus (elements the two focus rules find without a class), judged (every element the tabIndex rule
+// read, and how it was found: "element", "tag" for a name bound to a tag string, "pass-through" for a
+// call site of a component that puts the caller's class on its tabIndex element) }. `passThrough` is
+// passThroughComponents over every file read.
+export function judgeSource(rel, source, passThrough = new Map()) {
   const problems = [];
   const seen = new Set();
   const open = [];
   const focus = [];
-  const elements = readElements(source);
+  const judged = [];
+  const elements = readElements(source, rel, passThrough);
 
   for (const attr of classAttributes(rel, source)) {
     if (attr.tooMany) {
@@ -385,10 +537,20 @@ export function judgeSource(rel, source) {
     if (record.local === "p" && parent && NOTICE_CONTAINERS.some((c) => parent.tokens.has(c)) && !everyBranchHas(record, ["ui-notice"])) {
       problems.push(`${at}: a <p> in a status container (${NOTICE_CONTAINERS.join(", ")}) is missing "ui-notice"`);
     }
-    // 3. focus: an intrinsic element with a tabIndex, and an intrinsic link with an href
+    // 3. focus: an intrinsic element with a tabIndex (or a call site of a component that gives the
+    // caller's class to its tabIndex element), and an intrinsic link with an href
     const found = (rule) => focus.push({ file: rel, rule, tag: record.local, value: record.attrs.get("className")?.value ?? "", line: record.line });
-    if (record.intrinsic && record.attrs.has("tabIndex") && !everyBranchHas(record, FOCUS_CLASSES)) found("tabIndex");
-    if (record.intrinsic && record.local === "a" && record.attrs.has("href") && !everyBranchHas(record, LINK_FOCUS_CLASSES)) found("href");
+    if (record.conflict) problems.push(`${at}: <${record.local}> is bound both to a tag string and to a component, an import or a parameter in this file; the focus rule cannot tell which it is (use two names)`);
+    if (record.partial) problems.push(`${at}: <${record.local}> is bound to a value only some of whose branches are tag strings; the focus rule cannot tell what is drawn (bind a tag string, or a component, not both)`);
+    if (record.intrinsic && record.attrs.has("tabIndex") && !passesOwnTabIndex(record)) {
+      judged.push({ file: rel, line: record.line, via: record.bound ? "tag" : "element" });
+      if (!everyBranchHas(record, FOCUS_CLASSES)) found("tabIndex");
+    }
+    if (record.passKind === "tabIndex" || (record.passKind === "spread" && record.attrs.has("tabIndex"))) {
+      judged.push({ file: rel, line: record.line, via: "pass-through" });
+      if (!everyBranchHas(record, FOCUS_CLASSES)) found("tabIndex");
+    }
+    if (record.intrinsic && record.tags.has("a") && record.attrs.has("href") && !everyBranchHas(record, LINK_FOCUS_CLASSES)) found("href");
   }
 
   // The Line component of the create-project form: its <p> is exactly an alert or a notice.
@@ -397,7 +559,7 @@ export function judgeSource(rel, source) {
     if (lines.length !== 1) problems.push(`${rel}: the Line component's <p> was not found exactly once (${lines.length})`);
     else if (JSON.stringify([...new Set(lines[0].branches)].sort()) !== JSON.stringify(["ui-alert", "ui-notice"])) problems.push(`${rel}:${lines[0].line}: the Line component's <p> must be exactly "ui-alert" or "ui-notice", it is ${JSON.stringify(lines[0].branches)}`);
   }
-  return { problems, seen, open, focus };
+  return { problems, seen, open, focus, judged };
 }
 
 function readAll() {
@@ -416,7 +578,8 @@ const norm = (s) => s.replace(/\s+/g, " ").trim();
 // The tests on the finished tree
 
 const all = readAll();
-const results = all.map(({ rel, source }) => ({ rel, ...judgeSource(rel, source) }));
+const PASS_THROUGH = passThroughComponents(all);
+const results = all.map(({ rel, source }) => ({ rel, ...judgeSource(rel, source, PASS_THROUGH) }));
 
 test("every element with a screen class of the table carries the shared classes it is paired with", () => {
   const problems = results.flatMap((r) => r.problems);
@@ -618,6 +781,88 @@ test("every focusable element carries a focus class, apart from D-8's two listed
   const wrong = FOCUS_EXCEPTIONS.filter((e) => found.filter((f) => same(e, f)).length !== e.count);
   assert.deepEqual(wrong.map((e) => `${e.file}: ${e.rule} <${e.tag}> ${e.value}: not found ${e.count} time(s)`), [], "FOCUS_EXCEPTIONS entries that no longer match: remove them or correct the count");
   for (const e of FOCUS_EXCEPTIONS) assert.ok(e.reason, `a FOCUS_EXCEPTIONS entry needs a reason: ${JSON.stringify(e)}`);
+});
+
+// Review G1: the headings drawn through a capitalised tag name, and the call sites of the component
+// that gives the caller's class to its tabIndex heading, are judged by the focus rule. Counted by file
+// and by how each was found, so a reader change that stops finding them fails here.
+const EXPECTED_PASS_THROUGH = ["src/account/TwoStepSetup.jsx#Heading"];
+const EXPECTED_JUDGED = {
+  "src/admin/SignInPage.jsx tag": 2, // the cannot-check heading and the second step's heading (h1 or h3)
+  "src/AccountMenu.jsx tag": 1, // the sign-out warning heading
+  "src/account/TwoStepOffer.jsx tag": 1, // the offer's own Heading's Tag
+  "src/account/TwoStepSetup.jsx pass-through": 3, // <Heading className="ui-focus-target two-step-heading">
+  "src/account/MyAccount.jsx pass-through": 2, // fresh codes and turn off
+};
+
+test("the focus rule reads headings drawn through a tag name and the call sites of a pass-through component (review G1)", () => {
+  assert.deepEqual([...PASS_THROUGH.keys()].sort(), EXPECTED_PASS_THROUGH, "the components that put the caller's class on a tabIndex element: check their call sites are judged, then list them here");
+  const counts = {};
+  for (const j of results.flatMap((r) => r.judged)) if (j.via !== "element") counts[`${j.file} ${j.via}`] = (counts[`${j.file} ${j.via}`] ?? 0) + 1;
+  assert.deepEqual(counts, EXPECTED_JUDGED);
+});
+
+test("reader: a capitalised name bound to a tag string is an intrinsic element for the focus rule", () => {
+  const body = (decl, el) => judgeSource("src/admin/Planted.jsx", `export function X({ inDialog, level }) {\n${decl}\nreturn ${el};\n}`);
+  for (const decl of ["const Heading = 'h2';", "const Heading = inDialog ? 'h3' : 'h1';", "const Heading = `h${level}`;"]) {
+    assert.equal(body(decl, "<Heading tabIndex={-1}>x</Heading>").focus.length, 1, decl);
+    assert.equal(body(decl, '<Heading tabIndex={-1} className="plain">x</Heading>').focus.length, 1, decl);
+    assert.deepEqual(body(decl, '<Heading tabIndex={-1} className="ui-focus-target">x</Heading>').focus, [], decl);
+    assert.deepEqual(body(decl, '<Heading tabIndex={-1} className="ui-focus-target">x</Heading>').judged.map((j) => j.via), ["tag"], decl);
+  }
+  // a prop that defaults to a tag string
+  const prop = (params) => judgeSource("src/admin/Planted.jsx", `export function X(${params}) { return <Tag tabIndex={-1}>x</Tag>; }`);
+  assert.equal(prop("{ as: Tag = 'h2' }").focus.length, 1);
+  assert.equal(prop("{ Tag = 'section' }").focus.length, 1);
+  assert.equal(prop("Tag = 'h2'").focus.length, 1);
+  // a link through a tag name keeps the href rule
+  assert.equal(body("const Link = 'a';", '<Link href="/x">x</Link>').focus.length, 1);
+  // not a tag string: a component, a capitalised string, a value the test cannot read
+  assert.deepEqual(body("const Heading = Other;", "<Heading tabIndex={-1}>x</Heading>").focus, []);
+  assert.deepEqual(body("const Heading = 'Header';", "<Heading tabIndex={-1}>x</Heading>").focus, []);
+  // a binding only partly made of tag strings is reported, not skipped
+  assert.match(body("const Heading = as ?? 'h2';", "<Heading tabIndex={-1}>x</Heading>").problems.join("\n"), /only some of whose branches are tag strings/);
+  assert.match(body("const Heading = inDialog ? 'h3' : Other;", "<Heading>x</Heading>").problems.join("\n"), /only some of whose branches are tag strings/);
+  // a tag binding in one function and a component parameter of the same name in another are reported
+  const param = judgeSource("src/admin/Planted.jsx", "function A() { const Heading = 'h2'; return <Heading/>; }\nexport function B({ Heading }) { return <Heading tabIndex={-1}/>; }");
+  assert.equal(param.focus.length, 0, "the parameter is not taken for an h2");
+  assert.match(param.problems.join("\n"), /bound both to a tag string and to a component/);
+  // a name bound to a tag string and to a component in the same file is refused
+  const both = judgeSource("src/admin/Planted.jsx", "function Heading() { return null; }\nexport function X() { { const Heading = 'h2'; } return <Heading tabIndex={-1}/>; }");
+  assert.match(both.problems.join("\n"), /bound both to a tag string and to a component/);
+});
+
+test("reader: a component that gives the caller's class to its tabIndex element is judged at its call sites", () => {
+  const def = "export function Heading({ level, headingRef, children, ...rest }) {\n  const Tag = `h${level}`;\n  return <Tag ref={headingRef} tabIndex={-1} {...rest}>{children}</Tag>;\n}";
+  const files = [{ rel: "src/account/Setup.jsx", source: `${def}\nexport const A = () => <Heading level={2} className="ui-focus-target two-step-heading">x</Heading>;\nexport const B = () => <Heading level={2} className="two-step-heading">x</Heading>;` },
+    { rel: "src/account/Other.jsx", source: "import { Heading as H } from './Setup.jsx';\nexport const C = () => <H level={4}>x</H>;\nexport const D = () => <H level={4} className=\"ui-focus-target\">x</H>;" }];
+  const pass = passThroughComponents(files);
+  assert.deepEqual([...pass.keys()].sort(), ["src/account/Setup.jsx#Heading"]);
+  const setup = judgeSource(files[0].rel, files[0].source, pass);
+  assert.deepEqual(setup.focus.map((f) => f.value), ['"two-step-heading"'], "the call site without a focus class fails; the definition itself is not judged");
+  assert.deepEqual(setup.judged.map((j) => j.via), ["pass-through", "pass-through"]);
+  const other = judgeSource(files[1].rel, files[1].source, pass);
+  assert.equal(other.focus.length, 1, "an imported pass-through component (aliased) is judged too");
+  assert.deepEqual(other.judged.map((j) => j.via), ["pass-through", "pass-through"]);
+  // a className built from a prop with no focus class of its own also passes the caller's class through
+  const viaProp = [{ rel: "src/admin/P.jsx", source: "function Box({ className }) { return <div tabIndex={-1} className={className}/>; }\nexport const X = () => <Box className=\"plain\"/>;" }];
+  const passProp = passThroughComponents(viaProp);
+  assert.deepEqual([...passProp.keys()], ["src/admin/P.jsx#Box"]);
+  assert.equal(judgeSource(viaProp[0].rel, viaProp[0].source, passProp).focus.length, 1);
+  // a component whose tabIndex element names its own focus class is judged where it is drawn, not at its calls
+  const fixed = [{ rel: "src/admin/F.jsx", source: "function Box() { return <div tabIndex={-1} className=\"ui-focus-target\"/>; }\nexport const X = () => <Box/>;" }];
+  assert.deepEqual([...passThroughComponents(fixed).keys()], []);
+  // review round: a component that spreads the caller's props (a tabIndex among them) onto an element
+  const spread = [{ rel: "src/admin/S.jsx", source: "export function Box({ ...rest }) { return <div {...rest}/>; }\nexport default Box;" },
+    { rel: "src/admin/T.jsx", source: "import { Box } from './S';\nimport Other from './S';\nexport const X = () => <><Box tabIndex={-1} className=\"plain\"/><Box className=\"plain\"/><Other tabIndex={-1}/><Box tabIndex={0} className=\"ui-focus-ring\"/></>;" }];
+  const passSpread = passThroughComponents(spread);
+  assert.deepEqual([...passSpread.entries()].sort(), [["src/admin/S.jsx#Box", "spread"], ["src/admin/S.jsx#default", "spread"]]);
+  const t = judgeSource(spread[1].rel, spread[1].source, passSpread);
+  assert.equal(t.focus.length, 2, "an extensionless import and a default export are followed; only the call sites that pass a tabIndex are judged");
+  assert.deepEqual(t.judged.map((j) => j.via), ["pass-through", "pass-through", "pass-through"]);
+  // an element whose class is built at run time, outside any component, is judged where it is drawn
+  const helper = judgeSource("src/admin/H.jsx", "function renderHead(x) { return <h2 tabIndex={-1} className={`plain ${x}`}>x</h2>; }\nexport function X() { return renderHead('a'); }");
+  assert.equal(helper.focus.length, 1);
 });
 
 test("reader: a recursive read finds nested files (the four folders and the two root files are read)", () => {
