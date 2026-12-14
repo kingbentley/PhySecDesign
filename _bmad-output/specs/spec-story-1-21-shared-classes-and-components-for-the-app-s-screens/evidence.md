@@ -1890,3 +1890,14 @@ Appended to `deferred-work.md` under "Deferred from: story 1.21 whole-story revi
 - **From this round's own review:** the capture's screenshots on failure, and `PanelDialog`'s backdrop, which the helper does not check.
 
 **No change, as ruled:** S4, G3's deliberate evasions, and observations 1–6 and 9–14.
+
+## Pull request 32, round 1
+
+CodeRabbit's first review of pull request 32, at `fc9d850`, left two minor findings. The orchestrator ruled on both on 2026-12-14; the first ruling is Claude's, accepted on Kevin's instruction, and the second is approved by Kevin. This round is `stories/12-pull-request-32-round-1.md`.
+
+1. **`class-map.md` section 4's table renders one cell short.** Its header and separator had five columns over rows of six cells, so the last cell of every row did not render. **Fixed:** the header and separator now have six columns (`Where`, `Rule`, `Shared`, `Moves`, `Stays`, `Shared, not written by the member`), and the sentence above the table names the six. All 135 data rows already had six cells; none was changed. This is a rendering correction to a frozen document, allowed by the ruling; no declaration, selector or line reference changed.
+2. **`UserDetail.jsx` line 108's alert should take `ui-focus-ring`, as `AGENTS.md` said alerts the app focuses keep the 2 px ring.** **Declined:** the alert keeps `ui-focus-target`. At the base `8edcf38` it had the wide ring, from `administration.css` 99: `.user-detail [role=alert]:focus-visible{outline:var(--focus-ring);outline-offset:var(--focus-offset-wide)}` (one selector of the list on line 99; line 98 gives the same list `:focus{outline:none}`), and `class-map.md` section 6 lists it under `ui-focus-target`. The capture comparison found 0 differences with it. What was wrong was the wording of `site-studio/AGENTS.md`'s "Focus:" bullet: it called `ui-focus-target` "the 4 px ring" (it draws the same 2 px ring 4 px out) and said alerts the app focuses keep the 2 px ring, which is true of the seven alerts `Message` draws but not of this one. That first sentence was reworded to match `components.css` and section 6; the rest of the bullet is unchanged. No application file changed, and no test pins the sentence.
+
+**CI.** The whole browser suite passed on `fc9d850` in both projects: chromium and webkit-iphone, five shards each, in GitHub Actions run 49277899761, with the `site-studio` job and the other checks also green. This is the run that criteria 5, 12 and 20 were waiting for ("CI runs it on the pull request"); the criterion table above is left as it was written.
+
+**This round's checks** (`site-studio/`, at the round's tree): `npm run typecheck` exited 0; `npm test` gave `tests 1226`, `pass 1226`, `fail 0`. No browser run and no capture: the round changes no file that either reads.
