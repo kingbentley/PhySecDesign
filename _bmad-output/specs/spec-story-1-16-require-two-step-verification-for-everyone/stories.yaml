@@ -1,0 +1,53 @@
+- id: "1"
+  title: The rule in the store and the gate
+  description: >-
+    The require_two_step column and reader, one module of SQL fragments for "required" and "owing set-up", used in the
+    gate, the session read, the notices, the two-step store, the Users read and detail, and the two offer CASEs; the
+    reads' new fields. Owns criteria 2, 3, 7, 8, 12, 13, 14; supports 4, 5, 15.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Opus implementer: touches the access rule and the gate. Draft, awaiting rulings. Builds to D-1, D-2, D-3 (data),
+    D-4, D-6, D-7 (export), D-9, D-10 (data), D-19 (other sessions end on completing owed set-up). SETUP_ONLY_ROUTES unchanged. Tests set the column directly (no save yet).
+    Re-create every local installation afterwards.
+- id: "2"
+  title: The setting's save and its entry
+  description: >-
+    settingsSignIn carries requireTwoStep; turning it on refused without a usable deployment key or the saver's own
+    two-step; one setting_changed entry per change; shared words. Owns criteria 6, 9, 10, 15; supports 1.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Opus implementer: touches the access rule and the deployment key's state. Draft, awaiting rulings. Builds to D-2,
+    D-5, D-11, D-12. Needs spec 1. The key's state read in the gate's await only when requireTwoStep is true, as
+    requireAccountTwoStep does; requireTwoStep optional (absent = unchanged).
+- id: "3"
+  title: The Settings control, Users and the user detail
+  description: >-
+    The Sign-in group's checkbox with its hint and refusals, the Users chip and Invited rows from the effective field,
+    the detail's Settings note and reset confirmation. Owns criteria 1, 5, 11; supports 7, 8, 9, 10.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Sonnet-eligible: screens, wording and tests of screens only; no server file. Draft, awaiting rulings. Builds to
+    D-3 (page), D-10, D-12, D-13, D-14, D-17, D-20. Needs spec 2. Creates two-step-everyone.spec.mjs (the only file that turns the setting on). Standing rules 16 and 17; expectSharedClasses in each file.
+- id: "4"
+  title: The invitation path and open pages under the setting
+  description: >-
+    A required account goes from acceptance to the set-up-only dialog; the offer's set-up holds confinement (deferred
+    row 1050); the new two-step-everyone browser file. Owns criterion 4; supports 2, 3, 12.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Sonnet-eligible: screens and tests of screens only; no server file. Draft, awaiting rulings. Builds to D-4 (page),
+    D-8, D-9 (page), D-14, D-15. Needs spec 3. Extends two-step-everyone.spec.mjs; the offer hold is separate from setupHeld.
+- id: "5"
+  title: Evidence
+  description: >-
+    evidence.md: every criterion with its test, command and result in both browser projects; the deferred rows met.
+    Owns criterion 16.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Sonnet-eligible: evidence only, no product code. Draft, awaiting rulings. Needs spec 4. A failing criterion stops
+    the build and goes back to its owning spec's implementer kind.
