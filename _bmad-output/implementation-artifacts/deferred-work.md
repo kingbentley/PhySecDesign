@@ -1427,3 +1427,25 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: scratch runs in round 2, never committed. With load held open for 4 s by an image, `page.goto` timed out 3 of 3 on webkit-iphone, a click after `waitUntil: "commit"` hung 150 s 3 of 3, and a probe found no animation frame in 3 s while the code was held (`readyState` `interactive`). Chromium passed 3 of 3 with load firing at about 4.2 s. The test now holds the session read until load (round 2).
   owner: a later story that changes how pages load their code; application change, Ask First.
   Status: open, deferred (2026-12-14; unshown outside Playwright; orchestrator's ruling, Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.16 spec (2026-12-14)
+
+- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/decisions.md` (D-2, D-11; deferred-intake.md, row 1254)
+  summary: update to the entry at row 1254 of this file (story 1.15's hand-off of "require two-step verification for everyone" to Settings' Sign-in group): taken by story 1.16 specs 1, 2 and 3 (D-2, D-11): the column `require_two_step` of `installation_settings` under the Sign-in version, its change logged as `setting_changed` (`require_two_step`, from and to), and its checkbox in the Sign-in group.
+  owner: story 1.16.
+  Status: open, taken (2026-12-14; D-2 Claude, accepted on Kevin's instruction; D-11 Kevin's, "A").
+
+- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/decisions.md` (D-15; deferred-intake.md, row 1050)
+  summary: update to the entry at row 1050 of this file (the offer's own set-up can lose valid recovery codes when a requirement arrives during it): taken by story 1.16 spec 4 (D-15): the offer's set-up takes its own hold, separate from `setupHeld`, from "Set up two-step verification" to the recovery codes' closing button, which reads the session before releasing it.
+  owner: story 1.16.
+  Status: open, taken (2026-12-14; D-15 Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/decisions.md` (D-7; limit 4; deferred-intake.md, row 1000)
+  summary: update to the entry at row 1000 of this file (story 1.11's routes untested with tokens): the two-step requirement now also comes from the installation's setting `require_two_step` (story 1.16). Story 1.19 refuses a token of an account owing set-up by either source, on every route and on the MCP endpoint (Epic 11), using the SQL fragment story 1.16 spec 1 exports.
+  owner: story 1.19.
+  Status: open, deferred (2026-12-14; D-7 Kevin's, "A").
+
+- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/decisions.md` (limits 1, 2, 3, 5 and 6)
+  summary: Story 1.16's post-proof-of-concept limits, for `accepted-limits.md` once the story is done: (1) a deployment key lost or replaced after the setting is turned on confines every account without two-step until the operator restores it; (2) an open page that only pings keeps showing until its next gated request or session read; (3) a password holder can set up two-step first on an account owing set-up, an administrator takeover for an administrator without two-step; (5) an open set-up-only dialog stays up after the setting is turned off until its next session read, dropping a set-up not yet confirmed; (6) an account that signed in while required has lost its pending set-up offer when the setting is turned off.
+  owner: story 1.16 (to `accepted-limits.md` when it is done).
+  Status: open, deferred (2026-12-14; limits accepted with the rulings).
