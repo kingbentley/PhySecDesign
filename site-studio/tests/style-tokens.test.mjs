@@ -640,6 +640,11 @@ test("reader: the entry order is read from real statements, any stylesheet count
 // 1.20's list), and the one exception below. The 13 Epic 1 stylesheets have all been converted (story
 // 1.21, specs 6 and 8), so the ratchet list below is empty and a focus rule in any of them fails as
 // unlisted.
+// Also refused in the same files (review G2): an `outline`, `outline-*` or `all` declaration in any
+// other rule (no :focus or :focus-visible in its selector, so also :hover, :focus-within or a plain
+// class), and `all` in a focus rule. A screen rule of the same weight as a components.css focus rule
+// loads after it, so `.signin-form .signin-button{outline:none}` or `:focus-visible{all:unset}` would
+// remove a shared ring. No converted stylesheet declares one today, so this part has no exception list.
 const COMPONENTS_FILE = "theme/components.css";
 const FOCUS_PSEUDO = /:focus(?![-\w])|:focus-visible(?![-\w])/i;
 const FOCUS_PROTOTYPE_FILES = [
@@ -655,6 +660,20 @@ const FOCUS_EXCEPTIONS = [{ file: "account-menu.css", selector: ".account-panel 
 // focus rule of its own. The code path stays so that the counting is still tested (the reader test
 // passes its own list).
 const FOCUS_LISTED = [];
+
+// The rules of one analysed stylesheet that are not focus rules (or are, and declare `all`) and declare
+// outline, outline-* or all, each rule once: [{ line, selector }] (review G2).
+const OUTLINE_OR_ALL = (name) => /^outline(?:-|$)/i.test(name) || /^all$/i.test(name);
+function outlineRulesOf(a) {
+  const found = [];
+  for (const node of allNodes(a.root)) {
+    if (node.prelude.startsWith("@")) continue;
+    const focus = FOCUS_PSEUDO.test(node.prelude);
+    if (!node.decls.some((d) => (focus ? /^all$/i.test(d.name) : OUTLINE_OR_ALL(d.name)))) continue;
+    found.push({ line: node.line, selector: node.prelude.replace(/\s+/g, " ").trim() });
+  }
+  return found;
+}
 
 // The focus rules with an outline in one analysed stylesheet, each rule once: [{ line, selector }].
 function focusRulesOf(a) {
@@ -672,10 +691,11 @@ function focusProblemsOf(rel, a, ratchet = FOCUS_LISTED) {
   const rules = focusRulesOf(a).filter((r) => !FOCUS_EXCEPTIONS.some((e) => e.file === rel && e.selector === r.selector));
   const listed = ratchet.find((entry) => entry.file === rel);
   const lines = rules.map((r) => `${rel}:${r.line}: focus rule with an outline (refusal kind 8): ${r.selector}`);
-  if (!listed) return lines;
-  if (rules.length === listed.count) return [];
+  const others = outlineRulesOf(a).map((r) => `${rel}:${r.line}: outline or all outside a focus rule, or all in one (refusal kind 8): ${r.selector}`);
+  if (!listed) return [...lines, ...others];
+  if (rules.length === listed.count) return others;
   const direction = rules.length > listed.count ? "more focus rules than recorded" : "fewer than recorded: lower or remove the line";
-  return [`${rel}: ${rules.length} focus rules with an outline, ${direction} (${listed.count})`, ...lines];
+  return [`${rel}: ${rules.length} focus rules with an outline, ${direction} (${listed.count})`, ...lines, ...others];
 }
 
 test("no stylesheet draws a focus outline outside components.css, beyond the recorded Epic 1 counts (kind 8)", () => {
@@ -715,12 +735,22 @@ test("reader: focus rules (kind 8) are read by pseudo-class and property, each r
   ]) {
     assert.equal(problems(css).length, 1, css);
   }
-  for (const css of [
-    ".x:focus-within{outline:2px solid var(--color-accent)}", ".x:focus-visible{color:var(--color-text)}", ".x{outline:none}",
-    ".x:hover{outline:none}", "[data-a=\":focus\"]{outline:none}", ".x:focus-visibles{outline:none}", "/* .x:focus{outline:none} */",
-  ]) {
+  for (const css of [".x:focus-visible{color:var(--color-text)}", "/* .x:focus{outline:none} */", ".x{color:var(--color-text)}", "/* .x{all:unset} */"]) {
     assert.deepEqual(problems(css), [], css);
   }
+  // review G2: outline, outline-* and all in a rule that is not a focus rule, and all in a focus rule
+  for (const css of [
+    ".x{outline:none}", ".x:hover{outline:none}", ".signin-form .signin-button{outline:none}", ".x{outline-offset:0}",
+    ".x:focus-within{outline:2px solid var(--color-accent)}", "[data-a=\":focus\"]{outline:none}", ".x:focus-visibles{outline:none}",
+    ".x{all:unset}", ".x:focus-visible{all:unset}", "@media (max-width:1px){.x{OUTLINE-WIDTH:0}}", ".x{ALL:revert}",
+  ]) {
+    const found = problems(css);
+    assert.equal(found.length, 1, css);
+    assert.match(found[0], /outline or all outside a focus rule, or all in one \(refusal kind 8\)/, css);
+  }
+  assert.deepEqual(problems(".x{outline:none}", COMPONENTS_FILE), [], "components.css may");
+  assert.deepEqual(problems(".x{outline:none}", "styles.css"), [], "a prototype file may");
+  assert.equal(problems(".x:focus-visible{outline:none;all:unset}").length, 2, "a focus rule with an outline and all is refused for each");
   assert.equal(problems(".x:focus-visible{outline:none;outline-offset:1px}").length, 1);
   assert.match(problems("a{color:var(--color-text)}\n.x:focus-visible{outline:none}")[0], /^src-new\.css:2: /);
   // exempt: components.css and the prototype files

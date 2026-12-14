@@ -3,15 +3,24 @@
 // under src/ui/ with @babel/parser and fails, naming file and line, on:
 //   - an import, a re-export (`export ... from`), a dynamic import() or a require of anything other than
 //     react, react-dom, a ./ file inside src/ui/, ../modalLayer.js or ../BrandMark.jsx;
-//   - any reference (identifier, member such as window.fetch or localStorage.getItem, constructor call,
-//     assignment) to fetch, XMLHttpRequest, sendBeacon, WebSocket, EventSource, localStorage,
-//     sessionStorage, indexedDB, caches or document.cookie;
+//   - any reference (identifier, member such as window.fetch, window.localStorage or
+//     localStorage.getItem, computed member such as window["fetch"], constructor call, assignment) to
+//     fetch, XMLHttpRequest, sendBeacon, WebSocket, EventSource, localStorage, sessionStorage, indexedDB,
+//     caches, or to document.cookie, also reached through window, globalThis or self
+//     (window.document.cookie);
 //   - a module-level let or var, or a module-level const initialised with an array, an object, or a new
 //     Map, Set, WeakMap or WeakSet (a frozen value and plain strings pass);
-//   - a call to useState, useReducer, useContext or useSyncExternalStore, bare or as a member
-//     (React.useState), unless STATE_HOOKS_ALLOWED names the file.
-// It passes on a missing or empty src/ui/. UI_BOUNDARY_ROOT names another site-studio root (a scratch
-// copy of src/), so a breakage can be planted without touching the repository.
+//   - a call to use, useState, useReducer, useContext or useSyncExternalStore, unless STATE_HOOKS_ALLOWED
+//     names the file: under the local name it was imported or destructured as from react (`import {
+//     useState as useLocal }`, `const { useState: s } = React`), bare (any of them but `use`, which a
+//     file may name for its own function), or as a member of React or of react's default or namespace
+//     import, written or computed (React.useState, R["useState"]); a member of any other object is not
+//     a hook (router.use).
+// It fails when src/ui/ is missing or holds no .js or .jsx file. UI_BOUNDARY_ROOT names another
+// site-studio root (a scratch copy of src/), so a breakage can be planted without touching the
+// repository.
+// Not meant to stop a deliberate evasion (review G3, ruled): Reflect.get, a name built from strings, state
+// kept in a closure or an IIFE, a var inside a block. This is a lint-level guard; review covers the rest.
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -35,7 +44,8 @@ const UI_DIR = path.join(ROOT, "src", "ui");
 
 const ALLOWED_IMPORTS = new Set(["react", "react-dom", "../modalLayer.js", "../BrandMark.jsx"]);
 const BANNED_NAMES = new Set(["fetch", "XMLHttpRequest", "sendBeacon", "WebSocket", "EventSource", "localStorage", "sessionStorage", "indexedDB", "caches"]);
-const STATE_HOOKS = new Set(["useState", "useReducer", "useContext", "useSyncExternalStore"]);
+const STATE_HOOKS = new Set(["use", "useState", "useReducer", "useContext", "useSyncExternalStore"]);
+const GLOBAL_OBJECTS = new Set(["window", "globalThis", "self"]);
 const MUTABLE_CONSTRUCTORS = new Set(["Map", "Set", "WeakMap", "WeakSet"]);
 // An entry is { file: "src/ui/Name.jsx", reason: "..." }: it needs a file and a reason.
 const STATE_HOOKS_ALLOWED = [];
@@ -65,6 +75,22 @@ function* walk(node) {
   for (const child of children(node)) yield* walk(child);
 }
 
+// A member's property name when the source names it: written (a.b), or computed from a string or a
+// template with no expression (a["b"], a[`b`]); otherwise null.
+function propertyName(member) {
+  const p = member.property;
+  if (!member.computed) return p.type === "Identifier" ? p.name : null;
+  if (p.type === "StringLiteral") return p.value;
+  if (p.type === "TemplateLiteral" && p.expressions.length === 0) return p.quasis[0].value.cooked;
+  return null;
+}
+
+// `document`, or `document` reached through a global object (window.document, globalThis["document"]).
+function isDocument(node) {
+  if (node.type === "Identifier") return node.name === "document";
+  return node.type === "MemberExpression" && node.object.type === "Identifier" && GLOBAL_OBJECTS.has(node.object.name) && propertyName(node) === "document";
+}
+
 // The problems of one source text, as "file:line: what" lines.
 export function boundaryProblems(rel, source) {
   const problems = [];
@@ -76,6 +102,27 @@ export function boundaryProblems(rel, source) {
     return [`${rel}: cannot be parsed: ${error.message}`];
   }
   const hooksAllowed = STATE_HOOKS_ALLOWED.some((entry) => entry.file === rel && entry.reason);
+  // The local names react's state hooks were imported under (named, aliased), so a call is read by what
+  // it is, not by how it is spelt here.
+  const hookLocals = new Map();
+  const reactLocals = new Set(["React"]); // react's default or namespace import, and the usual global name
+  for (const statement of ast.program.body) {
+    if (statement.type !== "ImportDeclaration" || statement.source.value !== "react") continue;
+    for (const spec of statement.specifiers) {
+      const imported = spec.type === "ImportSpecifier" ? (spec.imported.name ?? spec.imported.value) : null;
+      if (imported && STATE_HOOKS.has(imported)) hookLocals.set(spec.local.name, imported);
+      if (spec.type === "ImportDefaultSpecifier" || spec.type === "ImportNamespaceSpecifier") reactLocals.add(spec.local.name);
+    }
+  }
+  // `const { useState } = React` and `const { useState: s } = R`, at any depth
+  for (const node of walk(ast.program)) {
+    if (node.type !== "VariableDeclarator" || node.id.type !== "ObjectPattern" || node.init?.type !== "Identifier" || !reactLocals.has(node.init.name)) continue;
+    for (const prop of node.id.properties) {
+      if (prop.type !== "ObjectProperty" || prop.value.type !== "Identifier") continue;
+      const key = prop.computed ? (prop.key.type === "StringLiteral" ? prop.key.value : null) : (prop.key.name ?? prop.key.value);
+      if (key && STATE_HOOKS.has(key)) hookLocals.set(prop.value.name, key);
+    }
+  }
   const checkSpecifier = (node, specifierNode) => {
     const value = specifierNode && (specifierNode.type === "StringLiteral" || (specifierNode.type === "TemplateLiteral" && specifierNode.expressions.length === 0))
       ? (specifierNode.type === "StringLiteral" ? specifierNode.value : specifierNode.quasis[0].value.cooked)
@@ -95,16 +142,24 @@ export function boundaryProblems(rel, source) {
         const callee = node.callee;
         if (callee.type === "Import") checkSpecifier(node, node.arguments[0]);
         else if (callee.type === "Identifier" && callee.name === "require") checkSpecifier(node, node.arguments[0]);
-        const hook = callee.type === "Identifier" ? callee.name : callee.type === "MemberExpression" && !callee.computed && callee.property.type === "Identifier" ? callee.property.name : null;
-        if (hook && STATE_HOOKS.has(hook) && !hooksAllowed) at(node, `calls ${hook}: a shared part holds no state of its own (STATE_HOOKS_ALLOWED needs the file and a reason)`);
+        let named = null;
+        let hook = null;
+        if (callee.type === "Identifier") {
+          named = callee.name;
+          hook = hookLocals.has(named) ? hookLocals.get(named) : named === "use" ? null : named;
+        } else if (callee.type === "MemberExpression" && callee.object.type === "Identifier" && reactLocals.has(callee.object.name)) {
+          named = propertyName(callee);
+          hook = named;
+        }
+        if (hook && STATE_HOOKS.has(hook) && !hooksAllowed) at(node, `calls ${hook}${hook !== named ? ` (imported as ${named})` : ""}: a shared part holds no state of its own (STATE_HOOKS_ALLOWED needs the file and a reason)`);
         break;
       }
       case "Identifier":
         if (BANNED_NAMES.has(node.name)) at(node, `refers to ${node.name}: a shared part makes no network or storage call`);
         break;
       case "MemberExpression":
-        if (node.computed && node.property.type === "StringLiteral" && BANNED_NAMES.has(node.property.value)) at(node, `refers to ${node.property.value}: a shared part makes no network or storage call`);
-        if (node.object.type === "Identifier" && node.object.name === "document" && ((!node.computed && node.property.name === "cookie") || (node.computed && node.property.value === "cookie"))) at(node, "refers to document.cookie: a shared part makes no storage call");
+        if (node.computed && BANNED_NAMES.has(propertyName(node))) at(node, `refers to ${propertyName(node)}: a shared part makes no network or storage call`);
+        if (isDocument(node.object) && propertyName(node) === "cookie") at(node, "refers to document.cookie: a shared part makes no storage call");
         break;
       default:
         break;
@@ -140,19 +195,18 @@ function uiFiles() {
   return found;
 }
 
-test("src/ui/ imports only what a shared part may, makes no network or storage call, holds no state", (t) => {
+test("src/ui/ imports only what a shared part may, makes no network or storage call, holds no state", () => {
   let exists = true;
   try {
     exists = statSync(UI_DIR).isDirectory();
   } catch {
     exists = false;
   }
-  if (!exists) {
-    t.diagnostic("src/ui/ does not exist yet: nothing to check");
-    return;
-  }
+  assert.ok(exists, `${UI_DIR} does not exist: the shared parts are missing, so the boundary check would prove nothing`);
+  const files = uiFiles();
+  assert.ok(files.length > 0, `${UI_DIR} holds no .js or .jsx file: the boundary check would prove nothing`);
   const problems = [];
-  for (const full of uiFiles()) {
+  for (const full of files) {
     const rel = path.relative(ROOT, full).split(path.sep).join("/");
     problems.push(...boundaryProblems(rel, readFileSync(full, "utf8")));
   }
@@ -205,12 +259,40 @@ test("reader: each kind of break is found, and the allowed shapes pass", () => {
   ]) {
     assert.ok(found(code).length >= 1, code);
   }
+  // review G3: each new case, with the rule that must fire
+  for (const [code, rule] of [
+    ['import { useState as useLocal } from "react";\nconst s = useLocal(0);', /calls useState \(imported as useLocal\)/],
+    ['import { useReducer as r } from "react";\nexport function X() { return r(f, 0); }', /calls useReducer \(imported as r\)/],
+    ['import * as R from "react";\nconst s = R.useState(0);', /calls useState:/],
+    ['import R from "react";\nconst s = R["useState"](0);', /calls useState:/],
+    ["const s = React[`useContext`](C);", /calls useContext:/],
+    ['import { use } from "react";\nconst v = use(C);', /calls use:/],
+    ['import { use as read } from "react";\nconst v = read(p);', /calls use \(imported as read\)/],
+    ["const v = React.use(p);", /calls use:/],
+    ["const { useState } = React;\nexport function X() { return useState(0); }", /calls useState:/],
+    ['import * as R from "react";\nexport function X() { const { useReducer: r } = R; return r(f, 0); }', /calls useReducer \(imported as r\)/],
+    ["const c = window.document.cookie;", /refers to document\.cookie/],
+    ["globalThis.document.cookie = 'a=b';", /refers to document\.cookie/],
+    ['const c = self["document"]["cookie"];', /refers to document\.cookie/],
+    ["const c = document[`cookie`];", /refers to document\.cookie/],
+    ['globalThis["sessionStorage"].clear();', /refers to sessionStorage/],
+    ["window[`indexedDB`].open(n);", /refers to indexedDB/],
+  ]) {
+    const lines = found(code);
+    assert.equal(lines.length, 1, code);
+    assert.match(lines[0], rule, code);
+  }
   assert.equal(found("export function X() { const [a] = useState(0); return a; }").length, 1);
   for (const code of [
     'import React, { useEffect, useRef } from "react";\nimport { createPortal } from "react-dom";\nimport { openLayer } from "../modalLayer.js";\nimport { BrandMark } from "../BrandMark.jsx";\nimport { Other } from "./Other.jsx";',
     "const NAME = 'a';\nconst FROZEN = Object.freeze({ a: 1 });\nconst N = 4;\nexport function X() { let y = 1; const z = []; return <div ref={(el) => { y = el; }}>{z}</div>; }",
+    'import { useEffect as useAfter, useRef } from "react";\nexport function X() { const r = useRef(null); useAfter(() => {}, []); return r; }',
+    "const t = document.title;\nconst c = cookieJar.cookie;\nconst w = window.document.body;",
+    "export function X(router, mw) { router.use(mw); return store.useState(); }",
+    "const use = (x) => x;\nexport function X() { return use(1); }",
   ]) {
     assert.deepEqual(found(code), [], code);
   }
   assert.match(found("let x;")[0], /^src\/ui\/X\.jsx:1: /);
+  assert.match(found('import { useState as useLocal } from "react";\nconst s = useLocal(0);')[0], /calls useState \(imported as useLocal\)/);
 });

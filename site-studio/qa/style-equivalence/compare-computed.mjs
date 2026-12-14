@@ -23,7 +23,9 @@
 // Refused before any comparison, with a line starting `REFUSED` and exit code 2: both folders are
 // the same real folder; either folder holds no `.json` state file; the two folders do not hold the
 // same set of file names (every missing name is listed, per side); a state file is not valid JSON
-// or its `elements` is not a non-empty array. The number of states is not fixed here (the capture
+// or its `elements` is not a non-empty array; an element or pseudo-element whose value list (`s`) is not
+// as long as its property list (its own `n`, else the file's `props`); a forced file whose `recordCount`
+// is not the length of its `records`. The number of states is not fixed here (the capture
 // spec holds the list): it prints `STATES <n> state files in each folder` and compares them.
 import { readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -215,6 +217,7 @@ function checkFolders(beforeDir, afterDir, beforeStates, afterStates, beforeForc
         continue;
       }
       if (!Array.isArray(data?.records)) bad.push(`${join(directory, name)} has no records array`);
+      else if (data.recordCount !== data.records.length) bad.push(`${join(directory, name)} states recordCount ${data.recordCount} but holds ${data.records.length} records`);
     }
   }
   for (const [directory, names] of [[beforeDir, beforeStates], [afterDir, afterStates]]) {
@@ -226,7 +229,21 @@ function checkFolders(beforeDir, afterDir, beforeStates, afterStates, beforeForc
         bad.push(`${join(directory, name)} is not readable JSON (${error.message})`);
         continue;
       }
-      if (!Array.isArray(data?.elements) || data.elements.length === 0) bad.push(`${join(directory, name)} has no elements (elements is not a non-empty array)`);
+      if (!Array.isArray(data?.elements) || data.elements.length === 0) {
+        bad.push(`${join(directory, name)} has no elements (elements is not a non-empty array)`);
+        continue;
+      }
+      // Every value list is as long as the property list it is read against, or a value would be compared with nothing.
+      for (const item of data.elements) {
+        const lists = [[item.p, item]];
+        for (const [kind, pseudo] of Object.entries(item.x ?? {})) lists.push([`${item.p}::${kind}`, pseudo]);
+        for (const [where, list] of lists) {
+          const names = list?.n ?? data.props;
+          if (!Array.isArray(list?.s) || !Array.isArray(names) || list.s.length !== names.length) {
+            bad.push(`${join(directory, name)} | ${where} has ${Array.isArray(list?.s) ? list.s.length : "no"} values (s) for ${Array.isArray(names) ? names.length : "no"} properties`);
+          }
+        }
+      }
     }
   }
   if (bad.length > 0) refuse(bad.join("; "));

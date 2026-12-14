@@ -2,7 +2,7 @@
 // Each capture is a folder with `<state>-<width>.dom.json` and `<state>-<width>.aria.yml` files written by
 // browser-tests/style-capture.spec.mjs; no other file is read. Node's own modules only.
 //
-//   node qa/style-equivalence/compare-dom.mjs --before <dir> --after <dir> [--expect <file>] [--leave-out <file>]
+//   node qa/style-equivalence/compare-dom.mjs --before <dir> --after <dir> (--expect <file> | --no-expect) [--leave-out <file>]
 //
 // What is compared, per state and width:
 //   - the document title and the body's class, and the accessibility snapshot (the whole `.aria.yml`
@@ -12,7 +12,10 @@
 //   - per element, the tag, every attribute (names and values), and the own text, each equal. The one
 //     exception is `class`, held as a sorted token array: `after` must hold every token `before` held,
 //     and may hold extra tokens only if each starts with `ui-` (a shared class, story 1.21); with
-//     `--expect`, an extra `ui-` token must also be one the expected map gives the element.
+//     `--expect`, an extra `ui-` token must also be one the expected map gives the element. Without
+//     `--expect`, every added `ui-` token is a difference, unless `--no-expect` is given: then an added
+//     `ui-` token is accepted unchecked (for a base-against-base control run, which adds none).
+//     `--expect` and `--no-expect` together are a usage error (exit 2).
 //
 // `--expect <file>` is qa/style-equivalence/expected-ui-classes.json: `{ "rules": [ { "tag"?, "classes"?,
 // "not"?, "within"?, "add": [...] } ] }`. A rule matches an element with that tag, whose own screen classes
@@ -29,8 +32,10 @@
 // element (<token>; <why>)`. A malformed deny rule refuses the file (exit 2).
 //
 // `--leave-out <file>` lists attributes a run may vary, one per line: `state | element path | attribute  # reason`
-// (`state` is a file's name without `.dom.json`, with or without its width). It may never name `class`, `role`
-// or an `aria-*` attribute. Without the file nothing is left out.
+// (`state` is a file's name without `.dom.json`, with or without its width). It may never name `class`, `role`,
+// an `aria-*` attribute, `tabindex`, `hidden`, `style`, `href`, `disabled`, `type`, `id`, `inert` or `open` (the file is
+// refused). Without the file nothing is left out. A line that matched no compared attribute is an ERROR
+// line and exit code 1 (a line that excuses nothing is stale or mistyped).
 //
 // Refused before any comparison (a line starting `REFUSED`, exit code 2): both folders are the same real
 // folder; either holds no `.dom.json` file; the two folders do not hold the same `.dom.json` files and the
@@ -42,18 +47,22 @@ import { join } from "node:path";
 
 const DOM_FILE = /^[0-9]{2}-[a-z0-9-]+-(1280|390)\.dom\.json$/;
 const ARIA_FILE = /^[0-9]{2}-[a-z0-9-]+-(1280|390)\.aria\.yml$/;
-const NEVER_LEFT_OUT = [/^class$/, /^role$/, /^aria-/];
+const NEVER_LEFT_OUT = [/^class$/, /^role$/, /^aria-/, /^(tabindex|hidden|style|href|disabled|type|id|inert|open)$/];
 
 function usage(message) {
   if (message) console.error(`ERROR ${message}`);
-  console.error("usage: node qa/style-equivalence/compare-dom.mjs --before <dir> --after <dir> [--expect <file>] [--leave-out <file>]");
+  console.error("usage: node qa/style-equivalence/compare-dom.mjs --before <dir> --after <dir> (--expect <file> | --no-expect) [--leave-out <file>]");
   process.exit(2);
 }
 
 function parseArguments(argv) {
-  const values = { before: null, after: null, expect: null, leaveOut: null };
+  const values = { before: null, after: null, expect: null, noExpect: false, leaveOut: null };
   const flags = { "--before": "before", "--after": "after", "--expect": "expect", "--leave-out": "leaveOut" };
   for (let index = 0; index < argv.length; index += 1) {
+    if (argv[index] === "--no-expect") {
+      values.noExpect = true;
+      continue;
+    }
     const key = flags[argv[index]];
     if (!key) usage(`unknown argument ${argv[index]}`);
     const value = argv[index + 1];
@@ -62,6 +71,7 @@ function parseArguments(argv) {
     index += 1;
   }
   if (!values.before || !values.after) usage("--before and --after are both required");
+  if (values.expect && values.noExpect) usage("--expect and --no-expect cannot be given together");
   return values;
 }
 
@@ -91,7 +101,7 @@ function readLeaveOut(file) {
     }
     const [state, path, attribute] = fields;
     if (NEVER_LEFT_OUT.some((pattern) => pattern.test(attribute))) {
-      refused.push(`${file}:${index + 1}: ${attribute} may never be left out (class, role and every aria-* attribute are compared always): ${raw}`);
+      refused.push(`${file}:${index + 1}: ${attribute} may never be left out (class, role, every aria-* attribute, tabindex, hidden, style, href, disabled, type, id, inert and open are compared always): ${raw}`);
       return;
     }
     entries.push({ state, path, attribute, used: 0, line: index + 1 });
@@ -329,6 +339,8 @@ function compareClasses(name, before, after, afterByPath) {
     const refusedBy = token.startsWith("ui-") ? denying.find((rule) => (rule.tokens ? rule.tokens.includes(token) : !rule.only.includes(token))) : null;
     if (!token.startsWith("ui-")) {
       differ(name, before.path, `class: token added that is not a ui- class (${token})`, was, now);
+    } else if (!rules && !options.noExpect) {
+      differ(name, before.path, `class: ui- token added with no --expect map (${token}); pass --expect <file>, or --no-expect to accept added ui- tokens unchecked`, was, now);
     } else if (refusedBy) {
       differ(name, before.path, `class: ui- token denied for this element (${token}; ${refusedBy.why})`, was, now);
     } else if (allowed && !allowed.has(token)) {
@@ -400,7 +412,7 @@ for (const name of beforeDom) {
 }
 
 for (const entry of leaveOut) {
-  if (entry.used === 0) console.log(`NOTE leave-out line ${entry.line} matched no compared attribute: ${entry.state} | ${entry.path} | ${entry.attribute}`);
+  if (entry.used === 0) errors.push(`ERROR leave-out line ${entry.line} matched no compared attribute (an unused leave-out entry is a failure): ${entry.state} | ${entry.path} | ${entry.attribute}`);
 }
 for (const line of errors) console.log(line);
 for (const line of differences) console.log(line);

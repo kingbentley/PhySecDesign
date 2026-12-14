@@ -660,6 +660,8 @@ function Overview({ state, notice, onTurnOn, onFresh, onTurnOff }) {
 export default function MyAccount({ accountId: pageAccountId = null, onClose, onSessionLost, onAccountChanged, onSessionChanging, onSessionRotated, pendingInput }) {
   const headingId = useId();
   const sectionId = useId();
+  // Focus moves into the dialog in the same task that shows it (useFocusOnMount's layout effect):
+  // the dialog appears after its code has loaded, not straight from the click.
   const dialogHeading = useFocusOnMount();
   const sectionHeading = useRef(null);
   const firstSection = useRef(null);
@@ -837,8 +839,6 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
     refreshAccount();
   }, [refreshAccount]);
 
-  // Focus moves into the dialog in the same task that shows it (a layout effect): the dialog
-  // appears after its code has loaded, not straight from the click.
   useEffect(() => { load(); }, [load]);
   // Try again after a failed first read: the first section's heading takes focus as it is drawn.
   useLayoutEffect(() => {

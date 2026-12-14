@@ -136,6 +136,24 @@ describe("compare-computed.mjs", () => {
     assert.match(result.out, /REFUSED .*color may never be left out/);
   });
 
+  test("an element whose value list is shorter than the property list is refused", () => {
+    const after = capture();
+    const file = computedFile();
+    file.elements[1].s = ["1px"];
+    write(after, `${STATE}-1280.json`, file);
+    const result = compareComputed(capture(), after);
+    assert.equal(result.status, 2, result.out);
+    assert.match(result.out, /REFUSED .*html\/body\[1\] has 1 values \(s\) for 2 properties/);
+  });
+
+  test("a forced file whose recordCount is not its records length is refused", () => {
+    const after = capture();
+    write(after, `${STATE}-1280.forced.json`, { ...forcedFile(), recordCount: 2 });
+    const result = compareComputed(capture(), after);
+    assert.equal(result.status, 2, result.out);
+    assert.match(result.out, /REFUSED .*states recordCount 2 but holds 1 records/);
+  });
+
   test("the same folder twice is refused", () => {
     const directory = capture();
     const result = compareComputed(directory, directory);
@@ -169,10 +187,34 @@ describe("compare-dom.mjs", () => {
     assert.match(result.out, /differences 0, errors 0/);
   });
 
-  test("a ui- class added gives 0 differences", () => {
-    const result = compareDom(capture(), capture({ elements: withClasses(["signin-button", "ui-button"]) }));
+  test("a ui- class added gives 0 differences under --no-expect", () => {
+    const result = compareDom(capture(), capture({ elements: withClasses(["signin-button", "ui-button"]) }), ["--no-expect"]);
     assert.equal(result.status, 0, result.out);
     assert.match(result.out, /ui- class tokens added 1/);
+  });
+
+  test("a ui- class added without --expect or --no-expect gives a DIFF", () => {
+    const result = compareDom(capture(), capture({ elements: withClasses(["signin-button", "ui-button"]) }));
+    assert.equal(result.status, 1, result.out);
+    assert.match(result.out, /DIFF .*class: ui- token added with no --expect map \(ui-button\)/);
+  });
+
+  test("--expect and --no-expect together are refused", () => {
+    const expect = expectFile({ rules: [{ tag: "button", add: ["ui-button"] }] });
+    const result = compareDom(capture(), capture(), ["--expect", expect, "--no-expect"]);
+    assert.equal(result.status, 2, result.out);
+    assert.match(result.out, /--expect and --no-expect cannot be given together/);
+  });
+
+  test("a leave-out line that matched nothing is an ERROR and exit 1; one that excuses a difference passes", () => {
+    const leaveOut = path.join(folder(), "leave-out.txt");
+    writeFileSync(leaveOut, `${STATE} | html/body[1]/button[0] | data-unused  # a reason\n`);
+    const unused = compareDom(capture(), capture(), ["--leave-out", leaveOut]);
+    assert.equal(unused.status, 1, unused.out);
+    assert.match(unused.out, /ERROR leave-out line 1 matched no compared attribute .*data-unused/);
+    const attrs = (value) => baseElements({ buttonAttrs: { class: ["signin-button"], type: "button", "data-unused": value } });
+    const used = compareDom(capture({ elements: attrs("a") }), capture({ elements: attrs("b") }), ["--leave-out", leaveOut]);
+    assert.equal(used.status, 0, used.out);
   });
 
   test("an unexpected ui- token under --expect gives a DIFF", () => {
@@ -214,7 +256,7 @@ describe("compare-dom.mjs", () => {
     assert.match(result.out, /DIFF .*accessibility snapshot/);
   });
 
-  for (const attribute of ["class", "role", "aria-label"]) {
+  for (const attribute of ["class", "role", "aria-label", "tabindex", "hidden", "style", "href", "disabled", "type", "id", "inert", "open"]) {
     test(`a leave-out line naming ${attribute} is refused`, () => {
       const leaveOut = path.join(folder(), "leave-out.txt");
       writeFileSync(leaveOut, `${STATE} | html/body[1]/button[0] | ${attribute}  # a reason\n`);
@@ -370,6 +412,17 @@ describe("compare-dom.mjs --expect: the deny list of expected-ui-classes.json", 
 
 // ---- check-no-secrets.mjs -----------------------------------------------------------------------
 
+/** The two generators' alphabets (shared/twoStep.ts RECOVERY_CODE_ALPHABET; scripts/deploy-cloudflare.mjs SETUP_CODE_ALPHABET), written from their rules, not copied from a code. */
+const RECOVERY_SYMBOLS = [..."0123456789abcdefghjkmnpqrstvwxyz"];
+const ADMIN_SYMBOLS = [..."ABCDEFGHJKLMNPQRSTUVWXYZ23456789"];
+/** A value of the two-step recovery code's shape (16 symbols), picked from the alphabet by a fixed stride. */
+const recoveryShape = (length = 16) => Array.from({ length }, (_, index) => RECOVERY_SYMBOLS[(index * 5 + 3) % 32]).join("");
+/** A value of the administrator and set-up code's shape (24 symbols), from the tail of the alphabet so 8 and 9 occur. */
+const adminShape = (length = 24) => Array.from({ length }, (_, index) => ADMIN_SYMBOLS[(index * 7 + 9) % 32]).join("");
+/** The text with an 8 at every sixth place, so no base32 run is long: only the admin-code kind could match it. */
+const brokenRuns = (text) => [...text].map((symbol, index) => (index % 6 === 5 ? "8" : symbol)).join("");
+const groupsOf = (text, size) => text.match(new RegExp(`.{1,${size}}`, "g")).join("-");
+
 /** What each kind plants, built from pieces. A value is never printed by the script and never committed whole. */
 const PLANTED = {
   otpauth: ["otp", "auth:", "//kind"].join(""),
@@ -383,6 +436,10 @@ const PLANTED = {
   "app-address (ipv6)": ["http", "://", "[::", "1]", ":8787"].join(""),
   uuid: ["0a1b2c3d", "1111", "4222", "8333", "a1b2c3d4e5f6"].join("-"),
   "uuid (upper case)": ["0A1B2C3D", "1111", "4222", "8333", "A1B2C3D4E5F6"].join("-"),
+  "recovery-code (plain)": recoveryShape(),
+  "recovery-code (groups)": groupsOf(recoveryShape(), 4),
+  "admin-code (plain)": adminShape(),
+  "admin-code (groups)": groupsOf(adminShape(), 4),
 };
 
 /** A capture file with the five made-up constants of today's, as distinct values built at run time. */
@@ -418,7 +475,7 @@ describe("check-no-secrets.mjs", () => {
     const directory = secretsFolder({ "01-one-1280.dom.json": '{"title":"A page","elements":[]}', "sub/02-two-1280.aria.yml": '- button "Go"\n' });
     const result = scan(directory);
     assert.equal(result.status, 0, result.out);
-    assert.match(result.out.trim(), /^NO SECRETS 2 files, \d+ bytes, 6 kinds checked$/);
+    assert.match(result.out.trim(), /^NO SECRETS 2 files, \d+ bytes, 8 kinds checked$/);
   });
 
   test("each kind fails, once per file and kind, and no value is printed", () => {
@@ -450,6 +507,11 @@ describe("check-no-secrets.mjs", () => {
     const lines = [
       "A".repeat(15),
       ["ABCD", "EFGH", "JKLM"].join(" "),
+      recoveryShape(15),
+      recoveryShape(17),
+      groupsOf(recoveryShape(12), 4),
+      brokenRuns(adminShape(23)),
+      brokenRuns(adminShape(25)),
       "abcdefghijklmnop",
       "/res" + "et and /inv" + "ite/ without a hash",
       "local" + "host without a scheme",
