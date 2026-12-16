@@ -423,6 +423,7 @@ test("Reset two-step: on an account with two-step on, Reset asks first (focus on
   await expectChip(chipIn(summary(page)), "On", "on", HEADER_PREFIX);
   await expectChip(chipIn(twoStepSection(page)), "On", "on");
   await expect(twoStepSection(page)).not.toContainText(REQUIRED_LINE);
+  await expect(twoStepSection(page)).not.toContainText("Required for everyone in Settings.");
   const question = "Reset Ria Reset's two-step verification?";
   await watchFocusOnAppear(page, "heading", question);
   await resetButton(page).click();
@@ -491,6 +492,7 @@ test("Require: on a person without two-step, Require asks first; Confirm says \"
   await expectChip(chipIn(summary(page)), REQUIRED_CHIP, "required", HEADER_PREFIX);
   await expectChip(chipIn(twoStepSection(page)), REQUIRED_CHIP, "required");
   await expect(twoStepSection(page)).toContainText(REQUIRED_LINE);
+  await expect(twoStepSection(page)).not.toContainText("Required for everyone in Settings.");
   await expect(removeButton(page)).toBeVisible();
   await expect(requireButton(page)).toHaveCount(0);
   await expectAccessible(page);

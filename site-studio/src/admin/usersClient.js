@@ -46,11 +46,13 @@ export function roleText(role) {
 /**
  * The two-step chip's state (story 1.11, D-19): 'on' when two-step verification is on (required or
  * not: only the detail says it is required, limit 11), 'required' when required and not set up,
- * otherwise 'off'. An Invited row is 'off'.
+ * otherwise 'off'. Story 1.16 (D-3, D-13): "required" is the server's `twoStepRequiredEffective`
+ * (the account's own flag or the installation's setting); an Invited row has no `twoStep`, so the
+ * setting alone decides it.
  */
 export function twoStepState(entry) {
   if (entry.twoStep) return 'on';
-  return entry.twoStepRequired ? 'required' : 'off';
+  return entry.twoStepRequiredEffective ? 'required' : 'off';
 }
 
 /** The two-step chip's label for a state of `twoStepState`. */
@@ -506,6 +508,8 @@ export const SECURITY_MESSAGES = {
   expires: (date) => `Expires ${date}. Copy it now: it is not shown again.`,
   ownAccount: 'This is your account: change your password or two-step verification in My account.',
   required: 'Required by an administrator.',
+  // Story 1.16 (D-10): shown while the installation's setting is on.
+  requiredForEveryone: 'Required for everyone in Settings.',
   resetTwoStep: 'Reset two-step verification',
   requireTwoStep: 'Require two-step verification',
   removeRequirement: 'Remove the requirement',

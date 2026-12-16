@@ -1,6 +1,6 @@
 # Story 1.16: decisions (ruled and frozen 2026-12-14)
 
-**Ruled 2026-12-14: every item is ruled as its option (a), as recommended.** D-1, D-5, D-6, D-7, D-8, D-11, D-12 and D-19 are Kevin's own rulings: the orchestrator showed him each with its main alternative and three consequences (a lost deployment key confines everyone without two-step; a password holder can set up two-step first; two reused key refusals say "Ask an administrator." to an administrator) and asked whether to rule (a) on all eight; his answer was "A". D-2, D-3, D-4, D-9, D-10, D-13 to D-18 and D-20 are "Claude, accepted on Kevin's instruction, 2026-12-14" (Kevin may overrule any; he was told D-17 has no confirmation step and no count). The six recorded limits are accepted with the rulings. The spec was frozen the same day. Rejected options are kept for the record. Each item names its kind:
+**Ruled 2026-12-14: every item is ruled as its option (a), as recommended.** D-1, D-5, D-6, D-7, D-8, D-11, D-12 and D-19 are Kevin's own rulings: the orchestrator showed him each with its main alternative and three consequences (a lost deployment key confines everyone without two-step; a password holder can set up two-step first; two reused key refusals say "Ask an administrator." to an administrator) and asked whether to rule (a) on all eight; his answer was "A". D-2, D-3, D-4, D-9, D-10, D-13 to D-18 and D-20 are "Claude, accepted on Kevin's instruction, 2026-12-14" (Kevin may overrule any; he was told D-17 has no confirmation step and no count). Limits 1 to 6 are accepted with the rulings; limit 7 was accepted by the product owner on 2026-12-16, so seven limits are recorded. The spec was frozen the same day. Rejected options are kept for the record. Each item names its kind:
 - **Product owner's**: it reads one of Kevin's earlier rulings, sets a security or access rule, or fixes visible wording.
 - **Orchestrator's**: design within those.
 
@@ -129,7 +129,7 @@
 20. **D-20 Where the checkbox sits** — Orchestrator's (review R2-6). Ruled (a): Claude, accepted on Kevin's instruction, 2026-12-14.
     - (a) **Ruled.** UX S-33's order: period, invitation life, Require two-step verification, project creation; `FIELD_ORDER.signIn` follows.
 
-## Limits recorded (accepted with the rulings, 2026-12-14)
+## Limits recorded (1 to 6 accepted with the rulings, 2026-12-14; 7 accepted 2026-12-16)
 
 | # | Limit | Decision | Fixed by |
 |---|---|---|---|
@@ -139,3 +139,4 @@
 | 4 | Tokens of an account owing set-up are untested | D-7 | Story 1.19 (proposed dated line) |
 | 5 | An open set-up-only dialog stays up after the setting is turned off until its next session read; a set-up started in it and not yet confirmed is then dropped silently | D-9 | Nothing later: post-proof-of-concept limit |
 | 6 | An account that signed in while required has lost its pending set-up offer when the setting is turned off; My account still offers set-up | D-9 | Nothing later: post-proof-of-concept limit |
+| 7 | Two-step set-up that is not owed ends no other session, so an administrator who sets up their own two-step in order to turn the setting on keeps sessions opened earlier with the password alone. Someone already signed in with that password keeps full access until that session ends. "Sign out everywhere else" in My account ends such sessions | D-5, D-19 | Nothing later: post-proof-of-concept limit |

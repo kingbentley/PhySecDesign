@@ -926,6 +926,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
       <section className="user-detail-section" aria-labelledby={twoStepHeadingId}>
         <h3 id={twoStepHeadingId}>{SEC.sections.twoStep}</h3>
         <TwoStepChip state={twoStepState(person)}/>
+        {person.requireTwoStepForEveryone && <p className="user-detail-note">{SEC.requiredForEveryone}</p>}
         {person.twoStepRequired && <p className="user-detail-note">{SEC.required}</p>}
         {person.twoStep && isSelf && <p className="user-detail-note">{SEC.ownAccount}</p>}
         <div className="user-detail-actions">
@@ -942,7 +943,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
         </div>
         {confirm === 'twoStepReset' && (
           <Step
-            text={SEC.confirmTwoStepReset(person.name, person.twoStepRequired)}
+            text={SEC.confirmTwoStepReset(person.name, person.twoStepRequiredEffective)}
             headingRef={stepHeadingRef} onConfirm={confirmStep} onCancel={() => cancelStep(resetButton)}
           />
         )}
