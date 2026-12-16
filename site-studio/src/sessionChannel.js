@@ -4,8 +4,10 @@
 // message this tab posted is never acted on here.
 //
 // A tab posts only for its own change: `session-changed` after its own sign-in, its own token
-// rotation (a password change, "Sign out everywhere else") or its own first move into `ended` that
-// no message started; `signed-out` after its own confirmed deliberate sign-out. It never posts in
+// rotation (a password change, "Sign out everywhere else", or, story 1.16, a set-up's confirm that
+// answered with the recovery codes, which may have rotated the session as owed set-up does, D-19) or
+// its own first move into `ended` that no message started; `signed-out` after its own confirmed
+// deliberate sign-out. It never posts in
 // reaction to a message. A message carries its kind and nothing else, no account data. A browser
 // without `BroadcastChannel` (or Node, which runs the unit tests) has no channel: posting and
 // subscribing do nothing, and the visibility check is the only way a tab learns of a change.

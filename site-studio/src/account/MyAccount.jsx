@@ -657,7 +657,7 @@ function Overview({ state, notice, onTurnOn, onFresh, onTurnOff }) {
  * or "Sign out everywhere else" succeeded, so the other tabs are told (story 1.6, spec 7b).
  * `pendingInput` is the page's unsaved name for Profile (story 1.6, spec 8; see `ProfileSection`).
  */
-export default function MyAccount({ accountId: pageAccountId = null, onClose, onSessionLost, onAccountChanged, onSessionChanging, onSessionRotated, pendingInput }) {
+export default function MyAccount({ accountId: pageAccountId = null, onClose, onSessionLost, onAccountChanged, onSessionChanging, onSessionRotated, runSetupConfirm, pendingInput }) {
   const headingId = useId();
   const sectionId = useId();
   // Focus moves into the dialog in the same task that shows it (useFocusOnMount's layout effect):
@@ -739,6 +739,24 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
   const sessionChanging = useCallback(() => {
     rotations.current += 1;
     sessionChangingNow.current?.();
+  }, []);
+  // Story 1.16, spec 4 (rulings 1 to 3): the set-up's confirm may give the session a new cookie
+  // (a set-up that was owed, D-19), so it runs through the page's hold (`runSetupConfirm`), which
+  // retires the session reads in flight, holds back or discards the ones that cross it and tells the
+  // other tabs; and, as a password change does, it counts as a rotation as it is sent and as it
+  // settles, so a read of this dialog's own that crossed it is not taken as a sign-out.
+  const runSetupConfirmNow = useRef(runSetupConfirm);
+  runSetupConfirmNow.current = runSetupConfirm;
+  const runConfirm = useCallback((request) => {
+    rotations.current += 1;
+    const counted = async () => {
+      try {
+        return await request();
+      } finally {
+        rotations.current += 1;
+      }
+    };
+    return runSetupConfirmNow.current ? runSetupConfirmNow.current(counted) : counted();
   }, []);
 
   useEffect(() => {
@@ -914,6 +932,7 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
       <TwoStepSetup
         email={data.state.email} headingLevel={4} doneLabel="I have saved my codes"
         onDone={() => backToOverview()} onCancel={() => backToOverview()} onSessionLost={sessionLost} onBusy={onBusy}
+        runConfirm={runConfirm}
       />
     );
   } else if (view === 'fresh' && data) {

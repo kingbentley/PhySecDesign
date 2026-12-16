@@ -63,7 +63,7 @@ function Modal({title,description,children,onClose,wide=false,className=''}) {
 // tabs of My account's own token rotation (spec 7b). `pendingInput`, `myAccountRequest` and
 // `pendingSignOut` go to the account menu, and `pendingOffer` ({ onReview, onDiscard }, or null)
 // shows the notice offering pending input again under the header (spec 8, D-14).
-export function App({ account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut } = {}){
+export function App({ account = null, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut } = {}){
   const { project, revisions, setProject, replaceProject, setActiveFloor, addRevision, removeRevision,
     undo, redo, undoTarget, redoTarget, ready, saveStatus, error: saveError } = useProjectStore(undefined, { accountId: account?.accountId ?? null });
   const floor=project.floors.find(f=>f.id===project.activeFloorId)||project.floors[0];
@@ -657,7 +657,7 @@ export function App({ account = null, onSignedOut, onAccountChanged, onSessionCh
       <span className={'draft-status '+(saveStatus==='error'?'save-error':'')} title={saveError||'Saved in this browser on this device'}><span className={'status-dot '+(saveStatus!=='saved'?'changed':'')}/>{saveStatus==='saved'?'Saved locally':saveStatus==='error'?'Save failed':'Saving…'}</span>
       <button className="button secondary export-button" onClick={openExport}><DownloadSimple size={18}/>Export</button>
       <button className="button primary" onClick={()=>{setModal('review');setActiveTab('Review')}}>Review design<ArrowSquareOut size={16}/></button>
-      {account && <AccountMenu name={account.name} role={account.role} accountId={account.accountId} onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging} onSessionLost={onSessionLost} onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} pendingInput={pendingInput} myAccountRequest={myAccountRequest} pendingSignOut={pendingSignOut}/>}
+      {account && <AccountMenu name={account.name} role={account.role} accountId={account.accountId} onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging} onSessionLost={onSessionLost} onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} pendingInput={pendingInput} myAccountRequest={myAccountRequest} pendingSignOut={pendingSignOut}/>}
     </header>
     {account && pendingOffer && <PendingNotice onReview={pendingOffer.onReview} onDiscard={pendingOffer.onDiscard} inert={alignment?true:undefined}/>}
     <nav inert={alignment?true:undefined} className="workflow-nav" aria-label="Project workflow">

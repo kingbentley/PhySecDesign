@@ -285,9 +285,18 @@ export function startTwoStep(input, fetcher = fetch, { timeoutMs = PASSWORD_TIME
   return post(fetcher, START_URL, input, timeoutMs, loadHeaders, startOutcome);
 }
 
-/** Confirms a set-up with `{ setupId, code }`; resolves as `codesOutcome` does. */
-export function confirmTwoStep(input, fetcher = fetch, { timeoutMs = CONFIRM_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
-  return post(fetcher, CONFIRM_URL, input, timeoutMs, loadHeaders, codesOutcome);
+/**
+ * Confirms a set-up with `{ setupId, code }`; resolves as `codesOutcome` does. A reply that is lost,
+ * times out, or is a success without the codes carries `noAnswer: true` besides its kind and message:
+ * the confirm may have been done, and a set-up that was owed gives the session a new cookie (story
+ * 1.16, D-19), so the page reads the session once more.
+ */
+export async function confirmTwoStep(input, fetcher = fetch, { timeoutMs = CONFIRM_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
+  const reply = await postJson(fetcher, CONFIRM_URL, JSON.stringify(input), { timeoutMs, loadHeaders });
+  if (reply === NO_ANSWER) return { ...NO_ANSWER_OUTCOME, noAnswer: true };
+  const outcome = codesOutcome(reply.status, reply.body, reply.retryAfter);
+  if (reply.status >= 200 && reply.status < 300 && outcome.kind !== 'codes') return { ...outcome, noAnswer: true };
+  return outcome;
 }
 
 /** Turns off with `{ password }`; resolves as `turnOffOutcome` does. */

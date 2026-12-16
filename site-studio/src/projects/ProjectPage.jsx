@@ -31,7 +31,7 @@ import './project-page.css';
  */
 export default function ProjectPage({
   path, account, claim, onRetryClaim, ended = false, confined = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost,
-  onDeliberateOpening, onSessionRotated, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut,
+  onDeliberateOpening, onSessionRotated, runSetupConfirm, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut,
 }) {
   const canonical = canonicalProjectPath(path, PROJECT_ID_PATTERN);
   const id = canonical === null ? null : canonical.slice(LIST_PATH.length + 1);
@@ -129,7 +129,7 @@ export default function ProjectPage({
       <App
         account={account}
         onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}
-        onSessionLost={onSessionLost} onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated}
+        onSessionLost={onSessionLost} onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm}
         pendingInput={pendingInput} pendingOffer={pendingOffer} myAccountRequest={myAccountRequest} pendingSignOut={pendingSignOut}
       />
     );
@@ -180,7 +180,7 @@ export default function ProjectPage({
         <AccountMenu
           name={account.name} role={account.role} accountId={account.accountId}
           onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging} onSessionLost={onSessionLost}
-          onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} pendingInput={pendingInput}
+          onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} pendingInput={pendingInput}
           myAccountRequest={myAccountRequest} pendingSignOut={pendingSignOut}
         />
       </header>
