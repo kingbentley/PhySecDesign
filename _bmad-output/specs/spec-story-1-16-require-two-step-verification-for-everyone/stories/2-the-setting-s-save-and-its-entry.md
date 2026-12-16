@@ -2,7 +2,7 @@
 title: "Story 1.16, spec 2: The setting's save and its entry"
 type: 'feature'
 created: '2026-12-14'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '2efc27f'
 story_key: '1-16-require-two-step-verification-for-everyone'
@@ -61,8 +61,44 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] Tests first, run failing.
-- [ ] Shared words and schemas; route, handler, operation; the save's order.
-- [ ] `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`.
+- [x] Tests first, run failing.
+- [x] Shared words and schemas; route, handler, operation; the save's order.
+- [x] `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`.
 
 **Acceptance Criteria:** every matrix row passes; story 1.15's Sign-in tests pass, adjusted only for the new field (each change listed).
+
+## Review Triage Log
+
+Review of 2026-12-16 over both parts (the D-19 commit before this spec, and this spec): four layers, each a subagent on `opus` (Opus 5.5) started at medium effort: Blind Hunter (B, 12 findings), Edge Case Hunter (E, 5), Verification Gap (V, 4), and an attacker of the access rule (A, 3, with 25 failed attempts). No finding breaks the access rule.
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| V3 | No test that the dialog retires a session read started while the confirm is in flight | medium | With the settling call removed, the earlier test still passed; the new "during" case then fails | patch (D-19 commit): "New token" runs in both orders |
+| B3 | No test of set-up that comes to be owed midway | low | Every owed-confirm test owed it before the start | patch (D-19 commit): "Owed midway" |
+| B10b | `signInStore.ts`'s header names only `endOtherSessions` for rotation and for the entry | low | True since the D-19 commit | patch (D-19 commit): comments |
+| B4 | A save that keeps the setting on reads the key's state and may write the guard's once-only fault line; the handler's comment said only turning it on depends on the key | low | True; the spec asks for the read whenever `requireTwoStep` is true, since only the step knows the stored value. The line holds no key material, and the public `deploymentKeyState` read can cause it too | patch: both comments say so; behaviour kept |
+| V1, E1, A3a | The dialog does not post `session-changed`, so another tab of the browser with a read in flight on the old cookie can show the session-ended dialog | medium | True, a narrow race that heals at that tab's next read | defer: spec 4 (open pages), proposed in the report |
+| V2, E3, E4, B1, B2, A3b | My account's and the offer's set-up do not retire reads when set-up comes to be owed midway, so the codes can leave the screen | medium | True: it needs the requirement turned on during the set-up and a read in flight across the confirm | defer: spec 4, with D-15's hold, proposed in the report |
+| E2, A2 | A read sent during the confirm and answered signed out before the confirm's reply settles still ends the dialog | medium | True by reading; the password change has the same window. Needs the read handled after the commit and answered before the confirm | defer: spec 4, proposed in the report |
+| V4 | Spec 4's row "Set up, then free" expects B's other tab to meet the session-ended dialog | medium | Another tab of the same browser shares the new cookie; only another browser's session ends | defer: spec 4's text, which this build may not change |
+| A1 | An administrator who sets up two-step before turning the setting on (D-5 demands it) keeps sessions opened with the password alone, and the gate never confines them | medium | True; ruled: a confirm that did not owe set-up is unchanged (D-19). "Sign out everywhere else" ends them. No recorded limit names it | no code change; a limit proposed in the report |
+| E5 | Another key's fingerprint could be stored between the key's read and the step | false | The saver's own `two_step` row is needed in the step, and the first such row stores the fingerprint; a stale `ready` needs the saver's own first confirm under another deployment's key inside that one await | rejected |
+| B5 | The key's state is read before the gate decides, so a refused caller can cause the fault line | low | Story 1.11's `requireAccountTwoStep` pattern, which this spec names; no refusal shows the state to that caller | rejected |
+| B6 | `changeSentence` has no sentence for `require_two_step` | false | Spec 3 owns it (`wording.md`, spec 3); the page does not send the field yet | rejected |
+| B7 | A holder of the old cookie can sign the new session out for 60 seconds | low | Accepted limit of story 1.6 (`accepted-limits.md`); it gives no access | rejected |
+| B8 | The accepted cost leaves out that the codes go unseen when the confirm's reply is lost | low | Already an accepted limit of story 1.5 (`accepted-limits.md`); the ruling's text is the product owner's | rejected; noted in the report |
+| B9 | The entry looks like a deliberate "Sign out everywhere else" | low | Ruled 2026-12-16: the existing kind and detail, beside `two_step_on` | rejected |
+| B10a | Spec 1 still describes `endOthersKeeping` | low | Another build's finished record; `decisions.md` D-19 has the new mechanism | rejected |
+| B11 | Unticked tasks and no list of changed tests | false | Filled when the build ended, below. `baseline_commit` is kept as the workflow says | rejected |
+| B12 | The "New token" browser test waits a fixed 500 ms | low | It failed in both orders without the guard, so the wait is long enough; an ignored read leaves nothing to wait for | rejected |
+
+## Build Record
+
+Built 2026-12-16 by `bmad-build` (BMAD 6.12.4) on branch `claude/story-1-16-build-2-968496`, from `story/1.16` at `0b2a364`, after a separate commit for D-19 as extended that day. The code of this spec was written by one step-03 subagent on `opus` (Opus 5.5); the review's patches by the session, also Opus 5.5. `sprint-status.yaml` and `deferred-work.md` were not changed (the brief's rule).
+
+- **Checks** in `site-studio/`, on the final code: `npm run typecheck` clean; `npm test` 1,230 passed; `npm run test:server` 90 files, 1,501 passed, in one run; `npm run build` passed; browser files `settings`, `projects-standard-create` and `two-step-required` in `chromium`, 47 passed. `webkit-iphone` and the other browser files were not run.
+- **Tests first:** all 19 tests of `settings-require-two-step.test.ts` failed before the implementation.
+- **Field order** of the changes and entries is D-20's: period, invitation life, two-step, project creation.
+- **`shared/activity.ts`** needed one line: the `setting_changed` detail schema lists each setting. `describeEntry` needed none.
+- **"Off with no key, no own two-step"** is tested on the store's step: the gate confines that administrator, so no route reaches it.
+- **Earlier tests changed:** `settings-sign-in.test.ts` (the route summary's new text), `tests/settings-rules.test.mjs` (the list of names and labels) and `tests/activity-describe.test.mjs` (cases added). The route-class, declaration and operations-list sweeps needed no change, since the field is optional.

@@ -96,7 +96,9 @@ import { writeWaitEntry, type ActivityLog } from "./activityLog";
 // Story 1.6, spec 2b (D-4 order, D-7 and D-8 store side, collision C1 as ruled):
 // - `accountSessions` lists the presented account's live sessions, current first; it writes nothing.
 // - `endOtherSessions` ends every other session of the account with its pending sign-ins and
-//   tickets, and gives the current session a new token with its times kept (`rotateSession`).
+//   tickets, and gives the current session a new token with its times kept (`rotateSession`). The
+//   password change does the same, and so does a confirm that completes two-step set-up the account
+//   owed (story 1.16, D-19), each in its own store's step, through `endOthersAndRotate`.
 // - From story 1.8 (spec 5; D-2, D-9) both are decided by the access gate (attached with
 //   `attachGate`) for the routes they accept, in the same synchronous step as their read or write:
 //   the gate refuses `not_signed_in` (`access_changed` for a session ended by deactivation, story
@@ -148,7 +150,8 @@ import { writeWaitEntry, type ActivityLog } from "./activityLog";
 //   recovery code `wrong_recovery_code`, also when that failure starts a wait; a success `signed_in`
 //   with method code or recovery code and the network address.
 // - `endSession` writes `signed_out` only when it ended a live session; `endOtherSessions` writes
-//   `signed_out_elsewhere` whether or not another session was live.
+//   `signed_out_elsewhere` whether or not another session was live. (The two-step store's confirm
+//   of owed set-up writes it only when it ended a live session; story 1.16, D-19.)
 // - While set-up is open (no account exists) nothing here writes an entry (D-2).
 // The network address is the counting key (`clientAddressKey`), `unknown` when absent (D-5).
 //
@@ -1479,8 +1482,8 @@ export class SignInStore {
    * row's account, sign-in time, last use and expiry (CA-47 not extended), the details row moves to
    * it, and the old hash is deleted and kept as a tombstone (`replaceSession`). Synchronous: call it
    * inside the caller's step, after `prepareSession` made the new token and after the caller found
-   * the old session live. Used by `endOtherSessions` and, from spec 3, the password change. Throws
-   * (rolling the caller's step back) when no session is stored under `oldHash`, so a wrong call
+   * the old session live. Used through `endOthersAndRotate`. Throws (rolling the caller's
+   * step back) when no session is stored under `oldHash`, so a wrong call
    * never answers a token naming no session (review round 1). Answers the session's account.
    */
   rotateSession(oldHash: string, newHash: string, now: number): string {
@@ -1503,30 +1506,15 @@ export class SignInStore {
    * `TwoStepAccess.deleteAccountChecks`, story 1.6 spec 3), and rotates the kept session
    * to `newHash` (story 1.6, D-7). Answers how many of the ended sessions were live at `now`; dead
    * rows are deleted but not counted (finding 25). Synchronous: call it inside the step that found
-   * `keptHash` live for this account. Spec 3's password change uses it too. Throws (rolling the
-   * caller's step back) when `keptHash` is not a stored session of `accountId` (review round 1).
+   * `keptHash` live for this account. Spec 3's password change uses it too, and so does a confirm that
+   * completes owed two-step set-up (story 1.16, D-19). Throws (rolling the caller's step back) when
+   * `keptHash` is not a stored session of `accountId` (review round 1).
    */
   endOthersAndRotate(accountId: string, keptHash: string, newHash: string, now: number): number {
-    const live = this.endOthersKeeping(accountId, keptHash, now);
-    this.rotateSession(keptHash, newHash, now);
-    return live;
-  }
-
-  /**
-   * "Sign out everywhere else" without the rotation (story 1.6, D-7, as `endOthersAndRotate` does
-   * it): ends every session of the account but `keptHash`, with their details, and deletes the
-   * account's pending sign-ins, sign-in tickets and unused account-check and password-change tickets.
-   * The kept session keeps its token. Answers how many of the ended sessions were live at `now`.
-   * Story 1.16 (D-19): completing owed two-step set-up ends the account's other sessions through it,
-   * in the confirm's step, so a session opened with a password alone never inherits full access.
-   * Synchronous: call it inside the step that found `keptHash` live for this account. Throws (rolling
-   * the caller's step back) when `keptHash` is not a stored session of `accountId`.
-   */
-  endOthersKeeping(accountId: string, keptHash: string, now: number): number {
     const access = this.twoStep;
     if (!access) throw new Error("The two-step rows are not attached to the sign-in store.");
     const kept = this.exec<{ user_id: string }>(`SELECT user_id FROM ${SESSIONS_TABLE} WHERE token_hash = ?`, keptHash)[0];
-    if (kept?.user_id !== accountId) throw new Error("endOthersKeeping: the kept session is not the account's.");
+    if (kept?.user_id !== accountId) throw new Error("endOthersAndRotate: the kept session is not the account's.");
     const live = this.exec<{ n: number }>(
       `SELECT COUNT(*) AS n FROM ${SESSIONS_TABLE} s WHERE s.user_id = ? AND s.token_hash != ? AND ${liveSessionCondition("s")}`,
       accountId,
@@ -1537,6 +1525,7 @@ export class SignInStore {
     this.exec(`DELETE FROM ${PENDING_TABLE} WHERE user_id = ?`, accountId);
     this.exec(`DELETE FROM ${TICKETS_TABLE} WHERE user_id = ?`, accountId);
     access.deleteAccountChecks(accountId);
+    this.rotateSession(keptHash, newHash, now);
     return live;
   }
 

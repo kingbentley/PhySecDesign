@@ -163,7 +163,8 @@ describe("the route (D-2)", () => {
     expect(route.bindsAccount).toBe(true);
     expect(route.countsAsUse).toBe(true);
     expect(route.summary).toBe(
-      "Saves the session period, the invitation life and whether standard users may create projects, given the group's version; answers the group as stored and what changed.",
+      // Story 1.16 (spec 2, D-12): the summary names the group's fourth value.
+      "Saves the session period, the invitation life, whether standard users may create projects and whether two-step verification is required for everyone, given the group's version; answers the group as stored and what changed.",
     );
     expect(ROUTE_LIST.filter((candidate) => candidate.path === PATH).map((candidate) => candidate.id)).toEqual(["settingsSignIn"]);
   });

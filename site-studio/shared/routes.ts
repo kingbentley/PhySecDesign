@@ -1103,7 +1103,9 @@ export const ROUTES = {
   }),
   // The Sign-in group's save (story 1.15, spec 3; D-2, D-5, D-6, D-7, D-12): administrator only,
   // binding the page's account and counting as use; a write, never retried after a bare reset. The
-  // period is whole minutes from 15 to 43,200 and the invitation life whole days from 1 to 30.
+  // period is whole minutes from 15 to 43,200 and the invitation life whole days from 1 to 30. Story
+  // 1.16 (spec 2; D-2, D-5) adds whether two-step verification is required for everyone (absent means
+  // unchanged); turning it on is refused without a usable deployment key or the saver's own two-step.
   settingsSignIn: declareRoute({
     id: "settingsSignIn",
     method: "POST",
@@ -1111,8 +1113,8 @@ export const ROUTES = {
     input: settingsSignInInput,
     reply: settingsSignInReply,
     summary:
-      "Saves the session period, the invitation life and whether standard users may create projects, given the group's " +
-      "version; answers the group as stored and what changed.",
+      "Saves the session period, the invitation life, whether standard users may create projects and whether two-step " +
+      "verification is required for everyone, given the group's version; answers the group as stored and what changed.",
     class: "administratorOnly",
     bindsAccount: true,
     countsAsUse: true,

@@ -529,6 +529,22 @@ const CASES = [
     ["administrative"],
   ],
   [
+    "setting_changed, two-step verification required for everyone (story 1.16, D-11)",
+    entry("setting_changed", { setting: "require_two_step", from: false, to: true, ...admin }),
+    "Ana Admin",
+    "Setting changed",
+    "Two-step verification for everyone: from Not required to Required.",
+    ["administrative"],
+  ],
+  [
+    "setting_changed, two-step verification no longer required for everyone (story 1.16, D-11)",
+    entry("setting_changed", { setting: "require_two_step", from: true, to: false, ...admin }),
+    "Ana Admin",
+    "Setting changed",
+    "Two-step verification for everyone: from Required to Not required.",
+    ["administrative"],
+  ],
+  [
     "setting_secret_changed, saved",
     entry("setting_secret_changed", { setting: "google_maps_key", change: "saved", ...admin }),
     "Ana Admin",
@@ -668,6 +684,8 @@ describe("the detail schemas (D-1)", () => {
     assert.equal(changed({ setting: "invitation_days", from: 7, to: 31, viaAdministration: true }), false);
     assert.equal(changed({ setting: "standard_users_create", from: false, to: true, viaAdministration: true }), true);
     assert.equal(changed({ setting: "standard_users_create", from: 0, to: 1, viaAdministration: true }), false);
+    assert.equal(changed({ setting: "require_two_step", from: false, to: true, viaAdministration: true }), true);
+    assert.equal(changed({ setting: "require_two_step", from: 0, to: 1, viaAdministration: true }), false);
     // A value typed as another setting's, an unknown setting, a secret's name and an extra field.
     assert.equal(changed({ setting: "invitation_days", from: "Acme", to: "Acme Surveys", viaAdministration: true }), false);
     assert.equal(changed({ setting: "google_maps_key", from: "a", to: "b", viaAdministration: true }), false);

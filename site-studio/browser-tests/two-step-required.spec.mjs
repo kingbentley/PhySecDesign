@@ -560,6 +560,83 @@ test("Codes kept: once the dialog's own set-up shows the recovery codes, a sessi
   await expect(page.getByText(STANDARD_EMPTY, { exact: true })).toBeVisible();
 });
 
+// Before: retired as the confirm is sent. During: retired as its reply settles (account.spec.mjs's two
+// orders for the password change).
+for (const order of ["before", "during"]) {
+  test(`New token (story 1.16, D-19), a read sent ${order} the confirm: the confirm that completes owed set-up sets a new session cookie; a session read sent ${order} it and answered afterwards on the old cookie is ignored, the recovery codes stay on screen, and the page goes on signed in`, async ({ page, playwright }, testInfo) => {
+    const server = servers(testInfo)[1];
+    const account = await newAccount(playwright, server.origin, testInfo, order === "before" ? "newtoken" : "newtokenduring", "Nia Newtoken");
+    await asAdministrator(playwright, server.origin, (admin) => admin.require(account.email, true));
+    const sessionCookie = async () => (await page.context().cookies()).find((cookie) => /^__Host-ssd-[0-9a-f]{32}$/.test(cookie.name));
+
+    await signInOnPage(page, server.origin, account.email, PASSWORD);
+    const dialog = setupDialog(page);
+    await expect(dialog.getByRole("heading", { name: "Confirm it is you" })).toBeVisible();
+    await dialog.getByLabel("Password", { exact: true }).fill(PASSWORD);
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    const key = await dialog.getByTestId("two-step-key").textContent();
+    await dialog.getByLabel("Code from the app").fill(currentCode(key).code);
+
+    // The window regains focus: its session read is held at the network.
+    const old = await sessionCookie();
+    expect(Boolean(old), "a session cookie").toBe(true);
+    let heldRoute;
+    let readHeld;
+    const held = new Promise((resolve) => { readHeld = resolve; });
+    await page.route((url) => url.pathname === SESSION_PATH, async (route) => {
+      if (heldRoute) return route.continue();
+      heldRoute = route;
+      readHeld();
+    });
+    // The confirm, held at the network until released: a read started meanwhile carries the old cookie.
+    let confirmSent;
+    let releaseConfirm;
+    const sent = new Promise((resolve) => { confirmSent = resolve; });
+    const released = new Promise((resolve) => { releaseConfirm = resolve; });
+    await page.route((url) => url.pathname === "/api/v1/account/two-step/confirm", async (route) => {
+      confirmSent();
+      await released;
+      await route.continue();
+    });
+    const turnOn = dialog.getByRole("button", { name: "Turn on" });
+    if (order === "during") {
+      await turnOn.click();
+      await sent;
+    }
+    await focusWindow(page);
+    await held;
+    if (order === "before") await turnOn.click();
+    releaseConfirm();
+    const codes = dialog.getByTestId("two-step-codes");
+    await expect(codes).toBeVisible();
+    const rotated = await sessionCookie();
+    expect(Boolean(rotated) && rotated.value !== old.value, "the confirm set a new session cookie").toBe(true);
+
+    // The held read is answered as the server answers the old cookie (signed out, clearing nothing),
+    // from a context of its own, as account.spec.mjs does for the password change.
+    const api = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+    try {
+      const late = await api.get(`${server.origin}${SESSION_PATH}`, { headers: { cookie: `${old.name}=${old.value}` } });
+      const answered = page.waitForResponse((response) => response.request() === heldRoute.request());
+      await heldRoute.fulfill({ status: late.status(), headers: late.headers(), body: await late.body() });
+      expect((await (await answered).json()).signedIn, "the old cookie is signed out").toBe(false);
+    } finally {
+      await api.dispose();
+    }
+    await page.waitForTimeout(500);
+    await expect(page.getByRole("heading", { name: ENDED_HEADING })).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await expect(codes).toBeVisible();
+    expect((await sessionCookie())?.value === rotated.value, "the new cookie survived the held read").toBe(true);
+
+    // The codes saved, the page goes on under the new cookie.
+    await dialog.getByRole("button", { name: "I have saved my codes" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(projectsHeading(page)).toBeFocused();
+    await expect(page.getByText(STANDARD_EMPTY, { exact: true })).toBeVisible();
+  });
+}
+
 test("Reset mid-set-up: a set-up whose row is replaced while the dialog is at step 2 (as another tab's start or a reset does) is refused two_step_setup_expired and restarts at step 1 with its text", async ({ page, playwright }, testInfo) => {
   const server = servers(testInfo)[1];
   const account = await newAccount(playwright, server.origin, testInfo, "midsetup", "Mia Midsetup");

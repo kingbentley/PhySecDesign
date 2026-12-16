@@ -35,7 +35,7 @@ import type {
   AccountCheckCounted,
   AccountCheckPurpose,
   FreshRecoveryCodesMade,
-  RecoveryCodesMade,
+  TwoStepConfirmed,
   TwoStepStarted,
   TwoStepState,
   TwoStepTurnedOff,
@@ -983,17 +983,19 @@ export const HANDLERS: RouteHandlers = {
   },
 
   // Turning on, second part: the set-up's identifier and a current code (not counted, D-5). Answers
-  // the recovery codes once. Never retried.
+  // the recovery codes once. When the account owed set-up, the object ended its other sessions and gave
+  // this one a new token, which goes only into the cookie (story 1.16, D-19). Never retried.
   async twoStepConfirm(input, env, context) {
     const { namespace, id } = installation(env);
-    const made = await callObject<RecoveryCodesMade>(namespace, id, "confirmTwoStep", {
+    const made = await callObject<TwoStepConfirmed>(namespace, id, "confirmTwoStep", {
       gate: context.gate,
       setupId: input.setupId,
       code: input.code,
       ...deploymentKeyInput(env),
     });
     if (!made.ok) return made;
-    return { ok: true, value: { recoveryCodes: made.value.recoveryCodes } };
+    const { recoveryCodes, rotated } = made.value;
+    return { ok: true, value: { recoveryCodes }, cookies: rotated ? [sessionCookieLine(rotated.identifier, rotated.sessionToken)] : [] };
   },
 
   // Turning off: the password, then the secret and every recovery code deleted. Needs no key, so
@@ -1333,7 +1335,10 @@ export const HANDLERS: RouteHandlers = {
   // recorded the use. The object's gate refuses another account's page (`account_changed`) and a
   // standard account (`administrator_only`); the save's step checks the version, then whether anything
   // changed, and, when the period grows, ends the sessions already ended under the old one (D-5). The
-  // page's account travels only in the gate input. A write: never retried after a bare reset.
+  // page's account travels only in the gate input. Story 1.16 (spec 2; D-2, D-5): `requireTwoStep` is
+  // sent as given (absent means unchanged), and the Worker's key (story 1.5, D-22) only when it is
+  // true: only turning it on depends on the key, and the object alone knows whether it is on already.
+  // A write: never retried after a bare reset.
   async settingsSignIn(input, env, context) {
     const { namespace, id } = installation(env);
     const saved = await callObject<SettingsSignInReply>(namespace, id, "settingsSignIn", {
@@ -1342,6 +1347,8 @@ export const HANDLERS: RouteHandlers = {
       sessionIdleMinutes: input.sessionIdleMinutes,
       invitationDays: input.invitationDays,
       standardUsersCreate: input.standardUsersCreate,
+      requireTwoStep: input.requireTwoStep,
+      ...(input.requireTwoStep === true ? deploymentKeyInput(env) : {}),
     });
     if (!saved.ok) return saved;
     return { ok: true, value: { signIn: saved.value.signIn, changes: saved.value.changes } };

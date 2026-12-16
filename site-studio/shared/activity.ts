@@ -5,6 +5,7 @@ import {
   installationNameValue,
   invitationDaysField,
   publicAddressValue,
+  requireTwoStepField,
   SECRET_CHANGES,
   sessionIdleMinutesField,
   SETTING_LABELS,
@@ -203,8 +204,9 @@ const administrative = z.object({ viaAdministration }).strict();
  * One changed setting (story 1.15, D-11): its earlier and new value, each typed by the setting. A
  * name is bounded as set-up's; an address takes set-up's loose rule, never the strict one, so
  * correcting a stored `http:` address can be logged; the period and the invitation life take their
- * bounds; creation is a flag. No secret is ever a `setting_changed`. Every settings entry is made
- * through an administrator-only route, so `viaAdministration` is required (the Administrative change mark).
+ * bounds; creation and two-step for everyone (story 1.16, D-11) are flags. No secret is ever a
+ * `setting_changed`. Every settings entry is made through an administrator-only route, so
+ * `viaAdministration` is required (the Administrative change mark).
  */
 const settingChange = <S extends SettingName>(setting: S, value: z.ZodType<SettingValues[S]>) =>
   z.object({ setting: z.literal(setting), from: value, to: value, viaAdministration: z.literal(true) }).strict();
@@ -215,6 +217,7 @@ const settingChanged = z.discriminatedUnion("setting", [
   settingChange("session_idle_minutes", sessionIdleMinutesField),
   settingChange("invitation_days", invitationDaysField),
   settingChange("standard_users_create", standardUsersCreateField),
+  settingChange("require_two_step", requireTwoStepField),
 ]);
 
 /** A secret's save, replacement or removal (story 1.15, D-11): nothing of the key, not its last 4 characters. */

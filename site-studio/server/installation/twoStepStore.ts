@@ -84,7 +84,9 @@ import type { ActivityLog } from "./activityLog";
 // Story 1.16 (D-1, D-19): "required" is the one rule of twoStepRule.ts, by the account's flag or the
 // installation's setting `installation_settings.require_two_step`, for the state read, the `turn_off`
 // check and the turn-off. A confirm by an account that owed set-up (required, no `two_step` row, read
-// in the confirm's step) ends every other session of the account, keeping the confirming one.
+// in the confirm's step) ends every other session of the account and gives the confirming one a new
+// token, as "Sign out everywhere else" does, with a `signed_out_elsewhere` entry beside `two_step_on`
+// only when it ended a live session (D-19 as extended 2026-12-16).
 
 export const TWO_STEP_TABLE = "two_step";
 export const TWO_STEP_SETUPS_TABLE = "two_step_setups";
@@ -237,6 +239,14 @@ export interface RecoveryCodesMade {
 }
 
 /**
+ * A confirmed set-up's codes, with the confirming session's new token when the account owed set-up
+ * (story 1.16, D-19), else null. The token goes only into the `Set-Cookie` line; never logged.
+ */
+export interface TwoStepConfirmed extends RecoveryCodesMade {
+  rotated: { identifier: string; sessionToken: string } | null;
+}
+
+/**
  * A fresh set (story 1.6, D-9): also the email of the account whose password and code were checked,
  * read in the deciding step, for the page's file.
  */
@@ -246,6 +256,11 @@ export interface FreshRecoveryCodesMade extends RecoveryCodesMade {
 
 export interface TwoStepTurnedOff {
   enabled: false;
+}
+
+/** The admitted account as an entry's actor: its name as the gate read it, and its email. */
+function ownActor(actor: Actor, email: string) {
+  return { kind: "account" as const, id: actor.accountId, name: actor.name, email, via: actor.via };
 }
 
 interface SessionAccountRow {
@@ -548,7 +563,7 @@ export class TwoStepStore implements TwoStepAccess {
    * Synchronous: call it inside the deciding step, after every refusal, so a refused change writes nothing.
    */
   private recordOwn(kind: "two_step_on" | "two_step_off" | "recovery_codes_renewed", actor: Actor, email: string, at: number): void {
-    this.activityLog.append({ kind, actor: { kind: "account", id: actor.accountId, name: actor.name, email, via: actor.via }, detail: {} }, at);
+    this.activityLog.append({ kind, actor: ownActor(actor, email), detail: {} }, at);
   }
 
   private clearCounts(row: TicketRow): void {
@@ -757,13 +772,15 @@ export class TwoStepStore implements TwoStepAccess {
    * Refuses `two_step_already_on`, `two_step_setup_expired` (expired, replaced or changed since it
    * was read), `two_step_code_wrong` (the set-up kept) or a key refusal. `decidingClock` is read
    * once, after the cryptography, for the deciding step; the code is matched at `now` (see `accountCheck`).
+   * Completing set-up the account owed also ends its other sessions and gives this one a new token
+   * (story 1.16, D-19); the answer then carries it for the cookie.
    */
   async confirmTwoStep(
     input: z.output<typeof confirmTwoStepInput>,
     accepts: readonly string[],
     now: number,
     decidingClock: () => number = () => now,
-  ): Promise<RecoveryCodesMade> {
+  ): Promise<TwoStepConfirmed> {
     const caller = await this.gate.identify(input.gate);
     // An early decision fails before the cryptography; the one in the deciding step binds (story 1.8, D-2).
     const early = this.gate.decide(caller, now, accepts);
@@ -779,6 +796,8 @@ export class TwoStepStore implements TwoStepAccess {
     if (matched === null) throw new OperationRefusal("two_step_code_wrong");
     const encrypted = await this.keyGuard.encrypt(input.deploymentKey, secret, `two-step:${before.id}`);
     const { codes, hashes } = await newRecoveryCodeSet();
+    // Made whether or not it is used: only the deciding step knows whether the account owes set-up (D-19).
+    const fresh = await this.signIn.prepareSession();
 
     // From here to the return there is no await: every row decided on is read again, with one
     // reading of the clock taken after the cryptography (D-15). The code was matched at `now`.
@@ -809,13 +828,22 @@ export class TwoStepStore implements TwoStepAccess {
       this.storeRecoveryCodes(account.id, hashes, decideAt);
       // Story 1.11 (D-14): turning two-step verification on clears the set-up offer.
       this.sql.exec(`UPDATE ${USERS_TABLE} SET two_step_offer = 0 WHERE id = ? AND two_step_offer != 0`, account.id);
-      // Story 1.16 (D-19): completing owed set-up ends every other session of the account, which was
-      // opened with a password alone, keeping the confirming one (its token unchanged). A confirm by an
-      // account that did not owe set-up keeps its other sessions, as story 1.5 built.
-      if (owed) this.signIn.endOthersKeeping(account.id, session.tokenHash, decideAt);
       // Story 1.14 (spec 3; D-2, D-6): logged in this step at its deciding time, the admitted account acting.
       this.recordOwn("two_step_on", actor, account.email, decideAt);
-      return { recoveryCodes: codes.map(formatRecoveryCode) };
+      const recoveryCodes = codes.map(formatRecoveryCode);
+      // A confirm by an account that did not owe set-up keeps its token and its other sessions, as story 1.5 built.
+      if (!owed) return { recoveryCodes, rotated: null };
+      // Story 1.16 (D-19): completing owed set-up ends every other session of the account and gives this
+      // one a new token: each was opened with a password alone, and so was any copy of this one's cookie.
+      const ended = this.signIn.endOthersAndRotate(account.id, session.tokenHash, fresh.tokenHash, decideAt);
+      // Logged only when a live session ended: the person did not ask to sign out elsewhere (D-19, 2026-12-16).
+      if (ended > 0) {
+        this.activityLog.append(
+          { kind: "signed_out_elsewhere", actor: ownActor(actor, account.email), detail: { sessionsEnded: true } },
+          decideAt,
+        );
+      }
+      return { recoveryCodes, rotated: { identifier: caller.identifier, sessionToken: fresh.sessionToken } };
     });
   }
 
