@@ -95,6 +95,10 @@ export function TwoStepOfferDialog({ state, onContinue, onSessionLost, closingDo
  * `onSessionLost`, `onSessionChanging`, `onSignedOut` and `pendingSignOut` are the page's (story
  * 1.6: E1, the sign-out flow and its pending-input warning); `closingDone()` answers whether the
  * dialog is closing because set-up is done (focus then goes to the page's heading).
+ *
+ * Story 1.16 (D-19): the confirm gives this session a new token, so `onSessionChanging` also runs as each
+ * of the set-up's requests starts and settles, as My account's does around a password change: a session
+ * read in flight across it, answered signed out on the old cookie, would take the codes off the screen.
  */
 export default function TwoStepRequiredDialog({ onCheck, onHold, onSessionLost, onSessionChanging, onSignedOut, pendingSignOut, closingDone }) {
   const headingId = useId();
@@ -180,6 +184,7 @@ export default function TwoStepRequiredDialog({ onCheck, onHold, onSessionLost, 
         <TwoStepSetup
           key={attempt} email={email} headingLevel={3} doneLabel="I have saved my codes"
           onDone={done} onCancel={() => setAttempt((count) => count + 1)} onSessionLost={onSessionLost} onRefused={refused} onHold={onHold}
+          onBusy={() => onSessionChanging?.()}
         />
       </div>
       <div className="two-step-modal-signout">

@@ -110,6 +110,7 @@ import {
   TwoStepStore,
   type AccountCheckCounted,
   type RecoveryCodesMade,
+  type TwoStepConfirmed,
   type TwoStepStarted,
   type TwoStepState,
   type TwoStepTurnedOff,
@@ -1100,9 +1101,10 @@ export class Installation extends ObjectBase<Env> {
       },
     });
 
-    // Confirms a set-up with a current code (not counted); answers the recovery codes once.
+    // Confirms a set-up with a current code (not counted); answers the recovery codes once, and the
+    // session's new token when the account owed set-up (story 1.16, D-19).
     this.ops.set("confirmTwoStep", {
-      run: (raw): Promise<RecoveryCodesMade> => {
+      run: (raw): Promise<TwoStepConfirmed> => {
         const input = parseOperationInput(confirmTwoStepInput, raw);
         return this.twoStep.confirmTwoStep(input, TWO_STEP_ROUTES.confirmTwoStep, Date.now(), () => Date.now());
       },

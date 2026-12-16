@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ADMIN_RECOVERY_CODE_LENGTH } from "../shared/adminRecovery";
 import { checkInput, isGatedClass, ROUTE_LIST, ROUTES, sessionReply, twoStepStateReply, type RouteDeclaration } from "../shared/routes";
 import { accountDetailReply, accountsReply } from "../shared/accounts";
+import type { ActivityEntry } from "../shared/activity";
 import { settingsReadReply } from "../shared/settings";
 import { normaliseSetupCode } from "../shared/setup";
 import { stepAt, totpAt } from "../server/auth/totp";
@@ -37,6 +38,7 @@ import {
   randomCode,
   readSession,
   refusalOf,
+  setCookiesOf,
   signIn,
   signedIn,
   startedByRoutes,
@@ -44,6 +46,7 @@ import {
   type GateBrowser,
   type Installed,
 } from "./signin-helpers";
+import { wrongCodeLive } from "./totp-codes";
 
 // Story 1.16, spec 1 (D-1, D-2, D-3 data, D-4, D-6, D-7 export, D-9, D-10 data, D-19): the
 // installation-wide setting "require two-step verification for everyone" in the store and the gate.
@@ -454,58 +457,168 @@ describe("the exact set under the setting (D-1, D-4; criteria 2, 3, 13)", { time
     const tess = await gateAccountOn(ann.installed, { email: "tess@acme.test", name: "Tess Standard" });
     await setEveryone(ann.installed, true);
     expect(await decided(tess, "projects")).toBe("two_step_setup_required");
-    await turnedOnByRoutes(ann.installed.env, tess.cookies, GATE_PASSWORD);
-    for (const route of ["projects", "account", "signOutOthers", "accountPassword", "twoStepTurnOff"]) expect(await decided(tess, route), route).toBe("admitted");
+    // The confirming session goes on under its new cookie (D-19, extended 2026-12-16).
+    const free = { ...tess, cookies: (await turnedOnByRoutes(ann.installed.env, tess.cookies, GATE_PASSWORD)).cookies };
+    for (const route of ["projects", "account", "signOutOthers", "accountPassword", "twoStepTurnOff"]) expect(await decided(free, route), route).toBe("admitted");
     // No gated route is refused for set-up any more: what remains is each route's own rule.
     for (const route of ROUTE_LIST.filter((candidate) => isGatedClass(candidate.class))) {
       const own = route.class === "administratorOnly" || route.id === "projectCreate" ? "administrator_only" : typeof route.projectField === "string" ? "project_not_found" : "admitted";
-      expect(await decided(tess, route.id), route.id).toBe(own);
+      expect(await decided(free, route.id), route.id).toBe(own);
     }
-    expect((await get(ann.installed.env, ROUTES.projects.path, { cookies: tess.cookies })).status).toBe(200);
-    expect(await sessionOf(ann.installed, tess.cookies)).toMatchObject({ signedIn: true, twoStepSetupRequired: false });
-    expect(await stateOf(ann.installed, tess.cookies)).toMatchObject({ enabled: true, required: true });
+    expect((await get(ann.installed.env, ROUTES.projects.path, { cookies: free.cookies })).status).toBe(200);
+    expect(await sessionOf(ann.installed, free.cookies)).toMatchObject({ signedIn: true, twoStepSetupRequired: false });
+    expect(await stateOf(ann.installed, free.cookies)).toMatchObject({ enabled: true, required: true });
   });
 });
 
-describe("other sessions when owed set-up is completed (D-19; criterion 14a)", { timeout: 600_000 }, () => {
-  it("Other sessions end: an owing account's confirm ends its other sessions and keeps the confirming one", async () => {
-    const ann = await annOf("others-end");
-    const tess = await gateAccountOn(ann.installed, { email: "tess@acme.test", name: "Tess Standard" });
-    // Y: a second sign-in with the password alone.
-    const second = await signedIn(ann.installed.env, tess.email, GATE_PASSWORD);
-    await setEveryone(ann.installed, true);
-    expect(await sessionOf(ann.installed, second)).toMatchObject({ signedIn: true, twoStepSetupRequired: true });
-    // X confirms.
-    await turnedOnByRoutes(ann.installed.env, tess.cookies, GATE_PASSWORD);
-    expect(await answer(await get(ann.installed.env, ROUTES.projects.path, { cookies: second }))).toEqual({ status: 401, code: "not_signed_in" });
-    expect(await sessionOf(ann.installed, second)).toMatchObject({ signedIn: false });
-    expect((await get(ann.installed.env, ROUTES.projects.path, { cookies: tess.cookies })).status).toBe(200);
-    expect(await sessionOf(ann.installed, tess.cookies)).toMatchObject({ signedIn: true, twoStepSetupRequired: false });
-    // Ann's session (another account) is untouched.
-    expect((await get(ann.installed.env, ROUTES.accounts.path, { cookies: ann.cookies })).status).toBe(200);
-  });
+/** The activity log as the read answers it, newest first. */
+function entriesOf(installed: Installed): Promise<ActivityEntry[]> {
+  return runInDurableObject(installed.stub, (instance: Installation) => instance.activityLog.read({}, null, 500).entries);
+}
 
-  it("Other sessions end, own flag: with the setting off, an account owing set-up by its own flag ends its other sessions when it confirms and keeps the confirming one", async () => {
-    const ann = await annOf("others-end-flag");
-    const tess = await gateAccountOn(ann.installed, { email: "tess@acme.test", name: "Tess Standard" });
-    const second = await signedIn(ann.installed.env, tess.email, GATE_PASSWORD);
-    await setFlag(ann.installed, tess.accountId, true);
-    expect(await storedSetting(ann.installed)).toBe(false);
-    expect(await sessionOf(ann.installed, second)).toMatchObject({ signedIn: true, twoStepSetupRequired: true });
-    await turnedOnByRoutes(ann.installed.env, tess.cookies, GATE_PASSWORD);
-    expect(await answer(await get(ann.installed.env, ROUTES.projects.path, { cookies: second }))).toEqual({ status: 401, code: "not_signed_in" });
-    expect(await sessionOf(ann.installed, second)).toMatchObject({ signedIn: false });
-    expect((await get(ann.installed.env, ROUTES.projects.path, { cookies: tess.cookies })).status).toBe(200);
-    expect(await sessionOf(ann.installed, tess.cookies)).toMatchObject({ signedIn: true, twoStepSetupRequired: false });
-  });
+function ofKind(entries: ActivityEntry[], kind: ActivityEntry["kind"]): ActivityEntry[] {
+  return entries.filter((entry) => entry.kind === kind);
+}
 
-  it("an account that did not owe set-up keeps its other sessions when it turns two-step on", async () => {
+/** The session token a browser's cookies hold. Compared only as a boolean, so a failure prints no value. */
+function tokenOf(cookies: Record<string, string>): string {
+  const found = Object.entries(cookies).filter(([name]) => /^__Host-ssd-[0-9a-f]{32}$/.test(name));
+  expect(found.length, "session cookies").toBe(1);
+  return found[0]![1];
+}
+
+const tokenHashOf = (cookies: Record<string, string>) => sha256Hex(tokenOf(cookies));
+
+/** Starts a set-up and confirms it, answering the confirm's reply as it came. */
+async function confirmedBy(installed: Installed, cookies: Record<string, string>): Promise<Response> {
+  const started = await startedByRoutes(installed.env, cookies, GATE_PASSWORD);
+  return post(installed.env, TWO_STEP_CONFIRM_PATH, { setupId: started.setupId, code: await totpAt(started.secret, stepAt(Date.now())) }, { cookies });
+}
+
+describe("other sessions and the confirming one's token when owed set-up is completed (D-19, extended 2026-12-16; criterion 14a)", { timeout: 600_000 }, () => {
+  for (const source of ["the setting", "the account's own flag"] as const) {
+    const bySetting = source === "the setting";
+    const owe = (installed: Installed, accountId: string) => (bySetting ? setEveryone(installed, true) : setFlag(installed, accountId, true));
+
+    it(`Other sessions end, New token, owed by ${source}: the confirm ends the account's other sessions, gives the confirming one a new token in the cookie alone, and logs signed_out_elsewhere beside two_step_on`, async () => {
+      const ann = await annOf(bySetting ? "others-end" : "others-end-flag");
+      const tess = await gateAccountOn(ann.installed, { email: "tess@acme.test", name: "Tess Standard" });
+      // Y: a second sign-in with the password alone.
+      const signedInY = await signIn(ann.installed.env, tess.email, GATE_PASSWORD);
+      expect(signedInY.status).toBe(200);
+      const second = jarFrom(signedInY);
+      await owe(ann.installed, tess.accountId);
+      expect(await storedSetting(ann.installed)).toBe(bySetting);
+      expect(await sessionOf(ann.installed, second)).toMatchObject({ signedIn: true, twoStepSetupRequired: true });
+      const times = await rows(ann.installed, `SELECT signed_in_at, expires_at FROM ${SESSIONS_TABLE} WHERE token_hash = ?`, await tokenHashOf(tess.cookies));
+      expect(times).toHaveLength(1);
+
+      // X confirms.
+      const response = await confirmedBy(ann.installed, tess.cookies);
+      expect(response.status, "the confirm").toBe(200);
+      const text = await response.clone().text();
+      const jar = jarFrom(response, tess.cookies);
+      const fresh = tokenOf(jar);
+      const old = tokenOf(tess.cookies);
+      expect(fresh === old, "the same token").toBe(false);
+      // One cookie is set: the session's, with the attributes a sign-in gives it.
+      const set = setCookiesOf(response);
+      expect(set).toHaveLength(1);
+      const atSignIn = setCookiesOf(signedInY).find((cookie) => cookie.name === set[0]!.name);
+      expect(set[0]!.attributes).toEqual(atSignIn!.attributes);
+      // The body holds the recovery codes and nothing else.
+      expect(Object.keys(JSON.parse(text) as object)).toEqual(["recoveryCodes"]);
+      for (const value of [fresh, old]) expect(text.includes(value), "a token in the reply body").toBe(false);
+
+      // The new token is admitted; the old one opens nothing.
+      expect((await get(ann.installed.env, ROUTES.projects.path, { cookies: jar })).status).toBe(200);
+      expect(await sessionOf(ann.installed, jar)).toMatchObject({ signedIn: true, twoStepSetupRequired: false });
+      expect(await answer(await get(ann.installed.env, ROUTES.projects.path, { cookies: tess.cookies }))).toEqual({ status: 401, code: "not_signed_in" });
+      expect(await sessionOf(ann.installed, tess.cookies)).toMatchObject({ signedIn: false });
+      // Y is signed out.
+      expect(await answer(await get(ann.installed.env, ROUTES.projects.path, { cookies: second }))).toEqual({ status: 401, code: "not_signed_in" });
+      expect(await sessionOf(ann.installed, second)).toMatchObject({ signedIn: false });
+      // One session is left, with the confirming one's sign-in time and expiry: nothing was extended.
+      expect(await rows(ann.installed, `SELECT signed_in_at, expires_at FROM ${SESSIONS_TABLE} WHERE user_id = ?`, tess.accountId)).toEqual(times);
+      // Ann's session (another account) is untouched.
+      expect((await get(ann.installed.env, ROUTES.accounts.path, { cookies: ann.cookies })).status).toBe(200);
+
+      // The log: one of each entry, at one time, the account acting, and no token in any of it.
+      const entries = await entriesOf(ann.installed);
+      const elsewhere = ofKind(entries, "signed_out_elsewhere");
+      const on = ofKind(entries, "two_step_on");
+      expect(elsewhere).toHaveLength(1);
+      expect(on).toHaveLength(1);
+      expect(on[0]).toMatchObject({ actor: { id: tess.accountId, name: "Tess Standard", email: tess.email }, detail: {} });
+      expect(elsewhere[0]).toEqual({ ...on[0], id: elsewhere[0]!.id, kind: "signed_out_elsewhere", detail: { sessionsEnded: true } });
+      const log = JSON.stringify(entries);
+      for (const value of [fresh, old, await sha256Hex(fresh), await sha256Hex(old)]) expect(log.includes(value), "a token in the log").toBe(false);
+    });
+
+    it(`No other session, owed by ${source}: the confirming session still gets a new token, and no signed_out_elsewhere entry is written, a session already dead not counting`, async () => {
+      const ann = await annOf(bySetting ? "others-none" : "others-none-flag");
+      const tess = await gateAccountOn(ann.installed, { email: "tess@acme.test", name: "Tess Standard" });
+      const dead = await signedIn(ann.installed.env, tess.email, GATE_PASSWORD);
+      await exec(ann.installed, `UPDATE ${SESSIONS_TABLE} SET expires_at = ? WHERE token_hash = ?`, Date.now() - 1, await tokenHashOf(dead));
+      await owe(ann.installed, tess.accountId);
+      const on = await turnedOnByRoutes(ann.installed.env, tess.cookies, GATE_PASSWORD);
+      expect(tokenOf(on.cookies) === tokenOf(tess.cookies), "the same token").toBe(false);
+      expect(await decided({ ...tess, cookies: on.cookies }, "projects")).toBe("admitted");
+      expect(await decided(tess, "projects")).toBe("not_signed_in");
+      const entries = await entriesOf(ann.installed);
+      expect(ofKind(entries, "two_step_on")).toHaveLength(1);
+      expect(ofKind(entries, "signed_out_elsewhere")).toEqual([]);
+    });
+  }
+
+  it("an account that did not owe set-up keeps its token and its other sessions when it turns two-step on: no cookie set, two_step_on the only entry", async () => {
     const ann = await annOf("others-kept");
     const tess = await gateAccountOn(ann.installed, { email: "tess@acme.test", name: "Tess Standard" });
     const second = await signedIn(ann.installed.env, tess.email, GATE_PASSWORD);
-    await turnedOnByRoutes(ann.installed.env, tess.cookies, GATE_PASSWORD);
-    expect((await get(ann.installed.env, ROUTES.projects.path, { cookies: second })).status).toBe(200);
-    expect(await sessionOf(ann.installed, second)).toMatchObject({ signedIn: true, twoStepSetupRequired: false });
+    const response = await confirmedBy(ann.installed, tess.cookies);
+    expect(response.status).toBe(200);
+    expect(setCookiesOf(response)).toHaveLength(0);
+    for (const cookies of [tess.cookies, second]) {
+      expect((await get(ann.installed.env, ROUTES.projects.path, { cookies })).status).toBe(200);
+      expect(await sessionOf(ann.installed, cookies)).toMatchObject({ signedIn: true, twoStepSetupRequired: false });
+    }
+    const entries = await entriesOf(ann.installed);
+    expect(ofKind(entries, "two_step_on")).toHaveLength(1);
+    expect(ofKind(entries, "signed_out_elsewhere")).toEqual([]);
+  });
+
+  it("Owed midway: set-up started while not owed, the setting turned on before the code is sent; the confirm's own step decides, so the other session ends and the token is new", async () => {
+    const ann = await annOf("others-midway");
+    const tess = await gateAccountOn(ann.installed, { email: "tess@acme.test", name: "Tess Standard" });
+    const second = await signedIn(ann.installed.env, tess.email, GATE_PASSWORD);
+    const started = await startedByRoutes(ann.installed.env, tess.cookies, GATE_PASSWORD);
+    await setEveryone(ann.installed, true);
+    const response = await post(ann.installed.env, TWO_STEP_CONFIRM_PATH, { setupId: started.setupId, code: await totpAt(started.secret, stepAt(Date.now())) }, { cookies: tess.cookies });
+    expect(response.status).toBe(200);
+    const cookies = jarFrom(response, tess.cookies);
+    expect(tokenOf(cookies) === tokenOf(tess.cookies), "the same token").toBe(false);
+    expect(await decided({ ...tess, cookies }, "projects")).toBe("admitted");
+    for (const old of [tess.cookies, second]) expect(await decided({ ...tess, cookies: old }, "projects")).toBe("not_signed_in");
+    expect(ofKind(await entriesOf(ann.installed), "signed_out_elsewhere")).toHaveLength(1);
+  });
+
+  it("A refused confirm changes nothing: a wrong code while set-up is owed sets no cookie, keeps the token and the other sessions, and writes no entry", async () => {
+    const ann = await annOf("others-refused");
+    const tess = await gateAccountOn(ann.installed, { email: "tess@acme.test", name: "Tess Standard" });
+    const second = await signedIn(ann.installed.env, tess.email, GATE_PASSWORD);
+    await setEveryone(ann.installed, true);
+    const started = await startedByRoutes(ann.installed.env, tess.cookies, GATE_PASSWORD);
+    const sessions = () => rows(ann.installed, `SELECT token_hash FROM ${SESSIONS_TABLE} WHERE user_id = ? ORDER BY token_hash`, tess.accountId);
+    const before = await sessions();
+    expect(before).toHaveLength(2);
+    const response = await post(ann.installed.env, TWO_STEP_CONFIRM_PATH, { setupId: started.setupId, code: await wrongCodeLive(started.secret) }, { cookies: tess.cookies });
+    expect(setCookiesOf(response)).toHaveLength(0);
+    expect((await answer(response)).code).toBe("two_step_code_wrong");
+    expect(await sessions()).toEqual(before);
+    for (const cookies of [tess.cookies, second]) expect(await sessionOf(ann.installed, cookies)).toMatchObject({ signedIn: true, twoStepSetupRequired: true });
+    const entries = await entriesOf(ann.installed);
+    expect(ofKind(entries, "two_step_on")).toEqual([]);
+    expect(ofKind(entries, "signed_out_elsewhere")).toEqual([]);
   });
 });
 

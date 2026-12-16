@@ -18,7 +18,7 @@ Criteria 1–8 are the story's lines in order; 9–16 follow from FR-67, FR-70, 
 | 12 | Turning it off frees accounts without their own flag from their next request; accounts with it stay confined; set-ups under way stay usable | D-9 | 1 | 4 | `two-step-everyone.test.ts` "Turning off"; `two-step-everyone.spec.mjs` "Turning it off releases an open page" (both) |
 | 13 | A confined administrator cannot reach Settings; recovery leaves the setting and the recovered administrator owes set-up | D-6; story 1.13 | 1 | — | `two-step-everyone.test.ts` "Confined administrator", "Recovery under the setting" |
 | 14 | One rule in six places: each place answers the same for flag × setting × two-step | D-1 | 1 | — | `two-step-everyone.test.ts` "Six places agree" |
-| 14a | Completing owed set-up ends the account's other sessions | D-19 | 1 | 4 | `two-step-everyone.test.ts` "Other sessions end" |
+| 14a | Completing owed set-up ends the account's other sessions, gives the confirming session a new token (only in the cookie) and, when it ended a live session, writes one `signed_out_elsewhere` entry | D-19, extended 2026-12-16 | 1 (extended before spec 2) | 4 | `two-step-everyone.test.ts` "Other sessions end", "New token", "No other session", "A refused confirm"; `browser-tests/two-step-required.spec.mjs` "New token" |
 | 15 | No secret, code or key in any entry, refusal or reply | AD-22; standing rule 14 | 2 | 1 | `server-tests/activity-secrets.test.ts` (unchanged, must pass); `settings-require-two-step.test.ts` "Refusals carry no value" |
 | 16 | Deferred items taken are met; dated lines proposed | CAP-7 | 5 | 1–4 | `evidence.md` (spec 5) |
 

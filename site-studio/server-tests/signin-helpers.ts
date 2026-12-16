@@ -299,6 +299,8 @@ export interface TurnedOnByRoutes extends StartedByRoutes {
   recoveryCodes: string[];
   /** The code the confirm sent. */
   confirmCode: string;
+  /** The browser's cookies after the confirm: a new session cookie when set-up was owed (story 1.16, D-19), else unchanged. */
+  cookies: Record<string, string>;
   /** Codes for the account from the step after the one the confirm used. */
   codes: ReturnType<typeof codeSource>;
 }
@@ -325,7 +327,7 @@ export async function turnedOnByRoutes(target: Env, cookies: Record<string, stri
   const response = await post(target, TWO_STEP_CONFIRM_PATH, { setupId: started.setupId, code: confirmCode }, { cookies });
   expect(response.status, await response.clone().text()).toBe(200);
   const { recoveryCodes } = (await response.json()) as { recoveryCodes: string[] };
-  return { ...started, recoveryCodes, confirmCode, codes: codeSource(started.secret, step) };
+  return { ...started, recoveryCodes, confirmCode, cookies: jarFrom(response, cookies), codes: codeSource(started.secret, step) };
 }
 
 /** Holds the isolate's hash queue's running slot (nothing waiting) until released. */
