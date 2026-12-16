@@ -72,13 +72,20 @@ export function AccountModal({ testId, labelledBy, label, headingRef, closingDon
  * The offer after a sign-in (story 1.11, spec 7; D-14): story 1.5's offer (`TwoStepOffer`) in the same
  * modal shell, over the page the sign-in reached, so the page, its address and the reset notice are
  * kept. Named by the offer's heading text, which stays the dialog's name while its set-up steps show.
- * `state` is `{ email }`; `onContinue()` closes it (Skip for now, or the set-up done).
+ * `state` is `{ email }`; `onContinue()` closes it (Skip for now, or the set-up done). Story 1.16 (spec
+ * 4; D-15): `onHold(true | false)` is the offer's own set-up holding its recovery codes, which the page
+ * keeps on screen whatever a session read says; `onDone()` is the codes' closing button, which has the
+ * page read the session and release the hold (default `onContinue`); `runSetupConfirm` runs the
+ * set-up's confirm through the page's hold.
  */
-export function TwoStepOfferDialog({ state, onContinue, onSessionLost, closingDone }) {
+export function TwoStepOfferDialog({ state, onContinue, onDone, onHold, onSessionLost, runSetupConfirm, closingDone }) {
   const heading = useRef(null);
   return (
     <AccountModal testId="two-step-offer" label="Protect your account" headingRef={heading} closingDone={closingDone}>
-      <TwoStepOffer state={state} onContinue={onContinue} onSessionLost={onSessionLost} headingLevel={2} headingRef={heading}/>
+      <TwoStepOffer
+        state={state} onContinue={onContinue} onDone={onDone} onHold={onHold} onSessionLost={onSessionLost}
+        runSetupConfirm={runSetupConfirm} headingLevel={2} headingRef={heading}
+      />
     </AccountModal>
   );
 }
@@ -96,11 +103,13 @@ export function TwoStepOfferDialog({ state, onContinue, onSessionLost, closingDo
  * 1.6: E1, the sign-out flow and its pending-input warning); `closingDone()` answers whether the
  * dialog is closing because set-up is done (focus then goes to the page's heading).
  *
- * Story 1.16 (D-19): the confirm gives this session a new token, so `onSessionChanging` also runs as each
- * of the set-up's requests starts and settles, as My account's does around a password change: a session
- * read in flight across it, answered signed out on the old cookie, would take the codes off the screen.
+ * Story 1.16 (D-19; spec 4, rulings 1 to 3): the confirm gives this session a new token, so it runs
+ * through the page's hold (`runSetupConfirm`), which retires the session reads in flight as it starts
+ * and settles (as My account's does around a password change), never applies a read that crossed it
+ * (it would answer signed out on the old cookie and take the codes off the screen), and tells the
+ * other tabs when the codes arrive. `onSessionChanging` is Sign out's.
  */
-export default function TwoStepRequiredDialog({ onCheck, onHold, onSessionLost, onSessionChanging, onSignedOut, pendingSignOut, closingDone }) {
+export default function TwoStepRequiredDialog({ onCheck, onHold, onSessionLost, onSessionChanging, runSetupConfirm, onSignedOut, pendingSignOut, closingDone }) {
   const headingId = useId();
   const [email, setEmail] = useState('');
   const heading = useRef(null);
@@ -184,7 +193,7 @@ export default function TwoStepRequiredDialog({ onCheck, onHold, onSessionLost, 
         <TwoStepSetup
           key={attempt} email={email} headingLevel={3} doneLabel="I have saved my codes"
           onDone={done} onCancel={() => setAttempt((count) => count + 1)} onSessionLost={onSessionLost} onRefused={refused} onHold={onHold}
-          onBusy={() => onSessionChanging?.()}
+          runConfirm={runSetupConfirm}
         />
       </div>
       <div className="two-step-modal-signout">

@@ -201,8 +201,15 @@ const QUIET = { message: '', at: 0 };
  * `onHold(false)` when the reply carries none (the set-up-only dialog stays open while the codes are
  * on screen, pull request 23, review round 1); the host releases held codes itself, from `onDone`.
  * A reply that comes after this set-up unmounted releases nothing (review round 2).
+ *
+ * Story 1.16, spec 4 (rulings 1 to 3 of 2026-12-16): a confirm that completes owed set-up gives the
+ * session a new cookie (D-19), so the host's `runConfirm(request)` runs the confirm, and the confirm
+ * only, through the page's hold: it retires the session reads in flight, keeps the ones that cross the
+ * confirm from replacing this set-up or its one-time codes, and tells the other tabs when the codes
+ * arrive. It answers the request's result; the default just runs it. One mechanism for the three
+ * places that set up (the set-up-only dialog, My account and the offer).
  */
-export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, onCancel, onSignedOut, onSessionLost, onBusy, onRefused, onHold }) {
+export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, onCancel, onSignedOut, onSessionLost, onBusy, onRefused, onHold, runConfirm = (request) => request() }) {
   // 'password', 'scan' or 'codes'.
   const [step, setStep] = useState('password');
   const [password, setPassword] = useState('');
@@ -320,7 +327,7 @@ export default function TwoStepSetup({ email, headingLevel, doneLabel, onDone, o
     onHold?.(true);
     let result = null;
     try {
-      result = await send(() => confirmTwoStep({ setupId: setup.setupId, code: normalised }));
+      result = await send(() => runConfirm(() => confirmTwoStep({ setupId: setup.setupId, code: normalised })));
     } finally {
       if (result?.kind !== 'codes' && mounted.current) onHold?.(false);
     }

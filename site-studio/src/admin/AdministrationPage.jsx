@@ -92,7 +92,7 @@ export const ADMINISTRATION_TITLE = 'Administration · Site Survey Design';
  * (main.jsx's `Signed`).
  */
 export default function AdministrationPage({
-  path, account, ended = false, confined = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated,
+  path, account, ended = false, confined = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm,
   pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut,
 }) {
   const view = administrationView(path);
@@ -425,7 +425,7 @@ export default function AdministrationPage({
         <AccountMenu
           name={account.name} role={account.role} accountId={account.accountId} administrationCurrent
           onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging} onSessionLost={onSessionLost}
-          onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} pendingInput={pendingInput}
+          onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} pendingInput={pendingInput}
           myAccountRequest={myAccountRequest} pendingSignOut={pendingSignOut}
         />
       </header>

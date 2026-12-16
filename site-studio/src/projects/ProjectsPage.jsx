@@ -35,7 +35,7 @@ import './projectsList.css';
  */
 export default function ProjectsPage({
   account, landing = false, onLandingUsed, ended = false, confined = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening,
-  onSessionRotated, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut,
+  onSessionRotated, runSetupConfirm, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut,
 }) {
   // Whether the first read is a landing's: decided once, as the page opens.
   const [landed] = useState(landing);
@@ -275,7 +275,7 @@ export default function ProjectsPage({
         <AccountMenu
           name={account.name} role={account.role} accountId={account.accountId} projectsCurrent
           onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging} onSessionLost={onSessionLost}
-          onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} pendingInput={pendingInput}
+          onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} pendingInput={pendingInput}
           myAccountRequest={myAccountRequest} pendingSignOut={pendingSignOut}
         />
       </header>

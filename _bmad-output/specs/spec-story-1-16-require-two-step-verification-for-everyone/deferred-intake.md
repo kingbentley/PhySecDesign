@@ -34,4 +34,4 @@ The planning notes that name story 1.16 (epics lines 378, 559, 674: "requirement
 1. Row 1254: "update (‹date›, story 1.16 spec, frozen): taken by specs 1, 2 and 3 (D-2, D-11)."
 2. Row 1050: "update (‹date›, story 1.16 spec, frozen): taken by spec 4 (D-15). Owner: story 1.16."
 3. Row 1000: "update (‹date›, story 1.16 spec, frozen; D-7): the requirement also comes from the installation's setting `require_two_step`; story 1.19 refuses a token of an account owing set-up by either source, on every route and on the MCP endpoint (Epic 11), using the fragment spec 1 exports."
-4. New, for `accepted-limits.md` after the story is done: limits 1, 2, 3, 5 and 6 of `decisions.md` (post-proof-of-concept), if ruled.
+4. New, for `accepted-limits.md` after the story is done: limits 1, 2, 3, 5, 6 and 7 of `decisions.md` (post-proof-of-concept), if ruled. Limit 7 was accepted by the product owner on 2026-12-16, after the freeze.

@@ -30,8 +30,16 @@ function Bare({ children }) {
  * invitation page's behaviour); `onSessionLost`, when given, takes that answer instead (story 1.6's
  * E1). `Frame` wraps each view (the invitation page's card); `headingLevel` is the level of the
  * offer's heading and of each set-up step's; `headingRef`, when given, receives the offer's heading.
+ *
+ * Story 1.16, spec 4 (D-15; deferred row 1050): the offer's own set-up takes a hold of its own, from
+ * "Set up two-step verification" to the recovery codes' closing button: `onHold(true)` as the set-up
+ * is chosen, `onHold(false)` when it is cancelled back to the offer. While held the page does not draw
+ * the set-up-only dialog over the offer, so recovery codes made just as the requirement was turned on
+ * stay on screen. `onDone()` is the closing button (default `onContinue`): the page reads the session
+ * and releases the hold when that read answers. `runSetupConfirm(request)`, when given, runs the
+ * set-up's confirm through the page's hold (the confirm may give the session a new cookie).
  */
-export default function TwoStepOffer({ state, onContinue, onSessionLost, Frame = Bare, headingLevel = 1, headingRef }) {
+export default function TwoStepOffer({ state, onContinue, onDone = onContinue, onHold, onSessionLost, runSetupConfirm, Frame = Bare, headingLevel = 1, headingRef }) {
   const ownHeading = useRef(null);
   const heading = headingRef ?? ownHeading;
   const [settingUp, setSettingUp] = useState(false);
@@ -40,6 +48,9 @@ export default function TwoStepOffer({ state, onContinue, onSessionLost, Frame =
   useLayoutEffect(() => { if (!settingUp) heading.current?.focus(); }, [settingUp, heading]);
 
   async function setUp() {
+    // Held from the choice, so a set-up already scanned is not replaced when the requirement arrives:
+    // its start and its confirm are set-up-only routes.
+    onHold?.(true);
     try {
       const module = await import('./TwoStepSetup.jsx');
       setTwoStepSetup(() => module.default);
@@ -55,7 +66,8 @@ export default function TwoStepOffer({ state, onContinue, onSessionLost, Frame =
       <Frame>
         <TwoStepSetup
           email={state.email} headingLevel={headingLevel} doneLabel="Continue to Site Survey Design"
-          onDone={onContinue} onCancel={() => setSettingUp(false)} onSignedOut={onContinue} onSessionLost={onSessionLost}
+          onDone={onDone} onCancel={() => { onHold?.(false); setSettingUp(false); }} onSignedOut={onContinue} onSessionLost={onSessionLost}
+          runConfirm={runSetupConfirm}
         />
       </Frame>
     );
