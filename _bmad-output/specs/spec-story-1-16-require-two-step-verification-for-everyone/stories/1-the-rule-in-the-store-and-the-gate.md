@@ -2,7 +2,7 @@
 title: "Story 1.16, spec 1: The rule in the store and the gate"
 type: 'feature'
 created: '2026-12-14'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '2efc27f'
 story_key: '1-16-require-two-step-verification-for-everyone'
@@ -65,8 +65,46 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] Tests first, run failing.
-- [ ] The column and reader; the fragments module; the six places; the reply fields.
+- [x] Tests first, run failing.
+- [x] The column and reader; the fragments module; the six places; the reply fields.
 - [ ] Re-create local installations; `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`.
 
 **Acceptance Criteria:** every row of the matrix passes; story 1.11's server tests pass unchanged, or each change is listed with its reason in the build record.
+
+## Review Triage Log
+
+Review of 2026-12-14 and 2026-12-16: four layers, each a subagent on `opus` (Opus 5.5) at medium effort: Blind Hunter (B, 12 findings), Edge Case Hunter (E, 3), Verification Gap (V, 1), and an attacker of the access rule (A, 5).
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| V1, B3 | D-19 is tested only for set-up owed by the setting, not by the account's own flag | medium | No test confirmed a flag-required account with a second session open; narrowing the rule to the setting would have passed | patch: "Other sessions end, own flag" |
+| B4, A1 | D-19 uses a new `endOthersKeeping`, not `SignInStore.endOtherSessions` as this spec says | low | `endOtherSessions` is asynchronous, decides the gate again and opens its own step, so it cannot run inside the confirm's step; the new function is its synchronous core, split out of `endOthersAndRotate`, which still uses it | recorded below; for the orchestrator |
+| B2, A1 | The confirming session keeps its token, where "Sign out everywhere else" and the password change rotate it | medium | True: a copy of that exact cookie, taken while confined, has full access after set-up. D-19 asks only to keep the confirming session; rotating needs a new cookie on the confirm's reply | open question for the orchestrator, not decided here |
+| B1, E2, A1 | The sessions D-19 ends leave no `signed_out_elsewhere` entry | low | True: only `two_step_on` is written. Neither this spec nor D-19 asks for an entry | open question for the orchestrator, not decided here |
+| B5 | `endOthersKeeping` also deletes the confirming session's own unused check tickets and pending sign-ins | false | While owing, the only check a session can hold is `turn_on`, spent by the start; the gate refuses the rest, and a pending second step needs a `two_step` row | rejected |
+| B6 | `GATE_TWO_STEP_TABLE`'s comment said it is written there | low | It now takes the rule module's name | patch: comment |
+| B7 | The rule module's header said story 1.19 already uses the fragment | low | No token path exists | patch: comment |
+| B8 | `takeNotices` and the reset link's `CASE` ask for a `two_step` row beside the fragment | false | Both ask whether two-step is on, for an account not required; neither decides required or owing | rejected |
+| B9 | The Worker sweep would accept a 500 on the four set-up routes | low | It asserted only that the code was not `two_step_setup_required` | patch: not 500, not `internal_error` |
+| B10 | No test of an installation without the new column | low | Fails closed by SQL error; every installation is re-created (D-2) | rejected |
+| E3 | The store's comment named only gated requests and the session read for such an installation | low | Sign-in completion, reset-link use and recovery read the column too | patch: comment |
+| B11 | The test header claims criterion 14a, which this spec's header does not list | false | `acceptance-trace.md` gives 14a to spec 1 | rejected |
+| B12 | The six-places test leaves out invitations and inactive accounts | low | Both are asserted, off and on, in "Users read fields" | rejected |
+| E1 | With the setting on and a lost deployment key, everyone without two-step is confined | false | Ruled: D-6, limit 1; the turn-on refusal is spec 2's | rejected |
+| A2 | Someone holding the password who sets up first now also ends the owner's sessions | low | True; widens limit 3, which is accepted | proposed as a line for limit 3 |
+| A3 | Sessions survive when the setting is turned off before the confirm | false | Ruled: D-19 leaves a confirm that does not owe unchanged | rejected |
+| A4 | A caller's alias equal to the fragment's inner alias would be shadowed | low | No caller passes one (`u`, `users`, `two_step_rule_u`); a guard for a state not reached | rejected |
+| A5 | No D-19 test for tickets or pending sign-ins made before the confirm | low | Deleted by account id in the same step; `endOthersAndRotate`'s tests cover the same statements | rejected |
+
+## Build Record
+
+Built 2026-12-14 to 2026-12-16 by `bmad-build` (BMAD 6.12.4) on branch `claude/story-1-16-build-1-f15ba8`, from `story/1.16` at `d1c6f21`. Implementation and review fixes by one step-03 subagent on `opus` (Opus 5.5); this session extended one test ("Set up, then free" now asks every gated route). `sprint-status.yaml` and `deferred-work.md` were not changed (the brief's rule).
+
+- **Checks** in `site-studio/`, on the final code: `npm run typecheck` clean; `npm test` 1,226 passed; `npm run test:server` 89 files, 1,478 passed, in two runs in a row; `npm run build` passed. No browser test was run: none changes in this build.
+- **Timing-sensitive tests of earlier stories:** two earlier full server runs failed, one with 1 test (a 5-second timeout in `two-step-store.test.ts`) and one with 2 (a 5-second timeout in `signin-store.test.ts`; `signin-timing.test.ts`, 116.5 ms against 100). The starting commit `d1c6f21`, run twice the same day on the same machine, failed 2 tests each time, of the same kinds in those files and `invitation-store.test.ts`. The weakness was there before this build; no such test was changed.
+- **Tests first:** 14 of the new file's first 16 tests failed before the implementation.
+- **D-19's mechanism** differs from this spec's words: `SignInStore.endOthersKeeping`, the synchronous core split out of `endOthersAndRotate`, is called in the confirm's step, because `endOtherSessions` is asynchronous with its own gate decision and step. Not decided here: whether the confirming session's token should be rotated, and whether the ended sessions should be logged as `signed_out_elsewhere`. Today neither happens.
+- **D-19 covers story 1.11's flag too:** an account required by its own flag alone also loses its other sessions when it completes set-up.
+- **`resetTwoStep`** still sets the offer unconditionally: `takeNotices` answers it only for an account not required (review R1-8).
+- **Local installations:** this worktree has none. The main checkout and three older worktrees hold a `.wrangler/state`, all on code without the column, so they were left alone; each must be re-created when it first runs this code. The third task stays unticked for that reason.
+- **Earlier tests changed**, each only to add the new fields to an exact shape: `settings-sign-in`, `settings-store`, `settings-installation`, `account-users-read`, `account-admin-routes` (server tests) and `tests/settings-rules.test.mjs`.

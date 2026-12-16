@@ -89,6 +89,8 @@ describe("the tables (D-1)", { timeout: 120_000 }, () => {
       "session_idle_minutes",
       "invitation_days",
       "standard_users_create",
+      // Story 1.16 (spec 1, D-2).
+      "require_two_step",
     ]);
     expect(await columnsOf(admin.installed, SETTINGS_SECRETS_TABLE)).toEqual(["name", "ciphertext", "last4", "saved_at", "saved_by", "saved_by_name"]);
     const rows = await runInDurableObject(admin.installed.stub, (_instance, state) => [
@@ -115,7 +117,8 @@ describe("the read (D-2, D-10)", { timeout: 120_000 }, () => {
     const before = await snapshot(admin.installed);
     expect(await readOk(admin)).toEqual({
       installation: { version: 1, installationName: "Acme Security", publicAddress: ORIGIN },
-      signIn: { version: 1, sessionIdleMinutes: 1440, invitationDays: 7, standardUsersCreate: false },
+      // Story 1.16 (spec 1, D-2): the group also answers requireTwoStep, off with no row.
+      signIn: { version: 1, sessionIdleMinutes: 1440, invitationDays: 7, standardUsersCreate: false, requireTwoStep: false },
       maps: { version: 1, googleMapsKey: null },
     });
     expect(await snapshot(admin.installed)).toBe(before);
@@ -144,7 +147,8 @@ describe("the read (D-2, D-10)", { timeout: 120_000 }, () => {
     await exec(admin.installed, `UPDATE ${SETTINGS_TABLE} SET installation_name = 'Acme Surveys', public_address = 'http://localhost:8787' WHERE id = 1`);
     expect(await readOk(admin)).toEqual({
       installation: { version: 3, installationName: "Acme Surveys", publicAddress: "http://localhost:8787" },
-      signIn: { version: 5, sessionIdleMinutes: 90, invitationDays: 2, standardUsersCreate: true },
+      // Story 1.16 (spec 1, D-2): require_two_step takes its column default, 0.
+      signIn: { version: 5, sessionIdleMinutes: 90, invitationDays: 2, standardUsersCreate: true, requireTwoStep: false },
       maps: { version: 2, googleMapsKey: null },
     });
     const values = await runInDurableObject(admin.installed.stub, (instance: Installation) => [

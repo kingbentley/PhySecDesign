@@ -45,6 +45,8 @@ export const DEFAULT_SESSION_IDLE_MINUTES = IDLE_LIMIT_MS / 60_000;
 export const DEFAULT_INVITATION_DAYS = INVITATION_TTL_MS / 86_400_000;
 /** Whether standard users may create projects with no saved setting: no (FR-68). */
 export const DEFAULT_STANDARD_USERS_CREATE = false;
+/** Whether two-step verification is required for everyone with no saved setting: no (story 1.16, D-2). */
+export const DEFAULT_REQUIRE_TWO_STEP = false;
 
 /** The session period's bounds in minutes (D-5, CA-33): 15 minutes to 30 days. */
 export const SESSION_IDLE_MINUTES_MIN = 15;
@@ -211,13 +213,18 @@ export const installationGroupReply = z
   .strict();
 export type InstallationGroup = z.infer<typeof installationGroupReply>;
 
-/** The Sign-in group as stored (D-5, D-6, D-7): its version, the session period, the invitation life and project creation. */
+/**
+ * The Sign-in group as stored (D-5, D-6, D-7): its version, the session period, the invitation life
+ * and project creation; and, from story 1.16 (D-2), whether two-step verification is required for
+ * everyone.
+ */
 export const signInGroupReply = z
   .object({
     version: settingsVersionField,
     sessionIdleMinutes: sessionIdleMinutesField,
     invitationDays: invitationDaysField,
     standardUsersCreate: standardUsersCreateField,
+    requireTwoStep: z.boolean(),
   })
   .strict();
 export type SignInGroup = z.infer<typeof signInGroupReply>;

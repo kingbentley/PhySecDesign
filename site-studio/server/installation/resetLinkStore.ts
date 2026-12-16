@@ -8,6 +8,7 @@ import { UNKNOWN_ADDRESS } from "../api/clientAddress";
 import { addressField, passwordHashInput, SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 import type { SignInStore } from "./signInStore";
 import { TWO_STEP_TABLE } from "./twoStepStore";
+import { twoStepRequiredSql } from "./twoStepRule";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
 import type { ActivityLog } from "./activityLog";
 
@@ -359,10 +360,12 @@ export class ResetLinkStore {
       // meet a live link here; were it to, it is a fault, never a silent wrong clear.
       if (link.accountId !== before.accountId || link.email !== before.email) throw new OperationRefusal("internal_error");
       const hash = parsed.passwordHash;
+      // The set-up offer only for an account not required (story 1.16, D-1: the rule's fragment, by its
+      // flag or the installation's setting) and without two-step verification.
       this.sql.exec(
         `UPDATE ${USERS_TABLE} SET password_algorithm = ?, password_n = ?, password_r = ?, password_p = ?, password_key_length = ?,
            password_salt = ?, password_hash = ?, reset_notice_by = ?, reset_notice_at = ?,
-           two_step_offer = CASE WHEN two_step_required = 1 OR EXISTS (SELECT 1 FROM ${TWO_STEP_TABLE} WHERE account_id = ?) THEN two_step_offer ELSE 1 END
+           two_step_offer = CASE WHEN ${twoStepRequiredSql(USERS_TABLE)} OR EXISTS (SELECT 1 FROM ${TWO_STEP_TABLE} WHERE account_id = ?) THEN two_step_offer ELSE 1 END
          WHERE id = ?`,
         hash.algorithm,
         hash.n,
