@@ -59,10 +59,10 @@ const WHOLE = /^\d+$/;
 /** The page's field of each save field an `invalid_input` names, in the groups' field order. */
 const PAGE_FIELD = {
   installationName: 'name', publicAddress: 'address', sessionIdleMinutes: 'periodN', invitationDays: 'invitation',
-  standardUsersCreate: 'creation', googleMapsKey: 'key',
+  requireTwoStep: 'require', standardUsersCreate: 'creation', googleMapsKey: 'key',
 };
 
-/** Each field's bounds sentence (wording.md); `creation` has none. */
+/** Each field's bounds sentence (wording.md); `require` and `creation` have none. */
 const BOUNDS = {
   name: TEXT.installation.nameBounds,
   address: TEXT.installation.addressBounds,
@@ -72,14 +72,14 @@ const BOUNDS = {
 };
 
 /** Each group's fields, in its order, for focus on the first field out of bounds. */
-const FIELD_ORDER = { installation: ['name', 'address'], signIn: ['periodN', 'invitation', 'creation'], maps: ['key'] };
+const FIELD_ORDER = { installation: ['name', 'address'], signIn: ['periodN', 'invitation', 'require', 'creation'], maps: ['key'] };
 
 /** The entered fields of `group` for its values as stored. */
 function fieldsFrom(group, stored) {
   if (group === 'installation') return { name: stored.installationName, address: stored.publicAddress };
   if (group === 'signIn') {
     const { n, unit } = largestUnit(stored.sessionIdleMinutes);
-    return { periodN: String(n), periodUnit: unit, invitation: String(stored.invitationDays), creation: stored.standardUsersCreate };
+    return { periodN: String(n), periodUnit: unit, invitation: String(stored.invitationDays), require: stored.requireTwoStep, creation: stored.standardUsersCreate };
   }
   return { key: '' };
 }
@@ -124,7 +124,7 @@ function check(group, fields, stored) {
     if (!WHOLE.test(days) || !invitationDaysField.safeParse(Number(days)).success) errors.invitation = true;
     return Object.keys(errors).length > 0
       ? { errors }
-      : { values: { sessionIdleMinutes: minutes, invitationDays: Number(days), standardUsersCreate: fields.creation } };
+      : { values: { sessionIdleMinutes: minutes, invitationDays: Number(days), requireTwoStep: fields.require, standardUsersCreate: fields.creation } };
   }
   const key = normaliseMapsKey(fields.key);
   return isValidMapsKey(key) ? { values: { googleMapsKey: key } } : { errors: { key: true } };
@@ -143,6 +143,8 @@ function changeSentence(change) {
       return `Invitation life changed from ${invitationDaysWords(change.from)} to ${invitationDaysWords(change.to)}.`;
     case 'standard_users_create':
       return change.to ? 'Standard users may now create projects.' : 'Standard users may no longer create projects.';
+    case 'require_two_step':
+      return change.to ? TEXT.signIn.requireTwoStepOn : TEXT.signIn.requireTwoStepOff;
     case 'google_maps_key':
       return `Google Maps key ${change.change}.`;
     default:
@@ -194,7 +196,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
   const heading = useRef(null);
   const retryButton = useRef(null);
   const groupHeadings = { installation: useRef(null), signIn: useRef(null), maps: useRef(null) };
-  const fieldRefs = { name: useRef(null), address: useRef(null), periodN: useRef(null), invitation: useRef(null), creation: useRef(null), key: useRef(null) };
+  const fieldRefs = { name: useRef(null), address: useRef(null), periodN: useRef(null), invitation: useRef(null), require: useRef(null), creation: useRef(null), key: useRef(null) };
   const removeButton = useRef(null);
   // Where focus goes once the next view is drawn; setting it draws again, so it is never missed.
   const focusAfter = useRef(null);
@@ -574,7 +576,7 @@ function InstallationGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onRel
 function SignInGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload }) {
   const ids = {
     heading: useId(), period: useId(), periodLabel: useId(), periodUnitName: useId(), periodHint: useId(), periodError: useId(),
-    invitation: useId(), invitationHint: useId(), invitationUnit: useId(), invitationError: useId(), creation: useId(), creationHint: useId(),
+    invitation: useId(), invitationHint: useId(), invitationUnit: useId(), invitationError: useId(), require: useId(), requireHint: useId(), creation: useId(), creationHint: useId(),
   };
   const T = TEXT.signIn;
   return (
@@ -614,6 +616,16 @@ function SignInGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload })
           <span id={ids.invitationUnit} className="settings-unit">{T.invitationUnit}</span>
         </div>
         <FieldError id={ids.invitationError} field="invitation" shown={shown}/>
+      </div>
+      <div className="ui-field settings-field settings-check">
+        <div className="settings-inline">
+          <input
+            ref={fieldRefs.require} id={ids.require} className="ui-choice ui-focus-ring" type="checkbox" checked={shown.fields.require} aria-describedby={ids.requireHint}
+            onChange={(event) => onEdit('require', event.target.checked)}
+          />
+          <label htmlFor={ids.require}>{T.requireTwoStepLabel}</label>
+        </div>
+        <p id={ids.requireHint} className="ui-field-hint settings-hint">{T.requireTwoStepHint}</p>
       </div>
       <div className="ui-field settings-field settings-check">
         <div className="settings-inline">

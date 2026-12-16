@@ -98,7 +98,7 @@ export function UsersTable({ users, onRetry, retryRef }) {
                 <td>{invitation.email}</td>
                 <td><RoleChip role={invitation.role}/></td>
                 <td><StateChip kind="invited">{invitedText(invitation.expiresAt)}</StateChip></td>
-                <td><TwoStepChip state="off"/></td>
+                <td><TwoStepChip state={twoStepState(invitation)}/></td>
                 <td>{projectsText(invitation.role, invitation.projectCount)}</td>
                 <td>{lastSignInText(null)}</td>
               </tr>

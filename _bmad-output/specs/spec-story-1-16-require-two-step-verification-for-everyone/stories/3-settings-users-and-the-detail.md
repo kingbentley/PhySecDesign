@@ -2,7 +2,7 @@
 title: "Story 1.16, spec 3: The Settings control, Users and the user detail"
 type: 'feature'
 created: '2026-12-14'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '2efc27f'
 story_key: '1-16-require-two-step-verification-for-everyone'
@@ -56,7 +56,40 @@ context:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] Unit tests first; then the page; then the browser cases.
-- [ ] `npm run typecheck`, `npm test`, `npm run build`; `settings`, `two-step-everyone`, `administration` and `user-detail-security` browser files in `chromium` and `webkit-iphone`, alone on the machine.
+- [x] Unit tests first; then the page; then the browser cases.
+- [x] `npm run typecheck`, `npm test`, `npm run build`; `settings`, `two-step-everyone`, `administration` and `user-detail-security` browser files in `chromium` and `webkit-iphone`, alone on the machine.
 
 **Acceptance Criteria:** every matrix row in both projects; the guards green.
+
+## Review Triage Log
+
+Review of 2026-12-16: three layers, each a subagent on `opus` (Opus 5.5) started at medium effort: Blind Hunter (B, 13 findings), Edge Case Hunter (E, 3), Verification Gap (V, 1 gap and 1 other).
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| V1 | Nothing checks that the Settings note is absent while the setting is off | medium | A condition on the effective field, or none, would have passed every test | patch: `user-detail-security.spec.mjs`, with and without the account's own flag |
+| B3, E1 | The start guard ran last; with the setting on, SECOND is confined and the failure does not name the setting | low | True: the invitation was refused first | patch: read as SECOND right after its sign-in |
+| B4 | A failed restore did not always name the setting (D-14) | medium | A failed read or a network error gave its own message only | patch: every failure names it |
+| B5 | `beforeAll` leaks the administrator's request context on failure | low | True | patch: disposed |
+| B6 | No deactivated account in the Users case (D-13) | low | True | patch |
+| B8 | The two key refusals are tested only in the client's mapper | medium | This spec asks for them in the group's status line | patch: "Key refusals" |
+| B9 | Keeping the other entered values, and focus, after a refusal are untested | low | Only the checkbox was changed | patch: Invitations last and focus in "Own two-step off" |
+| B2 | The comment above `BOUNDS` names only `creation` | low | True | patch: comment |
+| B1, E2, V2 | An `invalid_input` naming `requireTwoStep` shows in the group's status line, not on the checkbox | low | True, and the same as the creation checkbox, which this spec says to copy. The page only sends a boolean, so the server never answers it here; a line on the field would need a sentence `wording.md` does not have | rejected; raised in the report, since this spec's words say "on the field" |
+| E3 | Reset's confirmation shows the wrong variant when the setting changed after the detail was read | low | True of any value on an open page, story 1.11's flag included; the reset and the gate act on the stored value | rejected |
+| B12 | Moving from Settings to Users inside the app shows the old chips until the new read answers | low | Administration has kept its list while it reads again since story 1.10; it corrects itself | rejected |
+| B7 | No case shows the chips and the note going away once the setting is off | low | Both are drawn from the read each time; the setting-off chips and, now, the missing note are tested | rejected |
+| B10 | No combined save on the page, and no unit test of the two status sentences | low | Both sentences are tested on the page; joining is story 1.15's, the order is the server's (spec 2, "Mixed") | rejected |
+| B11 | "Nothing is sent again" waits a fixed 500 ms | low | The page has no re-send to trigger; the wait is a guard | rejected |
+| B13 | "Refused by the button" in a test name can be misread | low | This spec's matrix uses the words | rejected |
+
+## Build Record
+
+Built 2026-12-16 by `bmad-build` (BMAD 6.12.4) on branch `claude/story-1-16-build-3-00d7b3`, from `story/1.16` at `9d24a67`, after a separate commit recording limit 7. Code, tests and the review's patches by one step-03 subagent on `sonnet` (Sonnet 5.5). No server or shared file changed. `sprint-status.yaml` and `deferred-work.md` were not changed (the brief's rule).
+
+- **Checks** in `site-studio/`, on the final code: `npm run typecheck` clean; `npm test` 1,235 passed; `npm run build` passed; browser files `settings`, `two-step-everyone`, `administration` and `user-detail-security`: 66 passed in `chromium` and 66 in `webkit-iphone`. `npm run test:server` was not run: no server or shared file changed. The other browser files were not run.
+- **Restore proved:** a temporary case that failed on purpose while the setting was on, under the new file's hooks, followed by a second file on the same server, ran in both projects: the second file found the setting off and passed. Both files were deleted.
+- **Tests first:** the new unit tests failed before the page changed.
+- **My account:** while the refusal shows, the Turn off form hides the chip. The test reads the refusal, presses Cancel, then reads the chip.
+- **Key refusals** are mocked replies: the test installation has its key.
+- **Earlier tests changed:** `tests/users-client.test.mjs` (the chip's entries gain `twoStepRequiredEffective`, which the chip now reads; assertions unchanged) and `user-detail-security.spec.mjs` ("Reset two-step" and "Require" also check that the Settings note is absent).

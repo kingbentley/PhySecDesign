@@ -582,14 +582,30 @@ describe("spec 5: the detail's Password and Two-step verification wording", () =
 
 describe("spec 5: the two-step chip (D-19; criterion 12)", () => {
   test("On, Off, or Required but not set up only while required and off", () => {
-    assert.equal(twoStepState({ twoStep: true, twoStepRequired: false }), "on");
-    assert.equal(twoStepState({ twoStep: true, twoStepRequired: true }), "on");
-    assert.equal(twoStepState({ twoStep: false, twoStepRequired: false }), "off");
-    assert.equal(twoStepState({ twoStep: false, twoStepRequired: true }), "required");
+    // Story 1.16: the chip reads `twoStepRequiredEffective`, which is true whenever the account's own flag is.
+    assert.equal(twoStepState({ twoStep: true, twoStepRequired: false, twoStepRequiredEffective: false }), "on");
+    assert.equal(twoStepState({ twoStep: true, twoStepRequired: true, twoStepRequiredEffective: true }), "on");
+    assert.equal(twoStepState({ twoStep: false, twoStepRequired: false, twoStepRequiredEffective: false }), "off");
+    assert.equal(twoStepState({ twoStep: false, twoStepRequired: true, twoStepRequiredEffective: true }), "required");
     assert.equal(USERS_MESSAGES.twoStep.required, "Required but not set up");
     assert.equal(twoStepLabel("on"), "On");
     assert.equal(twoStepLabel("off"), "Off");
     assert.equal(twoStepLabel("required"), "Required but not set up");
+  });
+
+  test("story 1.16 (D-3, D-13): the chip reads the effective requirement, the account's own flag no longer decides it", () => {
+    assert.equal(twoStepState({ twoStep: false, twoStepRequired: false, twoStepRequiredEffective: true }), "required");
+    assert.equal(twoStepState({ twoStep: false, twoStepRequired: true, twoStepRequiredEffective: true }), "required");
+    assert.equal(twoStepState({ twoStep: false, twoStepRequired: false, twoStepRequiredEffective: false }), "off");
+    assert.equal(twoStepState({ twoStep: true, twoStepRequired: false, twoStepRequiredEffective: true }), "on");
+    // An Invited row has no `twoStep` and no own flag: only the setting's value decides it.
+    assert.equal(twoStepState({ twoStepRequiredEffective: true }), "required");
+    assert.equal(twoStepState({ twoStepRequiredEffective: false }), "off");
+  });
+
+  test("story 1.16 (D-10): the detail's Settings note", () => {
+    assert.equal(SECURITY_MESSAGES.requiredForEveryone, "Required for everyone in Settings.");
+    assert.equal(SECURITY_MESSAGES.required, "Required by an administrator.");
   });
 });
 

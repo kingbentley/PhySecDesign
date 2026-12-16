@@ -67,6 +67,11 @@ export const SETTINGS_MESSAGES = {
     invitationHint: 'From 1 to 30 days. Applies to invitations issued after you save.',
     invitationUnit: 'days',
     invitationBounds: 'Enter a whole number of days from 1 to 30.',
+    // Story 1.16 (D-12, D-20; wording.md).
+    requireTwoStepLabel: 'Require two-step verification',
+    requireTwoStepHint: 'Everyone without two-step verification must set it up at their next request before doing anything else. Turn on your own in My account first.',
+    requireTwoStepOn: 'Two-step verification is now required for everyone.',
+    requireTwoStepOff: 'Two-step verification is no longer required for everyone.',
     creationLabel: 'Standard users may create projects',
     creationHint: 'A standard user who creates a project becomes its Editor. Only administrators add members. Turning this off leaves existing projects and members as they are.',
   },
@@ -96,7 +101,7 @@ export function savedKeyText(last4, savedByName, dateTime) {
 /** Each group's fields as the saves name them in an `invalid_input` refusal (D-13). */
 export const GROUP_FIELDS = {
   installation: ['installationName', 'publicAddress'],
-  signIn: ['sessionIdleMinutes', 'invitationDays', 'standardUsersCreate'],
+  signIn: ['sessionIdleMinutes', 'invitationDays', 'requireTwoStep', 'standardUsersCreate'],
   maps: ['googleMapsKey'],
 };
 
