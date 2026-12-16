@@ -41,6 +41,7 @@ import type { SettingsStore } from "./settingsStore";
 import type { Gate, GateInput } from "./gate";
 import { deploymentKeyField } from "./keyGuard";
 import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
+import { TWO_STEP_RULE_ACCOUNT_SQL, twoStepRequiredSql } from "./twoStepRule";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
 import { writeWaitEntry, type ActivityLog } from "./activityLog";
 
@@ -1193,8 +1194,10 @@ export class SignInStore {
    * answers nor clears them and a later completion never answers them again.
    */
   takeNotices(userId: string): SignInNotices {
-    const row = this.exec<{ reset_notice_by: string | null; reset_notice_at: number | null; two_step_offer: number; two_step_required: number }>(
-      `SELECT reset_notice_by, reset_notice_at, two_step_offer, two_step_required FROM ${USERS_TABLE} WHERE id = ?`,
+    const row = this.exec<{ reset_notice_by: string | null; reset_notice_at: number | null; two_step_offer: number; offered: number }>(
+      `SELECT u.reset_notice_by AS reset_notice_by, u.reset_notice_at AS reset_notice_at, u.two_step_offer AS two_step_offer,
+              (u.two_step_offer = 1 AND NOT ${twoStepRequiredSql("u")}) AS offered
+         FROM ${USERS_TABLE} u WHERE u.id = ?`,
       userId,
     )[0];
     if (!row) return {};
@@ -1203,8 +1206,11 @@ export class SignInStore {
     // Story 1.11, spec 3 (D-14): the offer only while two-step verification is off (always so when a
     // password alone completes; a second step clears it without answering it), and never for an
     // account that is required, which gets the set-up-only dialog instead (D-16): one rule for every
-    // way the flag was set (whole-story review, finding 16). The flag is cleared either way.
-    if (row.two_step_offer === 1 && row.two_step_required !== 1 && !this.twoStep?.secretRow(userId)) notices.offerTwoStep = true;
+    // way the flag was set (whole-story review, finding 16). From story 1.16 (D-1) "required" is the
+    // rule's fragment, by the account's flag or the installation's setting, so an administrator's
+    // two-step reset, which sets the offer unconditionally, is answered only here (review R1-8). The
+    // flag is cleared either way.
+    if (row.offered === 1 && !this.twoStep?.secretRow(userId)) notices.offerTwoStep = true;
     if (row.reset_notice_by !== null || row.reset_notice_at !== null || row.two_step_offer !== 0) {
       this.exec(`UPDATE ${USERS_TABLE} SET reset_notice_by = NULL, reset_notice_at = NULL, two_step_offer = 0 WHERE id = ?`, userId);
     }
@@ -1501,10 +1507,26 @@ export class SignInStore {
    * caller's step back) when `keptHash` is not a stored session of `accountId` (review round 1).
    */
   endOthersAndRotate(accountId: string, keptHash: string, newHash: string, now: number): number {
+    const live = this.endOthersKeeping(accountId, keptHash, now);
+    this.rotateSession(keptHash, newHash, now);
+    return live;
+  }
+
+  /**
+   * "Sign out everywhere else" without the rotation (story 1.6, D-7, as `endOthersAndRotate` does
+   * it): ends every session of the account but `keptHash`, with their details, and deletes the
+   * account's pending sign-ins, sign-in tickets and unused account-check and password-change tickets.
+   * The kept session keeps its token. Answers how many of the ended sessions were live at `now`.
+   * Story 1.16 (D-19): completing owed two-step set-up ends the account's other sessions through it,
+   * in the confirm's step, so a session opened with a password alone never inherits full access.
+   * Synchronous: call it inside the step that found `keptHash` live for this account. Throws (rolling
+   * the caller's step back) when `keptHash` is not a stored session of `accountId`.
+   */
+  endOthersKeeping(accountId: string, keptHash: string, now: number): number {
     const access = this.twoStep;
     if (!access) throw new Error("The two-step rows are not attached to the sign-in store.");
     const kept = this.exec<{ user_id: string }>(`SELECT user_id FROM ${SESSIONS_TABLE} WHERE token_hash = ?`, keptHash)[0];
-    if (kept?.user_id !== accountId) throw new Error("endOthersAndRotate: the kept session is not the account's.");
+    if (kept?.user_id !== accountId) throw new Error("endOthersKeeping: the kept session is not the account's.");
     const live = this.exec<{ n: number }>(
       `SELECT COUNT(*) AS n FROM ${SESSIONS_TABLE} s WHERE s.user_id = ? AND s.token_hash != ? AND ${liveSessionCondition("s")}`,
       accountId,
@@ -1515,7 +1537,6 @@ export class SignInStore {
     this.exec(`DELETE FROM ${PENDING_TABLE} WHERE user_id = ?`, accountId);
     this.exec(`DELETE FROM ${TICKETS_TABLE} WHERE user_id = ?`, accountId);
     access.deleteAccountChecks(accountId);
-    this.rotateSession(keptHash, newHash, now);
     return live;
   }
 
@@ -1792,12 +1813,12 @@ export class SignInStore {
   }
 
   /**
-   * Whether an administrator requires two-step verification for the account and it has no `two_step`
-   * row (story 1.11, D-16), for the session read. Synchronous and read-only.
+   * Whether the account owes two-step set-up (story 1.11, D-16; story 1.16, D-1: the rule's fragment,
+   * required by its flag or the installation's setting, and no `two_step` row), for the session read:
+   * what the gate decides from the same rows. Synchronous and read-only.
    */
   private twoStepSetupRequired(accountId: string): boolean {
-    const required = this.sql.exec(`SELECT 1 FROM ${USERS_TABLE} WHERE id = ? AND two_step_required = 1`, accountId).toArray().length > 0;
-    return required && !this.twoStep?.secretRow(accountId);
+    return this.sql.exec<{ owed: number }>(TWO_STEP_RULE_ACCOUNT_SQL, accountId).toArray()[0]?.owed === 1;
   }
 
   /**

@@ -227,7 +227,8 @@ describe("the public address (D-4)", () => {
 describe("the read's reply schema (D-2, D-10)", () => {
   const reply = {
     installation: { version: 1, installationName: "Acme Security", publicAddress: "https://survey.example.test" },
-    signIn: { version: 1, sessionIdleMinutes: 1440, invitationDays: 7, standardUsersCreate: false },
+    // Story 1.16 (spec 1, D-2): the Sign-in group answers requireTwoStep.
+    signIn: { version: 1, sessionIdleMinutes: 1440, invitationDays: 7, standardUsersCreate: false, requireTwoStep: false },
     maps: { version: 1, googleMapsKey: null },
   };
 

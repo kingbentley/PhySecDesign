@@ -436,7 +436,7 @@ export class Installation extends ObjectBase<Env> {
     // invitation stores, whose sessions a deactivation ends and whose invitations it cancels (story 1.9),
     // and the reset link store, whose links it issues and cancels (story 1.11).
     // The two-step store, whose rows a two-step reset deletes (story 1.11, D-13).
-    this.accountAdmin = new AccountAdminStore(ctx.storage, this.signIn, this.invitations, this.resetLinks, this.twoStep, this.activityLog);
+    this.accountAdmin = new AccountAdminStore(ctx.storage, this.signIn, this.invitations, this.resetLinks, this.twoStep, this.activityLog, this.settings);
     // The administrator recovery code (story 1.13, spec 2), after every store whose rows a use changes:
     // set-up's counting tables and users, sessions and markers, two-step rows and reset links.
     this.adminRecovery = new AdminRecoveryStore(ctx.storage, this.setup, this.signIn, this.twoStep, this.resetLinks, this.activityLog);

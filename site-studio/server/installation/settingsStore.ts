@@ -1,5 +1,6 @@
 import {
   DEFAULT_INVITATION_DAYS,
+  DEFAULT_REQUIRE_TWO_STEP,
   DEFAULT_SESSION_IDLE_MINUTES,
   DEFAULT_STANDARD_USERS_CREATE,
   isStrictPublicAddress,
@@ -54,7 +55,14 @@ import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 //   decides (the operation's `prepare`), a key refusal is raised only after the version check, and
 //   the guard's `commit()` runs before the row is written; each writes one `setting_secret_changed`
 //   entry (saved, replaced or removed), never the key, its ciphertext or its last 4 characters.
-// - `idleMinutes`, `invitationDays` and `standardUsersCreate` are synchronous, for a caller inside its
+// - Story 1.16 (D-2): `installation_settings` gains `require_two_step` (0 or 1, default 0), the
+//   Sign-in group's "require two-step verification for everyone", under `sign_in_version`. `CREATE
+//   TABLE IF NOT EXISTS` adds no column, so every local and test installation made before is
+//   re-created (standing rule 8); one that is not fails (closed) every gated request, the session
+//   read, every sign-in completion (`takeNotices`), every reset link's use and every administrator
+//   recovery, since each reads the column. The access rule reads the column in SQL through `twoStepRule.ts` (D-1); `requireTwoStep`
+//   reports it.
+// - `idleMinutes`, `invitationDays`, `standardUsersCreate` and `requireTwoStep` are synchronous, for a caller inside its
 //   own step, and answer the default when no row is saved. No value is cached between requests: each
 //   call reads the row.
 // - Restore (criterion 18; D-16, standing rule 9): settings are installation records. No operation of
@@ -73,7 +81,8 @@ const SCHEMA = [
      maps_version INTEGER NOT NULL DEFAULT 1,
      session_idle_minutes INTEGER NOT NULL,
      invitation_days INTEGER NOT NULL,
-     standard_users_create INTEGER NOT NULL CHECK (standard_users_create IN (0, 1))
+     standard_users_create INTEGER NOT NULL CHECK (standard_users_create IN (0, 1)),
+     require_two_step INTEGER NOT NULL DEFAULT 0 CHECK (require_two_step IN (0, 1))
    )`,
   `CREATE TABLE IF NOT EXISTS ${SETTINGS_SECRETS_TABLE} (
      name TEXT PRIMARY KEY,
@@ -92,6 +101,7 @@ type InstallationSettingsRow = {
   session_idle_minutes: number;
   invitation_days: number;
   standard_users_create: number;
+  require_two_step: number;
 };
 
 /** The values and versions with no saved row (D-1). */
@@ -102,6 +112,7 @@ const DEFAULT_ROW: InstallationSettingsRow = {
   session_idle_minutes: DEFAULT_SESSION_IDLE_MINUTES,
   invitation_days: DEFAULT_INVITATION_DAYS,
   standard_users_create: Number(DEFAULT_STANDARD_USERS_CREATE),
+  require_two_step: Number(DEFAULT_REQUIRE_TWO_STEP),
 };
 
 export class SettingsStore {
@@ -120,7 +131,7 @@ export class SettingsStore {
   private row(): InstallationSettingsRow {
     const saved = this.sql
       .exec<InstallationSettingsRow>(
-        `SELECT installation_version, sign_in_version, maps_version, session_idle_minutes, invitation_days, standard_users_create
+        `SELECT installation_version, sign_in_version, maps_version, session_idle_minutes, invitation_days, standard_users_create, require_two_step
          FROM ${INSTALLATION_SETTINGS_TABLE} WHERE id = 1`,
       )
       .toArray()[0];
@@ -160,6 +171,7 @@ export class SettingsStore {
       sessionIdleMinutes: row.session_idle_minutes,
       invitationDays: row.invitation_days,
       standardUsersCreate: row.standard_users_create === 1,
+      requireTwoStep: row.require_two_step === 1,
     };
   }
 
@@ -310,8 +322,8 @@ export class SettingsStore {
   private raiseVersion(column: "installation_version" | "sign_in_version" | "maps_version"): void {
     const first = { ...DEFAULT_ROW, [column]: DEFAULT_ROW[column] + 1 };
     this.sql.exec(
-      `INSERT INTO ${INSTALLATION_SETTINGS_TABLE} (id, installation_version, sign_in_version, maps_version, session_idle_minutes, invitation_days, standard_users_create)
-       VALUES (1, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO ${INSTALLATION_SETTINGS_TABLE} (id, installation_version, sign_in_version, maps_version, session_idle_minutes, invitation_days, standard_users_create, require_two_step)
+       VALUES (1, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (id) DO UPDATE SET ${column} = ${column} + 1`,
       first.installation_version,
       first.sign_in_version,
@@ -319,6 +331,7 @@ export class SettingsStore {
       first.session_idle_minutes,
       first.invitation_days,
       first.standard_users_create,
+      first.require_two_step,
     );
   }
 
@@ -364,5 +377,14 @@ export class SettingsStore {
   /** Whether standard users may create projects (D-7): false with no saved row. */
   standardUsersCreate(): boolean {
     return this.row().standard_users_create === 1;
+  }
+
+  /**
+   * Whether two-step verification is required for everyone (story 1.16, D-2): false with no saved
+   * row. For a reply that reports the setting (the Users read and the detail, D-3); the access rule
+   * itself is decided in SQL by `twoStepRule.ts`, never from this value (D-1).
+   */
+  requireTwoStep(): boolean {
+    return this.row().require_two_step === 1;
   }
 }

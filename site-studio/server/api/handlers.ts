@@ -245,6 +245,8 @@ function usersReadEntryReply(account: UsersReadEntry): UsersReadEntry {
     ...accountEntryReply(account),
     twoStep: account.twoStep,
     twoStepRequired: account.twoStepRequired,
+    // Story 1.16 (D-3): required in effect, by the account's flag or the installation's setting.
+    twoStepRequiredEffective: account.twoStepRequiredEffective,
     lastSignedInAt: account.lastSignedInAt,
     projectCount: account.projectCount,
   };
@@ -257,6 +259,8 @@ function accountDetailValue(read: AccountDetailReply): AccountDetailReply {
     projects: read.projects.map((project) => ({ id: project.id, name: project.name, role: project.role })),
     // Story 1.11 (D-19): the account's unused reset link, its link id and expiry only.
     resetLink: read.resetLink === null ? null : { linkId: read.resetLink.linkId, expiresAt: read.resetLink.expiresAt },
+    // Story 1.16 (D-3, D-10): whether two-step verification is required for everyone.
+    requireTwoStepForEveryone: read.requireTwoStepForEveryone,
   };
 }
 
@@ -271,6 +275,8 @@ function usersReadInvitationReply(invitation: UsersReadInvitation): UsersReadInv
     expiresAt: invitation.expiresAt,
     invitedBy: invitation.invitedBy,
     projectCount: invitation.projectCount,
+    // Story 1.16 (D-3, D-13): the installation's setting, for the account the invitation will make.
+    twoStepRequiredEffective: invitation.twoStepRequiredEffective,
   };
 }
 
@@ -1138,6 +1144,7 @@ export const HANDLERS: RouteHandlers = {
         invitations: listed.value.invitations.map(usersReadInvitationReply),
         resetLinks: listed.value.resetLinks.map(usersReadResetLinkReply),
         activeAdministrators: listed.value.activeAdministrators,
+        requireTwoStepForEveryone: listed.value.requireTwoStepForEveryone,
         accountsTruncated: listed.value.accountsTruncated,
         invitationsTruncated: listed.value.invitationsTruncated,
         resetLinksTruncated: listed.value.resetLinksTruncated,

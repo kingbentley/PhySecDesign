@@ -9,6 +9,7 @@ import type { MembershipStore } from "./membershipStore";
 import { PROJECTS_TABLE } from "./projectStore";
 import type { SettingsStore } from "./settingsStore";
 import { USERS_TABLE } from "./setupStore";
+import { TWO_STEP_RULE_TWO_STEP_TABLE, twoStepOwedSql } from "./twoStepRule";
 import {
   accountIdField,
   cookiesField,
@@ -39,13 +40,15 @@ import {
 //      inactive account (unreachable, since deactivation deletes the sessions; kept as a guard);
 //      `not_signed_in` otherwise, so after reactivation, or once the kept time is over, an old
 //      cookie is simply signed out (story 1.9, D-1, D-2). On every gated class, reads included.
-//   2a. `two_step_setup_required` (story 1.11, D-16) when an administrator requires two-step
-//      verification for the session's account (`users.two_step_required = 1`) and it has no `two_step`
-//      row, unless the route is one of `SETUP_ONLY_ROUTES`: the two-step state read, the start (which
-//      also carries the turn-on account check), the confirm and the use ping. It is read with the
-//      session in the same one SQL read, so a session open when the requirement is set is confined from
-//      its next request. Only the route is looked at, never the body. Public routes (sign-in, the
-//      session read, sign-out) are outside the gate and unchanged.
+//   2a. `two_step_setup_required` (story 1.11, D-16) when the session's account owes two-step set-up
+//      (story 1.16, D-1: `twoStepOwedSql` of twoStepRule.ts, the one rule: required by the account's
+//      own flag `users.two_step_required` or by the installation's setting
+//      `installation_settings.require_two_step`, and no `two_step` row), unless the route is one of
+//      `SETUP_ONLY_ROUTES`: the two-step state read, the start (which also carries the turn-on account
+//      check), the confirm and the use ping. It is read with the session in the same one SQL read, so
+//      a session open when the requirement or the setting is turned on is confined from its next
+//      request (D-4), and never cached. Only the route is looked at, never the body. Public routes
+//      (sign-in, the session read, sign-out) are outside the gate and unchanged.
 //   3. `account_changed` when the route declares the page binding and the page shows another account;
 //   3a. for `projectCreate` alone (story 1.15, D-7), `administrator_only` for a standard account while
 //      the installation does not allow standard users to create projects (`mayCreateProject`, the
@@ -108,10 +111,12 @@ export interface Admitted {
 
 /**
  * The two-step table's name, `TWO_STEP_TABLE` in twoStepStore.ts (a row means two-step verification is
- * on). Written here rather than imported: twoStepStore.ts imports this file when it loads, so an import
- * back would read its schemas' `gateField` before it exists. two-step-admin.test.ts pins the two equal.
+ * on). Not imported from twoStepStore.ts: that file imports this one when it loads, so an import back
+ * would read its schemas' `gateField` before it exists. From story 1.16 (D-1) it is the name
+ * twoStepRule.ts gives as a string (`TWO_STEP_RULE_TWO_STEP_TABLE`), through which the gate reads the
+ * table; kept exported for two-step-admin.test.ts, which pins it equal to `TWO_STEP_TABLE`.
  */
-export const GATE_TWO_STEP_TABLE = "two_step";
+export const GATE_TWO_STEP_TABLE = TWO_STEP_RULE_TWO_STEP_TABLE;
 
 /**
  * The routes a session of an account required to use two-step verification and without it may still
@@ -127,7 +132,7 @@ interface SessionAccount {
   name: string;
   role: AccountRole;
   active: boolean;
-  /** Required to use two-step verification and without it (story 1.11, D-16). */
+  /** Owes two-step set-up (story 1.11, D-16; story 1.16, D-1: by its flag or the setting, without a `two_step` row). */
   setupRequired: boolean;
 }
 
@@ -214,16 +219,16 @@ export class Gate {
    * The gate's own session read, under the same live-session condition as `liveSessionAccount`
    * (both limits), but without the active filter, so an inactive account is told apart from no
    * session (story 1.9, D-2). Its name is read here, in the deciding step (D-8), and, in the same
-   * query, whether the account is required to use two-step verification and has no `two_step` row
-   * (story 1.11, D-16). The session period is the stored one, read here in the deciding step (story
+   * query, whether the account owes two-step set-up (story 1.11, D-16; story 1.16, D-1, D-4: the
+   * rule's fragment, which reads the account's flag, the installation's setting and the `two_step`
+   * row). The session period is the stored one, read here in the deciding step (story
    * 1.15, D-5), so the gate, the session read and the session list count the same sessions live.
    */
   private sessionAccount(tokenHash: string | null, decideAt: number): SessionAccount | null {
     if (tokenHash === null) return null;
     const found = this.storage.sql
       .exec<{ id: string; name: string; role: string; active: number; setup_required: number }>(
-        `SELECT u.id AS id, u.name AS name, u.role AS role, u.active AS active,
-                (u.two_step_required = 1 AND NOT EXISTS (SELECT 1 FROM ${GATE_TWO_STEP_TABLE} t WHERE t.account_id = u.id)) AS setup_required
+        `SELECT u.id AS id, u.name AS name, u.role AS role, u.active AS active, ${twoStepOwedSql("u")} AS setup_required
            FROM ${SESSIONS_TABLE} s
            JOIN ${USERS_TABLE} u ON u.id = s.user_id WHERE s.token_hash = ? AND ${liveSessionCondition("s")}`,
         tokenHash,

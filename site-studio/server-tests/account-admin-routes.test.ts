@@ -153,6 +153,8 @@ describe("the accounts read (story 1.9, D-4)", { timeout: 120_000 }, () => {
       version: 1,
       twoStep: false,
       twoStepRequired: false,
+      // Story 1.16 (spec 1, D-3): required in effect, by the flag or the setting.
+      twoStepRequiredEffective: false,
       lastSignedInAt: expect.any(String),
       projectCount: 0,
     });
@@ -160,7 +162,20 @@ describe("the accounts read (story 1.9, D-4)", { timeout: 120_000 }, () => {
     // Zoe's rename raised the version (D-3).
     expect(listed.find((entry) => entry.email === "zoe@acme.test")).toMatchObject({ version: 2 });
     for (const entry of listed) {
-      expect(Object.keys(entry).sort()).toEqual(["active", "email", "id", "lastSignedInAt", "name", "projectCount", "role", "twoStep", "twoStepRequired", "version"]);
+      expect(Object.keys(entry).sort()).toEqual([
+        "active",
+        "email",
+        "id",
+        "lastSignedInAt",
+        "name",
+        "projectCount",
+        "role",
+        "twoStep",
+        "twoStepRequired",
+        // Story 1.16 (spec 1, D-3).
+        "twoStepRequiredEffective",
+        "version",
+      ]);
     }
   });
 });

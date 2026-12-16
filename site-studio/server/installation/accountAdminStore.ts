@@ -10,6 +10,8 @@ import { USERS_TABLE } from "./setupStore";
 import { liveSessionBindings, liveSessionCondition, SESSIONS_TABLE, type SignInStore } from "./signInStore";
 import type { KeyStatus } from "./keyGuard";
 import { keyRefusal, TWO_STEP_TABLE, type TwoStepStore } from "./twoStepStore";
+import type { SettingsStore } from "./settingsStore";
+import { twoStepRequiredSql } from "./twoStepRule";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
 import type { ActivityAppend, ActivityLog } from "./activityLog";
 
@@ -95,6 +97,13 @@ import type { ActivityAppend, ActivityLog } from "./activityLog";
 //     state read before the step), then `two_step_self_required` on the administrator's own account;
 //     then the write raising the version. Removing it is never refused for the key.
 //   - The Users read and the detail add `twoStepRequired`.
+// - Story 1.16 (D-1, D-3, D-10, D-13): each entry of the Users read and the detail adds
+//   `twoStepRequiredEffective`, required by the account's flag or the installation's setting (the rule's
+//   fragment of twoStepRule.ts); each live invitation adds it (the setting's value, from the same
+//   module); both replies add `requireTwoStepForEveryone`, the setting as the settings store reads it.
+//   `twoStepRequired` keeps its meaning, the account's own flag, which `setTwoStepRequired` still
+//   writes alone. `resetTwoStep` still sets the offer unconditionally: `takeNotices` answers it only for
+//   an account not required, one rule at the reader (review R1-8).
 // - The last-administrator rule is SQL (D-5, D-12): whether the target is an active administrator
 //   the change would demote, and how many other active administrators there are, both read in the
 //   deciding step, so of two requests that would together leave none the second reads the first
@@ -135,15 +144,24 @@ function subjectOf(row: AccountRow): { id: string; name: string; email: string }
   return { id: row.id, name: row.name, email: row.email };
 }
 
-type UsersReadRow = AccountRow & { last_signed_in_at: number | null; two_step_required: number; two_step: number; project_count: number };
+type UsersReadRow = AccountRow & {
+  last_signed_in_at: number | null;
+  two_step_required: number;
+  two_step_required_effective: number;
+  two_step: number;
+  project_count: number;
+};
 
 /**
  * The Users read's columns for the accounts aliased `u` (story 1.10, D-2): the bare entry's, the last
  * sign-in, whether a `two_step` row exists and the memberships with a role, counted per account.
  * Story 1.12 (D-17): only memberships of projects that still exist are counted, as the detail's join does.
+ * Story 1.16 (D-1, D-3): whether the account is required in effect, by its flag or the installation's
+ * setting, from the rule's fragment.
  */
 const USERS_READ_COLUMNS = `u.id AS id, u.name AS name, u.email AS email, u.role AS role, u.active AS active, u.version AS version,
        u.last_signed_in_at AS last_signed_in_at, u.two_step_required AS two_step_required,
+       ${twoStepRequiredSql("u")} AS two_step_required_effective,
        EXISTS (SELECT 1 FROM ${TWO_STEP_TABLE} t WHERE t.account_id = u.id) AS two_step,
        (SELECT COUNT(*) FROM ${PROJECT_MEMBERS_TABLE} m WHERE m.account_id = u.id AND m.role IS NOT NULL
           AND EXISTS (SELECT 1 FROM ${PROJECTS_TABLE} p WHERE p.id = m.project_id)) AS project_count`;
@@ -153,6 +171,7 @@ function usersReadEntryOf(row: UsersReadRow): UsersReadEntry {
     ...entryOf(row),
     twoStep: row.two_step === 1,
     twoStepRequired: row.two_step_required === 1,
+    twoStepRequiredEffective: row.two_step_required_effective === 1,
     lastSignedInAt: row.last_signed_in_at === null ? null : new Date(row.last_signed_in_at).toISOString(),
     projectCount: row.project_count,
   };
@@ -166,6 +185,8 @@ export class AccountAdminStore {
     private readonly resetLinks: ResetLinkStore,
     private readonly twoStep: TwoStepStore,
     private readonly activityLog: ActivityLog,
+    /** The installation's settings (story 1.16, D-3): whether two-step verification is required for everyone, for the reads. */
+    private readonly settings: SettingsStore,
   ) {}
 
   private get sql(): SqlStorage {
@@ -204,6 +225,7 @@ export class AccountAdminStore {
       invitations: invitations.slice(0, USERS_READ_LIMIT),
       resetLinks: resetLinks.slice(0, USERS_READ_LIMIT),
       activeAdministrators: administrators,
+      requireTwoStepForEveryone: this.settings.requireTwoStep(),
       accountsTruncated,
       invitationsTruncated: invitations.length > USERS_READ_LIMIT,
       resetLinksTruncated: resetLinks.length > USERS_READ_LIMIT,
@@ -230,6 +252,7 @@ export class AccountAdminStore {
       ...usersReadEntryOf(row),
       projects: sortProjects(projects).map((project) => ({ id: project.id, name: project.name, role: project.role })),
       resetLink: this.resetLinks.liveLinkOf(userId, now),
+      requireTwoStepForEveryone: this.settings.requireTwoStep(),
     };
   }
 

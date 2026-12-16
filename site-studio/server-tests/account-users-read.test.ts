@@ -69,6 +69,8 @@ interface UsersRead {
   /** Story 1.11 (D-11): the unused reset links, tested in reset-links.test.ts. */
   resetLinks: unknown[];
   activeAdministrators: number;
+  /** Story 1.16 (spec 1, D-3): the installation's setting, tested in two-step-everyone.test.ts. */
+  requireTwoStepForEveryone: boolean;
   accountsTruncated: boolean;
   invitationsTruncated: boolean;
   resetLinksTruncated: boolean;
@@ -78,7 +80,8 @@ interface Detail extends Entry {
   projects: { id: string; name: string; role: "editor" | "viewer" }[];
 }
 
-const ENTRY_KEYS = ["active", "email", "id", "lastSignedInAt", "name", "projectCount", "role", "twoStep", "twoStepRequired", "version"];
+// Story 1.16 (spec 1, D-3): `twoStepRequiredEffective` joins the entry.
+const ENTRY_KEYS = ["active", "email", "id", "lastSignedInAt", "name", "projectCount", "role", "twoStep", "twoStepRequired", "twoStepRequiredEffective", "version"];
 
 /** The status and refusal code (and field) of a reply, or its status and body when it answered. */
 async function answer(response: Response): Promise<{ status: number; code?: string; field?: string; body?: unknown }> {
@@ -184,6 +187,7 @@ describe("last sign-in (story 1.10, D-3)", { timeout: 300_000 }, () => {
       version: 1,
       twoStep: false,
       twoStepRequired: false,
+      twoStepRequiredEffective: false,
       lastSignedInAt: null,
       projectCount: 0,
     });
@@ -258,6 +262,7 @@ describe("last sign-in (story 1.10, D-3)", { timeout: 300_000 }, () => {
       version: 1,
       twoStep: false,
       twoStepRequired: false,
+      twoStepRequiredEffective: false,
       lastSignedInAt: new Date(stored.last_signed_in_at!).toISOString(),
       projectCount: 0,
     });
@@ -324,8 +329,18 @@ describe("the Users read (story 1.10, D-2, D-5)", { timeout: 300_000 }, () => {
     expect(deactivated.status, await deactivated.clone().text()).toBe(200);
 
     const read = await usersRead(admin);
-    // Story 1.11 (D-11) adds the reset links and their flag.
-    expect(Object.keys(read).sort()).toEqual(["accounts", "accountsTruncated", "activeAdministrators", "invitations", "invitationsTruncated", "resetLinks", "resetLinksTruncated"]);
+    // Story 1.11 (D-11) adds the reset links and their flag; story 1.16 (spec 1, D-3) the setting.
+    expect(Object.keys(read).sort()).toEqual([
+      "accounts",
+      "accountsTruncated",
+      "activeAdministrators",
+      "invitations",
+      "invitationsTruncated",
+      "requireTwoStepForEveryone",
+      "resetLinks",
+      "resetLinksTruncated",
+    ]);
+    expect(read.requireTwoStepForEveryone).toBe(false);
     for (const entry of read.accounts) expect(Object.keys(entry).sort()).toEqual(ENTRY_KEYS);
     expect(read.accounts.map((entry) => entry.name)).toEqual(["Ada Admin", "Dana Admin", "Dee Deactivated"]);
     expect(read.accounts.find((entry) => entry.id === dee.accountId)).toMatchObject({ active: false, role: "administrator", version: 2 });
@@ -367,8 +382,11 @@ describe("the Users read (story 1.10, D-2, D-5)", { timeout: 300_000 }, () => {
     expect((await entryOf(admin, admin.accountId))!.projectCount).toBe(0);
 
     const read = await answer(await detail(admin, mo.accountId));
-    // Story 1.11 (D-19): no reset link waits for Mo.
-    expect(read).toEqual({ status: 200, body: { ...entry, projects: [{ id: south, name: "South yard", role: "viewer" }], resetLink: null } });
+    // Story 1.11 (D-19): no reset link waits for Mo. Story 1.16 (spec 1, D-3): the setting, off.
+    expect(read).toEqual({
+      status: 200,
+      body: { ...entry, projects: [{ id: south, name: "South yard", role: "viewer" }], resetLink: null, requireTwoStepForEveryone: false },
+    });
   });
 
   it("counts only memberships of projects that exist: a project row deleted directly takes its membership out of projectCount, as the detail already leaves it out (story 1.12, D-17)", async () => {
@@ -429,9 +447,27 @@ describe("the Users read (story 1.10, D-2, D-5)", { timeout: 300_000 }, () => {
     for (const secret of [liveB, expired, cancelled, used]) expect(text).not.toContain(secret);
     const read = (await answer(response)).body as UsersRead;
     expect(read.invitations).toEqual([
-      // Story 1.11 (D-10): each with its link id.
-      { linkId: linkIdOf("a-live@acme.test"), email: "a-live@acme.test", name: "Alma Live", role: "administrator", expiresAt: expiryOf("a-live@acme.test"), invitedBy: "Dana Admin", projectCount: 0 },
-      { linkId: linkIdOf("b-live@acme.test"), email: "b-live@acme.test", name: "Invited Person", role: "standard", expiresAt: expiryOf("b-live@acme.test"), invitedBy: "Ivy Inviter", projectCount: 0 },
+      // Story 1.11 (D-10): each with its link id. Story 1.16 (spec 1, D-3, D-13): the setting, off.
+      {
+        linkId: linkIdOf("a-live@acme.test"),
+        email: "a-live@acme.test",
+        name: "Alma Live",
+        role: "administrator",
+        expiresAt: expiryOf("a-live@acme.test"),
+        invitedBy: "Dana Admin",
+        projectCount: 0,
+        twoStepRequiredEffective: false,
+      },
+      {
+        linkId: linkIdOf("b-live@acme.test"),
+        email: "b-live@acme.test",
+        name: "Invited Person",
+        role: "standard",
+        expiresAt: expiryOf("b-live@acme.test"),
+        invitedBy: "Ivy Inviter",
+        projectCount: 0,
+        twoStepRequiredEffective: false,
+      },
     ]);
     expect(read.invitationsTruncated).toBe(false);
   });
@@ -550,8 +586,8 @@ describe("the detail read (story 1.10, D-2)", { timeout: 300_000 }, () => {
     const read = await answer(await detail(admin, pia.accountId));
     expect(read.status).toBe(200);
     const body = read.body as Detail;
-    // Story 1.11 (D-19) adds the account's unused reset link, none here.
-    expect(Object.keys(body).sort()).toEqual([...ENTRY_KEYS, "projects", "resetLink"].sort());
+    // Story 1.11 (D-19) adds the account's unused reset link, none here; story 1.16 (spec 1, D-3) the setting.
+    expect(Object.keys(body).sort()).toEqual([...ENTRY_KEYS, "projects", "requireTwoStepForEveryone", "resetLink"].sort());
     expect((body as unknown as { resetLink: unknown }).resetLink).toBeNull();
     expect(body).toMatchObject({ id: pia.accountId, name: "Pia Projects", email: "pia@acme.test", role: "standard", active: true, version: 1, twoStep: false, projectCount: 4 });
     expect(body.lastSignedInAt).toBe((await entryOf(admin, pia.accountId))!.lastSignedInAt);

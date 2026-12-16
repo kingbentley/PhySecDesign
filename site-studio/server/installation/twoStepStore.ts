@@ -22,6 +22,7 @@ import { deploymentKeyField, keyAttempt, type KeyGuard, type KeyStatus, type Pen
 import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 import { gateField, type Admitted, type Caller, type Gate } from "./gate";
 import { hashIdentity, type SignInStore, type TwoStepAccess } from "./signInStore";
+import { TWO_STEP_RULE_ACCOUNT_SQL } from "./twoStepRule";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
 import type { ActivityLog } from "./activityLog";
 
@@ -79,6 +80,11 @@ import type { ActivityLog } from "./activityLog";
 // writing nothing; the state read answers `required`; a confirmed set-up clears the account's set-up
 // offer (`users.two_step_offer`). These tables and columns are installation records, which a revision
 // restore leaves unchanged (standing rule 9, D-25).
+//
+// Story 1.16 (D-1, D-19): "required" is the one rule of twoStepRule.ts, by the account's flag or the
+// installation's setting `installation_settings.require_two_step`, for the state read, the `turn_off`
+// check and the turn-off. A confirm by an account that owed set-up (required, no `two_step` row, read
+// in the confirm's step) ends every other session of the account, keeping the confirming one.
 
 export const TWO_STEP_TABLE = "two_step";
 export const TWO_STEP_SETUPS_TABLE = "two_step_setups";
@@ -424,9 +430,18 @@ export class TwoStepStore implements TwoStepAccess {
     );
   }
 
-  /** Whether an administrator requires two-step verification for the account (story 1.11, D-15). Synchronous and read-only. */
+  /**
+   * Whether the account is required to use two-step verification (story 1.11, D-15; story 1.16, D-1:
+   * the rule's fragment, by its own flag or the installation's setting). It asks "required", not
+   * "owing": the state read's `required`, the `turn_off` check and the turn-off. Synchronous and read-only.
+   */
   private isRequired(accountId: string): boolean {
-    return this.sql.exec(`SELECT 1 FROM ${USERS_TABLE} WHERE id = ? AND two_step_required = 1`, accountId).toArray().length > 0;
+    return this.sql.exec<{ required: number }>(TWO_STEP_RULE_ACCOUNT_SQL, accountId).toArray()[0]?.required === 1;
+  }
+
+  /** Whether the account owes two-step set-up (story 1.16, D-1, D-19): required and no `two_step` row. Synchronous and read-only. */
+  private owesSetUp(accountId: string): boolean {
+    return this.sql.exec<{ owed: number }>(TWO_STEP_RULE_ACCOUNT_SQL, accountId).toArray()[0]?.owed === 1;
   }
 
   /**
@@ -771,7 +786,7 @@ export class TwoStepStore implements TwoStepAccess {
     return this.storage.transactionSync(() => {
       this.prune(decideAt);
       // The gate's decision that binds: a session ended during the cryptography is refused here.
-      const { actor } = this.gate.decide(caller, decideAt, accepts);
+      const { actor, session } = this.gate.decide(caller, decideAt, accepts);
       const account = this.accountRow(actor.accountId);
       // An integrity check: the account is the one whose set-up was decrypted.
       if (!account || account.id !== before.id) throw new OperationRefusal("not_signed_in");
@@ -780,6 +795,8 @@ export class TwoStepStore implements TwoStepAccess {
       if (!current || current.setup_id !== input.setupId || current.secret_ciphertext !== setup.secret_ciphertext) {
         throw new OperationRefusal("two_step_setup_expired");
       }
+      // Story 1.16 (D-19): whether the account owed set-up, read in this step before the `two_step` row is written.
+      const owed = this.owesSetUp(account.id);
       encrypted.commit();
       this.sql.exec(`DELETE FROM ${TWO_STEP_SETUPS_TABLE} WHERE account_id = ?`, account.id);
       this.sql.exec(
@@ -792,6 +809,10 @@ export class TwoStepStore implements TwoStepAccess {
       this.storeRecoveryCodes(account.id, hashes, decideAt);
       // Story 1.11 (D-14): turning two-step verification on clears the set-up offer.
       this.sql.exec(`UPDATE ${USERS_TABLE} SET two_step_offer = 0 WHERE id = ? AND two_step_offer != 0`, account.id);
+      // Story 1.16 (D-19): completing owed set-up ends every other session of the account, which was
+      // opened with a password alone, keeping the confirming one (its token unchanged). A confirm by an
+      // account that did not owe set-up keeps its other sessions, as story 1.5 built.
+      if (owed) this.signIn.endOthersKeeping(account.id, session.tokenHash, decideAt);
       // Story 1.14 (spec 3; D-2, D-6): logged in this step at its deciding time, the admitted account acting.
       this.recordOwn("two_step_on", actor, account.email, decideAt);
       return { recoveryCodes: codes.map(formatRecoveryCode) };
