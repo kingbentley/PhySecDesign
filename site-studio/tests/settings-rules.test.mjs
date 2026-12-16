@@ -39,10 +39,12 @@ const {
   publicAddressValue,
   SECRET_SETTING_NAMES,
   sessionIdleMinutesField,
+  settingChangeReply,
   SETTING_LABELS,
   SETTING_NAMES,
   settingValueWords,
   settingsReadReply,
+  settingsSignInInput,
   standardUsersCreateField,
   toMinutes,
 } = settings;
@@ -50,8 +52,8 @@ const {
 const SOURCE = readFileSync(new URL("../shared/settings.ts", import.meta.url), "utf8");
 
 describe("the setting names (D-1, D-9)", () => {
-  it("are the five values and the one secret of the spec", () => {
-    assert.deepEqual([...SETTING_NAMES], ["installation_name", "public_address", "session_idle_minutes", "invitation_days", "standard_users_create"]);
+  it("are the six values (story 1.16's D-11 adds require_two_step) and the one secret of the spec", () => {
+    assert.deepEqual([...SETTING_NAMES], ["installation_name", "public_address", "session_idle_minutes", "invitation_days", "standard_users_create", "require_two_step"]);
     assert.deepEqual([...SECRET_SETTING_NAMES], ["google_maps_key"]);
   });
 
@@ -62,6 +64,7 @@ describe("the setting names (D-1, D-9)", () => {
       session_idle_minutes: "Session period",
       invitation_days: "Invitation life",
       standard_users_create: "Project creation by standard users",
+      require_two_step: "Two-step verification for everyone",
     });
   });
 });
@@ -134,6 +137,8 @@ describe("the words for values (wording.md ‹duration›)", () => {
     assert.equal(settingValueWords("invitation_days", 1), "1 day");
     assert.equal(settingValueWords("standard_users_create", true), "Allowed");
     assert.equal(settingValueWords("standard_users_create", false), "Not allowed");
+    assert.equal(settingValueWords("require_two_step", true), "Required");
+    assert.equal(settingValueWords("require_two_step", false), "Not required");
   });
 });
 
@@ -248,6 +253,20 @@ describe("the read's reply schema (D-2, D-10)", () => {
   it("refuses a version below 1 and a value out of bounds", () => {
     assert.equal(settingsReadReply.safeParse({ ...reply, signIn: { ...reply.signIn, version: 0 } }).success, false);
     assert.equal(settingsReadReply.safeParse({ ...reply, signIn: { ...reply.signIn, sessionIdleMinutes: 14 } }).success, false);
+  });
+});
+
+describe("two-step verification for everyone in the Sign-in save (story 1.16, spec 2; D-2, D-11)", () => {
+  it("is optional in the input, true or false only", () => {
+    const input = { accountId: "00000000-0000-4000-8000-000000000001", version: 1, sessionIdleMinutes: 1440, invitationDays: 7, standardUsersCreate: false };
+    assert.equal(settingsSignInInput.safeParse(input).success, true);
+    for (const requireTwoStep of [true, false]) assert.equal(settingsSignInInput.safeParse({ ...input, requireTwoStep }).success, true);
+    for (const requireTwoStep of [1, "true", null]) assert.equal(settingsSignInInput.safeParse({ ...input, requireTwoStep }).success, false);
+  });
+
+  it("is answered as a change from and to true or false", () => {
+    assert.equal(settingChangeReply.safeParse({ setting: "require_two_step", from: false, to: true }).success, true);
+    assert.equal(settingChangeReply.safeParse({ setting: "require_two_step", from: 0, to: 1 }).success, false);
   });
 });
 

@@ -90,6 +90,7 @@ import {
   invitationDaysField,
   mapsKeyField,
   publicAddressValue,
+  requireTwoStepField,
   secretAssociatedData,
   sessionIdleMinutesField,
   settingsVersionField,
@@ -331,7 +332,9 @@ export const settingsInstallationOperationInput = z
 /**
  * The Sign-in save's operation input (spec 3; D-2, D-5, D-6, D-7): the gate input (which carries the
  * page's account), the version the page read, the session period in whole minutes, the invitation life
- * in whole days and whether standard users may create projects, each within the route's bounds.
+ * in whole days and whether standard users may create projects, each within the route's bounds; and,
+ * from story 1.16 (spec 2; D-2, D-5), whether two-step verification is required for everyone (absent
+ * means unchanged) and the Worker's key (story 1.5, D-22), sent only when it is true.
  */
 export const settingsSignInOperationInput = z
   .object({
@@ -340,6 +343,8 @@ export const settingsSignInOperationInput = z
     sessionIdleMinutes: sessionIdleMinutesField,
     invitationDays: invitationDaysField,
     standardUsersCreate: standardUsersCreateField,
+    requireTwoStep: requireTwoStepField.optional(),
+    deploymentKey: deploymentKeyField,
   })
   .strict();
 
@@ -868,11 +873,17 @@ export class Installation extends ObjectBase<Env> {
     // the version check, the write and its entries, after the cookie's hash (`gatedWithoutProject`).
     // When the period grows, the same step ends every session the old period already counted as ended
     // (last used at or before the deciding time less the old period), so none revives (D-5). The old
-    // period is read in this step, after the gate's await. A write: never retried after a bare reset.
+    // period is read in this step, after the gate's await. Story 1.16 (spec 2; D-2, D-5): when the
+    // input requires two-step verification for everyone, the deployment key's state is read in the
+    // gate's one await (it writes nothing), for the save's turn-on refusal, also when it is on already,
+    // which only the step knows (the guard's once-only fault line may follow); otherwise no state is read,
+    // so turning it off and a save without the field need no key and log no key fault, as
+    // `requireAccountTwoStep` does. A write: never retried after a bare reset.
     this.ops.set("settingsSignIn", {
       run: (raw): Promise<SettingsSignInReply> => {
         const input = parseOperationInput(settingsSignInOperationInput, raw);
-        return this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsSignIn, (admitted, decideAt) => {
+        const keyStatus = (): Promise<KeyStatus> => (input.requireTwoStep === true ? this.keyGuard.keyStatus(input.deploymentKey) : Promise.resolve("ready"));
+        const save = (admitted: Admitted, decideAt: number, status: KeyStatus) => {
           const oldMinutes = this.settings.idleMinutes();
           const saved = this.settings.saveSignIn(
             {
@@ -880,13 +891,16 @@ export class Installation extends ObjectBase<Env> {
               sessionIdleMinutes: input.sessionIdleMinutes,
               invitationDays: input.invitationDays,
               standardUsersCreate: input.standardUsersCreate,
+              requireTwoStep: input.requireTwoStep,
             },
             admitted.actor,
+            status,
             decideAt,
           );
           if (saved.signIn.sessionIdleMinutes > oldMinutes) this.signIn.endIdleSessions(decideAt - oldMinutes * 60_000);
           return saved;
-        });
+        };
+        return this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsSignIn, save, keyStatus);
       },
     });
 
