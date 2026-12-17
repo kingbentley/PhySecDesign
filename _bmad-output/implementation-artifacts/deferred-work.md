@@ -1491,3 +1491,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The page's one retry (`retryPage`, site-studio/src/main.jsx 160 to 177) asks again for the page's own script chunk and reloads failed stylesheets, but not another script chunk that failed (a chunk the page shares with others). So a person whose browser drops one such request sees "The projects page could not be loaded" until they press Reload. True before story 1.16; seen in story 1.16 build 5 on `setup-*.js`.
   owner: none named.
   Status: open, deferred (2026-12-16; low; Claude, accepted on Kevin's instruction, 2026-12-16).
+
+- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/stories/7-pull-request-33-round-1.md`
+  summary: The shared test helper `refusalOf` (site-studio/server-tests/signin-helpers.ts) searches a refusal for entered values with `toContain`, so when that check fails the message prints the raw reply and the value it found. The values are throwaway ones made by the tests. The settings save test no longer relies on it; other server tests do. Use `includes` and name the value by its place, with the next change to that file.
+  owner: none named.
+  Status: open, deferred (2026-12-17; low; Claude, accepted on Kevin's instruction, 2026-12-17).
