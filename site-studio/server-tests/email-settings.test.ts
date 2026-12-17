@@ -1,6 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { describeEntry, marksOf, type ActivityEntry } from "../shared/activity";
+import type { EmailService } from "../shared/email";
 import { REFUSALS, type RefusalCode } from "../shared/refusal";
 import { ROUTE_LIST, ROUTES } from "../shared/routes";
 import { secretAssociatedData, settingsEmailReply, settingsReadReply, type EmailGroup, type SettingsEmailReply } from "../shared/settings";
@@ -23,7 +24,6 @@ import { newDeploymentKey } from "./two-step-fixtures";
 // console is captured while each test runs, and no line may hold a key made or a ciphertext stored.
 
 const PATH = ROUTES.settingsEmail.path;
-const AD = secretAssociatedData("email_service_key");
 const SENDER = "survey@acme.test";
 const VERIFIED_AT = Date.UTC(2026, 11, 17, 9, 0, 0);
 const OFF: EmailGroup = { version: 1, service: "off", sender: null, key: null, working: false, lastAcceptedAt: null, lastFailure: null };
@@ -140,8 +140,8 @@ function markWorking(installed: Installed): Promise<void> {
   );
 }
 
-/** Decrypts a stored ciphertext with the installation's deployment key and the given associated data. */
-function decrypted(installed: Installed, ciphertext: string, associatedData = AD): Promise<string | null> {
+/** Decrypts a stored ciphertext with the installation's deployment key and the given associated data: a service's own, by default Resend's. */
+function decrypted(installed: Installed, ciphertext: string, associatedData = secretAssociatedData("email_service_key", "resend")): Promise<string | null> {
   return runInDurableObject(installed.stub, async (instance: Installation) => {
     const bytes = await instance.keyGuard.decrypt(installed.env.DEPLOYMENT_KEY, ciphertext, associatedData);
     return bytes ? new TextDecoder().decode(bytes) : null;
@@ -230,8 +230,6 @@ describe("saving (criteria 2, 22)", { timeout: 120_000 }, () => {
     const row = (await keyRow(admin.installed))!;
     expect(row.ciphertext.startsWith("v1."), "the stored value is a v1. ciphertext").toBe(true);
     expect((await decrypted(admin.installed, row.ciphertext)) === key, "the ciphertext decrypts to the trimmed key").toBe(true);
-    expect(AD).toBe("settings:email_service_key");
-    expect((await decrypted(admin.installed, row.ciphertext, secretAssociatedData("google_maps_key"))) === null, "another setting's associated data is refused").toBe(true);
     expect(row.last4 === key.slice(-4), "the stored last 4 are the key's").toBe(true);
 
     const { email, changes } = reply.body!;
@@ -272,8 +270,32 @@ describe("saving (criteria 2, 22)", { timeout: 120_000 }, () => {
     }
   });
 
+  it("The ciphertext names its service: each service's key decrypts as its own, not as the other's, the setting's alone or the map key's", async () => {
+    const admin = await gateAdministrator("email-settings:names-service");
+    const services: [EmailService, EmailService][] = [["resend", "postmark"], ["postmark", "resend"]];
+    for (const [index, [service, other]] of services.entries()) {
+      const key = madeKey();
+      await saveOk(admin, { version: 1 + index, service, sender: SENDER, key });
+      const { ciphertext } = (await keyRow(admin.installed))!;
+      expect((await decrypted(admin.installed, ciphertext, `settings:email_service_key:${service}`)) === key, `${service}: decrypts as its own`).toBe(true);
+      expect(secretAssociatedData("email_service_key", service)).toBe(`settings:email_service_key:${service}`);
+      for (const [what, associatedData] of [
+        ["the other service's", `settings:email_service_key:${other}`],
+        ["the setting's alone", "settings:email_service_key"],
+        ["the map key's", "settings:google_maps_key"],
+      ] as const) {
+        expect((await decrypted(admin.installed, ciphertext, associatedData)) === null, `${service}: refused as ${what}`).toBe(true);
+      }
+    }
+    // @ts-expect-error The email key's associated data cannot be made without naming a service.
+    const unnamed = () => secretAssociatedData("email_service_key");
+    // @ts-expect-error Nor for email turned off.
+    const off = () => secretAssociatedData("email_service_key", "off");
+    expect([typeof unnamed, typeof off]).toEqual(["function", "function"]);
+  });
+
   it("Sender changed, no key sent: the sender stored, the key kept, working false, with no deployment key needed", async () => {
-    const { admin } = await withEmailOn("sender");
+    const { admin, key } = await withEmailOn("sender");
     await markWorking(admin.installed);
     const working = (await read(admin)).email;
     expect([working.working, working.lastAcceptedAt, working.lastFailure]).toEqual([
@@ -285,7 +307,9 @@ describe("saving (criteria 2, 22)", { timeout: 120_000 }, () => {
     const reply = await saveOk(admin, { version: 2, service: "resend", sender: "plans@acme.test" }, withKey(admin.installed, undefined));
     expect(reply.changes).toEqual([{ setting: "email_sender", from: SENDER, to: "plans@acme.test" }]);
     expect(reply.email).toEqual({ ...working, version: 3, sender: "plans@acme.test", working: false, lastAcceptedAt: null, lastFailure: null });
-    expect(JSON.stringify(await keyRow(admin.installed)) === before, "the key's row is unchanged").toBe(true);
+    const kept = (await keyRow(admin.installed))!;
+    expect(JSON.stringify(kept) === before, "the key's row is unchanged").toBe(true);
+    expect((await decrypted(admin.installed, kept.ciphertext, secretAssociatedData("email_service_key", "resend"))) === key, "the kept key still decrypts for its service").toBe(true);
     expect(await settingsEntries(admin.installed)).toHaveLength(4);
   });
 
@@ -312,7 +336,9 @@ describe("saving (criteria 2, 22)", { timeout: 120_000 }, () => {
       { setting: "email_service_key", change: "replaced" },
     ]);
     expect([reply.email.service, reply.email.working]).toEqual(["postmark", false]);
-    const stored = await decrypted(admin.installed, (await keyRow(admin.installed))!.ciphertext);
+    const { ciphertext } = (await keyRow(admin.installed))!;
+    const stored = await decrypted(admin.installed, ciphertext, secretAssociatedData("email_service_key", "postmark"));
+    expect((await decrypted(admin.installed, ciphertext)) === null, "the new key is refused under the earlier service's associated data").toBe(true);
     expect([stored === next, stored === key], "the stored key is the new service's, not the earlier one's").toEqual([true, false]);
   });
 

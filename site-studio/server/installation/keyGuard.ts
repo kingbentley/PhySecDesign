@@ -75,8 +75,9 @@ const SCHEMA = [
 /**
  * Runs a key guard action and catches its key refusal (`deployment_key_missing` or
  * `deployment_key_mismatch`) instead of throwing it, so the caller can raise it later in its deciding
- * step: the two-step store after the ticket is consumed (story 1.5), and the Maps save (story 1.15,
- * D-9) after the gate admits the caller and the version matches. Any other error is thrown.
+ * step: the two-step store after the ticket is consumed (story 1.5), the Maps save (story 1.15, D-9)
+ * after the gate admits the caller and the version matches, and the Email save (story 1.17, D-12) after
+ * those, the address rule and a missing key. Any other error is thrown.
  */
 export async function keyAttempt<T>(run: () => Promise<T>): Promise<{ value: T } | { refusal: OperationRefusal }> {
   try {

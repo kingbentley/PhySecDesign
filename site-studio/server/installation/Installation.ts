@@ -968,14 +968,18 @@ export class Installation extends ObjectBase<Env> {
     // Story 1.17, spec 1 (D-12 to D-15): the Email group's save, or turning email off, decided by the gate
     // for its route (administrator only, the page's account, no project). A key is encrypted in the
     // gate's one await and its refusal captured there, as the Maps save's, so it surfaces only after the
-    // gate, the version, the address rule and a missing key. Without a key nothing is encrypted and no
+    // gate, the version, the address rule and a missing key. The ciphertext names the service sent with
+    // the key, the one the step stores. Without a key nothing is encrypted and no
     // deployment key is needed. Sends nothing. A write: never retried after a bare reset.
     this.ops.set("settingsEmail", {
       run: (raw): Promise<SettingsEmailReply> => {
         const input = parseOperationInput(settingsEmailOperationInput, raw);
-        const sent = input.service !== "off" && input.key !== undefined ? { key: input.key, deploymentKey: input.deploymentKey } : null;
+        const sent = input.service !== "off" && input.key !== undefined ? { key: input.key, service: input.service, deploymentKey: input.deploymentKey } : null;
         const encrypt = async () =>
-          sent && keyAttempt(() => this.keyGuard.encrypt(sent.deploymentKey, new TextEncoder().encode(sent.key), secretAssociatedData("email_service_key")));
+          sent &&
+          keyAttempt(() =>
+            this.keyGuard.encrypt(sent.deploymentKey, new TextEncoder().encode(sent.key), secretAssociatedData("email_service_key", sent.service)),
+          );
         const save = (admitted: Admitted, decideAt: number, attempt: Awaited<ReturnType<typeof encrypt>>) =>
           this.email.save(
             input,

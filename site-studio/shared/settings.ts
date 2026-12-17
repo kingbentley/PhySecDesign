@@ -7,6 +7,7 @@ import {
   emailSenderValue,
   emailServiceField,
   emailServiceKeyField,
+  type EmailService,
   type EmailServiceChoice,
 } from "./email";
 import { INVITATION_TTL_MS } from "./invitation";
@@ -385,9 +386,16 @@ export type SettingsSignInReply = z.infer<typeof settingsSignInReply>;
 export const SECRET_CHANGES = ["saved", "replaced", "removed"] as const;
 export type SecretChange = (typeof SECRET_CHANGES)[number];
 
-/** The associated data a saved secret is encrypted with (D-9): the setting's own name, so a ciphertext cannot stand in for another value. */
-export function secretAssociatedData(name: SecretSettingName): string {
-  return `settings:${name}`;
+/**
+ * The associated data a saved secret is encrypted with (D-9): the setting's own name, so a ciphertext
+ * cannot stand in for another value. The email key's also names its service (story 1.17, spec 1), so one
+ * service's key never decrypts as the other's; it cannot be made without one. The service is the checked
+ * input's when a key is saved and the stored group's when it is read.
+ */
+export function secretAssociatedData(name: "google_maps_key"): string;
+export function secretAssociatedData(name: "email_service_key", service: EmailService): string;
+export function secretAssociatedData(name: SecretSettingName, service?: EmailService): string {
+  return name === "email_service_key" ? `settings:${name}:${service}` : `settings:${name}`;
 }
 
 /** A secret's change as a save answers it (D-2, D-14): the secret and what was done, nothing of the key. */

@@ -59,7 +59,8 @@ describe("the setting names (D-1, D-9)", () => {
     assert.deepEqual([...SECRET_SETTING_NAMES], ["google_maps_key", "email_service_key"]);
     assert.deepEqual(SECRET_SETTING_LABELS, { google_maps_key: "Google Maps key", email_service_key: "Email service key" });
     assert.equal(secretAssociatedData("google_maps_key"), "settings:google_maps_key");
-    assert.equal(secretAssociatedData("email_service_key"), "settings:email_service_key");
+    assert.equal(secretAssociatedData("email_service_key", "resend"), "settings:email_service_key:resend");
+    assert.equal(secretAssociatedData("email_service_key", "postmark"), "settings:email_service_key:postmark");
   });
 
   it("each have wording.md's label", () => {
