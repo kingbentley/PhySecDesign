@@ -1,0 +1,57 @@
+---
+title: 'Story 1.17, spec 10: Evidence'
+type: 'chore'
+created: '2026-12-17'
+status: 'draft'
+route: 'dispatch'
+baseline_commit: '2c4c7e0'
+story_key: '1-17-optional-email-and-forgotten-passwords'
+context:
+  - '{project-root}/_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/SPEC.md'
+  - '{project-root}/_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/decisions.md'
+  - '{project-root}/_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/acceptance-trace.md'
+  - '{project-root}/_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/brownfield.md'
+  - '{project-root}/_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/wording.md'
+---
+
+> **Touches no secret, access rule or the gate: evidence only, no product code (Sonnet if the product owner agrees, D-25). Owns criterion 25.**
+> Draft, awaiting rulings: not ready for `bmad-build`.
+
+## Intent
+
+**Problem:** The criteria are shown by tests in nine builds.
+
+**Approach:** `evidence.md`: each criterion with its test, command, date and result, and what a stand-in cannot show. Builds to D-20, D-23.
+
+## Boundaries & Constraints
+
+**Always:**
+- Run `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`, and the browser files builds 3, 7, 8 and 9 name, in both projects.
+- Self-hosted: run the bundle under the self-hosted runtime as `deploy/selfhost/smoke.mjs` does, with a temporary copy of the configuration that allows a loopback network and names the stand-in. Show one "Forgot password" message, and one after the process is stopped between the request and the send. With the network unchanged, show that the stand-in is not reached. Extend the smoke test only for what it can keep checking.
+- State what is not shown: a real service's acceptance, arrival in a mailbox, spam handling, an unchanged link after a real service, and the job across a real Cloudflare deployment.
+- D-23's optional run is written as steps for the product owner to approve. It is not run.
+
+**Ask First:** anything `SPEC.md` lists under Ask First.
+
+**Never:**
+- Change product code. A failing criterion stops the build and goes back to its owner.
+- Call a real service or a Cloudflare account.
+
+## I/O & Edge-Case Matrix
+
+| Scenario | Input / State | Expected | Error |
+|---|---|---|---|
+| Every criterion | the trace | a row with test, command, result | N/A |
+| Deferred rows | `deferred-intake.md` | each Taken row met, with its test | N/A |
+| Self-hosted job | as above | sent; sent after a restart; blocked by default | N/A |
+
+## Code Map
+
+`evidence.md` (new), `acceptance-trace.md`, `deploy/selfhost/smoke.mjs` (if extended).
+
+## Tasks & Acceptance
+
+- [ ] `evidence.md`.
+- [ ] The optional run's steps.
+
+**Acceptance:** every row of the matrix passes; earlier tests pass unchanged, or each change is listed with its reason in the build record.
