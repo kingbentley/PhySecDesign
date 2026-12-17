@@ -4,9 +4,11 @@ import { ADMIN_RECOVERY_CODE_LENGTH } from "../shared/adminRecovery";
 import { checkInput, isGatedClass, ROUTE_LIST, ROUTES, sessionReply, twoStepStateReply, type RouteDeclaration } from "../shared/routes";
 import { accountDetailReply, accountsReply } from "../shared/accounts";
 import type { ActivityEntry } from "../shared/activity";
+import { REFUSALS } from "../shared/refusal";
 import { settingsReadReply } from "../shared/settings";
 import { normaliseSetupCode } from "../shared/setup";
 import { EMAIL_FREE_FAILURES, MARKER_MAX_AGE_MS, MARKER_MAX_AGE_SECONDS } from "../shared/signin";
+import { base32Decode, RECOVERY_CODE_COUNT } from "../shared/twoStep";
 import { stepAt, totpAt } from "../server/auth/totp";
 import { pendingCookieName, sha256Hex } from "../server/auth/session";
 import { toBase64 } from "../server/auth/password";
@@ -417,15 +419,33 @@ describe("the exact set under the setting (D-1, D-4; criteria 2, 3, 13)", { time
       expect(await refused(await sent(cora, route, input)), route.id).toEqual({ status: 403, code: "two_step_setup_required" });
     }
     expect(await failuresChanged(ann.installed, failuresBefore)).toEqual([]);
-    for (const id of SETUP_ONLY_ROUTES) {
-      const route = ROUTE_LIST.find((candidate) => candidate.id === id)!;
-      const outcome = await answer(await sent(cora, route, inputs[id]!));
-      expect(outcome.code, id).not.toBe("two_step_setup_required");
-      expect(outcome.status, id).not.toBe(500);
-      expect(outcome.code, id).not.toBe("internal_error");
-    }
-    // A confined administrator cannot reach Settings or Users (criterion 13).
+    // A confined administrator cannot reach Settings or Users (criterion 13): read before the set-up below,
+    // which ends her confinement.
     for (const route of ["settings", "settingsSignIn", "accounts"]) expect(await decided(cora, route), route).toBe("two_step_setup_required");
+
+    // The set-up-only routes do their work for her while confined: the whole set-up, with her own cookies.
+    const succeeded: string[] = [];
+    const succeeds = async (id: string, input: Record<string, unknown>): Promise<unknown> => {
+      const route = ROUTE_LIST.find((candidate) => candidate.id === id)!;
+      const response = await sent(cora, route, input);
+      // The status and a refusal's code only: start's reply holds the secret and confirm's the recovery codes.
+      expect(await refused(response.clone()), id).toEqual({ status: 200 });
+      // An unreadable body fails the check below; the parser's own error would quote it.
+      const body: unknown = await response.json().catch(() => undefined);
+      expect(route.reply.safeParse(body).success, `${id}'s reply matches its declaration`).toBe(true);
+      succeeded.push(id);
+      return body;
+    };
+    const { required, enabled } = (await succeeds("twoStepState", inputs.twoStepState!)) as { required: boolean; enabled: boolean };
+    expect({ required, enabled }).toEqual({ required: true, enabled: false });
+    expect(((await succeeds("sessionUse", inputs.sessionUse!)) as { signedIn: boolean }).signedIn, "signed in, by the use ping").toBe(true);
+    const started = (await succeeds("twoStepStart", inputs.twoStepStart!)) as { setupId: string; secret: string };
+    const code = await totpAt(base32Decode(started.secret)!, stepAt(Date.now()));
+    const confirmed = (await succeeds("twoStepConfirm", { setupId: started.setupId, code })) as { recoveryCodes: string[] };
+    // A count, so a failure prints no code.
+    expect(confirmed.recoveryCodes.length, "recovery codes").toBe(RECOVERY_CODE_COUNT);
+    // Every route of the set succeeded: one added to it later fails here until it is called above.
+    expect(succeeded.sort()).toEqual([...SETUP_ONLY_ROUTES].sort());
     expect(await storedSetting(ann.installed)).toBe(true);
   });
 
@@ -707,14 +727,33 @@ async function emailWaits(installed: Installed, email: string): Promise<void> {
   expect(await attempted(installed, email), "without a marker the email waits").toBe("signin_wait");
 }
 
-/** Someone with the password signs in with these cookies and tries wrong codes until refused: how many codes were checked. */
+/**
+ * Someone with the password signs in with these cookies and tries wrong codes until the wait: how many
+ * codes were checked. The second step checks a code and counts its failure, then looks whether a wait
+ * applies, so the code whose failure starts the wait is answered `signin_wait` although it was checked,
+ * and it is counted here. Without a usable marker that is the failure that brings the email's count to
+ * its limit. With one it is the failure that brings the marker's count to its limit: the marker then
+ * counts as absent and the email's wait applies, its count having been raised by the same failures.
+ * A code sent when a wait already applies is answered the same and not checked; the first code here
+ * could be one only if the password step's own failure reached a limit, so call this with the count that
+ * decides (the marker's, or the email's without one) well below it, or with the wait already on.
+ * Nothing but `signin_wait` ends the count: a code accepted or a sign-in lost fails the test, and no
+ * wait after twice the free failures answers `Infinity`, which no caller expects.
+ */
 async function codesChecked(installed: Installed, email: string, secret: Uint8Array, cookies: Record<string, string>): Promise<{ password: string; codes: number }> {
   const first = await signIn(installed.env, email, GATE_PASSWORD, { cookies });
-  if (first.status !== 200) return { password: (await answer(first)).code!, codes: 0 };
+  const wait = { status: REFUSALS.signin_wait.status, code: "signin_wait" };
+  if (first.status !== 200) {
+    expect(await refused(first), "the password step's refusal").toEqual(wait);
+    return { password: wait.code, codes: 0 };
+  }
   const jar = jarFrom(first, cookies);
   for (let codes = 1; codes <= 2 * EMAIL_FREE_FAILURES; codes += 1) {
     const tried = await post(installed.env, SECOND_STEP_PATH, { method: "code", code: await wrongCodeLive(secret) }, { cookies: jar });
-    if ((await answer(tried)).code !== "second_step_code_wrong") return { password: "right", codes };
+    const outcome = await refused(tried);
+    if (outcome.code === "second_step_code_wrong") continue;
+    expect(outcome, `the reply to code ${codes}`).toEqual(wait);
+    return { password: "right", codes };
   }
   return { password: "right", codes: Infinity };
 }
