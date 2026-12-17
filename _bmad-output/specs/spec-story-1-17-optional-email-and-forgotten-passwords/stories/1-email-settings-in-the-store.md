@@ -2,7 +2,7 @@
 title: 'Story 1.17, spec 1: Email settings in the store'
 type: 'feature'
 created: '2026-12-17'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '2c4c7e0'
 story_key: '1-17-optional-email-and-forgotten-passwords'
@@ -15,7 +15,7 @@ context:
 ---
 
 > **Touches secrets and access rules: build with an Opus implementer. Owns criteria 2 and 22.**
-> Draft, awaiting rulings: not ready for `bmad-build`.
+> **Frozen 2026-12-17 on the rulings (all option (a)); ready for `bmad-build`.**
 
 ## Intent
 

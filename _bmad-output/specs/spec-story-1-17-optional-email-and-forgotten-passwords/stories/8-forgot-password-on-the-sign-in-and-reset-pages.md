@@ -2,7 +2,7 @@
 title: 'Story 1.17, spec 8: "Forgot password" on the sign-in and reset pages'
 type: 'feature'
 created: '2026-12-17'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '2c4c7e0'
 story_key: '1-17-optional-email-and-forgotten-passwords'
@@ -14,8 +14,8 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/wording.md'
 ---
 
-> **Touches no secret, access rule or the gate: screens, wording and tests of screens only (Sonnet if the product owner agrees, D-25). Owns criterion 13.**
-> Draft, awaiting rulings: not ready for `bmad-build`.
+> **Touches no secret, access rule or the gate: screens, wording and tests of screens only (a Sonnet implementer may build it, D-25). Owns criterion 13.**
+> **Frozen 2026-12-17 on the rulings (all option (a)); ready for `bmad-build`.**
 
 ## Intent
 

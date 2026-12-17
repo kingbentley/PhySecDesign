@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-17-optional-email-and-forgotten-passwords
-status: draft, awaiting rulings (not frozen)
+status: frozen 2026-12-17 on the rulings of D-1 to D-26 (all option (a), D-9 with one change): D-1, D-4, D-7, D-11, D-14, D-16 (with D-22), D-24, D-25 and D-26 Kevin's (2026-12-17), the rest Claude, accepted on Kevin's instruction, 2026-12-17; spec review and check review applied (review-spec.md); nothing is built
 companions:
   - acceptance-trace.md
   - brownfield.md
@@ -28,9 +28,9 @@ sources: []
 
 # Story 1.17: Optional email and forgotten passwords
 
-The acceptance contract is story 1.17 of epics draft 0.7 (`epics.md`, "### Story 1.17"), read with standing rules 1–17, the definition of done, FR-67, FR-70, AD-18, AD-12's refinements, UX S-26, S-30 and S-33, and choices CA-38, CA-39, CA-44, CA-53, CA-54, CA-57 and CA-58. Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers 29 criteria and gives each one owning build. Earlier stories' decisions hold except where a **Flag** in `decisions.md` asks to change one. Jira: SCRUM-156 (label `1-17-optional-email-and-forgotten-passwords`).
+The acceptance contract is story 1.17 of epics draft 0.7 (`epics.md`, "### Story 1.17"), read with standing rules 1–17, the definition of done, FR-67, FR-70, AD-18, AD-12's refinements, UX S-26, S-30 and S-33, and choices CA-38, CA-39, CA-44, CA-53, CA-54, CA-57 and CA-58. Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers 30 criteria and gives each one owning build. Earlier stories' decisions hold except where a **Flag** in `decisions.md` asks to change one. Jira: SCRUM-156 (label `1-17-optional-email-and-forgotten-passwords`).
 
-**Status: draft.** Written on the recommended option of every decision, D-1 to D-25; none is ruled. The spec review (three readers, `review-spec.md`) is applied. Nothing is built. Code references are to `site-studio/` at `2c4c7e0`.
+**Status: frozen 2026-12-17.** Every decision, D-1 to D-26, is ruled as its option (a), D-9 with one change; `decisions.md` says whose each ruling is. D-4 amends story 1.5's D-22 for the email job alone. The spec review (three readers) and a check review of the corrected parts are applied as `review-spec.md` records. The dated lines of `deferred-intake.md` are in `deferred-work.md`. Nothing is built; the order is strictly 1 to 10. Code references are to `site-studio/` at `2c4c7e0`.
 
 ## Why
 
@@ -45,7 +45,7 @@ Every screen reflects these; none is decided on a page.
 - **Email is on** when a service, a sender and a key are saved. **Email is working** when, besides, the service accepted a test message since the group last changed (D-11). The test needs "on"; everything else needs "working".
 - **Forgot password.** The request never reads the accounts (D-5). It answers the same body, after the same work, for every email, and before any message is made.
 - **The job.** An `email` kind in the installation object's one alarm (D-4). Waiting rows hold no secret. The job re-checks everything at the send: email working, the row under 15 minutes old, the account present and active, the two limits.
-- **A reset link's life.** 32 random bytes made in memory at the send, only the SHA-256 stored, 1 hour, single use. Links made before it are cancelled when the service accepts the message, unless it was itself cancelled meanwhile (D-7).
+- **A reset link's life.** 32 random bytes made in memory at the send, only the SHA-256 stored, 1 hour, single use. Links made before it are cancelled when the service accepts the message, unless it was itself cancelled meanwhile (D-7). Whatever cancels an account's links also drops its waiting requests (D-26).
 - **A use** is story 1.11's one step: password, every session, the email's wait, the marker floor, the account's other links; two-step stays on; nobody is signed in (D-9).
 - **Limits** are counted in the object's storage over a rolling hour; a message is counted once, before its first try, and never uncounted (D-6).
 - **Order of checks** in an administrator's send: the gate, the group's version (test only), email on or working (`email_off`), the invitation (invitation only), the deployment key, the limit (`email_limit`), then the send. Nothing is counted for a refusal before the limit.
@@ -76,7 +76,7 @@ Every screen reflects these; none is decided on a page.
   - **success:** Same status, body, headers and stored row for a known, an unknown and a deactivated email; median times within 100 ms; only the active account's email receives a message; the link starts with the stored public address under a forged host (criteria 5, 6, 7, 8, 14, 16).
 - **CAP-5**
   - **intent:** The emailed link sets a new password once, within the hour.
-  - **success:** Used once it works, then is refused; refused after 1 hour; earlier links stop on acceptance and survive a failed send; sessions, wait and markers as story 1.11; two-step still on (criteria 9, 11, 11a, 12, 17, 18, 19).
+  - **success:** Used once it works, then is refused; refused after 1 hour; earlier links stop on acceptance and survive a failed send; sessions, wait and markers as story 1.11; two-step still on (criteria 9, 11, 11a, 11b, 12, 17, 18, 19).
 - **CAP-6**
   - **intent:** The owner learns that an administrator issued a reset link.
   - **success:** The notice arrives without the link; one that cannot be sent leaves an activity entry; none without email working (criterion 10).
@@ -158,7 +158,7 @@ The email settings, waiting rows, counts and reset links are installation record
 | Sending | new `server/email/sender.ts`, `server/email/resend.ts`, `server/email/postmark.ts`, `server/email/messages.ts`; `server/env.ts` (`EMAIL_STAND_IN`); `server/objects/call.ts`; `server-tests/vitest.config.mjs` | 2 |
 | Reset links | `server/installation/resetLinkStore.ts` (188, 247, 265, 287, 304, 336, 349), `server/installation/setupStore.ts` (112), `shared/resetLink.ts`, `shared/accounts.ts` (105), `src/admin/resetLinkClient.js`, `src/admin/ResetPasswordPage.jsx` (lead) | 3 |
 | The job | new `server/installation/emailJob.ts`; `server/installation/Installation.ts` (constructor); `server/objects/alarmSchedule.ts`, `server/objects/ObjectBase.ts` (131–158), both unchanged | 4 |
-| The request | `Installation.ts`, `server/api/handlers.ts` (492), `shared/routes.ts` (289, 504), `server/installation/signInStore.ts` (1794) | 5 |
+| The request | `Installation.ts`, `server/api/handlers.ts` (492), `shared/routes.ts` (289, 504), `server/installation/signInStore.ts` (1794), `server/installation/resetLinkStore.ts` (247) and the callers build 5 names | 5 |
 | Invitation and notice | `server/installation/invitationStore.ts` (260), `server/installation/accountAdminStore.ts` (455), `handlers.ts` (654) | 6 |
 | Settings page | `src/admin/SettingsPage.jsx` (60–160, 645), `src/admin/settingsClient.js`, `src/admin/settings.css`, `browser-tests/serve.mjs`, `playwright.config.mjs` | 7 |
 | Sign-in and reset pages | `src/admin/SignInPage.jsx`, `src/main.jsx` (237–275, 489, 1299), `src/admin/setupState.js`, `src/admin/signInClient.js`, `src/admin/signin.css` | 8 |

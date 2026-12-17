@@ -1,6 +1,6 @@
 # Story 1.17: spec review (2026-12-17)
 
-Three read-only review subagents, each started with model `opus` at medium effort (the product owner's instruction). Each reported Opus 5.5 (`claude-opus-5-5`). None could see its effort level, so medium is what was asked for, not something they confirmed. They read the first draft, which had nine builds; the numbers below are the present ten. After the fixes the spec was checked by its author and was not reviewed a second time.
+Three read-only review subagents, each started with model `opus` at medium effort (the product owner's instruction). Each reported Opus 5.5 (`claude-opus-5-5`). None could see its effort level, so medium is what was asked for, not something they confirmed. They read the first draft, which had nine builds; the numbers below are the present ten. After the fixes one more reader checked the corrected parts (the last section).
 
 - **R1**, an attacker of "Forgot password", the reset links and the outgoing requests: 12 findings (2 high, 6 medium, 4 low).
 - **R2**, completeness and traceability: 14 findings (3 high, 9 medium, 2 low).
@@ -45,3 +45,22 @@ Three read-only review subagents, each started with model `opus` at medium effor
 | R3-13 low: the column value `administrator` trips the access sweep | Applied: `issued` | D-19; build 3 |
 
 The author's own last pass found one more: a wake-up set for a retry up to 2 minutes away would have held back a new request. `wake` now takes the earlier time (build 4).
+
+## Check review of the corrected parts (2026-12-17)
+
+One read-only subagent, started with model `opus` at medium effort (the product owner's instruction). It reported Opus 5.5 (`claude-opus-5-5`) and could not see its effort level. It read D-4, D-6, D-7, D-9 as changed by the ruling, D-12, D-13 and builds 3, 4 and 5 against the code, looking for orders of events that leave a person with no working link, send twice, lose a request or make the job loop. It found the original fault closed for links, nothing wrong with D-9's notice, and 10 findings (2 high, 5 medium, 3 low), mostly about messages still waiting. D-26 was written after it and has not been read by a reviewer.
+
+| Finding | Verdict | Where |
+|---|---|---|
+| C-1 high: an older request's retry cancels an administrator's newer link | Applied on a new ruling, Kevin's, 2026-12-17 | D-26; builds 4, 5; criterion 11b |
+| C-2 high: a request dropped because a notice for the same account is due | Applied: it waits for the next run | build 4 step 3 |
+| C-3 medium: which of an account's rows is kept, and in what order rows are taken | Applied: the one already counted, else the oldest; notices first, then by due time | build 4 step 3 |
+| C-4 medium: an older request is still sent after a newer one was accepted, or after the password was reset | Applied: an accepted message answers the older ones; the second half is D-26 | D-4, D-26; builds 4, 5 |
+| C-5 medium: the Email group changes while the key is being decrypted | Applied: details read together, the version checked again before a claim | D-13; build 4 |
+| C-6 medium: a save deletes the row of a send under way, so its outcome is lost on a restart | Applied: started rows stay, and store their link, account and version | D-13; build 4 |
+| C-7 medium to low: waiting notices wake the job every second while email is not working | Applied: 60 seconds, and nothing is decrypted or sent | build 4 steps 1, 6 |
+| C-8 low: errors outside one row's step | Applied: tried again after 60 seconds; "an unexpected error" added to a notice's causes | builds 4, 6 |
+| C-9 low: "before" had no stated order | Applied: the table's `rowid`, never the time | D-7; build 3 |
+| C-10 low: a new row's own due time | Applied: made + 2 seconds | build 4 |
+
+Build 4 did not take D-26's events, which would have made it too large again. They are one addition to `cancelForAccount`, so they went to build 5, which is smaller and whose route is the first to write a waiting request. No build was split.

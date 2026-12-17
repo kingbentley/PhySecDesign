@@ -2,7 +2,7 @@
 title: 'Story 1.17, spec 6: Emailing an invitation, and the owner''s notice'
 type: 'feature'
 created: '2026-12-17'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '2c4c7e0'
 story_key: '1-17-optional-email-and-forgotten-passwords'
@@ -15,7 +15,7 @@ context:
 ---
 
 > **Touches secrets and access rules: build with an Opus implementer. Owns criteria 10 and 14a.**
-> Draft, awaiting rulings: not ready for `bmad-build`.
+> **Frozen 2026-12-17 on the rulings (all option (a)); ready for `bmad-build`.**
 
 ## Intent
 
@@ -31,7 +31,7 @@ context:
 - The route uses build 2's call option, so a send is never repeated. A send is counted whatever the service answers.
 - Any administrator holding the link may send it. The message names the inviter, email, name and expiry from the stored row, and the link is built on the stored public address.
 - `issueResetLink`'s step writes a `reset_notice` row (account, issuer id and name) when email is working, and nothing otherwise. Its reply does not change. The job of build 4 sends it, checking that the account is active. It counts in the 100 and not in the 3, which are reset messages. The 200-row cap does not hold it back.
-- A notice that is not accepted (a limit, a refusal, no confirmation, 15 minutes) writes one `reset_notice_not_sent` entry naming the account, so an administrator cannot hide a reset by using up the hour or changing the Email group.
+- A notice that is not accepted (a limit, a refusal, no confirmation, 15 minutes, an unexpected error) writes one `reset_notice_not_sent` entry naming the account, so an administrator cannot hide a reset by using up the hour or changing the Email group.
 
 **Ask First:** anything `SPEC.md` lists under Ask First.
 

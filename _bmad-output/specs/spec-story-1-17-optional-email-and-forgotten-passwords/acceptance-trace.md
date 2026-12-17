@@ -1,6 +1,6 @@
-# Story 1.17: acceptance trace (draft)
+# Story 1.17: acceptance trace (frozen 2026-12-17)
 
-Criteria 1–21 are the story's lines in order; 22–25 follow from the standing rules and this spec's decisions. One build owns each. "both" means `chromium` and `webkit-iphone`. Server tests are in `server-tests/`, browser tests in `browser-tests/`; 11a, 14a, 19a and 19b keep the story's own numbering whole; test names are proposals a build may shorten.
+Criteria 1–21 are the story's lines in order; 22–25 follow from the standing rules and this spec's decisions. One build owns each. "both" means `chromium` and `webkit-iphone`. Server tests are in `server-tests/`, browser tests in `browser-tests/`; 11a, 11b, 14a, 19a and 19b keep the story's own numbering whole; test names are proposals a build may shorten.
 
 | # | Criterion | Source | Owner | Supports | Test that shows it |
 |---|---|---|---|---|---|
@@ -12,10 +12,11 @@ Criteria 1–21 are the story's lines in order; 22–25 follow from the standing
 | 6 | It replies before any message is sent; the same time for every email | core 5; CA-58 | 5 | 4 | `email-forgot.test.ts` "Reply before the job", "Median times within 100 ms" (20 known, 20 unknown, as story 1.3's test) |
 | 7 | Links use the stored public address, never a request header | core 6; CA-57 | 4 | 5, 6 | `email-job.test.ts` "Public address"; `email-forgot.test.ts` "Forged host": the request sent with a forged `Host` and `X-Forwarded-Host`, the message's link unchanged; `email-invitation-and-notice.test.ts` "Forged host" |
 | 8 | The emailed link's secret follows standing rule 14 | core 7; CA-55 | 4 | 3, 8 | `email-job.test.ts` "32 random bytes, only the hash stored, nothing waiting holds it"; the reset page's existing address-bar and referrer tests |
-| 9 | Using it: new password, sessions ended, wait cleared, two-step left on | core 10; CA-44 | 3 | 8 | `emailed-reset-links.test.ts` "Use" (with two-step on; with set-up owed under story 1.16; an earlier marker no longer skips the wait) |
+| 9 | Using it: new password, sessions ended, wait cleared, two-step left on | core 10; CA-44 | 3 | 8 | `emailed-reset-links.test.ts` "Use" (with two-step on; with set-up owed under story 1.16; an earlier marker no longer skips the wait), "An earlier unread notice is still shown" |
 | 10 | An administrator's reset link also tells the owner, without the link | core 8; CA-54 | 6 | 4 | `email-invitation-and-notice.test.ts` "Notice without the link", "Notice not sent: one entry" |
 | 11 | An emailed link cancels earlier unused links, an administrator's included | core 9; CA-54 | 3 | 4 | `emailed-reset-links.test.ts` "Cancels on acceptance", "In either order" |
 | 11a | Whatever the order of sends, refusals and an administrator's issue, the person keeps a working link | CA-54; D-7 | 4 | 3 | `email-job.test.ts` "Two rows for one account", "An administrator issues during the send", "A failed send cancels nothing" |
+| 11b | A waiting request is dropped by whatever cancels the account's links: an administrator's issue, an email change, a deactivation, a promotion, the person's own password change, a link's use, story 1.13's recovery | CA-54 as extended; D-26 | 5 | 4 | `email-overtaken.test.ts`, one test for each; `email-job.test.ts` "Link cancelled during the send" |
 | 12 | Only the mailbox's holder can use it | core 9 | 5 | 4 | `email-forgot.test.ts` "Sent to the stored email; the reply holds nothing" |
 | 13 | Without email, "Forgot password" says "Ask an administrator for a reset link" | core 11; S-26 | 8 | 5 | `signin.spec.mjs` "Forgot password without email" (both); `email-forgot.test.ts` "Refused when not working" |
 | 14a | Without email, everything else works and nothing is sent | core 12; AD-18 | 6 | 1–5 | `email-invitation-and-notice.test.ts` "Email off: no request leaves"; the earlier suites |

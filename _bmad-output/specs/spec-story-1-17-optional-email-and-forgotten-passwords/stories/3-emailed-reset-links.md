@@ -2,7 +2,7 @@
 title: 'Story 1.17, spec 3: Emailed reset links: issue, read and use'
 type: 'feature'
 created: '2026-12-17'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '2c4c7e0'
 story_key: '1-17-optional-email-and-forgotten-passwords'
@@ -15,7 +15,7 @@ context:
 ---
 
 > **Touches secrets and access rules: build with an Opus implementer. Owns criteria 9, 11, 17, 18 and 19.**
-> Draft, awaiting rulings: not ready for `bmad-build`.
+> **Frozen 2026-12-17 on the rulings (all option (a)); ready for `bmad-build`.**
 
 ## Intent
 
@@ -27,9 +27,9 @@ context:
 
 **Always:**
 - `password_resets` gains `source` (`issued`, the default, or `email`); `issuer_id` and `issuer_name` may be null, by a `CHECK`, for `email` only. The value is not `administrator`, which `tests/access-checks.test.mjs` would take for a role check. Re-create every local and test installation afterwards.
-- `issueByEmail(accountId, now, link)`: inserts, 1 hour, cancels nothing, answers nothing secret. `acceptedByEmail(linkId, now)`: does nothing if this link is no longer live; otherwise cancels the account's live links inserted before it, and no later one. `withdraw(linkId)`: deletes a link whose message was refused. Each synchronous, in the caller's step.
+- `issueByEmail(accountId, now, link)`: inserts, 1 hour, cancels nothing, answers nothing secret. `acceptedByEmail(linkId, now)`: does nothing if this link is no longer live; otherwise cancels the account's live links inserted before it, and no later one. The order is the table's `rowid`, never `issued_at`: two links can share a millisecond, and a clock can go back. `withdraw(linkId)`: deletes a link whose message was refused. Each synchronous, in the caller's step.
 - `info` and `resetLinkRead` answer `issuerName: string | null`; the lists answer `issuedBy: string | null`.
-- The use is the same function. For an emailed link both notice columns become null and the entry's detail is `{ emailed: true }`.
+- The use is the same function. For an emailed link it does not write `reset_notice_by` or `reset_notice_at`, so it makes no notice and an unread one stays; the entry's detail is `{ emailed: true }`.
 - `resetLinkClient.js` accepts a null issuer and the reset page shows the new lead, so no build leaves the page unable to read a link.
 
 **Ask First:** anything `SPEC.md` lists under Ask First.
@@ -46,10 +46,12 @@ context:
 | Once (17) | two uses at once | one succeeds, one refused; one entry | reset_link_unusable |
 | Origin and header (18) | another origin; no header | refused before the body is read | origin_refused |
 | Use (9) | two-step on, two sessions, a wait on the email, an earlier marker | the new password works; both sessions ended; no wait; the old marker does not skip a new wait; the sign-in still asks for a code; no cookie set | N/A |
-| Set-up owed | story 1.16's setting on, no two-step | the next sign-in leads only to set-up; no notice, no offer | N/A |
-| Earlier unread notice | an administrator's reset, then an emailed one | no notice at the next sign-in | N/A |
+| Set-up owed | story 1.16's setting on, no two-step | the next sign-in leads only to set-up; no new notice, no offer | N/A |
+| Earlier unread notice (9) | an administrator's link used, no sign-in, then an emailed link used | the next completed sign-in, after the code if two-step is on, shows the administrator's name and the first use's date, once | N/A |
+| No earlier notice | an emailed link used | no notice at the next sign-in | N/A |
+| Recovery after an emailed reset | an unread administrator's notice | cleared, as today | N/A |
 | Cancels on acceptance (11) | an administrator's link and an earlier emailed link live | both refused after `acceptedByEmail`; both work before it | reset_link_cancelled |
-| Two emailed links accepted in either order | A, then B inserted | B works and A is refused, whichever is accepted first | reset_link_cancelled |
+| Two emailed links accepted in either order; the same with one `issued_at`, and with B's earlier than A's | A, then B inserted | B works and A is refused, whichever is accepted first | reset_link_cancelled |
 | An administrator issues between the insert and the acceptance | the emailed link cancelled, then accepted | the administrator's link still works | N/A |
 | Withdrawn | `withdraw` | the link is unknown; the earlier link works | reset_link_unusable |
 | An administrator issues after | an emailed link live | the emailed one is cancelled | reset_link_cancelled |

@@ -1,6 +1,6 @@
-# Story 1.17: wording (draft, awaiting D-15, D-16 and D-22)
+# Story 1.17: wording (frozen 2026-12-17; D-16 and D-22 ruled (a) by Kevin, D-15 Claude, accepted on Kevin's instruction)
 
-Every line this story shows, sends or logs. "New" is a proposal for the product owner. "UX" is the UX specification's own text. "Reused" is unchanged and already tested. ‹…› marks a value filled in. A builder adds no other text; anything missing is raised.
+Every line this story shows, sends or logs. "New" is new wording, approved with D-16. "UX" is the UX specification's own text. "Reused" is unchanged and already tested. ‹…› marks a value filled in. A builder adds no other text; anything missing is raised.
 
 ## Refusals (`shared/refusal.ts`)
 
@@ -34,7 +34,7 @@ Placed between Sign-in and Maps (UX S-33's order).
 | Key not valid | Enter a key of 20 to 200 characters with no spaces. | Reused |
 | Key needed (first save, or another service) | Enter the key for this service. | New |
 | Key (either deployment key refusal, after "Not saved: " or "Not sent: ") | this installation's deployment key is missing or does not match, so the service key cannot be protected or read. Ask the person who deployed it. | New |
-| Notice (information icon) | Your email service can read: the messages it carries, reset links included. Choose one your organisation trusts. | New (D-17) |
+| Notice (information icon, no bold lead) | Your email service can read the messages it carries, reset links included. Choose one your organisation trusts. | New (D-17) |
 | Save, Saving, stale, no answer, Reload, Nothing changed | as the other groups | Reused |
 | Change sentences | Email service changed from ‹old› to ‹new›. Sender address changed from ‹old› to ‹new›. Service key saved. / replaced. / removed. | New |
 | Button; while sending | Send a test message; Sending… | UX; New |

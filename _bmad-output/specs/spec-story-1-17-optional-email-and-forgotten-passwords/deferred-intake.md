@@ -1,6 +1,6 @@
-# Story 1.17: deferred intake (draft)
+# Story 1.17: deferred intake (frozen 2026-12-17)
 
-`deferred-work.md` and `accepted-limits.md` at `2c4c7e0` were searched for "1.17", "email", "reset link", "alarm", "Forgot" and for open rows with no owner. Line numbers are those files'. Nothing was written to either file; the proposed lines are at the end.
+`deferred-work.md` and `accepted-limits.md` at `2c4c7e0` were searched for "1.17", "email", "reset link", "alarm", "Forgot" and for open rows with no owner. Line numbers are those files'. At the freeze, lines 1 to 8 and 10 below were written to `deferred-work.md` under "Deferred from: story 1.17 spec (2026-12-17)". Line 9 waits until the story is done.
 
 ## Rows that name story 1.17
 
@@ -33,9 +33,9 @@
 | 695 | The password change's ticket is stored raw | **Not taken**: not on this path. |
 | 635, 641, 649, 675, 681, 701, 707, 715, 721, 755, 763, 771, 1209, 1215, 1221, 1475, 1480, 1490 | Pending input, CI, notices file, prototype header, Codacy, account dialogs, Activity's dates, two-step set-up, the page's retry | **Not taken**: none touches email, reset links, Settings, the sign-in page or the invite panel. |
 
-## Proposed additions (for the orchestrator at the freeze)
+## Dated lines
 
-1. DW 1260: "update (‹date›, story 1.17 spec, frozen): taken by builds 1, 4 and 6; the SMTP password goes to story 1.18."
+1. DW 1260: "update (2026-12-17, story 1.17 spec, frozen): taken by builds 1, 4 and 6; the SMTP password goes to story 1.18."
 2. Story 1.18: "Story 1.17 leaves one sender interface in `server/email/sender.ts` (a message in; accepted, refused with a status, or unconfirmed out) and a service list in `shared/email.ts`. SMTP is a second sender with its own fields, its own 10-second and 30-second limits (CA-42), and a private-network deployment setting, which story 1.17 does not add: its requests reach public addresses only. Its errors follow story 1.17's D-3."
 3. Story 1.19: "`settingsEmail`, `settingsEmailTest` and `invitationEmail` are administrator-only and must refuse every token; `passwordForgot` is public and ignores one (CG-22). Extends rows 1000 and 1229."
 4. Story 2.23: "The installation object's email job reads the deployment key from its own `env` (story 1.17, D-4). The self-hosted key file must reach the object as well as the Worker."
@@ -43,5 +43,5 @@
 6. Story 4.2: "A revision restore leaves the email settings, waiting messages and counts unchanged."
 7. Epic 8: "The email settings and the key's ciphertext are in the installation's backup. Waiting messages and the hour's counts are not restored, and restored reset links are cancelled."
 8. Epic 9 (AD-20): "The `email` alarm kind is ordinary background work: while an update's record exists it does nothing but set its alarm again. Rows older than 15 minutes are then dropped, so an update loses any request made just before it. A call from another release that stops the object during an administrator's send must not repeat the send (`call.ts` option, build 2)."
-9. `accepted-limits.md`, after the story is done: limits 1 to 5, 7 to 9 and 11 to 16 of `decisions.md`, if ruled.
-10. Row 1375: "update (‹date›, story 1.17 spec, frozen): taken by build 9 for the invite panel; the reset link panel remains."
+9. `accepted-limits.md`, after the story is done: limits 1 to 5, 7 to 9 and 11 to 17 of `decisions.md`.
+10. Row 1375: "update (2026-12-17, story 1.17 spec, frozen): taken by build 9 for the invite panel; the reset link panel remains."

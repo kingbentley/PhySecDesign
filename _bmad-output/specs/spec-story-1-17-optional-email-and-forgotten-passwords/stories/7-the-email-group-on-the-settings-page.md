@@ -2,7 +2,7 @@
 title: 'Story 1.17, spec 7: The Email group on the Settings page'
 type: 'feature'
 created: '2026-12-17'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '2c4c7e0'
 story_key: '1-17-optional-email-and-forgotten-passwords'
@@ -15,7 +15,7 @@ context:
 ---
 
 > **Handles a secret in the page (the service key as it is typed), so build with an Opus implementer; it sets no server rule. Owns criterion 1.**
-> Draft, awaiting rulings: not ready for `bmad-build`.
+> **Frozen 2026-12-17 on the rulings (all option (a)); ready for `bmad-build`.**
 
 ## Intent
 
@@ -31,7 +31,7 @@ context:
 - "Send a test message" shows only when the group is saved as on; with unsaved changes it is held, with the reason beside it. After a test the group's state is the one in the reply, never worked out from "accepted", and the fields stay as entered. The test button is held while the group's save is in flight, and Save while a test is.
 - `browser-tests/email-stand-in.mjs`: a small HTTP server on a port fixed for each project's second sign-in server, started by the test file, whose answers a test chooses and whose messages it reads. `serve.mjs` passes `EMAIL_STAND_IN` to that server alone.
 - New `browser-tests/email.spec.mjs` is the only file that turns email on. It uses an administrator of its own, as `two-step-everyone.spec.mjs` does; puts email off after every test; checks at the end that it is off. It takes a number in `test-addresses.mjs` and sends that address, so builds 8 and 9 stay under the 10 an hour; all its tests together stay under 100 messages.
-- Shared classes and parts (standing rules 16 and 17); the notice and state lines reuse the Maps group's classes.
+- Shared classes and parts (standing rules 16 and 17); the notice and state lines reuse the Maps group's classes. The notice is the Maps group's markup without the bold lead.
 
 **Ask First:** anything `SPEC.md` lists under Ask First.
 

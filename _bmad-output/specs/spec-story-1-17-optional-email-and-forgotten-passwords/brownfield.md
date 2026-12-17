@@ -22,12 +22,12 @@ What exists at `2c4c7e0`, read from the code on 2026-12-17, and what this story 
 | Secret | `resetLinkStore.ts` `prepareResetLink`: 32 random bytes, SHA-256, a separate link id | Leaves alone; the job calls it |
 | Issue | `accountAdminStore.ts` 455 `issueResetLink` → `ResetLinkStore.issue` (188): cancels live links, inserts, 24 hours, entry `reset_link_issued` | Extends: a second way in for the job (1 hour, no issuer, cancels nothing yet); the administrator's issue also writes the notice's waiting row |
 | Table | `password_resets`: `issuer_id` and `issuer_name` are `NOT NULL` | Changes shape (D-19) |
-| Cancel | `cancelForAccount` (247): called by an issue, a deactivation, an email change, a promotion, the person's own password change and story 1.13's recovery. `cancelIssuedBy` (256): by the issuer's demotion or deactivation | Leaves alone: an emailed link is cancelled by the first; it has no issuer, so never by the second |
+| Cancel | `cancelForAccount` (247): called by an issue, a deactivation, an email change, a promotion, the person's own password change and story 1.13's recovery. `cancelIssuedBy` (256): by the issuer's demotion or deactivation | Extends the first: it also drops the account's waiting requests (D-26). An emailed link has no issuer, so the second never cancels it |
 | Lists | `liveLinks` (265), `liveLinkOf` (287): Users' "Unused links" and the user's detail, `issuedBy` a string | Extends: `issuedBy` may be null |
 | Read | `decided` (304), `info` (336); `handlers.ts` `resetLinkRead` (731): issuer, installation, email, name | Extends: the issuer may be null |
-| Use | `use` (349): one step sets the password, writes the notice, marks used, cancels the account's other links, ends every session, clears the email's count, sets the marker floor, logs `password_reset` with the issuer, prunes | Extends only the notice (null), and the entry's detail |
+| Use | `use` (349): one step sets the password, writes the notice, marks used, cancels the account's other links, ends every session, clears the email's count, sets the marker floor, logs `password_reset` with the issuer, prunes | Extends: for an emailed link, the notice's two columns are not written, and the entry's detail has no issuer |
 
-`takeNotices` (`signInStore.ts` 1203) already answers no notice when the stored name is null; story 1.13's recovery relies on it. **Leaves alone.**
+The notice is `users.reset_notice_by` and `reset_notice_at`. Only three places write them: a link's use, `takeNotices` (`signInStore.ts` 1203), which answers the notice and clears it at a completed sign-in, and story 1.13's recovery (`adminRecoveryStore.ts` 359), which clears it. **Leaves the last two alone.**
 
 ## 4. Invitations (story 1.4)
 
