@@ -731,10 +731,11 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
   // account-change path instead (the page reads the session and reloads as the other account), and
   // the server's `account_changed` covers the rest (pull request 14, review round 1).
   const shownAccountId = useRef(pageAccountId);
-  // Counts this dialog's own token rotations (a password change, "Sign out everywhere else"), when
-  // each is sent and when its reply comes back. A read of its own that was in flight across one may
-  // have presented the rotated-away cookie, which answers signed out (C1's tombstone): that answer
-  // says nothing about the session now, so it is not taken as a sign-out.
+  // Counts this dialog's own token rotations (a password change, "Sign out everywhere else", a
+  // set-up's confirm, which may have been owed, below), when each is sent and when its reply comes
+  // back. A read of its own that was in flight across one may have presented the rotated-away cookie,
+  // which answers signed out (C1's tombstone): that answer says nothing about the session now, so it
+  // is not taken as a sign-out.
   const rotations = useRef(0);
   const sessionChanging = useCallback(() => {
     rotations.current += 1;

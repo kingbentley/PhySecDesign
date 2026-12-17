@@ -299,7 +299,7 @@ export interface TurnedOnByRoutes extends StartedByRoutes {
   recoveryCodes: string[];
   /** The code the confirm sent. */
   confirmCode: string;
-  /** The browser's cookies after the confirm: a new session cookie when set-up was owed (story 1.16, D-19), else unchanged. */
+  /** The browser's cookies after the confirm: a fresh marker (story 1.16, D-21), and a new session cookie when set-up was owed (D-19). */
   cookies: Record<string, string>;
   /** Codes for the account from the step after the one the confirm used. */
   codes: ReturnType<typeof codeSource>;

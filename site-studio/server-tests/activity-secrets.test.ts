@@ -429,6 +429,9 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
     // 5. Two-step set-up with the deployment key (the Worker passes its binding), a sign-in with a
     //    code, one with a recovery code, then renewing the codes.
     const on = await turnedOnByRoutes(env, dana, danaPassword);
+    // The confirm gave this browser a fresh marker, the earlier one ended (story 1.16, D-21).
+    dana = on.cookies;
+    for (const [name, value] of Object.entries(dana)) if (name.startsWith(`${COOKIE_PREFIX}m-`)) await search.addWithHash("marker cookie", value);
     await search.addWithHash("two-step secret", on.secretText, on.secretText.toLowerCase());
     search.add("two-step secret as hex", toHex(on.secret));
     search.add("two-step secret as base64", toBase64(on.secret));

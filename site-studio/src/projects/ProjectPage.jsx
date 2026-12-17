@@ -26,7 +26,8 @@ import './project-page.css';
  * The page. `path` is the address it was opened at; `account` is `{ name, role, accountId }`; `claim`
  * is the claim's status for this account: 'pending', 'done', 'blocked' or 'failed', and
  * `onRetryClaim` runs it again. `ended` is whether the session-ended dialog is drawn over the page,
- * `confined` whether the set-up-only dialog is (story 1.11, D-17).
+ * `confined` whether the session must set up two-step verification first: the set-up-only dialog is
+ * drawn, except while the offer's own set-up is held (story 1.11, D-17; story 1.16, D-15).
  * The rest are the props `App` and the account menu are given (main.jsx's `Signed`).
  */
 export default function ProjectPage({

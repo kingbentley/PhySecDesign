@@ -22,6 +22,7 @@ Every line this story shows or logs. "Reused" lines are unchanged and already te
 | Setting's label in Detail | Two-step verification for everyone | New (D-11) |
 | Values | Required / Not required | New (D-11) |
 | Entry kind | Setting changed (story 1.15's `setting_changed`) | Reused |
+| Entry when a confirm that completed owed set-up ended a live session (D-19) | Signed out everywhere else; Detail: Every other session of this account ended. | Reused: story 1.6's `signed_out_elsewhere` (`shared/activity.ts`) |
 
 ## Users and the user detail (S-30; spec 3)
 
@@ -45,3 +46,9 @@ Every line this story shows or logs. "Reused" lines are unchanged and already te
 ## Route summary (spec 2)
 
 `settingsSignIn`: "Saves the session period, the invitation life, whether standard users may create projects and whether two-step verification is required for everyone, given the group's version; answers the group as stored and what changed." (New, declaration text only.)
+
+Three more summaries in `shared/routes.ts` changed in the whole-story review fixes. Ruled by the product owner on 2026-12-16 (review finding 9): they are text outside this file, so they are listed here, copied exactly as the code joins them (declaration text only).
+
+- `twoStepConfirm`: "Turns two-step verification on with the set-up's identifier and a current code; answers 10 recovery codes once. When two-step verification was required of the account, also ends its other sessions and gives this one a new cookie."
+- `accounts`: "The installation's accounts, live invitations and unused password reset links, for a signed-in administrator: each account's identifier, name, email, installation role, whether it is active, version, whether two-step verification is on, its two-step requirement, its own and in effect, last sign-in and number of projects; each invitation's link identifier, email, name, role, expiry, inviter, number of projects and whether two-step verification will be required; each reset link's link identifier, account, issuer and expiry; how many active administrators there are; whether it is required for everyone; at most 2,000 of each list, saying when more exist."
+- `accountDetail`: "One account, for a signed-in administrator: as in the accounts read, with each project it is a member of and its role there, the two-step requirement, whether it is required for everyone, and the account's unused password reset link."

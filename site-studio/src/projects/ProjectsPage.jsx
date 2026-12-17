@@ -30,7 +30,8 @@ import './projectsList.css';
 /**
  * The page. `account` is `{ name, role, accountId }` as the session shows it; `landing` whether this
  * page opened on a landing (D-5); `ended` whether the session-ended dialog is drawn over it, and
- * `confined` whether the set-up-only dialog is (story 1.11, D-17). The menu's props and
+ * `confined` whether the session must set up two-step verification first: the set-up-only dialog is
+ * drawn, except while the offer's own set-up is held (story 1.11, D-17; story 1.16, D-15). The menu's props and
  * `pendingOffer` are those `App` is given (main.jsx's `Signed`).
  */
 export default function ProjectsPage({

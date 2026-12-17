@@ -88,23 +88,35 @@ async function settingEntries(installed: Installed): Promise<ActivityEntry[]> {
   return (await entriesOf(installed)).filter((entry) => entry.kind === "setting_changed").reverse();
 }
 
-/** Every table's rows as text, without what a counted route's recorded use moves (story 1.6, D-1). */
-function stable(installed: Installed): Promise<string> {
+/**
+ * Each table's rows as text, by table name, without what a counted route's recorded use moves (story
+ * 1.6, D-1). The rows hold password hashes, token hashes and encrypted secrets, so a test compares two
+ * snapshots only through `changedTables`, which names tables and never prints a row.
+ */
+function stable(installed: Installed): Promise<Record<string, string>> {
   const moved: Record<string, string[]> = { [SESSIONS_TABLE]: ["last_used_at"], [SESSION_DETAILS_TABLE]: ["address", "city", "country"] };
   return runInDurableObject(installed.stub, (_instance, state) => {
     const tables = state.storage.sql
       .exec<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\' AND name NOT LIKE 'sqlite%' ORDER BY name`)
       .toArray();
-    return JSON.stringify(
+    return Object.fromEntries(
       tables.map(({ name }) => [
         name,
-        state.storage.sql
-          .exec(`SELECT * FROM "${name}"`)
-          .toArray()
-          .map((row) => Object.fromEntries(Object.entries(row).filter(([column]) => !(moved[name] ?? []).includes(column)))),
+        JSON.stringify(
+          state.storage.sql
+            .exec(`SELECT * FROM "${name}"`)
+            .toArray()
+            .map((row) => Object.fromEntries(Object.entries(row).filter(([column]) => !(moved[name] ?? []).includes(column)))),
+        ),
       ]),
     );
   });
+}
+
+/** The tables whose rows differ now from `before`; empty when nothing was written. A failure names tables only. */
+async function changedTables(installed: Installed, before: Record<string, string>): Promise<string[]> {
+  const after = await stable(installed);
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((name) => before[name] !== after[name]);
 }
 
 /** The deployment key's log lines written while `work` runs (the installation object shares this isolate). */
@@ -225,7 +237,7 @@ describe("Turn-on refusals (criterion 9; D-5)", { timeout: 120_000 }, () => {
         refusal("deployment_key_missing"),
       );
     }
-    expect(await stable(admin.installed)).toBe(before);
+    expect(await changedTables(admin.installed, before)).toEqual([]);
     expect(await stored(admin.installed)).toEqual({ version: 1, ...DEFAULTS, requireTwoStep: false });
   });
 
@@ -236,7 +248,7 @@ describe("Turn-on refusals (criterion 9; D-5)", { timeout: 120_000 }, () => {
     for (const env of [withKey(who.installed, other), withoutKey(who.installed)]) {
       expect(await save(who, { version: 1, ...DEFAULTS, sessionIdleMinutes: 480, requireTwoStep: true }, { env, secrets: [other] })).toEqual(refusal("deployment_key_mismatch"));
     }
-    expect(await stable(who.installed)).toBe(before);
+    expect(await changedTables(who.installed, before)).toEqual([]);
     // With the key its secrets were saved with, it is turned on.
     expect((await saveOk(who, { version: 1, ...DEFAULTS, requireTwoStep: true })).signIn).toEqual({ version: 2, ...DEFAULTS, requireTwoStep: true });
   });
@@ -246,7 +258,7 @@ describe("Turn-on refusals (criterion 9; D-5)", { timeout: 120_000 }, () => {
     const lee = await gateAccountOn(admin.installed, { email: "lee@acme.test", name: "Lee Admin", role: "administrator" });
     const before = await stable(admin.installed);
     expect(await save(lee, { version: 1, sessionIdleMinutes: 480, invitationDays: 2, standardUsersCreate: true, requireTwoStep: true })).toEqual(refusal("two_step_self_required"));
-    expect(await stable(admin.installed)).toBe(before);
+    expect(await changedTables(admin.installed, before)).toEqual([]);
     expect((await saveOk(admin, { version: 1, ...DEFAULTS, requireTwoStep: true })).signIn.requireTwoStep).toBe(true);
   });
 
@@ -267,7 +279,8 @@ describe("Turn-on refusals (criterion 9; D-5)", { timeout: 120_000 }, () => {
     await saveOk(who, { version: 1, ...DEFAULTS, requireTwoStep: true });
     const { value, lines } = await keyLines(() => save(who, { version: 2, ...DEFAULTS, requireTwoStep: false }, { env: withoutKey(who.installed) }));
     expect(value.body?.signIn).toEqual({ version: 3, ...DEFAULTS, requireTwoStep: false });
-    expect(lines).toEqual([]);
+    // A count, so a failure prints no log line.
+    expect(lines.length, "deployment_key log lines").toBe(0);
   });
 
   it("Routine save while on (review R1-3): with the key missing or mismatched, a save keeping it on changes the period, with one entry for the period", async () => {
@@ -309,7 +322,7 @@ describe("Stale and no change (criterion 10; D-2)", { timeout: 120_000 }, () => 
     for (const env of [admin.installed.env, withoutKey(admin.installed)]) {
       expect(await save(admin, { version: 1, ...DEFAULTS, requireTwoStep: true }, { env })).toEqual(refusal("settings_changed"));
     }
-    expect(await stable(admin.installed)).toBe(before);
+    expect(await changedTables(admin.installed, before)).toEqual([]);
   });
 
   it("No change: the stored four values, off or on, answer changes [] with no entry, no version raise and no key refusal", async () => {
@@ -317,11 +330,11 @@ describe("Stale and no change (criterion 10; D-2)", { timeout: 120_000 }, () => 
     const env = withoutKey(who.installed);
     let before = await stable(who.installed);
     expect(await saveOk(who, { version: 1, ...DEFAULTS, requireTwoStep: false }, { env })).toEqual({ signIn: { version: 1, ...DEFAULTS, requireTwoStep: false }, changes: [] });
-    expect(await stable(who.installed)).toBe(before);
+    expect(await changedTables(who.installed, before)).toEqual([]);
     await saveOk(who, { version: 1, ...DEFAULTS, requireTwoStep: true });
     before = await stable(who.installed);
     expect(await saveOk(who, { version: 2, ...DEFAULTS, requireTwoStep: true }, { env })).toEqual({ signIn: { version: 2, ...DEFAULTS, requireTwoStep: true }, changes: [] });
-    expect(await stable(who.installed)).toBe(before);
+    expect(await changedTables(who.installed, before)).toEqual([]);
   });
 });
 
@@ -334,7 +347,8 @@ describe("the field absent (reviews R2-2, R3-4)", { timeout: 120_000 }, () => {
     await saveOk(who, { version: 2, ...DEFAULTS, invitationDays: 2, requireTwoStep: true });
     const { value: on, lines: onLines } = await keyLines(() => saveOk(who, { version: 3, ...DEFAULTS }, { env }));
     expect(on).toEqual({ signIn: { version: 4, ...DEFAULTS, requireTwoStep: true }, changes: [{ setting: "invitation_days", from: 2, to: 7 }] });
-    expect([...offLines, ...onLines]).toEqual([]);
+    // A count, so a failure prints no log line.
+    expect(offLines.length + onLines.length, "deployment_key log lines").toBe(0);
   });
 
   it("The Worker's key goes to the object only when requireTwoStep is true", async () => {

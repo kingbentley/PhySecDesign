@@ -6,8 +6,9 @@ import { accountDetailReply, accountsReply } from "../shared/accounts";
 import type { ActivityEntry } from "../shared/activity";
 import { settingsReadReply } from "../shared/settings";
 import { normaliseSetupCode } from "../shared/setup";
+import { EMAIL_FREE_FAILURES, MARKER_MAX_AGE_MS, MARKER_MAX_AGE_SECONDS } from "../shared/signin";
 import { stepAt, totpAt } from "../server/auth/totp";
-import { sha256Hex } from "../server/auth/session";
+import { pendingCookieName, sha256Hex } from "../server/auth/session";
 import { toBase64 } from "../server/auth/password";
 import type { Env } from "../server/env";
 import { adminRecoveryAttemptInput, adminRecoveryUseInput } from "../server/installation/adminRecoveryStore";
@@ -15,8 +16,8 @@ import { SETUP_ONLY_ROUTES } from "../server/installation/gate";
 import type { Installation } from "../server/installation/Installation";
 import { INSTALLATION_SETTINGS_TABLE } from "../server/installation/settingsStore";
 import { USERS_TABLE } from "../server/installation/setupStore";
-import { ADDRESS_FAILURES_TABLE, EMAIL_FAILURES_TABLE, MARKER_FAILURES_TABLE, SESSIONS_TABLE } from "../server/installation/signInStore";
-import { ACCOUNT_CHECK_TICKETS_TABLE, RECOVERY_CODES_TABLE, TWO_STEP_TABLE } from "../server/installation/twoStepStore";
+import { ADDRESS_FAILURES_TABLE, EMAIL_FAILURES_TABLE, MARKER_FAILURES_TABLE, MARKER_FLOORS_TABLE, PENDING_TABLE, SESSIONS_TABLE, TICKETS_TABLE } from "../server/installation/signInStore";
+import { ACCOUNT_CHECK_TICKETS_TABLE, RECOVERY_CODES_TABLE, TWO_STEP_SETUPS_TABLE, TWO_STEP_TABLE } from "../server/installation/twoStepStore";
 import {
   TWO_STEP_RULE_INSTALLATION_SETTINGS_TABLE,
   TWO_STEP_RULE_TWO_STEP_TABLE,
@@ -27,6 +28,7 @@ import {
 import {
   GATE_PASSWORD,
   ORIGIN,
+  SECOND_STEP_PATH,
   TWO_STEP_CONFIRM_PATH,
   TWO_STEP_TURN_OFF_PATH,
   gateAccountOn,
@@ -60,6 +62,15 @@ async function answer(response: Response): Promise<Answer> {
   if (response.status === 200) return { status: 200, body: await response.json() };
   const refusal = await refusalOf(response, []);
   return { status: response.status, code: refusal.code };
+}
+
+/**
+ * Only a reply's status and refusal code, for a check that expects a refusal: a reply that comes back 200 when
+ * the gate is skipped could hold a link, a code, a key or a token, and a failed comparison prints what it compared.
+ */
+async function refused(response: Response): Promise<{ status: number; code?: string }> {
+  if (response.status === 200) return { status: 200 };
+  return { status: response.status, code: (await refusalOf(response, [])).code };
 }
 
 function rows(installed: Installed, query: string, ...bindings: SqlStorageValue[]): Promise<Record<string, SqlStorageValue>[]> {
@@ -162,13 +173,23 @@ async function detailOf(admin: GateBrowser, userId: string): Promise<Record<stri
   return read.body as Record<string, unknown>;
 }
 
-/** The sign-in failure counts, as text, for "counted nothing". */
-async function failureState(installed: Installed): Promise<string> {
-  return JSON.stringify([
-    await rows(installed, `SELECT * FROM ${EMAIL_FAILURES_TABLE} ORDER BY email_key`),
-    await rows(installed, `SELECT * FROM ${MARKER_FAILURES_TABLE} ORDER BY marker_id`),
-    await rows(installed, `SELECT * FROM ${ADDRESS_FAILURES_TABLE}`),
-  ]);
+/**
+ * The sign-in failure tables' rows as text, by table, for "counted nothing". The marker table's rows
+ * hold marker identifiers, so a test compares two states only through `failuresChanged`, which names
+ * tables and never prints a row.
+ */
+async function failureState(installed: Installed): Promise<Record<string, string>> {
+  return {
+    [EMAIL_FAILURES_TABLE]: JSON.stringify(await rows(installed, `SELECT * FROM ${EMAIL_FAILURES_TABLE} ORDER BY email_key`)),
+    [MARKER_FAILURES_TABLE]: JSON.stringify(await rows(installed, `SELECT * FROM ${MARKER_FAILURES_TABLE} ORDER BY marker_id`)),
+    [ADDRESS_FAILURES_TABLE]: JSON.stringify(await rows(installed, `SELECT * FROM ${ADDRESS_FAILURES_TABLE}`)),
+  };
+}
+
+/** The failure tables whose rows differ now from `before`; empty when nothing was counted. */
+async function failuresChanged(installed: Installed, before: Record<string, string>): Promise<string[]> {
+  const after = await failureState(installed);
+  return Object.keys(after).filter((table) => after[table] !== before[table]);
 }
 
 /** A password no one chose, made at run time. */
@@ -393,9 +414,9 @@ describe("the exact set under the setting (D-1, D-4; criteria 2, 3, 13)", { time
     for (const route of gated.filter((candidate) => !(SETUP_ONLY_ROUTES as readonly string[]).includes(candidate.id))) {
       const input = inputs[route.id]!;
       expect(checkInput(route.input, input).ok, `${route.id}'s input is valid`).toBe(true);
-      expect(await answer(await sent(cora, route, input)), route.id).toEqual({ status: 403, code: "two_step_setup_required" });
+      expect(await refused(await sent(cora, route, input)), route.id).toEqual({ status: 403, code: "two_step_setup_required" });
     }
-    expect(await failureState(ann.installed)).toBe(failuresBefore);
+    expect(await failuresChanged(ann.installed, failuresBefore)).toEqual([]);
     for (const id of SETUP_ONLY_ROUTES) {
       const route = ROUTE_LIST.find((candidate) => candidate.id === id)!;
       const outcome = await answer(await sent(cora, route, inputs[id]!));
@@ -414,7 +435,7 @@ describe("the exact set under the setting (D-1, D-4; criteria 2, 3, 13)", { time
     expect((await get(ann.installed.env, ROUTES.projects.path, { cookies: tess.cookies })).status).toBe(200);
     const [{ n: before }] = (await rows(ann.installed, `SELECT COUNT(*) AS n FROM ${SESSIONS_TABLE} WHERE user_id = ?`, tess.accountId)) as [{ n: number }];
     await setEveryone(ann.installed, true);
-    expect(await answer(await get(ann.installed.env, ROUTES.projects.path, { cookies: tess.cookies }))).toEqual({ status: 403, code: "two_step_setup_required" });
+    expect(await refused(await get(ann.installed.env, ROUTES.projects.path, { cookies: tess.cookies }))).toEqual({ status: 403, code: "two_step_setup_required" });
     expect(await sessionOf(ann.installed, tess.cookies)).toMatchObject({ signedIn: true, accountId: tess.accountId, twoStepSetupRequired: true });
     const [{ n: after }] = (await rows(ann.installed, `SELECT COUNT(*) AS n FROM ${SESSIONS_TABLE} WHERE user_id = ?`, tess.accountId)) as [{ n: number }];
     expect(Number(after)).toBe(Number(before));
@@ -433,7 +454,7 @@ describe("the exact set under the setting (D-1, D-4; criteria 2, 3, 13)", { time
     expect(await offerOf(ann.installed, tess.accountId)).toBe(0);
     const jar = jarFrom(signed);
     expect(await sessionOf(ann.installed, jar)).toMatchObject({ signedIn: true, twoStepSetupRequired: true });
-    expect(await answer(await get(ann.installed.env, ROUTES.account.path, { cookies: jar }))).toEqual({ status: 403, code: "two_step_setup_required" });
+    expect(await refused(await get(ann.installed.env, ROUTES.account.path, { cookies: jar }))).toEqual({ status: 403, code: "two_step_setup_required" });
   });
 
   it("Acceptance under the setting: the account and session are created, the session is confined, and the state read answers required (supports criterion 4)", async () => {
@@ -448,7 +469,7 @@ describe("the exact set under the setting (D-1, D-4; criteria 2, 3, 13)", { time
     expect(accepted.status, await accepted.clone().text()).toBe(200);
     const jar = jarFrom(accepted);
     expect(await sessionOf(ann.installed, jar)).toMatchObject({ signedIn: true, twoStepSetupRequired: true });
-    expect(await answer(await get(ann.installed.env, ROUTES.projects.path, { cookies: jar }))).toEqual({ status: 403, code: "two_step_setup_required" });
+    expect(await refused(await get(ann.installed.env, ROUTES.projects.path, { cookies: jar }))).toEqual({ status: 403, code: "two_step_setup_required" });
     expect(await stateOf(ann.installed, jar)).toMatchObject({ enabled: false, required: true });
   });
 
@@ -489,18 +510,32 @@ function tokenOf(cookies: Record<string, string>): string {
 
 const tokenHashOf = (cookies: Record<string, string>) => sha256Hex(tokenOf(cookies));
 
+const MARKER_COOKIE = /^__Host-ssd-m-[0-9a-f]{32}$/;
+
+/**
+ * Checks the cookies a confirm set: the marker's, with the session's before it when the token is new
+ * (D-19, D-21), each with the attributes a sign-in gives it. By name and attribute, never by value.
+ */
+function expectConfirmCookies(confirm: Response, atSignIn: Response, kinds: ("session" | "marker")[]): void {
+  const set = setCookiesOf(confirm);
+  expect(set.map((cookie) => (MARKER_COOKIE.test(cookie.name) ? "marker" : "session"))).toEqual(kinds);
+  const before = setCookiesOf(atSignIn);
+  for (const cookie of set) expect(cookie.attributes).toEqual(before.find((other) => other.name === cookie.name)!.attributes);
+  expect(set.at(-1)!.attributes).toEqual({ httponly: true, secure: true, samesite: "Lax", path: "/", "max-age": String(MARKER_MAX_AGE_SECONDS) });
+}
+
 /** Starts a set-up and confirms it, answering the confirm's reply as it came. */
 async function confirmedBy(installed: Installed, cookies: Record<string, string>): Promise<Response> {
   const started = await startedByRoutes(installed.env, cookies, GATE_PASSWORD);
   return post(installed.env, TWO_STEP_CONFIRM_PATH, { setupId: started.setupId, code: await totpAt(started.secret, stepAt(Date.now())) }, { cookies });
 }
 
-describe("other sessions and the confirming one's token when owed set-up is completed (D-19, extended 2026-12-16; criterion 14a)", { timeout: 600_000 }, () => {
+describe("other sessions and the confirming one's token when owed set-up is completed (D-19, extended 2026-12-16; D-21's marker cookie; criterion 14a)", { timeout: 600_000 }, () => {
   for (const source of ["the setting", "the account's own flag"] as const) {
     const bySetting = source === "the setting";
     const owe = (installed: Installed, accountId: string) => (bySetting ? setEveryone(installed, true) : setFlag(installed, accountId, true));
 
-    it(`Other sessions end, New token, owed by ${source}: the confirm ends the account's other sessions, gives the confirming one a new token in the cookie alone, and logs signed_out_elsewhere beside two_step_on`, async () => {
+    it(`Other sessions end, New token, owed by ${source}: the confirm ends the account's other sessions, gives the confirming one a new token and a fresh marker in the cookies alone, and logs signed_out_elsewhere beside two_step_on`, async () => {
       const ann = await annOf(bySetting ? "others-end" : "others-end-flag");
       const tess = await gateAccountOn(ann.installed, { email: "tess@acme.test", name: "Tess Standard" });
       // Y: a second sign-in with the password alone.
@@ -521,22 +556,21 @@ describe("other sessions and the confirming one's token when owed set-up is comp
       const fresh = tokenOf(jar);
       const old = tokenOf(tess.cookies);
       expect(fresh === old, "the same token").toBe(false);
-      // One cookie is set: the session's, with the attributes a sign-in gives it.
-      const set = setCookiesOf(response);
-      expect(set).toHaveLength(1);
-      const atSignIn = setCookiesOf(signedInY).find((cookie) => cookie.name === set[0]!.name);
-      expect(set[0]!.attributes).toEqual(atSignIn!.attributes);
+      // Two cookies are set: the session's and the marker's.
+      expectConfirmCookies(response, signedInY, ["session", "marker"]);
+      const marker = markerValueOf(jar);
+      expect(marker === markerValueOf(tess.cookies), "the same marker").toBe(false);
       // The body holds the recovery codes and nothing else.
       expect(Object.keys(JSON.parse(text) as object)).toEqual(["recoveryCodes"]);
-      for (const value of [fresh, old]) expect(text.includes(value), "a token in the reply body").toBe(false);
+      for (const value of [fresh, old, marker, marker.split(".")[2]!]) expect(text.includes(value), "a token or marker in the reply body").toBe(false);
 
       // The new token is admitted; the old one opens nothing.
       expect((await get(ann.installed.env, ROUTES.projects.path, { cookies: jar })).status).toBe(200);
       expect(await sessionOf(ann.installed, jar)).toMatchObject({ signedIn: true, twoStepSetupRequired: false });
-      expect(await answer(await get(ann.installed.env, ROUTES.projects.path, { cookies: tess.cookies }))).toEqual({ status: 401, code: "not_signed_in" });
+      expect(await refused(await get(ann.installed.env, ROUTES.projects.path, { cookies: tess.cookies }))).toEqual({ status: 401, code: "not_signed_in" });
       expect(await sessionOf(ann.installed, tess.cookies)).toMatchObject({ signedIn: false });
       // Y is signed out.
-      expect(await answer(await get(ann.installed.env, ROUTES.projects.path, { cookies: second }))).toEqual({ status: 401, code: "not_signed_in" });
+      expect(await refused(await get(ann.installed.env, ROUTES.projects.path, { cookies: second }))).toEqual({ status: 401, code: "not_signed_in" });
       expect(await sessionOf(ann.installed, second)).toMatchObject({ signedIn: false });
       // One session is left, with the confirming one's sign-in time and expiry: nothing was extended.
       expect(await rows(ann.installed, `SELECT signed_in_at, expires_at FROM ${SESSIONS_TABLE} WHERE user_id = ?`, tess.accountId)).toEqual(times);
@@ -552,7 +586,9 @@ describe("other sessions and the confirming one's token when owed set-up is comp
       expect(on[0]).toMatchObject({ actor: { id: tess.accountId, name: "Tess Standard", email: tess.email }, detail: {} });
       expect(elsewhere[0]).toEqual({ ...on[0], id: elsewhere[0]!.id, kind: "signed_out_elsewhere", detail: { sessionsEnded: true } });
       const log = JSON.stringify(entries);
-      for (const value of [fresh, old, await sha256Hex(fresh), await sha256Hex(old)]) expect(log.includes(value), "a token in the log").toBe(false);
+      for (const value of [fresh, old, await sha256Hex(fresh), await sha256Hex(old), marker, marker.split(".")[2]!]) {
+        expect(log.includes(value), "a token or marker in the log").toBe(false);
+      }
     });
 
     it(`No other session, owed by ${source}: the confirming session still gets a new token, and no signed_out_elsewhere entry is written, a session already dead not counting`, async () => {
@@ -571,20 +607,33 @@ describe("other sessions and the confirming one's token when owed set-up is comp
     });
   }
 
-  it("an account that did not owe set-up keeps its token and its other sessions when it turns two-step on: no cookie set, two_step_on the only entry", async () => {
+  it("an account that did not owe set-up keeps its token and its other sessions when it turns two-step on: the fresh marker the one cookie set, and in the cookie alone, two_step_on the only entry", async () => {
     const ann = await annOf("others-kept");
     const tess = await gateAccountOn(ann.installed, { email: "tess@acme.test", name: "Tess Standard" });
-    const second = await signedIn(ann.installed.env, tess.email, GATE_PASSWORD);
+    const signedInSecond = await signIn(ann.installed.env, tess.email, GATE_PASSWORD);
+    expect(signedInSecond.status).toBe(200);
+    const second = jarFrom(signedInSecond);
     const response = await confirmedBy(ann.installed, tess.cookies);
     expect(response.status).toBe(200);
-    expect(setCookiesOf(response)).toHaveLength(0);
-    for (const cookies of [tess.cookies, second]) {
+    expectConfirmCookies(response, signedInSecond, ["marker"]);
+    const text = await response.clone().text();
+    expect(Object.keys(JSON.parse(text) as object)).toEqual(["recoveryCodes"]);
+    const jar = jarFrom(response, tess.cookies);
+    expect(tokenOf(jar) === tokenOf(tess.cookies), "the same token").toBe(true);
+    const marker = markerValueOf(jar);
+    expect(marker === markerValueOf(tess.cookies), "the same marker").toBe(false);
+    for (const cookies of [jar, tess.cookies, second]) {
       expect((await get(ann.installed.env, ROUTES.projects.path, { cookies })).status).toBe(200);
       expect(await sessionOf(ann.installed, cookies)).toMatchObject({ signedIn: true, twoStepSetupRequired: false });
     }
     const entries = await entriesOf(ann.installed);
     expect(ofKind(entries, "two_step_on")).toHaveLength(1);
     expect(ofKind(entries, "signed_out_elsewhere")).toEqual([]);
+    const log = JSON.stringify(entries);
+    for (const value of [marker, marker.split(".")[2]!]) {
+      expect(text.includes(value), "a marker in the reply body").toBe(false);
+      expect(log.includes(value), "a marker in the log").toBe(false);
+    }
   });
 
   it("Owed midway: set-up started while not owed, the setting turned on before the code is sent; the confirm's own step decides, so the other session ends and the token is new", async () => {
@@ -609,16 +658,303 @@ describe("other sessions and the confirming one's token when owed set-up is comp
     await setEveryone(ann.installed, true);
     const started = await startedByRoutes(ann.installed.env, tess.cookies, GATE_PASSWORD);
     const sessions = () => rows(ann.installed, `SELECT token_hash FROM ${SESSIONS_TABLE} WHERE user_id = ? ORDER BY token_hash`, tess.accountId);
-    const before = await sessions();
-    expect(before).toHaveLength(2);
+    const before = JSON.stringify(await sessions());
+    expect(await rows(ann.installed, `SELECT 1 FROM ${SESSIONS_TABLE} WHERE user_id = ?`, tess.accountId)).toHaveLength(2);
     const response = await post(ann.installed.env, TWO_STEP_CONFIRM_PATH, { setupId: started.setupId, code: await wrongCodeLive(started.secret) }, { cookies: tess.cookies });
-    expect(setCookiesOf(response)).toHaveLength(0);
+    expect(setCookiesOf(response).length, "cookies set").toBe(0);
     expect((await answer(response)).code).toBe("two_step_code_wrong");
-    expect(await sessions()).toEqual(before);
+    expect(JSON.stringify(await sessions()) === before, "the same sessions").toBe(true);
     for (const cookies of [tess.cookies, second]) expect(await sessionOf(ann.installed, cookies)).toMatchObject({ signedIn: true, twoStepSetupRequired: true });
     const entries = await entriesOf(ann.installed);
     expect(ofKind(entries, "two_step_on")).toEqual([]);
     expect(ofKind(entries, "signed_out_elsewhere")).toEqual([]);
+  });
+});
+
+/** What a browser holds after its sign-in, without its session: the marker cookie alone. */
+function markerOf(cookies: Record<string, string>): Record<string, string> {
+  const found = Object.entries(cookies).filter(([name]) => MARKER_COOKIE.test(name));
+  expect(found.length, "marker cookies").toBe(1);
+  return Object.fromEntries(found);
+}
+
+const markerValueOf = (cookies: Record<string, string>) => Object.values(markerOf(cookies))[0]!;
+
+/** When a marker was issued: its expiry less its life. A time, not a secret. */
+const issuedAt = (cookies: Record<string, string>) => Number(markerValueOf(cookies).split(".")[3]) - MARKER_MAX_AGE_MS;
+
+const floorsOf = (installed: Installed) => rows(installed, `SELECT account_id, not_before FROM ${MARKER_FLOORS_TABLE} ORDER BY account_id`);
+
+/** One sign-in attempt counted through the store with these cookies, as a wrong password would be: "counted" or the refusal. */
+function attempted(installed: Installed, email: string, cookies: Record<string, string> = {}): Promise<string> {
+  return runInDurableObject(installed.stub, async (instance: Installation) => {
+    try {
+      await instance.signIn.attempt({ email, address: "unknown", cookies }, Date.now());
+      return "counted";
+    } catch (error) {
+      return (error as { code?: string }).code ?? "thrown";
+    }
+  });
+}
+
+/** Lengthens the wait already on the one waiting email to 15 minutes, so it outlasts the test on a slow machine. */
+const longWait = (installed: Installed) => exec(installed, `UPDATE ${EMAIL_FAILURES_TABLE} SET failures = 9 WHERE failures >= ?`, EMAIL_FREE_FAILURES);
+
+/** Puts the wait for other people's wrong attempts on `email`: without a marker it is refused from here on. */
+async function emailWaits(installed: Installed, email: string): Promise<void> {
+  for (let n = 0; n < EMAIL_FREE_FAILURES && (await attempted(installed, email)) === "counted"; n += 1);
+  await longWait(installed);
+  expect(await attempted(installed, email), "without a marker the email waits").toBe("signin_wait");
+}
+
+/** Someone with the password signs in with these cookies and tries wrong codes until refused: how many codes were checked. */
+async function codesChecked(installed: Installed, email: string, secret: Uint8Array, cookies: Record<string, string>): Promise<{ password: string; codes: number }> {
+  const first = await signIn(installed.env, email, GATE_PASSWORD, { cookies });
+  if (first.status !== 200) return { password: (await answer(first)).code!, codes: 0 };
+  const jar = jarFrom(first, cookies);
+  for (let codes = 1; codes <= 2 * EMAIL_FREE_FAILURES; codes += 1) {
+    const tried = await post(installed.env, SECOND_STEP_PATH, { method: "code", code: await wrongCodeLive(secret) }, { cookies: jar });
+    if ((await answer(tried)).code !== "second_step_code_wrong") return { password: "right", codes };
+  }
+  return { password: "right", codes: Infinity };
+}
+
+/** A sign-in counted with this marker and not completed, as while its password is being checked: its ticket. */
+function ticketWith(installed: Installed, email: string, marker: Record<string, string>): Promise<string> {
+  return runInDurableObject(installed.stub, async (instance: Installation) => (await instance.signIn.attempt({ email, address: "unknown", cookies: marker }, Date.now())).ticket);
+}
+
+/**
+ * A sign-in with this marker waiting for its second step while two-step is off, as one left from before
+ * two-step was turned off is: the browser's cookies. A `two_step` row is there only for the first step.
+ */
+async function pendingWith(who: GateBrowser, marker: Record<string, string>): Promise<Record<string, string>> {
+  await twoStepRowFor(who.installed, who.accountId);
+  const first = await signIn(who.installed.env, who.email, GATE_PASSWORD, { cookies: marker });
+  expect(first.status, "the first step").toBe(200);
+  await exec(who.installed, `DELETE FROM ${TWO_STEP_TABLE} WHERE account_id = ?`, who.accountId);
+  return jarFrom(first, marker);
+}
+
+/** The marker identifiers the account's tickets and pending second steps hold, in order. Compared as text or counted, never shown. */
+async function markersUnderWay(installed: Installed, accountId: string): Promise<SqlStorageValue[]> {
+  const held = [
+    ...(await rows(installed, `SELECT marker_id FROM ${TICKETS_TABLE} WHERE user_id = ? ORDER BY ticket`, accountId)),
+    ...(await rows(installed, `SELECT marker_id FROM ${PENDING_TABLE} WHERE user_id = ? ORDER BY token_hash`, accountId)),
+  ];
+  return held.map((row) => row.marker_id!);
+}
+
+const heldCount = (markers: SqlStorageValue[]) => ({ rows: markers.length, withMarker: markers.filter((marker) => marker !== null).length });
+
+describe("browser markers when two-step is turned on (D-21)", { timeout: 600_000 }, () => {
+  for (const owed of [true, false]) {
+    const what = owed ? "owed" : "not owed";
+    const slug = owed ? "owed" : "free";
+    /** Ann with two-step on, and Tess signed in with her password, owing set-up or not. */
+    const cast = async (name: string) => {
+      const ann = await annOf(`${name}-${slug}`);
+      const tess = await gateAccountOn(ann.installed, { email: "tess@acme.test", name: "Tess Standard" });
+      return { installed: ann.installed, tess, owe: () => setEveryone(ann.installed, owed) };
+    };
+    const confirmWith = async (tess: GateBrowser, setupId: string, code: string) =>
+      post(tess.installed.env, TWO_STEP_CONFIRM_PATH, { setupId, code }, { cookies: tess.cookies });
+    const liveCode = (secret: Uint8Array) => totpAt(secret, stepAt(Date.now()));
+
+    it(`Markers collected with the password alone, ${what}: each skips the email's wait before the confirm; after it none does, so none buys a guess at the code, and the confirming browser's fresh marker still skips the wait`, async () => {
+      const { installed, tess, owe } = await cast("markers");
+      const collected: Record<string, string>[] = [];
+      for (let n = 0; n < 3; n += 1) collected.push(markerOf(await signedIn(installed.env, tess.email, GATE_PASSWORD)));
+      const before = [...collected, markerOf(tess.cookies)];
+      expect(new Set(before.map(markerValueOf)).size, "different markers").toBe(4);
+      await owe();
+      // The control: with the email waiting, each of them skips the wait.
+      await emailWaits(installed, tess.email);
+      for (const marker of before) expect(await attempted(installed, tess.email, marker), "a marker before the confirm").toBe("counted");
+      expect(await floorsOf(installed)).toEqual([]);
+
+      const started = await startedByRoutes(installed.env, tess.cookies, GATE_PASSWORD);
+      const response = await confirmWith(tess, started.setupId, await liveCode(started.secret));
+      expect(response.status, "the confirm").toBe(200);
+      const fresh = markerOf(jarFrom(response, tess.cookies));
+
+      // Without a marker: the codes a password buys, then the wait, for the password too.
+      const bought = { password: "right", codes: EMAIL_FREE_FAILURES - 1 };
+      expect(await codesChecked(installed, tess.email, started.secret, {})).toEqual(bought);
+      await longWait(installed);
+      const none = { password: "signin_wait", codes: 0 };
+      expect(await codesChecked(installed, tess.email, started.secret, {})).toEqual(none);
+      for (const marker of before) expect(await codesChecked(installed, tess.email, started.secret, marker), "a marker from before the confirm").toEqual(none);
+      // The fresh one skips the wait, so the refusals above are the floor's.
+      expect(await codesChecked(installed, tess.email, started.secret, fresh), "the fresh marker").toEqual(bought);
+
+      // The floor is Tess's alone, and the fresh marker is issued at it, under an identifier of its own.
+      const floors = await floorsOf(installed);
+      expect(floors.map((row) => row.account_id)).toEqual([tess.accountId]);
+      expect(issuedAt(fresh)).toBe(Number(floors[0]!.not_before));
+      const markerIds = [...before, fresh].map((marker) => markerValueOf(marker).split(".")[2]);
+      expect(new Set(markerIds).size, "different marker identifiers").toBe(5);
+    });
+
+    it(`A refused confirm, ${what}: a wrong code, an expired set-up and a replaced one each set no cookie, leave the marker floor and the sign-ins under way as they were, and leave the earlier markers skipping the wait`, async () => {
+      const { installed, tess, owe } = await cast("markers-refused");
+      const other = markerOf(await signedIn(installed.env, tess.email, GATE_PASSWORD));
+      // A ticket and a pending second step under way, each holding the other browser's marker.
+      await pendingWith(tess, other);
+      await ticketWith(installed, tess.email, other);
+      const underWay = await markersUnderWay(installed, tess.accountId);
+      expect(heldCount(underWay)).toEqual({ rows: 2, withMarker: 2 });
+      await owe();
+      // An old floor, so "unchanged" is seen on a row as well.
+      await runInDurableObject(installed.stub, (instance: Installation) => void instance.signIn.setMarkerFloor(tess.accountId, 1));
+      const refusedAs = async (code: string, response: Response) => {
+        expect(setCookiesOf(response).length, `${code}: cookies set`).toBe(0);
+        expect((await answer(response)).code).toBe(code);
+        expect(await floorsOf(installed), code).toEqual([{ account_id: tess.accountId, not_before: 1 }]);
+        expect(JSON.stringify(await markersUnderWay(installed, tess.accountId)) === JSON.stringify(underWay), `${code}: the markers under way as they were`).toBe(true);
+      };
+      const first = await startedByRoutes(installed.env, tess.cookies, GATE_PASSWORD);
+      await refusedAs("two_step_code_wrong", await confirmWith(tess, first.setupId, await wrongCodeLive(first.secret)));
+      await exec(installed, `UPDATE ${TWO_STEP_SETUPS_TABLE} SET expires_at = ? WHERE account_id = ?`, Date.now() - 1, tess.accountId);
+      await refusedAs("two_step_setup_expired", await confirmWith(tess, first.setupId, await liveCode(first.secret)));
+      const replaced = await startedByRoutes(installed.env, tess.cookies, GATE_PASSWORD);
+      await startedByRoutes(installed.env, tess.cookies, GATE_PASSWORD);
+      await refusedAs("two_step_setup_expired", await confirmWith(tess, replaced.setupId, await liveCode(replaced.secret)));
+
+      await emailWaits(installed, tess.email);
+      for (const marker of [other, markerOf(tess.cookies)]) expect(await attempted(installed, tess.email, marker), "an earlier marker").toBe("counted");
+    });
+
+    it(`A floor already higher than the confirm's time, ${what}: it is kept, and the marker answered is issued at it, so it still skips the wait`, async () => {
+      const { installed, tess, owe } = await cast("markers-higher");
+      await owe();
+      const higher = Date.now() + 60 * 60_000;
+      await runInDurableObject(installed.stub, (instance: Installation) => void instance.signIn.setMarkerFloor(tess.accountId, higher));
+      const response = await confirmedBy(installed, tess.cookies);
+      expect(response.status, "the confirm").toBe(200);
+      const fresh = markerOf(jarFrom(response, tess.cookies));
+      expect(await floorsOf(installed)).toEqual([{ account_id: tess.accountId, not_before: higher }]);
+      expect(issuedAt(fresh)).toBe(higher);
+      await emailWaits(installed, tess.email);
+      expect(await attempted(installed, tess.email, markerOf(tess.cookies)), "the marker from before").toBe("signin_wait");
+      expect(await attempted(installed, tess.email, fresh), "the fresh marker").toBe("counted");
+    });
+
+    it(`A confirm whose step fails after the floor is set, ${what}: the floor, the sessions, two-step, the sign-ins under way and the earlier markers are as they were`, async () => {
+      const { installed, tess, owe } = await cast("markers-rollback");
+      const other = markerOf(await signedIn(installed.env, tess.email, GATE_PASSWORD));
+      await pendingWith(tess, other);
+      await ticketWith(installed, tess.email, other);
+      const underWay = await markersUnderWay(installed, tess.accountId);
+      expect(heldCount(underWay)).toEqual({ rows: 2, withMarker: 2 });
+      await owe();
+      const started = await startedByRoutes(installed.env, tess.cookies, GATE_PASSWORD);
+      // The floor's own write goes through, then the step throws.
+      const written = await runInDurableObject(installed.stub, async (instance: Installation) => {
+        const { signIn } = instance;
+        const original = signIn.setMarkerFloor.bind(signIn);
+        let calls = 0;
+        signIn.setMarkerFloor = (accountId, at) => {
+          original(accountId, at);
+          calls += 1;
+          throw new Error("made to fail after the floor");
+        };
+        try {
+          const gate = gateInputFor("twoStepConfirm", tess.cookies);
+          const { DEPLOYMENT_KEY: deploymentKey } = installed.env;
+          const input = { gate, setupId: started.setupId, code: await liveCode(started.secret), deploymentKey };
+          const failed = await instance.twoStep.confirmTwoStep(input, ["twoStepConfirm"], Date.now()).then(
+            () => false,
+            () => true,
+          );
+          return { calls, failed };
+        } finally {
+          signIn.setMarkerFloor = original;
+        }
+      });
+      expect(written).toEqual({ calls: 1, failed: true });
+      expect(JSON.stringify(await markersUnderWay(installed, tess.accountId)) === JSON.stringify(underWay), "the markers under way as they were").toBe(true);
+      expect(await floorsOf(installed)).toEqual([]);
+      expect(await rows(installed, `SELECT 1 FROM ${TWO_STEP_TABLE} WHERE account_id = ?`, tess.accountId)).toHaveLength(0);
+      expect(await rows(installed, `SELECT 1 FROM ${SESSIONS_TABLE} WHERE user_id = ?`, tess.accountId)).toHaveLength(2);
+      await emailWaits(installed, tess.email);
+      expect(await attempted(installed, tess.email, markerOf(tess.cookies)), "the marker from before").toBe("counted");
+    });
+
+    it(`Confirms at once, ${what}: of three sent together exactly one turns two-step on, and only it sets cookies`, async () => {
+      const { installed, tess, owe } = await cast("markers-at-once");
+      await owe();
+      const started = await startedByRoutes(installed.env, tess.cookies, GATE_PASSWORD);
+      const code = await liveCode(started.secret);
+      const replies = await Promise.all([1, 2, 3].map(() => confirmWith(tess, started.setupId, code)));
+      const won = replies.filter((reply) => reply.status === 200);
+      expect(won).toHaveLength(1);
+      expect(setCookiesOf(won[0]!).length, "the winner's cookies").toBe(owed ? 2 : 1);
+      for (const reply of replies.filter((other) => other.status !== 200)) {
+        expect(setCookiesOf(reply).length, "a refused confirm's cookies").toBe(0);
+        // Refused by the step it lost to, or, once an owed confirm replaced the token, by the gate.
+        expect(["two_step_already_on", ...(owed ? ["not_signed_in"] : [])]).toContain((await answer(reply)).code);
+      }
+      const floors = await floorsOf(installed);
+      expect(floors).toHaveLength(1);
+      expect(issuedAt(jarFrom(won[0]!, tess.cookies))).toBe(Number(floors[0]!.not_before));
+      expect(ofKind(await entriesOf(installed), "two_step_on")).toHaveLength(1);
+    });
+  }
+
+  it("Sign-ins under way across a confirm that was not owed: a ticket and a pending second step, each holding a different earlier marker, both go on without it, and their wrong codes count against the email together: 5 are checked in all, not 4 for each marker", async () => {
+    const ann = await annOf("markers-under-way");
+    const { installed } = ann;
+    const tess = await gateAccountOn(installed, { email: "tess@acme.test", name: "Tess Standard" });
+    const [a, b] = [markerOf(await signedIn(installed.env, tess.email, GATE_PASSWORD)), markerOf(await signedIn(installed.env, tess.email, GATE_PASSWORD))];
+    const pending = await pendingWith(tess, a);
+    const ticket = await ticketWith(installed, tess.email, b);
+    const before = await markersUnderWay(installed, tess.accountId);
+    expect(heldCount(before)).toEqual({ rows: 2, withMarker: 2 });
+    expect(before[0] === before[1], "the same marker").toBe(false);
+
+    const on = await turnedOnByRoutes(installed.env, tess.cookies, GATE_PASSWORD);
+    expect(heldCount(await markersUnderWay(installed, tess.accountId))).toEqual({ rows: 2, withMarker: 0 });
+
+    // The ticket's password turns out right: the sign-in goes on to its second step.
+    const completed = await runInDurableObject(installed.stub, (instance: Installation) => instance.signIn.complete(ticket, "success", Date.now()));
+    if (completed.kind !== "pending") throw new Error("The ticket did not go on to a second step.");
+    const fromTicket = { [pendingCookieName(completed.identifier)]: completed.pendingToken };
+    const tried = async (cookies: Record<string, string>) =>
+      (await answer(await post(installed.env, SECOND_STEP_PATH, { method: "code", code: await wrongCodeLive(on.secret) }, { cookies }))).code;
+    // Turn about. The set-up's right password cleared the email's count, the two first steps' failures
+    // with it, so the email has all 5 of its free failures left: the fifth code is checked and starts the
+    // wait, and the sixth is refused unchecked. (Without a sign-in under way it is 4: the first step of
+    // the sign-in that follows the confirm is itself one of the 5.)
+    const replies: (string | undefined)[] = [];
+    for (let n = 0; n < 3; n += 1) replies.push(await tried(pending), await tried(fromTicket));
+    expect(replies).toEqual([...Array<string>(4).fill("second_step_code_wrong"), "signin_wait", "signin_wait"]);
+    expect(await rows(installed, `SELECT failures FROM ${EMAIL_FAILURES_TABLE}`), "the email's count: the codes checked").toEqual([{ failures: EMAIL_FREE_FAILURES }]);
+    // Each marker's own count stays at its first step's one failure.
+    expect(await rows(installed, `SELECT failures FROM ${MARKER_FAILURES_TABLE}`), "the markers' counts").toEqual([{ failures: 1 }, { failures: 1 }]);
+  });
+
+  it("Honest sign-ins under way across a confirm that was not owed: the pending second step completes with a code from the app and the ticket with a recovery code, each browser getting a new marker", async () => {
+    const ann = await annOf("markers-honest");
+    const { installed } = ann;
+    const tess = await gateAccountOn(installed, { email: "tess@acme.test", name: "Tess Standard" });
+    const [a, b] = [markerOf(await signedIn(installed.env, tess.email, GATE_PASSWORD)), markerOf(await signedIn(installed.env, tess.email, GATE_PASSWORD))];
+    const pending = await pendingWith(tess, a);
+    const ticket = await ticketWith(installed, tess.email, b);
+    const on = await turnedOnByRoutes(installed.env, tess.cookies, GATE_PASSWORD);
+    const completed = await runInDurableObject(installed.stub, (instance: Installation) => instance.signIn.complete(ticket, "success", Date.now()));
+    if (completed.kind !== "pending") throw new Error("The ticket did not go on to a second step.");
+    const fromTicket = { ...b, [pendingCookieName(completed.identifier)]: completed.pendingToken };
+
+    const withCode = await post(installed.env, SECOND_STEP_PATH, { method: "code", code: await on.codes.next() }, { cookies: pending });
+    expect(withCode.status, "the pending second step").toBe(200);
+    const withRecovery = await post(installed.env, SECOND_STEP_PATH, { method: "recovery", code: on.recoveryCodes[0]! }, { cookies: fromTicket });
+    expect(withRecovery.status, "the ticket's second step").toBe(200);
+    const markerIdOf = (cookies: Record<string, string>) => markerValueOf(cookies).split(".")[2];
+    for (const [old, jar] of [[a, jarFrom(withCode, pending)], [b, jarFrom(withRecovery, fromTicket)]] as const) {
+      expect(await sessionOf(installed, jar)).toMatchObject({ signedIn: true });
+      expect(markerIdOf(jar) === markerIdOf(old), "the old marker's identifier").toBe(false);
+    }
   });
 });
 
@@ -635,7 +971,7 @@ describe("turning off while required for everyone (criterion 7)", { timeout: 600
     await setEveryone(ann.installed, true);
     const failuresBefore = await failureState(ann.installed);
     for (const password of [GATE_PASSWORD, runtimePassword()]) {
-      expect(await answer(await post(ann.installed.env, TWO_STEP_TURN_OFF_PATH, { password }, { cookies: tess.cookies }))).toEqual({ status: 409, code: "two_step_required" });
+      expect(await refused(await post(ann.installed.env, TWO_STEP_TURN_OFF_PATH, { password }, { cookies: tess.cookies }))).toEqual({ status: 409, code: "two_step_required" });
     }
     const check = await runInDurableObject(ann.installed.stub, async (instance: Installation) => {
       try {
@@ -655,8 +991,9 @@ describe("turning off while required for everyone (criterion 7)", { timeout: 600
       }
     });
     expect(completion).toBe("two_step_required");
-    expect(await failureState(ann.installed)).toBe(failuresBefore);
-    expect(await rows(ann.installed, `SELECT ticket FROM ${ACCOUNT_CHECK_TICKETS_TABLE} WHERE ticket = ?`, ticket)).toHaveLength(1);
+    expect(await failuresChanged(ann.installed, failuresBefore)).toEqual([]);
+    // A count, so a failure prints no ticket.
+    expect((await rows(ann.installed, `SELECT ticket FROM ${ACCOUNT_CHECK_TICKETS_TABLE} WHERE ticket = ?`, ticket)).length, "the ticket's rows").toBe(1);
     expect(await rows(ann.installed, `SELECT 1 FROM ${TWO_STEP_TABLE} WHERE account_id = ?`, tess.accountId)).toHaveLength(1);
     const [{ n: codes }] = (await rows(ann.installed, `SELECT COUNT(*) AS n FROM ${RECOVERY_CODES_TABLE} WHERE account_id = ?`, tess.accountId)) as [{ n: number }];
     expect(Number(codes)).toBe(10);
@@ -675,7 +1012,7 @@ describe("an administrator's reset under the setting (criterion 8)", { timeout: 
     expect(done.status, JSON.stringify(done)).toBe(200);
     expect(accountDetailReply.safeParse(done.body).success).toBe(true);
     expect(done.body).toMatchObject({ twoStep: false, twoStepRequired: false, twoStepRequiredEffective: true, requireTwoStepForEveryone: true });
-    expect(await answer(await get(ann.installed.env, ROUTES.projects.path, { cookies: tess.cookies }))).toEqual({ status: 403, code: "two_step_setup_required" });
+    expect(await refused(await get(ann.installed.env, ROUTES.projects.path, { cookies: tess.cookies }))).toEqual({ status: 403, code: "two_step_setup_required" });
     const signed = await signIn(ann.installed.env, tess.email, GATE_PASSWORD);
     expect(signed.status).toBe(200);
     expect(await signed.json()).toEqual({ name: "Tess Standard" });
@@ -700,7 +1037,7 @@ describe("recovery under the setting (D-6; criterion 13)", { timeout: 600_000 },
     const jar = jarFrom(signed);
     expect(await sessionOf(ann.installed, jar)).toMatchObject({ signedIn: true, twoStepSetupRequired: true });
     for (const path of [ROUTES.settings.path, ROUTES.accounts.path]) {
-      expect(await answer(await get(ann.installed.env, path, { cookies: jar })), path).toEqual({ status: 403, code: "two_step_setup_required" });
+      expect(await refused(await get(ann.installed.env, path, { cookies: jar })), path).toEqual({ status: 403, code: "two_step_setup_required" });
     }
   });
 });
@@ -712,14 +1049,14 @@ describe("turning the setting off (D-9; criterion 12)", { timeout: 600_000 }, ()
     const ben = await gateAccountOn(ann.installed, { email: "ben@acme.test", name: "Ben Flagged" });
     await setFlag(ann.installed, ben.accountId, true);
     await setEveryone(ann.installed, true);
-    for (const who of [amy, ben]) expect(await answer(await get(ann.installed.env, ROUTES.projects.path, { cookies: who.cookies }))).toEqual({ status: 403, code: "two_step_setup_required" });
+    for (const who of [amy, ben]) expect(await refused(await get(ann.installed.env, ROUTES.projects.path, { cookies: who.cookies }))).toEqual({ status: 403, code: "two_step_setup_required" });
     // Amy is mid set-up.
     const started = await startedByRoutes(ann.installed.env, amy.cookies, GATE_PASSWORD);
 
     await setEveryone(ann.installed, false);
     expect((await get(ann.installed.env, ROUTES.projects.path, { cookies: amy.cookies })).status).toBe(200);
     expect(await sessionOf(ann.installed, amy.cookies)).toMatchObject({ twoStepSetupRequired: false });
-    expect(await answer(await get(ann.installed.env, ROUTES.projects.path, { cookies: ben.cookies }))).toEqual({ status: 403, code: "two_step_setup_required" });
+    expect(await refused(await get(ann.installed.env, ROUTES.projects.path, { cookies: ben.cookies }))).toEqual({ status: 403, code: "two_step_setup_required" });
     expect(await sessionOf(ann.installed, ben.cookies)).toMatchObject({ twoStepSetupRequired: true });
     // Amy's set-up under way still confirms.
     const confirmed = await post(ann.installed.env, TWO_STEP_CONFIRM_PATH, { setupId: started.setupId, code: await totpAt(started.secret, stepAt(Date.now())) }, { cookies: amy.cookies });

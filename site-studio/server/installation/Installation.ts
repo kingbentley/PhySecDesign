@@ -1115,8 +1115,9 @@ export class Installation extends ObjectBase<Env> {
       },
     });
 
-    // Confirms a set-up with a current code (not counted); answers the recovery codes once, and the
-    // session's new token when the account owed set-up (story 1.16, D-19).
+    // Confirms a set-up with a current code (not counted); answers the recovery codes once, the
+    // session's new token when the account owed set-up (story 1.16, D-19), and a fresh marker, the
+    // account's marker floor set (D-21). Never retried after a bare reset.
     this.ops.set("confirmTwoStep", {
       run: (raw): Promise<TwoStepConfirmed> => {
         const input = parseOperationInput(confirmTwoStepInput, raw);

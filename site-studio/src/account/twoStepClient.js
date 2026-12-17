@@ -287,15 +287,19 @@ export function startTwoStep(input, fetcher = fetch, { timeoutMs = PASSWORD_TIME
 
 /**
  * Confirms a set-up with `{ setupId, code }`; resolves as `codesOutcome` does. A reply that is lost,
- * times out, or is a success without the codes carries `noAnswer: true` besides its kind and message:
- * the confirm may have been done, and a set-up that was owed gives the session a new cookie (story
- * 1.16, D-19), so the page reads the session once more.
+ * times out, is a success without the codes, is `internal_error`, or is a 5xx with no known refusal
+ * code carries `noAnswer: true` besides its kind and message: the confirm may have been done, and a
+ * set-up that was owed gives the session a new cookie (story 1.16, D-19), so the page reads the
+ * session once more. A known refusal (any status, a busy or updating reply too) does not carry it.
  */
 export async function confirmTwoStep(input, fetcher = fetch, { timeoutMs = CONFIRM_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
   const reply = await postJson(fetcher, CONFIRM_URL, JSON.stringify(input), { timeoutMs, loadHeaders });
   if (reply === NO_ANSWER) return { ...NO_ANSWER_OUTCOME, noAnswer: true };
   const outcome = codesOutcome(reply.status, reply.body, reply.retryAfter);
   if (reply.status >= 200 && reply.status < 300 && outcome.kind !== 'codes') return { ...outcome, noAnswer: true };
+  const { code } = refusalOf(reply.body);
+  const known = typeof code === 'string' && Object.prototype.hasOwnProperty.call(REFUSALS, code);
+  if (code === 'internal_error' || (reply.status >= 500 && !known)) return { ...outcome, noAnswer: true };
   return outcome;
 }
 

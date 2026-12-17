@@ -17,9 +17,10 @@ import '../account/account.css';
 // app started (`invitationAddress.js`) and is kept in memory only; with none, the page asks to open
 // the link again. A secret not shaped as the server issues them gets the "no longer works" message
 // without a request (review finding 11). After a successful accept the page reads the two-step
-// state and, when two-step verification is available, offers to set it up in place (story 1.5,
-// CAP-8, D-11); skipping, finishing, or no offer loads the app in a fresh document (D-2), signed in
-// as the new account.
+// state and, when two-step verification is available and not required of the account (by its own flag
+// or the installation's setting, story 1.16), offers to set it up in place (story 1.5, CAP-8, D-11);
+// skipping, finishing, or no offer (a required account meets the set-up-only dialog in the app) loads
+// the app in a fresh document (D-2), signed in as the new account.
 
 /** A refusal's message as the unusable view shows it: its first sentence as the heading, the rest below. */
 function headingAndDetail(message) {

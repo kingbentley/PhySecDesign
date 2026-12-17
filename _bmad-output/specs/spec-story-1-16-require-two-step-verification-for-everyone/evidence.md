@@ -2,7 +2,7 @@
 
 This file records the runs that show each criterion of `acceptance-trace.md` met, for the code at commit `9560fa4` (builds 1 to 4 merged on the local branch `story/1.16`), on 2026-12-16. It was written from the logs of the build session's runs and from the test files themselves. No test was run to write it. Models: implementer Sonnet 5.5, build session Opus 5.5.
 
-Every row in "Criteria" is for commit `9560fa4`. The logs, the Playwright trace and the manual script were kept in a temporary folder outside the repository and are not kept in it.
+Every row in "Criteria" is for commit `9560fa4`. The logs, the Playwright trace and the manual script were kept in a temporary folder outside the repository and are not kept in it. The last section, "Whole-story review fixes (2026-12-16)", is about the fixes made after the whole-story review of `3bac743`. Every run and result above it stays as it was for `9560fa4`; none is repeated or changed by that section.
 
 Paths are relative to `site-studio/`. "S" is `server-tests/`, "U" is `tests/`, "B" is `browser-tests/`. Test titles are copied from the files and cut only at the end with "…". No password, code, recovery code, key, cookie value, secret, token or invitation link is written here.
 
@@ -35,7 +35,7 @@ npx playwright test --config browser-tests/playwright.config.mjs --project=<proj
   --output <folder under the system temp directory>
 ```
 
-The spec names eight of these files; `two-step` and `session-use` were added because build 4 changed tests there. Cases per file, the same in both projects: account 27, activity 39, administration 13, invitation 29, session-use 27, settings 22, two-step 20, two-step-everyone 25, two-step-required 38, user-detail-security 21 (261 in all).
+The spec names eight of these files. `session-use` was added because build 4 changed tests there. `two-step` was run too, although no commit of this story touches `browser-tests/two-step.spec.mjs`; the records do not say why it was added. Cases per file, the same in both projects: account 27, activity 39, administration 13, invitation 29, session-use 27, settings 22, two-step 20, two-step-everyone 25, two-step-required 38, user-detail-security 21 (261 in all).
 
 Skipped in `webkit-iphone`: two cases of `activity.spec.mjs` ("Part of a date…" and "Clear after part of a date…"), both written for Chromium only. Neither is this story's.
 
@@ -50,7 +50,7 @@ C5 failed one case: `session-use.spec.mjs`, "Set-up elsewhere (story 1.16, rulin
 - **Where it failed.** At the first `openApp` of the test (`session-use.spec.mjs` line 147, called from line 740): `account-name` was not found within 10 s. The failure screenshot's page holds one alert, "The projects page could not be loaded". The test never reached the step it checks.
 - **Cause, from the trace.** The trace's console has `Failed to load resource: net::ERR_NO_BUFFER_SPACE` for `/assets/setup-*.js`. Its network record shows that file requested once with no response (status -1). `ProjectsPage-*.js` and its stylesheet were requested, loaded (200) and then requested again with `?retry=1` (200 again), which is the page's one retry. `setup-*.js` was not requested again.
 - **What the page's retry does.** `src/main.jsx`, `retryPage` (lines 160 to 177): it loads the page's own stylesheets again with `?retry=1`, and every other stylesheet that had failed (lines 162 to 169), imports the page's chunk again, and if that fails imports the page's own address with `?retry=1`. It does not ask again for any other script chunk. So it did not recover when a script chunk other than the page's own had failed. That code is not changed by this story.
-- **Known limit.** This is the machine limit recorded as story 1.5 row 45 of `accepted-limits.md` (line 239) and `deferred-work.md` row 375 (the workstation's socket layer under load). A proposed update to both is in "Proposed dated lines".
+- **Known limit.** This is the machine limit recorded as story 1.5 row 45 of `accepted-limits.md` and `deferred-work.md` row 375 (the workstation's socket layer under load). An update to both was applied on 2026-12-16; it is in "Proposed dated lines".
 - **Rerun (C7).** The file alone in Chromium: 27 passed, including this case. No code or test was changed between C5 and C7.
 - **"Key refusals" watch.** `two-step-everyone.spec.mjs` "Key refusals (criterion 9)…" passed in both projects in this run. Its failure in build 4 ("Settings" heading not found) has the same symptom a failed chunk gives, but no trace of that failure remains, so its cause is unproven. This build's one failure is a different case and has a traced cause.
 
@@ -74,9 +74,9 @@ Reading the table. "Chromium" and "WebKit iPhone" show the result in the logs fo
 | 12 | Turning it off frees accounts without their own flag; accounts with it stay confined; set-ups under way stay usable | S `two-step-everyone.test.ts`: "Turning off: an account without its own flag is admitted from its next request and its set-up under way still confirms; an account with its flag stays confined" asserts both outcomes, the session read for each, and that the set-up under way confirms.<br>B `two-step-everyone.spec.mjs`: "Turning off (supports 12): a confined account's dialog closes at the session read once the setting is turned off and the window regains focus" asserts the dialog goes and focus is on the Projects heading | C3, C8; C5, C6 | n/a; ok | n/a; ok | Met. The browser case shows the release only; the stay-confined and set-up-under-way parts are shown by the server test. The focus event is dispatched by the test. |
 | 13 | A confined administrator cannot reach Settings; recovery leaves the setting and the recovered administrator owes set-up | S `two-step-everyone.test.ts`: "Exact set…" (its last lines: a confined administrator refused on `settings`, `settingsSignIn` and `accounts`, the setting still on); "Recovery under the setting: the setting is unchanged, the recovered administrator's sign-in is confined, and no offer is answered" asserts the stored setting, the offer flag, a confined session and 403 on Settings and Users | C3, C8 | n/a | n/a | Met on the server. No test is titled "Confined administrator"; see the differences section. No browser case. |
 | 14 | One rule in six places: each place answers the same for flag x setting x two-step | S `two-step-everyone.test.ts`: "flag 0/1 x setting 0/1 x two_step row yes/no: the gate, the session read, the state read, Users and detail, takeNotices and both offer CASEs answer the one rule" asserts, for all eight combinations, the gate (`projects`), the session read, the state read, the Users entry and the detail, the offer after `takeNotices`, after a reset link's use and after recovery.<br>Also "names the tables the fragments read as the stores do, and exports the two fragments over a users alias" | C3, C8 | n/a | n/a | Met. The invitation list's own fragment is checked by "Users read fields" (setting off and on), not across the flag combinations, since an invitation has no flag. |
-| 14a | Completing owed set-up ends the other sessions, gives the confirming session a new token (cookie only) and writes one `signed_out_elsewhere` entry when it ended a live session | S `two-step-everyone.test.ts`: "Other sessions end, New token, owed by the setting: the confirm ends the account's other sessions, gives the confirming one a new token in the cookie alone, and logs signed_out_elsewh…" and the same "owed by the account's own flag" assert one `Set-Cookie` with the sign-in's attributes, a body of recovery codes only with no token, the new token admitted, the old one and the other session `not_signed_in`, sign-in and expiry times unchanged, one `signed_out_elsewhere` entry equal to the `two_step_on` entry except for its id, kind and detail, and no token or token hash in the log.<br>"No other session, owed by …" (two cases): new token, no `signed_out_elsewhere` entry.<br>"an account that did not owe set-up keeps its token and its other sessions…"; "Owed midway: …"; "A refused confirm changes nothing: …".<br>B `two-step-required.spec.mjs`: "New token (story 1.16, D-19), a read sent before the confirm: …" and "…, a read sent during the confirm: …" assert the cookie value changes, a held read answered signed out on the old cookie is ignored, the codes stay, and the page goes on signed in.<br>B `two-step-everyone.spec.mjs`: "Set up, then free (D-19, ruling 4): completing set-up in the dialog closes it; another tab of the same browser shares the new cookie, closes its own dialog and keeps working; only the session in anoth…" turns the setting on through the API, completes owed set-up in the dialog, and asserts that the first tab's dialog closes, a second tab of the same browser closes its dialog, shows no session-ended dialog and its next projects request answers 200, and that the session in a separate browser context meets the session-ended dialog.<br>Build 4's rulings of 2026-12-16 (new token and the other tabs):<br>B `session-use.spec.mjs` "Set-up post (story 1.16, ruling 1)…": `session-changed` is posted once when a My account set-up's confirm answers with the codes, and not after a confirm refused (a mocked 403) or one with no answer (aborted).<br>"Set-up elsewhere (story 1.16, ruling 1)…": a second tab's session read, sent on the old cookie and answered signed out, does not show its session-ended dialog when the first tab completes owed set-up (the account's own flag); the tab reads again and its set-up dialog closes. It failed in C5 (the chunk failure above) and passed in C7 and in WebKit.<br>B `two-step-required.spec.mjs` "Read across the confirm (story 1.16, ruling 2)…" (My account, offer): a read sent before the confirm and answered signed out on the old cookie after it leaves the codes shown, keeps the new cookie and the page signed in.<br>"Read during the confirm (story 1.16, ruling 3)…" (dialog, My account, offer): reads sent during the confirm, answered signed out by the test, leave the set-up and then its codes, and the session is read again after the confirm settles.<br>"Refusal during the confirm (story 1.16, ruling 3), My account…": a request refused `not_signed_in` while the confirm is held sends no session read until the confirm settles, and no session-ended dialog follows.<br>"Session really ended (story 1.16, ruling 3), …" (nine cases: three places, confirm refused, no answer, no answer and no read): the session ends while the confirm is in flight, and the session-ended dialog opens once it settles (the sign-in page in the offer) | C3, C8; C5, C6 (C7 for "Set-up elsewhere") | n/a; ok (all), except "Set-up elsewhere": failed in C5, ok in C7 | n/a; ok (all) | Met. In "New token", "Set-up elsewhere" and the "Read across/during", "Refusal" and "Session really ended" cases, the account owes set-up through its own flag, not the setting ("Set-up post" owes nothing); "Set up, then free" and the server tests use the setting, and the server tests run both sources. The `signed_out_elsewhere` entry is shown by server tests only; the browser cases do not read the log. |
+| 14a | Completing owed set-up ends the other sessions, gives the confirming session a new token (cookie only) and writes one `signed_out_elsewhere` entry when it ended a live session | S `two-step-everyone.test.ts`: "Other sessions end, New token, owed by the setting: the confirm ends the account's other sessions, gives the confirming one a new token in the cookie alone, and logs signed_out_elsewh…" and the same "owed by the account's own flag" assert one `Set-Cookie` with the sign-in's attributes, a body of recovery codes only with no token, the new token admitted, the old one and the other session `not_signed_in`, sign-in and expiry times unchanged, one `signed_out_elsewhere` entry equal to the `two_step_on` entry except for its id, kind and detail, and no token or token hash in the log.<br>"No other session, owed by …" (two cases): new token, no `signed_out_elsewhere` entry.<br>"an account that did not owe set-up keeps its token and its other sessions…"; "Owed midway: …"; "A refused confirm changes nothing: …".<br>B `two-step-required.spec.mjs`: "New token (story 1.16, D-19), a read sent before the confirm: …" and "…, a read sent during the confirm: …" assert the cookie value changes, a held read answered signed out on the old cookie is ignored, the codes stay, and the page goes on signed in.<br>B `two-step-everyone.spec.mjs`: "Set up, then free (D-19, ruling 4): completing set-up in the dialog closes it; another tab of the same browser shares the new cookie, closes its own dialog and keeps working; only the session in anoth…" turns the setting on through the API, completes owed set-up in the dialog, and asserts that the first tab's dialog closes, a second tab of the same browser closes its dialog, shows no session-ended dialog and its next projects request answers 200, and that the session in a separate browser context meets the session-ended dialog.<br>Build 4's rulings of 2026-12-16 (new token and the other tabs):<br>B `session-use.spec.mjs` "Set-up post (story 1.16, ruling 1)…": `session-changed` is posted once when a My account set-up's confirm answers with the codes, and not after a confirm refused (a mocked 403) or one with no answer (aborted).<br>"Set-up elsewhere (story 1.16, ruling 1)…": a second tab's session read, sent on the old cookie and answered signed out, does not show its session-ended dialog when the first tab completes owed set-up (the account's own flag); the tab reads again and its set-up dialog closes. It failed in C5 (the chunk failure above) and passed in C7 and in WebKit.<br>B `two-step-required.spec.mjs` "Read across the confirm (story 1.16, ruling 2)…" (My account, offer): a read sent before the confirm and answered signed out on the old cookie after it leaves the codes shown, keeps the new cookie and the page signed in.<br>"Read during the confirm (story 1.16, ruling 3)…" (dialog, My account, offer): reads sent during the confirm, answered signed out by the test, leave the set-up and then its codes, and the session is read again after the confirm settles.<br>"Refusal during the confirm (story 1.16, ruling 3), My account…": a request refused `not_signed_in` while the confirm is held sends no session read until the confirm settles, and no session-ended dialog follows.<br>"Session really ended (story 1.16, ruling 3), …" (nine cases: three places, confirm refused, no answer, no answer and no read): the session ends while the confirm is in flight, and the session-ended dialog opens once it settles (the sign-in page in the offer) | C3, C8; C5, C6 (C7 for "Set-up elsewhere") | n/a; ok (all), except "Set-up elsewhere": failed in C5, ok in C7 | n/a; ok (all) | Met. The account owes set-up through its own flag, not the setting, in "New token", "Set-up elsewhere", "Read across the confirm" (the requirement is turned on during the set-up), and the dialog cases of "Read during the confirm" and "Session really ended". In the My account and offer cases of "Read during the confirm" and "Session really ended", in "Refusal during the confirm" (My account) and in "Set-up post" the account owes nothing: they show the page's handling of a confirm, and the criterion's owed cases are the others and the server tests. "Set up, then free" and the server tests use the setting, and the server tests run both sources. The `signed_out_elsewhere` entry is shown by server tests only; the browser cases do not read the log. |
 | 15 | No secret, code or key in any entry, refusal or reply | S `activity-secrets.test.ts`: "Secrets and Not empty: after every secret-bearing flow, no text column of either log table holds any value of the search set, and the log holds each flow's entries" (unchanged since `2efc27f`; `git diff 2efc27f HEAD` on it is empty).<br>S `settings-require-two-step.test.ts`: "no refusal, reply, entry or stored settings row holds the deployment key, another key, a code or the password" asserts three refusals (`deployment_key_mismatch`, `two_step_self_required`, `settings_changed`), the successful reply, the `setting_changed` entries and the `installation_settings` row against the deployment key, another key, the authenticator secret, the confirm code, ten recovery codes and the password.<br>S `two-step-everyone.test.ts` "Other sessions end, New token…" also searches the whole log for the old and new tokens and their hashes | C3, C8 | n/a | n/a | Met, with limits. `activity-secrets.test.ts` does not itself save `require_two_step` (its only settings route is the Maps save, made four times: saved, replaced, removed, saved), so it shows nothing about this setting's entry; the "Refusals carry no value" test covers that entry and the row, not the whole log. Both server files are named and passed in C8. |
-| 16 | Deferred items taken are met; dated lines proposed | This file: "Deferred rows" and "Proposed dated lines" | n/a | n/a | n/a | Met by this file. The dated lines are proposed and not written to `deferred-work.md` or `accepted-limits.md`. |
+| 16 | Deferred items taken are met; dated lines proposed | This file: "Deferred rows" and "Proposed dated lines" | n/a | n/a | n/a | Met by this file. The dated lines were proposed here and applied to `deferred-work.md` and `accepted-limits.md` on 2026-12-16. |
 
 Standing rules 16 and 17 apply to specs 3 and 4. Their unit tests are in `unit.log` by name and passed in C2: `tests/shared-class-pairs.test.mjs` ("every element with a screen class of the table carries the shared classes it is paired with", log line 1292), `tests/style-tokens.test.mjs` (the rule 16 case for each stylesheet, the token map, the entry import order and the focus-outline case, log lines 1457 to 1469) and `tests/ui-boundary.test.mjs` ("src/ui/ imports only what a shared part may, makes no network or storage call, holds no state", log line 1492).
 
@@ -149,9 +149,11 @@ Every row of `deferred-intake.md`. Rows marked Taken are shown met; the others a
 
 ## Proposed dated lines
 
-Ready to paste by the orchestrator. Nothing below is written to `deferred-work.md` or `accepted-limits.md`. "Row n" is a line of `_bmad-output/implementation-artifacts/deferred-work.md` (1,451 lines now). The 2026-12-14 section of story 1.16 starts at line 1431; its four entries have their summaries at lines 1434, 1439, 1444 and 1449 and their Status lines at 1436, 1441, 1446 and 1451. Test titles are cut at the end with "…".
+Applied on 2026-12-16 to `deferred-work.md` and `accepted-limits.md`, with the corrections of the whole-story review (finding 11); when this file was first made, nothing had been written to either. The text below is what was applied. "Row n" is a line of `_bmad-output/implementation-artifacts/deferred-work.md` (1,451 lines as of 2026-12-16). The 2026-12-14 section of story 1.16 starts at line 1431; its four entries have their summaries at lines 1434, 1439, 1444 and 1449 and their Status lines at 1436, 1441, 1446 and 1451. Test titles are cut at the end with "…".
 
 To keep every existing line number where it is, all updates are new entries at the end of the file, as the 2026-12-14 section did ("update to the entry at row n of this file"). The only edits made in place are three Status lines, one line each, listed first.
+
+The DW numbers in the new `accepted-limits.md` section are lines of `deferred-work.md` as of 2026-12-16 (1,451 lines). That file's legend says its DW numbers refer to the 1,261-line version, so the section says so itself.
 
 ### Status lines changed in place
 
@@ -200,39 +202,40 @@ Under a new heading `## Deferred from: story 1.16 build 5 evidence (2026-12-16)`
 
 When the confirm's reply is lost, the page posts nothing to the other tabs. Build spec 4's matrix stands ("a refused confirm, or one with no answer, posts nothing"; triage T6, lasting). It is ruled (Claude, accepted on Kevin's instruction, 2026-12-16) and recorded in `.memlog.md`. No `deferred-work.md` entry is proposed.
 
-### Proposed, not ruled (two entries, for the orchestrator to accept, change or drop)
+### Two more entries (accepted: Claude, accepted on Kevin's instruction, 2026-12-16)
 
-**1. Update to row 375 and story 1.5 row 45 (line 239) of `accepted-limits.md`.** A new entry at the end of `deferred-work.md`:
+**1. Update to row 375 and story 1.5 row 45 of `accepted-limits.md`.** A new entry at the end of `deferred-work.md`:
 
 ```
 - source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/evidence.md` ("The one failure")
-  summary: update to the entry at row 375 of this file (Chromium fails a request with `net::ERR_NO_BUFFER_SPACE` under machine load; story 1.5 row 45 of accepted-limits.md, line 239): in the full chromium run of ten browser files on 9560fa4, browser-tests/session-use.spec.mjs "Set-up elsewhere (story 1.16, ruling 1)…" failed at opening the app: Chromium's request for the script chunk `setup-*.js` failed with `net::ERR_NO_BUFFER_SPACE` and the page showed "The projects page could not be loaded". The file alone passed in a rerun (27 of 27) and the case passed in webkit-iphone. The trace's network record shows the page's one retry (`retryPage`, site-studio/src/main.jsx 160 to 177) asking again for the projects page's own chunk and stylesheet with `?retry=1`, both answered 200; it reloads every other stylesheet that had failed, but it did not ask again for `setup-*.js`, another script chunk, so it did not recover. The code is not changed by story 1.16.
+  summary: update to the entry at row 375 of this file (Chromium fails a request with `net::ERR_NO_BUFFER_SPACE` under machine load; story 1.5 row 45 of accepted-limits.md): in the full chromium run of ten browser files on 9560fa4, browser-tests/session-use.spec.mjs "Set-up elsewhere (story 1.16, ruling 1)…" failed at opening the app: Chromium's request for the script chunk `setup-*.js` failed with `net::ERR_NO_BUFFER_SPACE` and the page showed "The projects page could not be loaded". The file alone passed in a rerun (27 of 27) and the case passed in webkit-iphone. The trace's network record shows the page's one retry (`retryPage`, site-studio/src/main.jsx 160 to 177) asking again for the projects page's own chunk and stylesheet with `?retry=1`, both answered 200; it reloads every other stylesheet that had failed, but it did not ask again for `setup-*.js`, another script chunk, so it did not recover. The code is not changed by story 1.16.
   owner: story 10.1 (as the entry at row 375).
-  Status: open, deferred (2026-12-16; proposed, not ruled).
+  Status: open, deferred (2026-12-16; Claude, accepted on Kevin's instruction, 2026-12-16).
 ```
 
 **2. The retry and a shared script chunk.** A new entry at the end of `deferred-work.md`:
 
 ```
 - source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/evidence.md` ("The one failure")
-  summary: The page's one retry (`retryPage`, site-studio/src/main.jsx 160 to 177) asks again for the page's own script chunk and reloads failed stylesheets, but not another script chunk that failed (a chunk the page shares with others). So a person whose browser drops one such request sees "The projects page could not be loaded" until they press Reload. True before story 1.16; seen in story 1.16 build 5 on `setup-*.js`. A fix would also ask again for the failed chunk by its own address.
+  summary: The page's one retry (`retryPage`, site-studio/src/main.jsx 160 to 177) asks again for the page's own script chunk and reloads failed stylesheets, but not another script chunk that failed (a chunk the page shares with others). So a person whose browser drops one such request sees "The projects page could not be loaded" until they press Reload. True before story 1.16; seen in story 1.16 build 5 on `setup-*.js`.
   owner: none named.
-  Status: open, deferred (2026-12-16; low; proposed, not ruled).
+  Status: open, deferred (2026-12-16; low; Claude, accepted on Kevin's instruction, 2026-12-16).
 ```
 
 ### Rows for `accepted-limits.md`
 
-`accepted-limits.md` has no section for story 1.16, and its title says "stories 1.1 to 1.10". Proposed, all as new text:
+`accepted-limits.md` had no section for story 1.16, and its title said "stories 1.1 to 1.10". Applied, all as new text:
 
 - **Title (line 1):** `# Known, accepted limits of the proof of concept (stories 1.1 to 1.10, and story 1.16)`.
-- **Table of paths:** one row, `S116 | _bmad-output\specs\spec-story-1-16-require-two-step-verification-for-everyone\`.
-- **Counts table:** one row, `| Story 1.16 | 6 |`, after "Story 1.10". The line below it, "About 290 open rows remain after merging…", becomes "About 296 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07; six more with story 1.16's limits)."
+- **Intro (line 3):** one sentence added at its end: "Story 1.16's section was added on 2026-12-16 from the evidence record of its spec."
+- **Table of paths:** one row, with both cells in backticks, `` `S116` | `_bmad-output\specs\spec-story-1-16-require-two-step-verification-for-everyone\` ``.
+- **Counts table:** one row, `| Story 1.16 | 6 |`, after "Story 1.10". The line below it, "About 290 open rows remain after merging…", becomes "About 296 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07; six more with story 1.16's limits)." The next sentence, "About 40 of them are already tracked in DW", becomes "About 45 of them are already tracked in DW" (five of the new rows carry a DW number).
 - **A new section** after "Story 1.10: Administration, Users" and before "CI, Codacy and housekeeping", in the file's table form. Limit 4 of `decisions.md` (tokens) stays with story 1.19 (the row 1000 update above) and is not a row. The "Ref" column keeps each limit's number in `decisions.md`.
 
 ```
 ## Story 1.16: Require two-step verification for everyone
 
-The limits are at `S116\decisions.md` ("Limits recorded"). Limits 1 to 6 were accepted with the rulings of 2026-12-14; limit 7 was accepted by the product owner on 2026-12-16. Row numbers below are this file's; "Ref" gives the number in `decisions.md`.
+The limits are at `S116\decisions.md` ("Limits recorded"). Limits 1 to 6 were accepted with the rulings of 2026-12-14; limit 7 was accepted by the product owner on 2026-12-16. Row numbers below are this file's; "Ref" gives the number in `decisions.md`. DW numbers in this section are lines of `deferred-work.md` as of 2026-12-16 (1,451 lines), not of the 1,261-line version the legend above names.
 
 | # | Limit | What and why | Ref | Source | Ruled | Owner | DW | Conf. |
 |---|---|---|---|---|---|---|---|---|
@@ -246,8 +249,8 @@ The limits are at `S116\decisions.md` ("Limits recorded"). Limits 1 to 6 were ac
 
 Two notes for the orchestrator, outside the pasted text:
 
-- `decisions.md`'s limit 3 does not yet carry the wider words of row 3. They state a consequence of D-19, and the orchestrator asked for this wording on 2026-12-16; the product owner accepted the original text of limit 3.
-- In the "Ruled" column, "Product owner" stands where `accepted-limits.md`'s legend uses the product owner's first name for this value. The orchestrator writes the legend's word.
+- `decisions.md`'s limit 3 now carries the wider words of row 3 (2026-12-16). They state a consequence of D-19; the product owner has been told of them. The product owner had accepted the original text of limit 3.
+- In the "Ruled" column, "Product owner" stands where `accepted-limits.md`'s legend uses its own word for this value. The applied text uses the legend's word there; the other rows are as written.
 
 ## Not run or not verified
 
@@ -257,4 +260,109 @@ Two notes for the orchestrator, outside the pasted text:
 - **How the setting was turned on.** Only "Turn on (criterion 1)…" turns it on through the Settings page. Every other case that runs with it on uses the API save. "Own two-step off…", "Key refusals…", "Not required…" and "Invitation offer post…" never turn it on. `server-tests/two-step-everyone.test.ts` writes the column directly (the save route came in spec 2); `settings-require-two-step.test.ts` "Rule applied…" shows the save route and the gate together.
 - **Manual confirmation** was a headless Chromium script, not Chrome by hand. Its screenshots were seen by the build session (five of seven), not by this file's author.
 - **Timing flake.** No timing-sensitive server test failed in C3's one run; the proposed deferred line is from earlier sessions' reports and was not reproduced here.
-- **Checks needing a person:** the ruling on the two proposed-not-ruled entries; whether the proposed lines are pasted as written; whether scripted headless Chromium is accepted in place of "Confirm in Chrome", or a short look by hand is wanted.
+- **Checks needing a person:** whether scripted headless Chromium is accepted in place of "Confirm in Chrome", or a short look by hand is wanted. (The two entries once listed as proposed, not ruled, were accepted on 2026-12-16, and the dated lines have been applied.)
+
+## Whole-story review fixes (2026-12-16)
+
+The whole-story review of `git diff 2efc27f..3bac743` kept 16 findings: 2 medium and 14 low, none high. It found no way past the access rule and no criterion violated. The product owner ruled finding 1 (new D-21, option (a)) and finding 9 (the three route summaries may be changed) on 2026-12-16. The fixes are in `stories/6-whole-story-review-fixes.md`, in the working tree when this section was written. Every run and result above this section stays as it was for commit `9560fa4` (some of the text above was corrected: findings 11 and 12); the runs of this section are a different set (see "Final runs").
+
+### What changed, by finding
+
+| # | What changed |
+|---|---|
+| 1 | D-21. `confirmTwoStep` sets the account's marker floor in its deciding step for every confirm that turns two-step on, owed or not, and answers a fresh marker for the confirming browser's cookie; a refused confirm changes no floor and sets no cookie. `decisions.md`, `SPEC.md` and `acceptance-trace.md` record it. `activity-secrets.test.ts` now also searches for the fresh marker. |
+| 2 | The page's confirm (`src/account/twoStepClient.js`) carries `noAnswer` also for `internal_error` and for a 5xx reply with no known refusal code, so the session is read again. |
+| 3 | Test assertions that could print a token, a password, a key or table rows on failure compare booleans and counts instead (browser-tests `two-step-required`, `session-use`, `two-step-everyone`; server-tests `settings-require-two-step`, `two-step-everyone`). |
+| 4 | `server-tests/two-step-page-text.test.ts` gains cases for `confirmTwoStep`: the codes, a 200 without codes, an unreadable 200, a 5xx, a lost reply and a plain refusal. |
+| 5 | The offer's closing button: the browser test counts the two session reads and has a case where only the first fails. |
+| 6 | "Offer, closing button" waits for the session read that says set-up is owed, as "Offer hold" does, instead of waiting 500 ms. |
+| 7 | `tests/access-checks.test.mjs` gains a second sweep over `server/` and `shared/` outside `twoStepRule.ts` for the two column names and the camel-case names beside a comparison, with an allow-list; the comment in `twoStepRule.ts` and `SPEC.md` now say what is true of the code. The pattern was then widened to read the setting's reader called as a method, brackets and an index in a path, and a flag alone in `if (...)` or `while (...)`; the planted TypeScript cases grew from 4 to 14 lines. |
+| 8 | Two out-of-date test descriptions corrected (`two-step-required.spec.mjs`, `two-step-everyone.spec.mjs`). |
+| 9 | The summaries of `twoStepConfirm`, `accounts` and `accountDetail` in `shared/routes.ts` changed; the text is in `wording.md`; `account-users-read.test.ts` pins all three. |
+| 10 | Stale comments corrected (page files, `settingsStore.ts`, `twoStepRule.ts`). |
+| 11 | The dated lines of this file corrected, then applied to `deferred-work.md` and `accepted-limits.md`. |
+| 12 | Two false statements of this file corrected (why `two-step` was run; which criterion 14a cases owe set-up by the account's own flag). |
+| 13 | Records: `SPEC.md`'s test list, a "Reused" row in `wording.md`, `brownfield.md`'s checkbox order, limit 3's wider wording in `decisions.md`. |
+| 14 | No action (a hidden tab can briefly show the wrong state; it corrects itself). |
+| 15 | One sentence in `site-studio/README.md`: an installation made before story 1.16 must be deleted and set up again. |
+| 16 | No action (the old cookie can sign the new session out for 60 seconds; the product owner's ruling of 2026-11-28, story 1.6). |
+
+### D-21's tests
+
+`server-tests/two-step-everyone.test.ts`, describe "browser markers when two-step is turned on (D-21)". Each of the five tests runs twice, once for a confirm that was owed and once for one that was not:
+
+- "Markers collected with the password alone, owed" and "…, not owed: each skips the email's wait before the confirm; after it none does, so none buys a guess at the code, and the confirming browser's fresh marker still skips the wait".
+- "A refused confirm, owed" and "…, not owed: a wrong code, an expired set-up and a replaced one each set no cookie, leave the marker floor and the sign-ins under way as they were, and leave the earlier markers skipping the wait".
+- "A floor already higher than the confirm's time, owed" and "…, not owed: it is kept, and the marker answered is issued at it, so it still skips the wait".
+- "A confirm whose step fails after the floor is set, owed" and "…, not owed: the floor, the sessions, two-step, the sign-ins under way and the earlier markers are as they were".
+- "Confirms at once, owed" and "…, not owed: of three sent together exactly one turns two-step on, and only it sets cookies".
+
+Also in the same describe, run once (a confirm that was not owed):
+
+- "Sign-ins under way across a confirm that was not owed: a ticket and a pending second step, each holding a different earlier marker, both go on without it, and their wrong codes count against the email together: 5 are checked in all, not 4 for each marker" (5 because the confirm's right password clears the email's count).
+- "Honest sign-ins under way across a confirm that was not owed: the pending second step completes with a code from the app and the ticket with a recovery code, each browser getting a new marker".
+
+These two cover the part D-21 gained in this round: `dropMarkersUnderWay` (`signInStore.ts`) sets `marker_id` to NULL in the account's `signin_tickets` and `signin_pending` rows, deleting none. The attacker review had shown, by a throwaway test, 21 tickets in flight with 21 earlier markers allowing 84 code guesses after a not-owed confirm, against 4 without a marker. It is Claude's reading of the product owner's ruling (a), not a separate ruling. `two-step-everyone.test.ts` now has 33 tests.
+
+The cookie assertions of "Other sessions end, New token…" and of the not-owed case were changed to match (one cookie, the marker, on a confirm that was not owed).
+
+### Plants
+
+The first three plants ran when `two-step-everyone.test.ts` had 29 tests; the one on `dropMarkersUnderWay` ran at 33. The two page-client plants ran at 21 tests. All the plants on `tests/access-checks.test.mjs` ran at 19 tests, the count it has now.
+
+Each plant was a deliberate break made to see whether the new tests notice it. All were reverted.
+
+| Plant | Result |
+|---|---|
+| `setMarkerFloor` removed from the confirm | 6 of 29 tests failed; an old marker got 3 codes checked instead of 0 |
+| The fresh marker signed at the decision's time instead of the stored floor | 2 failed |
+| The floor set only when the confirm was owed | 3 failed |
+| Both UPDATEs of `dropMarkersUnderWay` removed | 2 of 33 tests failed |
+| The "success without the codes" line removed from `confirmTwoStep` (page client) | 2 of 21 failed |
+| The 5xx condition removed from `confirmTwoStep` (page client) | 1 of 21 failed |
+| A SQL copy of the rule in `invitationStore.ts`, and a TypeScript comparison of the flags in `projectStore.ts` | the sweep failed on each (3 of 19 tests in `tests/access-checks.test.mjs`) |
+| `const planted = this.settings.requireTwoStep() && !x;` added to `projectStore.ts` (the setting's reader called as a method, a form the first pattern did not read), then removed by hand | the sweep failed: 3 of 19 tests; `git diff` on `projectStore.ts` empty afterwards |
+
+### Reviews of this round
+
+Four review passes, each on `opus` at medium effort: the workflow's Blind Hunter (14 findings); an attacker of D-21 (first pass: one gap, fixed as `dropMarkersUnderWay`; second pass on the fix: 21 tickets in flight now give 5 guesses, or 7 when each wait is waited out, against 84 before; an owed confirm gives 0; turning two-step off and on again gives 5, against 85); and a reader of the records, the test guards and the secrets (10 low findings). None was high or medium. The triage is in `stories/6-whole-story-review-fixes.md`.
+
+### Final runs
+
+Run on 2026-12-17 on the final code of the review fixes, with no code changed afterwards. They did not all pass the first time; each run is given as it was.
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | passed |
+| `npm test` | 1250 of 1250 |
+| `npm run test:server`, run 1 | 1519 of 1522; 3 tests over the 5-second limit |
+| `npm run test:server`, run 2 | 1518 of 1522; 4 tests over the 5-second limit |
+| The four server files concerned, run alone | 129 of 129 |
+| `npm run test:server`, run 3, with the workstation idle | 1522 of 1522 |
+| `npm run build` | passed |
+| Ten browser files, `webkit-iphone` | 269 of 269 |
+| Ten browser files, `chromium` | 231 passed, 2 failed, 36 not run because of the two failures |
+| `two-step` and `second-step`, the two files that failed, whole, `chromium` | 54 of 54 |
+
+The ten browser files are `two-step-everyone`, `two-step-required`, `two-step`, `session-use`, `account`, `signin`, `second-step`, `account-state`, `session-in-place` and `administration`. No single `chromium` run passed all ten.
+
+**The server failures.** Every one was "Test timed out in 5000ms"; no assertion failed. No limit was raised.
+
+| Test | Run 1 | Run 2 | Alone | Run 3 |
+|---|---|---|---|---|
+| `invitation-store`, "change the invitations table only in…" | 5.0 s, failed | 8.1 s, failed | 1.7 s | 2.7 s |
+| `two-step-store`, "change the two-step tables only in…" | 6.1 s, failed | 10.7 s, failed | 1.9 s | 3.1 s |
+| `setup-store`, "refuse every address after 100…" | 5.1 s, failed | passed | 0.8 s | 2.0 s |
+| `signin-store`, "counts as no marker when expired…" | passed | 6.0 s, failed | 0.5 s | 1.8 s |
+| `signin-store`, "is changed only by completeSignIn…" | passed | 13.4 s, failed | 1.6 s | 3.6 s |
+
+The tests run several files at once, and the times show a slow workstation; what slowed it was not found. The fixes change code that some of these tests run, and add tests to the suite, so a small part of the time may be theirs. They were not timed on `3bac743`, as none failed when run alone.
+
+**The `chromium` failures.** Both pages showed that they could not be loaded, because Chromium itself failed one request for a static file from the local server. The other requests of the page load to that server answered 200. This is the workstation fault at row 375 of `deferred-work.md`, not an effect of the fixes.
+
+| Test | Request | Error |
+|---|---|---|
+| `second-step`, "In flight, the gap…" | `/assets/Message-*.js` | `net::ERR_NO_BUFFER_SPACE` |
+| `two-step`, "Offer, Skip…" | `/assets/invitation-*.css` | `net::ERR_TOO_MANY_RETRIES` |
+
+Earlier in the round two other `chromium` tests failed once each and passed when run again: "Story 1.21 spec 4: the offer, Tab from the last item…", whose page also showed that the sign-in page could not be loaded, and "Invitation (criterion 4)" of `two-step-everyone`. No trace of either was read, so their causes are not known.
