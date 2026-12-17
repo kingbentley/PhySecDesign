@@ -227,6 +227,23 @@ describe("Test message outcomes (criterion 3)", { timeout: 120_000 }, () => {
     expect(await messagesTo(admin.email)).toHaveLength(cases.length);
   });
 
+  it("Any other 2xx, 204 without a body included, is unconfirmed for both services: no words, the claim kept, email not working", async () => {
+    for (const service of SERVICES) {
+      const { admin } = await withEmailOn(`other-2xx-${service}`, service);
+      for (const [index, status] of [201, 202, 204, 299].entries()) {
+        const what = `${service}, ${status}`;
+        await standInAnswers(admin.email, { status, body: status === 204 ? "" : JSON.stringify({ message: "Queued.", Message: "Queued.", ErrorCode: 0 }) });
+        const reply = await testOk(admin);
+        expect([reply.outcome, reply.status, reply.words], what).toEqual(["unconfirmed", status, null]);
+        expect(reply.email!.lastFailure!.failure, what).toEqual({ outcome: "unconfirmed" });
+        expect([reply.email!.working, reply.email!.lastAcceptedAt], what).toEqual([false, null]);
+        expect(await sends(admin.installed), what).toHaveLength(index + 1);
+        expect(logged("email_not_accepted").at(-1), what).toEqual({ event: "email_not_accepted", object: "installation", service, outcome: "unconfirmed", status });
+      }
+      expect(await messagesTo(admin.email), service).toHaveLength(4);
+    }
+  });
+
   it("Postmark's 200 with an ErrorCode other than 0 is refused with its words; with 0, or none, accepted", async () => {
     const { admin } = await withEmailOn("postmark-code", "postmark");
     await standInAnswers(admin.email, { body: JSON.stringify({ ErrorCode: 406, Message: "Inactive recipient." }) });

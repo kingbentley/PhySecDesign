@@ -11,10 +11,10 @@ import { resendRequest } from "./resend";
 // - One 10-second limit covers connecting, the reply and reading at most 8 KB of it.
 // - `send` never throws for anything the service does. It answers one of:
 //   - `accepted`: a 200, unless it is Postmark's with an `ErrorCode` other than 0.
-//   - `refused`: 503 and every status but 200 and the other 5xx, a 3xx included, and that Postmark 200.
-//     Nothing was sent. `words` are the service's own, uncleaned.
-//   - `unconfirmed`: the message may have gone. No reply in time, a 200 not read to its end in time, and
-//     every 5xx but 503. Never sent again.
+//   - `refused`: every 3xx and 4xx, 503, and that Postmark 200. Nothing was sent. `words` are the
+//     service's own, uncleaned.
+//   - `unconfirmed`: the message may have gone. No reply in time, a 200 not read to its end in time, any
+//     other 2xx, and every 5xx but 503. Never sent again.
 // - Each send that is not accepted writes one log line: the service, the outcome and the status, never the
 //   words, a recipient, any text or the key.
 
@@ -94,7 +94,8 @@ async function sendOnce(service: EmailService, key: string, message: EmailMessag
   }
   const { status } = response;
   const { text, complete } = await readReply(response);
-  if (status >= 500 && status !== 503) return { outcome: "unconfirmed", status };
+  const otherSuccess = status > 200 && status < 300;
+  if (otherSuccess || (status >= 500 && status !== 503)) return { outcome: "unconfirmed", status };
   if (status !== 200) return { outcome: "refused", status, words: wordsOf(text) };
   if (!complete) return { outcome: "unconfirmed", status };
   if (service === "postmark") {

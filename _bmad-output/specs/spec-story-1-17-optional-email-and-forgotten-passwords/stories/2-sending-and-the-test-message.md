@@ -27,7 +27,7 @@ context:
 
 **Always:**
 - First task: show that the local test runtime lets the Worker reach a loopback address. If it does not, stop and report.
-- `server/email/sender.ts`: `send(service, key, message)` answers `accepted`, `refused` (the status, and the service's raw words for the test alone) or `unconfirmed`. It holds the only outside `fetch` under `server/`: the fixed address, `redirect: "manual"`, a fixed `User-Agent`, one 10-second abort over connection, reply and body, at most 8 KB read. `unconfirmed`, because the message may have gone: a thrown `fetch`, an abort, a 200 whose body never ends, and every 5xx but 503. `refused`: 503 and every other status but 200, a 3xx included, and Postmark's 200 with an `ErrorCode` other than 0. `accepted`: any other 200.
+- `server/email/sender.ts`: `send(service, key, message)` answers `accepted`, `refused` (the status, and the service's raw words for the test alone) or `unconfirmed`. It holds the only outside `fetch` under `server/`: the fixed address, `redirect: "manual"`, a fixed `User-Agent`, one 10-second abort over connection, reply and body, at most 8 KB read. `unconfirmed`, because the message may have gone: a thrown `fetch`, an abort, a 200 whose body never ends, any other 2xx, and every 5xx but 503. `refused`: 503 and every other status, a 3xx included, and Postmark's 200 with an `ErrorCode` other than 0. `accepted`: any other 200. (Amended 2026-12-17 by the orchestrator's ruling: a 2xx other than 200 was `refused`.)
 - `resend.ts` and `postmark.ts` build the request only (`TrackLinks: "None"` for Postmark). `messages.ts` builds the texts of `wording.md` from given values, with D-17's cleaning of every name, in the subject, the body and the sender, and the sender's name always in double quotes. Text only.
 - `EMAIL_STAND_IN` (`server/env.ts`): D-18's rule, `http://` on `127.0.0.1` or `[::1]` with a port.
 - `emailStore.ts` gains `email_sends` (time, kind, account or none) and `email_limit_notes`, and one synchronous `claim` used by every later build: fewer than 100 rows in the last hour, then a row. A claim is never given back (D-6). Expired rows are pruned as a claim is made.
@@ -57,7 +57,7 @@ context:
 | Key echoed back | a 401 whose text holds the key, or 8 or more of its characters in a row | "[key]" in its place, at most 200 characters, no control character; nothing of it in the log | N/A |
 | Huge or binary reply | 1 MB; not UTF-8; not JSON | the outcome by status; at most 8 KB read | N/A |
 | Hundred and first (20) | 100 claims in the hour | not sent; one entry; a second refusal in the hour writes none; allowed again when the oldest is an hour old | email_limit |
-| Status | 400, 401, 403, 422, 429, 503; then 500, 502, 504 | `refused`; then `unconfirmed`. The claim stays in every case | N/A |
+| Status | 400, 401, 403, 422, 429, 503; then 500, 502, 504 and, amended 2026-12-17, any 2xx but 200 | `refused`; then `unconfirmed`. The claim stays in every case | N/A |
 | Another release calls during the send | the object stops itself | one message, one claim; the reply is `unconfirmed` | N/A |
 | A later success | a failure recorded, then an accepted message | the last failure cleared | N/A |
 | Group changed during the send | a save while waiting | the result does not mark the new details working | N/A |
@@ -91,9 +91,9 @@ Review of 2026-12-17: four layers, each a subagent on `opus` (Opus 5.5) at mediu
 |---|---|---|---|---|
 | M1 | The test's key refusal did not set the last failure | medium | Spec: an unreadable service key sets it; the refusal rolled the step back | patch: recorded as `not_prepared` in the step, the refusal thrown after it |
 | B15 | The `fetch` sweep read `server/` only | low | `shared/` is bundled into the Worker. CI files and local `.env` files are not host configurations | patch: the sweep reads `shared/` too |
-| B1, E1, A-W6 | When the test call itself makes the object stop, the reply is `unconfirmed` although nothing ran | low | True for the first call after a deployment. Spec: a stop thrown during the call is `unconfirmed` and never repeated; the reply says "not known", which is safe | rejected; for the orchestrator |
-| B3, E4, A-W4 | 201, 202 and 204 are `refused` | low | Spec: every other status but 200. Both services document 200 (D-1) | rejected; for the orchestrator |
-| B4, E5, A-W4 | Postmark's 200 with an unreadable or cut body is `accepted` | low | Spec: the outcome by status, any other 200 is accepted. Not shown that Postmark sends such a reply | rejected; for the orchestrator |
+| B1, E1, A-W6 | When the test call itself makes the object stop, the reply is `unconfirmed` although nothing ran | low | True for the first call after a deployment. Spec: a stop thrown during the call is `unconfirmed` and never repeated; the reply says "not known", which is safe | ruled 2026-12-17 (Claude, accepted on Kevin's instruction): accepted as a limit |
+| B3, E4, A-W4 | 201, 202 and 204 are `refused` | low | The spec said every other status but 200. Both services document 200 (D-1), but the message may have gone | ruled 2026-12-17 (Claude, accepted on Kevin's instruction): `unconfirmed`; fixed in a second commit |
+| B4, E5, A-W4 | Postmark's 200 with an unreadable or cut body is `accepted` | low | Spec: the outcome by status, any other 200 is accepted. Not shown that Postmark sends such a reply | ruled 2026-12-17 (Claude, accepted on Kevin's instruction): accepted, as built |
 | E2, A-W7 | A lost call that is neither a stop nor a reset answers `internal_error` | low | `wording.md` has the page's line for no answer, "Not known whether the message was sent" | rejected; note for build 7 |
 | E3 | A stop while the Worker reads the object's reply escapes the option | maybe-false, low | The reply is a small finished body; whether the runtime can break it there was not shown | rejected; the same note covers it |
 | B5, A-W11 | Two sends at one version are recorded in finishing order | low | True; the time shown is the finishing time, so the line stays true | rejected; note for build 4, which sends five at once |
@@ -101,7 +101,7 @@ Review of 2026-12-17: four layers, each a subagent on `opus` (Opus 5.5) at mediu
 | E8, A-W3 | Rows dated in the future, after a clock set back, keep counting | low | Needs a clock well ahead while messages were sent; it ends by itself | rejected; proposed deferred line |
 | B6, A-W1 | A key echoed in pieces under 8 characters, or encoded, is shown | low | D-3 rules runs of 8 or more. Only the service could do it, in one reply to an administrator, who may replace that key; never logged or stored | rejected |
 | B7, A-W10 | Formatting characters and look-alike letters in an address | low | The address rule refuses spaces and control characters; the value stays one JSON string and one mailbox. How a service normalises it cannot be shown here | rejected |
-| B8 | Joiners in names are replaced too | low | D-17 rules formatting characters replaced by spaces | rejected; for the orchestrator |
+| B8 | Joiners in names are replaced too | low | D-17 rules formatting characters replaced by spaces | ruled 2026-12-17 (Claude, accepted on Kevin's instruction): accepted as a limit |
 | B9, E6 | A name made only of `< > " \` gives an empty sender name | low | `"" <address>` is a valid sender | rejected |
 | B10 | "for 1 hour" is written in the reset text | false | It is `wording.md`'s text and CA-38's value; build 3 sets the life | note for build 3 |
 | B11 | The log's sentence repeats the number 100 | low | Both are fixed texts checked by tests | rejected |
@@ -124,7 +124,7 @@ Built 2026-12-17 by `bmad-build` (BMAD 6.12.4) on branch `claude/story-1-17-buil
 - **Tests first** (the implementer's count): 11 of 1,278 unit tests failed; of 13 server files 11 failed, with 15 failing tests, `email-send` and `activity-secrets` not loading at all. M1's test failed before its fix; the widened sweep had no failing run, since `shared/` has no `fetch`.
 - **`call.ts`:** one option, `stopped`, and one line that acts only when it is given. The earlier tests of `call-retry.test.ts` pass unedited, and a new one shows that only this route's handler gives it.
 - **Reply after a stop:** only the outcome is known; the status, words, recipient and group are null. No failure is recorded.
-- **A non-200 whose body hangs** is decided by its status; only a 200 that hangs is `unconfirmed`.
+- **Any status but 200 whose body hangs** is decided by its status alone; a 200 that hangs is `unconfirmed`.
 - **The service's words** are the JSON reply's `message` or `Message`, else the whole text.
 - **`messages.ts` holds all four messages** of `wording.md`, and `email_limit_reached` all four limits, so builds 4 to 6 need not add them.
 - **The limit's entry** from the test carries the "Administrative change" mark (story 1.14's D-7).
@@ -135,3 +135,6 @@ Built 2026-12-17 by `bmad-build` (BMAD 6.12.4) on branch `claude/story-1-17-buil
   - `activity-secrets`: two tables classified; a test message and one over the limit in its flows.
   - `activity-describe`: 34 kinds, four cases, the links group's list.
   - `call-retry`: tests added only.
+- **Any other 2xx, changed after the review** by the ruling of 2026-12-17, in a second commit: `unconfirmed`, without the service's words. Its test ("Any other 2xx ...") failed before the change: 1 of 31 in `email-send.test.ts`.
+- **Checks after that change:** `npm run typecheck` clean; `npm test` 1,278 passed; `npm run test:server` 92 files, 1,580 passed; `npm run build` passed.
+- **Review of that change and of the two review fixes** by one read-only subagent on `opus` (Opus 5.5) at medium effort: no defect in the code or the tests. Two low findings on records: the sentence above on a body that hangs (corrected), and D-3 in `decisions.md`, which still defines unconfirmed without any other 2xx (the orchestrator's to amend).
