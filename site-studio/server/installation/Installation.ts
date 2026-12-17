@@ -86,6 +86,8 @@ import { OperationRefusal } from "../objects/ObjectBase";
 import { ACTIVITY_GROUP_IDS, activityCursorField, ACTIVITY_READ_MAX, parseActivityCursor, type ActivityReadReply } from "../../shared/activity";
 import { ActivityLog } from "./activityLog";
 import { SettingsStore } from "./settingsStore";
+import { EmailStore } from "./emailStore";
+import { EMAIL_SERVICES, emailSenderField, emailServiceKeyField } from "../../shared/email";
 import {
   invitationDaysField,
   mapsKeyField,
@@ -95,6 +97,7 @@ import {
   sessionIdleMinutesField,
   settingsVersionField,
   standardUsersCreateField,
+  type SettingsEmailReply,
   type SettingsInstallationReply,
   type SettingsMapsReply,
   type SettingsReadReply,
@@ -135,7 +138,7 @@ import {
 // (adminRecoveryStore.ts), counted in set-up's tables; from story 1.14 the activity log
 // (activityLog.ts), its one writer and reader, given to every store that records an entry; from
 // story 1.15 the settings an administrator changes and the saved secrets (settingsStore.ts), their
-// one writer and reader.
+// one writer and reader; from story 1.17 the Email group (emailStore.ts).
 
 /**
  * The routes `admit` serves (story 1.8, D-2): the gate's test routes (D-6). Story 2.1's project-room
@@ -308,13 +311,14 @@ export const activityReadOperationInput = z
 /**
  * The settings operations and the route each accepts (story 1.15, D-2): administrator only, naming no
  * project. The read writes nothing; the Installation save is spec 2's, the Sign-in save spec 3's, the
- * Maps save is spec 5's.
+ * Maps save is spec 5's. Story 1.17 (spec 1) adds the Email save.
  */
 export const SETTINGS_ROUTES = {
   settingsRead: ["settings"],
   settingsInstallation: ["settingsInstallation"],
   settingsSignIn: ["settingsSignIn"],
   settingsMaps: ["settingsMaps"],
+  settingsEmail: ["settingsEmail"],
 } as const satisfies Record<string, readonly RouteId[]>;
 
 /** The settings read's operation input (D-2): the gate input only. */
@@ -328,6 +332,25 @@ export const settingsReadInput = z.object({ gate: gateField }).strict();
 export const settingsInstallationOperationInput = z
   .object({ gate: gateField, version: settingsVersionField, installationName: installationNameField, publicAddress: publicAddressValue })
   .strict();
+
+/**
+ * The Email save's operation input (story 1.17, spec 1; D-1, D-12, D-13): the gate input (which carries
+ * the page's account), the version the page read, and off alone, or a service with its sender and, when
+ * one was sent, its key with the Worker's key (story 1.5, D-22).
+ */
+export const settingsEmailOperationInput = z.discriminatedUnion("service", [
+  z.object({ gate: gateField, version: settingsVersionField, service: z.literal("off") }).strict(),
+  z
+    .object({
+      gate: gateField,
+      version: settingsVersionField,
+      service: z.enum(EMAIL_SERVICES),
+      sender: emailSenderField,
+      key: emailServiceKeyField.optional(),
+      deploymentKey: deploymentKeyField,
+    })
+    .strict(),
+]);
 
 /**
  * The Sign-in save's operation input (spec 3; D-2, D-5, D-6, D-7): the gate input (which carries the
@@ -389,6 +412,8 @@ export class Installation extends ObjectBase<Env> {
   readonly activityLog: ActivityLog;
   /** The installation's settings and saved secrets (story 1.15, D-1, D-2): their one writer and reader. */
   readonly settings: SettingsStore;
+  /** The Email group (story 1.17, D-19): its one writer and reader. */
+  readonly email: EmailStore;
   /**
    * Test build only (story 1.8, D-6): the actors `admit` recorded for the `testProjectChange` route,
    * in order, in memory, so a test reads back what was stored (criterion 17). Always empty in a
@@ -406,6 +431,8 @@ export class Installation extends ObjectBase<Env> {
     // The settings (story 1.15, D-2) right after the set-up store, whose `settings` row they read, and
     // before the sign-in store: they read only their own tables and `settings`.
     this.settings = new SettingsStore(ctx.storage, this.activityLog);
+    // The Email group (story 1.17, spec 1) after the settings, which hold its key and the public address.
+    this.email = new EmailStore(ctx.storage, this.settings);
     // After the set-up store, whose `users` and `settings` tables the sign-in store reads.
     // The sign-in store reads the session period through the settings (story 1.15, spec 3; D-5).
     this.signIn = new SignInStore(ctx.storage, this.activityLog, this.settings);
@@ -847,7 +874,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("settingsRead", {
       run: (raw): Promise<SettingsReadReply> => {
         const input = parseOperationInput(settingsReadInput, raw);
-        return this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsRead, () => this.settings.read());
+        return this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsRead, () => ({ ...this.settings.read(), email: this.email.group() }));
       },
     });
 
@@ -935,6 +962,38 @@ export class Installation extends ObjectBase<Env> {
             decideAt,
           );
         return this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsMaps, save, encrypt);
+      },
+    });
+
+    // Story 1.17, spec 1 (D-12 to D-15): the Email group's save, or turning email off, decided by the gate
+    // for its route (administrator only, the page's account, no project). A key is encrypted in the
+    // gate's one await and its refusal captured there, as the Maps save's, so it surfaces only after the
+    // gate, the version, the address rule and a missing key. The ciphertext names the service sent with
+    // the key, the one the step stores. Without a key nothing is encrypted and no
+    // deployment key is needed. Sends nothing. A write: never retried after a bare reset.
+    this.ops.set("settingsEmail", {
+      run: (raw): Promise<SettingsEmailReply> => {
+        const input = parseOperationInput(settingsEmailOperationInput, raw);
+        const sent = input.service !== "off" && input.key !== undefined ? { key: input.key, service: input.service, deploymentKey: input.deploymentKey } : null;
+        const encrypt = async () =>
+          sent &&
+          keyAttempt(() =>
+            this.keyGuard.encrypt(sent.deploymentKey, new TextEncoder().encode(sent.key), secretAssociatedData("email_service_key", sent.service)),
+          );
+        const save = (admitted: Admitted, decideAt: number, attempt: Awaited<ReturnType<typeof encrypt>>) =>
+          this.email.save(
+            input,
+            () => {
+              // Asked for only when a key was sent, which is when there is an attempt.
+              if (!attempt) throw new OperationRefusal("internal_error");
+              if ("refusal" in attempt) throw attempt.refusal;
+              attempt.value.commit();
+              return attempt.value.value;
+            },
+            admitted.actor,
+            decideAt,
+          );
+        return this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsEmail, save, encrypt);
       },
     });
 
@@ -1154,9 +1213,10 @@ export class Installation extends ObjectBase<Env> {
    * the operation still has one await before its one synchronous step. Story 1.10's email change
    * makes the new address's failure key, cryptography that depends on the input only. The Maps save
    * (story 1.15, D-9) encrypts the key through `KeyGuard`, which also reads the stored deployment-key
-   * fingerprint; a read gone stale by the step is caught by the guard's `commit()` there. `prepare`
+   * fingerprint; a read gone stale by the step is caught by the guard's `commit()` there. The Email save
+   * (story 1.17, D-12) does the same with its service's key. `prepare`
    * runs whatever the gate then decides, for a refused caller too, so it must write nothing and cost
-   * little, except that the Maps save's may write KeyGuard's once-only fault line, which carries no
+   * little, except that these two saves' may write KeyGuard's once-only fault line, which carries no
    * key material (limit 9).
    */
   private async gatedWithoutProject<T, P = undefined>(

@@ -100,6 +100,8 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   settingsSignIn: "administratorOnly",
   // Story 1.15, spec 5 (D-2): the Maps group's save.
   settingsMaps: "administratorOnly",
+  // Story 1.17, spec 1 (D-13): the Email group's save.
+  settingsEmail: "administratorOnly",
 };
 
 /** The input keys that would name an actor (criterion 17): the actor comes only from the gate (D-8). */
@@ -222,6 +224,8 @@ describe("the route classes (story 1.8, D-3)", () => {
       "projectMemberAdd",
       "projectMemberRemove",
       "projectMemberRole",
+      // Story 1.17, spec 1 (D-13): the Email group's save is bound to the page's account.
+      "settingsEmail",
       // Story 1.15, spec 2 (D-2): the Installation group's save is bound to the page's account.
       "settingsInstallation",
       // Story 1.15, spec 5 (D-2): the Maps group's save is bound to the page's account.

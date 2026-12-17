@@ -651,6 +651,8 @@ describe("accounts and the installation's name are outside project revisions (CA
       "resetLinkInfo",
       "secondStep",
       "sessionInfo",
+      // Story 1.17, spec 1 (D-13): the Email group's save.
+      "settingsEmail",
       // Story 1.15, spec 2 (D-2): the Installation group's save.
       "settingsInstallation",
       // Story 1.15, spec 5 (D-2, D-9): the Maps group's save and removal.

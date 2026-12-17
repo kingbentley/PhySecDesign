@@ -879,6 +879,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "resetLinkInfo",
       "secondStep",
       "sessionInfo",
+      // Story 1.17, spec 1 (D-13): the Email group's save.
+      "settingsEmail",
       // Story 1.15, spec 2 (D-2): the Installation group's save.
       "settingsInstallation",
       // Story 1.15, spec 5 (D-2, D-9): the Maps group's save and removal.
@@ -1019,6 +1021,15 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         gate: gateInputFor("settingsMaps", live.cookies, { account: live.done.account.id }),
         version: 1,
         googleMapsKey: `sweep-${crypto.randomUUID()}~ab`,
+        deploymentKey: sweepKey,
+      }),
+      // Story 1.17, spec 1 (D-13): the Email group's save, a made-up key encrypted under the sweep's deployment key; it changes no session.
+      settingsEmail: async () => ({
+        gate: gateInputFor("settingsEmail", live.cookies, { account: live.done.account.id }),
+        version: 1,
+        service: "resend",
+        sender: "survey@acme.test",
+        key: `sweep-${crypto.randomUUID()}~ab`,
         deploymentKey: sweepKey,
       }),
       createProject: async () => ({ gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Head office" }),

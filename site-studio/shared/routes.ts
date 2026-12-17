@@ -45,6 +45,8 @@ import { passwordField, personNameField, SETUP_STATES, setupInput } from "./setu
 import {
   settingsInstallationInput,
   settingsInstallationReply,
+  settingsEmailInput,
+  settingsEmailReply,
   settingsMapsInput,
   settingsMapsReply,
   settingsReadReply,
@@ -1084,8 +1086,9 @@ export const ROUTES = {
     input: z.object({}).strict(),
     reply: settingsReadReply,
     summary:
-      "The installation's settings, for a signed-in administrator: each group's values and version, and for each secret only " +
-      "whether one is saved, its last 4 characters, who saved it and when. Changes nothing.",
+      "The installation's settings, for a signed-in administrator: each group's values and version, the email service, sender, " +
+      "whether email is working, and the last failure, and for each secret only whether one is saved, its last 4 characters, " +
+      "who saved it and when. Changes nothing.",
     class: "administratorOnly",
   }),
   // The Installation group's save (story 1.15, spec 2; D-2, D-3, D-4, D-12): administrator only,
@@ -1134,6 +1137,23 @@ export const ROUTES = {
     summary:
       "Saves, replaces or removes the Google Maps key, given the group's version; stores it encrypted and answers only its " +
       "last 4 characters and what changed.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  // The Email group's save (story 1.17, spec 1; D-1, D-12, D-13, D-14): administrator only, binding the
+  // page's account and counting as use; a write, never retried after a bare reset. Off, or a service
+  // with its sender and a key (absent: the saved one is kept). The key is trimmed and checked here,
+  // encrypted with the deployment key and never answered. No address is ever entered.
+  settingsEmail: declareRoute({
+    id: "settingsEmail",
+    method: "POST",
+    path: "/api/v1/settings/email",
+    input: settingsEmailInput,
+    reply: settingsEmailReply,
+    summary:
+      "Saves the email service, its sender address and key, or turns email off, given the group's version; stores the key " +
+      "encrypted and answers only its last 4 characters and what changed.",
     class: "administratorOnly",
     bindsAccount: true,
     countsAsUse: true,

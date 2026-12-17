@@ -1275,6 +1275,8 @@ describe("restore (standing rule 9)", () => {
       "resetLinkInfo",
       "secondStep",
       "sessionInfo",
+      // Story 1.17, spec 1 (D-13): the Email group's save; settings are installation records off the restore path (D-16).
+      "settingsEmail",
       // Story 1.15, spec 2 (D-2): the Installation group's save; settings are installation records off the restore path (D-16).
       "settingsInstallation",
       // Story 1.15, spec 5 (D-2, D-9): the Maps group's save and removal; settings are installation records off the restore path (D-16).

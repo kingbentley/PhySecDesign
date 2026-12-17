@@ -877,6 +877,18 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
           deploymentKey: sweepKey,
         }),
       ],
+      // Story 1.17, spec 1 (D-13): the Email group's save, a made-up key encrypted under the sweep's deployment key.
+      [
+        "settingsEmail",
+        async () => ({
+          gate: gateInputFor("settingsEmail", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }),
+          version: 1,
+          service: "resend",
+          sender: "survey@acme.test",
+          key: `sweep-${crypto.randomUUID()}~ab`,
+          deploymentKey: sweepKey,
+        }),
+      ],
       ["createProject", async () => ({ gate: gateInputFor("projectCreate", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }), name: "Head office" })],
       [
         "projectRecord",

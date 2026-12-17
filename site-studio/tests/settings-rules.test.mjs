@@ -37,7 +37,9 @@ const {
   normalisePublicAddress,
   publicAddressInputField,
   publicAddressValue,
+  SECRET_SETTING_LABELS,
   SECRET_SETTING_NAMES,
+  secretAssociatedData,
   sessionIdleMinutesField,
   settingChangeReply,
   SETTING_LABELS,
@@ -52,9 +54,13 @@ const {
 const SOURCE = readFileSync(new URL("../shared/settings.ts", import.meta.url), "utf8");
 
 describe("the setting names (D-1, D-9)", () => {
-  it("are the six values (story 1.16's D-11 adds require_two_step) and the one secret of the spec", () => {
-    assert.deepEqual([...SETTING_NAMES], ["installation_name", "public_address", "session_idle_minutes", "invitation_days", "standard_users_create", "require_two_step"]);
-    assert.deepEqual([...SECRET_SETTING_NAMES], ["google_maps_key"]);
+  it("are the eight values (story 1.16's D-11 adds require_two_step, story 1.17's D-15 the email service and sender) and the two secrets", () => {
+    assert.deepEqual([...SETTING_NAMES], ["installation_name", "public_address", "session_idle_minutes", "invitation_days", "standard_users_create", "require_two_step", "email_service", "email_sender"]);
+    assert.deepEqual([...SECRET_SETTING_NAMES], ["google_maps_key", "email_service_key"]);
+    assert.deepEqual(SECRET_SETTING_LABELS, { google_maps_key: "Google Maps key", email_service_key: "Email service key" });
+    assert.equal(secretAssociatedData("google_maps_key"), "settings:google_maps_key");
+    assert.equal(secretAssociatedData("email_service_key", "resend"), "settings:email_service_key:resend");
+    assert.equal(secretAssociatedData("email_service_key", "postmark"), "settings:email_service_key:postmark");
   });
 
   it("each have wording.md's label", () => {
@@ -65,6 +71,8 @@ describe("the setting names (D-1, D-9)", () => {
       invitation_days: "Invitation life",
       standard_users_create: "Project creation by standard users",
       require_two_step: "Two-step verification for everyone",
+      email_service: "Email service",
+      email_sender: "Sender address",
     });
   });
 });
@@ -139,6 +147,12 @@ describe("the words for values (wording.md ‹duration›)", () => {
     assert.equal(settingValueWords("standard_users_create", false), "Not allowed");
     assert.equal(settingValueWords("require_two_step", true), "Required");
     assert.equal(settingValueWords("require_two_step", false), "Not required");
+    // Story 1.17 (its wording.md, Activity): off and no sender read "Off" and "None".
+    assert.equal(settingValueWords("email_service", "off"), "Off");
+    assert.equal(settingValueWords("email_service", "resend"), "Resend");
+    assert.equal(settingValueWords("email_service", "postmark"), "Postmark");
+    assert.equal(settingValueWords("email_sender", "survey@acme.test"), "survey@acme.test");
+    assert.equal(settingValueWords("email_sender", null), "None");
   });
 });
 
@@ -235,6 +249,8 @@ describe("the read's reply schema (D-2, D-10)", () => {
     // Story 1.16 (spec 1, D-2): the Sign-in group answers requireTwoStep.
     signIn: { version: 1, sessionIdleMinutes: 1440, invitationDays: 7, standardUsersCreate: false, requireTwoStep: false },
     maps: { version: 1, googleMapsKey: null },
+    // Story 1.17 (spec 1, D-11): the read's fourth group.
+    email: { version: 1, service: "off", sender: null, key: null, working: false, lastAcceptedAt: null, lastFailure: null },
   };
 
   it("takes each group's values and version, and a secret as null or its last 4 characters, who saved it and when", () => {
