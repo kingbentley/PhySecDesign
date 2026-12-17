@@ -87,12 +87,13 @@ export const ADMINISTRATION_TITLE = 'Administration · Site Survey Design';
 
 /**
  * `path` is the address; `account` is `{ name, role, accountId }` as the session shows it; `ended`
- * whether the session-ended dialog is drawn over the page, `confined` whether the set-up-only dialog
- * is (story 1.11, D-17). The menu's props and `pendingOffer` are those the projects list is given
+ * whether the session-ended dialog is drawn over the page, `confined` whether the session must set
+ * up two-step verification first: the set-up-only dialog is drawn, except while the offer's own
+ * set-up is held (story 1.11, D-17; story 1.16, D-15). The menu's props and `pendingOffer` are those the projects list is given
  * (main.jsx's `Signed`).
  */
 export default function AdministrationPage({
-  path, account, ended = false, confined = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated,
+  path, account, ended = false, confined = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm,
   pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut,
 }) {
   const view = administrationView(path);
@@ -425,7 +426,7 @@ export default function AdministrationPage({
         <AccountMenu
           name={account.name} role={account.role} accountId={account.accountId} administrationCurrent
           onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging} onSessionLost={onSessionLost}
-          onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} pendingInput={pendingInput}
+          onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} pendingInput={pendingInput}
           myAccountRequest={myAccountRequest} pendingSignOut={pendingSignOut}
         />
       </header>

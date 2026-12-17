@@ -741,7 +741,9 @@ export const ROUTES = {
     path: "/api/v1/account/two-step/confirm",
     input: twoStepConfirmInput,
     reply: recoveryCodesReply,
-    summary: "Turns two-step verification on with the set-up's identifier and a current code; answers 10 recovery codes once.",
+    summary:
+      "Turns two-step verification on with the set-up's identifier and a current code; answers 10 recovery codes once. " +
+      "When two-step verification was required of the account, also ends its other sessions and gives this one a new cookie.",
     class: "personOnly",
     countsAsUse: true,
   }),
@@ -893,9 +895,9 @@ export const ROUTES = {
     summary:
       "The installation's accounts, live invitations and unused password reset links, for a signed-in administrator: each " +
       "account's identifier, name, email, installation role, whether it is active, version, whether two-step verification " +
-      "is on, its two-step requirement, last sign-in and number of projects; each invitation's link identifier, email, name, role, expiry, inviter and " +
-      "number of projects; each reset link's link identifier, account, issuer and expiry; how many active administrators " +
-      "there are; at most 2,000 of each list, saying when more exist.",
+      "is on, its two-step requirement, its own and in effect, last sign-in and number of projects; each invitation's link identifier, email, name, role, expiry, inviter, " +
+      "number of projects and whether two-step verification will be required; each reset link's link identifier, account, issuer and expiry; how many active administrators " +
+      "there are; whether it is required for everyone; at most 2,000 of each list, saying when more exist.",
     class: "administratorOnly",
   }),
   accountDetail: declareRoute({
@@ -906,7 +908,7 @@ export const ROUTES = {
     reply: accountDetailReply,
     summary:
       "One account, for a signed-in administrator: as in the accounts read, with each project it is a member of and its role there, " +
-      "the two-step requirement and the account's unused password reset link.",
+      "the two-step requirement, whether it is required for everyone, and the account's unused password reset link.",
     class: "administratorOnly",
   }),
   accountRole: declareRoute({
@@ -1103,7 +1105,9 @@ export const ROUTES = {
   }),
   // The Sign-in group's save (story 1.15, spec 3; D-2, D-5, D-6, D-7, D-12): administrator only,
   // binding the page's account and counting as use; a write, never retried after a bare reset. The
-  // period is whole minutes from 15 to 43,200 and the invitation life whole days from 1 to 30.
+  // period is whole minutes from 15 to 43,200 and the invitation life whole days from 1 to 30. Story
+  // 1.16 (spec 2; D-2, D-5) adds whether two-step verification is required for everyone (absent means
+  // unchanged); turning it on is refused without a usable deployment key or the saver's own two-step.
   settingsSignIn: declareRoute({
     id: "settingsSignIn",
     method: "POST",
@@ -1111,8 +1115,8 @@ export const ROUTES = {
     input: settingsSignInInput,
     reply: settingsSignInReply,
     summary:
-      "Saves the session period, the invitation life and whether standard users may create projects, given the group's " +
-      "version; answers the group as stored and what changed.",
+      "Saves the session period, the invitation life, whether standard users may create projects and whether two-step " +
+      "verification is required for everyone, given the group's version; answers the group as stored and what changed.",
     class: "administratorOnly",
     bindsAccount: true,
     countsAsUse: true,

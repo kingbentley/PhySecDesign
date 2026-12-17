@@ -315,6 +315,41 @@ test("List (criterion 1): the left-hand list holds Users, Projects, Settings, Ac
   expect(overflow, "no sideways scroll").toBeLessThanOrEqual(0);
 });
 
+// Story 1.16, spec 3 (criterion 1, D-12, D-20): the setting-off cases. Every case with the setting on is in
+// two-step-everyone.spec.mjs (D-14); this file never turns it on.
+test("The checkbox, saved off (story 1.16, criterion 1): Require two-step verification sits between Invitations last and project creation with its hint, unticked; a Sign-in save leaves it off and sends it off; ticking and unticking it again says nothing changed; shared classes", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await administratorFor(playwright, origin, "require-off", testInfo);
+  const sent = watchRequests(page, SAVES.signIn);
+  await openSettings(page, origin, admin);
+  await expect(group(page, "Sign-in").locator("label")).toHaveText([
+    "Sign out after this long without use", "Invitations last", "Require two-step verification", "Standard users may create projects",
+  ]);
+  const box = page.getByLabel("Require two-step verification", { exact: true });
+  await expect(box).not.toBeChecked();
+  await expect(box).toHaveClass(/\bui-choice\b/);
+  await expect(box).toHaveClass(/\bui-focus-ring\b/);
+  await expect(box).toHaveAccessibleDescription("Everyone without two-step verification must set it up at their next request before doing anything else. Turn on your own in My account first.");
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
+
+  // A save of another field leaves it off, and sends it off.
+  await periodField(page).fill("2");
+  await periodUnit(page).selectOption("days");
+  await saveIn(page, "Sign-in").click();
+  await expect(statusOf(page, "Sign-in")).toHaveText("Saved. Session period changed from 1 day to 2 days.");
+  expect(sent).toHaveLength(1);
+  expect(sent[0].requireTwoStep).toBe(false);
+  await expect(box).not.toBeChecked();
+  expect((await settingsOf(playwright, origin)).signIn.requireTwoStep, "stored").toBe(false);
+
+  // Ticked and unticked again before saving: nothing changed.
+  await box.check();
+  await box.uncheck();
+  await saveIn(page, "Sign-in").click();
+  await expect(statusOf(page, "Sign-in")).toHaveText(NOTHING_CHANGED);
+  expect((await settingsOf(playwright, origin)).signIn.requireTwoStep, "stored").toBe(false);
+});
+
 test("Notice (criterion 17): the Maps notice is beside the key field, with its information icon and its label, and describes the field", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await administratorFor(playwright, origin, "notice", testInfo);

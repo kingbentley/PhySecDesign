@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { REFUSALS } from "../shared/refusal.ts";
 import { expectBackdropColours } from "./backdrop-helpers.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import { SECOND, setUpSecondServer } from "./project-test-helpers.mjs";
@@ -482,7 +483,7 @@ test("Unchecked read (deferred R19): two-step set-up refused access_changed whil
   await expect(page.getByRole("dialog", { name: ENDED_HEADING })).toHaveCount(0);
 });
 
-test("Elsewhere, Removed: set-up completed in another tab closes the dialog when the window regains focus; so does the requirement removed by an administrator, on the page becoming visible", async ({ page, playwright }, testInfo) => {
+test("Elsewhere, Removed: set-up completed by a request from the same browser closes the dialog when the window regains focus; so does the requirement removed by an administrator, on the page becoming visible", async ({ page, playwright }, testInfo) => {
   const server = servers(testInfo)[1];
   const first = await newAccount(playwright, server.origin, testInfo, "elsewhere", "Eli Elsewhere");
   const second = await newAccount(playwright, server.origin, testInfo, "removed", "Rae Removed");
@@ -494,16 +495,12 @@ test("Elsewhere, Removed: set-up completed in another tab closes the dialog when
   await signInOnPage(page, server.origin, first.email, PASSWORD);
   const dialog = setupDialog(page);
   await expect(dialog).toBeVisible();
-  // Another tab of the same browser (it shares the session's cookie) sets it up.
-  const other = await page.context().newPage();
-  try {
-    await other.goto(`${server.origin}/projects`);
-    await expect(setupDialog(other)).toBeVisible();
-    await completeSetup(other, PASSWORD);
-    await expect(setupDialog(other)).toHaveCount(0);
-  } finally {
-    await other.close();
-  }
+  // Set up from the same browser's session (it shares the session's cookie) without a page of the app, as
+  // a request: no tab posts a message, so this tab learns only when the window regains focus. (Changed in
+  // story 1.16, spec 4, ruling 1: it was a second tab completing the set-up in its own dialog, which now
+  // posts `session-changed` when its codes arrive, so this tab's dialog closes at once; that case is in
+  // two-step-everyone.spec.mjs's "Set up, then free" and session-use.spec.mjs's "Set-up elsewhere".)
+  await turnOnThroughApi(page.request, server.origin, PASSWORD);
   await expect(dialog).toBeVisible();
   await focusWindow(page);
   await expect(dialog).toHaveCount(0);
@@ -559,6 +556,353 @@ test("Codes kept: once the dialog's own set-up shows the recovery codes, a sessi
   await expect(projectsHeading(page)).toBeFocused();
   await expect(page.getByText(STANDARD_EMPTY, { exact: true })).toBeVisible();
 });
+
+// Before: retired as the confirm is sent. During: retired as its reply settles (account.spec.mjs's two
+// orders for the password change).
+for (const order of ["before", "during"]) {
+  test(`New token (story 1.16, D-19), a read sent ${order} the confirm: the confirm that completes owed set-up sets a new session cookie; a session read sent ${order} it and answered afterwards on the old cookie is ignored, the recovery codes stay on screen, and the page goes on signed in`, async ({ page, playwright }, testInfo) => {
+    const server = servers(testInfo)[1];
+    const account = await newAccount(playwright, server.origin, testInfo, order === "before" ? "newtoken" : "newtokenduring", "Nia Newtoken");
+    await asAdministrator(playwright, server.origin, (admin) => admin.require(account.email, true));
+    const sessionCookie = async () => (await page.context().cookies()).find((cookie) => /^__Host-ssd-[0-9a-f]{32}$/.test(cookie.name));
+
+    await signInOnPage(page, server.origin, account.email, PASSWORD);
+    const dialog = setupDialog(page);
+    await expect(dialog.getByRole("heading", { name: "Confirm it is you" })).toBeVisible();
+    await dialog.getByLabel("Password", { exact: true }).fill(PASSWORD);
+    await dialog.getByRole("button", { name: "Continue" }).click();
+    const key = await dialog.getByTestId("two-step-key").textContent();
+    await dialog.getByLabel("Code from the app").fill(currentCode(key).code);
+
+    // The window regains focus: its session read is held at the network.
+    const old = await sessionCookie();
+    expect(Boolean(old), "a session cookie").toBe(true);
+    let heldRoute;
+    let readHeld;
+    const held = new Promise((resolve) => { readHeld = resolve; });
+    await page.route((url) => url.pathname === SESSION_PATH, async (route) => {
+      if (heldRoute) return route.continue();
+      heldRoute = route;
+      readHeld();
+    });
+    // The confirm, held at the network until released: a read started meanwhile carries the old cookie.
+    let confirmSent;
+    let releaseConfirm;
+    const sent = new Promise((resolve) => { confirmSent = resolve; });
+    const released = new Promise((resolve) => { releaseConfirm = resolve; });
+    await page.route((url) => url.pathname === "/api/v1/account/two-step/confirm", async (route) => {
+      confirmSent();
+      await released;
+      await route.continue();
+    });
+    const turnOn = dialog.getByRole("button", { name: "Turn on" });
+    if (order === "during") {
+      await turnOn.click();
+      await sent;
+    }
+    await focusWindow(page);
+    await held;
+    if (order === "before") await turnOn.click();
+    releaseConfirm();
+    const codes = dialog.getByTestId("two-step-codes");
+    await expect(codes).toBeVisible();
+    const rotated = await sessionCookie();
+    expect(Boolean(rotated) && rotated.value !== old.value, "the confirm set a new session cookie").toBe(true);
+
+    // The held read is answered as the server answers the old cookie (signed out, clearing nothing),
+    // from a context of its own, as account.spec.mjs does for the password change.
+    const api = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+    try {
+      const late = await api.get(`${server.origin}${SESSION_PATH}`, { headers: { cookie: `${old.name}=${old.value}` } });
+      const answered = page.waitForResponse((response) => response.request() === heldRoute.request());
+      await heldRoute.fulfill({ status: late.status(), headers: late.headers(), body: await late.body() });
+      expect((await (await answered).json()).signedIn, "the old cookie is signed out").toBe(false);
+    } finally {
+      await api.dispose();
+    }
+    await page.waitForTimeout(500);
+    await expect(page.getByRole("heading", { name: ENDED_HEADING })).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await expect(codes).toBeVisible();
+    expect((await sessionCookie())?.value === rotated.value, "the new cookie survived the held read").toBe(true);
+
+    // The codes saved, the page goes on under the new cookie.
+    await dialog.getByRole("button", { name: "I have saved my codes" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(projectsHeading(page)).toBeFocused();
+    await expect(page.getByText(STANDARD_EMPTY, { exact: true })).toBeVisible();
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Story 1.16, spec 4 (rulings 2 and 3 of 2026-12-16): the confirm in the three places that set up. A
+// confirm that completes owed set-up gives the session a new cookie (D-19), so a session read that
+// crosses it must never replace the set-up or its one-time recovery codes. The requirement here is the
+// account's own flag, owed the same way as the installation's setting.
+
+const SESSION_COOKIE_PATTERN = /^__Host-ssd-[0-9a-f]{32}$/;
+const CONFIRM_PATH = "/api/v1/account/two-step/confirm";
+const offerDialog = (page) => page.getByRole("dialog", { name: OFFER });
+const endedDialog = (page) => page.getByRole("dialog", { name: ENDED_HEADING });
+const sessionCookieOf = async (page) => (await page.context().cookies()).find((cookie) => SESSION_COOKIE_PATTERN.test(cookie.name));
+
+/**
+ * Brings `place` ("dialog", "My account" or "offer") to the set-up's second step with the code typed.
+ * Answers `{ account, scope, origin }`: `scope` holds the set-up's steps. The account owes nothing yet
+ * except in the dialog, where the requirement is what opened it.
+ */
+async function reachKeyStep(page, playwright, testInfo, place, label) {
+  const { origin } = servers(testInfo)[1];
+  const name = "Pia Place";
+  let scope;
+  let account;
+  if (place === "dialog") {
+    account = await newAccount(playwright, origin, testInfo, label, name);
+    await asAdministrator(playwright, origin, (admin) => admin.require(account.email, true));
+    await signInOnPage(page, origin, account.email, PASSWORD);
+    scope = setupDialog(page);
+    await expect(scope).toBeVisible();
+  } else if (place === "My account") {
+    account = await newAccount(playwright, origin, testInfo, label, name);
+    await signInThroughApi(page, origin, account);
+    await page.goto(`${origin}/projects`);
+    await expect(projectsHeading(page)).toBeVisible();
+    scope = (await openMyAccount(page)).getByTestId("two-step-section");
+    await scope.getByRole("button", { name: "Turn on two-step verification" }).click();
+  } else {
+    account = await newAccount(playwright, origin, testInfo, label, name, { twoStep: true });
+    await asAdministrator(playwright, origin, (admin) => admin.resetTwoStep(account.email));
+    await signInOnPage(page, origin, account.email, PASSWORD);
+    scope = offerDialog(page);
+    await expect(scope).toBeVisible();
+    await scope.getByRole("button", { name: "Set up two-step verification" }).click();
+  }
+  await scope.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await scope.getByRole("button", { name: "Continue" }).click();
+  await expect(scope.getByRole("heading", { name: "Scan this code with your authenticator app" })).toBeVisible();
+  const key = await scope.getByTestId("two-step-key").textContent();
+  await scope.getByLabel("Code from the app").fill(currentCode(key).code);
+  return { account, scope, origin };
+}
+
+/** The closing button of the recovery codes in `place`. */
+const closingButton = (scope, place) => scope.getByRole("button", { name: place === "offer" ? "Continue to Site Survey Design" : "I have saved my codes" });
+
+for (const place of ["My account", "offer"]) {
+  test(`Read across the confirm (story 1.16, ruling 2), ${place}: the requirement turned on during the set-up, a session read sent before the confirm and answered signed out on the old cookie after it leaves the recovery codes shown and the page signed in`, async ({ page, playwright }, testInfo) => {
+    const { account, scope, origin } = await reachKeyStep(page, playwright, testInfo, place, `across${place === "offer" ? "offer" : "mine"}`);
+    await asAdministrator(playwright, origin, (admin) => admin.require(account.email, true));
+    const old = await sessionCookieOf(page);
+    expect(Boolean(old), "a session cookie").toBe(true);
+    // The window's next session read is held at the network.
+    let heldRoute;
+    let readHeld;
+    const held = new Promise((resolve) => { readHeld = resolve; });
+    let readsAfterAnswer = 0;
+    let answeredHeld = false;
+    await page.route((url) => url.pathname === SESSION_PATH, async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      if (heldRoute) {
+        if (answeredHeld) readsAfterAnswer += 1;
+        return route.fallback();
+      }
+      heldRoute = route;
+      readHeld();
+    });
+    await setVisibility(page, "hidden");
+    await setVisibility(page, "visible");
+    await held;
+    await scope.getByRole("button", { name: "Turn on", exact: true }).click();
+    const codes = scope.getByTestId("two-step-codes");
+    await expect(codes).toBeVisible();
+    const rotated = await sessionCookieOf(page);
+    expect(Boolean(rotated) && rotated.value !== old.value, "the confirm set a new session cookie").toBe(true);
+    // The held read is answered as the server answers the old cookie: signed out.
+    const api = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+    try {
+      const late = await api.get(`${origin}${SESSION_PATH}`, { headers: { cookie: `${old.name}=${old.value}` } });
+      const answered = page.waitForResponse((response) => response.request() === heldRoute.request());
+      answeredHeld = true;
+      await heldRoute.fulfill({ status: late.status(), headers: late.headers(), body: await late.body() });
+      expect((await (await answered).json()).signedIn, "the old cookie is signed out").toBe(false);
+    } finally {
+      await api.dispose();
+    }
+    await page.waitForTimeout(500);
+    await expect(endedDialog(page)).toHaveCount(0);
+    await expect(codes).toBeVisible();
+    expect(readsAfterAnswer, "the session is read again after the held read is answered").toBeGreaterThanOrEqual(1);
+    // A boolean, so a failure prints no token.
+    expect((await sessionCookieOf(page))?.value === rotated.value, "the new cookie survived the held read").toBe(true);
+    // The codes saved, the page goes on signed in.
+    await closingButton(scope, place).click();
+    await expect(page.locator("#root h1")).toHaveText("Projects");
+    await expect(endedDialog(page)).toHaveCount(0);
+    expect((await page.request.get(`${origin}/api/v1/projects`, { headers: APP })).status(), "the next request works").toBe(200);
+  });
+}
+
+for (const place of ["dialog", "My account", "offer"]) {
+  test(`Read during the confirm (story 1.16, ruling 3), ${place}: a session read sent while the confirm is in flight and answered signed out before its reply leaves the set-up and then its codes on screen, and the session is read again after the confirm settles`, async ({ page, playwright }, testInfo) => {
+    const { scope, origin } = await reachKeyStep(page, playwright, testInfo, place, `during${place === "offer" ? "offer" : place === "dialog" ? "dialog" : "mine"}`);
+    // What the server answers a request with no session, to answer the read with.
+    const bare = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+    let signedOut;
+    try {
+      const reply = await bare.get(`${origin}${SESSION_PATH}`, { headers: APP });
+      signedOut = { status: reply.status(), headers: reply.headers(), body: await reply.body() };
+    } finally {
+      await bare.dispose();
+    }
+    expect(JSON.parse(signedOut.body.toString()).signedIn).toBe(false);
+    // The confirm is held at the network; the reads sent while it is held are answered signed out.
+    let confirmSent;
+    let releaseConfirm;
+    const sent = new Promise((resolve) => { confirmSent = resolve; });
+    const released = new Promise((resolve) => { releaseConfirm = resolve; });
+    await page.route((url) => url.pathname === CONFIRM_PATH, async (route) => {
+      confirmSent();
+      await released;
+      await route.continue();
+    });
+    let phase = "before";
+    let answeredDuring = 0;
+    let readsAfter = 0;
+    await page.route((url) => url.pathname === SESSION_PATH, async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      if (phase === "during") {
+        answeredDuring += 1;
+        return route.fulfill(signedOut);
+      }
+      if (phase === "after") readsAfter += 1;
+      return route.fallback();
+    });
+    await scope.getByRole("button", { name: "Turn on", exact: true }).click();
+    await sent;
+    phase = "during";
+    await setVisibility(page, "hidden");
+    await setVisibility(page, "visible");
+    await expect.poll(() => answeredDuring).toBeGreaterThanOrEqual(1);
+    await page.waitForTimeout(500);
+    // Nothing the read said replaced the set-up.
+    await expect(scope.getByRole("heading", { name: "Scan this code with your authenticator app" })).toBeVisible();
+    await expect(endedDialog(page)).toHaveCount(0);
+    phase = "after";
+    releaseConfirm();
+    const codes = scope.getByTestId("two-step-codes");
+    await expect(codes).toBeVisible();
+    await expect.poll(() => readsAfter, { message: "the session is read again after the confirm settles" }).toBeGreaterThanOrEqual(1);
+    await page.waitForTimeout(500);
+    await expect(endedDialog(page)).toHaveCount(0);
+    await expect(codes).toBeVisible();
+    await closingButton(scope, place).click();
+    await expect(page.locator("#root h1")).toHaveText("Projects");
+  });
+}
+
+test("Refusal during the confirm (story 1.16, ruling 3), My account: a request refused not_signed_in while the confirm is held sends no session read until the confirm settles, and then the codes show with no session-ended dialog", async ({ page, playwright }, testInfo) => {
+  const { scope, origin } = await reachKeyStep(page, playwright, testInfo, "My account", "refusedduring");
+  let confirmSent;
+  let releaseConfirm;
+  const sent = new Promise((resolve) => { confirmSent = resolve; });
+  const released = new Promise((resolve) => { releaseConfirm = resolve; });
+  await page.route((url) => url.pathname === CONFIRM_PATH, async (route) => {
+    confirmSent();
+    await released;
+    await route.continue();
+  });
+  let readsSent = 0;
+  await page.route((url) => url.pathname === SESSION_PATH, (route) => {
+    if (route.request().method() === "GET") readsSent += 1;
+    return route.fallback();
+  });
+  await page.route((url) => url.pathname === "/api/v1/account/name", (route) => route.fulfill({
+    status: REFUSALS.not_signed_in.status, contentType: "application/json",
+    body: JSON.stringify({ error: { code: "not_signed_in", message: REFUSALS.not_signed_in.message } }),
+  }));
+  await scope.getByRole("button", { name: "Turn on", exact: true }).click();
+  await sent;
+  const my = page.getByRole("dialog", { name: "My account" });
+  await my.getByLabel("Name", { exact: true }).fill("A name typed and not yet saved");
+  await my.getByRole("button", { name: "Save name" }).click();
+  await page.waitForTimeout(800);
+  expect(readsSent, "no session read is sent while the confirm is in flight").toBe(0);
+  releaseConfirm();
+  await expect(scope.getByTestId("two-step-codes")).toBeVisible();
+  await expect.poll(() => readsSent, { message: "the refusal's read is sent once the confirm settled" }).toBeGreaterThanOrEqual(1);
+  await page.waitForTimeout(500);
+  await expect(endedDialog(page)).toHaveCount(0);
+  await expect(scope.getByTestId("two-step-codes")).toBeVisible();
+});
+
+for (const place of ["dialog", "My account", "offer"]) {
+for (const outcome of ["refused", "no answer", "no answer, no read"]) {
+  test(`Session really ended (story 1.16, ruling 3), ${place}, confirm ${outcome}: the session ends while the confirm is in flight and the confirm settles without success, and the session-ended dialog opens`, async ({ page, playwright }, testInfo) => {
+    const { account, scope, origin } = await reachKeyStep(page, playwright, testInfo, place, `ended${outcome.replace(/\W/g, "")}${place === "dialog" ? "d" : place === "offer" ? "o" : "m"}`);
+    let confirmSent;
+    let releaseConfirm;
+    let confirmRequest = null;
+    const sent = new Promise((resolve) => { confirmSent = resolve; });
+    const released = new Promise((resolve) => { releaseConfirm = resolve; });
+    await page.route((url) => url.pathname === CONFIRM_PATH, async (route) => {
+      confirmRequest = route.request();
+      confirmSent();
+      await released;
+      if (outcome === "refused") {
+        await route.fulfill({  // answered: not signed in
+          status: REFUSALS.not_signed_in.status, contentType: "application/json",
+          body: JSON.stringify({ error: { code: "not_signed_in", message: REFUSALS.not_signed_in.message } }),
+        });
+      } else {
+        await route.abort();
+      }
+    });
+    // Session reads sent after the confirm. One listener sees both in the order they are sent, so no
+    // read between the confirm and the start of the count is missed; null until the confirm is sent.
+    let readsDuring = null;
+    page.on("request", (request) => {
+      const { pathname } = new URL(request.url());
+      if (pathname === CONFIRM_PATH) readsDuring = 0;
+      else if (pathname === SESSION_PATH && request.method() === "GET" && readsDuring !== null) readsDuring += 1;
+    });
+    await scope.getByRole("button", { name: "Turn on", exact: true }).click();
+    await sent;
+    // The session ends while the confirm is in flight (the password is reset). Unless the case says
+    // otherwise a read finds it so; with "no read" the test triggers none, and only the confirm's own
+    // follow-up read can find it.
+    await asAdministrator(playwright, origin, (admin) => admin.resetPassword(account.email));
+    if (outcome !== "no answer, no read") {
+      // Waited for before the release; that the confirm is still held is checked below, so its own
+      // follow-up read cannot satisfy it.
+      const signedOutRead = page.waitForResponse(async (response) => {
+        if (response.request().method() !== "GET" || new URL(response.url()).pathname !== SESSION_PATH) return false;
+        try {
+          return (await response.json()).signedIn === false;
+        } catch {
+          return false;
+        }
+      }, { timeout: 10_000 });
+      signedOutRead.catch(() => {});  // awaited below; no stray rejection if a step before that fails
+      await setVisibility(page, "hidden");
+      await setVisibility(page, "visible");
+      await signedOutRead;
+    }
+    await page.waitForTimeout(500);
+    // The page gives a confirm up after 15 seconds and then reads the session, as after the release.
+    expect(confirmRequest.failure(), "the page gave the confirm up before the release").toBeNull();
+    if (outcome === "no answer, no read") {
+      // Taken before the release, so the confirm's own follow-up read cannot count.
+      expect(readsDuring, "no session read is sent while the confirm is held").toBe(0);
+    }
+    // The offer's own typing is not deliberate (it belongs to the sign-in it follows), so there the
+    // ended session shows the full sign-in page, not the session-ended dialog.
+    const gone = place === "offer" ? signInHeading(page) : endedDialog(page);
+    await expect(gone).toHaveCount(0);
+    releaseConfirm();
+    await expect(gone).toBeVisible();
+  });
+}
+}
 
 test("Reset mid-set-up: a set-up whose row is replaced while the dialog is at step 2 (as another tab's start or a reset does) is refused two_step_setup_expired and restarts at step 1 with its text", async ({ page, playwright }, testInfo) => {
   const server = servers(testInfo)[1];

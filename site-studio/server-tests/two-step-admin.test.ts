@@ -636,10 +636,11 @@ describe("set-up-only sessions (D-16; criterion 11)", { timeout: 600_000 }, () =
     expect(await (await readSession(installed.env, { cookies: freshJar })).json()).toMatchObject({ signedIn: false });
 
     // Set up: the start (with its turn-on check) and the confirm are admitted; then nothing is restricted.
-    await turnedOnByRoutes(installed.env, tess.cookies, GATE_PASSWORD);
-    expect((await get(installed.env, ROUTES.projects.path, { cookies: tess.cookies })).status).toBe(200);
-    expect((await get(installed.env, ROUTES.account.path, { cookies: tess.cookies })).status).toBe(200);
-    expect(await sessionOf(tess)).toMatchObject({ twoStepSetupRequired: false });
+    // The session goes on under its new cookie (story 1.16, D-19).
+    const { cookies } = await turnedOnByRoutes(installed.env, tess.cookies, GATE_PASSWORD);
+    expect((await get(installed.env, ROUTES.projects.path, { cookies })).status).toBe(200);
+    expect((await get(installed.env, ROUTES.account.path, { cookies })).status).toBe(200);
+    expect(await sessionOf({ ...tess, cookies })).toMatchObject({ signedIn: true, twoStepSetupRequired: false });
   });
 
   it("a confined administrator is refused two_step_setup_required before administrator-only and page-binding checks, and cannot remove its own requirement", async () => {

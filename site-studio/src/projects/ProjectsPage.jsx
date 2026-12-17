@@ -30,12 +30,13 @@ import './projectsList.css';
 /**
  * The page. `account` is `{ name, role, accountId }` as the session shows it; `landing` whether this
  * page opened on a landing (D-5); `ended` whether the session-ended dialog is drawn over it, and
- * `confined` whether the set-up-only dialog is (story 1.11, D-17). The menu's props and
+ * `confined` whether the session must set up two-step verification first: the set-up-only dialog is
+ * drawn, except while the offer's own set-up is held (story 1.11, D-17; story 1.16, D-15). The menu's props and
  * `pendingOffer` are those `App` is given (main.jsx's `Signed`).
  */
 export default function ProjectsPage({
   account, landing = false, onLandingUsed, ended = false, confined = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening,
-  onSessionRotated, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut,
+  onSessionRotated, runSetupConfirm, pendingInput, pendingOffer = null, myAccountRequest = 0, pendingSignOut,
 }) {
   // Whether the first read is a landing's: decided once, as the page opens.
   const [landed] = useState(landing);
@@ -275,7 +276,7 @@ export default function ProjectsPage({
         <AccountMenu
           name={account.name} role={account.role} accountId={account.accountId} projectsCurrent
           onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging} onSessionLost={onSessionLost}
-          onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} pendingInput={pendingInput}
+          onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} pendingInput={pendingInput}
           myAccountRequest={myAccountRequest} pendingSignOut={pendingSignOut}
         />
       </header>

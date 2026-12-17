@@ -17,9 +17,10 @@ import '../account/account.css';
 // app started (`invitationAddress.js`) and is kept in memory only; with none, the page asks to open
 // the link again. A secret not shaped as the server issues them gets the "no longer works" message
 // without a request (review finding 11). After a successful accept the page reads the two-step
-// state and, when two-step verification is available, offers to set it up in place (story 1.5,
-// CAP-8, D-11); skipping, finishing, or no offer loads the app in a fresh document (D-2), signed in
-// as the new account.
+// state and, when two-step verification is available and not required of the account (by its own flag
+// or the installation's setting, story 1.16), offers to set it up in place (story 1.5, CAP-8, D-11);
+// skipping, finishing, or no offer (a required account meets the set-up-only dialog in the app) loads
+// the app in a fresh document (D-2), signed in as the new account.
 
 /** A refusal's message as the unusable view shows it: its first sentence as the heading, the rest below. */
 function headingAndDetail(message) {
@@ -91,8 +92,8 @@ function Field(props) {
  * fresh document (story 1.4's D-2). `state` is the two-step state read just after accepting. The
  * offer itself is `TwoStepOffer`, shared with the sign-in's offer (story 1.11, spec 7; D-14).
  */
-function Offer({ state }) {
-  return <TwoStepOffer state={state} Frame={Frame} headingLevel={1} onContinue={() => location.replace('/')}/>;
+function Offer({ state, runSetupConfirm }) {
+  return <TwoStepOffer state={state} Frame={Frame} headingLevel={1} onContinue={() => location.replace('/')} runSetupConfirm={runSetupConfirm}/>;
 }
 
 function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
@@ -223,8 +224,10 @@ function AcceptForm({ secret, invitation, session, onUnusable, onAccepted }) {
 /**
  * The page. `secret` is the one taken from the address (or null); `session` is what the session
  * read answered (`null` while it has not, or `{ kind: 'unknown' }`): the page shows whatever it is.
+ * `runSetupConfirm` is the app's hold for a set-up's confirm (story 1.16, spec 4), which the offer's
+ * set-up runs through, so the other tabs are told when its codes arrive.
  */
-export default function InvitationPage({ secret, session }) {
+export default function InvitationPage({ secret, session, runSetupConfirm }) {
   usePageTitle('Invitation · Site Survey Design', 'invitation-open');
   const wellFormed = typeof secret === 'string' && isWellFormedInvitationSecret(secret);
   // 'reopen', 'reading', 'unknown', 'updating', 'unusable' or 'form'.
@@ -249,12 +252,16 @@ export default function InvitationPage({ secret, session }) {
   }, []);
 
   // After a successful accept (story 1.5, D-11, finding 14): the offer only when two-step
-  // verification is available; otherwise, or when the read fails, the app in a fresh document, so
-  // its page has the default referrer policy (story 1.4's D-2).
+  // verification is available and not required; otherwise, or when the read fails, the app in a fresh
+  // document, so its page has the default referrer policy (story 1.4's D-2). Story 1.16 (D-8; reviews
+  // R1-10, R3-8): a required account (`required: true`, the account's flag or the installation's
+  // setting) goes straight to the app, where the session read answers that set-up is owed and the
+  // set-up-only dialog opens; no offer and no "Skip for now". A failed read goes there too, and the
+  // app's session read decides.
   async function accepted() {
     const result = await readTwoStepState();
     if (!live.current) return;
-    if (result.kind === 'state' && result.state.availability === 'available' && !result.state.enabled) {
+    if (result.kind === 'state' && result.state.required !== true && result.state.availability === 'available' && !result.state.enabled) {
       setView({ kind: 'offer', state: result.state });
       return;
     }
@@ -274,7 +281,7 @@ export default function InvitationPage({ secret, session }) {
       </Frame>
     );
   }
-  if (view.kind === 'offer') return <Offer state={view.state}/>;
+  if (view.kind === 'offer') return <Offer state={view.state} runSetupConfirm={runSetupConfirm}/>;
   return (
     <AcceptForm
       secret={secret} invitation={view.invitation} session={session}

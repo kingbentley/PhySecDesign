@@ -223,3 +223,83 @@ describe("the client's requests", () => {
     expect(((await confirmTwoStep({ setupId: SETUP.setupId, code: "123456" }, never, { timeoutMs: 20 })) as { message: string }).message).toBe(network);
   });
 });
+
+// The confirm may have been done when its reply says little (story 1.16, D-19: a set-up that was owed
+// gives the session a new cookie), so only the replies that leave that open carry `noAnswer: true`,
+// and the page reads the session once more. The outcome's kind and message do not change.
+describe("what the confirm's outcome says about whether it was answered", () => {
+  const network = "The server could not be reached. Check the connection and try again.";
+  const confirm = (fetcher: typeof fetch, timeoutMs = 1000) =>
+    confirmTwoStep({ setupId: SETUP.setupId, code: "123456" }, fetcher, { timeoutMs }) as Promise<Record<string, unknown>>;
+  const raw = (status: number, text: string) => (async () => new Response(text, { status })) as unknown as typeof fetch;
+  const refusal = (code: string) => JSON.stringify({ error: { code, message: "" } });
+
+  it("carries no noAnswer for the codes", async () => {
+    const outcome = await confirm(stub(200, { recoveryCodes: CODES }).fetcher);
+    expect(outcome.kind).toBe("codes");
+    expect("noAnswer" in outcome).toBe(false);
+  });
+
+  it("carries noAnswer for a success without the codes, and for one whose body is not JSON", async () => {
+    for (const fetcher of [stub(200, { enabled: true }).fetcher, raw(200, "<html>"), raw(200, "")]) {
+      const outcome = await confirm(fetcher);
+      expect(outcome).toEqual({ kind: "refused", message: network, noAnswer: true });
+    }
+  });
+
+  it("carries noAnswer for a success whose body could not be read to its end", async () => {
+    const cutOff = (async () => ({
+      status: 200,
+      headers: new Headers(),
+      text: async () => { throw new TypeError("reset"); },
+    })) as unknown as typeof fetch;
+    expect(await confirm(cutOff)).toEqual({ kind: "refused", message: network, noAnswer: true });
+  });
+
+  it("carries noAnswer for a 5xx with no body code, and for internal_error under any status", async () => {
+    for (const status of [500, 502, 504]) {
+      expect(await confirm(raw(status, ""))).toEqual({ kind: "refused", message: network, noAnswer: true });
+      expect(await confirm(raw(status, "not json"))).toEqual({ kind: "refused", message: network, noAnswer: true });
+      expect(await confirm(raw(status, refusal("made_up_code")))).toEqual({ kind: "refused", message: network, noAnswer: true });
+    }
+    const internal = await confirm(raw(500, refusal("internal_error")));
+    expect(internal.kind).toBe("refused");
+    expect(internal.noAnswer).toBe(true);
+    expect((await confirm(raw(400, refusal("internal_error")))).noAnswer).toBe(true);
+  });
+
+  it("carries noAnswer for a lost reply and a time-out", async () => {
+    expect(await confirm(unreachable)).toEqual({ kind: "refused", message: network, noAnswer: true });
+    expect(await confirm(never, 20)).toEqual({ kind: "refused", message: network, noAnswer: true });
+  });
+
+  it("carries no noAnswer for a plain refusal, whatever its status", async () => {
+    const plain: [number, string][] = [
+      [403, "two_step_code_wrong"],
+      [409, "two_step_setup_expired"],
+      [401, "not_signed_in"],
+      [429, "signin_wait"],
+    ];
+    for (const [status, code] of plain) {
+      const outcome = await confirm(raw(status, refusal(code)));
+      expect(outcome.kind).not.toBe("codes");
+      expect("noAnswer" in outcome).toBe(false);
+    }
+    const invalid = await confirm(raw(400, JSON.stringify({ error: { code: "invalid_input", message: "", field: "code" } })));
+    expect(invalid).toEqual({ kind: "field", field: "code" });
+  });
+
+  it("carries no noAnswer for a refusal with a known code and a 5xx status, such as a busy or updating reply", async () => {
+    for (const [status, code] of [[503, "signin_busy"], [503, "updating"], [500, "two_step_code_wrong"]] as [number, string][]) {
+      const outcome = await confirm(raw(status, refusal(code)));
+      expect(outcome.kind).toBe("refused");
+      expect("noAnswer" in outcome).toBe(false);
+    }
+  });
+
+  it("keeps the outcome's kind and message when it adds noAnswer", async () => {
+    const outcome = await confirm(raw(502, ""));
+    expect(outcome.kind).toBe("refused");
+    expect(outcome.message).toBe(network);
+  });
+});

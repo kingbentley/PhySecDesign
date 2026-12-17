@@ -16,6 +16,7 @@ import { SETUP_PATH, isSetupPath, readSession, readSetupState } from "./admin/se
 import { ModalDialog } from "./ui/ModalDialog.jsx";
 import { createUsePing, firstShowPingDue } from "./sessionUse.js";
 import { needsConfirmingRead, postSessionChange, subscribeSessionChanges } from "./sessionChannel.js";
+import { createConfirmHold } from "./confirmHold.js";
 import {
   pageStorage,
   parseEntry,
@@ -416,10 +417,12 @@ function wellFormedReviewLink(hash) {
 // replacement of an odd one included) mounts it afresh and it decides again whether it was opened by
 // an administrator (D-17). Signed out, such an address shows the sign-in page, then this page.
 //
-// Story 1.11 (whole-story review, finding 1): `confined` is whether the set-up-only dialog is drawn
-// over the page. Each page reads again when it goes from true to false, as when `ended` does, since
-// its reads were refused `two_step_setup_required` while it was true.
-function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onRetry, onDeliberateOpening, onSessionRotated, ended, pending, confined = false }) {
+// Story 1.11 (whole-story review, finding 1): `confined` is whether the session must set up two-step
+// verification first, or the set-up-only dialog still shows its recovery codes. That dialog is drawn
+// over the page, except while the offer's own set-up is held (story 1.16, D-15), when the offer stays
+// and the dialog is not drawn. Each page reads again when it goes from true to false, as when `ended`
+// does, since its reads were refused `two_step_setup_required` while it was true.
+function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onRetry, onDeliberateOpening, onSessionRotated, runSetupConfirm, ended, pending, confined = false }) {
   const hash = useSyncExternalStore(observeHash, currentHash);
   const path = useSyncExternalStore(observeAddress, currentPath);
   if (session.kind === "signedIn" || session.kind === "ended" || session.kind === "none") {
@@ -430,7 +433,7 @@ function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSig
     // The identifier goes to My account too, which shows only this account (pull request 14, review round 1).
     const account = withAccount ? { name: session.name, role: session.role, accountId: session.accountId } : null;
     const menu = {
-      onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated,
+      onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm,
       pendingInput: pending?.input, myAccountRequest: pending?.myAccountRequest ?? 0, pendingSignOut: pending?.signOut,
     };
     let page;
@@ -446,7 +449,7 @@ function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSig
             pendingInput={pending?.input} pendingOffer={pending?.offer ?? null} myAccountRequest={pending?.myAccountRequest ?? 0}
             pendingSignOut={pending?.signOut}
             onSignedOut={onSignedOut} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging} onSessionLost={onSessionLost}
-            onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated}
+            onDeliberateOpening={onDeliberateOpening} onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm}
           />
         </Lazy>
       );
@@ -542,7 +545,9 @@ function Start() {
   // Story 1.11, spec 7 (D-14): the two-step offer the last sign-in's reply carried. null (none),
   // 'wanted' (offered, the session read not yet applied), 'reading' (the two-step state being read),
   // or `{ email }` (shown). In memory only, like the notice; dropped when the session leaves signed in,
-  // and never shown while the session must set up two-step verification first (the dialog instead).
+  // and never shown while the session must set up two-step verification first (the dialog instead),
+  // except while the offer's own set-up is held (story 1.16, D-15): the offer stays then, and the
+  // dialog is not drawn.
   const [twoStepOffer, setTwoStepOffer] = useState(null);
   const twoStepOfferRead = useRef(0);
   // Whom the notice and the offer belong to (pull request 23, review round 1): `{ accountId,
@@ -556,6 +561,19 @@ function Start() {
   // or null. Held, the dialog stays over the page while a session read says set-up is no longer
   // required, so the codes stay on screen.
   const [setupHeld, setSetupHeld] = useState(null);
+  // Story 1.16, spec 4 (D-15; deferred row 1050): the offer's own set-up holds its recovery codes the
+  // same way, apart from `setupHeld` (that one draws the set-up-only dialog, which would unmount the
+  // offer): the account's identifier, from "Set up two-step verification" to the codes' closing
+  // button, or null. Held, the set-up-only dialog is not drawn and the offer stays.
+  const [offerSetupHeld, setOfferSetupHeld] = useState(null);
+  // Story 1.16, spec 4 (rulings 2 and 3 of 2026-12-16): the set-up's confirm in flight. One that
+  // completes owed set-up gives the session a new cookie, so a session read that crossed it is never
+  // applied (`crossed`), and the reads that follow a refusal wait for it (`readConfirmed`).
+  const confirmHold = useRef(null);
+  if (confirmHold.current === null) confirmHold.current = createConfirmHold();
+  // The strongest source of a session read discarded because it crossed a confirm still in flight; it
+  // runs once, after the confirm settles (`runSetupConfirm`).
+  const discardedCheck = useRef(null);
   const installationName = useRef(null);
   // The visibility check's generation (D-16, below): each check takes the next one, and a read whose
   // generation is no longer the latest is ignored. Kept here, not in the effect, so a sign-out the
@@ -722,7 +740,7 @@ function Start() {
     if (next.kind === "signedOut" || (before === "signedIn" && next.kind !== "signedIn")) dropSignInInfo();
     else if (next.kind === "signedIn") keepSignInInfoFor(next.accountId);
     // The held recovery codes go with the signed-in page they were shown on.
-    if (next.kind !== "signedIn") setSetupHeld(null);
+    if (next.kind !== "signedIn") { setSetupHeld(null); setOfferSetupHeld(null); }
     // Spec 7b: a page loaded hidden that leaves the app before its first show has no page-open ping
     // left to send; a later visibility change must not send one.
     if (next.kind !== "signedIn" && next.kind !== "ended" && pageOpen.current) pageOpen.current.loadedHidden = false;
@@ -804,11 +822,19 @@ function Start() {
   const readConfirmed = useCallback(async () => {
     let confirmed = false;
     for (;;) {
+      // Story 1.16, spec 4 (ruling 3): not sent while a set-up's confirm is in flight, and an answer
+      // that crossed one is read again, not counted as the confirming read. The crossing is checked
+      // before the generation: a confirm always moves the generation, so a read it retired would
+      // otherwise return null and be dropped by its caller.
+      while (confirmHold.current.inFlight()) await confirmHold.current.settled();
       const seen = changedMessages.current;
       const startedAt = Date.now();
+      const sent = confirmHold.current.mark();
       const mine = ++sessionCheck.current;
       const next = await readSession();
-      if (!live.current || mine !== sessionCheck.current) return null;
+      if (!live.current) return null;
+      if (confirmHold.current.crossed(sent)) continue;
+      if (mine !== sessionCheck.current) return null;
       if (!confirmed && sessionNow.current?.kind === "signedIn" && needsConfirmingRead({
         answer: next.kind, messagesBefore: seen, messagesNow: changedMessages.current, lastMessageAt: lastChangedAt.current, now: startedAt,
       })) {
@@ -1283,11 +1309,72 @@ function Start() {
   // (`setupHeld`): a session read on focus or visibility then answers that set-up is no longer
   // required, yet the codes stay until "I have saved my codes" (pull request 23, review round 1).
   // The page beneath, its reads and the reset notice wait for it as they wait while confined.
-  const setupShown = confined || (signedInNow && setupHeld !== null && setupHeld === session.accountId && !isLinkPath(location.pathname));
+  //
+  // Story 1.16, spec 4 (D-15; row 1050): while the offer's own set-up is held (`offerSetupHeld`) and
+  // the offer is open, the set-up-only dialog is not drawn, so the offer's recovery codes stay until
+  // their closing button, however a session read answers. `confined` itself stays true meanwhile, and
+  // so does the page beneath's (`pageConfined`), so it still reads again once the person is released.
+  const offerHolding = signedInNow && offerSetupHeld !== null && offerSetupHeld === session.accountId
+    && twoStepOffer !== null && typeof twoStepOffer === "object" && !isLinkPath(location.pathname);
+  const setupShown = !offerHolding && (confined || (signedInNow && setupHeld !== null && setupHeld === session.accountId && !isLinkPath(location.pathname)));
+  const pageConfined = confined || setupShown;
   const holdSetup = useCallback((held) => {
     const now = sessionNow.current;
     setSetupHeld(held && now?.kind === "signedIn" ? now.accountId : null);
   }, []);
+  const holdOfferSetup = useCallback((held) => {
+    const now = sessionNow.current;
+    setOfferSetupHeld(held && now?.kind === "signedIn" ? now.accountId : null);
+  }, []);
+
+  // Story 1.16, spec 4 (rulings 1 to 3 of 2026-12-16): every set-up's confirm (the dialog's, My
+  // account's, the offer's) runs through here. A confirm that completes owed set-up gives the session
+  // a new cookie (D-19), so: reads in flight are retired as it is sent and as it settles (as the
+  // dialog's `onBusy` did), the reads that follow a refusal wait for it (`readConfirmed`), a read
+  // that crossed it is never applied (`checkSession`), and the other tabs of this browser are told
+  // once the codes arrive. The page cannot tell whether set-up was owed (the cookie is HttpOnly and
+  // the reply says nothing), so it posts for every confirm that answered with codes: for one that
+  // was not owed the other tabs read the session once more. A read discarded meanwhile runs once,
+  // after the confirm has settled, in a later task so a refusal's own read, started by the confirm's
+  // reply, comes first. Only the request itself is inside the hold, so `onSessionLost`, which waits
+  // for a read, never waits for the hold it would be waiting on.
+  const runSetupConfirm = useCallback(async (request) => {
+    sessionChanging();
+    let result;
+    let unanswered = false;
+    try {
+      result = await confirmHold.current.run(async () => {
+        try {
+          return await request();
+        } finally {
+          // Inside the hold, so a read that waited for it starts after this and is not retired by it.
+          sessionChanging();
+        }
+      });
+    } catch (error) {
+      unanswered = true;
+      throw error;
+    } finally {
+      // A confirm with no answer (lost, timed out, a success without the codes, `internal_error`, a 5xx
+      // with no known refusal code, or thrown) may have rotated the cookie, and nothing else would read
+      // the session: count it as a discarded
+      // visibility check, so the one read below runs. An answered refusal starts none.
+      if (unanswered || result?.noAnswer === true) discardedCheck.current = strongerSource(discardedCheck.current, "visibility");
+      const source = discardedCheck.current;
+      discardedCheck.current = null;
+      if (source && !confirmHold.current.inFlight()) {
+        setTimeout(() => {
+          if (!live.current) return;
+          if (source === "visibility" && lostRead.current) return;
+          checkSessionNow.current?.(source);
+        }, 0);
+      } else if (source) {
+        discardedCheck.current = source;
+      }
+    }
+    if (result?.kind === "codes") postSessionChange("session-changed");
+    return result;
+  }, [sessionChanging]);
   const offerWanted = twoStepOffer === "wanted";
 
   // A request refused `two_step_setup_required` (`twoStepRequired.js`): one session read, shared by
@@ -1332,15 +1419,43 @@ function Start() {
     };
     import("./account/twoStepClient.js")
       .then(({ readTwoStepState }) => readTwoStepState())
-      .then((result) => settle(result.kind === "state" && result.state.availability === "available" && !result.state.enabled ? { email: result.state.email } : null), () => settle(null));
+      .then((result) => {
+        // Story 1.16: the requirement turned on after the sign-in's session read answers `required:
+        // true` here: no offer (and no "Skip for now"); the session read opens the set-up-only dialog.
+        const required = result.kind === "state" && result.state.required === true;
+        settle(!required && result.kind === "state" && result.state.availability === "available" && !result.state.enabled ? { email: result.state.email } : null);
+        if (required && live.current && mine === twoStepOfferRead.current) setupCheck();
+      }, () => settle(null));
   }, [offerWanted, signedInNow, confined]);
   // Confined, the set-up-only dialog wins and the offer goes for good, whatever its state (being read
   // or shown), so it never comes back once set-up is done (review round 1).
+  // Not while the offer's own set-up is held (D-15; row 1050): the requirement may be turned on
+  // during it, and the recovery codes it makes must stay on screen until their closing button.
   useEffect(() => {
-    if (confined && twoStepOffer !== null) setTwoStepOffer(null);
-  }, [confined, twoStepOffer]);
+    if (confined && twoStepOffer !== null && !offerHolding) setTwoStepOffer(null);
+  }, [confined, twoStepOffer, offerHolding]);
   const offerShown = signedInNow && !setupShown && twoStepOffer !== null && typeof twoStepOffer === "object";
-  const continueFromOffer = useCallback(() => setTwoStepOffer(null), []);
+  // Skip for now, or a failed load of the set-up's code: the offer and any hold go.
+  const continueFromOffer = useCallback(() => { setOfferSetupHeld(null); setTwoStepOffer(null); }, []);
+  // The offer's recovery codes' closing button (D-15): the session is read, as the set-up-only
+  // dialog's is, and the hold and the offer go once that read answers. Confined and with no answer,
+  // the codes stay and the button reads again.
+  const doneFromOffer = useCallback(async () => {
+    const confinedNow = () => {
+      const now = sessionNow.current;
+      return now?.kind === "signedIn" && now.twoStepSetupRequired === true && !isLinkPath(location.pathname);
+    };
+    let read = null;
+    // A read of its own retired by a newer one (focus, visibility or a message) answers null: read
+    // once more before giving up, so the button does not seem to do nothing.
+    for (let attempt = 0; attempt < 2 && read === null; attempt += 1) {
+      try { read = await setupCheck(); } catch { read = null; }
+      if (read === null && !confinedNow()) break;
+    }
+    if (read === null && confinedNow()) return;
+    setOfferSetupHeld(null);
+    setTwoStepOffer(null);
+  }, [setupCheck]);
   // A dialog of spec 7 closing because its work is done: the page is shown again, so focus goes to
   // its main heading (D-17, review E9).
   const closingToPage = useCallback(() => sessionNow.current?.kind === "signedIn" && sessionNow.current.twoStepSetupRequired !== true, []);
@@ -1405,7 +1520,8 @@ function Start() {
   // would retire each other's reads, each reading again, until the refusal gave up with its own
   // message while the session was live (decisions.md, dated note of 2026-11-29: "Claude, accepted
   // on Kevin's instruction"). The message's read still runs, so nothing it applies is lost. A
-  // visibility read is not held back; one retired is not read again, as before.
+  // visibility read is not held back; one retired is not read again, as before, unless it crossed a
+  // set-up's confirm (story 1.16, ruling 3): then it is read again.
   const checkSession = useCallback(async (source) => {
     const kind = sessionNow.current?.kind;
     if (kind !== "signedIn" && kind !== "signedOut" && kind !== "ended" && kind !== "unknown") return;
@@ -1451,13 +1567,26 @@ function Start() {
         // sign-in page confirmed a sign-out (`sessionEnded`), or after a change of session began or
         // was applied (`sessionChanging`), is ignored, so an out-of-date answer never replaces a
         // newer one. So is one that finishes after the page changed kind.
+        const sent = confirmHold.current.mark();
         const mine = ++sessionCheck.current;
         const next = await readSession();
         if (!live.current || checkRun.current !== run) return;
+        // Story 1.16, spec 4 (ruling 3): an answer to a read that crossed a set-up's confirm may come
+        // from the cookie the confirm replaced, so it is never applied. While the confirm is still in
+        // flight the read waits for it (`runSetupConfirm` runs it once it settles). Otherwise the
+        // confirm has moved the generation, so the read is retired below and read again through
+        // `leftOver`, a visibility read included.
+        const crossedConfirm = confirmHold.current.crossed(sent);
+        if (crossedConfirm && confirmHold.current.inFlight()) {
+          discardedCheck.current = strongerSource(discardedCheck.current, strongerSource(run.source, run.pending));
+          return;
+        }
         if (mine !== sessionCheck.current || sessionNow.current?.kind !== kind) {
           // A message's read retired by a newer change is read again (it is never dropped); a
-          // visibility read retired so is not, as before.
-          leftOver = strongerSource(run.source === "visibility" ? null : run.source, run.pending);
+          // visibility read retired so is not, as before, unless it crossed a confirm.
+          leftOver = strongerSource(run.source === "visibility" && !crossedConfirm ? null : run.source, run.pending);
+          // A visibility read is not run again while a refusal's read runs: that read covers it.
+          if (leftOver === "visibility" && lostRead.current) leftOver = null;
           return;
         }
         if (!confirmed && kind === "signedIn" && needsConfirmingRead({
@@ -1563,7 +1692,7 @@ function Start() {
   // The invitation page shows whatever the session, without waiting for its read; it renders
   // whatever the read answers, `unknown` included (story 1.4, D-4; review finding 3).
   if (isInvitePath(location.pathname)) {
-    return <Lazy page="invitation"><InvitationPage secret={invitationSecret()} session={session}/></Lazy>;
+    return <Lazy page="invitation"><InvitationPage secret={invitationSecret()} session={session} runSetupConfirm={runSetupConfirm}/></Lazy>;
   }
   // The reset page likewise shows before, and whatever, the session read (story 1.11, D-7).
   if (isResetPath(location.pathname)) {
@@ -1578,7 +1707,7 @@ function Start() {
     <>
     <Signed
       session={session}
-      confined={setupShown}
+      confined={pageConfined}
       claim={claim}
       onRetryClaim={claimFor}
       onLandingUsed={landingUsed}
@@ -1599,6 +1728,7 @@ function Start() {
       // to the other tabs.
       onDeliberateOpening={deliberateOpening}
       onSessionRotated={sessionRotated}
+      runSetupConfirm={runSetupConfirm}
       ended={{
         checkFailed: endedCheckFailed,
         onRecheck: signedInAgain,
@@ -1627,6 +1757,7 @@ function Start() {
       <QuietBoundary>
         <TwoStepRequiredDialog
           key={session.accountId} onCheck={setupCheck} onHold={holdSetup} onSessionLost={sessionLost} onSessionChanging={sessionChanging}
+          runSetupConfirm={runSetupConfirm}
           onSignedOut={signedOut} pendingSignOut={signOutPending.current} closingDone={closingToPage}
         />
       </QuietBoundary>
@@ -1634,7 +1765,10 @@ function Start() {
     {/* Spec 7 (D-14): story 1.5's offer, over the page the sign-in reached, before it is used. */}
     {offerShown && (
       <QuietBoundary onFailed={continueFromOffer}>
-        <TwoStepOfferDialog state={twoStepOffer} onContinue={continueFromOffer} onSessionLost={sessionLost} closingDone={closingToPage}/>
+        <TwoStepOfferDialog
+          state={twoStepOffer} onContinue={continueFromOffer} onDone={doneFromOffer} onHold={holdOfferSetup}
+          onSessionLost={sessionLost} runSetupConfirm={runSetupConfirm} closingDone={closingToPage}
+        />
       </QuietBoundary>
     )}
     {/* After the page, so its Dismiss comes after the page's own controls in focus order. Spec 7

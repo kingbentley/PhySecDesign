@@ -35,7 +35,7 @@ import type {
   AccountCheckCounted,
   AccountCheckPurpose,
   FreshRecoveryCodesMade,
-  RecoveryCodesMade,
+  TwoStepConfirmed,
   TwoStepStarted,
   TwoStepState,
   TwoStepTurnedOff,
@@ -245,6 +245,8 @@ function usersReadEntryReply(account: UsersReadEntry): UsersReadEntry {
     ...accountEntryReply(account),
     twoStep: account.twoStep,
     twoStepRequired: account.twoStepRequired,
+    // Story 1.16 (D-3): required in effect, by the account's flag or the installation's setting.
+    twoStepRequiredEffective: account.twoStepRequiredEffective,
     lastSignedInAt: account.lastSignedInAt,
     projectCount: account.projectCount,
   };
@@ -257,6 +259,8 @@ function accountDetailValue(read: AccountDetailReply): AccountDetailReply {
     projects: read.projects.map((project) => ({ id: project.id, name: project.name, role: project.role })),
     // Story 1.11 (D-19): the account's unused reset link, its link id and expiry only.
     resetLink: read.resetLink === null ? null : { linkId: read.resetLink.linkId, expiresAt: read.resetLink.expiresAt },
+    // Story 1.16 (D-3, D-10): whether two-step verification is required for everyone.
+    requireTwoStepForEveryone: read.requireTwoStepForEveryone,
   };
 }
 
@@ -271,6 +275,8 @@ function usersReadInvitationReply(invitation: UsersReadInvitation): UsersReadInv
     expiresAt: invitation.expiresAt,
     invitedBy: invitation.invitedBy,
     projectCount: invitation.projectCount,
+    // Story 1.16 (D-3, D-13): the installation's setting, for the account the invitation will make.
+    twoStepRequiredEffective: invitation.twoStepRequiredEffective,
   };
 }
 
@@ -977,17 +983,22 @@ export const HANDLERS: RouteHandlers = {
   },
 
   // Turning on, second part: the set-up's identifier and a current code (not counted, D-5). Answers
-  // the recovery codes once. Never retried.
+  // the recovery codes once. When the account owed set-up, the object ended its other sessions and gave
+  // this one a new token (story 1.16, D-19). Every confirm ends the account's earlier markers and gives
+  // this browser a fresh one (D-21). Both go only into the cookies. Never retried.
   async twoStepConfirm(input, env, context) {
     const { namespace, id } = installation(env);
-    const made = await callObject<RecoveryCodesMade>(namespace, id, "confirmTwoStep", {
+    const made = await callObject<TwoStepConfirmed>(namespace, id, "confirmTwoStep", {
       gate: context.gate,
       setupId: input.setupId,
       code: input.code,
       ...deploymentKeyInput(env),
     });
     if (!made.ok) return made;
-    return { ok: true, value: { recoveryCodes: made.value.recoveryCodes } };
+    const { recoveryCodes, identifier, sessionToken, marker } = made.value;
+    const cookies = [markerCookieLine(identifier, marker)];
+    if (sessionToken !== null) cookies.unshift(sessionCookieLine(identifier, sessionToken));
+    return { ok: true, value: { recoveryCodes }, cookies };
   },
 
   // Turning off: the password, then the secret and every recovery code deleted. Needs no key, so
@@ -1138,6 +1149,7 @@ export const HANDLERS: RouteHandlers = {
         invitations: listed.value.invitations.map(usersReadInvitationReply),
         resetLinks: listed.value.resetLinks.map(usersReadResetLinkReply),
         activeAdministrators: listed.value.activeAdministrators,
+        requireTwoStepForEveryone: listed.value.requireTwoStepForEveryone,
         accountsTruncated: listed.value.accountsTruncated,
         invitationsTruncated: listed.value.invitationsTruncated,
         resetLinksTruncated: listed.value.resetLinksTruncated,
@@ -1326,7 +1338,10 @@ export const HANDLERS: RouteHandlers = {
   // recorded the use. The object's gate refuses another account's page (`account_changed`) and a
   // standard account (`administrator_only`); the save's step checks the version, then whether anything
   // changed, and, when the period grows, ends the sessions already ended under the old one (D-5). The
-  // page's account travels only in the gate input. A write: never retried after a bare reset.
+  // page's account travels only in the gate input. Story 1.16 (spec 2; D-2, D-5): `requireTwoStep` is
+  // sent as given (absent means unchanged), and the Worker's key (story 1.5, D-22) only when it is
+  // true: only turning it on depends on the key, and the object alone knows whether it is on already.
+  // A write: never retried after a bare reset.
   async settingsSignIn(input, env, context) {
     const { namespace, id } = installation(env);
     const saved = await callObject<SettingsSignInReply>(namespace, id, "settingsSignIn", {
@@ -1335,6 +1350,8 @@ export const HANDLERS: RouteHandlers = {
       sessionIdleMinutes: input.sessionIdleMinutes,
       invitationDays: input.invitationDays,
       standardUsersCreate: input.standardUsersCreate,
+      requireTwoStep: input.requireTwoStep,
+      ...(input.requireTwoStep === true ? deploymentKeyInput(env) : {}),
     });
     if (!saved.ok) return saved;
     return { ok: true, value: { signIn: saved.value.signIn, changes: saved.value.changes } };

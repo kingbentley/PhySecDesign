@@ -1427,3 +1427,72 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: scratch runs in round 2, never committed. With load held open for 4 s by an image, `page.goto` timed out 3 of 3 on webkit-iphone, a click after `waitUntil: "commit"` hung 150 s 3 of 3, and a probe found no animation frame in 3 s while the code was held (`readyState` `interactive`). Chromium passed 3 of 3 with load firing at about 4.2 s. The test now holds the session read until load (round 2).
   owner: a later story that changes how pages load their code; application change, Ask First.
   Status: open, deferred (2026-12-14; unshown outside Playwright; orchestrator's ruling, Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.16 spec (2026-12-14)
+
+- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/decisions.md` (D-2, D-11; deferred-intake.md, row 1254)
+  summary: update to the entry at row 1254 of this file (story 1.15's hand-off of "require two-step verification for everyone" to Settings' Sign-in group): taken by story 1.16 specs 1, 2 and 3 (D-2, D-11): the column `require_two_step` of `installation_settings` under the Sign-in version, its change logged as `setting_changed` (`require_two_step`, from and to), and its checkbox in the Sign-in group.
+  owner: story 1.16.
+  Status: closed (2026-12-16; built by story 1.16 builds 1 to 3, see the update at the end of this file; Claude, accepted on Kevin's instruction, 2026-12-16).
+
+- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/decisions.md` (D-15; deferred-intake.md, row 1050)
+  summary: update to the entry at row 1050 of this file (the offer's own set-up can lose valid recovery codes when a requirement arrives during it): taken by story 1.16 spec 4 (D-15): the offer's set-up takes its own hold, separate from `setupHeld`, from "Set up two-step verification" to the recovery codes' closing button, which reads the session before releasing it.
+  owner: story 1.16.
+  Status: closed (2026-12-16; built by story 1.16 build 4, see the update at the end of this file; Claude, accepted on Kevin's instruction, 2026-12-16).
+
+- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/decisions.md` (D-7; limit 4; deferred-intake.md, row 1000)
+  summary: update to the entry at row 1000 of this file (story 1.11's routes untested with tokens): the two-step requirement now also comes from the installation's setting `require_two_step` (story 1.16). Story 1.19 refuses a token of an account owing set-up by either source, on every route and on the MCP endpoint (Epic 11), using the SQL fragment story 1.16 spec 1 exports.
+  owner: story 1.19.
+  Status: open, deferred (2026-12-14; D-7 Kevin's, "A").
+
+- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/decisions.md` (limits 1, 2, 3, 5 and 6)
+  summary: Story 1.16's post-proof-of-concept limits, for `accepted-limits.md` once the story is done: (1) a deployment key lost or replaced after the setting is turned on confines every account without two-step until the operator restores it; (2) an open page that only pings keeps showing until its next gated request or session read; (3) a password holder can set up two-step first on an account owing set-up, an administrator takeover for an administrator without two-step; (5) an open set-up-only dialog stays up after the setting is turned off until its next session read, dropping a set-up not yet confirmed; (6) an account that signed in while required has lost its pending set-up offer when the setting is turned off.
+  owner: story 1.16 (to `accepted-limits.md` when it is done).
+  Status: closed (2026-12-16; moved to accepted-limits.md, section "Story 1.16", rows 1 to 5; row 6 (limit 7) was never in this entry; Claude, accepted on Kevin's instruction, 2026-12-16).
+
+## Deferred from: story 1.16 build 5 evidence (2026-12-16)
+
+- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/evidence.md` (deferred-intake.md, row 1254)
+  summary: update to the entry at row 1254 of this file (story 1.15's hand-off of "require two-step verification for everyone" to Settings' Sign-in group): built by story 1.16. The column `require_two_step` of `installation_settings` and its reader (commit eab96f5; server-tests/two-step-everyone.test.ts "creates installation_settings.require_two_step as INTEGER NOT NULL DEFAULT 0, checked to 0 or 1, on a fresh installation (review R1-9)" and "Default: with no saved row requireTwoStep() is false and the read's Sign-in group answers requireTwoStep false; a saved row answers its…"); the save under the Sign-in version and its `setting_changed` entry (commit 060d1e3; server-tests/settings-require-two-step.test.ts "Turn on, then off: each is stored, raises the version, is named in changes and writes one setting_changed entry in wording.md's words"); the checkbox in the Sign-in group (commit fee0aeb; browser-tests/two-step-everyone.spec.mjs "Turn on (criterion 1)…" and settings.spec.mjs "The checkbox, saved off (story 1.16, criterion 1)…", in chromium and webkit-iphone). Evidence: the story 1.16 spec folder's evidence.md.
+  owner: story 1.16.
+  Status: closed (2026-12-16; Claude, accepted on Kevin's instruction, 2026-12-16).
+
+- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/evidence.md` (deferred-intake.md, row 1050)
+  summary: update to the entry at row 1050 of this file (the offer's own set-up can lose valid recovery codes when a requirement arrives during it): built by story 1.16 build 4 (commit 5e60a98, D-15). The offer's set-up takes its own hold from "Set up two-step verification" to the recovery codes' closing button, which reads the session before releasing it. browser-tests/two-step-everyone.spec.mjs "Offer hold (D-15, row 1050): the setting turned on while the offer's set-up shows its QR step leaves the offer in place, no new set-up starts, the confirm succeeds with the scanned code, and the recovery codes stay unt…", "Offer, closing button (D-15)…", "Offer, closing reads fail (D-15)…", "Offer, cancel (D-15)…" and "Offer state read (D-15)…", and two-step-required.spec.mjs "Read across the confirm (story 1.16, ruling 2), offer: …", in chromium and webkit-iphone.
+  owner: story 1.16.
+  Status: closed (2026-12-16; Claude, accepted on Kevin's instruction, 2026-12-16).
+
+- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/evidence.md` (deferred-intake.md, row 1000)
+  summary: update to the entry at row 1000 of this file (story 1.11's routes untested with tokens): nothing about tokens was built by story 1.16. The fragment is exported by site-studio/server/installation/twoStepRule.ts (`twoStepRequiredSql`, `twoStepOwedSql`) and the gate decides every session request with it; story 1.19 uses it to refuse a token of an account owing set-up by either source, on every route and on the MCP endpoint (Epic 11).
+  owner: story 1.19.
+  Status: open, deferred (2026-12-16).
+
+- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/evidence.md` ("Commands run"; story 1.16 build 4's triage)
+  summary: Timing-sensitive server tests fail now and then, also at d1c6f21: the default 5-second timeouts of the table sweeps in `server-tests/two-step-store.test.ts`, `signin-store.test.ts` and `invitation-store.test.ts`, and the 100 ms limit of `signin-timing.test.ts` (see also the entry at row 265). None failed in this build's one run (`npm run test:server`: 90 files, 1,501 passed, 145.85 s). Give the three table sweeps an explicit timeout and review the timing limit.
+  owner: none named (proposed: story 10.1, or the next story that changes those files).
+  Status: open, deferred (2026-12-16; Claude, accepted on Kevin's instruction, 2026-12-16).
+
+- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/stories/4-the-invitation-path-and-open-pages.md` (Review Triage Log, B4 and T4)
+  summary: A set-up already scanned in My account is replaced when the requirement arrives before its code is sent. No codes are lost; a dead entry stays in the person's authenticator app. D-15's hold covers the offer's set-up from its start, not My account's.
+  owner: none named (proposed: the next story that changes two-step set-up).
+  Status: open, deferred (2026-12-16; low; Claude, accepted on Kevin's instruction, 2026-12-16).
+
+- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/stories/4-the-invitation-path-and-open-pages.md` (Review Triage Log, T3)
+  summary: Sign out in the set-up-only dialog works while the confirm is in flight, so the recovery codes can arrive with nowhere to show. The person can sign in and make new ones in My account.
+  owner: none named (proposed: the next story that changes two-step set-up).
+  Status: open, deferred (2026-12-16; low; Claude, accepted on Kevin's instruction, 2026-12-16).
+
+- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/evidence.md` ("The one failure")
+  summary: update to the entry at row 375 of this file (Chromium fails a request with `net::ERR_NO_BUFFER_SPACE` under machine load; story 1.5 row 45 of accepted-limits.md): in the full chromium run of ten browser files on 9560fa4, browser-tests/session-use.spec.mjs "Set-up elsewhere (story 1.16, ruling 1)…" failed at opening the app: Chromium's request for the script chunk `setup-*.js` failed with `net::ERR_NO_BUFFER_SPACE` and the page showed "The projects page could not be loaded". The file alone passed in a rerun (27 of 27) and the case passed in webkit-iphone. The trace's network record shows the page's one retry (`retryPage`, site-studio/src/main.jsx 160 to 177) asking again for the projects page's own chunk and stylesheet with `?retry=1`, both answered 200; it reloads every other stylesheet that had failed, but it did not ask again for `setup-*.js`, another script chunk, so it did not recover. The code is not changed by story 1.16.
+  owner: story 10.1 (as the entry at row 375).
+  Status: open, deferred (2026-12-16; Claude, accepted on Kevin's instruction, 2026-12-16).
+
+- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/evidence.md` ("The one failure")
+  summary: The page's one retry (`retryPage`, site-studio/src/main.jsx 160 to 177) asks again for the page's own script chunk and reloads failed stylesheets, but not another script chunk that failed (a chunk the page shares with others). So a person whose browser drops one such request sees "The projects page could not be loaded" until they press Reload. True before story 1.16; seen in story 1.16 build 5 on `setup-*.js`.
+  owner: none named.
+  Status: open, deferred (2026-12-16; low; Claude, accepted on Kevin's instruction, 2026-12-16).
+
+- source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/stories/7-pull-request-33-round-1.md`
+  summary: The shared test helper `refusalOf` (site-studio/server-tests/signin-helpers.ts) searches a refusal for entered values with `toContain`, so when that check fails the message prints the raw reply and the value it found. The values are throwaway ones made by the tests. The settings save test no longer relies on it; other server tests do. Use `includes` and name the value by its place, with the next change to that file.
+  owner: none named.
+  Status: open, deferred (2026-12-17; low; Claude, accepted on Kevin's instruction, 2026-12-17).

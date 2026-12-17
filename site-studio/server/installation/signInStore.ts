@@ -41,6 +41,7 @@ import type { SettingsStore } from "./settingsStore";
 import type { Gate, GateInput } from "./gate";
 import { deploymentKeyField } from "./keyGuard";
 import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
+import { TWO_STEP_RULE_ACCOUNT_SQL, twoStepRequiredSql } from "./twoStepRule";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
 import { writeWaitEntry, type ActivityLog } from "./activityLog";
 
@@ -95,7 +96,9 @@ import { writeWaitEntry, type ActivityLog } from "./activityLog";
 // Story 1.6, spec 2b (D-4 order, D-7 and D-8 store side, collision C1 as ruled):
 // - `accountSessions` lists the presented account's live sessions, current first; it writes nothing.
 // - `endOtherSessions` ends every other session of the account with its pending sign-ins and
-//   tickets, and gives the current session a new token with its times kept (`rotateSession`).
+//   tickets, and gives the current session a new token with its times kept (`rotateSession`). The
+//   password change does the same, and so does a confirm that completes two-step set-up the account
+//   owed (story 1.16, D-19), each in its own store's step, through `endOthersAndRotate`.
 // - From story 1.8 (spec 5; D-2, D-9) both are decided by the access gate (attached with
 //   `attachGate`) for the routes they accept, in the same synchronous step as their read or write:
 //   the gate refuses `not_signed_in` (`access_changed` for a session ended by deactivation, story
@@ -116,10 +119,14 @@ import { writeWaitEntry, type ActivityLog } from "./activityLog";
 //   2, finding 7; D-5's C1 as amended). An invitation acceptance is not covered (a known limit).
 //   The pending cookie's sign-in goes even when no well-formed session cookie is presented (review round 3).
 //
-// Story 1.6, spec 3 (D-6): `marker_floors` holds, per account, the deciding time of its last password
-// change. A marker counts only if its issue time (its expiry less MARKER_MAX_AGE_MS) is at or after
-// its account's floor; the floor is compared in the deciding step of `attempt` (after its last await)
-// and of the two-step store's `accountCheck`, never in `countingInputs`, which reads no storage.
+// Story 1.6, spec 3 (D-6): `marker_floors` holds, per account, the deciding time of the last step that
+// ended its earlier markers: a password change, a reset link's use (story 1.11), an administrator
+// recovery (story 1.13) or a confirm that turned two-step verification on (story 1.16, D-21). A marker
+// counts only if its issue time (its expiry less MARKER_MAX_AGE_MS) is at or after its account's
+// floor; the floor is compared in the deciding step of `attempt` (after its last await) and of the
+// two-step store's `accountCheck`, never in `countingInputs`, which reads no storage. `secondStep` does
+// not compare it: each step that raises the floor deletes the account's tickets and pending rows, or,
+// for a confirm, takes the marker out of them (`dropMarkersUnderWay`).
 //
 // The second sign-in step (story 1.5, spec 3: D-3, D-4, D-6, D-13, D-15, CA-46, CA-47). For an
 // active account with two-step verification on, a correct completion writes no session: in the
@@ -147,7 +154,8 @@ import { writeWaitEntry, type ActivityLog } from "./activityLog";
 //   recovery code `wrong_recovery_code`, also when that failure starts a wait; a success `signed_in`
 //   with method code or recovery code and the network address.
 // - `endSession` writes `signed_out` only when it ended a live session; `endOtherSessions` writes
-//   `signed_out_elsewhere` whether or not another session was live.
+//   `signed_out_elsewhere` whether or not another session was live. (The two-step store's confirm
+//   of owed set-up writes it only when it ended a live session; story 1.16, D-19.)
 // - While set-up is open (no account exists) nothing here writes an entry (D-2).
 // The network address is the counting key (`clientAddressKey`), `unknown` when absent (D-5).
 //
@@ -167,7 +175,7 @@ export const PENDING_TABLE = "signin_pending";
 export const SESSION_DETAILS_TABLE = "session_details";
 /** The hash of each replaced or rotated-away session, kept 60 seconds (story 1.6, collision C1). */
 export const SESSION_ROTATIONS_TABLE = "session_rotations";
-/** Each account's marker floor: the deciding time of its last password change (story 1.6, D-6). */
+/** Each account's marker floor: the deciding time of the last step that ended its earlier markers (story 1.6, D-6; see `setMarkerFloor`). */
 export const MARKER_FLOORS_TABLE = "marker_floors";
 /**
  * The hash of each session, and live tombstone, that a deactivation ended (story 1.9, D-1), kept until
@@ -246,7 +254,7 @@ const SCHEMA = [
    )`,
   `CREATE INDEX IF NOT EXISTS sessions_deactivated_until ON ${SESSIONS_DEACTIVATED_TABLE} (until)`,
   `CREATE INDEX IF NOT EXISTS sessions_deactivated_user_id ON ${SESSIONS_DEACTIVATED_TABLE} (user_id)`,
-  // Story 1.6, D-6: one row per account that has changed its password, never pruned.
+  // Story 1.6, D-6: one row per account whose earlier markers were ended (`setMarkerFloor`), never pruned.
   `CREATE TABLE IF NOT EXISTS ${MARKER_FLOORS_TABLE} (
      account_id TEXT PRIMARY KEY,
      not_before INTEGER NOT NULL
@@ -1193,8 +1201,10 @@ export class SignInStore {
    * answers nor clears them and a later completion never answers them again.
    */
   takeNotices(userId: string): SignInNotices {
-    const row = this.exec<{ reset_notice_by: string | null; reset_notice_at: number | null; two_step_offer: number; two_step_required: number }>(
-      `SELECT reset_notice_by, reset_notice_at, two_step_offer, two_step_required FROM ${USERS_TABLE} WHERE id = ?`,
+    const row = this.exec<{ reset_notice_by: string | null; reset_notice_at: number | null; two_step_offer: number; offered: number }>(
+      `SELECT u.reset_notice_by AS reset_notice_by, u.reset_notice_at AS reset_notice_at, u.two_step_offer AS two_step_offer,
+              (u.two_step_offer = 1 AND NOT ${twoStepRequiredSql("u")}) AS offered
+         FROM ${USERS_TABLE} u WHERE u.id = ?`,
       userId,
     )[0];
     if (!row) return {};
@@ -1203,8 +1213,11 @@ export class SignInStore {
     // Story 1.11, spec 3 (D-14): the offer only while two-step verification is off (always so when a
     // password alone completes; a second step clears it without answering it), and never for an
     // account that is required, which gets the set-up-only dialog instead (D-16): one rule for every
-    // way the flag was set (whole-story review, finding 16). The flag is cleared either way.
-    if (row.two_step_offer === 1 && row.two_step_required !== 1 && !this.twoStep?.secretRow(userId)) notices.offerTwoStep = true;
+    // way the flag was set (whole-story review, finding 16). From story 1.16 (D-1) "required" is the
+    // rule's fragment, by the account's flag or the installation's setting, so an administrator's
+    // two-step reset, which sets the offer unconditionally, is answered only here (review R1-8). The
+    // flag is cleared either way.
+    if (row.offered === 1 && !this.twoStep?.secretRow(userId)) notices.offerTwoStep = true;
     if (row.reset_notice_by !== null || row.reset_notice_at !== null || row.two_step_offer !== 0) {
       this.exec(`UPDATE ${USERS_TABLE} SET reset_notice_by = NULL, reset_notice_at = NULL, two_step_offer = 0 WHERE id = ?`, userId);
     }
@@ -1473,8 +1486,8 @@ export class SignInStore {
    * row's account, sign-in time, last use and expiry (CA-47 not extended), the details row moves to
    * it, and the old hash is deleted and kept as a tombstone (`replaceSession`). Synchronous: call it
    * inside the caller's step, after `prepareSession` made the new token and after the caller found
-   * the old session live. Used by `endOtherSessions` and, from spec 3, the password change. Throws
-   * (rolling the caller's step back) when no session is stored under `oldHash`, so a wrong call
+   * the old session live. Used through `endOthersAndRotate`. Throws (rolling the caller's
+   * step back) when no session is stored under `oldHash`, so a wrong call
    * never answers a token naming no session (review round 1). Answers the session's account.
    */
   rotateSession(oldHash: string, newHash: string, now: number): string {
@@ -1497,8 +1510,9 @@ export class SignInStore {
    * `TwoStepAccess.deleteAccountChecks`, story 1.6 spec 3), and rotates the kept session
    * to `newHash` (story 1.6, D-7). Answers how many of the ended sessions were live at `now`; dead
    * rows are deleted but not counted (finding 25). Synchronous: call it inside the step that found
-   * `keptHash` live for this account. Spec 3's password change uses it too. Throws (rolling the
-   * caller's step back) when `keptHash` is not a stored session of `accountId` (review round 1).
+   * `keptHash` live for this account. Spec 3's password change uses it too, and so does a confirm that
+   * completes owed two-step set-up (story 1.16, D-19). Throws (rolling the caller's step back) when
+   * `keptHash` is not a stored session of `accountId` (review round 1).
    */
   endOthersAndRotate(accountId: string, keptHash: string, newHash: string, now: number): number {
     const access = this.twoStep;
@@ -1693,8 +1707,9 @@ export class SignInStore {
 
   /**
    * Synchronous and read-only: whether a valid marker is issued at or after its account's floor,
-   * the deciding time of the account's last password change (story 1.6, D-6). Call it inside the
-   * deciding step, after the last await, so a change committed meanwhile is seen.
+   * the deciding time of the last step that ended the account's earlier markers (story 1.6, D-6; see
+   * `setMarkerFloor`). Call it inside the deciding step, after the last await, so a floor committed
+   * meanwhile is seen.
    */
   markerAboveFloor(marker: Marker): boolean {
     const floor = this.exec<{ not_before: number }>(`SELECT not_before FROM ${MARKER_FLOORS_TABLE} WHERE account_id = ?`, marker.accountId)[0];
@@ -1703,8 +1718,9 @@ export class SignInStore {
 
   /**
    * Sets the account's marker floor to `at`, never lowering it (story 1.6, D-6), and answers the
-   * floor as stored: `at`, or the higher floor already there. Synchronous: call it inside the
-   * password change's deciding step, with that step's deciding time.
+   * floor as stored: `at`, or the higher floor already there. Set by a password change, a reset
+   * link's use, an administrator recovery and a confirm that turns two-step verification on (story
+   * 1.16, D-21). Synchronous: call it inside that operation's deciding step, with its deciding time.
    */
   setMarkerFloor(accountId: string, at: number): number {
     return this.exec<{ not_before: number }>(
@@ -1714,6 +1730,17 @@ export class SignInStore {
       accountId,
       at,
     )[0]!.not_before;
+  }
+
+  /**
+   * Takes the marker out of the account's sign-in tickets and pending second steps (story 1.16, D-21):
+   * each goes on without one, so its wrong codes meet the email's wait. Synchronous: called in the step
+   * of a confirm that turns two-step verification on, beside `setMarkerFloor`, whose other callers
+   * delete these rows.
+   */
+  dropMarkersUnderWay(accountId: string): void {
+    this.exec(`UPDATE ${TICKETS_TABLE} SET marker_id = NULL WHERE user_id = ? AND marker_id IS NOT NULL`, accountId);
+    this.exec(`UPDATE ${PENDING_TABLE} SET marker_id = NULL WHERE user_id = ? AND marker_id IS NOT NULL`, accountId);
   }
 
   /** The signed marker for the account just signed in (story 1.3's D-3). */
@@ -1792,12 +1819,12 @@ export class SignInStore {
   }
 
   /**
-   * Whether an administrator requires two-step verification for the account and it has no `two_step`
-   * row (story 1.11, D-16), for the session read. Synchronous and read-only.
+   * Whether the account owes two-step set-up (story 1.11, D-16; story 1.16, D-1: the rule's fragment,
+   * required by its flag or the installation's setting, and no `two_step` row), for the session read:
+   * what the gate decides from the same rows. Synchronous and read-only.
    */
   private twoStepSetupRequired(accountId: string): boolean {
-    const required = this.sql.exec(`SELECT 1 FROM ${USERS_TABLE} WHERE id = ? AND two_step_required = 1`, accountId).toArray().length > 0;
-    return required && !this.twoStep?.secretRow(accountId);
+    return this.sql.exec<{ owed: number }>(TWO_STEP_RULE_ACCOUNT_SQL, accountId).toArray()[0]?.owed === 1;
   }
 
   /**

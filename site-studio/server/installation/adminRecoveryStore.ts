@@ -24,6 +24,7 @@ import {
 } from "./setupStore";
 import type { SignInStore } from "./signInStore";
 import type { TwoStepStore } from "./twoStepStore";
+import { twoStepRequiredSql } from "./twoStepRule";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
 import { writeWaitEntry, type ActivityLog } from "./activityLog";
 
@@ -351,10 +352,12 @@ export class AdminRecoveryStore {
       if (!account) throw new OperationRefusal("admin_recovery_account_unusable");
 
       const hash = input.passwordHash;
+      // The set-up offer unless the account is required (story 1.16, D-1, D-6: the rule's fragment, by
+      // its flag or the installation's setting, which a recovery leaves as it is).
       this.sql.exec(
         `UPDATE ${USERS_TABLE} SET password_algorithm = ?, password_n = ?, password_r = ?, password_p = ?, password_key_length = ?,
            password_salt = ?, password_hash = ?, reset_notice_by = NULL, reset_notice_at = NULL,
-           two_step_offer = CASE WHEN two_step_required = 1 THEN two_step_offer ELSE 1 END
+           two_step_offer = CASE WHEN ${twoStepRequiredSql(USERS_TABLE)} THEN two_step_offer ELSE 1 END
          WHERE id = ?`,
         hash.algorithm,
         hash.n,

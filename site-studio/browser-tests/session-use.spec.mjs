@@ -6,6 +6,7 @@ import {
   SIGN_IN_ADMIN,
   accountThroughApi,
   completeSetupThroughApi,
+  currentCode,
   emailFor as emailForSpec,
 } from "./two-step-helpers.mjs";
 
@@ -665,6 +666,137 @@ test("Rotation elsewhere: a tab whose read answers signed out on the old cookie 
   await expect(other.getByTestId("account-name")).toHaveText(account.name);
   await expect(myAccount(other).getByLabel("Name", { exact: true })).toHaveValue(TYPED_NAME);
   expect(await documentMarked(other)).toBe(true);
+});
+
+// Story 1.16, spec 4 (ruling 1 of 2026-12-16): a set-up's confirm that answers with the recovery codes
+// may have rotated the session (owed set-up gives the confirming session a new cookie, D-19), so the
+// page tells the other tabs once, as the other changes that rotate it do.
+const CONFIRM_PATH = "/api/v1/account/two-step/confirm";
+const setupDialog = (page) => page.getByRole("dialog", { name: "Set up two-step verification" });
+
+test("Set-up post (story 1.16, ruling 1): session-changed is posted once when a set-up's confirm answers with the recovery codes, and not after a refused confirm or one with no answer", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const context = page.context();
+  const account = await newAccount(playwright, server, testInfo, "setup-post", "Sue Setuppost");
+  await signInContext(context, server.origin, account);
+  await watchChannel(page);
+  await openApp(page, server.origin, account);
+  await openMyAccount(page);
+  const section = myAccount(page).getByTestId("two-step-section");
+  await section.getByRole("button", { name: "Turn on two-step verification" }).click();
+  await section.getByLabel("Password", { exact: true }).fill(account.password);
+  await section.getByRole("button", { name: "Continue" }).click();
+  const key = await section.getByTestId("two-step-key").textContent();
+  await section.getByLabel("Code from the app").fill(currentCode(key).code);
+  const confirmRoute = (url) => new URL(url).pathname === CONFIRM_PATH;
+  const turnOn = section.getByRole("button", { name: "Turn on", exact: true });
+  // Refused: the reply is made here, so the code is not spent.
+  await page.route(confirmRoute, (route) => route.fulfill({
+    status: 403, contentType: "application/json",
+    body: JSON.stringify({ error: { code: "two_step_code_wrong", message: "That code is not correct." } }),
+  }));
+  await turnOn.click();
+  await expect(section.getByRole("alert")).not.toBeEmpty();
+  await page.unroute(confirmRoute);
+  // No answer: the request fails before it reaches the server.
+  let aborted = false;
+  await page.route(confirmRoute, (route) => { aborted = true; return route.abort(); });
+  await turnOn.click();
+  await expect.poll(() => aborted).toBe(true);
+  await expect(turnOn).toBeVisible();
+  await page.unroute(confirmRoute);
+  await settlePage(page);
+  expect(await posts(page), "nothing posted after a refused confirm or one with no answer").toEqual([]);
+  // Answered with the codes: one post.
+  await turnOn.click();
+  await expect(section.getByTestId("two-step-codes")).toBeVisible();
+  await expect.poll(() => posts(page)).toEqual([JSON.stringify({ kind: "session-changed" })]);
+  await settlePage(page);
+  expect(await posts(page), "one post, when the codes arrive").toEqual([JSON.stringify({ kind: "session-changed" })]);
+});
+
+test("Set-up elsewhere (story 1.16, ruling 1): a tab whose session read was in flight on the old cookie while the other tab completes owed set-up reads again and stays on the app, with no session-ended dialog", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const context = page.context();
+  const account = await newAccount(playwright, server, testInfo, "setup-elsewhere", "Seth Setupelsewhere");
+  // The administrator requires two-step for the account, so its set-up is owed.
+  const admin = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  try {
+    const headers = { origin: server.origin, ...APP };
+    const adminSignIn = await admin.post(`${server.origin}${SIGN_IN_PATH}`, { headers, data: { email: SIGN_IN_ADMIN.email, password: SIGN_IN_ADMIN.password } });
+    expect(adminSignIn.status(), "the administrator's sign-in").toBe(200);
+    const { accountId } = await (await admin.get(`${server.origin}${SESSION_PATH}`, { headers: APP })).json();
+    const listed = await (await admin.get(`${server.origin}/api/v1/accounts`, { headers: APP })).json();
+    const entry = listed.accounts.find((item) => item.email === account.email);
+    expect(entry, "the account is listed").toBeTruthy();
+    const required = await admin.post(`${server.origin}/api/v1/accounts/two-step/require`, {
+      headers, data: { accountId, userId: entry.id, required: true, version: entry.version },
+    });
+    expect(required.status(), "requiring two-step through the API").toBe(200);
+  } finally {
+    await admin.dispose();
+  }
+  await signInContext(context, server.origin, account);
+  await openApp(page, server.origin, account);
+  await expect(setupDialog(page)).toBeVisible();
+  const other = await context.newPage();
+  await watchEndedDialog(other);
+  await openApp(other, server.origin, account);
+  await expect(setupDialog(other)).toBeVisible();
+  // Something deliberate in the other tab, so an ended session would show the dialog.
+  await setupDialog(other).getByLabel("Password", { exact: true }).fill("typed and not sent");
+  const [oldCookie] = await cookiesNamed(context, SESSION_COOKIE);
+  // The other tab's next session read is sent on the old cookie and held until the set-up is done here.
+  let rotated;
+  const rotation = new Promise((resolve) => { rotated = resolve; });
+  let held = 0;
+  let answeredOnOldCookie = null;
+  let heldRequest = null;
+  await other.route((url) => new URL(url).pathname === SESSION_PATH, async (route) => {
+    if (route.request().method() !== "GET" || held > 0) return route.fallback();
+    held += 1;
+    heldRequest = route.request();
+    await rotation;
+    const api = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+    try {
+      const reply = await api.get(`${server.origin}${SESSION_PATH}`, { headers: { cookie: `${oldCookie.name}=${oldCookie.value}` } });
+      answeredOnOldCookie = await reply.json();
+      await route.fulfill({ status: reply.status(), contentType: "application/json", body: JSON.stringify(answeredOnOldCookie) });
+    } finally {
+      await api.dispose();
+    }
+  });
+  const otherRequests = watchRequests(other);
+  // This tab completes the set-up: the confirm rotates the session, and the codes' arrival is posted.
+  const dialog = setupDialog(page);
+  await dialog.getByLabel("Password", { exact: true }).fill(account.password);
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  const key = await dialog.getByTestId("two-step-key").textContent();
+  await dialog.getByLabel("Code from the app").fill(currentCode(key).code);
+  // The read is held across the confirm alone: the page gives a session read up after 5 seconds.
+  await setVisibility(other, "hidden");
+  await setVisibility(other, "visible");
+  await expect.poll(() => held).toBe(1);
+  await dialog.getByRole("button", { name: "Turn on" }).click();
+  await expect(dialog.getByTestId("two-step-codes")).toBeVisible();
+  const [newCookie] = await cookiesNamed(context, SESSION_COOKIE);
+  // A boolean, so a failure prints no token.
+  expect(newCookie.value === oldCookie.value, "the confirm left the session cookie as it was").toBe(false);
+  expect(heldRequest.failure(), "the page gave the held read up before the set-up was done").toBeNull();
+  // The held read's reply must reach the page before the checks, or the "signed out" answer could
+  // still be on its way.
+  const heldReply = other.waitForResponse((response) => response.request() === heldRequest);
+  rotated();
+  // `finished` answers the error, not a rejection, when the body did not arrive.
+  expect(await (await heldReply).finished(), "the held read's reply reached the page").toBeNull();
+  await expect.poll(otherRequests.reads, { message: "the other tab reads again" }).toBeGreaterThanOrEqual(2);
+  await settlePage(other);
+  expect(answeredOnOldCookie?.signedIn, "the old cookie is signed out").toBe(false);
+  // The other tab is free: the set-up-only dialog closed at its read on the new cookie. An ended
+  // session would close it too, so the session-ended dialog is looked for after it.
+  await expect(setupDialog(other)).toHaveCount(0);
+  await expect(endedDialog(other)).toHaveCount(0);
+  expect(await endedDialogSeen(other), "the session-ended dialog was never shown").toBe(false);
 });
 
 test("Deferred, in the dialog: a message and a visibility change while the dialog's second step is held start no read until it settles, then one", async ({ page, playwright }, testInfo) => {

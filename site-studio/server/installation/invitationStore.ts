@@ -13,6 +13,7 @@ import type { MembershipStore } from "./membershipStore";
 import { PROJECTS_TABLE } from "./projectStore";
 import { newLinkId } from "./resetLinkStore";
 import type { SettingsStore } from "./settingsStore";
+import { twoStepRequiredForInvitationSql } from "./twoStepRule";
 import { cookiesField, sessionClientField, type AccountRole, type SignInStore } from "./signInStore";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
 import type { ActivityLog } from "./activityLog";
@@ -438,17 +439,29 @@ export class InvitationStore {
    * The live invitations at `now` (story 1.10, D-2, D-4): not expired and not cancelled, by email,
    * at most `limit`, each with its link id (story 1.11, D-10), email, name, role, expiry, the inviter's name stored when it was
    * sent (story 1.8's D-8) and the number of projects it adds on acceptance (its rows whose project
-   * still exists, as acceptance counts them; story 1.10's D-6).
+   * still exists, as acceptance counts them; story 1.10's D-6), and whether two-step verification will
+   * be required of the account it makes (story 1.16, D-3, D-13: the installation's setting, from the
+   * rule's module, since an invitation has no flag of its own).
    * Never the secret's hash. Synchronous and read-only: the caller passes `limit + 1` to learn
    * whether more exist.
    */
   liveInvitations(now: number, limit: number): UsersReadInvitation[] {
     return this.sql
-      .exec<{ link_id: string; email: string; name: string; role: string; expires_at: number; inviter_name: string; project_count: number }>(
+      .exec<{
+        link_id: string;
+        email: string;
+        name: string;
+        role: string;
+        expires_at: number;
+        inviter_name: string;
+        project_count: number;
+        two_step_required_effective: number;
+      }>(
         `SELECT i.link_id AS link_id, i.email AS email, i.name AS name, i.role AS role, i.expires_at AS expires_at, i.inviter_name AS inviter_name,
                 (SELECT COUNT(*) FROM ${INVITATION_PROJECTS_TABLE} ip
                    WHERE ip.invitation_hash = i.secret_hash
-                     AND EXISTS (SELECT 1 FROM ${PROJECTS_TABLE} p WHERE p.id = ip.project_id)) AS project_count
+                     AND EXISTS (SELECT 1 FROM ${PROJECTS_TABLE} p WHERE p.id = ip.project_id)) AS project_count,
+                ${twoStepRequiredForInvitationSql()} AS two_step_required_effective
            FROM ${INVITATIONS_TABLE} i
            WHERE i.expires_at > ? AND i.cancelled_at IS NULL ORDER BY i.email LIMIT ?`,
         now,
@@ -463,6 +476,7 @@ export class InvitationStore {
         expiresAt: new Date(row.expires_at).toISOString(),
         invitedBy: row.inviter_name,
         projectCount: row.project_count,
+        twoStepRequiredEffective: row.two_step_required_effective === 1,
       }));
   }
 

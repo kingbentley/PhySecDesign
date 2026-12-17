@@ -14,6 +14,7 @@ import {
 import type { Actor } from "../../shared/actor";
 import type { RouteId } from "../../shared/routes";
 import { SIGNIN_TICKET_TTL_MS } from "../../shared/signin";
+import { newMarkerId } from "../auth/marker";
 import { PASSWORD_HASH_ALGORITHM, type PasswordHash } from "../auth/password";
 import { randomHex, sha256Hex } from "../auth/session";
 import { matchingStep } from "../auth/totp";
@@ -22,6 +23,7 @@ import { deploymentKeyField, keyAttempt, type KeyGuard, type KeyStatus, type Pen
 import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 import { gateField, type Admitted, type Caller, type Gate } from "./gate";
 import { hashIdentity, type SignInStore, type TwoStepAccess } from "./signInStore";
+import { TWO_STEP_RULE_ACCOUNT_SQL } from "./twoStepRule";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
 import type { ActivityLog } from "./activityLog";
 
@@ -79,6 +81,16 @@ import type { ActivityLog } from "./activityLog";
 // writing nothing; the state read answers `required`; a confirmed set-up clears the account's set-up
 // offer (`users.two_step_offer`). These tables and columns are installation records, which a revision
 // restore leaves unchanged (standing rule 9, D-25).
+//
+// Story 1.16 (D-1, D-19, D-21): "required" is the one rule of twoStepRule.ts, by the account's flag or the
+// installation's setting `installation_settings.require_two_step`, for the state read, the `turn_off`
+// check and the turn-off. A confirm by an account that owed set-up (required, no `two_step` row, read
+// in the confirm's step) ends every other session of the account and gives the confirming one a new
+// token, as "Sign out everywhere else" does, with a `signed_out_elsewhere` entry beside `two_step_on`
+// only when it ended a live session (D-19 as extended 2026-12-16). Every confirm, owed or not, sets the
+// account's marker floor in its step and answers the confirming browser a fresh marker, as a password
+// change does, and takes the earlier markers away from the account's sign-ins under way: a marker
+// earned with the password alone buys no guesses at the code (D-21).
 
 export const TWO_STEP_TABLE = "two_step";
 export const TWO_STEP_SETUPS_TABLE = "two_step_setups";
@@ -231,6 +243,18 @@ export interface RecoveryCodesMade {
 }
 
 /**
+ * A confirmed set-up's codes, and what the Worker sets the cookies from (story 1.16, D-19, D-21). The
+ * token and the marker go only into the `Set-Cookie` lines; never logged.
+ */
+export interface TwoStepConfirmed extends RecoveryCodesMade {
+  identifier: string;
+  /** The confirming session's new token when the account owed set-up (D-19), else null: it keeps its own. */
+  sessionToken: string | null;
+  /** A fresh marker signed with the account's marker floor as stored after the confirm (D-21). */
+  marker: string;
+}
+
+/**
  * A fresh set (story 1.6, D-9): also the email of the account whose password and code were checked,
  * read in the deciding step, for the page's file.
  */
@@ -240,6 +264,11 @@ export interface FreshRecoveryCodesMade extends RecoveryCodesMade {
 
 export interface TwoStepTurnedOff {
   enabled: false;
+}
+
+/** The admitted account as an entry's actor: its name as the gate read it, and its email. */
+function ownActor(actor: Actor, email: string) {
+  return { kind: "account" as const, id: actor.accountId, name: actor.name, email, via: actor.via };
 }
 
 interface SessionAccountRow {
@@ -424,9 +453,18 @@ export class TwoStepStore implements TwoStepAccess {
     );
   }
 
-  /** Whether an administrator requires two-step verification for the account (story 1.11, D-15). Synchronous and read-only. */
+  /**
+   * Whether the account is required to use two-step verification (story 1.11, D-15; story 1.16, D-1:
+   * the rule's fragment, by its own flag or the installation's setting). It asks "required", not
+   * "owing": the state read's `required`, the `turn_off` check and the turn-off. Synchronous and read-only.
+   */
   private isRequired(accountId: string): boolean {
-    return this.sql.exec(`SELECT 1 FROM ${USERS_TABLE} WHERE id = ? AND two_step_required = 1`, accountId).toArray().length > 0;
+    return this.sql.exec<{ required: number }>(TWO_STEP_RULE_ACCOUNT_SQL, accountId).toArray()[0]?.required === 1;
+  }
+
+  /** Whether the account owes two-step set-up (story 1.16, D-1, D-19): required and no `two_step` row. Synchronous and read-only. */
+  private owesSetUp(accountId: string): boolean {
+    return this.sql.exec<{ owed: number }>(TWO_STEP_RULE_ACCOUNT_SQL, accountId).toArray()[0]?.owed === 1;
   }
 
   /**
@@ -533,7 +571,7 @@ export class TwoStepStore implements TwoStepAccess {
    * Synchronous: call it inside the deciding step, after every refusal, so a refused change writes nothing.
    */
   private recordOwn(kind: "two_step_on" | "two_step_off" | "recovery_codes_renewed", actor: Actor, email: string, at: number): void {
-    this.activityLog.append({ kind, actor: { kind: "account", id: actor.accountId, name: actor.name, email, via: actor.via }, detail: {} }, at);
+    this.activityLog.append({ kind, actor: ownActor(actor, email), detail: {} }, at);
   }
 
   private clearCounts(row: TicketRow): void {
@@ -742,13 +780,18 @@ export class TwoStepStore implements TwoStepAccess {
    * Refuses `two_step_already_on`, `two_step_setup_expired` (expired, replaced or changed since it
    * was read), `two_step_code_wrong` (the set-up kept) or a key refusal. `decidingClock` is read
    * once, after the cryptography, for the deciding step; the code is matched at `now` (see `accountCheck`).
+   * Completing set-up the account owed also ends its other sessions and gives this one a new token
+   * (story 1.16, D-19); the answer then carries it for the cookie. Every confirm, owed or not, sets the
+   * account's marker floor to the deciding time, so its earlier browser markers stop counting, takes
+   * them away from its sign-ins under way, and answers a fresh marker for this browser's cookie
+   * (D-21); a refused one does none of these.
    */
   async confirmTwoStep(
     input: z.output<typeof confirmTwoStepInput>,
     accepts: readonly string[],
     now: number,
     decidingClock: () => number = () => now,
-  ): Promise<RecoveryCodesMade> {
+  ): Promise<TwoStepConfirmed> {
     const caller = await this.gate.identify(input.gate);
     // An early decision fails before the cryptography; the one in the deciding step binds (story 1.8, D-2).
     const early = this.gate.decide(caller, now, accepts);
@@ -764,14 +807,17 @@ export class TwoStepStore implements TwoStepAccess {
     if (matched === null) throw new OperationRefusal("two_step_code_wrong");
     const encrypted = await this.keyGuard.encrypt(input.deploymentKey, secret, `two-step:${before.id}`);
     const { codes, hashes } = await newRecoveryCodeSet();
+    // Made whether or not it is used: only the deciding step knows whether the account owes set-up (D-19).
+    const fresh = await this.signIn.prepareSession();
+    const freshMarkerId = newMarkerId();
 
-    // From here to the return there is no await: every row decided on is read again, with one
-    // reading of the clock taken after the cryptography (D-15). The code was matched at `now`.
+    // From here to the end of the write there is no await: every row decided on is read again, with
+    // one reading of the clock taken after the cryptography (D-15). The code was matched at `now`.
     const decideAt = Math.max(now, decidingClock());
-    return this.storage.transactionSync(() => {
+    const decided = this.storage.transactionSync(() => {
       this.prune(decideAt);
       // The gate's decision that binds: a session ended during the cryptography is refused here.
-      const { actor } = this.gate.decide(caller, decideAt, accepts);
+      const { actor, session } = this.gate.decide(caller, decideAt, accepts);
       const account = this.accountRow(actor.accountId);
       // An integrity check: the account is the one whose set-up was decrypted.
       if (!account || account.id !== before.id) throw new OperationRefusal("not_signed_in");
@@ -780,6 +826,8 @@ export class TwoStepStore implements TwoStepAccess {
       if (!current || current.setup_id !== input.setupId || current.secret_ciphertext !== setup.secret_ciphertext) {
         throw new OperationRefusal("two_step_setup_expired");
       }
+      // Story 1.16 (D-19): whether the account owed set-up, read in this step before the `two_step` row is written.
+      const owed = this.owesSetUp(account.id);
       encrypted.commit();
       this.sql.exec(`DELETE FROM ${TWO_STEP_SETUPS_TABLE} WHERE account_id = ?`, account.id);
       this.sql.exec(
@@ -794,8 +842,33 @@ export class TwoStepStore implements TwoStepAccess {
       this.sql.exec(`UPDATE ${USERS_TABLE} SET two_step_offer = 0 WHERE id = ? AND two_step_offer != 0`, account.id);
       // Story 1.14 (spec 3; D-2, D-6): logged in this step at its deciding time, the admitted account acting.
       this.recordOwn("two_step_on", actor, account.email, decideAt);
-      return { recoveryCodes: codes.map(formatRecoveryCode) };
+      // Story 1.16 (D-21): owed or not, the markers earned with a password alone stop counting, also in
+      // the sign-ins under way, whose second step reads the marker their row holds, not the floor.
+      this.signIn.dropMarkersUnderWay(account.id);
+      const floor = this.signIn.setMarkerFloor(account.id, decideAt);
+      // A confirm by an account that did not owe set-up keeps its token and its other sessions (D-19).
+      if (!owed) return { accountId: account.id, floor, sessionToken: null };
+      // Story 1.16 (D-19): completing owed set-up ends every other session of the account and gives this
+      // one a new token: each was opened with a password alone, and so was any copy of this one's cookie.
+      const ended = this.signIn.endOthersAndRotate(account.id, session.tokenHash, fresh.tokenHash, decideAt);
+      // Logged only when a live session ended: the person did not ask to sign out elsewhere (D-19, 2026-12-16).
+      if (ended > 0) {
+        this.activityLog.append(
+          { kind: "signed_out_elsewhere", actor: ownActor(actor, account.email), detail: { sessionsEnded: true } },
+          decideAt,
+        );
+      }
+      return { accountId: account.id, floor, sessionToken: fresh.sessionToken };
     });
+
+    return {
+      recoveryCodes: codes.map(formatRecoveryCode),
+      identifier: caller.identifier,
+      sessionToken: decided.sessionToken,
+      // Signed at the floor as stored, as a password change's is, so it counts even when an earlier
+      // change left a higher floor (D-21).
+      marker: await this.signIn.sessionMarker(fresh, decided.accountId, freshMarkerId, decided.floor),
+    };
   }
 
   /**

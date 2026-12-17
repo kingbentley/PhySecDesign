@@ -152,7 +152,8 @@ describe("saving (D-3, D-4, D-11)", { timeout: 120_000 }, () => {
     await saveOk(admin, { version: 1, installationName: "Acme Surveys", publicAddress: ORIGIN });
     const read = await runInDurableObject(admin.installed.stub, (instance: Installation) => instance.settings.read());
     expect(read.installation.version).toBe(2);
-    expect(read.signIn).toEqual({ version: 1, sessionIdleMinutes: 1440, invitationDays: 7, standardUsersCreate: false });
+    // Story 1.16 (spec 1, D-2): the first row carries the setting's default too.
+    expect(read.signIn).toEqual({ version: 1, sessionIdleMinutes: 1440, invitationDays: 7, standardUsersCreate: false, requireTwoStep: false });
     expect(read.maps).toEqual({ version: 1, googleMapsKey: null });
     // A second save raises it again.
     const again = await saveOk(admin, { version: 2, installationName: "Acme Field", publicAddress: ORIGIN });

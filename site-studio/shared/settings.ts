@@ -22,8 +22,8 @@ import { IDLE_LIMIT_MS } from "./signin";
 //   back; the strict rule (`https:`, or `http:` on a loopback host) applies to a changed address, in
 //   the save's step (spec 2) and on the page (spec 6).
 
-/** The settings an administrator changes, as the log's `setting_changed` names them (D-11). */
-export const SETTING_NAMES = ["installation_name", "public_address", "session_idle_minutes", "invitation_days", "standard_users_create"] as const;
+/** The settings an administrator changes, as the log's `setting_changed` names them (D-11; story 1.16's D-11 adds the last). */
+export const SETTING_NAMES = ["installation_name", "public_address", "session_idle_minutes", "invitation_days", "standard_users_create", "require_two_step"] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
 /** The secrets saved in settings (D-9): one, the Google Maps key. A story that adds a keyed provider adds its own. */
@@ -37,6 +37,7 @@ export const SETTING_LABELS: Record<SettingName, string> = {
   session_idle_minutes: "Session period",
   invitation_days: "Invitation life",
   standard_users_create: "Project creation by standard users",
+  require_two_step: "Two-step verification for everyone",
 };
 
 /** The session period with no saved setting: `IDLE_LIMIT_MS` in minutes, 1,440 (D-1). */
@@ -45,6 +46,8 @@ export const DEFAULT_SESSION_IDLE_MINUTES = IDLE_LIMIT_MS / 60_000;
 export const DEFAULT_INVITATION_DAYS = INVITATION_TTL_MS / 86_400_000;
 /** Whether standard users may create projects with no saved setting: no (FR-68). */
 export const DEFAULT_STANDARD_USERS_CREATE = false;
+/** Whether two-step verification is required for everyone with no saved setting: no (story 1.16, D-2). */
+export const DEFAULT_REQUIRE_TWO_STEP = false;
 
 /** The session period's bounds in minutes (D-5, CA-33): 15 minutes to 30 days. */
 export const SESSION_IDLE_MINUTES_MIN = 15;
@@ -112,6 +115,8 @@ export const sessionIdleMinutesField = z.number().int().min(SESSION_IDLE_MINUTES
 export const invitationDaysField = z.number().int().min(INVITATION_DAYS_MIN).max(INVITATION_DAYS_MAX);
 /** Whether standard users may create projects (D-7). */
 export const standardUsersCreateField = z.boolean();
+/** Whether two-step verification is required for everyone (story 1.16, D-2). */
+export const requireTwoStepField = z.boolean();
 
 const MAPS_KEY_PATTERN = new RegExp(`^[\\x21-\\x7E]{${MAPS_KEY_MIN},${MAPS_KEY_MAX}}$`);
 
@@ -211,13 +216,18 @@ export const installationGroupReply = z
   .strict();
 export type InstallationGroup = z.infer<typeof installationGroupReply>;
 
-/** The Sign-in group as stored (D-5, D-6, D-7): its version, the session period, the invitation life and project creation. */
+/**
+ * The Sign-in group as stored (D-5, D-6, D-7): its version, the session period, the invitation life
+ * and project creation; and, from story 1.16 (D-2), whether two-step verification is required for
+ * everyone.
+ */
 export const signInGroupReply = z
   .object({
     version: settingsVersionField,
     sessionIdleMinutes: sessionIdleMinutesField,
     invitationDays: invitationDaysField,
     standardUsersCreate: standardUsersCreateField,
+    requireTwoStep: requireTwoStepField,
   })
   .strict();
 export type SignInGroup = z.infer<typeof signInGroupReply>;
@@ -246,9 +256,10 @@ export interface SettingValues {
   session_idle_minutes: number;
   invitation_days: number;
   standard_users_create: boolean;
+  require_two_step: boolean;
 }
 
-/** A setting's value in `wording.md`'s words: a name or address as it is, a ‹duration›, "‹n› days", Allowed or Not allowed. */
+/** A setting's value in `wording.md`'s words: a name or address as it is, a ‹duration›, "‹n› days", Allowed or Not allowed, Required or Not required. */
 export function settingValueWords<S extends SettingName>(setting: S, value: SettingValues[S]): string {
   switch (setting) {
     case "session_idle_minutes":
@@ -257,6 +268,8 @@ export function settingValueWords<S extends SettingName>(setting: S, value: Sett
       return invitationDaysWords(value as number);
     case "standard_users_create":
       return value ? "Allowed" : "Not allowed";
+    case "require_two_step":
+      return value ? "Required" : "Not required";
     default:
       return value as string;
   }
@@ -273,6 +286,7 @@ export const settingChangeReply = z.discriminatedUnion("setting", [
   settingChangeOf("session_idle_minutes", sessionIdleMinutesField),
   settingChangeOf("invitation_days", invitationDaysField),
   settingChangeOf("standard_users_create", standardUsersCreateField),
+  settingChangeOf("require_two_step", requireTwoStepField),
 ]);
 export type SettingChange = z.infer<typeof settingChangeReply>;
 
@@ -295,7 +309,9 @@ export type SettingsInstallationReply = z.infer<typeof settingsInstallationReply
 /**
  * The Sign-in save's input (spec 3; D-2, D-5, D-6, D-7): the page's account, the version the page
  * read, the session period in whole minutes (15 to 43,200), the invitation life in whole days (1 to
- * 30) and whether standard users may create projects.
+ * 30) and whether standard users may create projects; and, from story 1.16 (spec 2, D-2), whether
+ * two-step verification is required for everyone. That one is optional: absent means unchanged, so a
+ * page or a caller that does not know the setting cannot turn it off.
  */
 export const settingsSignInInput = z
   .object({
@@ -304,11 +320,12 @@ export const settingsSignInInput = z
     sessionIdleMinutes: sessionIdleMinutesField,
     invitationDays: invitationDaysField,
     standardUsersCreate: standardUsersCreateField,
+    requireTwoStep: requireTwoStepField.optional(),
   })
   .strict();
 
 /** The Sign-in save's reply (D-2): the group as stored, with its version, and what changed, in field order. */
-export const settingsSignInReply = z.object({ signIn: signInGroupReply, changes: z.array(settingChangeReply).max(3) }).strict();
+export const settingsSignInReply = z.object({ signIn: signInGroupReply, changes: z.array(settingChangeReply).max(4) }).strict();
 export type SettingsSignInReply = z.infer<typeof settingsSignInReply>;
 
 /** What a Maps save did to a secret (D-9, D-11): the page's status line and the log's detail name only this. */

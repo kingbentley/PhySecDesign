@@ -40,6 +40,8 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const DEFAULTS = { sessionIdleMinutes: 1440, invitationDays: 7, standardUsersCreate: false };
+/** Story 1.16 (spec 1, D-2): the stored group also answers whether two-step verification is required for everyone, off here. */
+const EVERYONE_OFF = { requireTwoStep: false };
 
 type Answer = { status: number; code?: string; field?: string; body?: SettingsSignInReply };
 
@@ -161,7 +163,8 @@ describe("the route (D-2)", () => {
     expect(route.bindsAccount).toBe(true);
     expect(route.countsAsUse).toBe(true);
     expect(route.summary).toBe(
-      "Saves the session period, the invitation life and whether standard users may create projects, given the group's version; answers the group as stored and what changed.",
+      // Story 1.16 (spec 2, D-12): the summary names the group's fourth value.
+      "Saves the session period, the invitation life, whether standard users may create projects and whether two-step verification is required for everyone, given the group's version; answers the group as stored and what changed.",
     );
     expect(ROUTE_LIST.filter((candidate) => candidate.path === PATH).map((candidate) => candidate.id)).toEqual(["settingsSignIn"]);
   });
@@ -172,17 +175,17 @@ describe("saving (criterion 5; D-5, D-6, D-7, D-11)", { timeout: 120_000 }, () =
     const admin = await gateAdministrator("settings-sign-in:values");
     const reply = await saveOk(admin, { version: 1, sessionIdleMinutes: 480, invitationDays: 14, standardUsersCreate: true });
     expect(reply).toEqual({
-      signIn: { version: 2, sessionIdleMinutes: 480, invitationDays: 14, standardUsersCreate: true },
+      signIn: { version: 2, sessionIdleMinutes: 480, invitationDays: 14, standardUsersCreate: true, ...EVERYONE_OFF },
       changes: [
         { setting: "session_idle_minutes", from: 1440, to: 480 },
         { setting: "invitation_days", from: 7, to: 14 },
         { setting: "standard_users_create", from: false, to: true },
       ],
     });
-    expect(await stored(admin.installed)).toEqual({ version: 2, sessionIdleMinutes: 480, invitationDays: 14, standardUsersCreate: true });
+    expect(await stored(admin.installed)).toEqual({ version: 2, sessionIdleMinutes: 480, invitationDays: 14, standardUsersCreate: true, ...EVERYONE_OFF });
     // The settings read answers them (supporting criterion 8: the creation value stored).
     const read = await get(admin.installed.env, ROUTES.settings.path, { cookies: admin.cookies });
-    expect(((await read.json()) as { signIn: unknown }).signIn).toEqual({ version: 2, sessionIdleMinutes: 480, invitationDays: 14, standardUsersCreate: true });
+    expect(((await read.json()) as { signIn: unknown }).signIn).toEqual({ version: 2, sessionIdleMinutes: 480, invitationDays: 14, standardUsersCreate: true, ...EVERYONE_OFF });
     const entries = await settingEntries(admin.installed);
     expect(entries.map((entry) => entry.detail)).toEqual([
       { setting: "session_idle_minutes", from: 1440, to: 480, viaAdministration: true },
@@ -203,7 +206,7 @@ describe("saving (criterion 5; D-5, D-6, D-7, D-11)", { timeout: 120_000 }, () =
     expect(reply.changes).toEqual([{ setting: "invitation_days", from: 7, to: 2 }]);
     const again = await saveOk(admin, { version: 2, ...DEFAULTS, invitationDays: 2, standardUsersCreate: true });
     expect(again).toEqual({
-      signIn: { version: 3, sessionIdleMinutes: 1440, invitationDays: 2, standardUsersCreate: true },
+      signIn: { version: 3, sessionIdleMinutes: 1440, invitationDays: 2, standardUsersCreate: true, ...EVERYONE_OFF },
       changes: [{ setting: "standard_users_create", from: false, to: true }],
     });
     expect((await settingEntries(admin.installed)).map((entry) => (entry.detail as { setting: string }).setting)).toEqual(["invitation_days", "standard_users_create"]);
@@ -227,7 +230,7 @@ describe("no change and stale (D-2, D-12)", { timeout: 120_000 }, () => {
     await lastUsedAt(admin.installed, sam.accountId, Date.now() - 30 * HOUR);
     const entriesBefore = (await entriesOf(admin.installed)).length;
     const reply = await saveOk(admin, { version: 1, ...DEFAULTS });
-    expect(reply).toEqual({ signIn: { version: 1, ...DEFAULTS }, changes: [] });
+    expect(reply).toEqual({ signIn: { version: 1, ...DEFAULTS, ...EVERYONE_OFF }, changes: [] });
     expect((await entriesOf(admin.installed)).length).toBe(entriesBefore);
     const rows = await runInDurableObject(admin.installed.stub, (_instance, state) =>
       state.storage.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${INSTALLATION_SETTINGS_TABLE}`).one().n,
@@ -241,7 +244,7 @@ describe("no change and stale (D-2, D-12)", { timeout: 120_000 }, () => {
     await saveOk(admin, { version: 1, sessionIdleMinutes: 480, invitationDays: 14, standardUsersCreate: true });
     const entriesBefore = (await entriesOf(admin.installed)).length;
     const reply = await saveOk(admin, { version: 2, sessionIdleMinutes: 480, invitationDays: 14, standardUsersCreate: true });
-    expect(reply).toEqual({ signIn: { version: 2, sessionIdleMinutes: 480, invitationDays: 14, standardUsersCreate: true }, changes: [] });
+    expect(reply).toEqual({ signIn: { version: 2, sessionIdleMinutes: 480, invitationDays: 14, standardUsersCreate: true, ...EVERYONE_OFF }, changes: [] });
     expect((await entriesOf(admin.installed)).length).toBe(entriesBefore);
   });
 
@@ -252,7 +255,7 @@ describe("no change and stale (D-2, D-12)", { timeout: 120_000 }, () => {
     const entries = (await entriesOf(admin.installed)).length;
     const reply = await answer(await save(admin, { version: 1, sessionIdleMinutes: 60, invitationDays: 2, standardUsersCreate: true }));
     expect(reply).toEqual({ status: REFUSALS.settings_changed.status, code: "settings_changed" });
-    expect(await stored(admin.installed)).toEqual({ version: 2, ...DEFAULTS, sessionIdleMinutes: 480 });
+    expect(await stored(admin.installed)).toEqual({ version: 2, ...DEFAULTS, ...EVERYONE_OFF, sessionIdleMinutes: 480 });
     expect((await entriesOf(admin.installed)).length).toBe(entries);
     // Only the route's recorded use may differ; the settings row is unchanged.
     const pick = (text: string) => JSON.parse(text).filter(([table]: [string]) => table === INSTALLATION_SETTINGS_TABLE);
@@ -295,7 +298,7 @@ describe("bounds (criteria 14, 15; D-13)", { timeout: 120_000 }, () => {
     expect(await settingEntries(admin.installed)).toEqual([]);
     expect((await saveOk(admin, { version: 1, ...DEFAULTS, sessionIdleMinutes: 15 })).signIn.sessionIdleMinutes).toBe(15);
     expect((await saveOk(admin, { version: 2, ...DEFAULTS, sessionIdleMinutes: 43_200 })).signIn.sessionIdleMinutes).toBe(43_200);
-    expect(await stored(admin.installed)).toEqual({ version: 3, ...DEFAULTS, sessionIdleMinutes: 43_200 });
+    expect(await stored(admin.installed)).toEqual({ version: 3, ...DEFAULTS, ...EVERYONE_OFF, sessionIdleMinutes: 43_200 });
   });
 
   it("Invitation bounds (criterion 15): 0, 31 and 1.5 days are refused invalid_input on invitationDays; 1 and 30 are accepted", async () => {
@@ -333,7 +336,7 @@ describe("access (D-2)", { timeout: 120_000 }, () => {
     const standard = await gateAccountOn(admin.installed, { email: "sam@acme.test", name: "Sam Standard" });
     const reply = await answer(await save(standard, { version: 1, ...DEFAULTS, standardUsersCreate: true }));
     expect(reply).toEqual({ status: REFUSALS.administrator_only.status, code: "administrator_only" });
-    expect(await stored(admin.installed)).toEqual({ version: 1, ...DEFAULTS });
+    expect(await stored(admin.installed)).toEqual({ version: 1, ...DEFAULTS, ...EVERYONE_OFF });
     expect(await settingEntries(admin.installed)).toEqual([]);
   });
 
@@ -342,14 +345,14 @@ describe("access (D-2)", { timeout: 120_000 }, () => {
     const other = await gateAccountOn(admin.installed, { email: "lee@acme.test", name: "Lee Admin", role: "administrator" });
     const response = await post(admin.installed.env, PATH, { accountId: other.accountId, version: 1, ...DEFAULTS, invitationDays: 2 }, { cookies: admin.cookies });
     expect(await answer(response)).toEqual({ status: REFUSALS.account_changed.status, code: "account_changed" });
-    expect(await stored(admin.installed)).toEqual({ version: 1, ...DEFAULTS });
+    expect(await stored(admin.installed)).toEqual({ version: 1, ...DEFAULTS, ...EVERYONE_OFF });
   });
 
   it("Signed out: a save without a session is refused not_signed_in", async () => {
     const admin = await gateAdministrator("settings-sign-in:signed-out");
     const reply = await answer(await save(admin, { version: 1, ...DEFAULTS, invitationDays: 2 }, {}));
     expect(reply).toEqual({ status: REFUSALS.not_signed_in.status, code: "not_signed_in" });
-    expect(await stored(admin.installed)).toEqual({ version: 1, ...DEFAULTS });
+    expect(await stored(admin.installed)).toEqual({ version: 1, ...DEFAULTS, ...EVERYONE_OFF });
   });
 });
 

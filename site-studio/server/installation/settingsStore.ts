@@ -1,5 +1,6 @@
 import {
   DEFAULT_INVITATION_DAYS,
+  DEFAULT_REQUIRE_TWO_STEP,
   DEFAULT_SESSION_IDLE_MINUTES,
   DEFAULT_STANDARD_USERS_CREATE,
   isStrictPublicAddress,
@@ -19,10 +20,15 @@ import {
 import type { Actor } from "../../shared/actor";
 import { OperationRefusal } from "../objects/ObjectBase";
 import type { ActivityLog } from "./activityLog";
+import type { KeyStatus } from "./keyGuard";
 import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
+import { TWO_STEP_RULE_TWO_STEP_TABLE } from "./twoStepRule";
+import { keyRefusal } from "./twoStepStore";
 
 // The installation's settings (story 1.15; D-1, D-2, D-10, D-16): the one writer of the settings an
-// administrator changes in Administration's Settings, and the one reader every other store uses.
+// administrator changes in Administration's Settings, and the reader of their values (`idleMinutes`,
+// `invitationDays`, `standardUsersCreate`, `requireTwoStep`) for the code that is not SQL of the
+// two-step rule: the access rule reads `require_two_step` itself, in SQL, through `twoStepRule.ts`.
 //
 // - Tables (D-1), created if absent under data format 1 beside set-up's `settings`, whose columns do
 //   not change (so no installation is re-created, standing rule 8):
@@ -35,10 +41,11 @@ import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 //     removed secret's row is deleted (spec 5).
 //   - The installation's name and public address stay in `settings` (story 1.2), changed by the
 //     Installation save (spec 2) with `UPDATE … WHERE id = 1`.
-// - It reads only its own tables and set-up's (`settings`, and `users` for an entry's actor), and
-//   writes the activity log through `ActivityLog`, so it is built right after the set-up store and
-//   before the sign-in store, which with the gate and the invitation and project stores reads values
-//   through it (D-2, spec 3).
+// - It reads only its own tables, set-up's (`settings`, and `users` for an entry's actor) and, for
+//   story 1.16's turn-on refusal, whether the actor has a `two_step` row, and writes the activity
+//   log through `ActivityLog`, so it is built right after the set-up store and before the sign-in
+//   store, which with the gate, the invitation, project and account administration stores and the
+//   installation object's Sign-in save reads values through it (D-2, spec 3).
 // - `read` answers the settings read (D-2, D-10): each group's values and version, and each secret
 //   only as null or its last 4 characters, when and by whom it was saved by name; never the key or
 //   its ciphertext. It writes nothing.
@@ -54,7 +61,16 @@ import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 //   decides (the operation's `prepare`), a key refusal is raised only after the version check, and
 //   the guard's `commit()` runs before the row is written; each writes one `setting_secret_changed`
 //   entry (saved, replaced or removed), never the key, its ciphertext or its last 4 characters.
-// - `idleMinutes`, `invitationDays` and `standardUsersCreate` are synchronous, for a caller inside its
+// - Story 1.16 (D-2): `installation_settings` gains `require_two_step` (0 or 1, default 0), the
+//   Sign-in group's "require two-step verification for everyone", under `sign_in_version`. `CREATE
+//   TABLE IF NOT EXISTS` adds no column, so every local and test installation made before is
+//   re-created (standing rule 8); one that is not fails (closed) every gated request, the session
+//   read, every sign-in completion (`takeNotices`), every reset link's use and every administrator
+//   recovery, since each reads the column. The Sign-in save changes it (spec 2; D-5, D-11): turning it
+//   on is refused, after the version check, when set-up is impossible on the installation or the saving
+//   administrator's own two-step is off; turning it off never is. The access rule reads the column in
+//   SQL through `twoStepRule.ts` (D-1); `requireTwoStep` reports it.
+// - `idleMinutes`, `invitationDays`, `standardUsersCreate` and `requireTwoStep` are synchronous, for a caller inside its
 //   own step, and answer the default when no row is saved. No value is cached between requests: each
 //   call reads the row.
 // - Restore (criterion 18; D-16, standing rule 9): settings are installation records. No operation of
@@ -73,7 +89,8 @@ const SCHEMA = [
      maps_version INTEGER NOT NULL DEFAULT 1,
      session_idle_minutes INTEGER NOT NULL,
      invitation_days INTEGER NOT NULL,
-     standard_users_create INTEGER NOT NULL CHECK (standard_users_create IN (0, 1))
+     standard_users_create INTEGER NOT NULL CHECK (standard_users_create IN (0, 1)),
+     require_two_step INTEGER NOT NULL DEFAULT 0 CHECK (require_two_step IN (0, 1))
    )`,
   `CREATE TABLE IF NOT EXISTS ${SETTINGS_SECRETS_TABLE} (
      name TEXT PRIMARY KEY,
@@ -92,6 +109,7 @@ type InstallationSettingsRow = {
   session_idle_minutes: number;
   invitation_days: number;
   standard_users_create: number;
+  require_two_step: number;
 };
 
 /** The values and versions with no saved row (D-1). */
@@ -102,6 +120,7 @@ const DEFAULT_ROW: InstallationSettingsRow = {
   session_idle_minutes: DEFAULT_SESSION_IDLE_MINUTES,
   invitation_days: DEFAULT_INVITATION_DAYS,
   standard_users_create: Number(DEFAULT_STANDARD_USERS_CREATE),
+  require_two_step: Number(DEFAULT_REQUIRE_TWO_STEP),
 };
 
 export class SettingsStore {
@@ -120,7 +139,7 @@ export class SettingsStore {
   private row(): InstallationSettingsRow {
     const saved = this.sql
       .exec<InstallationSettingsRow>(
-        `SELECT installation_version, sign_in_version, maps_version, session_idle_minutes, invitation_days, standard_users_create
+        `SELECT installation_version, sign_in_version, maps_version, session_idle_minutes, invitation_days, standard_users_create, require_two_step
          FROM ${INSTALLATION_SETTINGS_TABLE} WHERE id = 1`,
       )
       .toArray()[0];
@@ -160,6 +179,7 @@ export class SettingsStore {
       sessionIdleMinutes: row.session_idle_minutes,
       invitationDays: row.invitation_days,
       standardUsersCreate: row.standard_users_create === 1,
+      requireTwoStep: row.require_two_step === 1,
     };
   }
 
@@ -207,22 +227,34 @@ export class SettingsStore {
   /**
    * Saves the Sign-in group (spec 3; D-2, D-5, D-6, D-7, D-11, D-12): the session period in whole
    * minutes, the invitation life in whole days and whether standard users may create projects, each
-   * within the route's bounds. Refuses, writing nothing, `settings_changed` for a version other than
-   * the stored one; the group has no rule beyond the route's schema. Compares the values with the
-   * stored ones: no change answers the group and `changes: []`, raising no version and writing no
-   * entry. Otherwise writes the values (the row with the other groups' defaults if none is saved),
-   * raises `sign_in_version` and appends one `setting_changed` entry per changed value at `decideAt`,
-   * in field order. Answers the group as stored and the changes. Writes no session row: the operation
+   * within the route's bounds; and whether two-step verification is required for everyone (story 1.16,
+   * spec 2; absent means unchanged). Refuses, writing nothing for any value, `settings_changed` for a
+   * version other than the stored one; then, only when the save turns the requirement on (story 1.16,
+   * D-5), the deployment key's refusal for `keyStatus` (its state, read before the step) unless set-up
+   * is possible, then `two_step_self_required` while `actor`'s own two-step is off. Turning it off, or
+   * keeping it on, is never refused for these. Compares the values with the stored ones: no change
+   * answers the group and `changes: []`, raising no version and writing no entry. Otherwise writes the
+   * values (the row with the other groups' defaults if none is saved), raises `sign_in_version` and
+   * appends one `setting_changed` entry per changed value at `decideAt`, in field order (the page's:
+   * period, invitation life, two-step, project creation; story 1.16's D-20). Answers the group as stored and the changes. Writes no session row: the operation
    * ends the sessions a lengthened period must not revive through the sign-in store, in the same step
    * (D-5). Synchronous: call it in the operation's deciding step, after the gate admitted `actor`.
    */
   saveSignIn(
-    input: { version: number; sessionIdleMinutes: number; invitationDays: number; standardUsersCreate: boolean },
+    input: { version: number; sessionIdleMinutes: number; invitationDays: number; standardUsersCreate: boolean; requireTwoStep?: boolean },
     actor: Actor,
+    keyStatus: KeyStatus,
     decideAt: number,
   ): SettingsSignInReply {
     const current = this.signInGroup();
     if (input.version !== current.version) throw new OperationRefusal("settings_changed");
+    const requireTwoStep = input.requireTwoStep ?? current.requireTwoStep;
+    if (requireTwoStep && !current.requireTwoStep) {
+      // Nobody is confined to a set-up the installation cannot do, nor the saver to their own.
+      const refusal = keyRefusal(keyStatus);
+      if (refusal) throw refusal;
+      if (!this.hasTwoStep(actor.accountId)) throw new OperationRefusal("two_step_self_required");
+    }
     const changes: SettingChange[] = [];
     if (input.sessionIdleMinutes !== current.sessionIdleMinutes) {
       changes.push({ setting: "session_idle_minutes", from: current.sessionIdleMinutes, to: input.sessionIdleMinutes });
@@ -230,19 +262,28 @@ export class SettingsStore {
     if (input.invitationDays !== current.invitationDays) {
       changes.push({ setting: "invitation_days", from: current.invitationDays, to: input.invitationDays });
     }
+    if (requireTwoStep !== current.requireTwoStep) {
+      changes.push({ setting: "require_two_step", from: current.requireTwoStep, to: requireTwoStep });
+    }
     if (input.standardUsersCreate !== current.standardUsersCreate) {
       changes.push({ setting: "standard_users_create", from: current.standardUsersCreate, to: input.standardUsersCreate });
     }
     if (changes.length === 0) return { signIn: current, changes };
     this.raiseVersion("sign_in_version");
     this.sql.exec(
-      `UPDATE ${INSTALLATION_SETTINGS_TABLE} SET session_idle_minutes = ?, invitation_days = ?, standard_users_create = ? WHERE id = 1`,
+      `UPDATE ${INSTALLATION_SETTINGS_TABLE} SET session_idle_minutes = ?, invitation_days = ?, standard_users_create = ?, require_two_step = ? WHERE id = 1`,
       input.sessionIdleMinutes,
       input.invitationDays,
       input.standardUsersCreate ? 1 : 0,
+      requireTwoStep ? 1 : 0,
     );
     this.recordChanges(changes, actor, decideAt);
     return { signIn: this.signInGroup(), changes };
+  }
+
+  /** Whether the account's own two-step verification is on: it has a `two_step` row. */
+  private hasTwoStep(accountId: string): boolean {
+    return this.sql.exec(`SELECT 1 FROM ${TWO_STEP_RULE_TWO_STEP_TABLE} WHERE account_id = ?`, accountId).toArray().length > 0;
   }
 
   /** The Maps group as stored (D-9, D-10): its version and the key's state, never the key or its ciphertext. */
@@ -310,8 +351,8 @@ export class SettingsStore {
   private raiseVersion(column: "installation_version" | "sign_in_version" | "maps_version"): void {
     const first = { ...DEFAULT_ROW, [column]: DEFAULT_ROW[column] + 1 };
     this.sql.exec(
-      `INSERT INTO ${INSTALLATION_SETTINGS_TABLE} (id, installation_version, sign_in_version, maps_version, session_idle_minutes, invitation_days, standard_users_create)
-       VALUES (1, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO ${INSTALLATION_SETTINGS_TABLE} (id, installation_version, sign_in_version, maps_version, session_idle_minutes, invitation_days, standard_users_create, require_two_step)
+       VALUES (1, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (id) DO UPDATE SET ${column} = ${column} + 1`,
       first.installation_version,
       first.sign_in_version,
@@ -319,6 +360,7 @@ export class SettingsStore {
       first.session_idle_minutes,
       first.invitation_days,
       first.standard_users_create,
+      first.require_two_step,
     );
   }
 
@@ -364,5 +406,14 @@ export class SettingsStore {
   /** Whether standard users may create projects (D-7): false with no saved row. */
   standardUsersCreate(): boolean {
     return this.row().standard_users_create === 1;
+  }
+
+  /**
+   * Whether two-step verification is required for everyone (story 1.16, D-2): false with no saved
+   * row. For a reply that reports the setting (the Users read and the detail, D-3); the access rule
+   * itself is decided in SQL by `twoStepRule.ts`, never from this value (D-1).
+   */
+  requireTwoStep(): boolean {
+    return this.row().require_two_step === 1;
   }
 }

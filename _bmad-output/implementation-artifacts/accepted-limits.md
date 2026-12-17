@@ -1,6 +1,6 @@
-# Known, accepted limits of the proof of concept (stories 1.1 to 1.10)
+# Known, accepted limits of the proof of concept (stories 1.1 to 1.10, and story 1.16)
 
-Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no repository file was changed.
+Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no repository file was changed. Story 1.16's section was added on 2026-12-16 from the evidence record of its spec.
 
 ## How to read this file
 
@@ -19,6 +19,7 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 | `S8` | `_bmad-output\specs\spec-story-1-8-project-membership-and-the-access-gate\` |
 | `S9` | `_bmad-output\specs\spec-story-1-9-installation-roles-deactivation-and-the-last-administrator\` |
 | `S10` | `_bmad-output\specs\spec-story-1-10-administration-users\` |
+| `S116` | `_bmad-output\specs\spec-story-1-16-require-two-step-verification-for-everyone\` |
 | `st\` | the `stories\` folder of the story's own spec folder |
 
 **Who ruled.**
@@ -49,10 +50,11 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 | Story 1.8 | 23 |
 | Story 1.9 | 18 |
 | Story 1.10 | 29 |
+| Story 1.16 | 6 |
 | CI, Codacy and housekeeping | 12 |
 | Prototype documents | 3 grouped rows |
 
-About 290 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07). About 40 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
+About 296 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07; six more with story 1.16's limits). About 45 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
 
 ---
 
@@ -473,6 +475,19 @@ The "Limits recorded" list is at `S10\decisions.md` L165–174. Rows 1, 2 and 4 
 | 29 | A sign-out confirmation left open can reappear after deactivation and reactivation | | Spec 7 note 4 | S10 `decisions.md` L245; st 7 L114 | Claude/K | None | Not tracked | high |
 | 30 | A person cannot change their own email on My account | | Intake B8 | S10 `deferred-intake.md` L38; `SPEC.md` L93 | Spec (CA-50 reading) | None ("no later owner named by the epics") | Not tracked | medium |
 | 31 | Change role and Deactivate can be wrongly disabled on a person just made an administrator, until the Users read runs again | The detail's "last administrator" check combines the detail read's role with the Users read's `activeAdministrators`, which can be older. The server's `last_administrator` guard is unaffected. Also, a role step closed by a read that finds the person made an administrator moves focus (when it was in the step) to Change role, which can then be shown disabled with that wrong reason. Deferred by pull request 21, review round 1 (CodeRabbit, `UserDetail.jsx` `lastAdministrator`). | D-19 | `IA\spec-pr-21-review-round-1.md` | Claude/K (2026-12-04) | A later story touching `UserDetail.jsx` | DW 982 | high |
+
+## Story 1.16: Require two-step verification for everyone
+
+The limits are at `S116\decisions.md` ("Limits recorded"). Limits 1 to 6 were accepted with the rulings of 2026-12-14; limit 7 was accepted by the product owner on 2026-12-16. Row numbers below are this file's; "Ref" gives the number in `decisions.md`. DW numbers in this section are lines of `deferred-work.md` as of 2026-12-16 (1,451 lines), not of the 1,261-line version the legend above names.
+
+| # | Limit | What and why | Ref | Source | Ruled | Owner | DW | Conf. |
+|---|---|---|---|---|---|---|---|---|
+| 1 | A deployment key lost or replaced after the setting was turned on confines every account without two-step until the operator restores it | Administrators with two-step can turn the setting off only from a session still open or after signing in with a recovery code; an administrator's two-step reset meanwhile confines its account. Widens story 1.11's limit 10 from chosen accounts to everyone without two-step. | Limit 1; D-5, D-6 | S116 `decisions.md` D-5, D-6 and limit 1 | Kevin, 2026-12-14 | None | DW 1449 | high |
+| 2 | An open page that only pings `sessionUse` keeps showing its page until its next gated request or session read | Nothing is pushed to open pages when the setting is turned on. | Limit 2; D-4 | S116 `decisions.md` D-4 and limit 2 | Claude/K | None | DW 1449 | high |
+| 3 | Someone holding an account's password while it owes set-up can set up two-step first and so lock the owner out; the same set-up also ends the owner's other sessions | For an administrator without two-step this is a takeover with two-step-backed rights, including turning the setting off. The confirm that completes owed set-up ends every other session of the account, the owner's included (D-19 as ruled 2026-12-14); since the extension of 2026-12-16 it also gives the confirming session a new token and, when it ended a live session, writes one `signed_out_elsewhere` entry. The `two_step_on` entry records the set-up; the owner needs another administrator's two-step reset. | Limit 3; D-1, D-19 | S116 `decisions.md` D-1, D-19 and limit 3 | Kevin, 2026-12-14 (D-19's extension, 2026-12-16) | None | DW 1449 | high |
+| 4 | An open set-up-only dialog stays up after the setting is turned off until its next session read; a set-up started in it and not yet confirmed is then dropped silently | | Limit 5; D-9 | S116 `decisions.md` D-9 and limit 5 | Claude/K | None | DW 1449 | high |
+| 5 | An account that signed in while required has lost its pending set-up offer when the setting is turned off; My account still offers set-up | `takeNotices` clears the offer either way. | Limit 6; D-9 | S116 `decisions.md` D-9 and limit 6 | Claude/K | None | DW 1449 | high |
+| 6 | Two-step set-up that is not owed ends no other session, so an administrator who sets up their own two-step in order to turn the setting on keeps sessions opened earlier with the password alone | Someone already signed in with that password keeps full access until that session ends. "Sign out everywhere else" in My account ends such sessions. | Limit 7; D-5, D-19 | S116 `decisions.md` limit 7; `.memlog.md` 2026-12-16 | Kevin, 2026-12-16 | None | Not tracked | high |
 
 ## CI, Codacy and housekeeping (not tied to one story)
 

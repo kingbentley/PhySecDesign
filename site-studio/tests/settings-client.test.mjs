@@ -9,6 +9,7 @@ import { randomBytes } from "node:crypto";
 import { describe, test } from "node:test";
 import { REFUSALS } from "../shared/refusal.ts";
 import {
+  GROUP_FIELDS,
   SAVE_URLS,
   SETTINGS_MESSAGES,
   SETTINGS_URL,
@@ -111,6 +112,41 @@ describe("a save's reply, for each group", () => {
       );
     });
   }
+});
+
+describe("story 1.16: the setting 'Require two-step verification' in the Sign-in group (R2-8)", () => {
+  test("an invalid_input naming requireTwoStep is the Sign-in group's own field, and no other group's", () => {
+    assert.ok(GROUP_FIELDS.signIn.includes("requireTwoStep"));
+    assert.deepEqual(saveOutcome("signIn", 400, refusal("invalid_input", { field: "requireTwoStep" }), SCHEMAS.signIn), { kind: "invalid", field: "requireTwoStep" });
+    for (const group of ["installation", "maps"]) {
+      assert.equal(GROUP_FIELDS[group].includes("requireTwoStep"), false);
+      assert.deepEqual(
+        saveOutcome(group, 400, refusal("invalid_input", { field: "requireTwoStep" }), SCHEMAS[group]),
+        { kind: "refused", message: `Not saved: ${REFUSALS.invalid_input.message}` },
+      );
+    }
+  });
+
+  test("the turn-on refusals are 'Not saved: ' and the refusal's own message, nothing re-sent", () => {
+    for (const code of ["two_step_self_required", "deployment_key_missing", "deployment_key_mismatch"]) {
+      assert.deepEqual(
+        saveOutcome("signIn", REFUSALS[code].status, refusal(code), SCHEMAS.signIn),
+        { kind: "refused", message: `Not saved: ${REFUSALS[code].message}` }, code,
+      );
+    }
+    assert.equal(
+      REFUSALS.two_step_self_required.message,
+      "Turn on two-step verification for your own account in My account first. Nothing was changed.",
+    );
+  });
+
+  test("the label and hint are wording.md's", () => {
+    assert.equal(SETTINGS_MESSAGES.signIn.requireTwoStepLabel, "Require two-step verification");
+    assert.equal(
+      SETTINGS_MESSAGES.signIn.requireTwoStepHint,
+      "Everyone without two-step verification must set it up at their next request before doing anything else. Turn on your own in My account first.",
+    );
+  });
 });
 
 describe("the read", () => {

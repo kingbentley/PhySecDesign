@@ -27,6 +27,11 @@ import { emailField, personNameField } from "./setup";
 // `twoStepRequired`, whether an administrator requires two-step verification for the account. Two
 // changes answer the detail entry: the two-step reset (the page's account and the person, no version)
 // and the requirement (the person, the value and the version the page read, which it raises).
+//
+// Story 1.16 (D-3, D-13): each entry of the Users read and the detail adds `twoStepRequiredEffective`,
+// required in effect by the account's flag or the installation's setting "require two-step
+// verification for everyone"; each live invitation adds it (the setting's value); the Users read and
+// the detail add `requireTwoStepForEveryone`. `twoStepRequired` keeps its meaning: the account's own flag.
 
 /** An account's identifier, as the session read answers it (story 1.6's field; `shared/routes.ts` re-exports it). */
 export const accountIdField = z.string().min(1).max(100);
@@ -59,6 +64,8 @@ export const usersReadEntry = accountEntry
   .extend({
     twoStep: z.boolean(),
     twoStepRequired: z.boolean(),
+    // Story 1.16 (D-3): required in effect, by the account's own flag or the installation's setting.
+    twoStepRequiredEffective: z.boolean(),
     lastSignedInAt: z.iso.datetime().nullable(),
     projectCount: z.number().int().min(0),
   })
@@ -79,6 +86,8 @@ export const usersReadInvitation = z
     expiresAt: z.iso.datetime(),
     invitedBy: z.string(),
     projectCount: z.number().int().min(0),
+    // Story 1.16 (D-3, D-13): whether the account it makes will be required to use two-step verification (the setting).
+    twoStepRequiredEffective: z.boolean(),
   })
   .strict();
 
@@ -117,6 +126,8 @@ export const accountsReply = z
     invitations: z.array(usersReadInvitation),
     resetLinks: z.array(usersReadResetLink),
     activeAdministrators: z.number().int().min(0),
+    // Story 1.16 (D-3): whether two-step verification is required for everyone (the installation's setting).
+    requireTwoStepForEveryone: z.boolean(),
     accountsTruncated: z.boolean(),
     invitationsTruncated: z.boolean(),
     resetLinksTruncated: z.boolean(),
@@ -134,7 +145,12 @@ export const accountDetailProject = z.object({ id: projectIdField, name: z.strin
  * by name (story 1.7's collator), and the account's unused reset link, or null (story 1.11, D-19).
  */
 export const accountDetailReply = usersReadEntry
-  .extend({ projects: z.array(accountDetailProject), resetLink: accountResetLinkEntry.nullable() })
+  .extend({
+    projects: z.array(accountDetailProject),
+    resetLink: accountResetLinkEntry.nullable(),
+    // Story 1.16 (D-3, D-10): whether two-step verification is required for everyone, for the detail's Settings note.
+    requireTwoStepForEveryone: z.boolean(),
+  })
   .strict();
 
 /** A role change (D-4): the page's account, the person, the new role and the version the page read. */

@@ -99,7 +99,7 @@ function useRoleItemRef(lostFocus) {
  * review round 1). `projectsCurrent` is true on the projects list, whose link is then the current page;
  * `administrationCurrent` inside Administration, whose link is then the current page (story 1.10, D-1).
  */
-export function AccountMenu({ name, role, accountId = null, projectsCurrent = false, administrationCurrent = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, pendingInput, myAccountRequest = 0, pendingSignOut }) {
+export function AccountMenu({ name, role, accountId = null, projectsCurrent = false, administrationCurrent = false, onSignedOut, onAccountChanged, onSessionChanging, onSessionLost, onDeliberateOpening, onSessionRotated, runSetupConfirm, pendingInput, myAccountRequest = 0, pendingSignOut }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -286,7 +286,7 @@ export function AccountMenu({ name, role, accountId = null, projectsCurrent = fa
       {MyAccount && (
         <MyAccount
           accountId={accountId} onClose={closeMyAccount} onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} onSessionChanging={onSessionChanging}
-          onSessionRotated={onSessionRotated} pendingInput={pendingInput}
+          onSessionRotated={onSessionRotated} runSetupConfirm={runSetupConfirm} pendingInput={pendingInput}
         />
       )}
     </div>
