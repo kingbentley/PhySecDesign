@@ -94,7 +94,8 @@ export const usersReadInvitation = z
 /**
  * One unused password reset link as the Users read answers it (story 1.11, D-11): its public link id,
  * the account it is for (`userId`, with that account's current name and email), the issuer's name
- * stored at issue, and its expiry. Never the secret or its hash.
+ * stored at issue, or null for an emailed link (story 1.17, D-9), and its expiry. Never the secret or
+ * its hash.
  */
 export const usersReadResetLink = z
   .object({
@@ -102,7 +103,7 @@ export const usersReadResetLink = z
     userId: accountIdField,
     name: z.string(),
     email: z.string(),
-    issuedBy: z.string(),
+    issuedBy: z.string().nullable(),
     expiresAt: z.iso.datetime(),
   })
   .strict();

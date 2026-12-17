@@ -252,7 +252,8 @@ export const ACTIVITY_DETAILS = {
   signin_failed: z.object({ reasons: signinReasons, otherAccounts: count }).strict(),
   admin_recovery_failed: z.object({ reasons: adminRecoveryReasons }).strict(),
   password_changed: z.object({ sessionsEnded: z.boolean(), resetLinkCancelled: z.boolean() }).strict(),
-  password_reset: z.object({ issuerName: nameText }).strict(),
+  // Story 1.17 (D-9): an emailed link has no issuer.
+  password_reset: z.union([z.object({ issuerName: nameText }).strict(), z.object({ emailed: z.literal(true) }).strict()]),
   recovery_codes_renewed: none,
   two_step_on: none,
   two_step_off: none,
@@ -587,7 +588,12 @@ function detailSentences(entry: KnownActivityEntry, formatTime: (iso: string) =>
         ...(entry.detail.resetLinkCancelled ? ["The unused reset link was cancelled."] : []),
       ];
     case "password_reset":
-      return [`Account: ${account}.`, `Link issued by ${entry.detail.issuerName}.`, "Every session ended.", ...networkSentence(entry.networkAddress)];
+      return [
+        `Account: ${account}.`,
+        "emailed" in entry.detail ? "Used an emailed reset link." : `Link issued by ${entry.detail.issuerName}.`,
+        "Every session ended.",
+        ...networkSentence(entry.networkAddress),
+      ];
     case "recovery_codes_renewed":
       return ["The earlier recovery codes no longer work."];
     case "two_step_on":
