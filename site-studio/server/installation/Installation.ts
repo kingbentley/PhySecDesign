@@ -87,6 +87,7 @@ import { ACTIVITY_GROUP_IDS, activityCursorField, ACTIVITY_READ_MAX, parseActivi
 import { ActivityLog } from "./activityLog";
 import { SettingsStore } from "./settingsStore";
 import { EmailStore, type EmailDetailsRead } from "./emailStore";
+import { EMAIL_JOB_KIND, EmailJob } from "./emailJob";
 import { testMessage } from "../email/messages";
 import { cleanedWords } from "../email/sender";
 import { EMAIL_SERVICES, emailSenderField, emailServiceKeyField } from "../../shared/email";
@@ -141,7 +142,8 @@ import {
 // (adminRecoveryStore.ts), counted in set-up's tables; from story 1.14 the activity log
 // (activityLog.ts), its one writer and reader, given to every store that records an entry; from
 // story 1.15 the settings an administrator changes and the saved secrets (settingsStore.ts), their
-// one writer and reader; from story 1.17 the Email group (emailStore.ts).
+// one writer and reader; from story 1.17 the Email group and the messages waiting to be sent
+// (emailStore.ts), and the object's first alarm work, the job that sends them (emailJob.ts).
 
 /**
  * The routes `admit` serves (story 1.8, D-2): the gate's test routes (D-6). Story 2.1's project-room
@@ -401,7 +403,10 @@ export class Installation extends ObjectBase<Env> {
   readonly setup: SetupStore;
   readonly signIn: SignInStore;
   readonly invitations: InvitationStore;
-  /** The deployment-key guard (story 1.5): the key only ever arrives in an operation's input (D-22). */
+  /**
+   * The deployment-key guard (story 1.5): the key arrives in an operation's input (D-22), but for the email
+   * job, which reads it from `env` (story 1.17, D-4).
+   */
   readonly keyGuard: KeyGuard;
   /** Two-step verification's storage and account actions (story 1.5). */
   readonly twoStep: TwoStepStore;
@@ -425,6 +430,8 @@ export class Installation extends ObjectBase<Env> {
   readonly settings: SettingsStore;
   /** The Email group (story 1.17, D-19): its one writer and reader. */
   readonly email: EmailStore;
+  /** The job that sends waiting messages (story 1.17, spec 4; D-4). */
+  readonly emailJob: EmailJob;
   /**
    * Test build only (story 1.8, D-6): the actors `admit` recorded for the `testProjectChange` route,
    * in order, in memory, so a test reads back what was stored (criterion 17). Always empty in a
@@ -451,6 +458,10 @@ export class Installation extends ObjectBase<Env> {
     // Password reset links (story 1.11, D-1), after the sign-in store; they read `users` and
     // `settings` only when an operation runs.
     this.resetLinks = new ResetLinkStore(ctx.storage, this.signIn, this.activityLog);
+    // The email job (story 1.17, spec 4) after the reset links it makes. An alarm has no request to bring
+    // the deployment key, so the job, and nothing else in the object, reads it from `env` (D-4).
+    this.emailJob = new EmailJob(ctx.storage, this.schedule, this.email, this.resetLinks, this.settings, this.activityLog, () => this.env.DEPLOYMENT_KEY);
+    this.alarmHandlers.set(EMAIL_JOB_KIND, () => this.emailJob.run());
     // Project membership, beside the projects table (story 1.8, D-1), and the access gate after the
     // sign-in store, whose session cookie hash it uses (D-2). The gate reads `users`, `sessions`,
     // `projects` and `project_members` only when an operation decides, after every table exists.

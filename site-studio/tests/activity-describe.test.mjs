@@ -308,6 +308,23 @@ const CASES = [
     ["administrative"],
   ],
   ["reset_link_cancelled", entry("reset_link_cancelled", admin, about()), "Ana Admin", "Reset link cancelled", "Account: Ben Builder (ben@acme.test).", ["administrative"]],
+  // Story 1.17 (D-15): a reset link sent by email, confirmed by the service or not.
+  [
+    "reset_link_emailed, confirmed",
+    entry("reset_link_emailed", { expiresAt: EXPIRES, confirmed: true }, { ...network("192.0.2.7"), ...about() }),
+    "192.0.2.7",
+    "Reset link emailed",
+    `Asked for on the sign-in page. Expires <${EXPIRES}>.`,
+    [],
+  ],
+  [
+    "reset_link_emailed, not confirmed, unknown network address",
+    entry("reset_link_emailed", { expiresAt: EXPIRES, confirmed: false }, { ...network("unknown"), ...about() }),
+    "Network address not known",
+    "Reset link emailed",
+    `Asked for on the sign-in page. Expires <${EXPIRES}>. The email service did not confirm the message.`,
+    [],
+  ],
   // Story 1.17 (D-15): a message limit reached, each of wording.md's four sentences.
   [
     "email_limit_reached, the installation's, through Administration",
@@ -680,11 +697,11 @@ describe("describeEntry and marksOf (D-7, D-10): every kind and variant of wordi
     });
   }
 
-  it("cover all 34 kinds", () => {
+  it("cover all 35 kinds", () => {
     const covered = new Set(CASES.map(([, value]) => value.kind));
     for (const kind of ACTIVITY_KINDS) assert.ok(covered.has(kind), kind);
-    // Story 1.15 (D-11): the two settings kinds join story 1.14's 31; story 1.17 (D-15): the message limit.
-    assert.equal(ACTIVITY_KINDS.length, 34);
+    // Story 1.15 (D-11): the two settings kinds join story 1.14's 31; story 1.17 (D-15): the message limit and the emailed reset link.
+    assert.equal(ACTIVITY_KINDS.length, 35);
   });
 
   it("label the marks as wording.md does", () => {
@@ -705,7 +722,7 @@ describe("the kinds, groups and reasons (D-4, D-7)", () => {
           "Passwords and two-step verification",
           ["password_changed", "password_reset", "recovery_codes_renewed", "two_step_on", "two_step_off", "two_step_reset", "two_step_required", "two_step_not_required"],
         ],
-        ["Invitations and reset links", ["invitation_issued", "invitation_accepted", "invitation_cancelled", "reset_link_issued", "reset_link_cancelled", "email_limit_reached"]],
+        ["Invitations and reset links", ["invitation_issued", "invitation_accepted", "invitation_cancelled", "reset_link_issued", "reset_link_cancelled", "reset_link_emailed", "email_limit_reached"]],
         ["Accounts and roles", ["setup_completed", "name_changed", "email_changed", "role_changed", "account_deactivated", "account_reactivated"]],
         ["Projects and members", ["project_created", "member_added", "member_role_changed", "member_removed"]],
         ["Administrator recovery", ["admin_recovery_failed", "admin_recovery_issued", "admin_recovery_used"]],
@@ -773,6 +790,12 @@ describe("the detail schemas (D-1)", () => {
     assert.equal(reset({ issuerName: "Ana Admin" }), true);
     assert.equal(reset({ emailed: true }), true);
     for (const detail of [{}, { emailed: false }, { issuerName: null }, { issuerName: "Ana Admin", emailed: true }, { emailed: true, note: "typed text" }]) assert.equal(reset(detail), false, JSON.stringify(detail));
+  });
+
+  it("give reset_link_emailed its expiry and whether the service confirmed it, and nothing else (story 1.17, D-15)", () => {
+    const emailed = (detail) => ACTIVITY_DETAILS.reset_link_emailed.safeParse(detail).success;
+    for (const confirmed of [true, false]) assert.equal(emailed({ expiresAt: EXPIRES, confirmed }), true);
+    for (const detail of [{ expiresAt: EXPIRES }, { confirmed: true }, { expiresAt: EXPIRES, confirmed: true, email: "typed@acme.test" }]) assert.equal(emailed(detail), false, JSON.stringify(detail));
   });
 
   it("type a setting's from and to by the setting, and hold nothing of a secret (story 1.15, D-11)", () => {

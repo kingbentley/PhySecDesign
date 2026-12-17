@@ -9,7 +9,7 @@ import { toBase64 } from "../server/auth/password";
 import { COOKIE_PREFIX, sha256Hex, toBase64Url, toHex } from "../server/auth/session";
 import type { Env } from "../server/env";
 import { ADMIN_RECOVERY_CURRENT_TABLE, ADMIN_RECOVERY_REPLACED_TABLE, ADMIN_RECOVERY_USED_TABLE } from "../server/installation/adminRecoveryStore";
-import { EMAIL_LIMIT_NOTES_TABLE, EMAIL_SENDS_TABLE, EMAIL_SETTINGS_TABLE } from "../server/installation/emailStore";
+import { EMAIL_LIMIT_NOTES_TABLE, EMAIL_SENDS_TABLE, EMAIL_SETTINGS_TABLE, EMAIL_WAITING_TABLE } from "../server/installation/emailStore";
 import type { Installation } from "../server/installation/Installation";
 import { INVITATION_PROJECTS_TABLE, INVITATIONS_TABLE } from "../server/installation/invitationStore";
 import { DEPLOYMENT_KEY_TABLE } from "../server/installation/keyGuard";
@@ -40,6 +40,7 @@ import {
 } from "../server/installation/twoStepStore";
 import { ALARM_SCHEDULE_TABLE } from "../server/objects/alarmSchedule";
 import { META_TABLE } from "../server/objects/ObjectBase";
+import { messagesTo } from "./email-helpers";
 import {
   installationFor,
   jarFrom,
@@ -63,7 +64,8 @@ import { wrongCodeLive } from "./totp-codes";
 // issued and accepted; a reset link issued and used; a password change; a wrong administrator
 // recovery code and a use; and (story 1.15, spec 5; story 1.17, spec 1) a Google Maps key and an email
 // service key, each saved, replaced, removed and saved again; and (story 1.17, spec 2) a test message sent
-// with that key, and one refused over the limit. It collects the search set (D-15):
+// with that key, and one refused over the limit; and (story 1.17, spec 4) a reset link the email job sends,
+// and a row for an email that has no account. It collects the search set (D-15):
 //
 // - every secret entered or answered: passwords (and each one's first 12 characters), the unknown
 //   email entered, the set-up code, the invitation and reset secrets and their full links, every
@@ -105,6 +107,8 @@ const ORIGIN_ADDRESS = {
 
 const DANA = { email: "dana@acme.test", name: "Dana Admin" };
 const ROBIN = { email: "robin.new@acme.test", name: "Robin New" };
+/** The emails of the flows' accounts, which entries name. */
+const ACCOUNT_EMAILS: readonly string[] = [DANA.email, ROBIN.email];
 const MINUTE = 60_000;
 const RECOVERY_SYMBOLS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const SIX_DIGITS = /^[0-9]{6}$/;
@@ -151,6 +155,9 @@ const SECRET_COLUMNS: Record<string, readonly string[]> = {
   [DEPLOYMENT_KEY_TABLE]: ["fingerprint"],
   // Story 1.15 (D-10, D-15): a saved secret's ciphertext and its last 4 characters.
   [SETTINGS_SECRETS_TABLE]: ["ciphertext", "last4"],
+  // Story 1.17 (spec 4, D-5): a typed email waits here for seconds, and no entry names one with no account.
+  // One that has an account is named by its entries by design, so `addStoredSecrets` leaves those out.
+  [EMAIL_WAITING_TABLE]: ["email"],
 };
 
 /**
@@ -340,7 +347,7 @@ async function addStoredSecrets(installed: Installed, search: SearchSet): Promis
     }
     return rows.map((row) => ({ kind: row.kind, value: String(row.value) }));
   });
-  for (const { kind, value } of values) search.add(kind, value);
+  for (const { kind, value } of values) if (!(kind === `stored ${EMAIL_WAITING_TABLE}.email` && ACCOUNT_EMAILS.includes(value))) search.add(kind, value);
 }
 
 // --- The search -----------------------------------------------------------------------------------
@@ -580,7 +587,25 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
     }
     expect(emailChanges).toEqual(["saved", "replaced", "removed", "saved"]);
 
-    // 8d. A test message sent with the saved key to the stand-in service, then one over the hour's limit
+    // 8d. A reset link sent by the email job, asked for with a known email and with one that has no account
+    //     (story 1.17, spec 4). The rows are written through the store, in a test's place for the request.
+    await sent(search, "Test message that makes email work", post(env, ROUTES.settingsEmailTest.path, { accountId: danaId, version: emailVersion }, { cookies: dana }));
+    const typedEmail = `nobody.${toHex(crypto.getRandomValues(new Uint8Array(6)))}@elsewhere.test`;
+    await search.addWithHash("typed email with no account", typedEmail);
+    const earlierMessages = (await messagesTo(ROBIN.email)).length;
+    await runInDurableObject(installed.stub, async (instance: Installation) => {
+      const made = Date.now() - 2_000;
+      for (const email of [typedEmail, ROBIN.email]) instance.email.addWaiting({ kind: "reset", email, address: ORIGIN_ADDRESS.reset }, made);
+      await instance.emailJob.run();
+    });
+    const emailedMessages = await messagesTo(ROBIN.email);
+    expect(emailedMessages.length, "reset messages sent by the job").toBe(earlierMessages + 1);
+    const emailedLink = /^\S+\/reset#\S+$/m.exec(String(emailedMessages.at(-1)!.body.text))?.[0];
+    if (!emailedLink) throw new Error("The emailed message holds no reset link.");
+    await search.addWithHash("emailed reset link", emailedLink);
+    await search.addWithHash("emailed reset secret", secretOfLink(emailedLink));
+
+    // 8e. A test message sent with the saved key to the stand-in service, then one over the hour's limit
     //     (story 1.17, spec 2), which is the send's only entry.
     const testBody = { accountId: danaId, version: emailVersion };
     await sent(search, "Test message", post(env, ROUTES.settingsEmailTest.path, testBody, { cookies: dana }));
@@ -650,6 +675,9 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
       "SHA-256 of email service key",
       "last 4 characters of email service key",
       "email service key ciphertext",
+      "typed email with no account",
+      "emailed reset link",
+      "emailed reset secret",
       // Every secret-bearing column the flows write, rows made and removed within a request included.
       ...Object.entries(SECRET_COLUMNS)
         .flatMap(([table, columns]) => columns.map((column) => `${table}.${column}`))
@@ -699,6 +727,9 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
       "password set with the administrator recovery code",
       "map key",
       "email service key",
+      "typed email with no account",
+      "emailed reset link",
+      "emailed reset secret",
     ].map((kind) => `SHA-256 of ${kind}`);
     expect(digestsWanted.filter((kind) => !search.has(kind)), "SHA-256 forms missing from the search set").toEqual([]);
 
@@ -723,6 +754,7 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
       "setting_secret_changed",
       "setting_changed",
       "email_limit_reached",
+      "reset_link_emailed",
     ];
     expect(flowKinds.filter((kind) => !kinds.has(kind)), "flow kinds with no entry").toEqual([]);
     const methods = entries.flatMap((entry) => (entry.kind === "signed_in" ? [entry.detail.method] : []));

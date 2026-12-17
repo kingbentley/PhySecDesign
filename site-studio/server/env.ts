@@ -20,8 +20,9 @@ export interface Env {
    * Cloudflare deploy command creates once and never replaces. Self-hosted it comes from the
    * environment variable of the same name until story 2.23; an unset `fromEnvironment` binding is
    * `null`. Anything that does not parse, `""` and `null` included, counts as no key (finding 30).
-   * Read by the Worker only, which passes it in the input of each installation-object operation
-   * that needs it (D-22); the object never reads it from its `env`. Never logged.
+   * Read by the Worker, which passes it in the input of each installation-object operation that
+   * needs it (D-22), and by the installation object's email job alone, which has no request to bring
+   * it (story 1.17, D-4); nothing else in the object reads it from its `env`. Never logged.
    */
   DEPLOYMENT_KEY?: string | null;
   /**

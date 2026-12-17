@@ -2,7 +2,7 @@
 title: 'Story 1.17, spec 4: The job that sends reset messages'
 type: 'feature'
 created: '2026-12-17'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '2c4c7e0'
 story_key: '1-17-optional-email-and-forgotten-passwords'
@@ -85,10 +85,10 @@ context:
 
 ## Tasks & Acceptance
 
-- [ ] Tests first, run failing.
-- [ ] The code above.
-- [ ] New `server-tests/email-job.test.ts`. Times are set by the injected clock or backdated rows; rows are written far in the future when a test must not be woken. Extend `activity-secrets.test.ts` (the table, an emailed link), `activity-describe.test.mjs`.
-- [ ] `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`.
+- [x] Tests first, run failing.
+- [x] The code above.
+- [x] New `server-tests/email-job.test.ts`. Times are set by the injected clock or backdated rows; rows are written far in the future when a test must not be woken. Extend `activity-secrets.test.ts` (the table, an emailed link), `activity-describe.test.mjs`.
+- [x] `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`.
 
 **Acceptance:** every row of the matrix passes; earlier tests pass unchanged, or each change is listed with its reason in the build record.
 
@@ -110,3 +110,70 @@ context:
 - `withdraw` deletes the row in any state and answers nothing. D-26 forbids another try when the link was cancelled during the send, so read the link's state before withdrawing it, in the same step.
 - `issueByEmail` does not check the account. Check that it is active in the same step: a link stored for a deactivated account would work if the account were reactivated within the hour.
 - `issueByEmail` also prunes up to 20 expired rows. `acceptedByEmail` and `withdraw` do nothing for a link id that is not an emailed link's.
+
+## Notes settled by this build's session before the code (2026-12-17)
+
+Design within the rules above; where a line here and a rule above differ, the rule wins and the difference is reported.
+
+- **Who writes the table.** `emailStore.ts` is the only writer of `email_waiting` (SPEC, "One writer per table"); `emailJob.ts` holds the run's order and calls it. Kinds: `reset` and `reset_notice`. The row's id is `INTEGER PRIMARY KEY AUTOINCREMENT`, so an id is never used twice.
+- **"Made before this send"** (step 5, accepted) is decided by id, never by a time: an account's other rows are answered when their id is at most the highest id that existed in step 3. A clock set back then never drops a request made during the send.
+- **A row's account.** A row trying again keeps the account its claim was made for. If its typed email now belongs to another account, or to none that is active, the row is deleted like one with no account. A due notice whose account is not active is deleted before rows are taken, in the same way (build 6 adds its entry).
+- **`wake`.** Synchronous in its write; its promise only re-arms the alarm. At step 6, with no row left, the job removes its own kind with `schedule.cancel` instead of leaving it to `complete`; with rows left it sets a due time that is later than now and is not the stored one. So `complete`, which compares with the time that fired, can never remove a time set by a `wake`, even after the clock was set back by the same number of milliseconds.
+- **No due row:** nothing is decrypted, and no failure is recorded.
+- **The sends start together and each outcome is recorded in its own step as that send ends,** not after the slowest. A stop during one slow send then leaves the other four recorded. A `deliver` that throws is `unconfirmed`. Nothing of a run continues after the handler returned: every send and its step is waited for, also when one of them fails.
+- **The last failure** therefore follows the order in which the service answered, with the clock read at each answer: the Settings line says "the last message failed on" and goes "when a later message is accepted".
+- **The limit note's key** (D-15) is `account:‹account id›`; `installation` keeps its bare name. Build 5 uses the same form for an address.
+- **A network actor in `append`** is allowed only for `reset_link_emailed` and `email_limit_reached`, and only with a network address, so `activity-log.test.ts` ("a network actor" on a rename is refused) stays as it is.
+- **A notice over the 100 an hour:** the limit's entry names the issuer as its actor, as the test message's does.
+- **`reset_link_emailed`'s detail:** the expiry, and whether the service confirmed it. For a row ended in step 1 the expiry is its start plus the link's hour.
+- **Step 1, one started row that cannot be recorded** is dropped alone (its own rollback), so it cannot stop every later run.
+- **`env.DEPLOYMENT_KEY`** is read once in each run, through a function the job is given at construction; a test reads every file under `server/` and fails if another place in the object reads it.
+- A row over 15 minutes old is dropped by its `made` time. After a clock set back it waits until the clock has passed it; that is the machine-clock limit already proposed for Epic 2, not changed here.
+
+## Review Triage Log
+
+Five reviewers, each on Opus 5.5 (`opus`) at medium effort: blind hunter (BH), edge case hunter (EC), verification gap (VG), an attacker of the job (AT), a reader of time and order (TO). Verdicts are this session's, after reading the code each finding cites.
+
+| # | Finding | Verdict | Route | Evidence |
+|---|---|---|---|---|
+| 1 | VG, BH-14: an accepted send's `dropAnswered` arm for an unclaimed, not-yet-due row of the same email has no test | medium | patch | Removing `OR (account_id IS NULL AND email = ?)` leaves every test passing; a second message would follow. Test added. |
+| 2 | VG: no test of a cut-off `reset_notice` | low | rejected (note for build 6) | Code is right today (`endCutOff` adds no entry for a notice); no route writes notices until build 6, which adds the notice's entry and its tests. |
+| 3 | BH, AT-1: typed email matched byte for byte | low | rejected (note for build 5) | No message is ever misdirected: a different casing matches no account and is dropped. Build 5 writes the rows and must store the email as accounts store it. |
+| 4 | BH, EC: rows with no account count as due in step 1, so they unlock decryption and, with an unreadable key, wait up to 15 minutes while a `not_prepared` failure is recorded each minute | medium | patch | `tidy` returns `anyDue`, which has no account join; `holdBackDue` keeps them. `dropUnanswerable` now also runs in step 1. |
+| 5 | BH, AT: a failed step-5 record for an accepted send loses its entry and D-7's cancelling | low | rejected | The spec's rule for a row's fault ("that row is dropped… one log line") is what runs; storage faults only; the fix adds a second recording path. |
+| 6 | BH: `deliver`'s catch writes no log line | low | patch | A thrown send looked like an ordinary unconfirmed one. One `email_row_failed` line added. |
+| 7 | BH, EC, TO-2: the catch path's 60 seconds replaces a newer 2-second wake-up | low | rejected | Spec allows it ("the due time set to now + 60 seconds"); only on a failing run; nothing lost. |
+| 8 | BH: the 2 seconds defined twice | low | patch | `WAKE_MS` and `WAITING_DUE_MS` must stay equal; one constant now. |
+| 9 | BH: `notPrepared` records under kind `reset`; a null read stamps a false failure | false | rejected | `recordOutcome` uses the kind only for an acceptance; `readDetails` reads the row before its first await, in the same turn as step 1, so null means the saved key or sender is gone while email is marked working: a true failure. |
+| 10 | BH, AT-4: `issuerName ?? ""`; a dropped notice names no account | low | rejected (note for build 6) | Notices are written from build 6, which adds `reset_notice_not_sent` on every path. |
+| 11 | BH: the job reads `users` with its own SQL | false | rejected | A read, not a write; the one-writer rule holds. |
+| 12 | BH: no build record | false | rejected | Written at the present step, below. |
+| 13 | BH: `EmailSendKind` comment stale | low | patch | Direct correction. |
+| 14 | BH: five links prepared every run | low | rejected | Negligible; the spec makes secrets before the step. |
+| 15 | BH: tests reach private members | low | rejected | The earlier alarm tests do the same; no named harm. |
+| 16 | EC: a reset row with an empty address | low | rejected (note for build 5) | No route writes rows; build 5's writer must always give the address key. |
+| 17 | TO-1: a cut-off send's failure dated at the next run can sit over a later success | low | rejected (proposed deferred line) | Needs a stop during a send and another accepted message before the alarm's retry, seconds apart. |
+| 18 | TO-3: D-26 tested only with an administrator's issue | low | patch | Deactivation during the send then 429 added. |
+| 19 | TO-4: `moveTo` compares before the time is floored | low | patch | Direct correction. |
+| 20 | TO-5: build 5 must await `wake` before replying | — | note for build 5 | Not a fault of this build. |
+| 21 | AT-1 (kinds): a row of a kind this build does not know, left by a later build and a rollback, takes the reset path | medium | patch | `ROW_ACCOUNT`'s `ELSE` and `dueWaiting` take any kind; rollbacks are allowed (AD-20). The queries are limited to the two kinds. |
+| 22 | AT-2: the D-4 test only greps `DEPLOYMENT_KEY` | low | patch | `this.env` is now also asserted to occur on one line of the object's files. |
+
+## Build Record (2026-12-17)
+
+- **Base:** `d35a70f` on `story/1.17` (the frontmatter's `baseline_commit` names the spec's own base).
+- **Decided here (D-15, build 2's note):**
+  - The limit note's key is `account:‹account id›`; `installation` keeps its bare name.
+  - Five sends start together, and each outcome is recorded in its own step as its answer arrives, with the clock read then. The last failure therefore follows the order the service answered in, which is what the Settings line means ("the last message failed on"); a slow old failure can follow a newer success.
+- **Smallest addition to `resetLinkStore.ts`:** `isLive(linkId, now)`, read in step 5 before `withdraw` (D-26).
+- **Where the spec's text and the build differ:**
+  - A `reset_notice` refused with 429 or 503 after the group's version changed is tried again, not dropped: D-13 says owners' notices stay and go out if email works again within 15 minutes. Build 6 confirms.
+  - `wording.md`'s Detail for `reset_link_emailed` and for the account's limit entry has no "Account: …" sentence; none was added. The account is the entry's subject.
+- **Existing tests changed:**
+  - `activity-secrets.test.ts`: `email_waiting` classified; a flow added where the job emails a link and drops a row with an unknown email; the typed email, the emailed link and its secret added to the searched values; `reset_link_emailed` added to the expected kinds. Reason: every table must be classified, and the spec asks for the emailed link.
+  - `tests/activity-describe.test.mjs`: two describe cases, "all 34 kinds" becomes 35 (an exact list), the group's kinds gain the new one, and one detail-schema test. Reason: a new kind.
+  - No assertion was weakened; `activity-log.test.ts` ("a network actor" on a rename is refused) is unchanged and passes.
+- **Checks on the final tree:** `npm run typecheck` passed; `npm test` 1,285 of 1,285; `npm run build` passed; `server-tests/email-job.test.ts` 69 of 69 three times; `npm run test:server` 1,689 of 1,691. The two failures are 5-second timeouts in existing sweep tests (`signin-store.test.ts` "is changed only by completeSignIn…", `two-step-store.test.ts` "change the two-step tables only…"). They pass when their files run alone (79 of 79), and the two-step one also timed out once on an extract of `d35a70f` (5,814 ms). Browser tests were not run: no screen changed.
+- **Notes for later builds:**
+  - Build 5: store the typed email as accounts store it, since rows match byte for byte. Always give the address key. Await `wake()` before replying. Cancel waiting rows when an administrator issues a link (D-26's 30-second wait).
+  - Build 6: write `reset_notice_not_sent` on every path where a notice is dropped: over the 100, account not active, 15 minutes old, refused, or cut off. Make the issuer's name required for a notice.

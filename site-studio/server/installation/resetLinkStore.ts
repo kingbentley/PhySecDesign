@@ -261,6 +261,11 @@ export class ResetLinkStore {
     );
   }
 
+  /** Whether the link `linkId` is live at `now`: what a refused message's next try asks before `withdraw` (story 1.17, D-26). */
+  isLive(linkId: string, now: number): boolean {
+    return this.sql.exec(`SELECT 1 FROM ${PASSWORD_RESETS_TABLE} WHERE link_id = ? AND ${LIVE}`, linkId, now).toArray().length > 0;
+  }
+
   /** Deletes the emailed link `linkId`, whose message the service refused (story 1.17, D-7). No other kind. */
   withdraw(linkId: string): void {
     this.sql.exec(`DELETE FROM ${PASSWORD_RESETS_TABLE} WHERE link_id = ? AND source = 'email'`, linkId);
