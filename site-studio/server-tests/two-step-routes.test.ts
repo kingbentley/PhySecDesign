@@ -789,6 +789,8 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
           { accountId: "another-account", version: 1, service: "resend", sender: "survey@acme.test", key: `sweep-${crypto.randomUUID()}~ab` },
           { cookies },
         ),
+      // Story 1.17, spec 2: the test message, refused account_changed (nothing sent).
+      settingsEmailTest: () => post(installed.env, ROUTES.settingsEmailTest.path, { accountId: "another-account", version: 1 }, { cookies }),
       // Story 1.11, spec 2: an unknown, well-formed reset link, refused by both.
       resetLinkRead: () => post(installed.env, ROUTES.resetLinkRead.path, { secret: "a".repeat(43) }),
       resetLinkUse: () => post(installed.env, ROUTES.resetLinkUse.path, { secret: "a".repeat(43), password: `pw-${crypto.randomUUID()}` }),

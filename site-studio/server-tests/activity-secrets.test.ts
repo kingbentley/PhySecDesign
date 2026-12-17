@@ -9,7 +9,7 @@ import { toBase64 } from "../server/auth/password";
 import { COOKIE_PREFIX, sha256Hex, toBase64Url, toHex } from "../server/auth/session";
 import type { Env } from "../server/env";
 import { ADMIN_RECOVERY_CURRENT_TABLE, ADMIN_RECOVERY_REPLACED_TABLE, ADMIN_RECOVERY_USED_TABLE } from "../server/installation/adminRecoveryStore";
-import { EMAIL_SETTINGS_TABLE } from "../server/installation/emailStore";
+import { EMAIL_LIMIT_NOTES_TABLE, EMAIL_SENDS_TABLE, EMAIL_SETTINGS_TABLE } from "../server/installation/emailStore";
 import type { Installation } from "../server/installation/Installation";
 import { INVITATION_PROJECTS_TABLE, INVITATIONS_TABLE } from "../server/installation/invitationStore";
 import { DEPLOYMENT_KEY_TABLE } from "../server/installation/keyGuard";
@@ -62,7 +62,8 @@ import { wrongCodeLive } from "./totp-codes";
 // second step, a sign-in with a code and one with a recovery code, renewing codes; an invitation
 // issued and accepted; a reset link issued and used; a password change; a wrong administrator
 // recovery code and a use; and (story 1.15, spec 5; story 1.17, spec 1) a Google Maps key and an email
-// service key, each saved, replaced, removed and saved again. It collects the search set (D-15):
+// service key, each saved, replaced, removed and saved again; and (story 1.17, spec 2) a test message sent
+// with that key, and one refused over the limit. It collects the search set (D-15):
 //
 // - every secret entered or answered: passwords (and each one's first 12 characters), the unknown
 //   email entered, the set-up code, the invitation and reset secrets and their full links, every
@@ -165,6 +166,9 @@ const NO_SECRET_TABLES: Record<string, string> = {
   [INSTALLATION_SETTINGS_TABLE]: "the session period, the invitation life, the project-creation flag and the groups' versions",
   // Story 1.17 (spec 1, D-19): the key is a row of `settings_secrets`; the last failure is an outcome and a status (D-3).
   [EMAIL_SETTINGS_TABLE]: "the email service, the sender address, the group's version, times, and the last failure's outcome and status",
+  // Story 1.17 (spec 2, D-6): what was counted, never a message, a recipient or a key.
+  [EMAIL_SENDS_TABLE]: "the time, the kind and the account id of each message counted",
+  [EMAIL_LIMIT_NOTES_TABLE]: "which message limit was last logged, and when",
   [PROJECTS_TABLE]: "project ids, names, creators and times",
   [PROJECT_MEMBERS_TABLE]: "memberships: ids, roles, adders and times",
   [MARKER_FLOORS_TABLE]: "an account id and a time",
@@ -576,6 +580,15 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
     }
     expect(emailChanges).toEqual(["saved", "replaced", "removed", "saved"]);
 
+    // 8d. A test message sent with the saved key to the stand-in service, then one over the hour's limit
+    //     (story 1.17, spec 2), which is the send's only entry.
+    const testBody = { accountId: danaId, version: emailVersion };
+    await sent(search, "Test message", post(env, ROUTES.settingsEmailTest.path, testBody, { cookies: dana }));
+    await runInDurableObject(installed.stub, (instance: Installation) => {
+      while (instance.email.claim("test", null, Date.now())) continue;
+    });
+    await sent(search, "Test message over the limit", post(env, ROUTES.settingsEmailTest.path, testBody, { cookies: dana }), { status: 429, code: "email_limit" });
+
     // 9. A wrong administrator recovery code, then a use.
     const recoveryCode = throwawayRecoveryCode();
     const recoveryCodeHash = await sha256Hex(normaliseSetupCode(recoveryCode));
@@ -709,6 +722,7 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
       "admin_recovery_used",
       "setting_secret_changed",
       "setting_changed",
+      "email_limit_reached",
     ];
     expect(flowKinds.filter((kind) => !kinds.has(kind)), "flow kinds with no entry").toEqual([]);
     const methods = entries.flatMap((entry) => (entry.kind === "signed_in" ? [entry.detail.method] : []));

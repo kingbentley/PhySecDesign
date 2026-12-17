@@ -2,7 +2,7 @@
 title: 'Story 1.17, spec 2: Sending a message, and the test message'
 type: 'feature'
 created: '2026-12-17'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '2c4c7e0'
 story_key: '1-17-optional-email-and-forgotten-passwords'
@@ -70,10 +70,10 @@ New `server/email/`; `server/env.ts`; `emailStore.ts`; `Installation.ts`; `handl
 
 ## Tasks & Acceptance
 
-- [ ] Tests first, run failing.
-- [ ] The code above.
-- [ ] New `server-tests/email-send.test.ts` with a stand-in, `tests/outgoing-requests.test.mjs` (the one outside `fetch`; no host configuration or deploy script names `EMAIL_STAND_IN`); extend `activity-secrets.test.ts` (two tables), `activity-describe.test.mjs` (34 kinds), `call-retry.test.ts`, the exact lists of `brownfield.md` section 13.
-- [ ] `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`.
+- [x] Tests first, run failing.
+- [x] The code above.
+- [x] New `server-tests/email-send.test.ts` with a stand-in, `tests/outgoing-requests.test.mjs` (the one outside `fetch`; no host configuration or deploy script names `EMAIL_STAND_IN`); extend `activity-secrets.test.ts` (two tables), `activity-describe.test.mjs` (34 kinds), `call-retry.test.ts`, the exact lists of `brownfield.md` section 13.
+- [x] `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`.
 
 **Acceptance:** every row of the matrix passes; earlier tests pass unchanged, or each change is listed with its reason in the build record.
 
@@ -82,3 +82,56 @@ New `server/email/`; `server/env.ts`; `emailStore.ts`; `Installation.ts`; `handl
 - Decrypt the key only through `secretAssociatedData("email_service_key", service)`, with the service from the stored row (D-27). `KeyGuard` itself accepts any string.
 - The sender's rule (set-up's email field) allows a comma, quotes and angle brackets: handle them when the From line is made. It refuses a line break.
 - `last_failure` is JSON, `{"outcome":"refused","status":403}`, `{"outcome":"unconfirmed"}` or `{"outcome":"not_prepared"}` (`shared/email.ts`, `emailFailure`), written with `last_failure_at`.
+
+## Review Triage Log
+
+Review of 2026-12-17: four layers, each a subagent on `opus` (Opus 5.5) at medium effort: Blind Hunter (B, 16 findings), Edge Case Hunter (E, 8), Verification Gap (V, none) and an attacker of the outgoing request (A, its W1 to W12). M1 is the building session's own. None is `high`. "Spec" in the evidence means the Always list or the matrix above says it in words.
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| M1 | The test's key refusal did not set the last failure | medium | Spec: an unreadable service key sets it; the refusal rolled the step back | patch: recorded as `not_prepared` in the step, the refusal thrown after it |
+| B15 | The `fetch` sweep read `server/` only | low | `shared/` is bundled into the Worker. CI files and local `.env` files are not host configurations | patch: the sweep reads `shared/` too |
+| B1, E1, A-W6 | When the test call itself makes the object stop, the reply is `unconfirmed` although nothing ran | low | True for the first call after a deployment. Spec: a stop thrown during the call is `unconfirmed` and never repeated; the reply says "not known", which is safe | rejected; for the orchestrator |
+| B3, E4, A-W4 | 201, 202 and 204 are `refused` | low | Spec: every other status but 200. Both services document 200 (D-1) | rejected; for the orchestrator |
+| B4, E5, A-W4 | Postmark's 200 with an unreadable or cut body is `accepted` | low | Spec: the outcome by status, any other 200 is accepted. Not shown that Postmark sends such a reply | rejected; for the orchestrator |
+| E2, A-W7 | A lost call that is neither a stop nor a reset answers `internal_error` | low | `wording.md` has the page's line for no answer, "Not known whether the message was sent" | rejected; note for build 7 |
+| E3 | A stop while the Worker reads the object's reply escapes the option | maybe-false, low | The reply is a small finished body; whether the runtime can break it there was not shown | rejected; the same note covers it |
+| B5, A-W11 | Two sends at one version are recorded in finishing order | low | True; the time shown is the finishing time, so the line stays true | rejected; note for build 4, which sends five at once |
+| B2, E7, A-W11 | Email on with no key row answers `settings_changed` for good | low | Only a direct write to storage makes it; `EmailStore.save` writes both in one step | rejected |
+| E8, A-W3 | Rows dated in the future, after a clock set back, keep counting | low | Needs a clock well ahead while messages were sent; it ends by itself | rejected; proposed deferred line |
+| B6, A-W1 | A key echoed in pieces under 8 characters, or encoded, is shown | low | D-3 rules runs of 8 or more. Only the service could do it, in one reply to an administrator, who may replace that key; never logged or stored | rejected |
+| B7, A-W10 | Formatting characters and look-alike letters in an address | low | The address rule refuses spaces and control characters; the value stays one JSON string and one mailbox. How a service normalises it cannot be shown here | rejected |
+| B8 | Joiners in names are replaced too | low | D-17 rules formatting characters replaced by spaces | rejected; for the orchestrator |
+| B9, E6 | A name made only of `< > " \` gives an empty sender name | low | `"" <address>` is a valid sender | rejected |
+| B10 | "for 1 hour" is written in the reset text | false | It is `wording.md`'s text and CA-38's value; build 3 sets the life | note for build 3 |
+| B11 | The log's sentence repeats the number 100 | low | Both are fixed texts checked by tests | rejected |
+| B12 | Resend has no tracking switch in the request | false | D-17 says so and rules it | rejected |
+| B13 | The log line does not say why a `fetch` failed | false | Spec: event, service, outcome, status | rejected |
+| B14 | `email_limit` gives no wait | false | Neither the spec nor `wording.md` has one | rejected |
+| B16 | The stand-in's port could be taken between choice and use | low | Tests only; the run fails loudly | rejected |
+| A-W2 | The group is read after the send without asking the gate again | low | Spec: the reply holds the group as stored after step two. At most 10 seconds later, and never more of the key than its last 4 characters | rejected |
+| A-W5 | The key is decrypted before the gate decides | low | Declared behaviour of every save with a key (`gatedWithoutProject`); it writes nothing but the guard's once-only line. Whether email works is to be public anyway (D-11) | rejected |
+| A-W8 | No idempotency key is sent | maybe-false, low | No layer was found that repeats a request | rejected |
+| A-W9 | Encoded-word text in a name passes | low | A display trick at most; names are the installation's own | rejected |
+| A-W12 | A reply sent a byte at a time allocates many small buffers | low | Bounded by 8 KB and 10 seconds | rejected |
+
+## Build Record
+
+Built 2026-12-17 by `bmad-build` (BMAD 6.12.4) on branch `claude/story-1-17-build-2-17a793`, from `story/1.17` at `f9143d0` (the review's diff starts there, not at the frontmatter's `baseline_commit`). Implementation and review fixes by one step-03 subagent on `opus` (Opus 5.5). `sprint-status.yaml` and `deferred-work.md` were not changed (the brief's rule).
+
+- **First task:** the Worker's context and the installation object both reached a Node server on 127.0.0.1, and an abort cut off a body that never ended; shown with a throwaway test before any code.
+- **Checks** in `site-studio/`, on the final code: `npm run typecheck` clean; `npm test` 1,278 passed; `npm run test:server` 92 files, 1,579 passed; `npm run build` passed. No browser test was run: none changes in this build.
+- **Tests first** (the implementer's count): 11 of 1,278 unit tests failed; of 13 server files 11 failed, with 15 failing tests, `email-send` and `activity-secrets` not loading at all. M1's test failed before its fix; the widened sweep had no failing run, since `shared/` has no `fetch`.
+- **`call.ts`:** one option, `stopped`, and one line that acts only when it is given. The earlier tests of `call-retry.test.ts` pass unedited, and a new one shows that only this route's handler gives it.
+- **Reply after a stop:** only the outcome is known; the status, words, recipient and group are null. No failure is recorded.
+- **A non-200 whose body hangs** is decided by its status; only a 200 that hangs is `unconfirmed`.
+- **The service's words** are the JSON reply's `message` or `Message`, else the whole text.
+- **`messages.ts` holds all four messages** of `wording.md`, and `email_limit_reached` all four limits, so builds 4 to 6 need not add them.
+- **The limit's entry** from the test carries the "Administrative change" mark (story 1.14's D-7).
+- **Addresses:** an unusual part before the "@" is quoted, and unusual characters in a domain are percent-encoded, so an address is not read as two.
+- **The key's ciphertext** is read by `EmailStore` in one query with the group's row; `SettingsStore` stays its only writer.
+- **Earlier tests changed,** none weakened:
+  - The new route or operation joins an exact list or sweep: `route-classes`, `signin-declarations`, `invitation-routes`, `invitation-store`, `account-store`, `setup-store`, `signin-store`, `two-step-everyone`, `two-step-routes`, `two-step-store`.
+  - `activity-secrets`: two tables classified; a test message and one over the limit in its flows.
+  - `activity-describe`: 34 kinds, four cases, the links group's list.
+  - `call-retry`: tests added only.

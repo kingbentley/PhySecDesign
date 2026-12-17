@@ -34,6 +34,21 @@ export interface Env {
    * the object never reads it from its `env`. Never logged.
    */
   ADMIN_RECOVERY?: string;
+  /**
+   * Tests only (story 1.17, D-18): the address of a stand-in email service on this machine, which takes
+   * the place of both services' host. `emailStandIn` says what is accepted. No host configuration and no
+   * deploy script names it (`tests/outgoing-requests.test.mjs`). Read by the installation object.
+   */
+  EMAIL_STAND_IN?: string | null;
+}
+
+/**
+ * The stand-in's address when the value is one (D-18): `http://` on `127.0.0.1` or `[::1]` with a port, and
+ * nothing after it. Null for anything else.
+ */
+export function emailStandIn(value: string): string | null {
+  const port = /^http:\/\/(?:127\.0\.0\.1|\[::1\]):(\d{1,5})$/.exec(value)?.[1];
+  return port !== undefined && Number(port) >= 1 && Number(port) <= 65_535 ? value : null;
 }
 
 /** The installation object always has this name (AD-2). */

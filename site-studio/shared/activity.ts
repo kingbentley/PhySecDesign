@@ -22,8 +22,8 @@ import { emailSenderValue, emailServiceField } from "./email";
 // written once for the server, the Activity page and the CSV export (standing rule 6). The log
 // itself, its tables and its one writer and reader are in `server/installation/activityLog.ts`.
 //
-// - ACTIVITY_KINDS: the 31 kinds of `wording.md`, and story 1.15's two settings kinds (D-11); each
-//   has a detail schema (`ACTIVITY_DETAILS`), strict and bounded as D-1 says, so a request's free
+// - ACTIVITY_KINDS: the 31 kinds of `wording.md`, story 1.15's two settings kinds (D-11) and story
+//   1.17's message limit (D-15); each has a detail schema (`ACTIVITY_DETAILS`), strict and bounded as D-1 says, so a request's free
 //   text cannot reach the log: only names, emails, roles, project names, counts, times, fixed
 //   choices and flags, and a setting's value as the save stored it (story 1.15's D-11).
 // - ACTIVITY_GROUPS: D-7's seven groups the Kind filter offers, each with its kinds, and story 1.15's
@@ -40,7 +40,7 @@ import { emailSenderValue, emailServiceField } from "./email";
 //
 // "Address" alone is an email address; a machine's address is always the network address.
 
-/** The 31 kinds of `wording.md`, in its order, then story 1.15's two (its `wording.md`, D-11). */
+/** The 31 kinds of `wording.md`, in its order, with story 1.17's beside the links, then story 1.15's two (its `wording.md`, D-11). */
 export const ACTIVITY_KINDS = [
   "signed_in",
   "signed_out",
@@ -61,6 +61,8 @@ export const ACTIVITY_KINDS = [
   "invitation_cancelled",
   "reset_link_issued",
   "reset_link_cancelled",
+  // Story 1.17 (D-15): a message limit reached, at most once an hour for each.
+  "email_limit_reached",
   "setup_completed",
   "name_changed",
   "email_changed",
@@ -107,7 +109,7 @@ export const ACTIVITY_GROUPS = [
   {
     id: "links",
     label: "Invitations and reset links",
-    kinds: ["invitation_issued", "invitation_accepted", "invitation_cancelled", "reset_link_issued", "reset_link_cancelled"],
+    kinds: ["invitation_issued", "invitation_accepted", "invitation_cancelled", "reset_link_issued", "reset_link_cancelled", "email_limit_reached"],
   },
   {
     id: "accounts",
@@ -229,6 +231,16 @@ const settingChanged = z.discriminatedUnion("setting", [
 /** A secret's save, replacement or removal (story 1.15, D-11): nothing of the key, not its last 4 characters. */
 const settingSecretChanged = z.object({ setting: z.enum(SECRET_SETTING_NAMES), change: z.enum(SECRET_CHANGES), viaAdministration: z.literal(true) }).strict();
 
+/** The message limits (story 1.17, D-6, D-15), each with its Detail (`wording.md`). */
+const EMAIL_LIMIT_WORDS = {
+  address: '10 "Forgot password" requests an hour from this network address.',
+  account: "3 reset messages an hour to this account.",
+  installation: "100 messages an hour from this installation.",
+  more_addresses: 'More network addresses reached the "Forgot password" limit.',
+} as const;
+export type EmailLimit = keyof typeof EMAIL_LIMIT_WORDS;
+const EMAIL_LIMITS = Object.keys(EMAIL_LIMIT_WORDS) as [EmailLimit, ...EmailLimit[]];
+
 /** Each kind's detail (D-1): strict, bounded, and only what `describeEntry` words. */
 export const ACTIVITY_DETAILS = {
   signed_in: z.object({ method: z.enum(["password", "password_and_code", "password_and_recovery_code"]) }).strict(),
@@ -261,6 +273,7 @@ export const ACTIVITY_DETAILS = {
   invitation_cancelled: z.object({ email: emailText, viaAdministration }).strict(),
   reset_link_issued: z.object({ expiresAt: time, viaAdministration }).strict(),
   reset_link_cancelled: administrative,
+  email_limit_reached: z.object({ limit: z.enum(EMAIL_LIMITS), viaAdministration }).strict(),
   setup_completed: z.object({ installationName: nameText }).strict(),
   name_changed: z.object({ from: nameText, to: nameText, viaAdministration }).strict(),
   email_changed: z
@@ -467,6 +480,7 @@ export const ACTIVITY_WHAT: Record<ActivityKind | typeof UNKNOWN_KIND, string> =
   invitation_cancelled: "Invitation cancelled",
   reset_link_issued: "Reset link issued",
   reset_link_cancelled: "Reset link cancelled",
+  email_limit_reached: "Message limit reached",
   setup_completed: "Set-up completed",
   name_changed: "Name changed",
   email_changed: "Email changed",
@@ -608,6 +622,8 @@ function detailSentences(entry: KnownActivityEntry, formatTime: (iso: string) =>
       return [`To ${entry.detail.email}.`];
     case "reset_link_issued":
       return [`Account: ${account}.`, `Expires ${formatTime(entry.detail.expiresAt)}.`];
+    case "email_limit_reached":
+      return [EMAIL_LIMIT_WORDS[entry.detail.limit]];
     case "setup_completed":
       return [
         `Installation ${entry.detail.installationName} created.`,

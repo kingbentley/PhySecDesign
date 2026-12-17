@@ -1219,6 +1219,15 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
           deploymentKey: sweepKey,
         }),
       ],
+      // Story 1.17, spec 2: the test message with the details just saved, sent to the stand-in service.
+      [
+        "settingsEmailTest",
+        async () => ({
+          gate: gateInputFor("settingsEmailTest", sessionCookies(), { account: done!.account.id }),
+          version: 2,
+          deploymentKey: sweepKey,
+        }),
+      ],
       ["createProject", async () => ({ gate: gateInputFor("projectCreate", sessionCookies(), { account: done!.account.id }), name: "Head office" })],
       [
         "projectRecord",

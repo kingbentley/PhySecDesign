@@ -12,14 +12,20 @@ import { isVersionStop, isVersionStopShown } from "./versionGuard";
 // reason) may come after a write committed, so it is retried only for a call marked idempotent
 // (a read); for any other call it reaches the caller. Whether Cloudflare passes the reason to the
 // caller is checked on a deployed installation (story 1.2, spec 4).
+//
+// A call that sends a message to an outside service (story 1.17, D-4) breaks that rule: it writes and
+// sends before the object stops. It gives `stopped`, the value answered for any stop or reset thrown
+// during the call, which is then never sent again. Its `updating` refusal is still retried.
 
 export type ObjectCallResult<T> = { ok: true; value: T } | { ok: false; status: number; body: RefusalBody };
 
 const OBJECT_ORIGIN = "https://object.internal/";
 
-export interface CallOptions {
+export interface CallOptions<T = unknown> {
   /** True for an operation that changes nothing, so running it twice is harmless. */
   idempotent?: boolean;
+  /** For an operation that must never run twice: what to answer when the object stopped during the call. */
+  stopped?: T;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any object class; calls go through fetch.
@@ -30,7 +36,7 @@ export async function callObject<T = unknown>(
   id: DurableObjectId,
   operation: string,
   input: unknown = null,
-  options: CallOptions = {},
+  options: CallOptions<T> = {},
 ): Promise<ObjectCallResult<T>> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     // A stopped object breaks its stub, so every attempt takes a fresh one.
@@ -43,6 +49,7 @@ export async function callObject<T = unknown>(
         body: JSON.stringify(input),
       });
     } catch (error) {
+      if (options.stopped !== undefined && isVersionStop(error)) return { ok: true, value: options.stopped };
       if (isVersionStopShown(error)) continue;
       if (options.idempotent && isVersionStop(error)) continue;
       throw error;

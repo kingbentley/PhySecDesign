@@ -653,6 +653,12 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       settingsMaps: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
       // Story 1.17, spec 1 (D-13): the Email group's save, bound to the administrator's page.
       settingsEmail: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
+      // Story 1.17, spec 2: the test message, with email turned on first (sent to the stand-in service).
+      settingsEmailTest: async (admin) => {
+        const on = { accountId: admin.adminId, version: 1, service: "resend", sender: "survey@acme.test", key: `sweep-${crypto.randomUUID()}~ab` };
+        expect((await post(admin.installed.env, ROUTES.settingsEmail.path, on, { cookies: admin.cookies })).status).toBe(200);
+        return { setupId: "", code: "", accountId: admin.adminId };
+      },
       // Story 1.9, spec 2: deactivation of another account, a copy of the administrator's row made
       // standard (no session); reactivation of the administrator, already active at its first version
       // (a success that writes nothing).
@@ -825,6 +831,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       settingsMaps: (_secret, _installed, two) => ({ accountId: two.accountId, version: 1, googleMapsKey: `sweep-${crypto.randomUUID()}~ab` }),
       // Story 1.17, spec 1 (D-13): the Email group's save, a made-up key, bound to the administrator.
       settingsEmail: (_secret, _installed, two) => ({ accountId: two.accountId, version: 1, service: "resend", sender: "survey@acme.test", key: `sweep-${crypto.randomUUID()}~ab` }),
+      // Story 1.17, spec 2: the test message, at the version the preparing save made.
+      settingsEmailTest: (_secret, _installed, two) => ({ accountId: two.accountId, version: 2 }),
     };
 
     const reached: Record<string, string[]> = {};
