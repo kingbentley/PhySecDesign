@@ -24,7 +24,7 @@ const refusal = (code, extra = {}) => ({ error: { code, message: REFUSALS[code].
 /** A stand-in for a zod schema: accepts what `accepts` says, answering the value unchanged. */
 const schema = (accepts) => ({ safeParse: (value) => (accepts(value) ? { success: true, data: value } : { success: false }) });
 const isObject = (value) => value !== null && typeof value === "object";
-const READ = schema((value) => isObject(value) && isObject(value.installation) && isObject(value.signIn) && isObject(value.maps));
+const READ = schema((value) => isObject(value) && isObject(value.installation) && isObject(value.signIn) && isObject(value.maps) && isObject(value.email));
 const saveSchema = (key) => schema((value) => isObject(value) && isObject(value[key]) && Array.isArray(value.changes));
 const SCHEMAS = { installation: saveSchema("installation"), signIn: saveSchema("signIn"), maps: saveSchema("maps") };
 const loadRules = async () => ({
@@ -38,7 +38,9 @@ const loadHeaders = async () => ({ "content-type": "application/json", accept: "
 const INSTALLATION = { version: 2, installationName: "Harbour Estate", publicAddress: "https://survey.example.com" };
 const SIGN_IN = { version: 1, sessionIdleMinutes: 1440, invitationDays: 7, standardUsersCreate: false };
 const MAPS = { version: 1, googleMapsKey: null };
-const READ_BODY = { installation: INSTALLATION, signIn: SIGN_IN, maps: MAPS };
+// Story 1.17 (spec 1, D-11): the read's fourth group, off.
+const EMAIL = { version: 1, service: "off", sender: null, key: null, working: false, lastAcceptedAt: null, lastFailure: null };
+const READ_BODY = { installation: INSTALLATION, signIn: SIGN_IN, maps: MAPS, email: EMAIL };
 const SAVED = {
   installation: { installation: INSTALLATION, changes: [{ setting: "installation_name", from: "Old", to: "Harbour Estate" }] },
   signIn: { signIn: SIGN_IN, changes: [] },

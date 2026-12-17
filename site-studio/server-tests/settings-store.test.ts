@@ -120,6 +120,8 @@ describe("the read (D-2, D-10)", { timeout: 120_000 }, () => {
       // Story 1.16 (spec 1, D-2): the group also answers requireTwoStep, off with no row.
       signIn: { version: 1, sessionIdleMinutes: 1440, invitationDays: 7, standardUsersCreate: false, requireTwoStep: false },
       maps: { version: 1, googleMapsKey: null },
+      // Story 1.17 (spec 1, D-11, D-19): the Email group, off at version 1 with no row.
+      email: { version: 1, service: "off", sender: null, key: null, working: false, lastAcceptedAt: null, lastFailure: null },
     });
     expect(await snapshot(admin.installed)).toBe(before);
     expect(admin.installed.calls.get("settingsRead")).toBe(1);
@@ -150,6 +152,7 @@ describe("the read (D-2, D-10)", { timeout: 120_000 }, () => {
       // Story 1.16 (spec 1, D-2): require_two_step takes its column default, 0.
       signIn: { version: 5, sessionIdleMinutes: 90, invitationDays: 2, standardUsersCreate: true, requireTwoStep: false },
       maps: { version: 2, googleMapsKey: null },
+      email: { version: 1, service: "off", sender: null, key: null, working: false, lastAcceptedAt: null, lastFailure: null },
     });
     const values = await runInDurableObject(admin.installed.stub, (instance: Installation) => [
       instance.settings.idleMinutes(),
@@ -213,8 +216,10 @@ describe("the route (D-2)", () => {
     expect(Object.hasOwn(route, "countsAsUse")).toBe(false);
     expect(Object.hasOwn(route, "bindsAccount")).toBe(false);
     expect(route.summary).toBe(
-      "The installation's settings, for a signed-in administrator: each group's values and version, and for each secret only " +
-        "whether one is saved, its last 4 characters, who saved it and when. Changes nothing.",
+      // Story 1.17 (its wording.md, Route summaries): the Email group's parts are added.
+      "The installation's settings, for a signed-in administrator: each group's values and version, the email service, sender, " +
+        "whether email is working, and the last failure, and for each secret only whether one is saved, its last 4 characters, " +
+        "who saved it and when. Changes nothing.",
     );
     expect(ROUTE_LIST.filter((candidate) => candidate.path === PATH).map((candidate) => candidate.id)).toEqual(["settings"]);
   });

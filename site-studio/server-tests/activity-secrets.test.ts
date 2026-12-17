@@ -9,6 +9,7 @@ import { toBase64 } from "../server/auth/password";
 import { COOKIE_PREFIX, sha256Hex, toBase64Url, toHex } from "../server/auth/session";
 import type { Env } from "../server/env";
 import { ADMIN_RECOVERY_CURRENT_TABLE, ADMIN_RECOVERY_REPLACED_TABLE, ADMIN_RECOVERY_USED_TABLE } from "../server/installation/adminRecoveryStore";
+import { EMAIL_SETTINGS_TABLE } from "../server/installation/emailStore";
 import type { Installation } from "../server/installation/Installation";
 import { INVITATION_PROJECTS_TABLE, INVITATIONS_TABLE } from "../server/installation/invitationStore";
 import { DEPLOYMENT_KEY_TABLE } from "../server/installation/keyGuard";
@@ -60,8 +61,8 @@ import { wrongCodeLive } from "./totp-codes";
 // email; two-step set-up with the deployment key, a wrong code and a wrong recovery code at the
 // second step, a sign-in with a code and one with a recovery code, renewing codes; an invitation
 // issued and accepted; a reset link issued and used; a password change; a wrong administrator
-// recovery code and a use; and (story 1.15, spec 5) a Google Maps key saved, replaced, removed and
-// saved again. It collects the search set (D-15):
+// recovery code and a use; and (story 1.15, spec 5; story 1.17, spec 1) a Google Maps key and an email
+// service key, each saved, replaced, removed and saved again. It collects the search set (D-15):
 //
 // - every secret entered or answered: passwords (and each one's first 12 characters), the unknown
 //   email entered, the set-up code, the invitation and reset secrets and their full links, every
@@ -162,6 +163,8 @@ const NO_SECRET_TABLES: Record<string, string> = {
   [SETTINGS_TABLE]: "the installation's name, public address and set-up time",
   // Story 1.15 (D-15): whole numbers, a flag and the groups' versions.
   [INSTALLATION_SETTINGS_TABLE]: "the session period, the invitation life, the project-creation flag and the groups' versions",
+  // Story 1.17 (spec 1, D-19): the key is a row of `settings_secrets`; the last failure is an outcome and a status (D-3).
+  [EMAIL_SETTINGS_TABLE]: "the email service, the sender address, the group's version, times, and the last failure's outcome and status",
   [PROJECTS_TABLE]: "project ids, names, creators and times",
   [PROJECT_MEMBERS_TABLE]: "memberships: ids, roles, adders and times",
   [MARKER_FLOORS_TABLE]: "an account id and a time",
@@ -185,10 +188,11 @@ const NOT_WRITTEN_BY_THE_FLOWS: readonly string[] = [
 // --- The search set -------------------------------------------------------------------------------
 
 /**
- * The kinds whose values are a test map key's last 4 characters (story 1.15, D-15): as the flow adds
+ * The kinds whose values are a test map key's, or a test service key's (story 1.17), last 4 characters
+ * (story 1.15, D-15), both made by `madeMapsKey`: as the flow adds
  * them, and as the triggers capture `settings_secrets.last4`. Only these may be shorter than 6.
  */
-const MAP_KEY_LAST4_KINDS: readonly string[] = ["last 4 characters of map key", `stored ${SETTINGS_SECRETS_TABLE}.last4`];
+const MAP_KEY_LAST4_KINDS: readonly string[] = ["last 4 characters of map key", "last 4 characters of email service key", `stored ${SETTINGS_SECRETS_TABLE}.last4`];
 
 /** Values to search for, each with the kind of secret it is; the kind is all a failure prints. */
 class SearchSet {
@@ -549,6 +553,29 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
     }
     expect(mapsChanges).toEqual(["saved", "replaced", "removed", "saved"]);
 
+    // 8c. An email service key saved, replaced, removed with email turned off, and saved again (story
+    //     1.17, spec 1), searched for as the map key is.
+    const emailChanges: string[] = [];
+    let emailVersion = 1;
+    for (const key of [madeMapsKey(), madeMapsKey(), null, madeMapsKey()]) {
+      if (key !== null) {
+        await search.addWithHash("email service key", key);
+        search.add("last 4 characters of email service key", key.slice(-4));
+      }
+      const values = key === null ? { service: "off" } : { service: "resend", sender: "survey@acme.test", key };
+      const emailSaved = await sent(search, "Email save", post(env, ROUTES.settingsEmail.path, { accountId: danaId, version: emailVersion, ...values }, { cookies: dana }));
+      const reply = (await emailSaved.json()) as { email: { version: number }; changes: { change?: string }[] };
+      emailVersion = reply.email.version;
+      emailChanges.push(...reply.changes.flatMap((change) => change.change ?? []));
+      if (key !== null) {
+        const ciphertext = await runInDurableObject(installed.stub, (_instance, state) =>
+          state.storage.sql.exec<{ ciphertext: string }>(`SELECT ciphertext FROM ${SETTINGS_SECRETS_TABLE} WHERE name = 'email_service_key'`).one().ciphertext,
+        );
+        search.add("email service key ciphertext", ciphertext);
+      }
+    }
+    expect(emailChanges).toEqual(["saved", "replaced", "removed", "saved"]);
+
     // 9. A wrong administrator recovery code, then a use.
     const recoveryCode = throwawayRecoveryCode();
     const recoveryCodeHash = await sha256Hex(normaliseSetupCode(recoveryCode));
@@ -606,6 +633,10 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
       "SHA-256 of map key",
       "last 4 characters of map key",
       "map key ciphertext",
+      "email service key",
+      "SHA-256 of email service key",
+      "last 4 characters of email service key",
+      "email service key ciphertext",
       // Every secret-bearing column the flows write, rows made and removed within a request included.
       ...Object.entries(SECRET_COLUMNS)
         .flatMap(([table, columns]) => columns.map((column) => `${table}.${column}`))
@@ -654,6 +685,7 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
       "ADMIN_RECOVERY secret",
       "password set with the administrator recovery code",
       "map key",
+      "email service key",
     ].map((kind) => `SHA-256 of ${kind}`);
     expect(digestsWanted.filter((kind) => !search.has(kind)), "SHA-256 forms missing from the search set").toEqual([]);
 
@@ -676,6 +708,7 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
       "admin_recovery_failed",
       "admin_recovery_used",
       "setting_secret_changed",
+      "setting_changed",
     ];
     expect(flowKinds.filter((kind) => !kinds.has(kind)), "flow kinds with no entry").toEqual([]);
     const methods = entries.flatMap((entry) => (entry.kind === "signed_in" ? [entry.detail.method] : []));

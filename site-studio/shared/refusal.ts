@@ -199,6 +199,12 @@ export const REFUSALS = {
     status: 409,
     message: "These settings were changed by someone else since you opened them. Reload to see them. Nothing was changed.",
   },
+  // Email (story 1.17, D-14; wording.md): turning email on while the public address is `http:` on
+  // anything but a loopback host. Writes nothing; turning it off is never refused for this.
+  email_needs_https: {
+    status: 409,
+    message: "Email needs a public address that starts with https://. Change the public address first. Nothing was changed.",
+  },
   last_administrator: {
     status: 409,
     message: "This is the only active administrator. Make another person an administrator first. Nothing was changed.",

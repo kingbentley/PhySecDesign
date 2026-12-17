@@ -99,6 +99,8 @@ describe("the route declarations", () => {
       ["sessionUse", "POST"],
       // Story 1.15, spec 1 (D-2): the settings read.
       ["settings", "GET"],
+      // Story 1.17, spec 1 (D-13): the Email group's save.
+      ["settingsEmail", "POST"],
       // Story 1.15, spec 2 (D-2): the Installation group's save.
       ["settingsInstallation", "POST"],
       // Story 1.15, spec 5 (D-2): the Maps group's save.
@@ -182,6 +184,8 @@ describe("the route declarations", () => {
       "resetLinkUse",
       "secondStep",
       "sessionUse",
+      // Story 1.17, spec 1 (D-13): the Email group's save.
+      "settingsEmail",
       // Story 1.15, spec 2 (D-2): the Installation group's save.
       "settingsInstallation",
       // Story 1.15, spec 5 (D-2): the Maps group's save.
@@ -223,6 +227,8 @@ describe("the route declarations", () => {
       "projectMemberAdd",
       "projectMemberRemove",
       "projectMemberRole",
+      // Story 1.17, spec 1 (D-13): the Email group's save.
+      "settingsEmail",
       // Story 1.15, spec 2 (D-2): the Installation group's save.
       "settingsInstallation",
       // Story 1.15, spec 5 (D-2): the Maps group's save.

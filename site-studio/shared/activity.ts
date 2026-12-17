@@ -7,6 +7,8 @@ import {
   publicAddressValue,
   requireTwoStepField,
   SECRET_CHANGES,
+  SECRET_SETTING_LABELS,
+  SECRET_SETTING_NAMES,
   sessionIdleMinutesField,
   SETTING_LABELS,
   settingValueWords,
@@ -14,6 +16,7 @@ import {
   type SettingName,
   type SettingValues,
 } from "./settings";
+import { emailSenderValue, emailServiceField } from "./email";
 
 // The activity log's shared rules and words (story 1.14, spec 1; D-1, D-4, D-6, D-7, D-8, D-10),
 // written once for the server, the Activity page and the CSV export (standing rule 6). The log
@@ -204,7 +207,8 @@ const administrative = z.object({ viaAdministration }).strict();
  * One changed setting (story 1.15, D-11): its earlier and new value, each typed by the setting. A
  * name is bounded as set-up's; an address takes set-up's loose rule, never the strict one, so
  * correcting a stored `http:` address can be logged; the period and the invitation life take their
- * bounds; creation and two-step for everyone (story 1.16, D-11) are flags. No secret is ever a
+ * bounds; creation and two-step for everyone (story 1.16, D-11) are flags; the email service is one of
+ * its choices and the sender an email address or none (story 1.17, D-15). No secret is ever a
  * `setting_changed`. Every settings entry is made through an administrator-only route, so
  * `viaAdministration` is required (the Administrative change mark).
  */
@@ -218,10 +222,12 @@ const settingChanged = z.discriminatedUnion("setting", [
   settingChange("invitation_days", invitationDaysField),
   settingChange("standard_users_create", standardUsersCreateField),
   settingChange("require_two_step", requireTwoStepField),
+  settingChange("email_service", emailServiceField),
+  settingChange("email_sender", emailSenderValue),
 ]);
 
 /** A secret's save, replacement or removal (story 1.15, D-11): nothing of the key, not its last 4 characters. */
-const settingSecretChanged = z.object({ setting: z.literal("google_maps_key"), change: z.enum(SECRET_CHANGES), viaAdministration: z.literal(true) }).strict();
+const settingSecretChanged = z.object({ setting: z.enum(SECRET_SETTING_NAMES), change: z.enum(SECRET_CHANGES), viaAdministration: z.literal(true) }).strict();
 
 /** Each kind's detail (D-1): strict, bounded, and only what `describeEntry` words. */
 export const ACTIVITY_DETAILS = {
@@ -660,7 +666,7 @@ function detailSentences(entry: KnownActivityEntry, formatTime: (iso: string) =>
       return [`${SETTING_LABELS[setting]}: from ${words(from)} to ${words(to)}.`];
     }
     case "setting_secret_changed":
-      return [`Google Maps key ${entry.detail.change}.`];
+      return [`${SECRET_SETTING_LABELS[entry.detail.setting]} ${entry.detail.change}.`];
   }
 }
 

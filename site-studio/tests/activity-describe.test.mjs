@@ -568,6 +568,63 @@ const CASES = [
     "Google Maps key removed.",
     ["administrative"],
   ],
+  // Story 1.17 (spec 1, D-15): the Email group's settings and its key.
+  [
+    "setting_changed, the email service turned on (story 1.17, D-15)",
+    entry("setting_changed", { setting: "email_service", from: "off", to: "resend", ...admin }),
+    "Ana Admin",
+    "Setting changed",
+    "Email service: from Off to Resend.",
+    ["administrative"],
+  ],
+  [
+    "setting_changed, the email service turned off (story 1.17, D-15)",
+    entry("setting_changed", { setting: "email_service", from: "postmark", to: "off", ...admin }),
+    "Ana Admin",
+    "Setting changed",
+    "Email service: from Postmark to Off.",
+    ["administrative"],
+  ],
+  [
+    "setting_changed, the sender address from none (story 1.17, D-15)",
+    entry("setting_changed", { setting: "email_sender", from: null, to: "survey@acme.test", ...admin }),
+    "Ana Admin",
+    "Setting changed",
+    "Sender address: from None to survey@acme.test.",
+    ["administrative"],
+  ],
+  [
+    "setting_changed, the sender address to none (story 1.17, D-15)",
+    entry("setting_changed", { setting: "email_sender", from: "survey@acme.test", to: null, ...admin }),
+    "Ana Admin",
+    "Setting changed",
+    "Sender address: from survey@acme.test to None.",
+    ["administrative"],
+  ],
+  [
+    "setting_secret_changed, the email service key saved (story 1.17, D-15)",
+    entry("setting_secret_changed", { setting: "email_service_key", change: "saved", ...admin }),
+    "Ana Admin",
+    "Secret setting changed",
+    "Email service key saved.",
+    ["administrative"],
+  ],
+  [
+    "setting_secret_changed, the email service key replaced (story 1.17, D-15)",
+    entry("setting_secret_changed", { setting: "email_service_key", change: "replaced", ...admin }),
+    "Ana Admin",
+    "Secret setting changed",
+    "Email service key replaced.",
+    ["administrative"],
+  ],
+  [
+    "setting_secret_changed, the email service key removed (story 1.17, D-15)",
+    entry("setting_secret_changed", { setting: "email_service_key", change: "removed", ...admin }),
+    "Ana Admin",
+    "Secret setting changed",
+    "Email service key removed.",
+    ["administrative"],
+  ],
   // An entry this version does not know (D-8).
   ["unknown", entry("unknown", null), "Ana Admin", "Unknown entry", "Recorded by a later version of the software.", []],
 ];
@@ -686,6 +743,12 @@ describe("the detail schemas (D-1)", () => {
     assert.equal(changed({ setting: "standard_users_create", from: 0, to: 1, viaAdministration: true }), false);
     assert.equal(changed({ setting: "require_two_step", from: false, to: true, viaAdministration: true }), true);
     assert.equal(changed({ setting: "require_two_step", from: 0, to: 1, viaAdministration: true }), false);
+    // Story 1.17 (spec 1, D-15): the email service by its choices, the sender as an email address or none.
+    assert.equal(changed({ setting: "email_service", from: "off", to: "postmark", viaAdministration: true }), true);
+    assert.equal(changed({ setting: "email_service", from: "off", to: "smtp", viaAdministration: true }), false);
+    assert.equal(changed({ setting: "email_sender", from: null, to: "survey@acme.test", viaAdministration: true }), true);
+    assert.equal(changed({ setting: "email_sender", from: null, to: "typed text", viaAdministration: true }), false);
+    assert.equal(changed({ setting: "email_service_key", from: "a", to: "b", viaAdministration: true }), false);
     // A value typed as another setting's, an unknown setting, a secret's name and an extra field.
     assert.equal(changed({ setting: "invitation_days", from: "Acme", to: "Acme Surveys", viaAdministration: true }), false);
     assert.equal(changed({ setting: "google_maps_key", from: "a", to: "b", viaAdministration: true }), false);
@@ -696,6 +759,8 @@ describe("the detail schemas (D-1)", () => {
 
     const secret = (detail) => ACTIVITY_DETAILS.setting_secret_changed.safeParse(detail).success;
     for (const change of ["saved", "replaced", "removed"]) assert.equal(secret({ setting: "google_maps_key", change, viaAdministration: true }), true, change);
+    for (const change of ["saved", "replaced", "removed"]) assert.equal(secret({ setting: "email_service_key", change, viaAdministration: true }), true, change);
+    assert.equal(secret({ setting: "email_service_key", change: "saved", last4: "Ab3~", viaAdministration: true }), false);
     assert.equal(secret({ setting: "google_maps_key", change: "shown", viaAdministration: true }), false);
     assert.equal(secret({ setting: "google_maps_key", change: "saved" }), false);
     assert.equal(secret({ setting: "installation_name", change: "saved", viaAdministration: true }), false);

@@ -2,7 +2,7 @@
 title: 'Story 1.17, spec 1: Email settings in the store'
 type: 'feature'
 created: '2026-12-17'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '2c4c7e0'
 story_key: '1-17-optional-email-and-forgotten-passwords'
@@ -63,9 +63,52 @@ context:
 
 ## Tasks & Acceptance
 
-- [ ] Tests first, run failing.
-- [ ] The code above.
-- [ ] New `server-tests/email-settings.test.ts`, `tests/email-rules.test.mjs`; extend `activity-secrets.test.ts` (classify `email_settings`; a service key saved, replaced, removed), `activity-describe.test.mjs`, `settings-rules.test.mjs`, and the exact lists of `brownfield.md` section 13 for the new route.
-- [ ] `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`.
+- [x] Tests first, run failing.
+- [x] The code above.
+- [x] New `server-tests/email-settings.test.ts`, `tests/email-rules.test.mjs`; extend `activity-secrets.test.ts` (classify `email_settings`; a service key saved, replaced, removed), `activity-describe.test.mjs`, `settings-rules.test.mjs`, and the exact lists of `brownfield.md` section 13 for the new route.
+- [x] `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`.
 
 **Acceptance:** every row of the matrix passes; earlier tests pass unchanged, or each change is listed with its reason in the build record.
+
+## Review Triage Log
+
+Review of 2026-12-17: four layers, each a subagent on `opus` (Opus 5.5) at medium effort: Blind Hunter (B, 13 findings), Edge Case Hunter (E, 1), Verification Gap (V, 2) and an attacker of the key and the save (A, 3). None is `high`.
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| V1, B2 | The fallback for a stored failure this version does not know is untested | medium | The only test that stored one stored a valid one; without the fallback the whole read fails | patch: "An unknown last failure ..." |
+| V2 | Nothing shows the save is not repeated after a bare reset | medium | A repeat would answer `settings_changed`, "Nothing was changed", after a save that was stored | patch: "Not repeated ..."; it failed with `idempotent` planted in the handler |
+| B9 | Two saves at once, and the guard's `commit()`, are untested | low | True of the two saves. `commit()` storing the fingerprint is shown by "Deployment key different ..." (its second part fails without it); a fingerprint stored during the await is not tested here | patch: "Two first saves at once ..." |
+| B3 | The test's console check turned an `Error` into `{}` | low | A key in an error's message would have been missed. It still searches only the ciphertexts a test has read | patch: errors written out |
+| B10 | `settings-client.test.mjs`'s fixtures lack the new group | low | `brownfield.md` section 13 names this file | patch |
+| B12 | Comments out of date | low | `settingsStore.ts`'s head and `recordChanges` corrected. `keyAttempt`'s comment names only its earlier callers, but `keyGuard.ts` is outside this build's files | patch; the last left as a note |
+| B1, E1 | A stored service this version does not know fails the whole read, and turning off | maybe-false | Only a rollback from a build with a third service could store one; none exists. `medium` if story 1.18 makes it reachable | proposed deferred line, for story 1.18 |
+| A1 | The ciphertext's associated data names the setting, not the service | low | No route can pair a key with another service; it needs a direct write to storage. This spec fixes the string | recorded below, for the orchestrator |
+| B4 | No CHECK ties off to no sender; the repair branches are untested | low | Only `EmailStore` writes the table, in one step; the state is not reached | rejected |
+| B5 | The operation's input would accept a deployment key without a service key | low | The handler never sends one, and an unused one has no effect | rejected |
+| B6 | The encrypt and commit closure resembles the Maps save's | low | Both call the same guard functions; merging them changes the Maps operation for no behaviour | rejected |
+| B7 | The sender's rule allows a comma, quotes and angle brackets | low | The rule is this spec's. A line break is refused | note for build 2 |
+| B8 | No test changes a group that is on over a plain `http:` address | false | A changed address must be `https:` or loopback, so email cannot be on over one (A, question 5) | rejected |
+| B11 | `changeSentence` in `SettingsPage.jsx` has no words for the new changes | false | No page sends this save before build 7 | note for build 7 |
+| B13 | The shared secret functions are public, and `removeSecret` would log a removal of nothing | low | Both callers check for the row first | rejected |
+| A2 | A refused save still counts as the session's use, and may write the guard's once-only log line | false | Declared behaviour, the same for the map key; the line holds no key material | rejected |
+| A3 | A key refusal made before the step can name the other deployment key fault | low | Nothing is written; the same for the map key | rejected |
+
+## Build Record
+
+Built 2026-12-17 by `bmad-build` (BMAD 6.12.4) on branch `claude/story-1-17-build-1-19d79c`, from `story/1.17` at `c417a95`. Implementation and review fixes by one step-03 subagent on `opus` (Opus 5.5). `sprint-status.yaml` and `deferred-work.md` were not changed (the brief's rule).
+
+- **Checks** in `site-studio/`, on the final code: `npm run typecheck` clean; `npm test` 1,269 passed; `npm run test:server` 91 files, 1,544 passed; `npm run build` passed. No browser test was run: none changes in this build.
+- **Tests first** (the implementer's count): 13 of 115 unit tests and 13 server tests failed, and two server suites could not load, before the implementation.
+- **The group's input and reply schemas are in `shared/settings.ts`,** not `shared/email.ts` as this spec says: the settings read needs the group's schema, which needs the version and saved-secret schemas there, so the two files would import each other while loading. `shared/email.ts` holds the services, names, the sender's and key's rules and the failure's shape. There is still one copy for the page and the server.
+- **`SettingsStore.read()` answers its own three groups;** the `settingsRead` operation adds `EmailStore`'s, since that store depends on `SettingsStore`.
+- **`last_failure`** holds JSON: an outcome (`refused` with its status, `unconfirmed`, `not_prepared`). The read answers `lastFailure: { at, failure }`.
+- **A key sent is always a change** (`replaced`), the same key included, since keys are never compared. A sender or key sent with `off` is refused `invalid_input` on that field.
+- **Associated data (A1):** not decided here whether it should name the service too. Cheapest before any key is stored.
+- **Only `email_needs_https`** of the four new refusals is added; the others belong to later builds.
+- **Earlier tests changed,** none weakened:
+  - The new route or operation joins an exact list or sweep: `route-classes`, `signin-declarations`, `invitation-routes`, `invitation-store`, `account-store`, `setup-store`, `signin-store`, `two-step-everyone`, `two-step-routes`, `two-step-store`.
+  - `settings-store` (server) and `settings-client` (unit): the read's fourth group; the first also pins the amended route summary.
+  - `activity-secrets`: `email_settings` classified; a service key saved, replaced, removed and saved again, and searched for; its last 4 characters may be shorter than the search's 6, as the map key's.
+  - `activity-describe`: seven cases and more schema checks; still 33 kinds.
+  - `settings-rules`: names, labels, words and the read's fourth group; one title reworded.
