@@ -91,3 +91,8 @@ context:
 - [ ] `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`.
 
 **Acceptance:** every row of the matrix passes; earlier tests pass unchanged, or each change is listed with its reason in the build record.
+
+## Notes from build 1 (2026-12-17)
+
+- Decrypt the key only through `secretAssociatedData("email_service_key", service)`, with the service read together with the key and the version (D-13, D-27).
+- `last_failure` is JSON in the shape of `emailFailure` (`shared/email.ts`), written with `last_failure_at`.

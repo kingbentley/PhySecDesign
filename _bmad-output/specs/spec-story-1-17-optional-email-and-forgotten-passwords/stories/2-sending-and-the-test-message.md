@@ -76,3 +76,9 @@ New `server/email/`; `server/env.ts`; `emailStore.ts`; `Installation.ts`; `handl
 - [ ] `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`.
 
 **Acceptance:** every row of the matrix passes; earlier tests pass unchanged, or each change is listed with its reason in the build record.
+
+## Notes from build 1 (2026-12-17)
+
+- Decrypt the key only through `secretAssociatedData("email_service_key", service)`, with the service from the stored row (D-27). `KeyGuard` itself accepts any string.
+- The sender's rule (set-up's email field) allows a comma, quotes and angle brackets: handle them when the From line is made. It refuses a line break.
+- `last_failure` is JSON, `{"outcome":"refused","status":403}`, `{"outcome":"unconfirmed"}` or `{"outcome":"not_prepared"}` (`shared/email.ts`, `emailFailure`), written with `last_failure_at`.

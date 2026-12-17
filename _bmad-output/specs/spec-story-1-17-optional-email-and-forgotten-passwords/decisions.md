@@ -41,6 +41,7 @@ Each item keeps the kind it was put forward as:
 | D-24 | A stolen administrator session and email | Accept as a limit; every step is in Activity | Product owner's (security); Kevin |
 | D-25 | Which builds may use Sonnet | Builds 8 and 10 only | Product owner's; Kevin |
 | D-26 | A waiting request overtaken by something newer | Dropped, whatever cancels the account's links | Product owner's (extends CA-54); Kevin |
+| D-27 | What the service key's ciphertext names | The setting and the service | Orchestrator's (review of build 1); Claude |
 
 ## Decisions
 
@@ -182,6 +183,11 @@ Each item keeps the kind it was put forward as:
     - (a) **Ruled.** Whatever cancels an account's reset links also drops its requests that are waiting and not started: an administrator's issue, an email change, a deactivation, a promotion, the person's own password change, the use of a link, and story 1.13's recovery. A request whose link is cancelled during its send, and is then refused with 429 or 503, is not tried again. Rows are found by the typed email they hold: the account's stored email, and at an email change both the old and the new one. Owners' notices are not dropped.
       - Cost, accepted with the ruling: a person who pressed "Forgot password" just before gets no message and is not told (limit 17). Pressing it again after an administrator's issue still cancels that link, as D-7 says.
     - (b) Leave it, as a limit.
+
+27. **D-27 What the service key's ciphertext names** — Orchestrator's (review of build 1, finding A1). Ruled (a): Claude, accepted on Kevin's instruction, 2026-12-17.
+    - The case: the spec fixed one associated data string for both services. No route can pair one service's key with the other, but rows mixed up in storage, as by a faulty restore, could, and the key would then be sent to the wrong service.
+    - (a) **Ruled.** The string names the service: `settings:email_service_key:resend` or `settings:email_service_key:postmark`. Such a key then does not decrypt, and D-12's rule for an unreadable key applies. Whoever decrypts takes the service from the stored row, through `secretAssociatedData`.
+    - (b) Keep one string. Cons: changing it later means entering every saved key again.
 
 ## Limits recorded
 

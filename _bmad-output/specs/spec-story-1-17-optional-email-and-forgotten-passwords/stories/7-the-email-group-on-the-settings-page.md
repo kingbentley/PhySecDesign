@@ -66,3 +66,8 @@ context:
 - [ ] `npm run typecheck`, `npm test`, `npm run build`; `email.spec.mjs` and `settings.spec.mjs` in both projects.
 
 **Acceptance:** every row of the matrix passes; earlier tests pass unchanged, or each change is listed with its reason in the build record.
+
+## Notes from build 1 (2026-12-17)
+
+- `changeSentence` in `src/admin/SettingsPage.jsx` has no words yet for `email_service`, `email_sender` and `email_service_key`, and answers an empty string for them.
+- The group's input and reply schemas are in `shared/settings.ts`; the services, names and field rules are in `shared/email.ts`.

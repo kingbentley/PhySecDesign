@@ -1543,3 +1543,10 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: update to the entry at row 1375 of this file (a late copy result can overwrite a newer one): taken by story 1.17 build 9 for `InvitePanel.jsx` only. `ResetLinkPanel.jsx` is unchanged by story 1.17 and stays with that entry's owner.
   owner: story 1.17 (the invite panel).
   Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.17 build 1 (2026-12-17)
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/1-email-settings-in-the-store.md` (review findings B1, E1)
+  summary: An installation rolled back from a build with a third email service would hold a service name the older build does not know. The whole settings read would then fail, and so would turning email off. Read an unknown service as a defined state, or state the limit. Not reachable until a third service exists.
+  owner: story 1.18.
+  Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).

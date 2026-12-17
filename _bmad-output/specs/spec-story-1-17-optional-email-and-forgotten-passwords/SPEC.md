@@ -30,7 +30,7 @@ sources: []
 
 The acceptance contract is story 1.17 of epics draft 0.7 (`epics.md`, "### Story 1.17"), read with standing rules 1–17, the definition of done, FR-67, FR-70, AD-18, AD-12's refinements, UX S-26, S-30 and S-33, and choices CA-38, CA-39, CA-44, CA-53, CA-54, CA-57 and CA-58. Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers 30 criteria and gives each one owning build. Earlier stories' decisions hold except where a **Flag** in `decisions.md` asks to change one. Jira: SCRUM-156 (label `1-17-optional-email-and-forgotten-passwords`).
 
-**Status: frozen 2026-12-17.** Every decision, D-1 to D-26, is ruled as its option (a), D-9 with one change; `decisions.md` says whose each ruling is. D-4 amends story 1.5's D-22 for the email job alone. The spec review (three readers) and a check review of the corrected parts are applied as `review-spec.md` records. The dated lines of `deferred-intake.md` are in `deferred-work.md`. Nothing is built; the order is strictly 1 to 10. Code references are to `site-studio/` at `2c4c7e0`.
+**Status: frozen 2026-12-17.** Every decision, D-1 to D-26, is ruled as its option (a), D-9 with one change; `decisions.md` says whose each ruling is. D-4 amends story 1.5's D-22 for the email job alone. D-27 was added by the review of build 1, the same day. The spec review (three readers) and a check review of the corrected parts are applied as `review-spec.md` records. The dated lines of `deferred-intake.md` are in `deferred-work.md`. Build 1 is done; the order is strictly 1 to 10. Code references are to `site-studio/` at `2c4c7e0`.
 
 ## Why
 
@@ -54,7 +54,7 @@ Every screen reflects these; none is decided on a page.
 
 | Value | Rule |
 |---|---|
-| The service's key | Encrypted through `KeyGuard` with associated data `settings:email_service_key`. Only its last 4 characters are stored and shown. Removed from any service text shown (D-3). |
+| The service's key | Encrypted through `KeyGuard` with associated data that names the service, `settings:email_service_key:resend` or `settings:email_service_key:postmark` (amended 2026-12-17, D-27). Only its last 4 characters are stored and shown. Removed from any service text shown (D-3). |
 | A reset or invitation link, its secret | Only in the message, the administrator's own reply, or a request body. After `#` in the address, so no server receives it. |
 | A typed email | In a waiting row for seconds, dropped by the first run after 15 minutes. Never in a log, an activity entry or a reply. |
 | The service's words | Only in the test message's reply, cleaned. |
