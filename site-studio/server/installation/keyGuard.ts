@@ -6,8 +6,9 @@ import { OperationRefusal } from "../objects/ObjectBase";
 //
 // The Worker reads `DEPLOYMENT_KEY` from its own `env` and passes it, when it is a non-empty
 // string, in the input of each operation that encrypts, decrypts or reports the key's state. The
-// object never reads it from its `env`, never stores or logs it, and keeps in memory only the
-// AES-GCM key derived from it, keyed by its fingerprint, for the life of the object.
+// object reads it from its own `env` for the email job alone, which no request starts (story 1.17,
+// D-4). It never stores or logs it, and keeps in memory only the AES-GCM key derived from it, keyed
+// by its fingerprint, for the life of the object.
 //
 // The `deployment_key` table holds one row: the fingerprint of the key the first encrypted value
 // was saved with. Every encrypted read and write passes `keyStatus`:

@@ -115,14 +115,19 @@ const personInput = z.object({ id: idText, name: nameText, email: emailText }).s
 /**
  * Who acted (D-6): an account, with its name, email and `via` at the time; the host (the
  * administrator recovery code's issue); the holder of a reset link; the holder of an administrator
- * recovery code. A network address acts only in `recordFailure`'s entries.
+ * recovery code; a network address, which `append` accepts for NETWORK_ACTOR_KINDS alone (and which acts in
+ * `recordFailure`'s entries).
  */
 const actorInput = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("account"), id: idText, name: nameText, email: emailText, via: actorSchema.shape.via }).strict(),
   z.object({ kind: z.literal("host") }).strict(),
   z.object({ kind: z.literal("link_holder") }).strict(),
   z.object({ kind: z.literal("code_holder") }).strict(),
+  z.object({ kind: z.literal("network") }).strict(),
 ]);
+
+/** The appended kinds nobody signed in makes: a person asked on the sign-in page (story 1.17, D-15). */
+const NETWORK_ACTOR_KINDS: readonly ActivityKind[] = ["reset_link_emailed", "email_limit_reached"];
 
 /** An entry to append (D-1): the kind, the actor, the account and project acted on, the network address and the kind's detail. */
 const appendInput = z
@@ -255,6 +260,7 @@ export class ActivityLog {
     const parsed = appendInput.safeParse(entry);
     if (!parsed.success) throw refusedEntry(`its ${String(parsed.error.issues[0]?.path.join(".") || "shape")} is not allowed`);
     const value = parsed.data;
+    if (value.actor.kind === "network" && (!NETWORK_ACTOR_KINDS.includes(value.kind) || !value.networkAddress)) throw refusedEntry("its actor is not allowed");
     const detail = ACTIVITY_DETAILS[value.kind].safeParse(value.detail);
     if (!detail.success) throw refusedEntry(`its detail does not match its kind at ${String(detail.error.issues[0]?.path.join(".") || "the top")}`);
     const actor = value.actor;

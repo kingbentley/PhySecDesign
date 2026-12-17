@@ -7,9 +7,11 @@ import { emailStandIn } from "../env";
 import { OperationRefusal } from "../objects/ObjectBase";
 import { keyAttempt, type KeyGuard } from "./keyGuard";
 import { SETTINGS_SECRETS_TABLE, type SettingsStore } from "./settingsStore";
+import { USERS_TABLE } from "./setupStore";
 
 // The Email group (story 1.17, spec 1; D-1, D-11 to D-15, D-19) and what every send shares (spec 2; D-3,
-// D-6, D-12, D-18): the one writer and reader of `email_settings`, `email_sends` and `email_limit_notes`.
+// D-6, D-12, D-18) and the rows its job works through (spec 4; D-4): the one writer and reader of
+// `email_settings`, `email_sends`, `email_limit_notes` and `email_waiting`.
 //
 // - `email_settings` holds one row (`id = 1`): the group's version, the service, the sender, when a test
 //   message was accepted since the last change (`verified_at`, the "working" mark, D-11), when any
@@ -21,7 +23,7 @@ import { SETTINGS_SECRETS_TABLE, type SettingsStore } from "./settingsStore";
 // - The save checks in this order, writing nothing for a refusal: the version; D-14's address rule when
 //   the save turns email on; a needed key; the key guard's refusal; whether anything changed. A key sent
 //   is always a change (`replaced`, the same key included), since keys are never compared. Any change
-//   raises the version and clears the marks and the last failure.
+//   raises the version, clears the marks and the last failure, and drops the waiting reset rows.
 //
 // Sending, for every kind of message, in this order:
 // 1. `readDetails`, before the deciding step: the version, the service, the sender and the key are read
@@ -31,14 +33,25 @@ import { SETTINGS_SECRETS_TABLE, type SettingsStore } from "./settingsStore";
 //    `noteLimit` says whether Activity is to name it: `email_limit_notes` keeps when it last did.
 // 3. `deliver`, outside every step.
 // 4. `recordOutcome`, the one writer of the group's marks after a send. It does nothing when the group
-//    changed since step 1, so a result never marks details it was not got with.
+//    changed since step 1, so a result never marks details it was not got with. Messages sent together
+//    are recorded in the order the service answered, so the last failure is the last answer's.
+//
+// `email_waiting` holds the messages to send without anybody waiting: a reset link asked for (`reset`, the
+// typed email) and an owner's notice (`reset_notice`, the account and the issuer). `emailJob.ts` holds the
+// order they are worked through. Never a link or a secret; a typed email is never logged. An id is never
+// used twice, so it says which of two rows was written first whatever the clock did. `claimed` is kept
+// between tries, with the account the claim was made for; `started_at`, `link_id` and `version` only while
+// a message is being sent.
 
 export const EMAIL_SETTINGS_TABLE = "email_settings";
 export const EMAIL_SENDS_TABLE = "email_sends";
 export const EMAIL_LIMIT_NOTES_TABLE = "email_limit_notes";
+export const EMAIL_WAITING_TABLE = "email_waiting";
 
 /** The most messages this installation sends in a rolling hour, every kind counted (D-6, CA-53). */
 export const EMAILS_PER_HOUR = 100;
+/** The most reset messages to one account in a rolling hour (D-6, CA-39). */
+export const RESET_EMAILS_PER_HOUR = 3;
 const HOUR_MS = 3_600_000;
 
 const SCHEMA = [
@@ -62,10 +75,68 @@ const SCHEMA = [
      limit_key TEXT PRIMARY KEY,
      noted_at INTEGER NOT NULL
    )`,
+  `CREATE TABLE IF NOT EXISTS ${EMAIL_WAITING_TABLE} (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     kind TEXT NOT NULL,
+     email TEXT,
+     account_id TEXT,
+     issuer_id TEXT,
+     issuer_name TEXT,
+     address TEXT,
+     made_at INTEGER NOT NULL,
+     due_at INTEGER NOT NULL,
+     attempts INTEGER NOT NULL DEFAULT 0,
+     claimed INTEGER NOT NULL DEFAULT 0,
+     started_at INTEGER,
+     link_id TEXT,
+     version INTEGER
+   )`,
 ];
 
-/** The kinds of message counted. A later build adds its own. */
-export type EmailSendKind = "test";
+/** A new row is not due before its wake-up, so a run already under way does not take it early. */
+export const WAITING_DUE_MS = 2_000;
+
+export type WaitingKind = "reset" | "reset_notice";
+
+/** The kinds of message counted: the test message and the two kinds of waiting row. A later build adds its own here. */
+export type EmailSendKind = "test" | WaitingKind;
+
+/** A message to send: a reset link for a typed email, with the asking network address key, or an owner's notice. */
+export type WaitingMessage =
+  | { kind: "reset"; email: string; address: string }
+  | { kind: "reset_notice"; accountId: string; issuerId: string; issuerName: string };
+
+/** A due row with its active account as stored now. */
+export type DueRow = {
+  id: number;
+  kind: WaitingKind;
+  accountId: string;
+  name: string;
+  /** The account's stored email, where the message goes; never the typed text. */
+  email: string;
+  address: string | null;
+  issuerId: string | null;
+  issuerName: string | null;
+  /** How often the service has said "later". */
+  attempts: number;
+  claimed: number;
+};
+
+/** A row whose message was being sent when its run was cut off. */
+export type StartedRow = { id: number; kind: WaitingKind; accountId: string; address: string | null; version: number; startedAt: number };
+
+/**
+ * The active account `u` a row `w` is for: a notice's own; a typed email's, unless the row was claimed for
+ * another account, which had that email then.
+ */
+/**
+ * The kinds of waiting row this build works through. A row of another kind, left by a later build rolled
+ * back, is never sent and sets no due time; it ages out with the rest.
+ */
+const KNOWN_KIND = `kind IN ('reset', 'reset_notice')`;
+
+const ROW_ACCOUNT = `u.id = CASE w.kind WHEN 'reset' THEN (SELECT id FROM ${USERS_TABLE} WHERE email = w.email) ELSE w.account_id END
+  AND u.active = 1 AND (w.account_id IS NULL OR w.account_id = u.id)`;
 
 /** What a message is sent with, read together at one version. The key is the service's own, in clear: in memory only. */
 export interface EmailDetails {
@@ -189,6 +260,8 @@ export class EmailStore {
       service,
       sender,
     );
+    // Messages asked for under the old details go; one being sent ends as its run, or the next, says (D-13).
+    this.dropResetRows();
     this.settings.recordChanges(changed, actor, decideAt);
     const changes: SettingsEmailReply["changes"] = [...changed];
     if (key !== undefined && ciphertext !== null) changes.push(this.settings.saveSecret("email_service_key", key, ciphertext, actor, decideAt));
@@ -246,13 +319,23 @@ export class EmailStore {
     return true;
   }
 
+  /** Whether `accountId` has had its reset messages of the hour (D-6). Its claims stay counted whatever came of them. */
+  resetLimitReached(accountId: string, at: number): boolean {
+    const { count } = this.storage.sql
+      .exec<{ count: number }>(`SELECT COUNT(*) AS count FROM ${EMAIL_SENDS_TABLE} WHERE kind = 'reset' AND account_id = ? AND at > ?`, accountId, at - HOUR_MS)
+      .one();
+    return count >= RESET_EMAILS_PER_HOUR;
+  }
+
   /**
    * Whether the caller must log that a limit was reached: true at most once an hour for each limit (D-15),
-   * noting the time. Synchronous: in the step that refuses, which must then commit, so it cannot throw its refusal.
+   * and for each account with its id as `whose`, noting the time. Synchronous: in the step that refuses,
+   * which must then commit, so it cannot throw its refusal.
    */
-  noteLimit(limit: EmailLimit, at: number): boolean {
+  noteLimit(limit: EmailLimit, at: number, whose?: string): boolean {
+    const key = whose === undefined ? limit : `${limit}:${whose}`;
     this.storage.sql.exec(`DELETE FROM ${EMAIL_LIMIT_NOTES_TABLE} WHERE noted_at <= ?`, at - HOUR_MS);
-    return this.storage.sql.exec(`INSERT OR IGNORE INTO ${EMAIL_LIMIT_NOTES_TABLE} (limit_key, noted_at) VALUES (?, ?)`, limit, at).rowsWritten > 0;
+    return this.storage.sql.exec(`INSERT OR IGNORE INTO ${EMAIL_LIMIT_NOTES_TABLE} (limit_key, noted_at) VALUES (?, ?)`, key, at).rowsWritten > 0;
   }
 
   /** Sends a claimed message, once. Never throws for the service's failure, and never inside a step. */
@@ -296,5 +379,132 @@ export class EmailStore {
       JSON.stringify(failure),
       version,
     );
+  }
+
+  /** Whether email is working (D-11), and, given `version`, still with the details of that version. */
+  workingAt(version?: number): boolean {
+    const row = this.row();
+    return row.verified_at !== null && (version === undefined || row.version === version);
+  }
+
+  /** Writes a message to send, made at `at`. The caller wakes the job in the same turn (`EmailJob.wake`). */
+  addWaiting(message: WaitingMessage, at: number): void {
+    const reset = message.kind === "reset" ? message : null;
+    const notice = message.kind === "reset_notice" ? message : null;
+    this.storage.sql.exec(
+      `INSERT INTO ${EMAIL_WAITING_TABLE} (kind, email, account_id, issuer_id, issuer_name, address, made_at, due_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      message.kind,
+      reset?.email ?? null,
+      notice?.accountId ?? null,
+      notice?.issuerId ?? null,
+      notice?.issuerName ?? null,
+      reset?.address ?? null,
+      at,
+      at + WAITING_DUE_MS,
+    );
+  }
+
+  /** The rows started and never ended, which only a run that was cut off leaves. */
+  startedWaiting(): StartedRow[] {
+    return this.storage.sql
+      .exec<StartedRow>(
+        `SELECT id, kind, account_id AS accountId, address, version, started_at AS startedAt FROM ${EMAIL_WAITING_TABLE} WHERE started_at IS NOT NULL AND ${KNOWN_KIND} ORDER BY id`,
+      )
+      .toArray();
+  }
+
+  /** The rows due at `at` that have an active account, in the order to take them: notices first, then by due time and id. */
+  dueWaiting(at: number): DueRow[] {
+    return this.storage.sql
+      .exec<DueRow>(
+        `SELECT w.id, w.kind, u.id AS accountId, u.name, u.email, w.address, w.issuer_id AS issuerId, w.issuer_name AS issuerName, w.attempts, w.claimed
+           FROM ${EMAIL_WAITING_TABLE} w JOIN ${USERS_TABLE} u ON ${ROW_ACCOUNT}
+           WHERE w.started_at IS NULL AND w.due_at <= ? AND w.${KNOWN_KIND} ORDER BY w.kind = 'reset', w.due_at, w.id`,
+        at,
+      )
+      .toArray();
+  }
+
+  /** Whether any row is due at `at`, with an account or without one. */
+  anyDue(at: number): boolean {
+    return this.storage.sql.exec(`SELECT 1 FROM ${EMAIL_WAITING_TABLE} WHERE started_at IS NULL AND due_at <= ? AND ${KNOWN_KIND} LIMIT 1`, at).toArray().length > 0;
+  }
+
+  /**
+   * Drops the rows due at `at` that get no message of their own: those with no active account, then all but
+   * one of an account's reset rows. The one kept holds a claim already, or else is the oldest.
+   */
+  dropUnanswerable(at: number): void {
+    this.storage.sql.exec(
+      `DELETE FROM ${EMAIL_WAITING_TABLE} AS w WHERE w.started_at IS NULL AND w.due_at <= ? AND w.${KNOWN_KIND} AND NOT EXISTS (SELECT 1 FROM ${USERS_TABLE} u WHERE ${ROW_ACCOUNT})`,
+      at,
+    );
+    // Those left are of one account exactly when they hold one email.
+    this.storage.sql.exec(
+      `DELETE FROM ${EMAIL_WAITING_TABLE} WHERE id IN (SELECT id FROM
+         (SELECT id, ROW_NUMBER() OVER (PARTITION BY email ORDER BY claimed DESC, id) AS place FROM ${EMAIL_WAITING_TABLE}
+            WHERE kind = 'reset' AND started_at IS NULL AND due_at <= ?) WHERE place > 1)`,
+      at,
+    );
+  }
+
+  /** The highest id of a waiting row, or 0. */
+  lastWaitingId(): number {
+    return this.storage.sql.exec<{ id: number | null }>(`SELECT MAX(id) AS id FROM ${EMAIL_WAITING_TABLE}`).one().id ?? 0;
+  }
+
+  /** Marks a claimed row started at `at`, before its message is sent: from here on it is never sent again as it is. */
+  startWaiting(row: DueRow, version: number, linkId: string | null, at: number): void {
+    this.storage.sql.exec(
+      `UPDATE ${EMAIL_WAITING_TABLE} SET started_at = ?, claimed = 1, account_id = ?, link_id = ?, version = ? WHERE id = ?`,
+      at,
+      row.accountId,
+      linkId,
+      version,
+      row.id,
+    );
+  }
+
+  /** The service said "later": the row waits until `dueAt`, its claim kept and one attempt more counted. */
+  tryAgain(id: number, dueAt: number): void {
+    this.storage.sql.exec(
+      `UPDATE ${EMAIL_WAITING_TABLE} SET due_at = ?, attempts = attempts + 1, started_at = NULL, link_id = NULL, version = NULL WHERE id = ?`,
+      dueAt,
+      id,
+    );
+  }
+
+  /** Moves every row due at `at` to `dueAt`, counting no attempt. */
+  holdBackDue(at: number, dueAt: number): void {
+    this.storage.sql.exec(`UPDATE ${EMAIL_WAITING_TABLE} SET due_at = ? WHERE started_at IS NULL AND due_at <= ?`, dueAt, at);
+  }
+
+  dropWaiting(id: number): void {
+    this.storage.sql.exec(`DELETE FROM ${EMAIL_WAITING_TABLE} WHERE id = ?`, id);
+  }
+
+  /** Drops the rows made at `madeAt` or before. */
+  dropAged(madeAt: number): void {
+    this.storage.sql.exec(`DELETE FROM ${EMAIL_WAITING_TABLE} WHERE made_at <= ?`, madeAt);
+  }
+
+  /** Drops every reset row not started (D-13). A started one stays, so that what came of it is still recorded. */
+  dropResetRows(): void {
+    this.storage.sql.exec(`DELETE FROM ${EMAIL_WAITING_TABLE} WHERE kind = 'reset' AND started_at IS NULL`);
+  }
+
+  /** Drops the account's other reset rows, up to `lastId`, that an accepted message to `email` answers (D-4). */
+  dropAnswered(accountId: string, email: string, lastId: number): void {
+    this.storage.sql.exec(
+      `DELETE FROM ${EMAIL_WAITING_TABLE} WHERE kind = 'reset' AND started_at IS NULL AND id <= ? AND (account_id = ? OR (account_id IS NULL AND email = ?))`,
+      lastId,
+      accountId,
+      email,
+    );
+  }
+
+  /** When the next waiting row is due, or null when none waits. */
+  nextWaitingDue(): number | null {
+    return this.storage.sql.exec<{ due: number | null }>(`SELECT MIN(due_at) AS due FROM ${EMAIL_WAITING_TABLE} WHERE ${KNOWN_KIND}`).one().due;
   }
 }
