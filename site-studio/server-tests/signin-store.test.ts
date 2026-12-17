@@ -881,6 +881,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "sessionInfo",
       // Story 1.17, spec 1 (D-13): the Email group's save.
       "settingsEmail",
+      // Story 1.17, spec 2: the test message.
+      "settingsEmailTest",
       // Story 1.15, spec 2 (D-2): the Installation group's save.
       "settingsInstallation",
       // Story 1.15, spec 5 (D-2, D-9): the Maps group's save and removal.
@@ -1030,6 +1032,12 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         service: "resend",
         sender: "survey@acme.test",
         key: `sweep-${crypto.randomUUID()}~ab`,
+        deploymentKey: sweepKey,
+      }),
+      // Story 1.17, spec 2: the test message with the details just saved, sent to the stand-in service; it changes no session.
+      settingsEmailTest: async () => ({
+        gate: gateInputFor("settingsEmailTest", live.cookies, { account: live.done.account.id }),
+        version: 2,
         deploymentKey: sweepKey,
       }),
       createProject: async () => ({ gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Head office" }),

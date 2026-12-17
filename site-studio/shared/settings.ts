@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { accountIdField } from "./accounts";
 import {
+  EMAIL_SEND_OUTCOMES,
   EMAIL_SERVICE_NAMES,
+  EMAIL_SERVICE_WORDS_MAX,
   emailFailure,
   emailSenderField,
   emailSenderValue,
@@ -444,3 +446,23 @@ export const settingsEmailReply = z
   .object({ email: emailGroupReply, changes: z.array(z.union([settingChangeReply, secretChangeReply])).max(3) })
   .strict();
 export type SettingsEmailReply = z.infer<typeof settingsEmailReply>;
+
+/** The test message's input (story 1.17, spec 2): the page's account and the version the page read. No recipient is ever taken. */
+export const settingsEmailTestInput = z.object({ accountId: accountIdField, version: settingsVersionField }).strict();
+
+/**
+ * The test message's reply (story 1.17, spec 2; D-3): the outcome; the service's status, null when none was
+ * received; the service's own words, cleaned, for a refusal that had some; the administrator's email it
+ * went to; and the group as stored after the outcome was recorded. When the installation object stopped
+ * during the send, only the outcome (`unconfirmed`) is known and the rest is null.
+ */
+export const settingsEmailTestReply = z
+  .object({
+    outcome: z.enum(EMAIL_SEND_OUTCOMES),
+    status: z.number().int().nullable(),
+    words: z.string().refine((value) => characterCount(value) <= EMAIL_SERVICE_WORDS_MAX).nullable(),
+    recipient: z.string().nullable(),
+    email: emailGroupReply.nullable(),
+  })
+  .strict();
+export type SettingsEmailTestReply = z.infer<typeof settingsEmailTestReply>;

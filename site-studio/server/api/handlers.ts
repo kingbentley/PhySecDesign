@@ -53,7 +53,7 @@ import type { AccountDetailReply, AccountEntry, AccountsReply, UsersReadEntry, U
 import type { ResetLinkInfo, ResetLinkIssued } from "../installation/resetLinkStore";
 import type { AdminRecoveryAttemptCounted, AdminRecoveryInfo } from "../installation/adminRecoveryStore";
 import type { ActivityReadReply } from "../../shared/activity";
-import type { SettingsEmailReply, SettingsInstallationReply, SettingsMapsReply, SettingsReadReply, SettingsSignInReply } from "../../shared/settings";
+import type { SettingsEmailReply, SettingsEmailTestReply, SettingsInstallationReply, SettingsMapsReply, SettingsReadReply, SettingsSignInReply } from "../../shared/settings";
 import type {
   AccountSessionsListed,
   OtherSessionsEnded,
@@ -1393,6 +1393,24 @@ export const HANDLERS: RouteHandlers = {
     });
     if (!saved.ok) return saved;
     return { ok: true, value: { email: saved.value.email, changes: saved.value.changes } };
+  },
+
+  // The test message (story 1.17, spec 2; D-3, D-4, D-12): the router has already checked the origin, the
+  // app's header and the input, and recorded the use. The Worker's key goes only in the input (story 1.5,
+  // D-22). The object counts and sends the message during the call, so the call is never repeated: when
+  // the object stops meanwhile the message may have gone, and only that is answered.
+  async settingsEmailTest(input, env, context) {
+    const { namespace, id } = installation(env);
+    const tested = await callObject<SettingsEmailTestReply>(
+      namespace,
+      id,
+      "settingsEmailTest",
+      { gate: context.gate, version: input.version, ...deploymentKeyInput(env) },
+      { stopped: { outcome: "unconfirmed", status: null, words: null, recipient: null, email: null } },
+    );
+    if (!tested.ok) return tested;
+    const { outcome, status, words, recipient, email } = tested.value;
+    return { ok: true, value: { outcome, status, words, recipient, email } };
   },
 
   // The public key-state read (D-18 as ruled): read-only, so retried once after a bare reset.

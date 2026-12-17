@@ -205,6 +205,10 @@ export const REFUSALS = {
     status: 409,
     message: "Email needs a public address that starts with https://. Change the public address first. Nothing was changed.",
   },
+  // Email (story 1.17, spec 2; wording.md): a message asked for while email is off, and one over the
+  // installation's 100 an hour (D-6). Neither is sent or counted.
+  email_off: { status: 409, message: "Email is not working on this installation. An administrator can set it up in Settings." },
+  email_limit: { status: 429, message: "This installation has sent as many messages as it may in an hour. Try again later." },
   last_administrator: {
     status: 409,
     message: "This is the only active administrator. Make another person an administrator first. Nothing was changed.",

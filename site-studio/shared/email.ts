@@ -49,3 +49,9 @@ export const emailFailure = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("not_prepared") }).strict(),
 ]);
 export type EmailFailure = z.infer<typeof emailFailure>;
+
+/** What became of a message handed to the service (D-3). */
+export const EMAIL_SEND_OUTCOMES = ["accepted", "refused", "unconfirmed"] as const;
+
+/** The most characters of the service's own words the test message's reply shows (D-3). */
+export const EMAIL_SERVICE_WORDS_MAX = 200;

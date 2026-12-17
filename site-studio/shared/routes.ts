@@ -47,6 +47,8 @@ import {
   settingsInstallationReply,
   settingsEmailInput,
   settingsEmailReply,
+  settingsEmailTestInput,
+  settingsEmailTestReply,
   settingsMapsInput,
   settingsMapsReply,
   settingsReadReply,
@@ -1154,6 +1156,22 @@ export const ROUTES = {
     summary:
       "Saves the email service, its sender address and key, or turns email off, given the group's version; stores the key " +
       "encrypted and answers only its last 4 characters and what changed.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  // The test message (story 1.17, spec 2; D-3, D-6, D-11): administrator only, binding the page's account
+  // and counting as use. Sends one message through the saved service, so it is never repeated, not even
+  // when the object stops for another release. The recipient is the administrator's stored email.
+  settingsEmailTest: declareRoute({
+    id: "settingsEmailTest",
+    method: "POST",
+    path: "/api/v1/settings/email/test",
+    input: settingsEmailTestInput,
+    reply: settingsEmailTestReply,
+    summary:
+      "Sends a test message to the signed-in administrator's own email with the saved details; answers whether the service " +
+      "accepted it.",
     class: "administratorOnly",
     bindsAccount: true,
     countsAsUse: true,

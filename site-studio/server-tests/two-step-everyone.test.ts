@@ -380,6 +380,7 @@ function minimalInputs(who: GateBrowser): Record<string, Record<string, unknown>
     settingsSignIn: { accountId, version: 1, sessionIdleMinutes: 1440, invitationDays: 7, standardUsersCreate: false },
     settingsMaps: { accountId, version: 1, googleMapsKey: null },
     settingsEmail: { accountId, version: 1, service: "off" },
+    settingsEmailTest: { accountId, version: 1 },
   };
 }
 

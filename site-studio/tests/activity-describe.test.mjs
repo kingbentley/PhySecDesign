@@ -299,6 +299,39 @@ const CASES = [
     ["administrative"],
   ],
   ["reset_link_cancelled", entry("reset_link_cancelled", admin, about()), "Ana Admin", "Reset link cancelled", "Account: Ben Builder (ben@acme.test).", ["administrative"]],
+  // Story 1.17 (D-15): a message limit reached, each of wording.md's four sentences.
+  [
+    "email_limit_reached, the installation's, through Administration",
+    entry("email_limit_reached", { limit: "installation", ...admin }),
+    "Ana Admin",
+    "Message limit reached",
+    "100 messages an hour from this installation.",
+    ["administrative"],
+  ],
+  [
+    "email_limit_reached, a network address's",
+    entry("email_limit_reached", { limit: "address" }, network("192.0.2.7")),
+    "192.0.2.7",
+    "Message limit reached",
+    '10 "Forgot password" requests an hour from this network address.',
+    [],
+  ],
+  [
+    "email_limit_reached, an account's",
+    entry("email_limit_reached", { limit: "account" }, { ...network("unknown"), ...about() }),
+    "Network address not known",
+    "Message limit reached",
+    "3 reset messages an hour to this account.",
+    [],
+  ],
+  [
+    "email_limit_reached, more network addresses",
+    entry("email_limit_reached", { limit: "more_addresses" }, network("192.0.2.7")),
+    "192.0.2.7",
+    "Message limit reached",
+    'More network addresses reached the "Forgot password" limit.',
+    [],
+  ],
   // Accounts and roles.
   [
     "setup_completed",
@@ -638,11 +671,11 @@ describe("describeEntry and marksOf (D-7, D-10): every kind and variant of wordi
     });
   }
 
-  it("cover all 33 kinds", () => {
+  it("cover all 34 kinds", () => {
     const covered = new Set(CASES.map(([, value]) => value.kind));
     for (const kind of ACTIVITY_KINDS) assert.ok(covered.has(kind), kind);
-    // Story 1.15 (D-11): the two settings kinds join story 1.14's 31.
-    assert.equal(ACTIVITY_KINDS.length, 33);
+    // Story 1.15 (D-11): the two settings kinds join story 1.14's 31; story 1.17 (D-15): the message limit.
+    assert.equal(ACTIVITY_KINDS.length, 34);
   });
 
   it("label the marks as wording.md does", () => {
@@ -663,7 +696,7 @@ describe("the kinds, groups and reasons (D-4, D-7)", () => {
           "Passwords and two-step verification",
           ["password_changed", "password_reset", "recovery_codes_renewed", "two_step_on", "two_step_off", "two_step_reset", "two_step_required", "two_step_not_required"],
         ],
-        ["Invitations and reset links", ["invitation_issued", "invitation_accepted", "invitation_cancelled", "reset_link_issued", "reset_link_cancelled"]],
+        ["Invitations and reset links", ["invitation_issued", "invitation_accepted", "invitation_cancelled", "reset_link_issued", "reset_link_cancelled", "email_limit_reached"]],
         ["Accounts and roles", ["setup_completed", "name_changed", "email_changed", "role_changed", "account_deactivated", "account_reactivated"]],
         ["Projects and members", ["project_created", "member_added", "member_role_changed", "member_removed"]],
         ["Administrator recovery", ["admin_recovery_failed", "admin_recovery_issued", "admin_recovery_used"]],
