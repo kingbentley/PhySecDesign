@@ -26,7 +26,9 @@ import { TWO_STEP_RULE_TWO_STEP_TABLE } from "./twoStepRule";
 import { keyRefusal } from "./twoStepStore";
 
 // The installation's settings (story 1.15; D-1, D-2, D-10, D-16): the one writer of the settings an
-// administrator changes in Administration's Settings, and the one reader every other store uses.
+// administrator changes in Administration's Settings, and the reader of their values (`idleMinutes`,
+// `invitationDays`, `standardUsersCreate`, `requireTwoStep`) for the code that is not SQL of the
+// two-step rule: the access rule reads `require_two_step` itself, in SQL, through `twoStepRule.ts`.
 //
 // - Tables (D-1), created if absent under data format 1 beside set-up's `settings`, whose columns do
 //   not change (so no installation is re-created, standing rule 8):
@@ -42,8 +44,8 @@ import { keyRefusal } from "./twoStepStore";
 // - It reads only its own tables, set-up's (`settings`, and `users` for an entry's actor) and, for
 //   story 1.16's turn-on refusal, whether the actor has a `two_step` row, and writes the activity
 //   log through `ActivityLog`, so it is built right after the set-up store and before the sign-in
-//   store, which with the gate and the invitation and project stores reads values through it (D-2,
-//   spec 3).
+//   store, which with the gate, the invitation, project and account administration stores and the
+//   installation object's Sign-in save reads values through it (D-2, spec 3).
 // - `read` answers the settings read (D-2, D-10): each group's values and version, and each secret
 //   only as null or its last 4 characters, when and by whom it was saved by name; never the key or
 //   its ciphertext. It writes nothing.

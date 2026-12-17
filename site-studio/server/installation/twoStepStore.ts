@@ -14,6 +14,7 @@ import {
 import type { Actor } from "../../shared/actor";
 import type { RouteId } from "../../shared/routes";
 import { SIGNIN_TICKET_TTL_MS } from "../../shared/signin";
+import { newMarkerId } from "../auth/marker";
 import { PASSWORD_HASH_ALGORITHM, type PasswordHash } from "../auth/password";
 import { randomHex, sha256Hex } from "../auth/session";
 import { matchingStep } from "../auth/totp";
@@ -81,12 +82,15 @@ import type { ActivityLog } from "./activityLog";
 // offer (`users.two_step_offer`). These tables and columns are installation records, which a revision
 // restore leaves unchanged (standing rule 9, D-25).
 //
-// Story 1.16 (D-1, D-19): "required" is the one rule of twoStepRule.ts, by the account's flag or the
+// Story 1.16 (D-1, D-19, D-21): "required" is the one rule of twoStepRule.ts, by the account's flag or the
 // installation's setting `installation_settings.require_two_step`, for the state read, the `turn_off`
 // check and the turn-off. A confirm by an account that owed set-up (required, no `two_step` row, read
 // in the confirm's step) ends every other session of the account and gives the confirming one a new
 // token, as "Sign out everywhere else" does, with a `signed_out_elsewhere` entry beside `two_step_on`
-// only when it ended a live session (D-19 as extended 2026-12-16).
+// only when it ended a live session (D-19 as extended 2026-12-16). Every confirm, owed or not, sets the
+// account's marker floor in its step and answers the confirming browser a fresh marker, as a password
+// change does, and takes the earlier markers away from the account's sign-ins under way: a marker
+// earned with the password alone buys no guesses at the code (D-21).
 
 export const TWO_STEP_TABLE = "two_step";
 export const TWO_STEP_SETUPS_TABLE = "two_step_setups";
@@ -239,11 +243,15 @@ export interface RecoveryCodesMade {
 }
 
 /**
- * A confirmed set-up's codes, with the confirming session's new token when the account owed set-up
- * (story 1.16, D-19), else null. The token goes only into the `Set-Cookie` line; never logged.
+ * A confirmed set-up's codes, and what the Worker sets the cookies from (story 1.16, D-19, D-21). The
+ * token and the marker go only into the `Set-Cookie` lines; never logged.
  */
 export interface TwoStepConfirmed extends RecoveryCodesMade {
-  rotated: { identifier: string; sessionToken: string } | null;
+  identifier: string;
+  /** The confirming session's new token when the account owed set-up (D-19), else null: it keeps its own. */
+  sessionToken: string | null;
+  /** A fresh marker signed with the account's marker floor as stored after the confirm (D-21). */
+  marker: string;
 }
 
 /**
@@ -773,7 +781,10 @@ export class TwoStepStore implements TwoStepAccess {
    * was read), `two_step_code_wrong` (the set-up kept) or a key refusal. `decidingClock` is read
    * once, after the cryptography, for the deciding step; the code is matched at `now` (see `accountCheck`).
    * Completing set-up the account owed also ends its other sessions and gives this one a new token
-   * (story 1.16, D-19); the answer then carries it for the cookie.
+   * (story 1.16, D-19); the answer then carries it for the cookie. Every confirm, owed or not, sets the
+   * account's marker floor to the deciding time, so its earlier browser markers stop counting, takes
+   * them away from its sign-ins under way, and answers a fresh marker for this browser's cookie
+   * (D-21); a refused one does none of these.
    */
   async confirmTwoStep(
     input: z.output<typeof confirmTwoStepInput>,
@@ -798,11 +809,12 @@ export class TwoStepStore implements TwoStepAccess {
     const { codes, hashes } = await newRecoveryCodeSet();
     // Made whether or not it is used: only the deciding step knows whether the account owes set-up (D-19).
     const fresh = await this.signIn.prepareSession();
+    const freshMarkerId = newMarkerId();
 
-    // From here to the return there is no await: every row decided on is read again, with one
-    // reading of the clock taken after the cryptography (D-15). The code was matched at `now`.
+    // From here to the end of the write there is no await: every row decided on is read again, with
+    // one reading of the clock taken after the cryptography (D-15). The code was matched at `now`.
     const decideAt = Math.max(now, decidingClock());
-    return this.storage.transactionSync(() => {
+    const decided = this.storage.transactionSync(() => {
       this.prune(decideAt);
       // The gate's decision that binds: a session ended during the cryptography is refused here.
       const { actor, session } = this.gate.decide(caller, decideAt, accepts);
@@ -830,9 +842,12 @@ export class TwoStepStore implements TwoStepAccess {
       this.sql.exec(`UPDATE ${USERS_TABLE} SET two_step_offer = 0 WHERE id = ? AND two_step_offer != 0`, account.id);
       // Story 1.14 (spec 3; D-2, D-6): logged in this step at its deciding time, the admitted account acting.
       this.recordOwn("two_step_on", actor, account.email, decideAt);
-      const recoveryCodes = codes.map(formatRecoveryCode);
-      // A confirm by an account that did not owe set-up keeps its token and its other sessions, as story 1.5 built.
-      if (!owed) return { recoveryCodes, rotated: null };
+      // Story 1.16 (D-21): owed or not, the markers earned with a password alone stop counting, also in
+      // the sign-ins under way, whose second step reads the marker their row holds, not the floor.
+      this.signIn.dropMarkersUnderWay(account.id);
+      const floor = this.signIn.setMarkerFloor(account.id, decideAt);
+      // A confirm by an account that did not owe set-up keeps its token and its other sessions (D-19).
+      if (!owed) return { accountId: account.id, floor, sessionToken: null };
       // Story 1.16 (D-19): completing owed set-up ends every other session of the account and gives this
       // one a new token: each was opened with a password alone, and so was any copy of this one's cookie.
       const ended = this.signIn.endOthersAndRotate(account.id, session.tokenHash, fresh.tokenHash, decideAt);
@@ -843,8 +858,17 @@ export class TwoStepStore implements TwoStepAccess {
           decideAt,
         );
       }
-      return { recoveryCodes, rotated: { identifier: caller.identifier, sessionToken: fresh.sessionToken } };
+      return { accountId: account.id, floor, sessionToken: fresh.sessionToken };
     });
+
+    return {
+      recoveryCodes: codes.map(formatRecoveryCode),
+      identifier: caller.identifier,
+      sessionToken: decided.sessionToken,
+      // Signed at the floor as stored, as a password change's is, so it counts even when an earlier
+      // change left a higher floor (D-21).
+      marker: await this.signIn.sessionMarker(fresh, decided.accountId, freshMarkerId, decided.floor),
+    };
   }
 
   /**

@@ -483,7 +483,7 @@ test("Unchecked read (deferred R19): two-step set-up refused access_changed whil
   await expect(page.getByRole("dialog", { name: ENDED_HEADING })).toHaveCount(0);
 });
 
-test("Elsewhere, Removed: set-up completed in another tab closes the dialog when the window regains focus; so does the requirement removed by an administrator, on the page becoming visible", async ({ page, playwright }, testInfo) => {
+test("Elsewhere, Removed: set-up completed by a request from the same browser closes the dialog when the window regains focus; so does the requirement removed by an administrator, on the page becoming visible", async ({ page, playwright }, testInfo) => {
   const server = servers(testInfo)[1];
   const first = await newAccount(playwright, server.origin, testInfo, "elsewhere", "Eli Elsewhere");
   const second = await newAccount(playwright, server.origin, testInfo, "removed", "Rae Removed");
@@ -732,7 +732,8 @@ for (const place of ["My account", "offer"]) {
     await expect(endedDialog(page)).toHaveCount(0);
     await expect(codes).toBeVisible();
     expect(readsAfterAnswer, "the session is read again after the held read is answered").toBeGreaterThanOrEqual(1);
-    expect((await sessionCookieOf(page))?.value, "the new cookie survived the held read").toBe(rotated.value);
+    // A boolean, so a failure prints no token.
+    expect((await sessionCookieOf(page))?.value === rotated.value, "the new cookie survived the held read").toBe(true);
     // The codes saved, the page goes on signed in.
     await closingButton(scope, place).click();
     await expect(page.locator("#root h1")).toHaveText("Projects");

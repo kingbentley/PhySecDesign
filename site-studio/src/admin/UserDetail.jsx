@@ -52,7 +52,8 @@ import { ResetLinkPanel } from './ResetLinkPanel.jsx';
 // knows a live link, "A reset link is waiting, expires ‹date›." with Cancel, which acts at once; a
 // deactivated person shows only the reactivate line; on one's own account the My account line takes
 // Issue's place (D-28). Two-step verification: the chip, "Required by an administrator." while
-// required, Reset two-step verification (two-step on; on one's own account the My account line
+// the account's own flag is set and "Required for everyone in Settings." while the setting is on
+// (story 1.16, D-10; both when both), Reset two-step verification (two-step on; on one's own account the My account line
 // instead) and Require two-step verification (confirmed in a step; on one's own account offered only
 // with two-step on, D-15) or Remove the requirement (at once). Each sends as the other changes do,
 // with story 1.10's outcomes; after a success the status line takes focus (Issue: the link field)

@@ -777,7 +777,8 @@ test("Set-up elsewhere (story 1.16, ruling 1): a tab whose session read was in f
   await dialog.getByRole("button", { name: "Turn on" }).click();
   await expect(dialog.getByTestId("two-step-codes")).toBeVisible();
   const [newCookie] = await cookiesNamed(context, SESSION_COOKIE);
-  expect(newCookie.value, "the confirm set a new session cookie").not.toBe(oldCookie.value);
+  // A boolean, so a failure prints no token.
+  expect(newCookie.value === oldCookie.value, "the confirm left the session cookie as it was").toBe(false);
   rotated();
   await expect.poll(otherRequests.reads, { message: "the other tab reads again" }).toBeGreaterThanOrEqual(2);
   await settlePage(other);

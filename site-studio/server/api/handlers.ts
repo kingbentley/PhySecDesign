@@ -984,7 +984,8 @@ export const HANDLERS: RouteHandlers = {
 
   // Turning on, second part: the set-up's identifier and a current code (not counted, D-5). Answers
   // the recovery codes once. When the account owed set-up, the object ended its other sessions and gave
-  // this one a new token, which goes only into the cookie (story 1.16, D-19). Never retried.
+  // this one a new token (story 1.16, D-19). Every confirm ends the account's earlier markers and gives
+  // this browser a fresh one (D-21). Both go only into the cookies. Never retried.
   async twoStepConfirm(input, env, context) {
     const { namespace, id } = installation(env);
     const made = await callObject<TwoStepConfirmed>(namespace, id, "confirmTwoStep", {
@@ -994,8 +995,10 @@ export const HANDLERS: RouteHandlers = {
       ...deploymentKeyInput(env),
     });
     if (!made.ok) return made;
-    const { recoveryCodes, rotated } = made.value;
-    return { ok: true, value: { recoveryCodes }, cookies: rotated ? [sessionCookieLine(rotated.identifier, rotated.sessionToken)] : [] };
+    const { recoveryCodes, identifier, sessionToken, marker } = made.value;
+    const cookies = [markerCookieLine(identifier, marker)];
+    if (sessionToken !== null) cookies.unshift(sessionCookieLine(identifier, sessionToken));
+    return { ok: true, value: { recoveryCodes }, cookies };
   },
 
   // Turning off: the password, then the secret and every recovery code deleted. Needs no key, so

@@ -417,9 +417,11 @@ function wellFormedReviewLink(hash) {
 // replacement of an odd one included) mounts it afresh and it decides again whether it was opened by
 // an administrator (D-17). Signed out, such an address shows the sign-in page, then this page.
 //
-// Story 1.11 (whole-story review, finding 1): `confined` is whether the set-up-only dialog is drawn
-// over the page. Each page reads again when it goes from true to false, as when `ended` does, since
-// its reads were refused `two_step_setup_required` while it was true.
+// Story 1.11 (whole-story review, finding 1): `confined` is whether the session must set up two-step
+// verification first, or the set-up-only dialog still shows its recovery codes. That dialog is drawn
+// over the page, except while the offer's own set-up is held (story 1.16, D-15), when the offer stays
+// and the dialog is not drawn. Each page reads again when it goes from true to false, as when `ended`
+// does, since its reads were refused `two_step_setup_required` while it was true.
 function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSignedOut, onSessionEnded, onSessionChanging, onAccountChanged, onSessionLost, onRetry, onDeliberateOpening, onSessionRotated, runSetupConfirm, ended, pending, confined = false }) {
   const hash = useSyncExternalStore(observeHash, currentHash);
   const path = useSyncExternalStore(observeAddress, currentPath);
@@ -543,7 +545,9 @@ function Start() {
   // Story 1.11, spec 7 (D-14): the two-step offer the last sign-in's reply carried. null (none),
   // 'wanted' (offered, the session read not yet applied), 'reading' (the two-step state being read),
   // or `{ email }` (shown). In memory only, like the notice; dropped when the session leaves signed in,
-  // and never shown while the session must set up two-step verification first (the dialog instead).
+  // and never shown while the session must set up two-step verification first (the dialog instead),
+  // except while the offer's own set-up is held (story 1.16, D-15): the offer stays then, and the
+  // dialog is not drawn.
   const [twoStepOffer, setTwoStepOffer] = useState(null);
   const twoStepOfferRead = useRef(0);
   // Whom the notice and the offer belong to (pull request 23, review round 1): `{ accountId,
@@ -1351,8 +1355,9 @@ function Start() {
       unanswered = true;
       throw error;
     } finally {
-      // A confirm with no answer (lost, timed out, or a success without the codes, or thrown) may have
-      // rotated the cookie, and nothing else would read the session: count it as a discarded
+      // A confirm with no answer (lost, timed out, a success without the codes, `internal_error`, a 5xx
+      // with no known refusal code, or thrown) may have rotated the cookie, and nothing else would read
+      // the session: count it as a discarded
       // visibility check, so the one read below runs. An answered refusal starts none.
       if (unanswered || result?.noAnswer === true) discardedCheck.current = strongerSource(discardedCheck.current, "visibility");
       const source = discardedCheck.current;
@@ -1515,7 +1520,8 @@ function Start() {
   // would retire each other's reads, each reading again, until the refusal gave up with its own
   // message while the session was live (decisions.md, dated note of 2026-11-29: "Claude, accepted
   // on Kevin's instruction"). The message's read still runs, so nothing it applies is lost. A
-  // visibility read is not held back; one retired is not read again, as before.
+  // visibility read is not held back; one retired is not read again, as before, unless it crossed a
+  // set-up's confirm (story 1.16, ruling 3): then it is read again.
   const checkSession = useCallback(async (source) => {
     const kind = sessionNow.current?.kind;
     if (kind !== "signedIn" && kind !== "signedOut" && kind !== "ended" && kind !== "unknown") return;

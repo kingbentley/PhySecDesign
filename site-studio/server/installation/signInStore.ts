@@ -119,10 +119,14 @@ import { writeWaitEntry, type ActivityLog } from "./activityLog";
 //   2, finding 7; D-5's C1 as amended). An invitation acceptance is not covered (a known limit).
 //   The pending cookie's sign-in goes even when no well-formed session cookie is presented (review round 3).
 //
-// Story 1.6, spec 3 (D-6): `marker_floors` holds, per account, the deciding time of its last password
-// change. A marker counts only if its issue time (its expiry less MARKER_MAX_AGE_MS) is at or after
-// its account's floor; the floor is compared in the deciding step of `attempt` (after its last await)
-// and of the two-step store's `accountCheck`, never in `countingInputs`, which reads no storage.
+// Story 1.6, spec 3 (D-6): `marker_floors` holds, per account, the deciding time of the last step that
+// ended its earlier markers: a password change, a reset link's use (story 1.11), an administrator
+// recovery (story 1.13) or a confirm that turned two-step verification on (story 1.16, D-21). A marker
+// counts only if its issue time (its expiry less MARKER_MAX_AGE_MS) is at or after its account's
+// floor; the floor is compared in the deciding step of `attempt` (after its last await) and of the
+// two-step store's `accountCheck`, never in `countingInputs`, which reads no storage. `secondStep` does
+// not compare it: each step that raises the floor deletes the account's tickets and pending rows, or,
+// for a confirm, takes the marker out of them (`dropMarkersUnderWay`).
 //
 // The second sign-in step (story 1.5, spec 3: D-3, D-4, D-6, D-13, D-15, CA-46, CA-47). For an
 // active account with two-step verification on, a correct completion writes no session: in the
@@ -171,7 +175,7 @@ export const PENDING_TABLE = "signin_pending";
 export const SESSION_DETAILS_TABLE = "session_details";
 /** The hash of each replaced or rotated-away session, kept 60 seconds (story 1.6, collision C1). */
 export const SESSION_ROTATIONS_TABLE = "session_rotations";
-/** Each account's marker floor: the deciding time of its last password change (story 1.6, D-6). */
+/** Each account's marker floor: the deciding time of the last step that ended its earlier markers (story 1.6, D-6; see `setMarkerFloor`). */
 export const MARKER_FLOORS_TABLE = "marker_floors";
 /**
  * The hash of each session, and live tombstone, that a deactivation ended (story 1.9, D-1), kept until
@@ -250,7 +254,7 @@ const SCHEMA = [
    )`,
   `CREATE INDEX IF NOT EXISTS sessions_deactivated_until ON ${SESSIONS_DEACTIVATED_TABLE} (until)`,
   `CREATE INDEX IF NOT EXISTS sessions_deactivated_user_id ON ${SESSIONS_DEACTIVATED_TABLE} (user_id)`,
-  // Story 1.6, D-6: one row per account that has changed its password, never pruned.
+  // Story 1.6, D-6: one row per account whose earlier markers were ended (`setMarkerFloor`), never pruned.
   `CREATE TABLE IF NOT EXISTS ${MARKER_FLOORS_TABLE} (
      account_id TEXT PRIMARY KEY,
      not_before INTEGER NOT NULL
@@ -1703,8 +1707,9 @@ export class SignInStore {
 
   /**
    * Synchronous and read-only: whether a valid marker is issued at or after its account's floor,
-   * the deciding time of the account's last password change (story 1.6, D-6). Call it inside the
-   * deciding step, after the last await, so a change committed meanwhile is seen.
+   * the deciding time of the last step that ended the account's earlier markers (story 1.6, D-6; see
+   * `setMarkerFloor`). Call it inside the deciding step, after the last await, so a floor committed
+   * meanwhile is seen.
    */
   markerAboveFloor(marker: Marker): boolean {
     const floor = this.exec<{ not_before: number }>(`SELECT not_before FROM ${MARKER_FLOORS_TABLE} WHERE account_id = ?`, marker.accountId)[0];
@@ -1713,8 +1718,9 @@ export class SignInStore {
 
   /**
    * Sets the account's marker floor to `at`, never lowering it (story 1.6, D-6), and answers the
-   * floor as stored: `at`, or the higher floor already there. Synchronous: call it inside the
-   * password change's deciding step, with that step's deciding time.
+   * floor as stored: `at`, or the higher floor already there. Set by a password change, a reset
+   * link's use, an administrator recovery and a confirm that turns two-step verification on (story
+   * 1.16, D-21). Synchronous: call it inside that operation's deciding step, with its deciding time.
    */
   setMarkerFloor(accountId: string, at: number): number {
     return this.exec<{ not_before: number }>(
@@ -1724,6 +1730,17 @@ export class SignInStore {
       accountId,
       at,
     )[0]!.not_before;
+  }
+
+  /**
+   * Takes the marker out of the account's sign-in tickets and pending second steps (story 1.16, D-21):
+   * each goes on without one, so its wrong codes meet the email's wait. Synchronous: called in the step
+   * of a confirm that turns two-step verification on, beside `setMarkerFloor`, whose other callers
+   * delete these rows.
+   */
+  dropMarkersUnderWay(accountId: string): void {
+    this.exec(`UPDATE ${TICKETS_TABLE} SET marker_id = NULL WHERE user_id = ? AND marker_id IS NOT NULL`, accountId);
+    this.exec(`UPDATE ${PENDING_TABLE} SET marker_id = NULL WHERE user_id = ? AND marker_id IS NOT NULL`, accountId);
   }
 
   /** The signed marker for the account just signed in (story 1.3's D-3). */

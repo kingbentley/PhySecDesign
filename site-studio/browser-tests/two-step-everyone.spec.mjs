@@ -7,7 +7,7 @@ import { expectSharedClasses } from "./shared-classes.mjs";
 import { currentCode, emailFor as emailForSpec, expectAccessible, turnOnThroughApi } from "./two-step-helpers.mjs";
 
 // "Require two-step verification" for everyone (story 1.16, spec 3; D-3, D-10, D-12 to D-14, D-17,
-// D-20; criteria 1, 5 and 11, supporting 7, 8, 9 and 10), against the real built Worker, on each
+// D-20; criteria 1, 5 and 11, supporting 7, 8 and 9), against the real built Worker, on each
 // project's second sign-in server (`signInServers(project)[1]`), which other files share. Every case
 // that turns the setting on is in this file and no other (D-14).
 //
@@ -681,7 +681,8 @@ test("Offer hold (D-15, row 1050): the setting turned on while the offer's set-u
   await page.waitForTimeout(500);
   await expect(offer).toBeVisible();
   await expect(setupDialog(page)).toHaveCount(0);
-  await expect(offer.getByTestId("two-step-key")).toHaveText(key);
+  // Compared as a boolean, so a failure prints no authenticator key.
+  await expect.poll(async () => (await offer.getByTestId("two-step-key").textContent()) === key, { message: "the scanned key is still shown" }).toBe(true);
   await offer.getByLabel("Code from the app").fill(currentCode(key).code);
   await offer.getByRole("button", { name: "Turn on" }).click();
   await expect(offer.getByRole("heading", { name: "Save your recovery codes" })).toBeVisible();
@@ -690,7 +691,8 @@ test("Offer hold (D-15, row 1050): the setting turned on while the offer's set-u
   await page.waitForTimeout(500);
   await expect(offer.getByTestId("two-step-codes")).toBeVisible();
   await expect(setupDialog(page)).toHaveCount(0);
-  expect(starts, "no new set-up replaced the scanned one").toHaveLength(1);
+  // A count: each start's body holds the password, which a failure must not print.
+  expect(starts.length, "no new set-up replaced the scanned one").toBe(1);
   await offer.getByRole("button", { name: "Continue to Site Survey Design" }).click();
   await expect(offer).toHaveCount(0);
   await expect(setupDialog(page)).toHaveCount(0);
@@ -730,12 +732,23 @@ async function watchTestId(page, testId) {
 }
 const seenTestId = (page, testId) => page.evaluate((id) => window.__seenIds?.[id] === true, testId);
 
+/**
+ * Turns the requirement on and has the page read the session, proving that read said set-up is owed (as
+ * "Offer hold" does). That proves the reply arrived, not that the page applied it, so it then waits a
+ * moment, as "Offer hold" does, for the page to act on the reply before the test goes on.
+ */
+async function requirementReaches(page, origin) {
+  await setRequired(origin, true);
+  const read = page.waitForResponse((response) => new URL(response.url()).pathname === SESSION_PATH && response.request().method() === "GET");
+  await readSessionOn(page);
+  expect((await (await read).json()).twoStepSetupRequired, "the read says set-up is owed").toBe(true);
+  await page.waitForTimeout(500);
+}
+
 test("Offer, closing button (D-15): with the requirement applied and the confirm done, pressing the closing button with no session read in between never draws the set-up-only dialog and focus goes to the page heading", async ({ page, playwright }, testInfo) => {
   await watchTestId(page, "two-step-required");
   const { offer, key, origin } = await offerAtQrStep(page, playwright, testInfo, "closing");
-  await setRequired(origin, true);
-  await readSessionOn(page);
-  await page.waitForTimeout(500);
+  await requirementReaches(page, origin);
   await expect(offer).toBeVisible();
   await offer.getByLabel("Code from the app").fill(currentCode(key).code);
   await offer.getByRole("button", { name: "Turn on" }).click();
@@ -746,18 +759,24 @@ test("Offer, closing button (D-15): with the requirement applied and the confirm
   expect(await seenTestId(page, "two-step-required"), "the set-up-only dialog never appeared").toBe(false);
 });
 
-test("Offer, closing reads fail (D-15): when both of the closing button's session reads fail the codes stay; with the route removed a second press closes the offer", async ({ page, playwright }, testInfo) => {
+test("Offer, closing reads fail (D-15): when both of the closing button's session reads fail (exactly two are made) the codes stay; with the route removed a second press closes the offer", async ({ page, playwright }, testInfo) => {
   const { offer, key, origin } = await offerAtQrStep(page, playwright, testInfo, "closingfail");
-  await setRequired(origin, true);
-  await readSessionOn(page);
-  await page.waitForTimeout(500);
+  await requirementReaches(page, origin);
   await offer.getByLabel("Code from the app").fill(currentCode(key).code);
   await offer.getByRole("button", { name: "Turn on" }).click();
   await expect(offer.getByRole("heading", { name: "Save your recovery codes" })).toBeVisible();
+  // Only the reads made after the press are counted: the route is set once the codes are on screen, and
+  // nothing else (focus, visibility, a message) is triggered after it.
+  let reads = 0;
   const readRoute = (url) => url.pathname === SESSION_PATH;
-  await page.route(readRoute, (route) => route.abort());
+  await page.route(readRoute, (route) => {
+    if (route.request().method() === "GET") reads += 1;
+    return route.abort();
+  });
   await offer.getByRole("button", { name: "Continue to Site Survey Design" }).click();
+  await expect.poll(() => reads, { message: "the closing button's second read" }).toBeGreaterThanOrEqual(2);
   await page.waitForTimeout(800);
+  expect(reads, "one read, then one more, and no third").toBe(2);
   await expect(offer.getByTestId("two-step-codes")).toBeVisible();
   await page.unroute(readRoute);
   await offer.getByRole("button", { name: "Continue to Site Survey Design" }).click();
@@ -765,11 +784,28 @@ test("Offer, closing reads fail (D-15): when both of the closing button's sessio
   await expect(setupDialog(page)).toHaveCount(0);
 });
 
+test("Offer, closing first read fails (D-15): when only the first of the closing button's session reads fails, the second answers and the offer closes on the one press, with exactly two reads", async ({ page, playwright }, testInfo) => {
+  const { offer, key, origin } = await offerAtQrStep(page, playwright, testInfo, "closingfirst");
+  await requirementReaches(page, origin);
+  await offer.getByLabel("Code from the app").fill(currentCode(key).code);
+  await offer.getByRole("button", { name: "Turn on" }).click();
+  await expect(offer.getByRole("heading", { name: "Save your recovery codes" })).toBeVisible();
+  let reads = 0;
+  await page.route((url) => url.pathname === SESSION_PATH, (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    reads += 1;
+    return reads === 1 ? route.abort() : route.fallback();
+  });
+  await offer.getByRole("button", { name: "Continue to Site Survey Design" }).click();
+  await expect(offer).toHaveCount(0);
+  await expect(setupDialog(page)).toHaveCount(0);
+  await expect(projectsHeading(page)).toBeVisible();
+  expect(reads, "the first read failed and the second answered").toBe(2);
+});
+
 test("Offer, cancel (D-15): cancelling the offer's set-up after the requirement arrived opens the set-up-only dialog, with no offer and no Skip for now", async ({ page, playwright }, testInfo) => {
   const { offer, origin } = await offerAtQrStep(page, playwright, testInfo, "cancel");
-  await setRequired(origin, true);
-  await readSessionOn(page);
-  await page.waitForTimeout(500);
+  await requirementReaches(page, origin);
   await expect(offer).toBeVisible();
   await offer.getByRole("button", { name: "Cancel" }).click();
   await expect(setupDialog(page)).toBeVisible();
