@@ -69,3 +69,7 @@ context:
 - [ ] `npm run typecheck`, `npm test`, `npm run build`; `signin`, `session-in-place`, `reset-page` and `email` browser files in both projects, with axe and `expectSharedClasses` on the new view.
 
 **Acceptance:** every row of the matrix passes; earlier tests pass unchanged, or each change is listed with its reason in the build record.
+
+## Notes from build 3 (2026-12-17)
+
+- `browser-tests/reset-page.spec.mjs` fakes the read for an emailed link. Show the whole way here with a real one: the message, its link, the page, the new password.

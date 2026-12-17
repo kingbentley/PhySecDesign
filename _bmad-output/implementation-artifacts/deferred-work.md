@@ -1557,3 +1557,15 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The count of messages and the limit notes trust the machine's clock. Rows written while it ran ahead keep counting after it is corrected, so 100 of them hold email back until that time passes. Ignore rows dated in the future, or state the limit. Not tested.
   owner: Epic 2 (self-hosting).
   Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.17 build 3 (2026-12-17)
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/3-emailed-reset-links.md` (review finding A1)
+  summary: Reset links, an administrator's included, trust the machine's clock. Set back, it lengthens a live link's life, and an expired link that a cancel skipped works again until it is pruned. Marking expired, unused rows cancelled as well would close the second. Not tested.
+  owner: Epic 2 (self-hosting), beside build 2's line on the clock.
+  Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/3-emailed-reset-links.md` (review finding B8)
+  summary: The order of `password_resets` rows (`rowid`) decides which reset link is newer, so a copy or restore of the table must insert its rows in that order.
+  owner: Epic 8 (backup and recovery).
+  Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).

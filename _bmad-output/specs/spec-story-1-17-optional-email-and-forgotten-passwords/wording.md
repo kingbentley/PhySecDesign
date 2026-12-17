@@ -100,7 +100,7 @@ Placed between Sign-in and Maps (UX S-33's order).
 | `reset_link_emailed` | Invitations and reset links | Reset link emailed | Asked for on the sign-in page. Expires ‹time›. When not confirmed, also: The email service did not confirm the message. | New |
 | `reset_notice_not_sent` | Invitations and reset links | Reset notice not sent | The email telling the account's owner that an administrator issued a reset link was not sent or not confirmed. | New |
 | `email_limit_reached` | Invitations and reset links | Message limit reached | 10 "Forgot password" requests an hour from this network address. / 3 reset messages an hour to this account. / 100 messages an hour from this installation. / More network addresses reached the "Forgot password" limit. | New |
-| `password_reset` without an issuer | Passwords and two-step verification | Password reset | Used an emailed reset link. | New |
+| `password_reset` without an issuer | Passwords and two-step verification | Password reset with a reset link (the kind's one title, story 1.14; corrected 2026-12-17 after build 3) | Used an emailed reset link. | New Detail |
 
 Who, for an entry made by "Forgot password": the network address, or "Network address not known" (reused).
 
@@ -151,3 +151,5 @@ Each ends with a line of its own: "Sent by Site Survey Design for ‹installatio
 | `invitationEmail` | Sends a live invitation's link, given its secret, to the invited email; answers whether the service accepted it. |
 | `passwordForgot` | Asks for a password reset message to an email; answers the same for every email. |
 | `session` (amended) | adds, when signed out: whether a password reset can be sent by email |
+| `resetLinkRead` (amended 2026-12-17, build 5) | "who issued it" becomes "who issued it, if an administrator did" |
+| `accounts` (amended 2026-12-17, build 5) | "issuer" becomes "issuer, if an administrator issued it," |

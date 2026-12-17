@@ -55,3 +55,7 @@ context:
 - [ ] The optional run's steps.
 
 **Acceptance:** every row of the matrix passes; earlier tests pass unchanged, or each change is listed with its reason in the build record.
+
+## Notes from build 3 (2026-12-17)
+
+- `site-studio/README.md` (the local set-up section) says an installation made before story 1.16 must be set up again. It must now say story 1.17: an older `password_resets` table has no `source`, so issuing any reset link fails. This one documentation line is in scope.

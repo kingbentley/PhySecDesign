@@ -81,3 +81,9 @@ context:
 ## Notes from build 2 (2026-12-17)
 
 - `noteLimit` takes the limit's name only, and `email_limit_reached` already has all four limits. D-15 needs one note for each account or network address: give it a key for each.
+
+## Notes from build 3 (2026-12-17)
+
+- In scope, D-28's server part: the user detail's link entry (`accountResetLinkEntry` in `shared/accounts.ts`, `liveLinkOf` in `resetLinkStore.ts`) gains `issuedBy: string | null`, and an administrator's live link comes before an emailed one, then the one that expires last, then the newest. Tested with both kinds live, in either order.
+- In scope: the two amended route summaries at the end of `wording.md` (the reset read and the accounts read).
+- In scope, a comment only: the header of `server/installation/setupStore.ts` (story 1.11's notice columns) says every reset link's use writes the notice. An emailed link's does not.

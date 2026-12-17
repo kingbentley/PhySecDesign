@@ -104,3 +104,9 @@ context:
 - `server/email/messages.ts` already has all four messages of `wording.md`.
 - A 2xx other than 200 is `unconfirmed` (D-3 as amended), so its link stays valid and it is not sent again.
 - Two sends at one version are recorded in the order they finish, so a slow old failure can follow a newer success. With five sent at once, decide whether that is right for the last failure, and say so in the record.
+
+## Notes from build 3 (2026-12-17)
+
+- `withdraw` deletes the row in any state and answers nothing. D-26 forbids another try when the link was cancelled during the send, so read the link's state before withdrawing it, in the same step.
+- `issueByEmail` does not check the account. Check that it is active in the same step: a link stored for a deactivated account would work if the account were reactivated within the hour.
+- `issueByEmail` also prunes up to 20 expired rows. `acceptedByEmail` and `withdraw` do nothing for a link id that is not an emailed link's.

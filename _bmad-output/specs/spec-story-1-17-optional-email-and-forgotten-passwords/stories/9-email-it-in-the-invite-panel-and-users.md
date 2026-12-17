@@ -64,3 +64,8 @@ context:
 - [ ] `npm run typecheck`, `npm test`, `npm run build`; `email`, `users-invite`, `users-links` browser files in both projects.
 
 **Acceptance:** every row of the matrix passes; earlier tests pass unchanged, or each change is listed with its reason in the build record.
+
+## Notes from build 3 (2026-12-17)
+
+- In scope, D-28's page part, in `src/admin/UserDetail.jsx`: `landedCheck` counts an Issue as done only for a link with an issuer (`issuedBy` not null), and the open link panel stays while its own link is live. The server part is build 5's. Add a test of an emailed link appearing while an Issue's reply is lost.
+- `usersClient.js` `unusedLinks` passes a null `issuedBy` on and the cell is empty until this build words it.

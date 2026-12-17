@@ -42,6 +42,7 @@ Each item keeps the kind it was put forward as:
 | D-25 | Which builds may use Sonnet | Builds 8 and 10 only | Product owner's; Kevin |
 | D-26 | A waiting request overtaken by something newer | Dropped, whatever cancels the account's links | Product owner's (extends CA-54); Kevin |
 | D-27 | What the service key's ciphertext names | The setting and the service | Orchestrator's (review of build 1); Claude |
+| D-28 | Two live reset links on the user detail page | An administrator's link first; the reply says who issued it | Orchestrator's (review of build 3); Claude |
 
 ## Decisions
 
@@ -188,6 +189,11 @@ Each item keeps the kind it was put forward as:
     - The case: the spec fixed one associated data string for both services. No route can pair one service's key with the other, but rows mixed up in storage, as by a faulty restore, could, and the key would then be sent to the wrong service.
     - (a) **Ruled.** The string names the service: `settings:email_service_key:resend` or `settings:email_service_key:postmark`. Such a key then does not decrypt, and D-12's rule for an unreadable key applies. Whoever decrypts takes the service from the stored row, through `secretAssociatedData`.
     - (b) Keep one string. Cons: changing it later means entering every saved key again.
+
+28. **D-28 Two live reset links on the user detail page** — Orchestrator's (review of build 3, findings B2, B3, E3 and E4). Ruled (a): Claude, accepted on Kevin's instruction, 2026-12-17.
+    - The case: the page assumes one live link for a person. From build 5 a person can have an administrator's and an emailed one for up to an hour. The page could then take an emailed link as proof that an Issue with a lost reply was done, or close the panel that shows an administrator's link while that link still works.
+    - (a) **Ruled.** The detail's link entry gains `issuedBy`, null for an emailed link, and an administrator's live link is answered before an emailed one, then the one that expires last, then the newest. The server part is build 5's, before any request can make such a link; build 9 makes the page use it: an emailed link never shows that an Issue was done. Cancelling the link shown may make the other appear; Unused links lists both.
+    - (b) Leave it, as a limit. Cons: a lost reply could leave the person with no administrator's link while the page says there is one.
 
 ## Limits recorded
 
