@@ -10,6 +10,9 @@ import { passwordField } from "./setup";
 // the secret is answered once, in the issuing reply, and never again (D-12). A secret that is not 43
 // base64url characters is answered without asking the installation object, as an invitation's is.
 //
+// From story 1.17 a link can also be emailed to a person who forgot their password: it has no issuer and
+// lasts 1 hour. It is read and used as an administrator's is.
+//
 // Every link, an invitation or a reset link, also has a public link id (D-10): 16 random bytes as
 // base64url, 22 characters, never derived from the secret. The Users read lists links by it, and a
 // link is cancelled by it, never by its secret or its hash.
@@ -17,8 +20,10 @@ import { passwordField } from "./setup";
 // Spec 1 declares the issue and the two cancels; spec 2 adds the reset read and use (D-4): the
 // secret only in a JSON body, never in a path or query.
 
-/** A reset link lasts 24 hours from its issue (CA-24, D-24). */
+/** An administrator's reset link lasts 24 hours from its issue (CA-24, D-24). */
 export const RESET_LINK_TTL_MS = 24 * 60 * 60 * 1000;
+/** An emailed reset link lasts 1 hour (CA-38), as its message says (`resetMessage`, server/email/messages.ts). */
+export const EMAILED_RESET_LINK_TTL_MS = 60 * 60 * 1000;
 /** The secret's length: 32 bytes as base64url without padding (standing rule 14). */
 export const RESET_LINK_SECRET_LENGTH = 43;
 /** A link id's length: 16 bytes as base64url without padding (D-10). */
@@ -64,10 +69,11 @@ export const linkCancelReply = z.object({ cancelledAt: z.iso.datetime() }).stric
 export const resetLinkReadInput = z.object({ secret: resetLinkSecretField }).strict();
 
 /**
- * What the reset page shows (D-4, D-7): the issuer's name as stored at issue (FR-69), the
- * installation's name, and the account's email and name. Never the secret, its hash or a link id.
+ * What the reset page shows (D-4, D-7): the issuer's name as stored at issue (FR-69), or null for an
+ * emailed link (story 1.17, D-9), the installation's name, and the account's email and name. Never the
+ * secret, its hash or a link id.
  */
-export const resetLinkReadReply = z.object({ issuerName: z.string(), installationName: z.string(), email: z.string(), name: z.string() }).strict();
+export const resetLinkReadReply = z.object({ issuerName: z.string().nullable(), installationName: z.string(), email: z.string(), name: z.string() }).strict();
 
 /**
  * The reset use's input (D-4): the secret and the new password (story 1.2's length rules, NFKC by its

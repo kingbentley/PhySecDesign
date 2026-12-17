@@ -211,6 +211,23 @@ test("Open, Query (criterion 2): a link opened with a query shows the form with 
   await expectAccessible(page);
 });
 
+test("Emailed link (story 1.17, D-9): a read with no issuer shows the form with the lead that names none (shared classes, axe)", async ({ page }, testInfo) => {
+  const [server] = servers(testInfo);
+  // No request makes an emailed link yet, so the read is answered here, for a secret no link has.
+  const email = "emailed@reset.example";
+  await page.route((url) => new URL(url).pathname === READ_PATH, (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ issuerName: null, installationName: SIGN_IN_ADMIN.installationName, email, name: "Emil Emailed" }),
+  }));
+  await openForm(page, `${server.origin}/reset#${"Q".repeat(43)}`);
+  await expect(page.getByTestId("reset-lead")).toHaveText(`This link sets a new password for the account ${email} on ${SIGN_IN_ADMIN.installationName}.`);
+  await expect(page.getByText("issued this link")).toHaveCount(0);
+  await expect(newPassword(page)).toBeVisible();
+  await expect(setButton(page)).toBeVisible();
+  await expectSharedClasses(page);
+  await expectAccessible(page);
+});
+
 test("Field checks, Set (supporting 5): a short password, one equal to the email and two that do not match each show the field's line and send nothing; a valid password shows the success line and Sign in; the old password then fails and the new one signs in (axe on success)", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const account = await newAccount(playwright, server, testInfo, "set", "Seth Set");

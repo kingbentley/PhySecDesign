@@ -210,6 +210,15 @@ const CASES = [
     "Account: Ben Builder (ben@acme.test). Link issued by Ana Admin. Every session ended. From 192.0.2.7.",
     [],
   ],
+  // Story 1.17 (spec 3, D-9, D-15): the same kind for an emailed link, which has no issuer.
+  [
+    "password_reset, with an emailed link (story 1.17, D-15)",
+    entry("password_reset", { emailed: true }, { ...about(), ...from("192.0.2.7"), actor: { kind: "link_holder", id: null, name: null, email: null, via: null } }),
+    "Holder of a reset link",
+    "Password reset with a reset link",
+    "Account: Ben Builder (ben@acme.test). Used an emailed reset link. Every session ended. From 192.0.2.7.",
+    [],
+  ],
   ["recovery_codes_renewed", entry("recovery_codes_renewed", {}), "Ana Admin", "Recovery codes renewed", "The earlier recovery codes no longer work.", []],
   ["two_step_on", entry("two_step_on", {}), "Ana Admin", "Two-step verification turned on", "", []],
   ["two_step_off", entry("two_step_off", {}), "Ana Admin", "Two-step verification turned off", "", []],
@@ -757,6 +766,13 @@ describe("the detail schemas (D-1)", () => {
     assert.equal(created({ creatorMadeEditor: true, note: "typed text" }), false);
     // An administrator's creation is marked and makes no Editor; a standard user's is never marked.
     assert.equal(created({ creatorMadeEditor: true, viaAdministration: true }), false);
+  });
+
+  it("give password_reset an issuer's name or the flag emailed, never both or neither (story 1.17, D-9)", () => {
+    const reset = (detail) => ACTIVITY_DETAILS.password_reset.safeParse(detail).success;
+    assert.equal(reset({ issuerName: "Ana Admin" }), true);
+    assert.equal(reset({ emailed: true }), true);
+    for (const detail of [{}, { emailed: false }, { issuerName: null }, { issuerName: "Ana Admin", emailed: true }, { emailed: true, note: "typed text" }]) assert.equal(reset(detail), false, JSON.stringify(detail));
   });
 
   it("type a setting's from and to by the setting, and hold nothing of a secret (story 1.15, D-11)", () => {
