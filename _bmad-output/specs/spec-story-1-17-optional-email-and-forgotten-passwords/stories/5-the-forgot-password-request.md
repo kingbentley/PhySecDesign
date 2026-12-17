@@ -77,3 +77,7 @@ context:
 - [ ] `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`.
 
 **Acceptance:** every row of the matrix passes; earlier tests pass unchanged, or each change is listed with its reason in the build record.
+
+## Notes from build 2 (2026-12-17)
+
+- `noteLimit` takes the limit's name only, and `email_limit_reached` already has all four limits. D-15 needs one note for each account or network address: give it a key for each.

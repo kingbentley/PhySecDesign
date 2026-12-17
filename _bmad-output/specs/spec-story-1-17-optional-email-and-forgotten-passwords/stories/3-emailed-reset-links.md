@@ -73,3 +73,7 @@ context:
 - [ ] `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`.
 
 **Acceptance:** every row of the matrix passes; earlier tests pass unchanged, or each change is listed with its reason in the build record.
+
+## Notes from build 2 (2026-12-17)
+
+- `resetMessage` in `server/email/messages.ts` says "It works once, for 1 hour" in fixed words (`wording.md`): the emailed link's life must be the same, and a test should hold the two together.

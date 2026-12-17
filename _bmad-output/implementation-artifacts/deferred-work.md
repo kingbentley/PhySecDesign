@@ -1550,3 +1550,10 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: An installation rolled back from a build with a third email service would hold a service name the older build does not know. The whole settings read would then fail, and so would turning email off. Read an unknown service as a defined state, or state the limit. Not reachable until a third service exists.
   owner: story 1.18.
   Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.17 build 2 (2026-12-17)
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/2-sending-and-the-test-message.md` (review findings E8, A-W3)
+  summary: The count of messages and the limit notes trust the machine's clock. Rows written while it ran ahead keep counting after it is corrected, so 100 of them hold email back until that time passes. Ignore rows dated in the future, or state the limit. Not tested.
+  owner: Epic 2 (self-hosting).
+  Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).

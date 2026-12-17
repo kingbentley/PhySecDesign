@@ -71,3 +71,9 @@ context:
 
 - `changeSentence` in `src/admin/SettingsPage.jsx` has no words yet for `email_service`, `email_sender` and `email_service_key`, and answers an empty string for them.
 - The group's input and reply schemas are in `shared/settings.ts`; the services, names and field rules are in `shared/email.ts`.
+
+## Notes from build 2 (2026-12-17)
+
+- After a stop the test message's reply holds only the outcome; `status`, `words`, `recipient` and `email` are null. Read the group again then.
+- On this route, treat `internal_error` like no answer: "Not known whether the message was sent". A connection lost to the object ends there.
+- A key refusal of the test (`deployment_key_*`) also sets the last failure, and that reply has no group: read the group again to show it.

@@ -69,3 +69,9 @@ context:
 - [ ] `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`.
 
 **Acceptance:** every row of the matrix passes; earlier tests pass unchanged, or each change is listed with its reason in the build record.
+
+## Notes from build 2 (2026-12-17)
+
+- Send through `emailStore.ts`: `readDetails` before the deciding step, `detailsAt` and `claim` in it, `deliver` outside every step, then `recordOutcome`. Add your kinds to `EmailSendKind`. `detailsAt` answers a key refusal instead of throwing it, so record `not_prepared` and let the step commit before refusing.
+- `server/email/messages.ts` already has all four messages of `wording.md`.
+- Pass `stopped` to `callObject` for `invitationEmail` (`server/objects/call.ts`). The test in `server-tests/call-retry.test.ts` that only one handler gives it must then name both routes.

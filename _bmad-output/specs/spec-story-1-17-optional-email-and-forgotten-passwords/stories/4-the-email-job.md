@@ -96,3 +96,11 @@ context:
 
 - Decrypt the key only through `secretAssociatedData("email_service_key", service)`, with the service read together with the key and the version (D-13, D-27).
 - `last_failure` is JSON in the shape of `emailFailure` (`shared/email.ts`), written with `last_failure_at`.
+
+## Notes from build 2 (2026-12-17)
+
+- Send through `emailStore.ts`: `readDetails` before the deciding step, `detailsAt` and `claim` in it, `deliver` outside every step, then `recordOutcome`. Add your kinds to `EmailSendKind`. `detailsAt` answers a key refusal instead of throwing it, so record `not_prepared` and let the step commit before refusing.
+- `noteLimit` takes the limit's name only, and `email_limit_reached` already has all four limits. D-15 needs one note for each account or network address: give it a key for each.
+- `server/email/messages.ts` already has all four messages of `wording.md`.
+- A 2xx other than 200 is `unconfirmed` (D-3 as amended), so its link stays valid and it is not sent again.
+- Two sends at one version are recorded in the order they finish, so a slow old failure can follow a newer success. With five sent at once, decide whether that is right for the last failure, and say so in the record.

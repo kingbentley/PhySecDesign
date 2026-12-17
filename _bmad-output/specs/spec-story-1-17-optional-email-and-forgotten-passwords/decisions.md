@@ -58,7 +58,7 @@ Each item keeps the kind it was put forward as:
    - (b) Follow redirects within the same host. Cons: no service needs it.
 
 3. **D-3 What the service's error may show** — Product owner's (security). The story asks that the test message report "the service's error". Ruled (a): Claude, accepted on Kevin's instruction, 2026-12-17.
-   - (a) **Ruled.** Four outcomes everywhere: accepted, refused (with the status number), unconfirmed (no answer, or a 5xx other than 503, when the message may have gone), and could not be prepared (the key, D-12). Only the test message's reply also carries the service's own words: control characters become spaces, every occurrence of the key or of any 8 or more consecutive characters of it becomes "[key]", and the text is cut at 200 characters. The test message holds no link, so the words cannot repeat one. Invitations, resets and notices answer and record only our sentence and the status, because a service may repeat the recipient or the content [3][5]. The runtime log line names the event, the service, the outcome and the status, never words, recipient, link or key.
+   - (a) **Ruled.** Four outcomes everywhere: accepted, refused (with the status number), unconfirmed (no answer, a 2xx other than 200, or a 5xx other than 503, when the message may have gone; the 2xx added after the review of build 2, Claude, accepted on Kevin's instruction, 2026-12-17), and could not be prepared (the key, D-12). Only the test message's reply also carries the service's own words: control characters become spaces, every occurrence of the key or of any 8 or more consecutive characters of it becomes "[key]", and the text is cut at 200 characters. The test message holds no link, so the words cannot repeat one. Invitations, resets and notices answer and record only our sentence and the status, because a service may repeat the recipient or the content [3][5]. The runtime log line names the event, the service, the outcome and the status, never words, recipient, link or key.
    - (b) Never show the service's words. Cons: "refused (403)" does not tell an administrator that the sender's domain is not verified, and reads the story more narrowly than it is written.
    - (c) Show them for every send. Cons: can repeat a reset link.
 
@@ -210,6 +210,9 @@ Each item keeps the kind it was put forward as:
 | 15 | A stolen administrator session can divert later reset links | D-24 | Nothing later |
 | 16 | The log names a limit at most once an hour for each key | D-15 | Nothing later, by design |
 | 17 | A request dropped because something newer overtook it leaves no trace, and the person is not told | D-26 | Nothing later, by design |
+| 18 | The first test message after a deployment can say "not known" when nothing was sent, if that call itself makes the object stop; pressing again works | D-4 (review of build 2) | Nothing later |
+| 19 | Postmark's 200 whose body cannot be read, or is longer than 8 KB, counts as accepted | D-3 (review of build 2) | Nothing later |
+| 20 | Joining characters in names (U+200C, U+200D) become spaces in messages, so Persian and some Indic names and joined emoji look slightly wrong | D-17 (review of build 2) | Nothing later |
 
 ## Sources (all read 2026-12-17)
 
