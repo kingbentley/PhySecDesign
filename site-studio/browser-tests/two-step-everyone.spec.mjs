@@ -290,20 +290,24 @@ test("Own two-step off (criterion 9): an administrator without two-step ticks th
   const { origin } = server(testInfo);
   const person = await newAccount(origin, playwright, testInfo, "self", { role: "administrator" });
   await openSettings(page, origin, person.cookies);
+  // What is stored before the save, so the check afterwards does not depend on the default.
+  const before = (await readSettings(origin)).signIn;
+  const typed = before.invitationDays === 3 ? 4 : 3;
   const saves = watchPosts(page, SIGN_IN_SAVE);
   await requireField(page).check();
   // Another entered value in the same save, and Save pressed from the keyboard.
-  await page.getByLabel("Invitations last", { exact: true }).fill("3");
+  await page.getByLabel("Invitations last", { exact: true }).fill(String(typed));
   await saveIn(page, "Sign-in").focus();
   await page.keyboard.press("Enter");
   await expect(statusOf(page, "Sign-in")).toHaveText(SELF_REQUIRED);
   await expect(requireField(page)).toBeChecked();
-  await expect(page.getByLabel("Invitations last", { exact: true })).toHaveValue("3");
+  await expect(page.getByLabel("Invitations last", { exact: true })).toHaveValue(String(typed));
   await expect(saveIn(page, "Sign-in")).toBeFocused();
   expect(saves).toHaveLength(1);
   const stored = (await readSettings(origin)).signIn;
   expect(stored.requireTwoStep, "nothing was stored").toBe(false);
-  expect(stored.invitationDays, "the other value was not stored").toBe(7);
+  expect(stored.invitationDays, "the other value was not stored").toBe(before.invitationDays);
+  expect(stored, "the whole group, its version too, as before the save").toEqual(before);
   // Entered values are kept and nothing is re-sent on its own.
   await page.waitForTimeout(500);
   expect(saves).toHaveLength(1);
@@ -542,7 +546,11 @@ test("Open page, other tab (supports 3): an administrator's open page, a gated a
   await expect(page.getByText("Project created.")).toHaveCount(0);
   await expect(field).toHaveValue("Typed before the setting");
   const listed = await owner.api.get(`${origin}/api/v1/projects`, { headers: APP });
-  expect(JSON.stringify(await listed.json()), "the project was not saved").not.toContain("Typed before the setting");
+  expect(listed.status(), "the project list read").toBe(200);
+  const { projects } = await listed.json();
+  // The list is an array, so a changed reply shape fails here instead of passing the name check by accident.
+  expect(Array.isArray(projects), "the list holds an array of projects").toBe(true);
+  expect(projects.some((project) => project.name === "Typed before the setting"), "the project was saved").toBe(false);
 });
 
 test("Set up, then free (D-19, ruling 4): completing set-up in the dialog closes it; another tab of the same browser shares the new cookie, closes its own dialog and keeps working; only the session in another browser ends and meets the session-ended dialog", async ({ page, playwright, browser }, testInfo) => {

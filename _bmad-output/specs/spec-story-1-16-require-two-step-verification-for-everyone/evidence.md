@@ -366,3 +366,67 @@ The tests run several files at once, and the times show a slow workstation; what
 | `two-step`, "Offer, Skip…" | `/assets/invitation-*.css` | `net::ERR_TOO_MANY_RETRIES` |
 
 Earlier in the round two other `chromium` tests failed once each and passed when run again: "Story 1.21 spec 4: the offer, Tab from the last item…", whose page also showed that the sign-in page could not be loaded, and "Invitation (criterion 4)" of `two-step-everyone`. No trace of either was read, so their causes are not known.
+
+## Pull request 33, review round 1 (2026-12-17)
+
+CodeRabbit left nine minor comments on pull request 33, all about tests. Each was checked against the code; the product owner approved fixing eight and declining one on 2026-12-17. Only tests and these records changed. No tightened test showed a fault in application code.
+
+| # | Where | Change |
+|---|---|---|
+| 1 | `session-use.spec.mjs`, "Set-up elsewhere" | The test waits until the held reply has reached the page before it checks what follows. The read is now held across the confirm alone, and the test says so if the page gave the read up (it does after 5 seconds). The session-ended dialog is looked for after the set-up dialog has closed, since an ended session closes that too. |
+| 2 | `two-step-everyone.spec.mjs`, "Own two-step off" | The stored Sign-in group is read before the save and compared whole afterwards; the typed invitation life always differs from the stored one. |
+| 3 | `two-step-everyone.spec.mjs`, "Open page, other tab" | The project list must answer 200 with an array before the typed name is looked for; a failure prints a status or a boolean. |
+| 4 | `two-step-required.spec.mjs`, "Session really ended" (nine cases) | "refused" and "no answer" wait for a session read answered signed out before the release; "no answer, no read" counts the session reads sent after the confirm and expects none. All nine check that the page had not given the confirm up itself (it does after 15 seconds). |
+| 5 | `settings-require-two-step.test.ts`, `save`, `saveOk`, "Refusals carry no value" | The raw body and headers of every reply are searched for the given secrets before parsing, and the successful save is given them. Failure messages name a secret by its place, or give a status and a refusal code. |
+| 6 | `two-step-everyone.test.ts`, "Exact set" | The confined account's state read, use ping, start and confirm each answer 200 with the declared reply. The check that Settings and Users stay closed to it now runs before the confirm. |
+| 7 | `two-step-everyone.test.ts`, `codesChecked` | Only `signin_wait` (429) ends the count or refuses the password. The count is as it was: the code whose failure starts the wait is checked first, so it counts. The comment says so. |
+| 8 | `access-checks.test.mjs`, the two-step sweep | A column name quoted straight after a dot (`u."two_step_required"`) is counted, with a test in three kinds of quote. The 20 allowed uses and their counts are unchanged. |
+
+**Declined:** stripping `//` comments after code in the same sweep. `codeLines` reads them on purpose: they can only cause a false alarm, and stripping them risks hiding code.
+
+### Plants
+
+Each was a deliberate break, reverted after its run. "Old test" is the test as it was at `61718c1`, run against the same break.
+
+| # | Break | Result | Old test |
+|---|---|---|---|
+| 1 | The held read answered signed in | failed at "the old cookie is signed out" | not run |
+| 1 | The follow-up read answered signed out | failed: the session-ended dialog was there | not run |
+| 1 | The read held 6 seconds before its release | failed, naming the cause | not run |
+| 1 | The reply delayed 6 seconds after the release | not run | failed on a null answer: the fault the comment describes |
+| 1 | The reply delayed 2.5 seconds after the release | passed, as it should | passed |
+| 2 | A wrong baseline | failed | not run |
+| 3 | The list read from a path that answers 404 | failed at the status | passed |
+| 3 | A project with the typed name created | failed, printing a boolean | not run |
+| 4 | No session read caused ("no answer") | failed: no signed-out read | passed |
+| 4 | A session read caused in "no answer, no read" | failed at the count | not run |
+| 4 | The confirm held 16 seconds | failed, naming the cause | not run |
+| 5 | The deployment key in a header of the successful reply | failed, naming "secret 0" | passed |
+| 5 | The deployment key in an undeclared field of the reply | failed, naming "secret 0" | not run |
+| 6 | Every confirm refused `two_step_setup_expired` | failed | passed |
+| 7 | The wait answered as `second_step_expired` | failed at code 4 | passed |
+| 8 | The old `ignore` pattern | 1 of 20 failed | - |
+
+Not planted: for 2, a refused save that stores the value (the refusal comes before any write, so it would need new application code); for 7, the password step refused with another code; for 5, a reply that is not JSON.
+
+The first form of fix 4 caught the missing read only at a later check, because the page's own read after giving the confirm up satisfied the wait. The 10-second limit on the wait and the check that the confirm is still held were added for that, and the plant was run again.
+
+### Review
+
+Two passes, each on `opus` at medium effort: the workflow's Blind Hunter (13 findings) and a reader of the tests' soundness and secrets (6). None was high or medium. The triage is in `stories/7-pull-request-33-round-1.md`.
+
+### Checks
+
+Run on 2026-12-17 on the final tests, with none changed afterwards.
+
+| Check | Result |
+|---|---|
+| `npm run typecheck` | passed |
+| `npm test` | 1251 of 1251 |
+| The two changed server files | 52 of 52 |
+| `npm run test:server`, once | 1522 of 1522 |
+| The three changed browser files, `webkit-iphone` | 91 of 91 |
+| The three changed browser files, `chromium`, run 1 | 88 passed, 1 failed, 2 not run because of the failure |
+| `two-step-everyone.spec.mjs`, the file that failed, whole, `chromium`, run 2 | 26 of 26 |
+
+The failure was "Offer, cancel (D-15)", which this round did not change. The page showed "The sign-in page could not be loaded", and the trace shows one request, `/assets/Message-*.js`, failed with `net::ERR_NO_BUFFER_SPACE`: the workstation fault at row 375 of `deferred-work.md`. No single `chromium` run passed all three files. The whole browser suite was not run here; CI runs it.

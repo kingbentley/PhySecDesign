@@ -62,6 +62,8 @@ export const TWO_STEP_RULE_FILE = "server/installation/twoStepRule.ts";
  *   SQL or as a row's property. A copy of the rule's condition must name one. Not counted, being no
  *   column: a name quoted alone (`"two_step_required"`, the refusal code and the activity kind, and
  *   `"require_two_step"`, the setting's name in a change) and the property `REFUSALS.two_step_required`.
+ *   A name quoted straight after a dot, with or without spaces between (`u."two_step_required"`), is a
+ *   table's column, and is counted.
  *   A refusal code or an activity kind written as an object key is counted, and listed below.
  * - "two-step flag comparison": the camel-case names that carry the stored flags in TypeScript,
  *   `twoStepRequired` and `requireTwoStep`, where a comparison or a boolean combination of them could
@@ -76,7 +78,7 @@ export const TWO_STEP_RULE_FILE = "server/installation/twoStepRule.ts";
 export const TWO_STEP_RULES = [
   {
     rule: "two-step column",
-    ignore: /(["'`])(?:two_step_required|require_two_step)\1|\bREFUSALS\.two_step_required\b/g,
+    ignore: /(?<!\.\s*)(["'`])(?:two_step_required|require_two_step)\1|\bREFUSALS\.two_step_required\b/g,
     pattern: /\b(?:two_step_required|require_two_step)\b/g,
   },
   {
@@ -647,10 +649,12 @@ describe("no access check outside the gate (story 1.8, D-13; criterion 2; deferr
 // comparison split over two lines with the operator at the end of the first or the start of the next,
 // or a column named through a constant); the camel-case names are read only beside an operator or alone
 // in an `if (...)` or `while (...)`, so a name kept in a variable, a call's argument, `??`, `?:`, `?.`,
-// a method called with an argument, or an index that holds a bracket, is not seen; a name quoted alone is taken for the refusal code, the activity kind or the setting's name
-// (the sweep cannot tell a column quoted alone, which no SQL does); and `within` is the nearest
-// declaration above, which a type or an object key leaves to the one before it. Only `server/` and
-// `shared/` are read: the page decides nothing and the rule is the server's.
+// a method called with an argument, or an index that holds a bracket, is not seen; a name quoted alone
+// is taken for the refusal code, the activity kind or the setting's name, so a column quoted with no
+// dot before it on its line (`WHERE "two_step_required" = 1`, `row["two_step_required"]`) is not seen,
+// while one quoted after a dot (`u."two_step_required"`) is; and `within` is the nearest declaration
+// above, which a type or an object key leaves to the one before it. Only `server/` and `shared/` are
+// read: the page decides nothing and the rule is the server's.
 describe("one copy of the two-step rule (story 1.16, D-1; whole-story review finding 7)", () => {
   const sources = twoStepSources();
 
@@ -684,6 +688,28 @@ describe("one copy of the two-step rule (story 1.16, D-1; whole-story review fin
         [file, "two-step column", true],
         [file, "two-step column", true],
       ]);
+    }
+  });
+
+  it("catches the same copy with its columns quoted after a dot, in each kind of quote, with spaces or none", () => {
+    for (const quote of ['"', "'", "`"]) {
+      for (const dot of [".", ". ", " .  "]) {
+        // The statement's own quote is another kind, so the columns' need no escape.
+        const around = quote === "`" ? '"' : "`";
+        const column = (alias, name) => `${alias}${dot}${quote}${name}${quote}`;
+        const copy = `    const owed = this.sql.exec(${around}SELECT 1 FROM users u, installation_settings s WHERE ${column("u", "two_step_required")} = 1 OR ${column("s", "require_two_step")} = 1${around});`;
+        for (const file of ["server/installation/invitationStore.ts", "server/api/handlers.ts"]) {
+          const { unlisted } = twoStepSweep(planted(sources, file, copy));
+          assert.deepEqual(
+            unlisted.map((hit) => [hit.file, hit.rule, hit.text]),
+            [
+              [file, "two-step column", copy.trim()],
+              [file, "two-step column", copy.trim()],
+            ],
+            `${file}: ${copy.trim()}`,
+          );
+        }
+      }
     }
   });
 

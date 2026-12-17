@@ -43,24 +43,44 @@ type Answer = { status: number; code?: string; field?: string; body?: SettingsSi
 interface SaveOptions {
   env?: Env;
   cookies?: Record<string, string>;
-  /** Values no refusal may carry. */
+  /** Values no reply may carry, a save's or a refusal's, in its body or its headers. */
   secrets?: string[];
+}
+
+/** The reply's JSON, or undefined when it is none: the parser's own error quotes the text. */
+function parsed(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
 }
 
 async function save(who: GateBrowser, body: Record<string, unknown>, options: SaveOptions = {}): Promise<Answer> {
   const response = await post(options.env ?? who.installed.env, PATH, { accountId: who.accountId, ...body }, { cookies: options.cookies ?? who.cookies });
+  // The raw reply first, whatever its status, before anything reads it: a value in a field the reply does
+  // not declare, or in a cookie, is found here. `includes`, so a failure names a secret by its place only.
+  const text = await response.clone().text();
+  const headers = [...[...response.headers.entries()].flat(), ...response.headers.getSetCookie()].join("\n");
+  (options.secrets ?? []).forEach((secret, n) => {
+    expect(text.includes(secret), `secret ${n} in the reply's body`).toBe(false);
+    expect(headers.includes(secret), `secret ${n} in the reply's headers`).toBe(false);
+  });
   if (response.status === 200) {
-    const reply = (await response.json()) as SettingsSignInReply;
-    expect(settingsSignInReply.safeParse(reply).success, JSON.stringify(reply)).toBe(true);
-    return { status: 200, body: reply };
+    const reply = settingsSignInReply.safeParse(parsed(text));
+    expect(reply.success, "a saved reply matches its declaration").toBe(true);
+    return { status: 200, body: reply.data };
   }
-  const error = await refusalOf(response, options.secrets ?? []);
+  // `refusalOf` parses the text itself, and its parser's error would quote a reply that is no JSON.
+  expect(parsed(text) !== undefined, `a ${response.status} reply is JSON`).toBe(true);
+  // No values passed on: they are checked above, and `refusalOf` would print the one it found.
+  const error = await refusalOf(response, []);
   return { status: response.status, code: error.code, ...(error.field === undefined ? {} : { field: error.field }) };
 }
 
 async function saveOk(who: GateBrowser, body: Record<string, unknown>, options: SaveOptions = {}): Promise<SettingsSignInReply> {
   const reply = await save(who, body, options);
-  expect(reply.status, JSON.stringify(reply)).toBe(200);
+  expect(reply.status, `the save's status, refused ${reply.code ?? "with no code"}`).toBe(200);
   return reply.body!;
 }
 
@@ -406,7 +426,7 @@ describe("Refusals carry no value (criterion 15; AD-22)", { timeout: 120_000 }, 
     expect((await save(who, turnOn, { env: withKey(who.installed, other), secrets })).code).toBe("deployment_key_mismatch");
     expect((await save(lee, turnOn, { secrets })).code).toBe("two_step_self_required");
     expect((await save(who, { ...turnOn, version: 9 }, { secrets })).code).toBe("settings_changed");
-    const reply = await saveOk(who, turnOn);
+    const reply = await saveOk(who, turnOn, { secrets });
     const settingsRow = await runInDurableObject(who.installed.stub, (_instance, state) => state.storage.sql.exec(`SELECT * FROM ${INSTALLATION_SETTINGS_TABLE}`).toArray());
     const text = JSON.stringify([reply, await settingEntries(who.installed), settingsRow]);
     // `includes`, so a failure prints no secret.

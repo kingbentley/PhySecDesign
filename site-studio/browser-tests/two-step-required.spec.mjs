@@ -841,9 +841,11 @@ for (const outcome of ["refused", "no answer", "no answer, no read"]) {
     const { account, scope, origin } = await reachKeyStep(page, playwright, testInfo, place, `ended${outcome.replace(/\W/g, "")}${place === "dialog" ? "d" : place === "offer" ? "o" : "m"}`);
     let confirmSent;
     let releaseConfirm;
+    let confirmRequest = null;
     const sent = new Promise((resolve) => { confirmSent = resolve; });
     const released = new Promise((resolve) => { releaseConfirm = resolve; });
     await page.route((url) => url.pathname === CONFIRM_PATH, async (route) => {
+      confirmRequest = route.request();
       confirmSent();
       await released;
       if (outcome === "refused") {
@@ -855,6 +857,14 @@ for (const outcome of ["refused", "no answer", "no answer, no read"]) {
         await route.abort();
       }
     });
+    // Session reads sent after the confirm. One listener sees both in the order they are sent, so no
+    // read between the confirm and the start of the count is missed; null until the confirm is sent.
+    let readsDuring = null;
+    page.on("request", (request) => {
+      const { pathname } = new URL(request.url());
+      if (pathname === CONFIRM_PATH) readsDuring = 0;
+      else if (pathname === SESSION_PATH && request.method() === "GET" && readsDuring !== null) readsDuring += 1;
+    });
     await scope.getByRole("button", { name: "Turn on", exact: true }).click();
     await sent;
     // The session ends while the confirm is in flight (the password is reset). Unless the case says
@@ -862,10 +872,28 @@ for (const outcome of ["refused", "no answer", "no answer, no read"]) {
     // follow-up read can find it.
     await asAdministrator(playwright, origin, (admin) => admin.resetPassword(account.email));
     if (outcome !== "no answer, no read") {
+      // Waited for before the release; that the confirm is still held is checked below, so its own
+      // follow-up read cannot satisfy it.
+      const signedOutRead = page.waitForResponse(async (response) => {
+        if (response.request().method() !== "GET" || new URL(response.url()).pathname !== SESSION_PATH) return false;
+        try {
+          return (await response.json()).signedIn === false;
+        } catch {
+          return false;
+        }
+      }, { timeout: 10_000 });
+      signedOutRead.catch(() => {});  // awaited below; no stray rejection if a step before that fails
       await setVisibility(page, "hidden");
       await setVisibility(page, "visible");
+      await signedOutRead;
     }
     await page.waitForTimeout(500);
+    // The page gives a confirm up after 15 seconds and then reads the session, as after the release.
+    expect(confirmRequest.failure(), "the page gave the confirm up before the release").toBeNull();
+    if (outcome === "no answer, no read") {
+      // Taken before the release, so the confirm's own follow-up read cannot count.
+      expect(readsDuring, "no session read is sent while the confirm is held").toBe(0);
+    }
     // The offer's own typing is not deliberate (it belongs to the sign-in it follows), so there the
     // ended session shows the full sign-in page, not the session-ended dialog.
     const gone = place === "offer" ? signInHeading(page) : endedDialog(page);
