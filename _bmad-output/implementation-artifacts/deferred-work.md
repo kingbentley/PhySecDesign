@@ -1496,3 +1496,50 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The shared test helper `refusalOf` (site-studio/server-tests/signin-helpers.ts) searches a refusal for entered values with `toContain`, so when that check fails the message prints the raw reply and the value it found. The values are throwaway ones made by the tests. The settings save test no longer relies on it; other server tests do. Use `includes` and name the value by its place, with the next change to that file.
   owner: none named.
   Status: open, deferred (2026-12-17; low; Claude, accepted on Kevin's instruction, 2026-12-17).
+
+## Deferred from: story 1.17 spec (2026-12-17)
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/decisions.md` (D-1, D-9, D-13; deferred-intake.md, row 1260)
+  summary: update to the entry at row 1260 of this file (story 1.15's hand-off of the Email group): taken by story 1.17 builds 1, 4 and 6: a fourth group with its own version and save, its key a `settings_secrets` row (`email_service_key`), and links built on the stored public address. The SMTP password goes to story 1.18.
+  owner: story 1.17.
+  Status: open, deferred (2026-12-17; D-1 Kevin's, the rest Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/decisions.md` (D-2, D-3, D-20; limit 1)
+  summary: Story 1.17 leaves one sender interface in `server/email/sender.ts` (a message in; accepted, refused with a status, or unconfirmed out) and a service list in `shared/email.ts`. SMTP is a second sender with its own fields, its own 10-second and 30-second limits (CA-42) and a private-network deployment setting, which story 1.17 does not add: its requests reach public addresses only. What an SMTP error may show follows story 1.17's D-3.
+  owner: story 1.18.
+  Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/decisions.md` (D-20; limit 10)
+  summary: Story 1.17 adds the administrator-only routes `settingsEmail`, `settingsEmailTest` and `invitationEmail`, untested with tokens (none exists yet): story 1.19 shows each refuses every token. `passwordForgot` is public and ignores one (CG-22). Extends the entries at rows 1000 and 1229 of this file.
+  owner: story 1.19.
+  Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/decisions.md` (D-4)
+  summary: The installation object's email job reads the deployment key from its own `env` (D-4 amends story 1.5's D-22 for that job alone). Story 2.23's self-hosted key file must reach the object as well as the Worker.
+  owner: story 2.23.
+  Status: open, deferred (2026-12-17; D-4 Kevin's).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/decisions.md` (D-6; limit 6)
+  summary: The limit of 10 "Forgot password" requests an hour from one network address relies on a trustworthy client address, as the sign-in limit does (the entry at row 181 of this file): an unknown address has no address limit, and self-hosted a visitor can choose the address they are counted under.
+  owner: stories 2.21 and 2.22.
+  Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/decisions.md` (D-20; SPEC.md, Access and restore)
+  summary: A revision restore leaves the email settings, waiting messages, counts and reset links unchanged (standing rule 9). No revision restore exists yet; story 4.2 tests it.
+  owner: story 4.2.
+  Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/decisions.md` (D-20; SPEC.md, Access and restore)
+  summary: The email settings and the service key's ciphertext are part of the installation's backup. Recovering the whole installation does not restore waiting messages or the hour's counts, and cancels restored reset links.
+  owner: Epic 8.
+  Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/decisions.md` (D-4, D-20)
+  summary: The `email` alarm kind is ordinary background work under AD-20: while an update's record exists it does nothing but set its alarm again. Rows older than 15 minutes are then dropped, so an update loses any "Forgot password" request made just before it. A call from another release that stops the object during an administrator's send must not repeat the send (the `call.ts` option of story 1.17 build 2).
+  owner: Epic 9 (story 9.3).
+  Status: open, deferred (2026-12-17; D-4 Kevin's, D-20 Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/decisions.md` (deferred-intake.md, row 1375)
+  summary: update to the entry at row 1375 of this file (a late copy result can overwrite a newer one): taken by story 1.17 build 9 for `InvitePanel.jsx` only. `ResetLinkPanel.jsx` is unchanged by story 1.17 and stays with that entry's owner.
+  owner: story 1.17 (the invite panel).
+  Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).
