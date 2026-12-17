@@ -75,3 +75,10 @@ context:
 - Send through `emailStore.ts`: `readDetails` before the deciding step, `detailsAt` and `claim` in it, `deliver` outside every step, then `recordOutcome`. Add your kinds to `EmailSendKind`. `detailsAt` answers a key refusal instead of throwing it, so record `not_prepared` and let the step commit before refusing.
 - `server/email/messages.ts` already has all four messages of `wording.md`.
 - Pass `stopped` to `callObject` for `invitationEmail` (`server/objects/call.ts`). The test in `server-tests/call-retry.test.ts` that only one handler gives it must then name both routes.
+
+## Notes from build 4 (2026-12-17)
+
+- The job already sends a `reset_notice` row (`EmailStore.addWaiting`, then `EmailJob.wake()` in the same turn). It writes no entry for a notice yet. Add `reset_notice_not_sent` on every path where the job ends a notice without an acceptance: over the 100, the account not active (`dropUnanswerable`), 15 minutes old (`dropAged`), refused, the third 429 or 503, not confirmed, cut off by a stop (`endCutOff`), and a row's unexpected error.
+- A notice refused with 429 or 503 after the group changed is tried again when email works (D-13, as read after build 4). A test of build 4 shows it; keep it passing.
+- Make the issuer's name required for a notice: the job falls back to an empty name today.
+- Test a notice cut off by a stop: not sent again, and its entry written.

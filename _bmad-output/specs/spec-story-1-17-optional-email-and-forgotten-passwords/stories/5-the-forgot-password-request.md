@@ -87,3 +87,13 @@ context:
 - In scope, D-28's server part: the user detail's link entry (`accountResetLinkEntry` in `shared/accounts.ts`, `liveLinkOf` in `resetLinkStore.ts`) gains `issuedBy: string | null`, and an administrator's live link comes before an emailed one, then the one that expires last, then the newest. Tested with both kinds live, in either order.
 - In scope: the two amended route summaries at the end of `wording.md` (the reset read and the accounts read).
 - In scope, a comment only: the header of `server/installation/setupStore.ts` (story 1.11's notice columns) says every reset link's use writes the notice. An emailed link's does not.
+
+## Notes from build 4 (2026-12-17)
+
+- Write the row with `EmailStore.addWaiting` and call `EmailJob.wake()` in the same turn, then await it before replying. The row's own due time is 2 seconds on.
+- The job matches a row's email to `users.email` byte for byte, so write the normalised email exactly as accounts store it. A different form matches no account and is dropped without a message.
+- Always give the address key. A reset row with none fails when its entry is written, and is dropped.
+- The limit note's key for an account is `account:‹account id›` (`noteLimit(limit, at, whose)`). Use the same form for an address.
+- `ActivityLog.append` takes a network actor only for `reset_link_emailed` and `email_limit_reached`, and only with a network address.
+- The job's test of the public address goes to the object directly. This build's forged-host row goes through the route.
+- In scope, tests only: the three sweep tests that read every operation ("is changed only by completeSignIn…" in `signin-store.test.ts`, "change the two-step tables only…" in `two-step-store.test.ts`, "change the invitations table only…" in `invitation-store.test.ts`) take 3 to 6 seconds under the full server run and time out at the 5-second default, on the code before build 4 too. Give each a timeout of 30 seconds, change no assertion, and list it in the build record. Then the full run must be green.

@@ -131,6 +131,7 @@ Each item keeps the kind it was put forward as:
 
 13. **D-13 Changes while messages wait** — Product owner's (security: what happens to a key). Ruled (a): Claude, accepted on Kevin's instruction, 2026-12-17.
     - (a) **Ruled.** Any save that changes the group (service, sender or key, or off) also deletes every waiting reset message not yet started, and the "working" mark, in its step. The job reads the group's details together and checks the version again before it starts a message, so a message never leaves with replaced details or one service's key and another's address. Owners' notices stay, and go out if email works again within 15 minutes. A send already started finishes with the old details; its outcome changes neither the new details' "working" mark nor their last failure, because the group's version is compared. Links already emailed stay valid. Changing the service needs a new key in the same save, so one service's key is never sent to another. Turning email off deletes the key and the sender. The public address is read as each message is made, so a changed address applies to waiting messages.
+    - Read by the orchestrator after build 4 (Claude, accepted on Kevin's instruction, 2026-12-17): "Owners' notices stay" also holds for a notice whose send was refused with 429 or 503 after the group changed. It is tried again at its times, with the details then saved, and only when email works again. Build spec 4's step 5 said every such row is dropped; it now says a reset row.
 
 14. **D-14 A public address on plain `http:`** — Product owner's (security; story 1.15's D-4). Ruled (a): Kevin, 2026-12-17.
     - (a) **Ruled.** Turning email on is refused `email_needs_https` while the stored public address is `http:` on anything but a loopback host. Such an address can exist only from set-up; a changed one must already be `https:`.
@@ -219,6 +220,8 @@ Each item keeps the kind it was put forward as:
 | 18 | The first test message after a deployment can say "not known" when nothing was sent, if that call itself makes the object stop; pressing again works | D-4 (review of build 2) | Nothing later |
 | 19 | Postmark's 200 whose body cannot be read, or is longer than 8 KB, counts as accepted | D-3 (review of build 2) | Nothing later |
 | 20 | Joining characters in names (U+200C, U+200D) become spaces in messages, so Persian and some Indic names and joined emoji look slightly wrong | D-17 (review of build 2) | Nothing later |
+| 21 | A send cut off by a stop is recorded as not confirmed at the next run's time, so Settings can show that failure although a later message was accepted in between; the next accepted message clears it | D-4 (review of build 4) | Nothing later |
+| 22 | A send whose result cannot be stored (a storage fault) loses its Activity entry, and an accepted one does not cancel an earlier administrator's link; one log line says a row failed | D-4, D-7 (review of build 4) | Nothing later |
 
 ## Sources (all read 2026-12-17)
 
