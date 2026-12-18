@@ -1588,3 +1588,10 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: A failed browser test's Playwright trace and report (kept on failure, uploaded by CI for 14 days) hold the generated test keys typed into Settings' key fields. The keys are made for the run and reach only the stand-in on the same machine; `settings.spec.mjs` does the same with the map key.
   owner: the browser tests' tooling (K24), with no story yet.
   Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.17 build 8 (2026-12-18)
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/8-forgot-password-on-the-sign-in-and-reset-pages.md` (review finding 21)
+  summary: A failed browser test's Playwright trace and call log (kept on failure, uploaded by CI) hold the generated new password typed on the reset page and the emailed reset link, secret included, passed to `page.goto`. The values are made for the run and reach only the local test servers; `reset-page.spec.mjs` already does the same, and build 7's line covers the test keys.
+  owner: the browser tests' tooling (K24), with no story yet.
+  Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction).

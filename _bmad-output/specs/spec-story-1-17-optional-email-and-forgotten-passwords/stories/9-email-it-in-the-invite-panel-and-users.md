@@ -83,3 +83,9 @@ context:
 - Keep the file under 100 messages an hour for each project (about 6 after build 7) and "Forgot password" requests under 10 an hour for an address.
 - Generated keys and secrets are never printed: compare as booleans, as `holdsKeyPart` does.
 - The invite panel's deployment key line is `SETTINGS_MESSAGES.email.deploymentKey` in `src/admin/settingsClient.js`: import it, do not copy the text.
+
+## Notes from build 8 (2026-12-18)
+
+- `email.spec.mjs` now has 13 tests and causes about 10 messages a run for each project: keep the file under 100 an hour. Its "Forgot password" tests use `useOwnAddress` and make at most 2 requests an address a run.
+- Helpers there to reuse: `accountWithTwoStep` (an invited standard account with two-step verification on), `makeWorking(origin)` (a test message through the API) and `resetLinkIn(origin, recipient)` (the reset link in the stand-in's last message, never printed).
+- The Users page's "Issued by: Forgot password" for an emailed link can start from the set-up of the test "Forgot password to a new password".

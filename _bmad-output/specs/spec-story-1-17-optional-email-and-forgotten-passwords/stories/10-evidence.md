@@ -63,3 +63,8 @@ context:
 ## Notes from build 7 (2026-12-18)
 
 - `browser-tests/email.spec.mjs` holds the harness (own administrator, the stand-in on port 8797 or 8798, email off after every test). Its "Not confirmed" test waits on the server's real 10 seconds.
+
+## Notes from build 8 (2026-12-18)
+
+- Evidence: criterion 5 is `email.spec.mjs` "Forgot password to a new password" (also 9 and 17); criterion 13 is `signin.spec.mjs` "Forgot password without email (criterion 13)"; criterion 16 is `email.spec.mjs` "An email with no account". The flow waits for the job's message with a 60-second poll.
+- Not shown by build 8: a real change of the email setting while the sign-in page is open.
