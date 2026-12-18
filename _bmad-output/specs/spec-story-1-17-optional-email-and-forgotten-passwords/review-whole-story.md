@@ -96,3 +96,15 @@ Rejected:
 | This file was missing | It was not yet written when the reviewers read |
 
 The patches of this table were read again by the session and tested, not by a second round of reviewers.
+## Orchestrator's verdicts on the fix round (2026-12-18; Claude, accepted on Kevin's instruction)
+
+The fix round's commit `cb6cba6` was merged into `story/1.17` as `fc84adc`; the merged tree equals the tree the session tested, so its checks were not run again. Read by the orchestrator: the session's report and the whole diff of code and tests; the changes to findings 1, 3, 6 and 9 were read line by line.
+
+- The text of the question before email is turned off (D-34): awaits the product owner's approval. Visible wording is the product owner's.
+- D-29 built on the admitted requests of the last 2 seconds, not on the waiting rows as ruling 1 said: awaits the product owner's confirmation. The orchestrator's reading agrees with the session: a count of waiting rows depends on which emails have an account, a count of requests does not. Its cost, stated for the confirmation: up to 90,000 waiting rows for 15 minutes under a flood (it was 200), and a flood of over 200 requests every 2 seconds stores none.
+- The hour's 100 messages can tell whether an email has an account (the session's decision 3): awaits the product owner's ruling; a security matter.
+- Limit 14 worded too mildly (the session's decision 4): awaits the product owner's ruling.
+- Patches made after the session's own review were tested and not reviewed again: accepted. The pull request's reviewers read the whole diff.
+- One run of the server suite failed 1 of 1,750 (`invitation-page-text.test.ts`, a 5-second timeout, while five reviewers were reading): no change. It passed alone and in both final runs; a repeat in continuous integration reopens it.
+- The self-hosted run was not repeated on this tree: accepted. The round changed no host-specific code.
+- The rest of the browser suite was not run: continuous integration runs it on the pull request, as criterion 14a requires.
