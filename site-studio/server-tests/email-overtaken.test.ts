@@ -4,7 +4,7 @@ import { normaliseSetupCode } from "../shared/setup";
 import { sha256Hex } from "../server/auth/session";
 import type { Env } from "../server/env";
 import { USERS_TABLE } from "../server/installation/setupStore";
-import { messagesTo, standInAnswers } from "./email-helpers";
+import { messagesTo, standInAnswers, type ReceivedMessage } from "./email-helpers";
 import {
   asAdmin,
   asked,
@@ -13,6 +13,7 @@ import {
   finished,
   inObject,
   issued,
+  linkIn,
   madeEmail,
   madePassword,
   MINUTE,
@@ -47,6 +48,14 @@ const ask = (world: World, email: string) => asked(world, email, { address: ADDR
 /** Runs the object's due work now, as its alarm would, whether or not the job is scheduled. */
 const runNow = (world: World) => inObject(world, (instance) => instance["runDueWork"](world.time.now));
 
+/** Whether a received message is an owner's notice, which an administrator's issue makes from spec 6 (D-8) and which holds no link. */
+const isNotice = (message: ReceivedMessage) => String(message.body.subject ?? message.body.Subject ?? "").startsWith("A password reset was issued");
+/** The reset messages and the owners' notices a mailbox received. */
+const received = async (email: string) => {
+  const messages = await messagesTo(email);
+  return { resets: messages.filter((message) => !isNotice(message)), notices: messages.filter(isNotice) };
+};
+
 const deactivated = async (world: World, person: Person) => asAdmin(world, ROUTES.accountDeactivate.path, { userId: person.accountId, version: await versionOf(world, person) });
 const reactivated = async (world: World, person: Person) => asAdmin(world, ROUTES.accountReactivate.path, { userId: person.accountId, version: await versionOf(world, person) });
 const roleSet = async (world: World, person: Person, role: "administrator" | "standard") =>
@@ -72,12 +81,15 @@ describe("overtaken: each event that cancels the account's links drops its waiti
     expect(await rowsFor(world, tess.email)).toBe(2);
     const byAnn = await issued(world, tess);
     expect(await rowsFor(world, tess.email)).toBe(0);
+    // The issue's owner's notice (spec 6, D-8) is accepted, and so would be a reset message tried again.
+    await standInAnswers(tess.email, {});
     for (const wait of [30 * SECOND, 2 * MINUTE]) {
       world.time.now += wait;
       await runNow(world);
       expect(await readLink(world, byAnn), `after ${wait / SECOND} seconds`).toBe("works");
     }
-    expect((await messagesTo(tess.email)).length, "only the first try").toBe(1);
+    const { resets, notices } = await received(tess.email);
+    expect([resets.length, notices.length], "only the first try, and the notice").toEqual([1, 1]);
     await finished(world);
     expect(await useLink(world, byAnn)).toBe("works");
   });
@@ -130,7 +142,11 @@ describe("overtaken: each event that cancels the account's links drops its waiti
     await ask(world, tess.email);
     expect(await useLink(world, byAnn)).toBe("works");
     expect(await rowsFor(world, tess.email)).toBe(0);
-    await nothingSent(world, [tess.email], "administrator's link used");
+    // No reset message; the issue's owner's notice (spec 6, D-8) is the one message.
+    await drained(world);
+    await finished(world, "administrator's link used");
+    const { resets, notices } = await received(tess.email);
+    expect([resets.length, notices.length], "administrator's link used: messages").toEqual([0, 1]);
 
     const otto = await personOf(world, "Otto Other");
     await ask(world, otto.email);
@@ -188,15 +204,19 @@ describe("not overtaken", { timeout: 120_000 }, () => {
     expect(stale.status, "a change on a stale version is refused").not.toBe(200);
     await stale.text();
 
+    // Pia's notice written above, and the one the issue wrote for her (spec 6, D-8).
     expect((await waiting(world)).map((row) => [row.kind, row.kind === "reset" ? [tess.email, otto.email, amy.email].indexOf(String(row.email)) : row.account_id === pia.accountId])).toEqual([
       ["reset", 0],
       ["reset", 1],
       ["reset", 2],
       ["reset_notice", true],
+      ["reset_notice", true],
     ]);
     await drained(world);
     await finished(world);
-    for (const person of [tess, otto, amy, pia]) expect((await messagesTo(person.email)).length, person.name).toBe(1);
+    for (const person of [tess, otto, amy]) expect((await messagesTo(person.email)).length, person.name).toBe(1);
+    const { resets, notices } = await received(pia.email);
+    expect([resets.length, notices.length], pia.name).toEqual([0, 2]);
   });
 
   it("Not overtaken: a started row is left to its run when the account's links are cancelled; a waiting row of the same account goes", async () => {
@@ -214,11 +234,17 @@ describe("not overtaken", { timeout: 120_000 }, () => {
     expect(await rowsFor(world, tess.email)).toBe(2);
     await issued(world, tess);
     const left = await waiting(world);
-    expect(left.map((row) => [row.id, row.started_at])).toEqual([[first!.id, startedAt]]);
-    // The next run ends the started row as not confirmed, as after a stop during its send.
+    // The started reset row, and the owner's notice the issue wrote (spec 6, D-8).
+    expect(left.map((row) => [row.kind, row.kind === "reset" ? row.id : null, row.started_at])).toEqual([
+      ["reset", first!.id, startedAt],
+      ["reset_notice", null, null],
+    ]);
+    // The next run ends the started row as not confirmed, as after a stop during its send; only the
+    // issue's owner's notice (spec 6, D-8) is sent.
     await drained(world);
     await finished(world);
-    expect((await messagesTo(tess.email)).length).toBe(0);
+    const { resets, notices } = await received(tess.email);
+    expect([resets.length, notices.length]).toEqual([0, 1]);
   });
 
   it("Not overtaken: a deactivation rolled back after its cancel ran leaves the waiting row and the account as they were, and the row is sent", async () => {
@@ -257,7 +283,9 @@ describe("not overtaken", { timeout: 120_000 }, () => {
     expect(await rowsFor(world, tess.email)).toBe(1);
     await drained(world);
     await finished(world);
-    expect((await messagesTo(tess.email)).length).toBe(1);
+    // The reset message, and the issue's owner's notice (spec 6, D-8).
+    const { resets, notices } = await received(tess.email);
+    expect([resets.length, notices.length]).toEqual([1, 1]);
   });
 
   it("Pressed again after the administrator's issue: a message, and the administrator's link cancelled once it is accepted (D-7)", async () => {
@@ -267,7 +295,10 @@ describe("not overtaken", { timeout: 120_000 }, () => {
     await ask(world, tess.email);
     await drained(world);
     await finished(world);
-    const [emailed] = await secretsTo(tess.email);
+    // The issue's owner's notice (spec 6, D-8) holds no link: the reset message is the other one.
+    const { resets, notices } = await received(tess.email);
+    expect([resets.length, notices.length]).toEqual([1, 1]);
+    const [emailed] = resets.map((message) => linkIn(message).secret);
     expect([await readLink(world, byAnn), await readLink(world, emailed!)]).toEqual(["reset_link_cancelled", "works"]);
   });
 });

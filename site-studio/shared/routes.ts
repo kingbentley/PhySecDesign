@@ -15,7 +15,7 @@ import {
 } from "./accounts";
 import { activityReadInput, activityReadReply } from "./activity";
 import { adminRecoveryReadInput, adminRecoveryReadReply, adminRecoveryUseInput, adminRecoveryUseReply } from "./adminRecovery";
-import { acceptInput, INVITATION_ROLES, invitationCancelInput, invitationSecretField, inviteInput } from "./invitation";
+import { acceptInput, INVITATION_ROLES, invitationCancelInput, invitationEmailInput, invitationEmailReply, invitationSecretField, inviteInput } from "./invitation";
 import {
   accountResetLinkInput,
   accountResetLinkReply,
@@ -592,6 +592,21 @@ export const ROUTES = {
       "for a signed-in administrator and the account the page shows; answers the link once, with its expiry. Replaces any earlier invitation for the email.",
     class: "administratorOnly",
     // The page binding (story 1.8's D-9, moved here by story 1.10's D-6).
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  // Story 1.17, spec 6 (D-3, D-6, D-10): "Email it". Administrator only, binding the page's account and
+  // counting as use. The live invitation's secret comes back in the body, and the message goes to the
+  // stored invitation's email while the administrator waits, so the call is never repeated, not even when
+  // the object stops for another release.
+  invitationEmail: declareRoute({
+    id: "invitationEmail",
+    method: "POST",
+    path: "/api/v1/invitations/email",
+    input: invitationEmailInput,
+    reply: invitationEmailReply,
+    summary: "Sends a live invitation's link, given its secret, to the invited email; answers whether the service accepted it.",
+    class: "administratorOnly",
     bindsAccount: true,
     countsAsUse: true,
   }),

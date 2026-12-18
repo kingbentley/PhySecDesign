@@ -86,6 +86,8 @@ describe("the route declarations", () => {
       // Story 1.12, spec 1 (D-2): the administrator's read of every project.
       ["allProjects", "GET"],
       ["invitationCancel", "POST"],
+      // Story 1.17, spec 6: emailing an invitation.
+      ["invitationEmail", "POST"],
       ["invite", "POST"],
       ["project", "GET"],
       ["projectCreate", "POST"],
@@ -176,6 +178,8 @@ describe("the route declarations", () => {
       "adminRecoveryRead",
       "adminRecoveryUse",
       "invitationCancel",
+      // Story 1.17, spec 6: emailing an invitation.
+      "invitationEmail",
       "invitationRead",
       "invite",
       // Story 1.17, spec 5: "Forgot password".
@@ -228,6 +232,8 @@ describe("the route declarations", () => {
       "accountTwoStepRequire",
       "accountTwoStepReset",
       "invitationCancel",
+      // Story 1.17, spec 6: emailing an invitation.
+      "invitationEmail",
       "invite",
       "projectCreate",
       "projectMemberAdd",

@@ -134,11 +134,16 @@ describe("a call that sends (the stopped option)", () => {
     expect(broken.calls()).toBe(1);
   });
 
-  it("is used by the test message alone: every other call in the handlers is as it was", () => {
-    expect(handlersText.match(/\bstopped:/g)).toHaveLength(1);
-    const start = handlersText.indexOf("async settingsEmailTest(");
-    expect(handlersText.indexOf("stopped:")).toBeGreaterThan(start);
-    expect(handlersText.indexOf("stopped:")).toBeLessThan(handlersText.indexOf("async deploymentKeyState("));
+  it("is used by the test message and the emailed invitation alone (story 1.17, spec 6): every other call in the handlers is as it was", () => {
+    // Each handler's text runs from its own start to the start of the handler after it.
+    const handlerText = (name: string) => {
+      const start = handlersText.indexOf(`async ${name}(`);
+      expect(start, name).toBeGreaterThan(-1);
+      const after = handlersText.slice(start + 1).search(/\n {2}async \w+\(/);
+      return handlersText.slice(start, after === -1 ? undefined : start + 1 + after);
+    };
+    expect(handlersText.match(/\bstopped:/g)).toHaveLength(2);
+    for (const name of ["settingsEmailTest", "invitationEmail"]) expect(handlerText(name).match(/\bstopped:/g), name).toHaveLength(1);
   });
 });
 

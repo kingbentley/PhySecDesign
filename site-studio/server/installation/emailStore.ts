@@ -44,6 +44,10 @@ import { USERS_TABLE } from "./setupStore";
 // between tries, with the account the claim was made for; `started_at`, `link_id` and `version` only while
 // a message is being sent.
 //
+// An owner's notice (spec 6; D-8) is written by the step that issues an administrator's reset link, while
+// email is working (`addNotice`); a run that ends one without an acceptance logs it (`emailJob.ts`), so the
+// rows that drop notices answer them.
+//
 // `email_requests` (spec 5; D-6) counts the "Forgot password" requests admitted, one row each: the network
 // address key and the time, never the typed email. Rows an hour old are pruned, at most
 // REQUEST_PRUNE_BATCH a request. A known address has at most REQUESTS_PER_HOUR in a rolling hour; an
@@ -121,8 +125,8 @@ export const WAITING_DUE_MS = 2_000;
 
 export type WaitingKind = "reset" | "reset_notice";
 
-/** The kinds of message counted: the test message and the two kinds of waiting row. A later build adds its own here. */
-export type EmailSendKind = "test" | WaitingKind;
+/** The kinds of message counted: the test message, an emailed invitation (spec 6) and the two kinds of waiting row. */
+export type EmailSendKind = "test" | "invitation" | WaitingKind;
 
 /** A message to send: a reset link for a typed email, with the asking network address key, or an owner's notice. */
 export type WaitingMessage =
@@ -146,7 +150,19 @@ export type DueRow = {
 };
 
 /** A row whose message was being sent when its run was cut off. */
-export type StartedRow = { id: number; kind: WaitingKind; accountId: string; address: string | null; version: number; startedAt: number };
+export type StartedRow = {
+  id: number;
+  kind: WaitingKind;
+  accountId: string;
+  address: string | null;
+  issuerId: string | null;
+  issuerName: string | null;
+  version: number;
+  startedAt: number;
+};
+
+/** An owner's notice as a run ends it without an acceptance (spec 6; D-8): whose it is, and who issued the link. */
+export type EndedNotice = { accountId: string | null; issuerId: string | null; issuerName: string | null };
 
 /**
  * The active account `u` a row `w` is for: a notice's own; a typed email's, unless the row was claimed for
@@ -205,6 +221,11 @@ function failureOf(text: string): EmailFailure | null {
   } catch {
     return null;
   }
+}
+
+/** The owners' notices among rows a statement returned. */
+function noticesOf(rows: (EndedNotice & { kind: string })[]): EndedNotice[] {
+  return rows.filter(({ kind }) => kind === "reset_notice").map(({ accountId, issuerId, issuerName }) => ({ accountId, issuerId, issuerName }));
 }
 
 export class EmailStore {
@@ -410,10 +431,14 @@ export class EmailStore {
     return row.verified_at !== null && (version === undefined || row.version === version);
   }
 
-  /** Writes a message to send, made at `at`. The caller wakes the job in the same turn (`EmailJob.wake`). */
+  /**
+   * Writes a message to send, made at `at`. The caller wakes the job in the same turn (`EmailJob.wake`). A
+   * notice always names its issuer, whom its message names (spec 6): one without is refused as a fault.
+   */
   addWaiting(message: WaitingMessage, at: number): void {
     const reset = message.kind === "reset" ? message : null;
     const notice = message.kind === "reset_notice" ? message : null;
+    if (notice && (!notice.accountId || !notice.issuerId || !notice.issuerName)) throw new Error("An owner's notice names its account and its issuer.");
     this.storage.sql.exec(
       `INSERT INTO ${EMAIL_WAITING_TABLE} (kind, email, account_id, issuer_id, issuer_name, address, made_at, due_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       message.kind,
@@ -425,6 +450,17 @@ export class EmailStore {
       at,
       at + WAITING_DUE_MS,
     );
+  }
+
+  /**
+   * The owner's notice of a reset link `issuer` issued for `accountId` (spec 6; D-8): written when email is
+   * working, else nothing. Its times are the job's clock's, as every waiting row's. Answers whether it was
+   * written; the caller wakes the job in the same turn. Synchronous: in the issuing step.
+   */
+  addNotice(accountId: string, issuer: { accountId: string; name: string }): boolean {
+    if (!this.workingAt()) return false;
+    this.addWaiting({ kind: "reset_notice", accountId, issuerId: issuer.accountId, issuerName: issuer.name }, this.outside.clock.now());
+    return true;
   }
 
   /**
@@ -472,7 +508,8 @@ export class EmailStore {
   startedWaiting(): StartedRow[] {
     return this.storage.sql
       .exec<StartedRow>(
-        `SELECT id, kind, account_id AS accountId, address, version, started_at AS startedAt FROM ${EMAIL_WAITING_TABLE} WHERE started_at IS NOT NULL AND ${KNOWN_KIND} ORDER BY id`,
+        `SELECT id, kind, account_id AS accountId, address, issuer_id AS issuerId, issuer_name AS issuerName, version, started_at AS startedAt
+           FROM ${EMAIL_WAITING_TABLE} WHERE started_at IS NOT NULL AND ${KNOWN_KIND} ORDER BY id`,
       )
       .toArray();
   }
@@ -496,13 +533,17 @@ export class EmailStore {
 
   /**
    * Drops the rows due at `at` that get no message of their own: those with no active account, then all but
-   * one of an account's reset rows. The one kept holds a claim already, or else is the oldest.
+   * one of an account's reset rows. The one kept holds a claim already, or else is the oldest. Answers the
+   * owners' notices dropped, whose ends the caller logs (spec 6).
    */
-  dropUnanswerable(at: number): void {
-    this.storage.sql.exec(
-      `DELETE FROM ${EMAIL_WAITING_TABLE} AS w WHERE w.started_at IS NULL AND w.due_at <= ? AND w.${KNOWN_KIND} AND NOT EXISTS (SELECT 1 FROM ${USERS_TABLE} u WHERE ${ROW_ACCOUNT})`,
-      at,
-    );
+  dropUnanswerable(at: number): EndedNotice[] {
+    const dropped = this.storage.sql
+      .exec<EndedNotice & { kind: string }>(
+        `DELETE FROM ${EMAIL_WAITING_TABLE} AS w WHERE w.started_at IS NULL AND w.due_at <= ? AND w.${KNOWN_KIND} AND NOT EXISTS (SELECT 1 FROM ${USERS_TABLE} u WHERE ${ROW_ACCOUNT})
+           RETURNING kind, account_id AS accountId, issuer_id AS issuerId, issuer_name AS issuerName`,
+        at,
+      )
+      .toArray();
     // Those left are of one account exactly when they hold one email.
     this.storage.sql.exec(
       `DELETE FROM ${EMAIL_WAITING_TABLE} WHERE id IN (SELECT id FROM
@@ -510,6 +551,7 @@ export class EmailStore {
             WHERE kind = 'reset' AND started_at IS NULL AND due_at <= ?) WHERE place > 1)`,
       at,
     );
+    return noticesOf(dropped);
   }
 
   /** The highest id of a waiting row, or 0. */
@@ -547,9 +589,16 @@ export class EmailStore {
     this.storage.sql.exec(`DELETE FROM ${EMAIL_WAITING_TABLE} WHERE id = ?`, id);
   }
 
-  /** Drops the rows made at `madeAt` or before. */
-  dropAged(madeAt: number): void {
-    this.storage.sql.exec(`DELETE FROM ${EMAIL_WAITING_TABLE} WHERE made_at <= ?`, madeAt);
+  /** Drops the rows made at `madeAt` or before. Answers the owners' notices dropped, whose ends the caller logs (spec 6). */
+  dropAged(madeAt: number): EndedNotice[] {
+    return noticesOf(
+      this.storage.sql
+        .exec<EndedNotice & { kind: string }>(
+          `DELETE FROM ${EMAIL_WAITING_TABLE} WHERE made_at <= ? RETURNING kind, account_id AS accountId, issuer_id AS issuerId, issuer_name AS issuerName`,
+          madeAt,
+        )
+        .toArray(),
+    );
   }
 
   /** Drops every reset row not started (D-13). A started one stays, so that what came of it is still recorded. */

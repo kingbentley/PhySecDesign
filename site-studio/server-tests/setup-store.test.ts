@@ -634,6 +634,8 @@ describe("accounts and the installation's name are outside project revisions (CA
       "deactivateAccount",
       "deploymentKeyState",
       "discardPending",
+      // Story 1.17, spec 6: "Email it".
+      "emailInvitation",
       "endOtherSessions",
       "endSession",
       "invitationInfo",

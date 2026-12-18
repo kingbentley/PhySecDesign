@@ -1258,6 +1258,8 @@ describe("restore (standing rule 9)", () => {
       "deactivateAccount",
       "deploymentKeyState",
       "discardPending",
+      // Story 1.17, spec 6: "Email it"; invitations and the Email group are installation records off the restore path.
+      "emailInvitation",
       "endOtherSessions",
       "endSession",
       "invitationInfo",

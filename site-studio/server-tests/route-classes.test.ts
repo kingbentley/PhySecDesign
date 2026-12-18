@@ -89,6 +89,8 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   accountResetLink: "administratorOnly",
   accountResetLinkCancel: "administratorOnly",
   invitationCancel: "administratorOnly",
+  // Story 1.17, spec 6 (D-10): emailing an invitation.
+  invitationEmail: "administratorOnly",
   // Story 1.11, spec 3 (D-13, D-15): the two-step reset and the requirement.
   accountTwoStepReset: "administratorOnly",
   accountTwoStepRequire: "administratorOnly",
@@ -222,6 +224,8 @@ describe("the route classes (story 1.8, D-3)", () => {
       "accountTwoStepReset",
       // Story 1.11 (D-10): cancelling an invitation is bound to the page's account.
       "invitationCancel",
+      // Story 1.17, spec 6 (D-10): emailing an invitation is bound to the page's account.
+      "invitationEmail",
       // Story 1.10 (D-6): the invite is bound to the page's account.
       "invite",
       "projectCreate",
