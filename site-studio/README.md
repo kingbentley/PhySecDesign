@@ -22,7 +22,7 @@ While the local installation has no administrator, every address opens the set-u
 
     SETUP_CODE=<at least 20 letters and digits>
 
-Once set-up is done, `/setup` says set-up is already complete and the rest of the app is the prototype as before. The local state is in `.wrangler/state`; deleting it starts over. An installation made before story 1.16 must be deleted and set up again: its settings table lacks that story's column, so signing in and every signed-in page fail.
+Once set-up is done, `/setup` says set-up is already complete and the rest of the app is the prototype as before. The local state is in `.wrangler/state`; deleting it starts over. An installation made before story 1.16 must be deleted and set up again: its settings table lacks that story's column, so signing in and every signed-in page fail. The same goes for one made before story 1.17: its `password_resets` table has no `source` column, so opening a person's details in Users and issuing a reset link fail.
 
 A server you start yourself (`npm run dev`, or `wrangler dev` with `deploy/cloudflare/wrangler.jsonc`) has no deployment key, so two-step verification (story 1.5) answers that it is not available. To try it locally, add a `DEPLOYMENT_KEY` line to the same `deploy/cloudflare/.dev.vars`: 32 random bytes written as 43 base64url characters. This prints a new one:
 
