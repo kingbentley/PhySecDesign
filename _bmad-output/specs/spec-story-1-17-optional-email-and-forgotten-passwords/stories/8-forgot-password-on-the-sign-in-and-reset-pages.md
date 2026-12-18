@@ -79,3 +79,10 @@ context:
 - The signed-out session reply now has `passwordResetByEmail`. `readSession` in `src/admin/setupState.js` does not carry it yet, and `isSessionReply` accepts the reply with or without it.
 - The client mocks of the signed-out reply lack the field: `tests/signin-client.test.mjs`, `tests/acceptance-sessions.test.mjs`, `tests/acceptance-two-step.test.mjs`, and the browser specs `invitation.spec.mjs`, `session-in-place.spec.mjs` and `session-use.spec.mjs`. Add it where the page under test reads it.
 - The request is `passwordForgot`, POST `/api/v1/password/forgot`, input `{ email }`, reply `{}`; it refuses `password_reset_email_off` (409) when email is not working.
+
+## Notes from build 7 (2026-12-18)
+
+- Put this build's browser tests that need email in `browser-tests/email.spec.mjs`: it is the only file that turns email on, its administrator and stand-in are made in `beforeAll`, its `afterEach` puts email off, and its requests count under address 12 of `test-addresses.mjs`.
+- Email is on only on `signInServers(project)[1]`, which other files share. Turn it on with the file's `turnOn`, make it working with a test message, read messages with `standIn.messagesTo(recipient)`, and shape replies with `answer(recipient, { status, body, hang, hold })` and `release()`.
+- Keep the file under 100 messages an hour for each project (about 6 after build 7) and "Forgot password" requests under 10 an hour for an address.
+- Generated keys and secrets are never printed: compare as booleans, as `holdsKeyPart` does.

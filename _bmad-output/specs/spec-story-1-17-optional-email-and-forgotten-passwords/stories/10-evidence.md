@@ -59,3 +59,7 @@ context:
 ## Notes from build 3 (2026-12-17)
 
 - `site-studio/README.md` (the local set-up section) says an installation made before story 1.16 must be set up again. It must now say story 1.17: an older `password_resets` table has no `source`, so issuing any reset link fails. This one documentation line is in scope.
+
+## Notes from build 7 (2026-12-18)
+
+- `browser-tests/email.spec.mjs` holds the harness (own administrator, the stand-in on port 8797 or 8798, email off after every test). Its "Not confirmed" test waits on the server's real 10 seconds.

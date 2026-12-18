@@ -75,3 +75,11 @@ context:
 - `invitationEmail` answers `{ outcome, status, recipient }`, never the service's words. `recipient` is null only when the installation object stopped during the send, and the outcome is then `unconfirmed`: word that case without an address.
 - `email_off` also answers an Email group changed and tested again during the press; pressing again works. No new text is needed.
 - The route takes `{ accountId, secret }` and refuses a malformed secret `invitation_unusable`. Every press that reaches the service counts one message, whatever the service answers (limits 11, 25 and 26).
+
+## Notes from build 7 (2026-12-18)
+
+- Put this build's browser tests that need email in `browser-tests/email.spec.mjs`: it is the only file that turns email on, its administrator and stand-in are made in `beforeAll`, its `afterEach` puts email off, and its requests count under address 12 of `test-addresses.mjs`.
+- Email is on only on `signInServers(project)[1]`, which other files share. Turn it on with the file's `turnOn`, make it working with a test message, read messages with `standIn.messagesTo(recipient)`, and shape replies with `answer(recipient, { status, body, hang, hold })` and `release()`.
+- Keep the file under 100 messages an hour for each project (about 6 after build 7) and "Forgot password" requests under 10 an hour for an address.
+- Generated keys and secrets are never printed: compare as booleans, as `holdsKeyPart` does.
+- The invite panel's deployment key line is `SETTINGS_MESSAGES.email.deploymentKey` in `src/admin/settingsClient.js`: import it, do not copy the text.

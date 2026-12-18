@@ -1576,3 +1576,15 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The owner's notice and its Activity entries (`reset_notice_not_sent`, a notice's `email_limit_reached`) record the issuer with `via: null`. When a token can issue a reset link, store the issuer's `via` on the waiting row so these entries keep the agent's mark (FR-74).
   owner: story 1.19.
   Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.17 build 7 (2026-12-18)
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/7-the-email-group-on-the-settings-page.md` (review finding 9)
+  summary: Settings' key fields (the map key and the email service key) are password fields in a submitted form, so a browser may offer to save the key in its password manager; the Email group's sender field gives it a username to pair. A fix (no real form submission, or a text field masked by CSS) changes both groups. Not observed in a real browser.
+  owner: story 1.17's whole-story review, to fix or place.
+  Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/7-the-email-group-on-the-settings-page.md` (review finding 10)
+  summary: A failed browser test's Playwright trace and report (kept on failure, uploaded by CI for 14 days) hold the generated test keys typed into Settings' key fields. The keys are made for the run and reach only the stand-in on the same machine; `settings.spec.mjs` does the same with the map key.
+  owner: the browser tests' tooling (K24), with no story yet.
+  Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction).

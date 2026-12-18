@@ -116,3 +116,14 @@ Four reviewers, each on Opus 5.5 (`opus`) at medium effort: blind hunter (BH), e
 - **Earlier tests changed:** `settings.spec.mjs` "List" now expects the level-3 headings Installation, Sign-in, Email, Maps (the group's place by UX S-33). Elsewhere, only additions.
 - **Checks (final tree):** `npm run typecheck` passed, `npm test` passed 1307 of 1307, and `npm run build` passed. `email.spec.mjs` with `settings.spec.mjs` passed 33 of 33 in chromium and 33 of 33 in webkit-iphone. `email.spec.mjs` alone passed 11 of 11 twice more in each project (three runs each in all). `npm run test:server` was not run: nothing it covers changed.
 - **Wording not in `wording.md`:** a test refused `administrator_only`, `account_changed`, `updating` or `invalid_input`, or signed out, shows "Not sent: " followed by the refusal's own text, in the same form as the saves' "Not saved: ".
+
+## Orchestrator's verdicts (2026-12-18; Claude, accepted on Kevin's instruction)
+
+- Finding 11, Off deletes the sender and the key with no confirmation: kept as built. D-13 rules that Off deletes them and `wording.md` has no dialog text; told to the product owner, who may ask for a dialog.
+- A test refused `administrator_only`, `account_changed`, `updating` or `invalid_input`, or lost to an ended session, reads "Not sent: " and the refusal's own text: kept as built. It is the form `wording.md` gives for `email_off` and `email_limit` and the saves' "Not saved: "; no new words. Told to the product owner.
+- After a test whose reply holds a newer group, the state lines show the reply's state and the fields and version stay, so the next save or test is stale and offers Reload: agreed, it is the matrix row.
+- `baseline_commit` stays the spec's own base: agreed, as in builds 1 to 6.
+- Findings 9 and 10 (a browser may offer to save the key; a failed test's trace holds a generated key): deferred in `deferred-work.md`. Both repeat story 1.15's map key.
+- Until a save's request settles (at most 15 seconds) the typed key is still reachable in the page's memory, never on screen or in storage: accepted.
+- `settings.css` unchanged and `settings.spec.mjs`'s heading list gaining Email: agreed.
+- Every other rejection in the log above: agreed after reading the code.
