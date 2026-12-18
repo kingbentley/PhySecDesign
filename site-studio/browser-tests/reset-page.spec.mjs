@@ -647,3 +647,26 @@ test("Use answered updating, a refused password, then a cancelled link: the upda
   await expect(page.getByRole("heading", { name: CANCELLED_TITLE })).toBeFocused();
   await expect(newPassword(page)).toHaveCount(0);
 });
+
+// Story 1.17, spec 8 (D-22): a refused link's page (used, cancelled) gains a text link to the sign-in page, not a button.
+test("Refused pages (D-22): a used and a cancelled link each show a plain text link 'Go to sign in' to /, which opens the sign-in page", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const used = await newAccount(playwright, server, testInfo, "refusedused", "Rhea Refusedused");
+  const usedLink = await issueResetLink(playwright, server.origin, used.email);
+  await useThroughApi(playwright, server.origin, usedLink.secret);
+  const cancelled = await newAccount(playwright, server, testInfo, "refusedcancelled", "Cora Refusedcancelled");
+  const cancelledLink = await issueResetLink(playwright, server.origin, cancelled.email);
+  await cancelResetLink(playwright, server.origin, cancelledLink.linkId);
+  for (const [link, title] of [[usedLink, UNUSABLE_TITLE], [cancelledLink, CANCELLED_TITLE]]) {
+    await page.goto(link.url);
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    const goToSignIn = page.getByRole("link", { name: "Go to sign in", exact: true });
+    await expect(goToSignIn).toHaveAttribute("href", "/");
+    await expect(goToSignIn).toHaveJSProperty("tagName", "A");
+    await expect(goToSignIn).toHaveClass(/\bui-focus-ring\b/);
+    await expect(page.getByRole("button", { name: "Go to sign in" })).toHaveCount(0);
+    await expectAccessible(page);
+  }
+  await page.getByRole("link", { name: "Go to sign in", exact: true }).click();
+  await expect(signInHeading(page)).toBeVisible();
+});

@@ -6,7 +6,7 @@ import { emailStandInPort, signInServers } from "./playwright.config.mjs";
 import { SECOND, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { useOwnAddress } from "./test-addresses.mjs";
-import { emailFor as emailForSpec, expectAccessible } from "./two-step-helpers.mjs";
+import { emailFor as emailForSpec, expectAccessible, turnOnThroughApi as turnOnTwoStep } from "./two-step-helpers.mjs";
 
 // Settings' Email group (story 1.17, spec 7; D-11, D-14, D-16, D-18; criterion 1, supporting 3), against
 // the real built Worker on each project's second sign-in server (`signInServers(project)[1]`), which other
@@ -720,4 +720,128 @@ test("Session lost while testing: a test refused not_signed_in brings the sessio
   await expect(statusOf(page)).toHaveText(`Not sent: ${REFUSALS.not_signed_in.message}`);
   await expect(testButton(page)).toHaveText(TEST);
   expect(standIn.messagesTo(person.email).length, "nothing sent").toBe(before);
+});
+
+// Story 1.17, spec 8 (criteria 5, 9, 16, 17; D-22): "Forgot password" the whole way, with the stand-in service. Each
+// test sends under its own address (`useOwnAddress`), so the 10 requests an hour for an address are never reached;
+// together the two tests cause 4 messages (two test messages and two reset messages) of the hour's 100 per project.
+const FORGOT_PATH = "/api/v1/password/forgot";
+const FORGOT_REPLY = "If that email has an account here, a message with a reset link is on its way. The link works for 1 hour. If nothing arrives in a few minutes, check your spam folder or ask an administrator.";
+const NEW_PASSWORD = `pw ${randomBytes(18).toString("base64url")}`;
+const forgotButton = (page) => page.getByRole("button", { name: "Forgot password", exact: true });
+const sendResetButton = (page) => page.getByRole("button", { name: /^(Send reset link|Sending…)$/ });
+
+/** A standard account made through an invitation from this file's administrator, with two-step verification on. Its password is generated and never printed. */
+async function accountWithTwoStep(playwright, origin, testInfo, label) {
+  const email = emailFor(label, testInfo);
+  const name = nameFor(label, testInfo);
+  const password = `pw ${randomBytes(18).toString("base64url")}`;
+  const invited = await owner.api.post(`${origin}/api/v1/invitations`, { headers: { origin, ...APP }, data: { accountId: owner.accountId, email, name, role: "standard" } });
+  expect(invited.status(), "inviting the account").toBe(200);
+  const { link } = await invited.json();
+  const person = await playwright.request.newContext({ ignoreHTTPSErrors: true });
+  try {
+    const accept = await person.post(`${origin}/api/v1/invitations/accept`, { headers: { origin, ...APP }, data: { secret: new URL(link).hash.slice(1), name, password } });
+    expect(accept.status(), "accepting the invitation").toBe(200);
+    await turnOnTwoStep(person, origin, password);
+  } finally {
+    await person.dispose();
+  }
+  return { email, name, password };
+}
+
+/** Sends a test message to this file's administrator through the API, so email is working. Asserts it was accepted. */
+async function makeWorking(origin) {
+  const { email } = await readSettings(origin);
+  const reply = await owner.api.post(`${origin}${EMAIL_TEST}`, { headers: { origin, ...APP }, data: { accountId: owner.accountId, version: email.version } });
+  expect(reply.status(), "the test message through the API").toBe(200);
+  expect((await reply.json()).outcome, "the stand-in accepted the test message").toBe("accepted");
+  expect((await readSettings(origin)).email.working, "email is working").toBe(true);
+}
+
+/** The reset link in the last message the stand-in received for `recipient`, as a path and fragment on this server; null when there is none. Never printed. */
+function resetLinkIn(origin, recipient) {
+  const message = standIn.messagesTo(recipient).at(-1);
+  const found = typeof message?.body?.text === "string" ? message.body.text.match(/https?:\/\/\S+\/reset#[A-Za-z0-9_-]+/)?.[0] : undefined;
+  if (!found) return null;
+  const url = new URL(found);
+  return `${origin}${url.pathname}${url.hash}`;
+}
+
+test("Forgot password to a new password (criteria 5, 9, 17; D-22): the person asks on the sign-in page and reads the one reply; the stand-in's message holds a link to the reset page with the emailed lead; a new password is set; the link then refuses with 'Go to sign in'; signing in with the new password asks for the two-step code", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const account = await accountWithTwoStep(playwright, origin, testInfo, "forgotflow");
+  await turnOn(origin, testInfo, { label: "forgotflow" });
+  await makeWorking(origin);
+  const { installationName } = (await readSettings(origin)).installation;
+  await useOwnAddress(page, testInfo);
+  const sent = watchRequests(page, FORGOT_PATH);
+  await page.goto(`${origin}/`);
+  await expect(page.getByRole("heading", { name: `Sign in to ${installationName}` })).toBeVisible();
+  await forgotButton(page).click();
+  const heading = page.getByRole("heading", { name: "Reset your password", exact: true });
+  await expect(heading).toBeFocused();
+  await expectAccessible(page);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
+  await page.getByLabel("Email").fill(account.email);
+  await sendResetButton(page).click();
+  await expect(page.getByRole("main").getByRole("status")).toHaveText(FORGOT_REPLY);
+  await expect(page.getByRole("main").getByRole("status")).toBeFocused();
+  expect(sent).toHaveLength(1);
+  // The message arrives from the job, not with the reply.
+  await expect.poll(() => standIn.messagesTo(account.email).length, { message: "the reset message reached the stand-in", timeout: 60_000 }).toBe(1);
+  const opened = resetLinkIn(origin, account.email);
+  expect(opened !== null, "the message holds a reset link").toBe(true);
+  await page.goto(opened);
+  await expect(page.getByRole("heading", { name: "Set a new password" })).toBeVisible();
+  await expect(page.getByText(`This link sets a new password for the account ${account.email} on ${installationName}.`, { exact: true })).toBeVisible();
+  await page.getByLabel("New password", { exact: true }).fill(NEW_PASSWORD);
+  await page.getByLabel("New password again", { exact: true }).fill(NEW_PASSWORD);
+  await page.getByRole("button", { name: "Set password" }).click();
+  await expect(page.getByTestId("reset-done")).toBeVisible();
+  // The link works once: opened again it refuses, with the text link to the sign-in page.
+  await page.goto(opened);
+  await expect(page.getByRole("heading", { name: "This reset link no longer works." })).toBeVisible();
+  await page.getByRole("link", { name: "Go to sign in", exact: true }).click();
+  await expect(page.getByRole("heading", { name: `Sign in to ${installationName}` })).toBeVisible();
+  await page.getByLabel("Email").fill(account.email);
+  await page.getByLabel("Password").fill(NEW_PASSWORD);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Two-step verification" })).toBeVisible();
+});
+
+test("An email with no account (criterion 16): the page shows the same text for an email with an account and one without; the stand-in receives a message for the first only", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const known = await accountWithTwoStep(playwright, origin, testInfo, "knownemail");
+  const unknown = emailFor("nobodyhere", testInfo);
+  await turnOn(origin, testInfo, { label: "unknownemail" });
+  await makeWorking(origin);
+  const { installationName } = (await readSettings(origin)).installation;
+  await useOwnAddress(page, testInfo);
+  await page.goto(`${origin}/`);
+  await expect(page.getByRole("heading", { name: `Sign in to ${installationName}` })).toBeVisible();
+  await forgotButton(page).click();
+  const texts = [];
+  const statuses = [];
+  const bodies = [];
+  for (const email of [unknown, known.email]) {
+    await page.getByLabel("Email").fill(email);
+    const answered = page.waitForResponse((response) => new URL(response.url()).pathname === FORGOT_PATH);
+    await sendResetButton(page).click();
+    const reply = await answered;
+    statuses.push(reply.status());
+    bodies.push(await reply.text());
+    await expect(page.getByRole("main").getByRole("status")).toHaveText(FORGOT_REPLY);
+    await expect(page.getByRole("main").getByRole("status")).toBeFocused();
+    texts.push(await page.locator("main").innerText());
+    await expect(sendResetButton(page)).toHaveText("Send reset link");
+  }
+  expect(texts[0] === texts[1], "the page's text is the same for both emails").toBe(true);
+  expect(statuses[0] === statuses[1], "the same status for both emails").toBe(true);
+  expect(bodies[0] === bodies[1], "the same body text for both emails").toBe(true);
+  expect(texts[0].includes(known.email) || texts[0].includes(unknown), "the page repeats no email").toBe(false);
+  // The job runs in order: once the known account's message is there, the other was handled too.
+  await expect.poll(() => standIn.messagesTo(known.email).length, { message: "the message reached the stand-in", timeout: 60_000 }).toBe(1);
+  expect(standIn.messagesTo(unknown).length, "nothing for an email with no account").toBe(0);
+  await expectAccessible(page);
 });
