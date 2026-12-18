@@ -43,6 +43,8 @@ function Refused({ message }) {
     <Frame>
       <h1 ref={heading} tabIndex={-1} data-testid="reset-refused-title" className="ui-focus-target">{title}</h1>
       <p className="invitation-lead" data-testid="reset-refused-detail">{detail}</p>
+      {/* Story 1.17, spec 8 (D-22): the next step from a refused link, a text link and not a button. */}
+      <p><a href="/" className="ui-focus-ring">Go to sign in</a></p>
     </Frame>
   );
 }

@@ -160,7 +160,7 @@ test("signed out, the sign-in page names the installation and asks only for emai
   expect(await email.evaluate((element) => element.form !== null && element.form === document.querySelector("form"))).toBe(true);
   expect(await password.evaluate((element) => element.form !== null)).toBe(true);
   await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
-  await expect(page.getByText(/forgot/i)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Forgot password", exact: true })).toBeVisible();
   await expectNoSidewaysScroll(page);
   if (testInfo.project.name === "chromium") await expectSharedClasses(page);
   await expectAccessible(page);
@@ -553,4 +553,281 @@ test("with the marker, the account holder signs in from the same browser while t
   expect(locked, "the email is locked").toBe(true);
   await fillSignIn(page, ADMIN.email, ADMIN.password);
   await expect(page.getByTestId("account-name")).toHaveText(ADMIN.name);
+});
+
+// Story 1.17, spec 8 (D-11, D-16, D-22; criteria 13, 16): "Forgot password" on the sign-in page. The server's
+// email is off on this server, so the real session read says false; a test that needs the view has the
+// signed-out session read say true (`sessionSaysEmail`), and answers the request itself. No real message is
+// sent: only email.spec.mjs turns email on and goes the whole way with the stand-in service.
+const FORGOT_PATH = "/api/v1/password/forgot";
+const SESSION_PATH = "/api/v1/session";
+const WITHOUT_EMAIL = "Ask an administrator for a reset link.";
+const FORGOT_LEAD = "Enter your email. If it has an account here, we will send a link to set a new password.";
+const FORGOT_REPLY = "If that email has an account here, a message with a reset link is on its way. The link works for 1 hour. If nothing arrives in a few minutes, check your spam folder or ask an administrator.";
+const FORGOT_FAILED = "We could not send that request. Check the connection and try again.";
+const EMAIL_LINE = "Enter your email address, of at most 254 characters.";
+const forgotButton = (page) => page.getByRole("button", { name: "Forgot password", exact: true });
+const forgotHeading = (page) => page.getByRole("heading", { name: "Reset your password", exact: true });
+const sendButton = (page) => page.getByRole("button", { name: /^(Send reset link|Sending…)$/ });
+const backButton = (page) => page.getByRole("button", { name: "Back to sign in", exact: true });
+const lineOf = (page) => page.getByRole("main").getByRole("status");
+const pathMatchers = new Map();
+const isPath = (path) => {
+  if (!pathMatchers.has(path)) pathMatchers.set(path, (url) => new URL(url).pathname === path);
+  return pathMatchers.get(path);
+};
+const jsonReply = (status, body) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
+
+/** Makes every signed-out session read say `value` for "a reset can be sent by email", the rest as the server answers. */
+async function sessionSaysEmail(page, value) {
+  await page.route(isPath(SESSION_PATH), async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const body = await response.json();
+    if (body.signedIn === false) body.passwordResetByEmail = value;
+    return route.fulfill({ response, body: JSON.stringify(body) });
+  });
+}
+
+/** The bodies of the "Forgot password" requests the page sends from now on. */
+function watchForgot(page) {
+  const seen = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === FORGOT_PATH) seen.push(request.postDataJSON());
+  });
+  return seen;
+}
+
+test("Forgot password without email (criterion 13): the control sits under the form, a link-styled button; pressed it shows the one line, takes focus there and sends nothing; the form stays (axe, shared classes)", async ({ page }, testInfo) => {
+  const [server] = servers(testInfo);
+  await useOwnAddress(page, testInfo);
+  const sent = watchForgot(page);
+  await page.goto(`${server.origin}/`);
+  await expect(signInHeading(page)).toBeVisible();
+  const control = forgotButton(page);
+  await expect(control).toBeVisible();
+  await expect(control).toHaveClass(/\bui-button-link\b/);
+  // Under the form, after the Sign in button.
+  const [formBottom, controlTop] = await page.evaluate(() => [
+    document.querySelector("form.signin-form").getBoundingClientRect().bottom,
+    [...document.querySelectorAll("button")].find((element) => element.textContent === "Forgot password").getBoundingClientRect().top,
+  ]);
+  expect(controlTop).toBeGreaterThanOrEqual(formBottom);
+  await expect(lineOf(page)).toHaveCount(0);
+  await control.click();
+  await expect(lineOf(page)).toHaveText(WITHOUT_EMAIL);
+  await expect(lineOf(page)).toBeFocused();
+  // Still the password form; nothing was sent.
+  await expect(signInHeading(page)).toBeVisible();
+  await expect(page.getByLabel("Password")).toBeVisible();
+  await expect(forgotHeading(page)).toHaveCount(0);
+  await control.click();
+  await expect(lineOf(page)).toHaveText(WITHOUT_EMAIL);
+  expect(sent).toEqual([]);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+});
+
+test("Forgot password view: the email typed so far, a heading that takes focus, its lead, Send reset link and Back to sign in; an empty or malformed email shows the field's line and sends nothing (axe, shared classes)", async ({ page }, testInfo) => {
+  const [server] = servers(testInfo);
+  await useOwnAddress(page, testInfo);
+  await sessionSaysEmail(page, true);
+  const sent = watchForgot(page);
+  await page.goto(`${server.origin}/`);
+  await expect(signInHeading(page)).toBeVisible();
+  const typed = emailFor("forgotview", testInfo, "signin");
+  await page.getByLabel("Email").fill(typed);
+  await page.getByLabel("Password").fill("typed and then dropped");
+  await forgotButton(page).click();
+  const heading = forgotHeading(page);
+  await expect(heading).toBeVisible();
+  await expect(heading).toBeFocused();
+  await expect(heading).toHaveJSProperty("tagName", "H1");
+  await expect(page.getByText(FORGOT_LEAD, { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Email")).toHaveValue(typed);
+  await expect(page.getByLabel("Password")).toHaveCount(0);
+  await expect(sendButton(page)).toHaveText("Send reset link");
+  await expect(backButton(page)).toBeVisible();
+  await expect(signInHeading(page)).toHaveCount(0);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+  // An empty email, then one that cannot be an address: the field's line, focus on the field, nothing sent.
+  for (const bad of ["", "not an address"]) {
+    await page.getByLabel("Email").fill(bad);
+    await sendButton(page).click();
+    await expect(page.getByText(EMAIL_LINE, { exact: true })).toBeVisible();
+    await expect(page.getByLabel("Email")).toBeFocused();
+    await expect(page.getByLabel("Email")).toHaveAttribute("aria-invalid", "true");
+  }
+  expect(sent).toEqual([]);
+  // Back to sign in: the password form, the email kept, focus on the email field; the password was dropped.
+  await page.getByLabel("Email").fill(typed);
+  await backButton(page).click();
+  await expect(signInHeading(page)).toBeVisible();
+  await expect(page.getByLabel("Email")).toHaveValue(typed);
+  await expect(page.getByLabel("Email")).toBeFocused();
+  await expect(page.getByLabel("Password")).toHaveValue("");
+});
+
+test("The one reply: after the request the same line shows for any email, without the email in it, with focus on it and the form kept to send again; the button reads Sending… meanwhile", async ({ page }, testInfo) => {
+  const [server] = servers(testInfo);
+  await useOwnAddress(page, testInfo);
+  await sessionSaysEmail(page, true);
+  const sent = watchForgot(page);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let hold = true;
+  await page.route(isPath(FORGOT_PATH), async (route) => {
+    if (hold) await held;
+    return route.fulfill(jsonReply(200, {}));
+  });
+  await page.goto(`${server.origin}/`);
+  await forgotButton(page).click();
+  const email = emailFor("onereply", testInfo, "signin");
+  await page.getByLabel("Email").fill(email);
+  await sendButton(page).click();
+  await expect(sendButton(page)).toHaveText("Sending…");
+  await expect(sendButton(page)).toHaveAttribute("aria-disabled", "true");
+  // A second press while it is on its way sends nothing more.
+  await sendButton(page).click({ force: true });
+  hold = false;
+  release();
+  await expect(lineOf(page)).toHaveText(FORGOT_REPLY);
+  await expect(lineOf(page)).toBeFocused();
+  expect(await lineOf(page).evaluate((element) => element.textContent.includes("@"))).toBe(false);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toEqual({ email });
+  // The form stays: the email is still typed and the button is ready again.
+  await expect(page.getByLabel("Email")).toHaveValue(email);
+  await expect(sendButton(page)).toHaveText("Send reset link");
+  await expect(sendButton(page)).not.toHaveAttribute("aria-disabled", /.*/);
+  // Sent again, for another email: the very same text.
+  await page.getByLabel("Email").fill(emailFor("another", testInfo, "signin"));
+  await sendButton(page).click();
+  await expect.poll(() => sent.length).toBe(2);
+  await expect(lineOf(page)).toHaveText(FORGOT_REPLY);
+  await expect(page.locator("main")).not.toContainText("@harbourside.example");
+  await expectAccessible(page);
+});
+
+test("Failures: no answer, a 500, updating and a limit all read the one failure line with the form usable; email turned off meanwhile reads the without-email line", async ({ page }, testInfo) => {
+  const [server] = servers(testInfo);
+  await useOwnAddress(page, testInfo);
+  await sessionSaysEmail(page, true);
+  await page.goto(`${server.origin}/`);
+  await forgotButton(page).click();
+  const email = emailFor("failures", testInfo, "signin");
+  await page.getByLabel("Email").fill(email);
+  const answers = [
+    (route) => route.abort("connectionreset"),
+    (route) => route.fulfill(jsonReply(500, { error: { code: "internal_error", message: "x" } })),
+    (route) => route.fulfill(jsonReply(503, { error: { code: "updating", message: "x" } })),
+    (route) => route.fulfill(jsonReply(429, { error: { code: "signin_wait", message: "x" } })),
+  ];
+  for (const answer of answers) {
+    await page.route(isPath(FORGOT_PATH), answer);
+    await sendButton(page).click();
+    await expect(page.getByRole("alert")).toHaveText(FORGOT_FAILED);
+    await expect(page.getByRole("alert")).toBeFocused();
+    await expect(sendButton(page)).toHaveText("Send reset link");
+    await expect(page.getByLabel("Email")).toHaveValue(email);
+    await expect(lineOf(page)).toHaveCount(0);
+    await page.unroute(isPath(FORGOT_PATH), answer);
+  }
+  await expectAccessible(page);
+  // Email turned off meanwhile: the server's own refusal, shown as the without-email line.
+  await page.route(isPath(FORGOT_PATH), (route) => route.fulfill(jsonReply(409, { error: { code: "password_reset_email_off", message: WITHOUT_EMAIL } })));
+  await sendButton(page).click();
+  await expect(lineOf(page)).toHaveText(WITHOUT_EMAIL);
+  await expect(lineOf(page)).toBeFocused();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByLabel("Email")).toHaveValue(email);
+});
+
+test("Late reply: Back to sign in pressed while the request is held; the reply then shows nothing, moves no focus, and the sign-in form is as Back left it", async ({ page }, testInfo) => {
+  const [server] = servers(testInfo);
+  await useOwnAddress(page, testInfo);
+  await sessionSaysEmail(page, true);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let replied = false;
+  await page.route(isPath(FORGOT_PATH), async (route) => {
+    await held;
+    replied = true;
+    return route.fulfill(jsonReply(200, {}));
+  });
+  await page.goto(`${server.origin}/`);
+  await forgotButton(page).click();
+  await page.getByLabel("Email").fill(emailFor("late", testInfo, "signin"));
+  await sendButton(page).click();
+  await expect(sendButton(page)).toHaveText("Sending…");
+  await backButton(page).click();
+  await expect(signInHeading(page)).toBeVisible();
+  await expect(page.getByLabel("Email")).toBeFocused();
+  release();
+  await expect.poll(() => replied).toBe(true);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 50)))));
+  await expect(lineOf(page)).toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByLabel("Email")).toBeFocused();
+  await expect(forgotHeading(page)).toHaveCount(0);
+});
+
+test("After a deliberate sign-out the value is unknown: Forgot password shows the view; sent to a server with email off, the refusal reads the without-email line", async ({ page }, testInfo) => {
+  const [server] = servers(testInfo);
+  await useOwnAddress(page, testInfo);
+  await signIn(page, server.origin);
+  await openAccountMenu(page);
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(signInHeading(page)).toBeVisible();
+  await forgotButton(page).click();
+  await expect(forgotHeading(page)).toBeFocused();
+  await page.getByLabel("Email").fill(emailFor("afterout", testInfo, "signin"));
+  const answered = page.waitForResponse((response) => new URL(response.url()).pathname === FORGOT_PATH);
+  await sendButton(page).click();
+  expect((await answered).status()).toBe(409);
+  await expect(lineOf(page)).toHaveText(WITHOUT_EMAIL);
+  await expectAccessible(page);
+});
+
+test("A re-read that finds email turned on while the page is open: the page loaded with false, the read then says true, a visibility read follows, and Forgot password opens the view", async ({ page }, testInfo) => {
+  const [server] = servers(testInfo);
+  await useOwnAddress(page, testInfo);
+  let value = false;
+  await page.route(isPath(SESSION_PATH), async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const body = await response.json();
+    if (body.signedIn === false) body.passwordResetByEmail = value;
+    return route.fulfill({ response, body: JSON.stringify(body) });
+  });
+  await page.goto(`${server.origin}/`);
+  await expect(signInHeading(page)).toBeVisible();
+  value = true;
+  const reread = page.waitForResponse((response) => new URL(response.url()).pathname === SESSION_PATH && response.request().method() === "GET");
+  await setVisibility(page, "hidden");
+  await setVisibility(page, "visible");
+  await reread;
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 50)))));
+  await forgotButton(page).click();
+  await expect(forgotHeading(page)).toBeFocused();
+  await expect(lineOf(page)).toHaveCount(0);
+});
+
+test("After a deliberate sign-out with email on: the forgot request answered {} by the test shows the one reply", async ({ page }, testInfo) => {
+  const [server] = servers(testInfo);
+  await useOwnAddress(page, testInfo);
+  await page.route(isPath(FORGOT_PATH), (route) => route.fulfill(jsonReply(200, {})));
+  await signIn(page, server.origin);
+  await openAccountMenu(page);
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(signInHeading(page)).toBeVisible();
+  await forgotButton(page).click();
+  await expect(forgotHeading(page)).toBeFocused();
+  await page.getByLabel("Email").fill(emailFor("afteroutreply", testInfo, "signin"));
+  await sendButton(page).click();
+  await expect(lineOf(page)).toHaveText(FORGOT_REPLY);
+  await expect(lineOf(page)).toBeFocused();
 });

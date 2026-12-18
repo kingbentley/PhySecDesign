@@ -109,7 +109,8 @@ export function isSessionReply(body) {
 /**
  * Reads the session (story 1.3). Resolves to one of:
  * `{ kind: 'signedIn', name, accountId, role, installationName, twoStepSetupRequired? }` (`true` only,
- * story 1.11, spec 7), `{ kind: 'signedOut', installationName }`, or
+ * story 1.11, spec 7), `{ kind: 'signedOut', installationName, passwordResetByEmail? }` (a boolean, or
+ * left out when the reply has none; story 1.17, spec 8), or
  * `{ kind: 'unknown' }` when the server could not say (the "Sign-in cannot be checked" page). It is
  * read only after the set-up state has answered, so a server is there: a 404, a reply that is not
  * JSON or not the declared reply is `unknown` too, never "no server" (fail closed). The session
@@ -118,7 +119,13 @@ export function isSessionReply(body) {
 export async function readSession(fetcher = fetch, { timeoutMs = STATE_TIMEOUT_MS } = {}) {
   const body = await withTimeout((signal) => readJson(fetcher, SESSION_URL, signal), timeoutMs);
   if (body === CANNOT_CHECK || body === NO_SERVER || !isSessionReply(body)) return { kind: 'unknown' };
-  if (!body.signedIn) return { kind: 'signedOut', installationName: body.installationName };
+  if (!body.signedIn) {
+    // Story 1.17, spec 8 (D-11): whether a password reset can be sent by email, which the sign-in page's
+    // "Forgot password" follows. Carried only when it is a boolean; absent, the page treats it as unknown.
+    const signedOut = { kind: 'signedOut', installationName: body.installationName };
+    if (typeof body.passwordResetByEmail === 'boolean') signedOut.passwordResetByEmail = body.passwordResetByEmail;
+    return signedOut;
+  }
   const session = { kind: 'signedIn', name: body.name, accountId: body.accountId, role: body.role, installationName: body.installationName };
   // Story 1.11, spec 7 (D-16, D-17): the account must set up two-step verification before anything
   // else; any other value is no requirement, and the key is then left out.
