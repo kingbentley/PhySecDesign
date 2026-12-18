@@ -565,3 +565,47 @@ test("Session ended: a Cancel after the administrator was deactivated shows the 
   expect((await readResetLink(playwright, origin, reset.link)).status, "the link still reads").toBe(200);
   await expectAccessible(page);
 });
+
+// Story 1.17, spec 9 (D-28's page part): an emailed reset link, which the person can ask for while an
+// administrator's Issue is under way, never shows that the Issue was done. The Issue's request is lost
+// before it reaches the server, and the read after it is answered by the test with a waiting link that has
+// no issuer (an emailed one), as the server answers it from build 5; the no-answer line stays.
+test("Emailed link while an Issue's reply is lost (D-28): the read after no answer shows a waiting link with no issuer; the no-answer line stays, as the Issue is not shown done", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await accountThroughApi(playwright, origin, { email: emailFor("emailedadmin", testInfo), name: "Ema Admin", role: "administrator" });
+  const person = await accountThroughApi(playwright, origin, { email: emailFor("emailedperson", testInfo), name: "Emo Person", role: "standard" });
+  const DETAIL_PATH = "/api/v1/accounts/detail";
+  const DETAIL_NO_ANSWER = "Not saved: there was no answer from the server. Read this person again before trying once more.";
+  await signInThroughApi(page.context(), origin, admin);
+  await page.goto(`${origin}${USERS_PATH}/${encodeURIComponent(person.id)}`);
+  await expect(page.getByRole("heading", { name: person.name, exact: true, level: 2 })).toBeVisible();
+  const passwordSection = page.locator(".user-detail").getByRole("region", { name: "Password", exact: true });
+  const waiting = passwordSection.getByText(/^A reset link is waiting, expires /);
+  await expect(waiting).toHaveCount(0);
+
+  const issueMatcher = (url) => new URL(url).pathname === RESET_LINK_PATH;
+  const detailMatcher = (url) => new URL(url).pathname === DETAIL_PATH;
+  const issues = watchPosts(page, RESET_LINK_PATH);
+  let emailedServed = false;
+  // The Issue never reaches the server.
+  await page.route(issueMatcher, (route) => route.abort("connectionreset"));
+  // The read after it finds an emailed link waiting: no issuer.
+  await page.route(detailMatcher, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+    await route.fulfill({ response, json: { ...body, resetLink: { linkId: "E".repeat(22), expiresAt, issuedBy: null } } });
+    emailedServed = true;
+  });
+  await passwordSection.getByRole("button", { name: "Issue a reset link", exact: true }).click();
+  const line = passwordSection.getByRole("alert");
+  await expect(line).toHaveText(DETAIL_NO_ANSWER);
+  await expect.poll(() => emailedServed, { message: "the read after no answer was answered with an emailed link" }).toBe(true);
+  await expect(waiting).toBeVisible();
+  await expect(page.locator(".user-detail")).not.toHaveAttribute("aria-busy", "true");
+  await page.waitForTimeout(300);
+  await expect(line).toHaveText(DETAIL_NO_ANSWER);
+  expect(issues, "one Issue sent").toHaveLength(1);
+  await page.unroute(issueMatcher);
+  await page.unroute(detailMatcher);
+});

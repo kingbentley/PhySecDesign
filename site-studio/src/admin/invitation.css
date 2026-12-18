@@ -26,6 +26,11 @@
 .invite-copy-status{color:var(--color-success-text);font-weight:700}
 .invite-copy-status:empty{display:none}
 .invite-copy-failed{color:var(--color-danger-text)}
+/* Story 1.17, spec 9: "Email it" (.invite-email-it, sized as .invite-secondary) beside Copy link; its own
+   status line under the row. */
+.invite-email-status{color:var(--color-success-text);font-weight:700}
+.invite-email-status:empty{display:none}
+.invite-email-failed{color:var(--color-danger-text)}
 .invite-expiry{color:var(--color-text-muted)}
 /* The projects section (story 1.10, D-6): each project's name over its three choices, wrapping on a
    phone. Focused by script after a refusal naming it, with ui-focus-target's ring. */

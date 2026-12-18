@@ -3,7 +3,21 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { REFUSALS } from "../shared/refusal.ts";
-import { INVITATION_MESSAGES, INVITATION_PROJECT_ROLES, acceptOutcome, inviteOutcome, readOutcome, submitInvite } from "../src/admin/invitationClient.js";
+import {
+  EMAIL_TIMEOUT_MS,
+  INVITATION_MESSAGES,
+  INVITATION_PROJECT_ROLES,
+  acceptOutcome,
+  emailOutcome,
+  emailSentLine,
+  invitationSecretOf,
+  inviteOutcome,
+  readEmailWorking,
+  readOutcome,
+  sendInvitationEmail,
+  submitInvite,
+} from "../src/admin/invitationClient.js";
+import { SETTINGS_MESSAGES } from "../src/admin/settingsClient.js";
 
 const refusal = (code, extra = {}) => ({ error: { code, message: REFUSALS[code]?.message ?? "x", ...extra } });
 const LINK = `https://ssd.example/invite#${"A".repeat(43)}`;
@@ -165,5 +179,123 @@ describe("accept", () => {
       assert.equal(JSON.stringify(outcome).includes(typed), false);
     }
     for (const message of Object.values(INVITATION_MESSAGES)) assert.equal(message.includes(typed), false);
+  });
+});
+
+// Story 1.17, spec 9 (D-10, D-11; wording.md "Invite panel"; criteria 4, 15, 20): "Email it" beside Copy
+// link. The panel's flows run in browser-tests/email.spec.mjs and users-invite.spec.mjs.
+describe("Email it (story 1.17, spec 9)", () => {
+  const SECRET = "B".repeat(43);
+  const EMAILED_LINK = `https://ssd.example/invite#${SECRET}`;
+  const RECIPIENT = "sam@harbourside.example";
+  const headers = async () => ({ "content-type": "application/json" });
+  const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  const NO_ANSWER_LINE = "Not known whether it was sent: there was no answer. Copy the link to be sure.";
+
+  test("the panel's words are wording.md's, word for word; the key line is the Email group's own", () => {
+    assert.equal(INVITATION_MESSAGES.emailIt, "Email it");
+    assert.equal(INVITATION_MESSAGES.emailAgain, "Email it again");
+    assert.equal(INVITATION_MESSAGES.emailSending, "Sending…");
+    assert.equal(emailSentLine(RECIPIENT), `Sent to ${RECIPIENT}. You can still copy the link.`);
+    assert.equal(INVITATION_MESSAGES.emailRefused, "Not sent: the email service refused the message. Copy the link instead.");
+    assert.equal(INVITATION_MESSAGES.emailUnconfirmed, "Not known whether it was sent: the email service did not confirm it. Copy the link to be sure.");
+    assert.equal(INVITATION_MESSAGES.emailNoAnswer, NO_ANSWER_LINE);
+    assert.equal(INVITATION_MESSAGES.emailUpdating, `Not sent: ${REFUSALS.updating.message}`);
+    assert.equal(INVITATION_MESSAGES.emailLimit, `Not sent: ${REFUSALS.email_limit.message} Copy the link instead.`);
+    assert.equal(INVITATION_MESSAGES.emailOff, `Not sent: ${REFUSALS.email_off.message} Copy the link instead.`);
+    assert.equal(INVITATION_MESSAGES.emailKey, `Not sent: ${SETTINGS_MESSAGES.email.deploymentKey} Copy the link instead.`);
+  });
+
+  test("the service's three outcomes: accepted names the invited email; refused and not confirmed have their lines", () => {
+    assert.deepEqual(emailOutcome(200, { outcome: "accepted", status: 200, recipient: RECIPIENT }), { kind: "sent", message: emailSentLine(RECIPIENT) });
+    assert.deepEqual(emailOutcome(200, { outcome: "refused", status: 403, recipient: RECIPIENT }), { kind: "line", message: INVITATION_MESSAGES.emailRefused });
+    assert.deepEqual(emailOutcome(200, { outcome: "unconfirmed", status: null, recipient: RECIPIENT }), { kind: "line", message: INVITATION_MESSAGES.emailUnconfirmed });
+    // The installation object stopped during the send (build 6's note): the outcome alone, worded without an address.
+    assert.deepEqual(emailOutcome(200, { outcome: "unconfirmed", status: null, recipient: null }), { kind: "line", message: INVITATION_MESSAGES.emailUnconfirmed });
+  });
+
+  test("a success that is not the declared reply is not known to have been sent", () => {
+    for (const body of [null, {}, { outcome: "sent", status: 200, recipient: RECIPIENT }, { outcome: "accepted", status: 200, recipient: null },
+      { outcome: "accepted", status: "200", recipient: RECIPIENT }, { outcome: "refused", status: 1.5, recipient: RECIPIENT }, [], "accepted"]) {
+      assert.deepEqual(emailOutcome(200, body), { kind: "line", message: NO_ANSWER_LINE }, JSON.stringify(body));
+    }
+  });
+
+  test("the limit, email off and either deployment key refusal: \"Not sent: \", their line, and \"Copy the link instead.\"; updating its own text", () => {
+    assert.deepEqual(emailOutcome(429, refusal("email_limit")), { kind: "line", message: INVITATION_MESSAGES.emailLimit });
+    assert.deepEqual(emailOutcome(409, refusal("email_off")), { kind: "line", message: INVITATION_MESSAGES.emailOff });
+    assert.deepEqual(emailOutcome(503, refusal("deployment_key_missing")), { kind: "line", message: INVITATION_MESSAGES.emailKey });
+    assert.deepEqual(emailOutcome(503, refusal("deployment_key_mismatch")), { kind: "line", message: INVITATION_MESSAGES.emailKey });
+    assert.deepEqual(emailOutcome(503, refusal("updating")), { kind: "line", message: INVITATION_MESSAGES.emailUpdating });
+  });
+
+  test("an invitation cancelled or no longer usable meanwhile shows the refusal's own text", () => {
+    assert.deepEqual(emailOutcome(410, refusal("invitation_cancelled")), { kind: "line", message: REFUSALS.invitation_cancelled.message });
+    assert.deepEqual(emailOutcome(410, refusal("invitation_unusable")), { kind: "line", message: REFUSALS.invitation_unusable.message });
+  });
+
+  test("a lost session, a demotion and account_changed behave as the invite does", () => {
+    assert.deepEqual(emailOutcome(401, refusal("not_signed_in")), inviteOutcome(401, refusal("not_signed_in")));
+    assert.deepEqual(emailOutcome(403, refusal("access_changed")), inviteOutcome(403, refusal("access_changed")));
+    assert.deepEqual(emailOutcome(403, refusal("administrator_only")), inviteOutcome(403, refusal("administrator_only")));
+    assert.deepEqual(emailOutcome(409, refusal("account_changed")), inviteOutcome(409, refusal("account_changed")));
+  });
+
+  test("any other failure is not known to have been sent: internal_error, invalid_input, an unknown code, a 5xx without one", () => {
+    for (const [status, body] of [[500, refusal("internal_error")], [400, refusal("invalid_input", { field: "secret" })], [403, refusal("origin_refused")],
+      [409, { error: { code: "no_such_code", message: "x" } }], [502, null], [500, ""]]) {
+      assert.deepEqual(emailOutcome(status, body), { kind: "line", message: NO_ANSWER_LINE }, `${status} ${body?.error?.code}`);
+    }
+  });
+
+  test("the secret is the link's fragment", () => {
+    assert.equal(invitationSecretOf(EMAILED_LINK) === SECRET, true);
+  });
+
+  test("sends the page's account and the link's secret, nothing else, once, as JSON to the email route; its reply mapped", async () => {
+    const sent = [];
+    const fetcher = async (url, init) => {
+      sent.push({ url, method: init.method, body: JSON.parse(init.body) });
+      return json(200, { outcome: "accepted", status: 200, recipient: RECIPIENT });
+    };
+    const outcome = await sendInvitationEmail({ accountId: "page-account", secret: SECRET }, fetcher, { loadHeaders: headers });
+    assert.deepEqual(outcome, { kind: "sent", message: emailSentLine(RECIPIENT) });
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].url, "/api/v1/invitations/email");
+    assert.equal(sent[0].method, "POST");
+    assert.deepEqual(Object.keys(sent[0].body).sort(), ["accountId", "secret"]);
+    assert.equal(sent[0].body.accountId, "page-account");
+    assert.equal(sent[0].body.secret === SECRET, true, "the secret sent is the link's");
+  });
+
+  test("no answer, a body cut off or a timeout is not known to have been sent, and nothing is sent again", async () => {
+    let calls = 0;
+    const hangUp = async () => { calls += 1; throw new TypeError("reset"); };
+    assert.deepEqual(await sendInvitationEmail({ accountId: "a", secret: SECRET }, hangUp, { loadHeaders: headers }), { kind: "line", message: NO_ANSWER_LINE });
+    assert.equal(calls, 1);
+    const cut = async () => ({ status: 200, headers: new Headers(), text: async () => { throw new TypeError("cut"); } });
+    assert.deepEqual(await sendInvitationEmail({ accountId: "a", secret: SECRET }, cut, { loadHeaders: headers }), { kind: "line", message: NO_ANSWER_LINE });
+    const never = (url, init) => new Promise((resolve, reject) => init.signal.addEventListener("abort", () => reject(new Error("aborted"))));
+    assert.deepEqual(await sendInvitationEmail({ accountId: "a", secret: SECRET }, never, { loadHeaders: headers, timeoutMs: 20 }), { kind: "line", message: NO_ANSWER_LINE });
+    // Well past the server's 10 seconds for the service (D-2): a service that never answers is the server's "not confirmed".
+    assert.equal(EMAIL_TIMEOUT_MS > 10_000, true);
+  });
+
+  test("no line but the accepted one repeats the invited email, and none the secret", () => {
+    for (const outcome of [emailOutcome(200, { outcome: "refused", status: 403, recipient: RECIPIENT }), emailOutcome(410, refusal("invitation_cancelled")), emailOutcome(500, null)]) {
+      const text = JSON.stringify(outcome);
+      assert.equal(text.includes(SECRET) || text.includes(RECIPIENT), false);
+    }
+  });
+
+  test("email is working only when the settings read says so; a failed read, or one that throws, means no button (D-11)", async () => {
+    const settings = (email) => ({ kind: "settings", settings: { email } });
+    assert.equal(await readEmailWorking({ read: async () => settings({ service: "resend", working: true }) }), true);
+    assert.equal(await readEmailWorking({ read: async () => settings({ service: "resend", working: false }) }), false);
+    assert.equal(await readEmailWorking({ read: async () => settings({ service: "off", working: false }) }), false);
+    for (const kind of ["noAnswer", "failed", "signedOut", "adminOnly", "accountChanged"]) {
+      assert.equal(await readEmailWorking({ read: async () => ({ kind }) }), false, kind);
+    }
+    assert.equal(await readEmailWorking({ read: async () => { throw new Error("x"); } }), false);
   });
 });

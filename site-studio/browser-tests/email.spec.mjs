@@ -2,10 +2,11 @@ import { randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { REFUSALS } from "../shared/refusal.ts";
 import { startEmailStandIn } from "./email-stand-in.mjs";
+import { invitePanel, openInvitePanel } from "./invite-helpers.mjs";
 import { emailStandInPort, signInServers } from "./playwright.config.mjs";
 import { SECOND, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
-import { useOwnAddress } from "./test-addresses.mjs";
+import { addressFor, useOwnAddress } from "./test-addresses.mjs";
 import { emailFor as emailForSpec, expectAccessible, turnOnThroughApi as turnOnTwoStep } from "./two-step-helpers.mjs";
 
 // Settings' Email group (story 1.17, spec 7; D-11, D-14, D-16, D-18; criterion 1, supporting 3), against
@@ -843,5 +844,375 @@ test("An email with no account (criterion 16): the page shows the same text for 
   // The job runs in order: once the known account's message is there, the other was handled too.
   await expect.poll(() => standIn.messagesTo(known.email).length, { message: "the message reached the stand-in", timeout: 60_000 }).toBe(1);
   expect(standIn.messagesTo(unknown).length, "nothing for an email with no account").toBe(0);
+  await expectAccessible(page);
+});
+
+// Story 1.17, spec 9 (criteria 4, 15, 20; D-10, D-11, D-28; wording.md "Invite panel", "Users", "Activity"):
+// "Email it" in Users' invite panel, the Unused links row of an emailed link, and the new Activity entries.
+// The five tests cause 11 messages a run for each project: one test message in each of four to make email working,
+// then 2 invitation messages ("Email an invitation"), 2 ("Refused, not confirmed"), none ("Answered by the
+// test" and "Session and role", whose replies the test gives), and 3 ("Unused links and Activity": two reset messages and one
+// notice), with 2 "Forgot password" requests under that test's own address. An invitation link is a
+// secret (standing rule 14): read from the page into a variable, compared as a boolean, never printed.
+const EMAIL_INVITATION = "/api/v1/invitations/email";
+const USERS_PAGE = "/administration/users";
+const ACTIVITY_PAGE = "/administration/activity";
+const EMAIL_IT = "Email it";
+const EMAIL_AGAIN = "Email it again";
+const SENDING = "Sending…";
+const sentTo = (email) => `Sent to ${email}. You can still copy the link.`;
+const INVITE_REFUSED = "Not sent: the email service refused the message. Copy the link instead.";
+const INVITE_UNCONFIRMED = "Not known whether it was sent: the email service did not confirm it. Copy the link to be sure.";
+const INVITE_NO_ANSWER = "Not known whether it was sent: there was no answer. Copy the link to be sure.";
+const COPY_RESULT = /^(Copied|Select the link and copy it\.)$/;
+const emailButton = (page) => invitePanel(page).getByRole("button", { name: /^(Email it|Email it again|Sending…)$/ });
+const copyLinkButton = (page) => invitePanel(page).getByRole("button", { name: "Copy link", exact: true });
+const emailStatus = (page) => invitePanel(page).getByTestId("invite-email-status");
+const copyStatus = (page) => invitePanel(page).getByTestId("invite-copy-status");
+const linkFieldFor = (page, name) => invitePanel(page).getByLabel(`Invitation link for ${name}`);
+
+/** Opens Users as this file's administrator, its requests counted under this test's own address. */
+async function openUsersPage(page, testInfo) {
+  await useOwnAddress(page, testInfo);
+  await page.context().addCookies(owner.cookies);
+  await page.goto(`${server(testInfo).origin}${USERS_PAGE}`);
+  await expect(page.getByTestId("account-name")).toHaveText(owner.name);
+}
+
+/** Invites `invitee` through the panel (open or opened here) and waits for the link; answers the link, never printed. */
+async function inviteInPanel(page, invitee) {
+  if (!(await invitePanel(page).isVisible())) await openInvitePanel(page);
+  await invitePanel(page).getByLabel("Email").fill(invitee.email);
+  await invitePanel(page).getByLabel("Name", { exact: true }).fill(invitee.name);
+  await invitePanel(page).getByRole("button", { name: "Create invitation" }).click();
+  const field = linkFieldFor(page, invitee.name);
+  await expect(field).toBeVisible();
+  return field.inputValue();
+}
+
+/** The invitation link in the last message the stand-in received for `recipient`, or null. Never printed. */
+function invitationLinkIn(recipient) {
+  const message = standIn.messagesTo(recipient).at(-1);
+  return typeof message?.body?.text === "string" ? (message.body.text.match(/https?:\/\/\S+\/invite#[A-Za-z0-9_-]+/)?.[0] ?? null) : null;
+}
+
+/** The link shown stays on screen, whole and selectable, and Copy link still answers. Booleans only. */
+async function linkStillOffered(page, name, link) {
+  const field = linkFieldFor(page, name);
+  await expect(field).toBeVisible();
+  expect((await field.inputValue()) === link, "the link shown is unchanged").toBe(true);
+  await copyLinkButton(page).click();
+  await expect(copyStatus(page)).toHaveText(COPY_RESULT);
+}
+
+test("Email an invitation (criterion 4): with email working, the panel offers Email it beside Copy link; the message the stand-in receives holds the link shown and opens the invitation; Sent to ‹email›; while sending only the button is held and the link still copies; Email it again sends a second message; axe; shared classes", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  await turnOn(origin, testInfo, { label: "invite" });
+  await makeWorking(origin);
+  const { installationName } = (await readSettings(origin)).installation;
+  const invitee = { email: emailFor("emailed", testInfo), name: nameFor("emailed", testInfo) };
+  const sends = watchRequests(page, EMAIL_INVITATION);
+  await openUsersPage(page, testInfo);
+  const link = await inviteInPanel(page, invitee);
+  await expect(emailButton(page)).toHaveText(EMAIL_IT);
+  await expect(emailStatus(page)).toHaveText("");
+  if (testInfo.project.name === "chromium") {
+    await expectSharedClasses(page);
+    // Beside Copy link, after it in the keyboard order.
+    await copyLinkButton(page).focus();
+    await page.keyboard.press("Tab");
+    await expect(emailButton(page)).toBeFocused();
+  }
+  await expectAccessible(page, ".invite-panel");
+
+  await emailButton(page).click();
+  await expect(emailStatus(page)).toHaveText(sentTo(invitee.email));
+  await expect(emailButton(page)).toHaveText(EMAIL_AGAIN);
+  expect(sends).toHaveLength(1);
+  expect(Object.keys(sends[0]).sort()).toEqual(["accountId", "secret"]);
+  expect(sends[0].accountId).toBe(owner.accountId);
+  expect(sends[0].secret === new URL(link).hash.slice(1), "the secret sent is the shown link's").toBe(true);
+  expect(standIn.messagesTo(invitee.email), "one message at the stand-in").toHaveLength(1);
+  const message = standIn.messagesTo(invitee.email)[0];
+  expect(message.body.to).toEqual([invitee.email]);
+  expect(message.body.subject).toBe(`${owner.name} invited you to ${installationName}`);
+  expect(invitationLinkIn(invitee.email) === link, "the message's link is the link shown").toBe(true);
+  await linkStillOffered(page, invitee.name, link);
+  // The two status lines are apart: a copy leaves the email line as it was.
+  await expect(emailStatus(page)).toHaveText(sentTo(invitee.email));
+  const copied = await copyStatus(page).textContent();
+  await expectAccessible(page, ".invite-panel");
+
+  // Again, held at the stand-in: only the button is held; the link stays and copies; a second press sends nothing.
+  standIn.answer(invitee.email, { hold: true });
+  try {
+    await emailButton(page).click();
+    await expect(emailButton(page)).toHaveText(SENDING);
+    // An Email it press after a Copy leaves the copy line's result.
+    await expect(copyStatus(page)).toHaveText(copied);
+    await expect(emailButton(page)).toHaveAttribute("aria-disabled", "true");
+    await expect.poll(() => standIn.messagesTo(invitee.email).length, { message: "the second message reached the stand-in" }).toBe(2);
+    await emailButton(page).click({ force: true });
+    await linkStillOffered(page, invitee.name, link);
+    standIn.release(invitee.email);
+    await expect(emailStatus(page)).toHaveText(sentTo(invitee.email));
+  } finally {
+    standIn.answer(invitee.email, {});
+    standIn.release(invitee.email);
+  }
+  await expect(emailButton(page)).toHaveText(EMAIL_AGAIN);
+  await expect(emailButton(page)).not.toHaveAttribute("aria-disabled", /.*/);
+  expect(sends, "two presses sent, the press while sending none").toHaveLength(2);
+  expect(standIn.messagesTo(invitee.email), "two messages").toHaveLength(2);
+  expect(invitationLinkIn(invitee.email) === link, "the second message's link is the link shown").toBe(true);
+
+  // The message's link opens the invitation.
+  const opened = new URL(invitationLinkIn(invitee.email));
+  await page.goto(`${origin}${opened.pathname}${opened.hash}`);
+  await expect(page.getByRole("heading", { name: `Join ${installationName}` })).toBeVisible();
+});
+
+test("Refused, not confirmed, cancelled meanwhile (criterion 15): the stand-in refuses, then never answers: each line, the button kept, the link still copies; an invitation cancelled from Users meanwhile reads invitation_cancelled's text and sends nothing", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  await turnOn(origin, testInfo, { label: "refusedinvite" });
+  await makeWorking(origin);
+  const invitee = { email: emailFor("refusedinvite", testInfo), name: nameFor("refusedinvite", testInfo) };
+  await openUsersPage(page, testInfo);
+  const link = await inviteInPanel(page, invitee);
+  try {
+    standIn.answer(invitee.email, { status: 422, body: JSON.stringify({ name: "validation_error", message: "refused" }) });
+    await emailButton(page).click();
+    await expect(emailStatus(page)).toHaveText(INVITE_REFUSED);
+    await expect(emailButton(page)).toHaveText(EMAIL_IT);
+    expect(standIn.messagesTo(invitee.email)).toHaveLength(1);
+    await linkStillOffered(page, invitee.name, link);
+    await expectAccessible(page, ".invite-panel");
+
+    standIn.answer(invitee.email, { hang: true });
+    const started = Date.now();
+    await emailButton(page).click();
+    await expect(emailButton(page)).toHaveText(SENDING);
+    await linkStillOffered(page, invitee.name, link);
+    await expect(emailStatus(page)).toHaveText(INVITE_UNCONFIRMED, { timeout: 30_000 });
+    expect(Date.now() - started, "the line came after the server's limit").toBeGreaterThanOrEqual(9_000);
+    await expect(emailButton(page)).toHaveText(EMAIL_IT);
+    expect(standIn.messagesTo(invitee.email)).toHaveLength(2);
+  } finally {
+    standIn.answer(invitee.email, {});
+  }
+
+  // Cancelled from Users (through the route, as another session would) while the panel is open.
+  const { invitations } = await (await owner.api.get(`${origin}/api/v1/accounts`, { headers: APP })).json();
+  const { linkId } = invitations.find((entry) => entry.email === invitee.email);
+  const cancelled = await owner.api.post(`${origin}/api/v1/invitations/cancel`, { headers: { origin, ...APP }, data: { accountId: owner.accountId, linkId } });
+  expect(cancelled.status(), "cancelling through the API").toBe(200);
+  await emailButton(page).click();
+  await expect(emailStatus(page)).toHaveText(REFUSALS.invitation_cancelled.message);
+  expect(standIn.messagesTo(invitee.email), "nothing sent for a cancelled invitation").toHaveLength(2);
+  await expect(linkFieldFor(page, invitee.name)).toBeVisible();
+});
+
+test("Answered by the test (criterion 20): over the limit, either deployment key refusal, email off meanwhile, no answer, internal_error and updating each read their line with the link still offered; account_changed reads the invite's line and the session is read; a reply after Invite another person or after Close is dropped", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  await turnOn(origin, testInfo, { label: "answered" });
+  await makeWorking(origin);
+  const invitee = { email: emailFor("answered", testInfo), name: nameFor("answered", testInfo) };
+  await openUsersPage(page, testInfo);
+  const link = await inviteInPanel(page, invitee);
+  const refusal = (code) => (route) => route.fulfill(jsonReply({ error: { code, message: REFUSALS[code].message } }, REFUSALS[code].status));
+  for (const [answer, expected] of [
+    [refusal("email_limit"), `Not sent: ${REFUSALS.email_limit.message} Copy the link instead.`],
+    [refusal("deployment_key_missing"), `Not sent: ${KEY_LINE} Copy the link instead.`],
+    [refusal("deployment_key_mismatch"), `Not sent: ${KEY_LINE} Copy the link instead.`],
+    [refusal("email_off"), `Not sent: ${REFUSALS.email_off.message} Copy the link instead.`],
+    [refusal("updating"), `Not sent: ${REFUSALS.updating.message}`],
+    [refusal("internal_error"), INVITE_NO_ANSWER],
+    [(route) => route.abort("connectionreset"), INVITE_NO_ANSWER],
+    [(route) => route.fulfill(jsonReply({ outcome: "unconfirmed", status: null, recipient: null })), INVITE_UNCONFIRMED],
+  ]) {
+    await page.route(isPath(EMAIL_INVITATION), answer);
+    await emailButton(page).click();
+    await expect(emailStatus(page)).toHaveText(expected);
+    await expect(emailButton(page)).toHaveText(EMAIL_IT);
+    await page.unroute(isPath(EMAIL_INVITATION));
+    await linkStillOffered(page, invitee.name, link);
+  }
+  await expectAccessible(page, ".invite-panel");
+
+  // account_changed: the invite's line, and the session read.
+  const sessionReads = watchRequests(page, "/api/v1/session", "GET");
+  await page.route(isPath(EMAIL_INVITATION), refusal("account_changed"));
+  await emailButton(page).click();
+  await expect(emailStatus(page)).toHaveText(`Not saved: ${REFUSALS.account_changed.message}`);
+  await expect.poll(() => sessionReads.length, { message: "the session read" }).toBeGreaterThanOrEqual(1);
+  await page.unroute(isPath(EMAIL_INVITATION));
+
+  /** Holds the next "Email it" reply until `release()`, then answers it as accepted; `answered` tells when it went. */
+  async function holdNextReply() {
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    const state = { answered: false };
+    await page.route(isPath(EMAIL_INVITATION), async (route) => {
+      await held;
+      await route.fulfill(jsonReply({ outcome: "accepted", status: 200, recipient: invitee.email }));
+      state.answered = true;
+    });
+    return { release, state };
+  }
+
+  // After "Invite another person": the form, and no line of the earlier link anywhere.
+  const another = await holdNextReply();
+  await emailButton(page).click();
+  await expect(emailButton(page)).toHaveText(SENDING);
+  await invitePanel(page).getByRole("button", { name: "Invite another person" }).click();
+  await expect(invitePanel(page).getByLabel("Email")).toBeFocused();
+  another.release();
+  await expect.poll(() => another.state.answered, { message: "the held reply was answered" }).toBe(true);
+  await page.waitForTimeout(300);
+  await expect(invitePanel(page).getByText(sentTo(invitee.email))).toHaveCount(0);
+  await expect(emailStatus(page)).toHaveCount(0);
+  await expect(invitePanel(page).getByLabel("Email")).toHaveValue("");
+  await page.unroute(isPath(EMAIL_INVITATION));
+
+  // After Close: no panel, and nothing shown on the page.
+  const second = { email: emailFor("answeredclose", testInfo), name: nameFor("answeredclose", testInfo) };
+  await inviteInPanel(page, second);
+  const closed = await holdNextReply();
+  await emailButton(page).click();
+  await expect(emailButton(page)).toHaveText(SENDING);
+  await invitePanel(page).getByRole("button", { name: "Close" }).click();
+  await expect(invitePanel(page)).toHaveCount(0);
+  closed.release();
+  await expect.poll(() => closed.state.answered, { message: "the held reply was answered" }).toBe(true);
+  await page.waitForTimeout(300);
+  await expect(page.getByText(/^Sent to /)).toHaveCount(0);
+  await expect(invitePanel(page)).toHaveCount(0);
+  await page.unroute(isPath(EMAIL_INVITATION));
+});
+
+test("Session and role, answered by the test: Email it refused not_signed_in with the session live reads the renewed-meanwhile line, the link still offered; administrator_only brings the session read and the panel stays (the role did not drop); not_signed_in with the session ended opens the session-ended dialog over the panel, the link kept. No message is sent", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  const RENEWED = "That did not go through because your session was renewed meanwhile. Try again.";
+  // Email is off on the server; the panel's settings read is answered as working, so the button shows
+  // and every "Email it" reply is the test's: nothing reaches the stand-in.
+  await page.route(isPath(SETTINGS_READ), async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const response = await route.fetch();
+    const body = await response.json();
+    return route.fulfill({ response, json: { ...body, email: { ...body.email, working: true } } });
+  });
+  const invitee = { email: emailFor("sessionrole", testInfo), name: nameFor("sessionrole", testInfo) };
+  await openUsersPage(page, testInfo);
+  const link = await inviteInPanel(page, invitee);
+  await expect(emailButton(page)).toHaveText(EMAIL_IT);
+  const refusal = (code) => (route) => route.fulfill(jsonReply({ error: { code, message: REFUSALS[code].message } }, REFUSALS[code].status));
+
+  // not_signed_in with the session still live: the renewed-meanwhile line, the link still offered.
+  await page.route(isPath(EMAIL_INVITATION), refusal("not_signed_in"));
+  await emailButton(page).click();
+  await expect(emailStatus(page)).toHaveText(RENEWED);
+  await expect(emailButton(page)).toHaveText(EMAIL_IT);
+  await page.unroute(isPath(EMAIL_INVITATION));
+  await linkStillOffered(page, invitee.name, link);
+
+  // administrator_only: the session is read; the role did not really drop, so the panel and link stay.
+  const sessionReads = watchRequests(page, "/api/v1/session", "GET");
+  await page.route(isPath(EMAIL_INVITATION), refusal("administrator_only"));
+  await emailButton(page).click();
+  await expect.poll(() => sessionReads.length, { message: "the session read after administrator_only" }).toBeGreaterThanOrEqual(1);
+  await expect(emailButton(page)).toHaveText(EMAIL_IT);
+  await page.unroute(isPath(EMAIL_INVITATION));
+  await page.waitForLoadState("networkidle");
+  await expect(invitePanel(page)).toBeVisible();
+  await linkStillOffered(page, invitee.name, link);
+
+  // not_signed_in with the session ended (the session read answered signed out): the session-ended dialog over the panel, the link kept.
+  const { installationName } = (await readSettings(origin)).installation;
+  await page.route(isPath(EMAIL_INVITATION), refusal("not_signed_in"));
+  await page.route(isPath("/api/v1/session"), (route) => (route.request().method() === "GET"
+    ? route.fulfill(jsonReply({ signedIn: false, installationName, passwordResetByEmail: false }))
+    : route.continue()));
+  await emailButton(page).click();
+  await expect(page.getByRole("dialog", { name: "Your session has ended" })).toBeVisible();
+  // By its id: the dialog may hide the panel from the accessibility tree.
+  await expect(page.locator("#invite-link")).toHaveCount(1);
+  expect((await page.locator("#invite-link").inputValue()) === link, "the link is kept under the dialog").toBe(true);
+  await page.unroute(isPath(EMAIL_INVITATION));
+  await page.unroute(isPath("/api/v1/session"));
+  await page.unroute(isPath(SETTINGS_READ));
+});
+
+test("Unused links and Activity: an emailed reset link reads Issued by \"Forgot password\" and Cancel cancels it; Activity shows the new entries' Who, What and Detail: the settings changes, Reset link emailed by the network address, Reset notice not sent, and a reset with an emailed link (D-28's page part in users-links.spec.mjs)", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const person = await accountWithTwoStep(playwright, origin, testInfo, "unusedemailed");
+  const { sender } = await turnOn(origin, testInfo, { label: "unusedemailed" });
+  await makeWorking(origin);
+  const address = addressFor(testInfo);
+  const addressKey = address.replace(/::1$/, "::/64");
+  const forgot = await playwright.request.newContext({ ignoreHTTPSErrors: true, extraHTTPHeaders: { "CF-Connecting-IP": address } });
+  /** "Forgot password" for the person, under this test's own address; waits for the message number `count`. */
+  async function askForReset(count) {
+    const reply = await forgot.post(`${origin}${FORGOT_PATH}`, { headers: { origin, ...APP }, data: { email: person.email } });
+    expect(reply.status(), "Forgot password through the API").toBe(200);
+    await expect.poll(() => standIn.messagesTo(person.email).length, { message: "the reset message reached the stand-in", timeout: 60_000 }).toBe(count);
+  }
+  try {
+    await askForReset(1);
+    const emailed = resetLinkIn(origin, person.email);
+    expect(emailed !== null, "the message holds a reset link").toBe(true);
+
+    // Unused links: the emailed link's row, issued by "Forgot password"; Cancel cancels it.
+    await openUsersPage(page, testInfo);
+    const links = page.getByRole("region", { name: "Unused links", exact: true });
+    const row = links.locator("tbody tr").filter({ hasText: `(${person.email})` });
+    await expect(row).toHaveCount(1);
+    await expect(row.locator("th")).toHaveText("Password reset");
+    await expect(row.locator("td").nth(1)).toHaveText("Forgot password");
+    if (testInfo.project.name === "chromium") await expectSharedClasses(page);
+    await links.getByRole("button", { name: `Cancel the password reset for ${person.name}`, exact: true }).click();
+    await expect(links.locator(".users-links-status")).toHaveText("Cancelled. The link no longer works.");
+    await expect(row).toHaveCount(0);
+    const read = await forgot.post(`${origin}/api/v1/reset-links/read`, { headers: { origin, ...APP }, data: { secret: new URL(emailed).hash.slice(1) } });
+    expect((await read.json())?.error?.code, "the emailed link refuses once cancelled").toBe("reset_link_cancelled");
+
+    // An administrator's issue whose notice the stand-in refuses: one Reset notice not sent.
+    standIn.answer(person.email, { status: 422, body: JSON.stringify({ name: "validation_error", message: "refused" }) });
+    const { accounts } = await (await owner.api.get(`${origin}/api/v1/accounts`, { headers: APP })).json();
+    const { id } = accounts.find((account) => account.email === person.email);
+    const issued = await owner.api.post(`${origin}/api/v1/accounts/reset-link`, { headers: { origin, ...APP }, data: { accountId: owner.accountId, userId: id } });
+    expect(issued.status(), "issuing a reset link through the API").toBe(200);
+    await expect.poll(() => standIn.messagesTo(person.email).length, { message: "the notice reached the stand-in", timeout: 60_000 }).toBe(2);
+    standIn.answer(person.email, {});
+
+    // A second emailed link, used: a password reset with an emailed link.
+    await askForReset(3);
+    const second = resetLinkIn(origin, person.email);
+    expect(second !== null, "the second message holds a reset link").toBe(true);
+    const used = await forgot.post(`${origin}/api/v1/reset-links/use`, { headers: { origin, ...APP }, data: { secret: new URL(second).hash.slice(1), password: NEW_PASSWORD } });
+    expect(used.status(), "using the emailed link through the API").toBe(200);
+  } finally {
+    standIn.answer(person.email, {});
+    await forgot.dispose();
+  }
+
+  // Activity: each new entry's Who, What and Detail.
+  await page.goto(`${origin}${ACTIVITY_PAGE}`);
+  const table = page.getByRole("table", { name: "Activity on this installation, newest first" });
+  await expect(table.locator("tbody tr").first()).toBeVisible();
+  const entries = await table.locator("tbody tr").evaluateAll((rows) => rows.map((row) => {
+    const cells = row.querySelectorAll("td");
+    return {
+      who: cells[1]?.textContent.trim() ?? "",
+      what: cells[2]?.querySelector(".activity-what")?.textContent.trim() ?? "",
+      detail: cells[3]?.textContent.trim() ?? "",
+    };
+  }));
+  const has = (who, what, detail) => entries.some((entry) => entry.who === who && entry.what === what && (detail instanceof RegExp ? detail.test(entry.detail) : entry.detail === detail));
+  expect(has(owner.name, "Setting changed", "Email service: from Off to Resend."), "Setting changed: the service").toBe(true);
+  expect(has(owner.name, "Setting changed", `Sender address: from None to ${sender}.`), "Setting changed: the sender").toBe(true);
+  expect(has(owner.name, "Secret setting changed", "Email service key saved."), "Secret setting changed").toBe(true);
+  expect(has(addressKey, "Reset link emailed", /^Asked for on the sign-in page\. ?Expires .+\.$/), "Reset link emailed, by this test's network address").toBe(true);
+  expect(has(owner.name, "Reset notice not sent", "The email telling the account's owner that an administrator issued a reset link was not sent or not confirmed."), "Reset notice not sent").toBe(true);
+  expect(has("Holder of a reset link", "Password reset with a reset link", new RegExp(`^Account: ${escaped(person.name)} \\(${escaped(person.email)}\\)\\. ?Used an emailed reset link\\. ?Every session ended\\.`)), "Password reset with an emailed link").toBe(true);
   await expectAccessible(page);
 });

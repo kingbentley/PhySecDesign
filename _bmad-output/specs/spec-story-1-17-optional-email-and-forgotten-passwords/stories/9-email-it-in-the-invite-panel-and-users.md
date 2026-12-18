@@ -2,7 +2,7 @@
 title: 'Story 1.17, spec 9: "Email it" in the invite panel, and Users'
 type: 'feature'
 created: '2026-12-17'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '2c4c7e0'
 story_key: '1-17-optional-email-and-forgotten-passwords'
@@ -58,10 +58,10 @@ context:
 
 ## Tasks & Acceptance
 
-- [ ] Tests first, run failing.
-- [ ] The code above.
-- [ ] Extend `tests/invitation-client.test.mjs`, `tests/users-client.test.mjs`.
-- [ ] `npm run typecheck`, `npm test`, `npm run build`; `email`, `users-invite`, `users-links` browser files in both projects.
+- [x] Tests first, run failing.
+- [x] The code above.
+- [x] Extend `tests/invitation-client.test.mjs`, `tests/users-client.test.mjs`.
+- [x] `npm run typecheck`, `npm test`, `npm run build`; `email`, `users-invite`, `users-links` browser files in both projects.
 
 **Acceptance:** every row of the matrix passes; earlier tests pass unchanged, or each change is listed with its reason in the build record.
 
@@ -89,3 +89,41 @@ context:
 - `email.spec.mjs` now has 13 tests and causes about 10 messages a run for each project: keep the file under 100 an hour. Its "Forgot password" tests use `useOwnAddress` and make at most 2 requests an address a run.
 - Helpers there to reuse: `accountWithTwoStep` (an invited standard account with two-step verification on), `makeWorking(origin)` (a test message through the API) and `resetLinkIn(origin, recipient)` (the reset link in the stand-in's last message, never printed).
 - The Users page's "Issued by: Forgot password" for an emailed link can start from the set-up of the test "Forgot password to a new password".
+
+## Review Triage Log
+
+Reviewers, each on `opus` at medium effort: Blind Hunter (B), Edge Case Hunter (E), Verification Gap (V), and a reader for the link and other secrets only (S). The diff reviewed was taken against `b2c2d4b`.
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| B1, E1 | `emailLink` has no `catch`: a rejecting `onSessionLost` leaves no line and an unhandled rejection | low | The invite form's own submit (`InvitePanel.jsx`, about 165–172) has the same `try`/`finally` without `catch`; the page's `onSessionLost` was not shown to reject. The spec asks that these replies behave as the invite does | rejected (low, unlikely; adds a branch) |
+| B2, E3 | An accepted reply with a null recipient reads "no answer" | false | Build 6's note: `recipient` is null only when the object stopped during the send, and the outcome is then `unconfirmed`, which has its own line | rejected |
+| B3, S-L4 | `invitationSecretOf` returns the whole link when it has no `#` | false | A link reaches the panel only through `inviteOutcome`, which accepts it only when it ends in `/invite#` and 43 characters; even so it would go only in the same route's body | rejected |
+| B4 | The settings read ignores a lost session or demotion | false | The spec: "A failed read means no button". The next press meets the session's refusal and behaves as the invite does | rejected |
+| B5 | Copy's status line sits after "Email it" in the row | low | True of the markup; moving it would shift "Email it" each time a copy result shows. Cosmetic | rejected |
+| B6 | No test that the two status lines are independent | low | No assertion of the email line after a copy, or of the copy line after a send | patch (test) |
+| B7, V1 | "Email it"'s `not_signed_in` and `administrator_only` replies are untested in the panel | medium | The unit test compares only `emailOutcome` with `inviteOutcome`; only `account_changed` is routed in the browser, so dropping the `signedOut` branch or `adminOnly` from `onAccountChanged`'s condition would pass | patch (test) |
+| B8 | `account_changed` and `administrator_only` read "Not saved: …" after a send | low | `wording.md` has no "Not sent" line for them and allows no new text; the spec says they behave as the invite does, so the invite's lines are reused. Raised for the orchestrator | rejected (raised) |
+| B9 | `landedCheck`'s positive case (an administrator's link after a lost Issue) has no new test | false | Covered by the existing `user-detail-security.spec.mjs` "No answer on Issue, landed", which passed on the final tree in both projects | rejected |
+| B10 | The user detail's waiting line does not say an emailed link was asked for | low | No such line in `wording.md`; D-28's page part asks only that an emailed link never shows an Issue done. Raised for the orchestrator | rejected (raised) |
+| B11 | A whole settings read for one boolean | false | The spec: "The panel learns whether email is working from the settings read" | rejected |
+| B12 | The reviewed diff leaves out the spec file | false | By design: the diff is the code under review | rejected |
+| E2 | `two_step_setup_required`, `invalid_input`, `origin_refused` read "Not known whether it was sent" | false | `wording.md`: "No answer from this installation, or any other failure" takes that line | rejected |
+| E4 | Email turning on while the link is shown never brings the button | false | The spec: the read is "made when a link is shown" | rejected |
+| E5 | An Issue that landed and was then replaced by an emailed link is not shown done | low | D-28 (a)'s ruled trade-off: the no-answer line, which says to read the person again, stays | rejected |
+| V2 | None of the browser tests had run when reviewed | true | The machine had no memory for the test servers; see the Build Record | checks |
+| V3 | After Close or "Invite another person", the "reply ignored" assertions pass with or without the `live` guard | low | The unmounted part shows nothing either way; the guard has no visible effect to assert | rejected |
+| S-L1 | A demotion, lost session or two-step set-up closes the panel and the link with it | false | Existing, ruled behaviour (D-9, story 1.10's D-17 (a)), unchanged here | rejected |
+| S-L2 | Close or "Invite another person" does not cancel a send under way, so the message may still go | low | The message goes to the invitation's own email, as pressed; nothing reaches the page. D-10 forbids emailing after the panel closed, which a press before closing does not do | rejected (reported) |
+| S-L3 | CI keeps traces and reports of failed runs for 14 days, which can hold generated links | pre-existing | Already deferred after build 8 (its finding 21, with build 7's line on test keys) | defer (already recorded) |
+
+## Build Record (2026-12-18)
+
+- **Base:** `b2c2d4b` on `story/1.17`, branch `claude/story-1-17-build-9-852c0e`. The frontmatter's `baseline_commit` stays the spec's own base; the review diff was taken against `b2c2d4b`. The step-03 subagent ran on `opus` at its usual effort (the brief: this build handles an invitation's link) and made the review fixes in one round. Every reviewer ran on `opus` at medium effort. `sprint-status.yaml` and `deferred-work.md` were not changed (the brief's rule). No server or `shared/` file changed.
+- **Tests first:** the new unit tests failed on the missing exports and on `issuedBy` being undefined. The three new `users-invite` and `users-links` tests failed on a build of the old code in chromium: "Email off" (no settings read), "Copy result order" (the older "Copied" shown) and the D-28 test (the no-answer line cleared). The browser servers serve `dist`, so the old code was built for that run and the new code built again after. The new `email.spec.mjs` tests were not run on the old code, to spare the stand-in's messages.
+- **How the panel learns email is working:** `readEmailWorking` reads the settings when a link is shown; only `email.working === true` shows "Email it"; any other answer, a failed read included, shows none.
+- **Late replies and older copies:** both "Invite another person" and Close unmount the link's part, which clears its `live` flag: a reply after that changes nothing on the page, while the session reads after `not_signed_in`, `administrator_only` and `account_changed` still run, as the invite's do. Each Copy press takes a number; a result whose number is not the latest, or that comes after the part unmounted, is dropped (deferred row 1375, this panel only).
+- **Earlier tests changed:** none; only additions. One new test was corrected after the first chromium run: "Email off" in `users-invite.spec.mjs` removed its route while the routed settings read was still being answered (`waitForLoadState("networkidle")` returns at once once the page has been idle), so the read failed intermittently with "Route is already handled". It now waits until the read has been answered.
+- **Matrix rows and tests:** Email an invitation (4): `email` "Email an invitation". Email off: `users-invite` "Email off (story 1.17, spec 9)". Refused, no answer (15): `email` "Refused, not confirmed, cancelled meanwhile". Our own server does not answer; updating: `email` "Answered by the test". Over the limit, key, off meanwhile (20): the same test. Cancelled from Users meanwhile: `email` "Refused, not confirmed, cancelled meanwhile". Again: `email` "Email an invitation" (two presses, two messages; a press while sending sends nothing). Unused links and Activity: `email` "Unused links and Activity". Also: lost session and demotion, `email` "Session and role, answered by the test"; D-28's page part, `users-links` "Emailed link while an Issue's reply is lost"; deferred row 1375, `users-invite` "Copy result order".
+- **Messages:** `email.spec.mjs` now causes about 21 messages a run for each project, 11 of them this build's, and 2 "Forgot password" requests under the new test's own address.
+- **Checks (final tree):** `npm run typecheck` passed; `npm test` 1324 of 1324; `npm run build` passed. Chromium, the three files together: 45 of 46 (the "Email off" fault above), then `users-invite.spec.mjs` alone 14 of 14 after the fix. Webkit-iphone, the three files together after the fix: 46 of 46 (4.4 min). `email.spec.mjs` alone twice more in each project: 18 of 18 each time (three runs per project in all). `user-detail-security.spec.mjs` "No answer on Issue, landed": passed in both projects. `npm run test:server` was not run: nothing it covers changed.
