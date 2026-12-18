@@ -34,6 +34,9 @@ const FILES = {
   "recover.spec.mjs": 10,
   // Story 1.14, spec 4: the Activity page (its failed sign-ins, made from a context of their own).
   "activity.spec.mjs": 11,
+  // Story 1.17, spec 7: the Email group; builds 8 and 9 add its "Forgot password" requests, counted per
+  // address (10 an hour), so every request of the file is counted under its own address.
+  "email.spec.mjs": 12,
 };
 
 /** This test's own address: `fd00:<file>:<repeat>:<line>::1`, distinct per file, test and repeat. */

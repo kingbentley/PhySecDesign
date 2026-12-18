@@ -5,8 +5,12 @@ import {
   isStrictPublicAddress, isValidMapsKey, largestUnit, normaliseMapsKey, normalisePublicAddress, sessionIdleMinutesField, toMinutes,
 } from '../../shared/settings.ts';
 import { installationNameField } from '../../shared/setup.ts';
+import { EMAIL_SERVICE_CHOICES, EMAIL_SERVICE_NAMES, emailSenderField, emailServiceKeyField } from '../../shared/email.ts';
 import { REFUSALS } from '../../shared/refusal.ts';
-import { SETTINGS_MESSAGES as TEXT, notSaved, readSettings, savedKeyText, sendSettingsSave } from './settingsClient.js';
+import {
+  SETTINGS_MESSAGES as TEXT, emailChangeSentence, emailFailureLine, emailStateLine, emailTestLine, notSaved, notSent, readSettings,
+  savedKeyText, sendEmailTest, sendSettingsSave,
+} from './settingsClient.js';
 import { linkExpiryText } from './usersClient.js';
 import './settings.css';
 
@@ -25,7 +29,7 @@ import './settings.css';
 // version. A save lost to an ended session reads "Not saved: " and the refusal's message, and that
 // line stays through the read after the same account signs back in.
 //
-// Three groups, Installation, Sign-in and Maps, each its own form with its own Save and its own status
+// Four groups, Installation, Sign-in, Email (story 1.17) and Maps, each its own form with its own Save and its own status
 // line (`role="status"`), each sending only its own save with its own version (D-2, D-14; never one
 // Save for the page). Each form checks shared/settings.ts' bounds before sending (D-13; the one copy
 // of the bounds): a field out of bounds shows its sentence (`aria-describedby`, `aria-invalid`),
@@ -52,6 +56,21 @@ import './settings.css';
 // key or Replace key, and Remove key with its dialog. The key is held only in this component's
 // state: never in pending input or any browser storage. The field is emptied once a save is sent,
 // whatever its answer; a key the page refuses before sending stays in the field.
+//
+// The Email group (story 1.17, spec 7; D-11, D-14, D-16, D-17; criterion 1), between Sign-in and Maps,
+// built as the Maps group is: the lead, the group's state (off, not in use yet, or working) and its last
+// failure, the service (Off, Resend or Postmark), and, unless Off is chosen, the sender, the saved key's
+// state, the key field with the notice beside it. The key field is the map key's: `type="password"`,
+// `autocomplete="new-password"`, held only in this component's state, never in pending input or any
+// browser storage, emptied once a save is sent, whatever its answer; a key refused before sending stays.
+// The page's checks are shared/email.ts' own; a key is needed on the first save and for another service
+// than the saved one. Either deployment key refusal reads the group's own line. "Send a test message"
+// is shown only while the group is saved as on: with unsaved changes it is held, its reason beside it;
+// it is held while the group's save is on its way, and Save while a test is. After a test the group's
+// state is the one its reply holds (read again when the reply holds none: after a stop, or a key
+// refusal), never worked out from "accepted"; the fields, the values as stored and the version stay as
+// they were, so a group changed by someone else meanwhile still makes the next save stale. The service's
+// words are drawn as text.
 
 /** A whole number as typed: digits only, spaces around it allowed. */
 const WHOLE = /^\d+$/;
@@ -60,19 +79,27 @@ const WHOLE = /^\d+$/;
 const PAGE_FIELD = {
   installationName: 'name', publicAddress: 'address', sessionIdleMinutes: 'periodN', invitationDays: 'invitation',
   requireTwoStep: 'require', standardUsersCreate: 'creation', googleMapsKey: 'key',
+  service: 'service', sender: 'sender', key: 'serviceKey',
 };
 
-/** Each field's bounds sentence (wording.md); `require` and `creation` have none. */
+/** Each field's bounds sentence (wording.md); `require`, `creation` and `service` have none. */
 const BOUNDS = {
   name: TEXT.installation.nameBounds,
   address: TEXT.installation.addressBounds,
   periodN: TEXT.signIn.periodBounds,
   invitation: TEXT.signIn.invitationBounds,
   key: TEXT.maps.keyBounds,
+  sender: TEXT.email.senderBounds,
+  serviceKey: TEXT.email.keyBounds,
 };
 
 /** Each group's fields, in its order, for focus on the first field out of bounds. */
-const FIELD_ORDER = { installation: ['name', 'address'], signIn: ['periodN', 'invitation', 'require', 'creation'], maps: ['key'] };
+const FIELD_ORDER = {
+  installation: ['name', 'address'], signIn: ['periodN', 'invitation', 'require', 'creation'], email: ['service', 'sender', 'serviceKey'], maps: ['key'],
+};
+
+/** The groups, in the page's order (UX S-33). */
+const GROUPS = ['installation', 'signIn', 'email', 'maps'];
 
 /** The entered fields of `group` for its values as stored. */
 function fieldsFrom(group, stored) {
@@ -81,6 +108,7 @@ function fieldsFrom(group, stored) {
     const { n, unit } = largestUnit(stored.sessionIdleMinutes);
     return { periodN: String(n), periodUnit: unit, invitation: String(stored.invitationDays), require: stored.requireTwoStep, creation: stored.standardUsersCreate };
   }
+  if (group === 'email') return { service: stored.service, sender: stored.sender ?? '', serviceKey: '' };
   return { key: '' };
 }
 
@@ -90,10 +118,13 @@ function storedOf(group, reply) {
   return group === 'maps' ? { googleMapsKey: stored.googleMapsKey } : stored;
 }
 
-/** A group as shown, from its reply: version, values as stored, the fields, no errors and no status. */
+/**
+ * A group as shown, from its reply: version, values as stored, the fields, no errors and no status.
+ * `state` is what the Email group's state lines show: the values as stored, until a test answers a newer state.
+ */
 function groupFrom(group, reply) {
   const stored = storedOf(group, reply);
-  return { version: reply.version, stored, fields: fieldsFrom(group, stored), errors: {}, status: null, busy: false };
+  return { version: reply.version, stored, state: stored, fields: fieldsFrom(group, stored), errors: {}, status: null, busy: false, testing: false };
 }
 
 /** Whether the fields of `group` hold anything entered: anything other than its values as stored. */
@@ -126,13 +157,41 @@ function check(group, fields, stored) {
       ? { errors }
       : { values: { sessionIdleMinutes: minutes, invitationDays: Number(days), requireTwoStep: fields.require, standardUsersCreate: fields.creation } };
   }
+  if (group === 'email') return checkEmail(fields, stored);
   const key = normaliseMapsKey(fields.key);
   return isValidMapsKey(key) ? { values: { googleMapsKey: key } } : { errors: { key: true } };
+}
+
+/**
+ * The Email group's check (story 1.17; shared/email.ts' rules): Off alone; or a service, a sender that is
+ * an email address, and a key of 20 to 200 visible characters, which may be left empty only while the
+ * saved key is this service's (D-13: a key is never kept for another service). A key error is `true` out
+ * of bounds, or `'needed'`.
+ */
+function checkEmail(fields, stored) {
+  if (fields.service === 'off') return { values: { service: 'off' } };
+  const errors = {};
+  const sender = emailSenderField.safeParse(fields.sender);
+  if (!sender.success) errors.sender = true;
+  let key;
+  if (fields.serviceKey.trim() === '') {
+    if (stored.key === null || fields.service !== stored.service) errors.serviceKey = 'needed';
+  } else {
+    const parsed = emailServiceKeyField.safeParse(fields.serviceKey);
+    if (parsed.success) key = parsed.data;
+    else errors.serviceKey = true;
+  }
+  if (Object.keys(errors).length > 0) return { errors };
+  return { values: { service: fields.service, sender: sender.data, ...(key === undefined ? {} : { key }) } };
 }
 
 /** One change's sentence (wording.md), in the words of its values. */
 function changeSentence(change) {
   switch (change.setting) {
+    case 'email_service':
+    case 'email_sender':
+    case 'email_service_key':
+      return emailChangeSentence(change, EMAIL_SERVICE_NAMES);
     case 'installation_name':
       return `Installation name changed from ${change.from} to ${change.to}.`;
     case 'public_address':
@@ -188,15 +247,20 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
   const [removing, setRemoving] = useState(false);
   const generation = useRef(0);
   const live = useRef(true);
-  const busy = useRef({ installation: false, signIn: false, maps: false });
+  const busy = useRef({ installation: false, signIn: false, email: false, maps: false });
+  // The Email group's test message on its way (story 1.17): Save is held meanwhile, and a second test.
+  const testing = useRef(false);
   // Each group's count of saves answered `saved`: a read that started before one, and answers no newer
   // version than that save's, never replaces the values, version and line that save answered.
-  const savedCount = useRef({ installation: 0, signIn: 0, maps: 0 });
+  const savedCount = useRef({ installation: 0, signIn: 0, email: 0, maps: 0 });
   const headingId = useId();
   const heading = useRef(null);
   const retryButton = useRef(null);
-  const groupHeadings = { installation: useRef(null), signIn: useRef(null), maps: useRef(null) };
-  const fieldRefs = { name: useRef(null), address: useRef(null), periodN: useRef(null), invitation: useRef(null), require: useRef(null), creation: useRef(null), key: useRef(null) };
+  const groupHeadings = { installation: useRef(null), signIn: useRef(null), email: useRef(null), maps: useRef(null) };
+  const fieldRefs = {
+    name: useRef(null), address: useRef(null), periodN: useRef(null), invitation: useRef(null), require: useRef(null), creation: useRef(null), key: useRef(null),
+    service: useRef(null), sender: useRef(null), serviceKey: useRef(null),
+  };
   const removeButton = useRef(null);
   // Where focus goes once the next view is drawn; setting it draws again, so it is never missed.
   const focusAfter = useRef(null);
@@ -231,10 +295,10 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
       const { settings } = outcome;
       setGroups((current) => {
         const next = {};
-        for (const group of ['installation', 'signIn', 'maps']) {
+        for (const group of GROUPS) {
           const shown = current?.[group];
           const savedSince = savedCount.current[group] !== savedAtStart[group] && shown?.version >= settings[group].version;
-          if (shown && (savedSince || (merge && (shown.busy || isEntered(group, shown))))) {
+          if (shown && (savedSince || (merge && (shown.busy || shown.testing || isEntered(group, shown))))) {
             next[group] = shown;
           } else {
             // A save's line kept through an ended session (`kept`, below) stays over the values read
@@ -327,8 +391,11 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
     });
   }
 
-  /** Shows a save's outcome on `group`. `sent` is the fields as they were when it was sent. */
-  async function settle(group, result, sent) {
+  /**
+   * Shows a save's outcome on `group`. `sent` is the fields as they were when it was sent; `sentKey`
+   * whether an Email save sent a key, so a refusal of the key names the right line.
+   */
+  async function settle(group, result, sent, { sentKey = true } = {}) {
     let lost = null;
     if (result.kind === 'signedOut') lost = await sessionLost(result.message);
     if (result.kind === 'adminOnly' || result.kind === 'accountChanged') accountChangedNow.current?.();
@@ -344,7 +411,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
           // Fields edited while the save was on its way keep the edit; the others show the values as stored.
           const untouched = Object.keys(sent).every((key) => shown.fields[key] === sent[key]);
           return {
-            version: result.group.version, stored,
+            version: result.group.version, stored, state: stored,
             fields: untouched ? fieldsFrom(group, stored) : shown.fields,
             status: { message: savedText(result.changes) },
           };
@@ -359,7 +426,9 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
       case 'invalid': {
         const field = PAGE_FIELD[result.field];
         if (BOUNDS[field]) {
-          patchGroup(group, (shown) => ({ errors: { ...shown.errors, [field]: true }, status: null }));
+          // The Email group's key refused when none was sent: the service needs one (D-13).
+          const error = field === 'serviceKey' && !sentKey ? 'needed' : true;
+          patchGroup(group, (shown) => ({ errors: { ...shown.errors, [field]: error }, status: null }));
           requestFocus({ field });
         } else {
           patchGroup(group, { status: { message: notSaved(REFUSALS.invalid_input.message) } });
@@ -379,25 +448,99 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
   /** Sends `group`'s save, once, after the page's own check (D-13). */
   async function save(group) {
     const shown = groupsNow.current?.[group];
-    if (!shown || busy.current[group]) return;
-    const checked = check(group, shown.fields, shown.stored);
+    // The Email group's Save is held while its test message is on its way.
+    if (!shown || busy.current[group] || (group === 'email' && testing.current)) return;
+    // `checked` holds a typed key: it is dropped as soon as the request has taken it, and nothing that
+    // runs after the request (no closure either) refers to it.
+    let checked = check(group, shown.fields, shown.stored);
     if (checked.errors) {
-      patchGroup(group, { errors: checked.errors, status: null });
-      requestFocus({ field: FIELD_ORDER[group].find((field) => checked.errors[field]) });
+      const { errors } = checked;
+      patchGroup(group, { errors, status: null });
+      requestFocus({ field: FIELD_ORDER[group].find((field) => errors[field]) });
       return;
     }
+    const sentKey = checked.values.key !== undefined;
     busy.current[group] = true;
-    const sent = group === 'maps' ? { key: '' } : shown.fields;
-    // The key field is emptied as the save is sent, whatever its answer (D-14).
-    patchGroup(group, { busy: true, errors: {}, status: null, ...(group === 'maps' ? { fields: { key: '' } } : {}) });
+    // A key field (the map key, or the email service's key) is emptied as the save is sent, whatever its
+    // answer (D-14; story 1.17): the key then lives only in the request being sent.
+    let sent = shown.fields;
+    if (group === 'maps') sent = { key: '' };
+    if (group === 'email') sent = { ...shown.fields, serviceKey: '' };
+    patchGroup(group, { busy: true, errors: {}, status: null, ...(group === 'maps' || group === 'email' ? { fields: sent } : {}) });
     let result;
     try {
-      result = await sendSettingsSave(group, { accountId: account.accountId, version: shown.version, ...checked.values });
+      const request = sendSettingsSave(group, { accountId: account.accountId, version: shown.version, ...checked.values });
+      checked = null;
+      result = await request;
     } finally {
+      checked = null;
       busy.current[group] = false;
       if (live.current) patchGroup(group, { busy: false });
     }
-    await settle(group, result, sent);
+    await settle(group, result, sent, { sentKey });
+  }
+
+  /** The Email group's state lines from `reply` (the group as the server answered it); the fields, values and version stay. */
+  function showEmailState(reply) {
+    patchGroup('email', { state: storedOf('email', reply) });
+  }
+
+  /**
+   * Reads the settings again for the Email group's state alone, after a test whose reply holds no group.
+   * A read that answers an older version than the group shown by then (a save or Reload answered first) is
+   * left unused.
+   */
+  async function readEmailState() {
+    const outcome = await readSettings();
+    if (!live.current || outcome.kind !== 'settings') return;
+    const shownVersion = groupsNow.current?.email?.version ?? 0;
+    if (outcome.settings.email.version >= shownVersion) showEmailState(outcome.settings.email);
+  }
+
+  /**
+   * Sends the test message (story 1.17), once, for the group as saved: only while it is saved as on, with
+   * nothing entered, and no save or test on its way. The line is the outcome's; the state is the reply's.
+   */
+  async function sendTest() {
+    const shown = groupsNow.current?.email;
+    if (!shown || busy.current.email || testing.current || shown.stored.service === 'off' || isEntered('email', shown)) return;
+    testing.current = true;
+    patchGroup('email', { testing: true, status: null });
+    let result;
+    try {
+      result = await sendEmailTest({ accountId: account.accountId, version: shown.version });
+    } finally {
+      testing.current = false;
+      if (live.current) patchGroup('email', { testing: false });
+    }
+    let lost = null;
+    if (result.kind === 'signedOut') lost = await sessionLost(result.message);
+    if (result.kind === 'adminOnly' || result.kind === 'accountChanged') accountChangedNow.current?.();
+    if (!live.current) return;
+    switch (result.kind) {
+      case 'tested':
+        patchGroup('email', { status: { message: emailTestLine(result) } });
+        // After a stop the reply holds the outcome alone: the group is read again (build 2's note).
+        if (result.email) showEmailState(result.email);
+        else await readEmailState();
+        return;
+      case 'keyRefused':
+        // The refusal recorded the last failure, and its reply holds no group: read it again.
+        patchGroup('email', { status: { message: result.message } });
+        await readEmailState();
+        return;
+      case 'stale':
+        patchGroup('email', { status: { message: TEXT.email.testStale, reload: true } });
+        return;
+      case 'noAnswer':
+        patchGroup('email', { status: { message: TEXT.email.testNoAnswer } });
+        return;
+      case 'signedOut':
+        patchGroup('email', { status: lost ? { message: lost } : { message: notSent(result.message), kept: true } });
+        return;
+      default:
+        patchGroup('email', { status: { message: result.message } });
+    }
   }
 
   /** Removes the saved key, after the dialog's confirmation (D-9). */
@@ -427,7 +570,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
 
   /** Reads the settings again for `group` alone (D-12): its fields and version are replaced; the others keep theirs. */
   async function reload(group) {
-    if (busy.current[group]) return;
+    if (busy.current[group] || (group === 'email' && testing.current)) return;
     busy.current[group] = true;
     patchGroup(group, { busy: true });
     const savedAtStart = savedCount.current[group];
@@ -486,6 +629,10 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
           shown={groups.signIn} headingRef={groupHeadings.signIn} fieldRefs={fieldRefs}
           onEdit={(field, value) => edit('signIn', field, value)} onSave={() => save('signIn')} onReload={() => reload('signIn')}
         />
+        <EmailGroup
+          shown={groups.email} headingRef={groupHeadings.email} fieldRefs={fieldRefs}
+          onEdit={(field, value) => edit('email', field, value)} onSave={() => save('email')} onReload={() => reload('email')} onTest={sendTest}
+        />
         <MapsGroup
           shown={groups.maps} headingRef={groupHeadings.maps} fieldRefs={fieldRefs} removeRef={removeButton}
           onEdit={(field, value) => edit('maps', field, value)} onSave={() => save('maps')} onReload={() => reload('maps')}
@@ -505,21 +652,22 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
   );
 }
 
-/** A field's line under it: its bounds sentence while it is out of bounds. */
+/** A field's line under it: its bounds sentence while it is out of bounds, or, for the email service's key, that one is needed. */
 function FieldError({ id, field, shown }) {
   if (!shown.errors[field]) return null;
-  return <p id={id} className="ui-field-error settings-error">{BOUNDS[field]}</p>;
+  const text = field === 'serviceKey' && shown.errors[field] === 'needed' ? TEXT.email.keyNeeded : BOUNDS[field];
+  return <p id={id} className="ui-field-error settings-error">{text}</p>;
 }
 
 /** The ids a field is described by: its hint, its note or notice, and its bounds sentence when shown. */
 const describedBy = (...ids) => ids.filter(Boolean).join(' ') || undefined;
 
-/** A group's Save, status line and Reload. */
-function GroupFooter({ shown, saveLabel, onReload, extra = null }) {
+/** A group's Save, status line and Reload. `held` holds Save beside its own busy state (the Email group's test). */
+function GroupFooter({ shown, saveLabel, onReload, extra = null, held = false }) {
   return (
     <>
       <div className="settings-actions">
-        <button type="submit" className="ui-button ui-button-primary ui-button-busy-dim users-button" aria-disabled={shown.busy || undefined}>{shown.busy ? TEXT.saving : saveLabel}</button>
+        <button type="submit" className="ui-button ui-button-primary ui-button-busy-dim users-button" aria-disabled={shown.busy || held || undefined}>{shown.busy ? TEXT.saving : saveLabel}</button>
         {extra}
       </div>
       <div className="settings-status-area">
@@ -638,6 +786,89 @@ function SignInGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload })
         <p id={ids.creationHint} className="ui-field-hint settings-hint">{T.creationHint}</p>
       </div>
       <GroupFooter shown={shown} saveLabel={TEXT.save} onReload={onReload}/>
+    </form>
+  );
+}
+
+/**
+ * The Email group (story 1.17, spec 7; UX S-33). Its state lines and its notice reuse the Maps group's
+ * classes, the notice its markup without the bold lead (D-17). The key field never shows a saved key.
+ */
+function EmailGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload, onTest }) {
+  const ids = {
+    heading: useId(), lead: useId(), service: useId(), sender: useId(), senderHint: useId(), senderError: useId(),
+    key: useId(), keyHint: useId(), keepHint: useId(), notice: useId(), keyError: useId(), held: useId(),
+  };
+  const T = TEXT.email;
+  const { stored, state, fields } = shown;
+  const on = fields.service !== 'off';
+  const saved = stored.key;
+  // The saved key stays only for its own service (D-13), so the hint is offered only for that one.
+  const keeps = saved !== null && fields.service === stored.service;
+  const failure = emailFailureLine(state.lastFailure, linkExpiryText);
+  // The test, only while the group is saved as on; held with unsaved changes (its reason beside it), while
+  // the group's save is on its way, and while a test is.
+  const offered = stored.service !== 'off';
+  const entered = isEntered('email', shown);
+  const test = offered ? (
+    <>
+      <button
+        type="button" className="ui-button ui-button-secondary ui-button-busy-dim users-button secondary" onClick={onTest}
+        aria-disabled={entered || shown.busy || shown.testing || undefined} aria-describedby={entered ? ids.held : undefined}
+      >
+        {shown.testing ? T.testing : T.test}
+      </button>
+      {entered && <p id={ids.held} className="ui-field-hint settings-hint">{T.testHeld}</p>}
+    </>
+  ) : null;
+  return (
+    <form className="settings-group" aria-labelledby={ids.heading} aria-describedby={ids.lead} noValidate onSubmit={submitted(onSave)}>
+      <h3 id={ids.heading} ref={headingRef} tabIndex={-1} className="ui-focus-target">{TEXT.groups.email}</h3>
+      <p id={ids.lead} className="settings-group-lead">{T.lead}</p>
+      <p className="settings-key-state">{emailStateLine(state, linkExpiryText)}</p>
+      {failure && <p className="settings-key-state">{failure}</p>}
+      <div className="ui-field settings-field">
+        <label htmlFor={ids.service}>{T.serviceLabel}</label>
+        <select ref={fieldRefs.service} id={ids.service} className="ui-field-control" value={fields.service} onChange={(event) => onEdit('service', event.target.value)}>
+          {EMAIL_SERVICE_CHOICES.map((choice) => <option key={choice} value={choice}>{EMAIL_SERVICE_NAMES[choice]}</option>)}
+        </select>
+      </div>
+      {on && (
+        <>
+          <div className="ui-field settings-field">
+            <label htmlFor={ids.sender}>{T.senderLabel}</label>
+            <p id={ids.senderHint} className="ui-field-hint settings-hint">{T.senderHint}</p>
+            <input
+              ref={fieldRefs.sender} id={ids.sender} className="ui-field-control" type="text" inputMode="email" value={fields.sender}
+              autoComplete="off" spellCheck={false} autoCapitalize="off" autoCorrect="off"
+              aria-invalid={shown.errors.sender || undefined} aria-describedby={describedBy(ids.senderHint, shown.errors.sender && ids.senderError)}
+              onChange={(event) => onEdit('sender', event.target.value)}
+            />
+            <FieldError id={ids.senderError} field="sender" shown={shown}/>
+          </div>
+          {keeps && <p className="settings-key-state">{savedKeyText(saved.last4, saved.savedByName, linkExpiryText(saved.savedAt))}</p>}
+          <div className="settings-key">
+            <div className="ui-field settings-field">
+              <label htmlFor={ids.key}>{T.keyLabel}</label>
+              <p id={ids.keyHint} className="ui-field-hint settings-hint">{T.keyHint}</p>
+              {keeps && <p id={ids.keepHint} className="ui-field-hint settings-hint">{T.keyKeepHint}</p>}
+              <input
+                ref={fieldRefs.serviceKey} id={ids.key} className="ui-field-control" type="password" autoComplete="new-password" spellCheck={false} autoCapitalize="off" autoCorrect="off"
+                value={fields.serviceKey} aria-invalid={Boolean(shown.errors.serviceKey) || undefined}
+                aria-describedby={describedBy(ids.keyHint, keeps && ids.keepHint, ids.notice, shown.errors.serviceKey && ids.keyError)}
+                onChange={(event) => onEdit('serviceKey', event.target.value)}
+              />
+              <FieldError id={ids.keyError} field="serviceKey" shown={shown}/>
+            </div>
+            {/* D-17's notice beside the key: the Maps group's markup, an information icon, no bold lead. */}
+            <p id={ids.notice} className="settings-notice">
+              <Info size={20} weight="fill" aria-hidden="true"/>
+              <span>{T.notice}</span>
+            </p>
+          </div>
+        </>
+      )}
+      <GroupFooter shown={shown} saveLabel={TEXT.save} onReload={onReload} extra={test} held={shown.testing}/>
     </form>
   );
 }

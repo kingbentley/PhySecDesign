@@ -2,7 +2,8 @@
 // project): `wrangler dev` on the build's own configuration (dist/worker/wrangler.json), on
 // https://127.0.0.1, with a fresh, empty state folder, that server's set-up code and its test
 // deployment key (story 1.5), and, on the second sign-in server of each project, this run's
-// administrator recovery secret (story 1.13, D-13).
+// administrator recovery secret (story 1.13, D-13) and the address of email.spec.mjs's stand-in email
+// service, EMAIL_STAND_IN (story 1.17, D-18).
 // Usage: node browser-tests/serve.mjs <server> <port> <run>
 //
 // The code and the key (and, on a second sign-in server, ADMIN_RECOVERY_FOR_TESTS: the secret's
@@ -55,17 +56,39 @@ const TEST_VALUE_NAME = /^(SETUP_CODE_FOR_TESTS|DEPLOYMENT_KEY_FOR_TESTS)(_|$)/i
  * the code), through the second sign-in server's vars file.
  */
 const ADMIN_RECOVERY_NAME = /^ADMIN_RECOVERY/i;
+/**
+ * Every stand-in email service name (story 1.17, D-18): EMAIL_STAND_IN itself and this server's
+ * EMAIL_STAND_IN_FOR_TESTS. None reaches Wrangler's environment: the Worker gets the address only
+ * through the second sign-in server's vars file.
+ */
+const EMAIL_STAND_IN_NAME = /^EMAIL_STAND_IN/i;
 
 /**
  * Wrangler's environment: the caller's without any test set-up code or test deployment key, exact
- * or suffixed, in any case, and without any ADMIN_RECOVERY* name (the selected server's values reach
- * Wrangler only in its vars file), and with Wrangler's metrics off.
+ * or suffixed, in any case, and without any ADMIN_RECOVERY* or EMAIL_STAND_IN* name (the selected
+ * server's values reach Wrangler only in its vars file), and with Wrangler's metrics off.
  */
 export function wranglerEnvironment(env) {
   const out = {};
-  for (const [name, value] of Object.entries(env)) if (!TEST_VALUE_NAME.test(name) && !ADMIN_RECOVERY_NAME.test(name)) out[name] = value;
+  for (const [name, value] of Object.entries(env)) {
+    if (!TEST_VALUE_NAME.test(name) && !ADMIN_RECOVERY_NAME.test(name) && !EMAIL_STAND_IN_NAME.test(name)) out[name] = value;
+  }
   out.WRANGLER_SEND_METRICS = "false";
   return out;
+}
+
+/**
+ * The vars-file line giving the second sign-in server the stand-in email service's address (story
+ * 1.17, spec 7; D-18): `EMAIL_STAND_IN=<address>` and a line break. Only `http://127.0.0.1:<port>`, the
+ * address email.spec.mjs's stand-in listens on, is written; the server itself accepts no other
+ * (`server/env.ts`' `emailStandIn`). Throws for anything else.
+ */
+export function emailStandInVarsLine(address) {
+  const port = /^http:\/\/127\.0\.0\.1:(\d{1,5})$/.exec(address ?? "")?.[1];
+  if (port === undefined || Number(port) < 1 || Number(port) > 65_535) {
+    throw new Error("EMAIL_STAND_IN_FOR_TESTS must hold the stand-in email service's address, http://127.0.0.1:<port> (D-18).");
+  }
+  return `EMAIL_STAND_IN=${address}\n`;
 }
 
 // The secret's shape (`shared/adminRecovery.ts`, D-3), checked here without importing shared/ code
@@ -144,7 +167,19 @@ function main() {
       process.exit(2);
     }
   }
-  writeFileSync(vars, `SETUP_CODE=${code}\nDEPLOYMENT_KEY=${deploymentKey}\n${recoveryLine}`, { mode: 0o600 });
+  // Story 1.17, D-18: only the second sign-in server of each project is given the stand-in email
+  // service's address, where email.spec.mjs starts it; the others get none, so they can send nothing.
+  const standIn = process.env.EMAIL_STAND_IN_FOR_TESTS ?? "";
+  let standInLine = "";
+  if (standIn !== "") {
+    try {
+      standInLine = emailStandInVarsLine(standIn);
+    } catch (error) {
+      console.error(error.message);
+      process.exit(2);
+    }
+  }
+  writeFileSync(vars, `SETUP_CODE=${code}\nDEPLOYMENT_KEY=${deploymentKey}\n${recoveryLine}${standInLine}`, { mode: 0o600 });
   /** Removes the file holding the set-up code, the test key and any recovery secret; best effort, safe to call more than once. */
   const removeVars = () => removeQuietly(vars);
   process.on("exit", removeVars);

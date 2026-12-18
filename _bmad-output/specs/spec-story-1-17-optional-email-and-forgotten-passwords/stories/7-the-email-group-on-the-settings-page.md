@@ -2,7 +2,7 @@
 title: 'Story 1.17, spec 7: The Email group on the Settings page'
 type: 'feature'
 created: '2026-12-17'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '2c4c7e0'
 story_key: '1-17-optional-email-and-forgotten-passwords'
@@ -60,10 +60,10 @@ context:
 
 ## Tasks & Acceptance
 
-- [ ] Tests first, run failing.
-- [ ] The code above.
-- [ ] Extend `tests/settings-client.test.mjs`, `tests/browser-serve.test.mjs`.
-- [ ] `npm run typecheck`, `npm test`, `npm run build`; `email.spec.mjs` and `settings.spec.mjs` in both projects.
+- [x] Tests first, run failing.
+- [x] The code above.
+- [x] Extend `tests/settings-client.test.mjs`, `tests/browser-serve.test.mjs`.
+- [x] `npm run typecheck`, `npm test`, `npm run build`; `email.spec.mjs` and `settings.spec.mjs` in both projects.
 
 **Acceptance:** every row of the matrix passes; earlier tests pass unchanged, or each change is listed with its reason in the build record.
 
@@ -77,3 +77,42 @@ context:
 - After a stop the test message's reply holds only the outcome; `status`, `words`, `recipient` and `email` are null. Read the group again then.
 - On this route, treat `internal_error` like no answer: "Not known whether the message was sent". A connection lost to the object ends there.
 - A key refusal of the test (`deployment_key_*`) also sets the last failure, and that reply has no group: read the group again to show it.
+
+## Review Triage Log
+
+Four reviewers, each on Opus 5.5 (`opus`) at medium effort: blind hunter (BH), edge case hunter (EC), verification gap (VG), and a reader for the service key alone (KY). They reviewed the diff against `f18a328`, this build's base. Verdicts are this session's, made after reading the code each finding cites.
+
+| # | Finding | Verdict | Route | Evidence |
+|---|---|---|---|---|
+| 1 | BH, KY: `watchRequests` keeps whole save bodies, key included. `toHaveLength` and `toMatchObject` on them would print the generated key if they failed | medium | patch | Playwright prints the received value on failure, and the brief's rule says no key goes into test output. Bodies are now kept without the key. |
+| 2 | BH: the line "Saved key ending in …" stays when another service is chosen, though that key will be dropped (D-13) | low | patch | `EmailGroup` drew it whenever `stored.key` existed. Now it is drawn only when the saved key is kept. A direct correction. |
+| 3 | EC: the read made after a stopped test or a key refusal can answer after a newer save and overwrite the state lines with older ones | low | patch | `readEmailState` applied any answer. It now applies only an answer of at least the shown version. One comparison. |
+| 4 | KY: `checked` holds the typed key and stays reachable through the whole save, the session-lost read included, by a closure and a use after the `await` | low | patch | In memory only, but longer than "the request being sent". `sentKey` is now taken before the await, and nothing after it holds the key. |
+| 5 | BH: `emailTestOutcome`'s JSDoc says "or never null otherwise" | low | patch | The wording is garbled. Corrected. |
+| 6 | BH: the client tests check only `sender` against the other groups, and the shared refusal loop leaves `email` out | low | patch | Test-only. The check now covers all three fields, and the Email group's refusals are covered. |
+| 7 | VG: a test whose reply holds `email: null` (after a stop) re-reads the group, and no test covers it | medium | patch | Deleting `else await readEmailState()` left every test green. A routed case was added. |
+| 8 | VG: a test refused `not_signed_in` should show the session dialog and keep "Not sent: …" after signing back in, and no page test covers it | medium | patch | Unit tests stop at the mapping. A browser case was added, following `settings.spec.mjs`'s session-lost test. |
+| 9 | KY: a browser may offer to save the key in its password manager (a password field in a submitted form, next to an email-like field) | medium | defer | This repeats story 1.15's map key pattern, which the spec says to follow (`type="password"`, `autocomplete="new-password"`). Changing it changes both groups. A line is proposed for `deferred-work.md`. |
+| 10 | KY: a failed test's Playwright trace and report hold the generated key (fill actions, request bodies), and CI uploads them for 14 days | low | defer | Pre-existing pattern: `settings.spec.mjs` does the same with the map key. The keys are generated and reach only the local stand-in. A line is proposed for `deferred-work.md`. |
+| 11 | BH: Off deletes the key and the sender with no confirmation, unlike Maps' Remove key | low | reject | `wording.md` has no dialog text, and new text is Ask First. D-13 rules that Off deletes them. Raised to the orchestrator. |
+| 12 | BH: a key of spaces only counts as empty and keeps the saved key silently | low | reject | Nothing usable is typed. With no saved key, "Enter the key for this service." is shown. Rarely met, and a fix adds a branch. |
+| 13 | BH: Reload is not held during a test | false | reject | Reload shows only on a stale status, and a test starts by clearing the status, so Reload is not drawn during a test. |
+| 14 | BH: an unknown failure outcome reads "the service key could not be read" | false | reject | `shared/email.ts`'s failure is a strict union of refused, unconfirmed and `not_prepared`. The read's schema refuses anything else. |
+| 15 | BH, EC: the stand-in misfiles a string `to` | false | reject | `server/email/resend.ts` always sends `to: [message.to]`. The stand-in mirrors this build's own sender. |
+| 16 | BH: no check that the stand-in received no stray message | low | reject | Every send test counts the recipient's messages. A stray recipient is unlikely, and the check adds an accessor. |
+| 17 | BH: the key-leak scan does not read the server's replies | low | reject | The replies' strict schemas hold only `last4`. Server tests of builds 1 and 2 cover the replies. |
+| 18 | BH: `checkEmail` has no unit tests | low | reject | Every branch is covered by `email.spec.mjs` in two engines. |
+| 19 | BH: `emailStandInVarsLine` accepts ports below 1024 | low | reject | The server accepts any loopback port (D-18), and the config's fixed ports are tested. |
+| 20 | BH: the story file is missing from the diff | false | reject | Left out on purpose. The reviewers read code only. |
+| 21 | EC: a failed re-read leaves the state lines stale with no word | low | reject | The test's own line is still shown, and Reload or the next read corrects the state. |
+| 22 | EC: a non-merge load while a test is on its way draws the button as idle | low | reject | Actions are still guarded by the `testing` ref. Keeping the group through a non-merge load (an account change) would be wrong. |
+
+## Build Record (2026-12-18)
+
+- **Base:** `f18a328` on `story/1.17`, branch `claude/story-1-17-build-7-2923c5`. The frontmatter's `baseline_commit` is the spec's own base. The review diff was taken against `f18a328`. A step-03 subagent on `opus` (Opus 5.5) did the implementation and the review fixes. `sprint-status.yaml` and `deferred-work.md` were not changed (the brief's rule). No server or `shared/` file changed.
+- **Tests first:** the new unit tests and `email.spec.mjs` were run against the old code and failed: on the missing exports, and at the missing "Email" heading.
+- **Stand-in:** `browser-tests/email-stand-in.mjs` listens on 127.0.0.1 at a port fixed for each project in `playwright.config.mjs`: 8797 for chromium, 8798 for webkit-iphone. Neither is any server's port or inspector port. Only each project's `-signin-b` server gets `EMAIL_STAND_IN_FOR_TESTS`. `serve.mjs` checks it (`http://127.0.0.1:<port>` only, exit 2 otherwise) and writes `EMAIL_STAND_IN=` into that server's vars file. `wranglerEnvironment` strips every `EMAIL_STAND_IN*` name.
+- **The key in the page:** it lives only in the group's `fields.serviceKey` and is emptied as a save is sent, whatever the answer. The `checked` copy is dropped once the request has taken it. It is never in pending input, storage, the URL or a log. Tests generate keys at run time and compare them only as booleans; `watchRequests` keeps no key.
+- **Earlier tests changed:** `settings.spec.mjs` "List" now expects the level-3 headings Installation, Sign-in, Email, Maps (the group's place by UX S-33). Elsewhere, only additions.
+- **Checks (final tree):** `npm run typecheck` passed, `npm test` passed 1307 of 1307, and `npm run build` passed. `email.spec.mjs` with `settings.spec.mjs` passed 33 of 33 in chromium and 33 of 33 in webkit-iphone. `email.spec.mjs` alone passed 11 of 11 twice more in each project (three runs each in all). `npm run test:server` was not run: nothing it covers changed.
+- **Wording not in `wording.md`:** a test refused `administrator_only`, `account_changed`, `updating` or `invalid_input`, or signed out, shows "Not sent: " followed by the refusal's own text, in the same form as the saves' "Not saved: ".
