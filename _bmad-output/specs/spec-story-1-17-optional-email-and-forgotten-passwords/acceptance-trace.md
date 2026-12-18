@@ -1,5 +1,7 @@
 # Story 1.17: acceptance trace (frozen 2026-12-17)
 
+Update (2026-12-18, build 10): `evidence.md` has the tests as built, with their files and names; where a name here differs from the file, the file's name is the one cited there.
+
 Criteria 1–21 are the story's lines in order; 22–25 follow from the standing rules and this spec's decisions. One build owns each. "both" means `chromium` and `webkit-iphone`. Server tests are in `server-tests/`, browser tests in `browser-tests/`; 11a, 11b, 14a, 19a and 19b keep the story's own numbering whole; test names are proposals a build may shorten.
 
 | # | Criterion | Source | Owner | Supports | Test that shows it |
