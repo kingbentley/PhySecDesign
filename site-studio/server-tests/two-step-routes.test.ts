@@ -798,6 +798,9 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       // admin_recovery_not_issued; neither holds a secret or a code.
       adminRecoveryRead: () => post(installed.env, ROUTES.adminRecoveryRead.path, { code: "A".repeat(24) }),
       adminRecoveryUse: () => post(installed.env, ROUTES.adminRecoveryUse.path, { code: "A".repeat(24), password: `pw-${crypto.randomUUID()}` }),
+      // Story 1.17, spec 5: "Forgot password" with email off here, so refused password_reset_email_off; it
+      // holds no secret or code.
+      passwordForgot: () => post(installed.env, ROUTES.passwordForgot.path, { email: EMAIL }),
     };
     for (const route of ROUTE_LIST) {
       const id = route.id as RouteId;

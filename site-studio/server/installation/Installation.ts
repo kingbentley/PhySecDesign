@@ -6,7 +6,9 @@ import { TEST_ROUTES_ON, type TestRouteId } from "../../shared/testRoutes";
 import type { Env } from "../env";
 import { ObjectBase } from "../objects/ObjectBase";
 import { emailField, personNameField, type SetupState } from "../../shared/setup";
+import { signInEmailField } from "../../shared/signin";
 import {
+  addressField,
   createFirstAdministratorInput,
   parseOperationInput,
   setupAttemptInput,
@@ -366,6 +368,12 @@ export const settingsEmailOperationInput = z.discriminatedUnion("service", [
 export const settingsEmailTestOperationInput = z.object({ gate: gateField, version: settingsVersionField, deploymentKey: deploymentKeyField }).strict();
 
 /**
+ * "Forgot password"'s operation input (story 1.17, spec 5; D-5, D-12): the email as the route normalised it,
+ * the request's network address key and the Worker's key (story 1.5, D-22), absent when it has none.
+ */
+export const askPasswordResetInput = z.object({ email: signInEmailField, address: addressField, deploymentKey: deploymentKeyField }).strict();
+
+/**
  * The Sign-in save's operation input (spec 3; D-2, D-5, D-6, D-7): the gate input (which carries the
  * page's account), the version the page read, the session period in whole minutes, the invitation life
  * in whole days and whether standard users may create projects, each within the route's bounds; and,
@@ -454,10 +462,12 @@ export class Installation extends ObjectBase<Env> {
     this.email = new EmailStore(ctx.storage, this.settings, this.keyGuard, env.EMAIL_STAND_IN);
     // After the set-up store, whose `users` and `settings` tables the sign-in store reads.
     // The sign-in store reads the session period through the settings (story 1.15, spec 3; D-5).
-    this.signIn = new SignInStore(ctx.storage, this.activityLog, this.settings);
+    // Story 1.17 (spec 5, D-11): the signed-out session read says whether email is working.
+    this.signIn = new SignInStore(ctx.storage, this.activityLog, this.settings, this.email);
     // Password reset links (story 1.11, D-1), after the sign-in store; they read `users` and
-    // `settings` only when an operation runs.
-    this.resetLinks = new ResetLinkStore(ctx.storage, this.signIn, this.activityLog);
+    // `settings` only when an operation runs. After the Email group too, whose waiting requests a
+    // cancel drops (story 1.17, D-26).
+    this.resetLinks = new ResetLinkStore(ctx.storage, this.signIn, this.activityLog, this.email);
     // The email job (story 1.17, spec 4) after the reset links it makes. An alarm has no request to bring
     // the deployment key, so the job, and nothing else in the object, reads it from `env` (D-4).
     this.emailJob = new EmailJob(ctx.storage, this.schedule, this.email, this.resetLinks, this.settings, this.activityLog, () => this.env.DEPLOYMENT_KEY);
@@ -1123,6 +1133,39 @@ export class Installation extends ObjectBase<Env> {
       run: (raw): Promise<Record<string, never>> => {
         const input = parseOperationInput(useResetLinkInput, raw);
         return this.resetLinks.use(input, Date.now(), () => Date.now());
+      },
+    });
+
+    // Story 1.17, spec 5 (D-5, D-6, D-11, D-12, D-15): "Forgot password", a public operation with no
+    // gate, never retried after a bare reset. The deployment key's state is read in its one await (it
+    // writes nothing); then one step: email working and the key ready, else `password_reset_email_off`
+    // with nothing counted; the address's limit, a row of `email_requests` for each request admitted, and
+    // over it at most one entry an hour; the cap of waiting reset rows, which stops only the waiting row;
+    // the row, with the email as accounts store it, and the job's wake-up in the same turn. It reads no
+    // account, so its answer, its time and its writes are the same for every email. The typed email is
+    // never logged or answered.
+    this.ops.set("askPasswordReset", {
+      run: async (raw): Promise<Record<string, never>> => {
+        const input = parseOperationInput(askPasswordResetInput, raw);
+        const keyStatus = await this.keyGuard.keyStatus(input.deploymentKey);
+        // From here to the wake-up there is no await: the decision and the writes are one step.
+        const at = this.email.outside.clock.now();
+        const written = this.ctx.storage.transactionSync(() => {
+          if (!this.email.workingAt() || keyStatus !== "ready") throw new OperationRefusal("password_reset_email_off");
+          if (!this.email.countRequest(input.address, at)) {
+            const limit = this.email.noteAddressLimit(input.address, at);
+            if (limit !== null) {
+              this.activityLog.append({ kind: "email_limit_reached", actor: { kind: "network" }, networkAddress: input.address, subject: null, detail: { limit } }, at);
+            }
+            return false;
+          }
+          if (this.email.resetsFull()) return false;
+          this.email.addWaiting({ kind: "reset", email: input.email, address: input.address }, at);
+          return true;
+        });
+        // The row's wake-up is set in this turn; its promise only arms the alarm (emailJob.ts).
+        if (written) await this.emailJob.wake();
+        return {};
       },
     });
 

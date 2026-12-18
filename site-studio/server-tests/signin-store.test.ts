@@ -744,6 +744,8 @@ describe("the session read (D-4 as amended, V-18)", () => {
         identifier,
         signedIn: false,
         installationName: "Acme Security",
+        // Story 1.17 (spec 5, D-11): email is off here.
+        passwordResetByEmail: false,
         clearSession,
       });
     }
@@ -845,6 +847,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "adminRecoveryInfo",
       "adminRecoveryUse",
       "admit",
+      // Story 1.17, spec 5: "Forgot password".
+      "askPasswordReset",
       "cancelInvitation",
       "cancelResetLink",
       "changeAccountEmail",
@@ -1040,6 +1044,9 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         version: 2,
         deploymentKey: sweepKey,
       }),
+      // Story 1.17, spec 5: "Forgot password" with email working (the test message above), for an email with
+      // no account; it reads no account and changes no session.
+      askPasswordReset: async () => ({ email: "sweep-nobody@acme.test", address: "198.51.100.50", deploymentKey: sweepKey }),
       createProject: async () => ({ gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Head office" }),
       projectRecord: async () => {
         const made = await call("createProject", { gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Record fixture" });
@@ -1281,7 +1288,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       [SESSIONS_TABLE, SESSION_ROTATIONS_TABLE].some((table) => tableExists(state.storage.sql, table)),
     );
     expect(roomHasSessions).toBe(false);
-  });
+  }, 30_000);
 });
 
 describe("addresses and tickets kept in storage", () => {

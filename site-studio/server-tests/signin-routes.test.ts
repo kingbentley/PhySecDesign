@@ -121,7 +121,7 @@ describe("GET /api/v1/session", { timeout: 60_000 }, () => {
     const response = await readSession(target);
     expect(response.status).toBe(200);
     expect(response.headers.getSetCookie()).toEqual([]);
-    expect(await response.json()).toEqual({ signedIn: false, installationName: null });
+    expect(await response.json()).toEqual({ signedIn: false, installationName: null, passwordResetByEmail: false });
   });
 
   it("with no cookie once an administrator exists answers not signed in with the installation's name", async () => {
@@ -130,7 +130,7 @@ describe("GET /api/v1/session", { timeout: 60_000 }, () => {
     const response = await readSession(installed.env);
     expect(response.status).toBe(200);
     expect(response.headers.getSetCookie()).toEqual([]);
-    expect(await response.json()).toEqual({ signedIn: false, installationName: "Acme Security" });
+    expect(await response.json()).toEqual({ signedIn: false, installationName: "Acme Security", passwordResetByEmail: false });
   });
 
   it("with a valid cookie answers signed in, the name and the installation's name, never the token", async () => {
@@ -193,7 +193,7 @@ describe("GET /api/v1/session", { timeout: 60_000 }, () => {
       const response = await readSession(installed.env, { cookies: { [own]: value } });
       expect(response.status, label).toBe(200);
       expectClearsSession(response, identifier);
-      expect(await response.json(), label).toEqual({ signedIn: false, installationName: "Acme Security" });
+      expect(await response.json(), label).toEqual({ signedIn: false, installationName: "Acme Security", passwordResetByEmail: false });
     }
     // The other installation's session is untouched.
     expect(await (await readSession(other.env, { cookies: otherCookies })).json()).toMatchObject({ signedIn: true });
@@ -205,7 +205,7 @@ describe("GET /api/v1/session", { timeout: 60_000 }, () => {
     const foreignMarker = markerCookieName("f".repeat(32));
     const alone = await readSession(installed.env, { cookies: { [foreign]: newSessionToken(), [foreignMarker]: "v1.x" } });
     expect(alone.headers.getSetCookie()).toEqual([]);
-    expect(await alone.json()).toEqual({ signedIn: false, installationName: "Acme Security" });
+    expect(await alone.json()).toEqual({ signedIn: false, installationName: "Acme Security", passwordResetByEmail: false });
 
     const cookies = await signedIn(installed.env, EMAIL, PASSWORD);
     const both = await readSession(installed.env, { cookies: { [foreign]: newSessionToken(), ...cookies } });
@@ -470,7 +470,7 @@ describe("POST /api/v1/session/sign-in", { timeout: 120_000 }, () => {
     await runInDurableObject(installed.stub, (_instance, state) => void state.storage.sql.exec(`UPDATE ${SESSION_ROTATIONS_TABLE} SET until = 0`));
     const old = await readSession(installed.env, { cookies: { [name]: first[name]! } });
     expectClearsSession(old, identifier);
-    expect(await old.json()).toEqual({ signedIn: false, installationName: "Acme Security" });
+    expect(await old.json()).toEqual({ signedIn: false, installationName: "Acme Security", passwordResetByEmail: false });
     expect(await (await readSession(installed.env, { cookies: second })).json()).toMatchObject({ signedIn: true });
     expect(await sessionsOf(installed)).toHaveLength(1);
   });
@@ -650,7 +650,7 @@ describe("POST /api/v1/session/sign-out", { timeout: 60_000 }, () => {
     const read = await readSession(installed.env, { cookies });
     expect(read.status).toBe(200);
     expectClearsSession(read, identifier);
-    expect(await read.json()).toEqual({ signedIn: false, installationName: "Acme Security" });
+    expect(await read.json()).toEqual({ signedIn: false, installationName: "Acme Security", passwordResetByEmail: false });
 
     const again = await signOut(installed.env, { cookies });
     expect(again.status).toBe(200);

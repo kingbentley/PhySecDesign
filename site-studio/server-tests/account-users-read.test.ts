@@ -646,7 +646,7 @@ describe("who may read (story 1.10, supporting criterion 8)", { timeout: 300_000
       "The installation's accounts, live invitations and unused password reset links, for a signed-in administrator: each " +
         "account's identifier, name, email, installation role, whether it is active, version, whether two-step verification " +
         "is on, its two-step requirement, its own and in effect, last sign-in and number of projects; each invitation's link identifier, email, name, role, expiry, inviter, " +
-        "number of projects and whether two-step verification will be required; each reset link's link identifier, account, issuer and expiry; how many active administrators " +
+        "number of projects and whether two-step verification will be required; each reset link's link identifier, account, issuer, if an administrator issued it, and expiry; how many active administrators " +
         "there are; whether it is required for everyone; at most 2,000 of each list, saying when more exist.",
     );
   });

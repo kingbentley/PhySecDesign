@@ -11,6 +11,7 @@ import { TWO_STEP_TABLE } from "./twoStepStore";
 import { twoStepRequiredSql } from "./twoStepRule";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
 import type { ActivityLog } from "./activityLog";
+import type { EmailStore } from "./emailStore";
 
 // Password reset links in the installation object (story 1.11, spec 1; D-1, D-2, D-10, D-22, D-24).
 // The table is created if absent under data format 1 (standing rule 8): a new table, so every
@@ -183,10 +184,12 @@ interface DecidedLink {
 }
 
 export class ResetLinkStore {
+  /** `email` is the Email group's store, built before this one, whose waiting requests a cancel drops (story 1.17, D-26). */
   constructor(
     private readonly storage: DurableObjectStorage,
     private readonly signIn: SignInStore,
     private readonly activityLog: ActivityLog,
+    private readonly email: EmailStore,
   ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }
@@ -305,11 +308,19 @@ export class ResetLinkStore {
   }
 
   /**
-   * Marks every live reset link of `accountId` cancelled at `now` (D-2, D-21, D-22); answers how many.
-   * A link already used, cancelled or expired keeps its state. Called by an issue, a deactivation, an
-   * email change and a promotion (D-22 extended, 2026-12-06), in their step.
+   * Marks every live reset link of `accountId` cancelled at `now` (D-2, D-21, D-22); answers how many
+   * links. A link already used, cancelled or expired keeps its state. Called by an issue, a deactivation,
+   * an email change, a promotion (D-22 extended, 2026-12-06), the person's own password change, a link's
+   * use and story 1.13's recovery, in their step.
+   *
+   * Story 1.17 (spec 5, D-26): the same step drops the account's "Forgot password" requests that wait and
+   * are not started, found by the email typed, compared as stored: the account's email as stored now and
+   * `formerEmail`, which an email change passes since it stores the new email first. A started one is left
+   * to its run, whose link this cancels; owners' notices stay. The answer still counts links only.
    */
-  cancelForAccount(accountId: string, now: number): number {
+  cancelForAccount(accountId: string, now: number, formerEmail?: string): number {
+    const emails = [this.account(accountId)?.email, formerEmail].filter((email) => email !== undefined);
+    this.email.dropResetRowsFor(accountId, emails);
     return this.sql.exec(`UPDATE ${PASSWORD_RESETS_TABLE} SET cancelled_at = ? WHERE account_id = ? AND ${LIVE} RETURNING link_id`, now, accountId, now).toArray().length;
   }
 
@@ -352,20 +363,22 @@ export class ResetLinkStore {
 
   /**
    * The account's live reset link at `now`, as its detail shows it (D-19), or null; none for an inactive
-   * account. Of several, the one that expires last, and of those that expire together the newest (the
-   * highest `rowid`). Read-only.
+   * account. Of several, an administrator's before an emailed one (story 1.17, D-28), then the one that
+   * expires last, and of those that expire together the newest (the highest `rowid`). With the issuer's
+   * name at issue, null for an emailed link. Read-only.
    */
   liveLinkOf(accountId: string, now: number): AccountResetLinkEntry | null {
     const row = this.sql
-      .exec<{ link_id: string; expires_at: number }>(
-        `SELECT r.link_id AS link_id, r.expires_at AS expires_at
+      .exec<{ link_id: string; expires_at: number; issuer_name: string | null }>(
+        `SELECT r.link_id AS link_id, r.expires_at AS expires_at, r.issuer_name AS issuer_name
            FROM ${PASSWORD_RESETS_TABLE} r JOIN ${USERS_TABLE} u ON u.id = r.account_id
-           WHERE r.account_id = ? AND ${LIVE_R} AND u.active = 1 ORDER BY r.expires_at DESC, r.rowid DESC LIMIT 1`,
+           WHERE r.account_id = ? AND ${LIVE_R} AND u.active = 1
+           ORDER BY r.source = 'issued' DESC, r.expires_at DESC, r.rowid DESC LIMIT 1`,
         accountId,
         now,
       )
       .toArray()[0];
-    return row ? { linkId: row.link_id, expiresAt: new Date(row.expires_at).toISOString() } : null;
+    return row ? { linkId: row.link_id, expiresAt: new Date(row.expires_at).toISOString(), issuedBy: row.issuer_name } : null;
   }
 
   /**

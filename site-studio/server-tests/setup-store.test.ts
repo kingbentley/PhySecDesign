@@ -617,6 +617,8 @@ describe("accounts and the installation's name are outside project revisions (CA
       "adminRecoveryInfo",
       "adminRecoveryUse",
       "admit",
+      // Story 1.17, spec 5: "Forgot password".
+      "askPasswordReset",
       "cancelInvitation",
       "cancelResetLink",
       "changeAccountEmail",

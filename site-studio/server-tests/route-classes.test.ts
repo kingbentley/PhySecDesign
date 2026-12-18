@@ -49,6 +49,8 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   resetLinkUse: "public",
   adminRecoveryRead: "public",
   adminRecoveryUse: "public",
+  // Story 1.17, spec 5 (D-5): "Forgot password".
+  passwordForgot: "public",
   sessionUse: "personOnly",
   account: "personOnly",
   twoStepState: "personOnly",
@@ -187,7 +189,7 @@ describe("the route classes (story 1.8, D-3)", () => {
   });
 
   it("keep sign-out, the session read, the pre-session routes and the second step public (deferred-intake row 28)", () => {
-    for (const id of ["signOut", "session", "signIn", "secondStep", "acceptInvite", "invitationRead", "resetLinkRead", "resetLinkUse", "adminRecoveryRead", "adminRecoveryUse", "setup", "status", "setupState", "deploymentKeyState"] as const) {
+    for (const id of ["signOut", "session", "signIn", "secondStep", "acceptInvite", "invitationRead", "resetLinkRead", "resetLinkUse", "adminRecoveryRead", "adminRecoveryUse", "passwordForgot", "setup", "status", "setupState", "deploymentKeyState"] as const) {
       expect(ROUTES[id].class, id).toBe("public");
     }
   });

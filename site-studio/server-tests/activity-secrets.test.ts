@@ -9,7 +9,7 @@ import { toBase64 } from "../server/auth/password";
 import { COOKIE_PREFIX, sha256Hex, toBase64Url, toHex } from "../server/auth/session";
 import type { Env } from "../server/env";
 import { ADMIN_RECOVERY_CURRENT_TABLE, ADMIN_RECOVERY_REPLACED_TABLE, ADMIN_RECOVERY_USED_TABLE } from "../server/installation/adminRecoveryStore";
-import { EMAIL_LIMIT_NOTES_TABLE, EMAIL_SENDS_TABLE, EMAIL_SETTINGS_TABLE, EMAIL_WAITING_TABLE } from "../server/installation/emailStore";
+import { EMAIL_LIMIT_NOTES_TABLE, EMAIL_REQUESTS_TABLE, EMAIL_SENDS_TABLE, EMAIL_SETTINGS_TABLE, EMAIL_WAITING_TABLE } from "../server/installation/emailStore";
 import type { Installation } from "../server/installation/Installation";
 import { INVITATION_PROJECTS_TABLE, INVITATIONS_TABLE } from "../server/installation/invitationStore";
 import { DEPLOYMENT_KEY_TABLE } from "../server/installation/keyGuard";
@@ -64,8 +64,9 @@ import { wrongCodeLive } from "./totp-codes";
 // issued and accepted; a reset link issued and used; a password change; a wrong administrator
 // recovery code and a use; and (story 1.15, spec 5; story 1.17, spec 1) a Google Maps key and an email
 // service key, each saved, replaced, removed and saved again; and (story 1.17, spec 2) a test message sent
-// with that key, and one refused over the limit; and (story 1.17, spec 4) a reset link the email job sends,
-// and a row for an email that has no account. It collects the search set (D-15):
+// with that key, and one refused over the limit; and (story 1.17, specs 4 and 5) a reset link the email job sends,
+// asked for through "Forgot password" with a known email and with one typed that has no account. It collects the
+// search set (D-15):
 //
 // - every secret entered or answered: passwords (and each one's first 12 characters), the unknown
 //   email entered, the set-up code, the invitation and reset secrets and their full links, every
@@ -176,6 +177,8 @@ const NO_SECRET_TABLES: Record<string, string> = {
   // Story 1.17 (spec 2, D-6): what was counted, never a message, a recipient or a key.
   [EMAIL_SENDS_TABLE]: "the time, the kind and the account id of each message counted",
   [EMAIL_LIMIT_NOTES_TABLE]: "which message limit was last logged, and when",
+  // Story 1.17 (spec 5, D-6): a "Forgot password" request counted, never the email typed.
+  [EMAIL_REQUESTS_TABLE]: "network address keys, which entries name by design (D-5), and times",
   [PROJECTS_TABLE]: "project ids, names, creators and times",
   [PROJECT_MEMBERS_TABLE]: "memberships: ids, roles, adders and times",
   [MARKER_FLOORS_TABLE]: "an account id and a time",
@@ -587,16 +590,29 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
     }
     expect(emailChanges).toEqual(["saved", "replaced", "removed", "saved"]);
 
-    // 8d. A reset link sent by the email job, asked for with a known email and with one that has no account
-    //     (story 1.17, spec 4). The rows are written through the store, in a test's place for the request.
+    // 8d. A reset link sent by the email job, asked for through "Forgot password" with a known email and
+    //     with one typed that has no account (story 1.17, specs 4 and 5). The object's email clock is set
+    //     two hours ahead first, so the request's wake-up lies hours away and the test runs the job itself,
+    //     2 seconds later on that clock; the run leaves nothing scheduled.
     await sent(search, "Test message that makes email work", post(env, ROUTES.settingsEmailTest.path, { accountId: danaId, version: emailVersion }, { cookies: dana }));
     const typedEmail = `nobody.${toHex(crypto.getRandomValues(new Uint8Array(6)))}@elsewhere.test`;
     await search.addWithHash("typed email with no account", typedEmail);
     const earlierMessages = (await messagesTo(ROBIN.email)).length;
+    const emailClock = { now: Date.now() + 2 * 60 * MINUTE };
+    let realOutside: Installation["email"]["outside"] | null = null;
+    await runInDurableObject(installed.stub, (instance: Installation) => {
+      realOutside = instance.email.outside;
+      instance.email.outside = { ...instance.email.outside, clock: { ...instance.email.outside.clock, now: () => emailClock.now } };
+    });
+    for (const email of [typedEmail, ROBIN.email]) await sent(search, "Forgot password", post(env, ROUTES.passwordForgot.path, { email }, { address: ORIGIN_ADDRESS.reset }));
+    emailClock.now += 2_000;
+    // The run, then the object's own clock again for every later step.
     await runInDurableObject(installed.stub, async (instance: Installation) => {
-      const made = Date.now() - 2_000;
-      for (const email of [typedEmail, ROBIN.email]) instance.email.addWaiting({ kind: "reset", email, address: ORIGIN_ADDRESS.reset }, made);
-      await instance.emailJob.run();
+      try {
+        await instance.emailJob.run();
+      } finally {
+        if (realOutside) instance.email.outside = realOutside;
+      }
     });
     const emailedMessages = await messagesTo(ROBIN.email);
     expect(emailedMessages.length, "reset messages sent by the job").toBe(earlierMessages + 1);

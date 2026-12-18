@@ -37,6 +37,7 @@ import type { Actor } from "../../shared/actor";
 import type { ActivityDetails, FailureReason } from "../../shared/activity";
 import { OperationRefusal } from "../objects/ObjectBase";
 import type { SettingsStore } from "./settingsStore";
+import type { EmailStore } from "./emailStore";
 // Type only: gate.ts imports values from this module, so a value import back would be a load-order cycle.
 import type { Gate, GateInput } from "./gate";
 import { deploymentKeyField } from "./keyGuard";
@@ -526,6 +527,8 @@ export type SessionInfo =
       identifier: string;
       signedIn: false;
       installationName: string | null;
+      /** Story 1.17 (spec 5, D-11): whether email is working, so a password reset can be sent by email. */
+      passwordResetByEmail: boolean;
       /** True when this installation's session cookie was presented but names no live session. */
       clearSession: boolean;
     };
@@ -675,6 +678,8 @@ export class SignInStore {
     private readonly activityLog: ActivityLog,
     /** The installation's settings (story 1.15, D-2), for the session period (D-5). */
     private readonly settings: SettingsStore,
+    /** The Email group (story 1.17, spec 5; D-11): whether a signed-out visitor can ask for a reset by email. */
+    private readonly email: EmailStore,
   ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
     // The identifier and the keys are made once, when the object is first created, and never
@@ -1798,7 +1803,9 @@ export class SignInStore {
     const decideAt = Math.max(now, decidingClock());
     const installationName =
       this.sql.exec<{ installation_name: string }>(`SELECT installation_name FROM ${SETTINGS_TABLE} WHERE id = 1`).toArray()[0]?.installation_name ?? null;
-    if (!presented) return { identifier, signedIn: false, installationName, clearSession: false };
+    // Story 1.17 (D-11): what a signed-out visitor learns of email, and nothing more.
+    const passwordResetByEmail = this.email.workingAt();
+    if (!presented) return { identifier, signedIn: false, installationName, passwordResetByEmail, clearSession: false };
     const found = this.liveSessionAccount(tokenHash, decideAt);
     if (found) {
       return {
@@ -1815,7 +1822,7 @@ export class SignInStore {
     const tombstoned =
       tokenHash !== null &&
       this.sql.exec(`SELECT 1 FROM ${SESSION_ROTATIONS_TABLE} WHERE old_hash = ? AND until > ?`, tokenHash, decideAt).toArray().length > 0;
-    return { identifier, signedIn: false, installationName, clearSession: !tombstoned };
+    return { identifier, signedIn: false, installationName, passwordResetByEmail, clearSession: !tombstoned };
   }
 
   /**

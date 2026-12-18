@@ -1241,6 +1241,8 @@ describe("restore (standing rule 9)", () => {
       "adminRecoveryInfo",
       "adminRecoveryUse",
       "admit",
+      // Story 1.17, spec 5: "Forgot password".
+      "askPasswordReset",
       "cancelInvitation",
       "cancelResetLink",
       "changeAccountEmail",

@@ -108,8 +108,11 @@ export const usersReadResetLink = z
   })
   .strict();
 
-/** An account's own unused reset link, as its detail answers it (story 1.11, D-19): its link id and expiry. */
-export const accountResetLinkEntry = z.object({ linkId: z.string(), expiresAt: z.iso.datetime() }).strict();
+/**
+ * An account's own unused reset link, as its detail answers it (story 1.11, D-19): its link id and expiry.
+ * Story 1.17 (D-28): who issued it, by their name at issue, or null for an emailed link.
+ */
+export const accountResetLinkEntry = z.object({ linkId: z.string(), expiresAt: z.iso.datetime(), issuedBy: z.string().nullable() }).strict();
 
 /**
  * The accounts read (story 1.9's D-4, extended by story 1.10's D-2 and D-4): at most
