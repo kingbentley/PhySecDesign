@@ -85,7 +85,7 @@ Rejected:
 
 | Finding | Why |
 |---|---|
-| Count only the requests that wrote a row, so a flood still stores 200 in any 2 seconds | An option, not a defect: named in D-29 for the product owner |
+| Count only the requests that wrote a row, so a flood still stores 200 in any 2 seconds | An option, not a defect: the product owner kept D-29 as built, 2026-12-18 |
 | The cap drops requests with no entry for an administrator | Accepted: limit 5, "without a word" |
 | `email_waiting` has no index | Low: normal runs hold at most some hundreds of rows |
 | Choosing another service and coming back drops a typed replacement key without saying so | Low: the field is seen empty; emptying is the ruled fix |
