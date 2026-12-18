@@ -742,6 +742,16 @@ describe("spec 6: Unused links", () => {
     assert.deepEqual(rows.map((row) => row.linkId), [INVITE_ROW.linkId, "A".repeat(22), "B".repeat(22)]);
   });
 
+  // Story 1.17, spec 9 (wording.md, "Users"): an emailed link has no issuer; its Issued by reads "Forgot password".
+  test("an emailed reset link, with no issuer, is issued by \"Forgot password\"; an administrator's keeps their name (story 1.17, spec 9)", () => {
+    assert.equal(UNUSED_LINKS_MESSAGES.forgotPassword, "Forgot password");
+    const emailed = { ...RESET_ROW, linkId: "E".repeat(22), issuedBy: null };
+    const rows = unusedLinks([], [emailed, RESET_ROW]);
+    assert.equal(rows.find((row) => row.linkId === emailed.linkId).issuedBy, "Forgot password");
+    assert.equal(rows.find((row) => row.linkId === RESET_ROW.linkId).issuedBy, "Cy Admin");
+    assert.deepEqual(Object.keys(rows[0]).sort(), ["email", "expiresAt", "issuedBy", "kind", "linkId", "name"]);
+  });
+
   test("never shows a link or a hash: a row holds only what wording.md lists and the link id (D-12)", () => {
     const [row] = unusedLinks([{ ...INVITE_ROW, link: "https://example.test/invite#made-up" }], []);
     assert.deepEqual(Object.keys(row).sort(), ["email", "expiresAt", "issuedBy", "kind", "linkId", "name"]);

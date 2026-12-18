@@ -448,3 +448,99 @@ test("Story 1.21 spec 4, copy: Copy link with a clipboard whose write throws at 
   await expect(link).toBeFocused();
   expect(await link.evaluate((input) => input.selectionStart === 0 && input.selectionEnd === input.value.length), "the link is selected").toBe(true);
 });
+
+// Story 1.17, spec 9 (D-11; wording.md "Invite panel"; deferred row 1375 for this panel). Email is off on
+// this server here (only email.spec.mjs turns it on, and puts it off after each test): the panel offers no
+// "Email it", and copying is as before. The settings read the panel makes when a link is shown is answered
+// by the test for "on but not working yet" and "the read fails". "Email it" itself is in email.spec.mjs.
+
+const SETTINGS_READ_PATH = "/api/v1/settings";
+
+test("Email off (story 1.17, spec 9): a link shown reads the settings, and with email off, not yet working, or a failed read there is no Email it and no second status line; Copy link copies as before; shared classes", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  const reads = watch(page, "GET", SETTINGS_READ_PATH);
+  await openUsers(page, origin);
+  await openInvitePanel(page);
+  const invitee = { email: emailFor("emailoff", testInfo), name: "Eli Off" };
+  await fillInvite(page, invitee);
+  await invitePanel(page).getByRole("button", { name: "Create invitation" }).click();
+  const link = invitePanel(page).getByLabel(`Invitation link for ${invitee.name}`);
+  await expect(link).toBeVisible();
+  await expect.poll(() => reads.length, { message: "the settings read when the link is shown" }).toBe(1);
+  await page.waitForLoadState("networkidle");
+  await expect(invitePanel(page).getByRole("button", { name: /^Email it/ })).toHaveCount(0);
+  await expect(invitePanel(page).getByTestId("invite-email-status")).toHaveCount(0);
+  await expect(invitePanel(page).getByRole("button")).toHaveText(["Close", "Copy link", "Invite another person"]);
+  await invitePanel(page).getByRole("button", { name: "Copy link" }).click();
+  await expect(invitePanel(page).getByTestId("invite-copy-status")).toHaveText(/^(Copied|Select the link and copy it\.)$/);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
+  await expectAccessible(page, ".invite-panel");
+
+  // On but not working yet (D-11), then a read that fails: no button either way. Each read is answered
+  // in full before the route is removed (`answered`): `waitForLoadState` returns at once once the page
+  // has been idle, so it cannot tell that a routed read is still being answered.
+  let answered = 0;
+  for (const answer of [
+    async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      await route.fulfill({ response, json: { ...body, email: { ...body.email, service: "resend", working: false } } });
+      answered += 1;
+    },
+    async (route) => {
+      await route.abort("connectionreset");
+      answered += 1;
+    },
+  ]) {
+    const answeredBefore = answered;
+    await page.route(pathIs(SETTINGS_READ_PATH), answer);
+    await invitePanel(page).getByRole("button", { name: "Invite another person" }).click();
+    const next = { email: emailFor(`emailoff${reads.length}`, testInfo), name: `Eli Off ${reads.length}` };
+    await fillInvite(page, next);
+    const before = reads.length;
+    await invitePanel(page).getByRole("button", { name: "Create invitation" }).click();
+    await expect(invitePanel(page).getByLabel(`Invitation link for ${next.name}`)).toBeVisible();
+    await expect.poll(() => reads.length, { message: "the settings read" }).toBe(before + 1);
+    await expect.poll(() => answered, { message: "the settings read was answered" }).toBe(answeredBefore + 1);
+    await page.waitForTimeout(300);
+    await expect(invitePanel(page).getByRole("button", { name: /^Email it/ })).toHaveCount(0);
+    await page.unroute(pathIs(SETTINGS_READ_PATH));
+  }
+});
+
+test("Copy result order (deferred row 1375, story 1.17 spec 9): a copy whose result comes after a later press's is dropped, so the line shows the last press's result", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  // Before any page script runs: the first write waits for the test, every later one is refused at once.
+  await page.addInitScript(() => {
+    let calls = 0;
+    window.__releaseFirstCopy = null;
+    Object.defineProperty(Navigator.prototype, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: () => {
+          calls += 1;
+          if (calls === 1) return new Promise((resolve) => { window.__releaseFirstCopy = resolve; });
+          return Promise.reject(new Error("denied"));
+        },
+      },
+    });
+  });
+  await openUsers(page, origin);
+  await openInvitePanel(page);
+  const invitee = { email: emailFor("copyorder", testInfo), name: "Ora Order" };
+  await fillInvite(page, invitee);
+  await invitePanel(page).getByRole("button", { name: "Create invitation" }).click();
+  const link = invitePanel(page).getByLabel(`Invitation link for ${invitee.name}`);
+  await expect(link).toBeVisible();
+  const status = invitePanel(page).getByTestId("invite-copy-status");
+  const copy = invitePanel(page).getByRole("button", { name: "Copy link" });
+  await copy.click();
+  await expect.poll(() => page.evaluate(() => typeof window.__releaseFirstCopy === "function"), { message: "the first copy is waiting" }).toBe(true);
+  await copy.click();
+  await expect(status).toHaveText("Select the link and copy it.");
+  // The first press's result, older than the second's, comes now: it is dropped.
+  await page.evaluate(() => window.__releaseFirstCopy());
+  await page.waitForTimeout(300);
+  await expect(status).toHaveText("Select the link and copy it.");
+  await expect(link).toBeVisible();
+});
