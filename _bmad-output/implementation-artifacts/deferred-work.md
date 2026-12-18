@@ -1619,13 +1619,13 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 
 - source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/review-whole-story.md` (fix round, F1)
   summary: The 100 messages an hour can tell whether an email has an account. Only a request for an active account uses a place, so a person with an account of their own who knows about 33 other accounts' emails can fill the hour but for one place, ask for an email X, then ask for their own: their message comes only if X has no account. Older than the fix round; limit 5 records only the dropped request. Either accept it in words (limit 5) or charge "Forgot password" for every admitted request from a budget of its own, which strangers could then use up.
-  owner: the product owner, to rule before the pull request.
-  Status: open, awaiting the product owner's ruling (recorded 2026-12-18).
+  owner: story 1.17 (limit 5).
+  Status: closed, accepted as a limit by the product owner, 2026-12-18 (limit 5 widened).
 
 - source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/review-whole-story.md` (fix round, F2)
   summary: Limit 14 understates what one's own messages tell. While a known email's message is being sent the job waits, so two requests of one's own, timed around it, are answered by one message instead of two. Read from the code, not measured. Either reword limit 14 or also remove the fixed second between runs, which narrows the window without closing it.
-  owner: the product owner, to rule before the pull request.
-  Status: open, awaiting the product owner's ruling (recorded 2026-12-18).
+  owner: story 1.17 (limit 14).
+  Status: closed, accepted as a limit by the product owner, 2026-12-18 (limit 14 widened).
 
 - source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/review-whole-story.md` (finding 23)
   summary: If the machine's clock is set back, waiting "Forgot password" rows and owners' notices dated ahead go out late, once the clock reaches their due time, and the rule that drops a row at 15 minutes counts from their later date. Beside build 2's line (counted messages keep counting) and build 3's (links). Not tested.

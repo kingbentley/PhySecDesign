@@ -13,7 +13,7 @@ Where a test is named, it failed on the old code, or with the guarded line broke
 | 3 | Low, security | "Forgot password" does not notice a saved service key that no longer decrypts | **Ruled (a), patched** (D-31). `S email-forgot.test.ts` "Refused when not working (13)…", the case of a damaged key; failed on the old code. The first refusal is recorded, so Settings says that the key could not be read |
 | 4 | Low, wording | "Email it" can answer "Not saved: …" | **Ruled, patched** (D-32). `U invitation-client.test.mjs`; `B email.spec.mjs` "Answered by the test (criterion 20)…" and "Session and role, answered by the test…" |
 | 5 | Low, wording | An emailed link cancels an administrator's link and Activity does not say so | **Ruled (a), patched** (D-33). `S email-job.test.ts` "Earlier administrator's link, the service…" (three tests; the accepting one failed on the old code) and "No administrator's unused link cancelled…"; `B email.spec.mjs` "Unused links and Activity…" |
-| 6 | Low, visible flow | Turning email off deletes the key and the sender without asking | **Ruled: ask first, patched** (D-34); **its text is proposed and awaits approval**. `B email.spec.mjs` "Turn email on and off (criterion 1)…"; `U settings-client.test.mjs` |
+| 6 | Low, visible flow | Turning email off deletes the key and the sender without asking | **Ruled: ask first, patched** (D-34); its text was approved by the product owner on 2026-12-18. `B email.spec.mjs` "Turn email on and off (criterion 1)…"; `U settings-client.test.mjs` |
 | 7 | Low, wording | Test-message lines built from "Not sent: " and a refusal's text are not in `wording.md` | **Ruled: kept as built**; the row is in `wording.md`. No code |
 | 8 | Low, security, unverified | A signed-out person polling the session read might notice the job's later writes for a known email | **Ruled: accepted**, limit 14 widened. No code, not measured |
 | 9 | Medium, security | A typed service key survives a change of service | **Patched.** `B email.spec.mjs` "A typed key goes with its service (D-13)…"; failed with the new lines taken out |
@@ -69,8 +69,8 @@ Where a test is named, it failed on the old code, or with the guarded line broke
 
 | # | Finding | Raised by | Route |
 |---|---|---|---|
-| F1 | The 100 messages an hour can tell whether an email has an account, to someone with an account who knows about 33 other emails | Blind, Edge case, Disclosure | **For the product owner.** Medium; older than the round; limit 5 does not say it. In `deferred-work.md` |
-| F2 | Limit 14 understates it: the number of one's own messages (one or two) can tell, not only their delay | Disclosure | **For the product owner.** Low to medium; older than the round; not measured. In `deferred-work.md` |
+| F1 | The 100 messages an hour can tell whether an email has an account, to someone with an account who knows about 33 other emails | Blind, Edge case, Disclosure | **Accepted by the product owner, 2026-12-18**: limit 5 widened. Medium; older than the round |
+| F2 | Limit 14 understates it: the number of one's own messages (one or two) can tell, not only their delay | Disclosure | **Accepted by the product owner, 2026-12-18**: limit 14 widened. Low to medium; older than the round; not measured |
 | F3 | With D-31 a damaged service key was no longer shown in Settings, since no request reached the job | Blind, Edge case, Disclosure | Patched: the first refusal records it; tested |
 | F4 | Nothing showed that Off saved while email is off asks nothing | Verification gap | Patched: browser test |
 | F5 | The version check after the key's decryption was untested | Verification gap | Patched: "Group saved and tested again while the request reads the key…"; failed with the check taken out |
@@ -85,7 +85,7 @@ Rejected:
 
 | Finding | Why |
 |---|---|
-| Count only the requests that wrote a row, so a flood still stores 200 in any 2 seconds | An option, not a defect: named in D-29 for the product owner |
+| Count only the requests that wrote a row, so a flood still stores 200 in any 2 seconds | An option, not a defect: the product owner kept D-29 as built, 2026-12-18 |
 | The cap drops requests with no entry for an administrator | Accepted: limit 5, "without a word" |
 | `email_waiting` has no index | Low: normal runs hold at most some hundreds of rows |
 | Choosing another service and coming back drops a typed replacement key without saying so | Low: the field is seen empty; emptying is the ruled fix |
