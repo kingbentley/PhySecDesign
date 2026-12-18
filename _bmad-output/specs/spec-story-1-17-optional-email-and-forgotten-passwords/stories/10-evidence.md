@@ -68,3 +68,11 @@ context:
 
 - Evidence: criterion 5 is `email.spec.mjs` "Forgot password to a new password" (also 9 and 17); criterion 13 is `signin.spec.mjs` "Forgot password without email (criterion 13)"; criterion 16 is `email.spec.mjs` "An email with no account". The flow waits for the job's message with a 60-second poll.
 - Not shown by build 8: a real change of the email setting while the sign-in page is open.
+
+## Notes from build 9 (2026-12-18)
+
+- The browser test servers serve `dist`, not `src`: run `npm run build` before any browser run, and before a tests-first run build the old code.
+- Evidence: criterion 4 is `email.spec.mjs` "Email an invitation"; criterion 15 is `email.spec.mjs` "Refused, not confirmed, cancelled meanwhile"; criterion 20 on the page is `email.spec.mjs` "Answered by the test", run in both projects. Activity's new kinds are checked on the page in "Unused links and Activity".
+- `email.spec.mjs` now has 18 tests and causes about 21 messages a run for each project: keep it under 100 an hour.
+- Deferred row 1375 is taken for `InvitePanel.jsx` only (`users-invite.spec.mjs` "Copy result order"); `ResetLinkPanel.jsx` keeps its entry.
+- The browser runs need free memory: with under about 3 GB of commit memory free the `wrangler dev` servers fail to start (spawn UNKNOWN). Report it and wait; do not stop other programs.
