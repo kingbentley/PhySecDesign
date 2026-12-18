@@ -1595,3 +1595,15 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: A failed browser test's Playwright trace and call log (kept on failure, uploaded by CI) hold the generated new password typed on the reset page and the emailed reset link, secret included, passed to `page.goto`. The values are made for the run and reach only the local test servers; `reset-page.spec.mjs` already does the same, and build 7's line covers the test keys.
   owner: the browser tests' tooling (K24), with no story yet.
   Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.17 build 10 (2026-12-18)
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/10-evidence.md` (first server run, 2026-12-18)
+  summary: `server-tests/email-job.test.ts` can fail under the full run when a connection to the local stand-in is lost; its set-up does not check that the test message was accepted, so a lost one shows up later as an unrelated failure. 2 of 1,744 failed once ("Network connection lost"; a missing link with last failure `unconfirmed`), then the file passed three times alone and the full run twice. The second failure's cause is inferred. Asserting `accepted` in `worldOf` would settle it if it recurs.
+  owner: story 1.17's whole-story review and its fix round.
+  Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/10-evidence.md` (decision 1)
+  summary: Self-hosted sending has no standing check. `smoke.mjs` cannot name the stand-in (`tests/outgoing-requests.test.mjs`, D-18), so the email job under the self-hosted runtime was shown once by a script outside the repository (`evidence.md`, C7). A standing check would have to live outside `deploy/`.
+  owner: story 1.17's whole-story review, to place or to accept as a limit.
+  Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction).

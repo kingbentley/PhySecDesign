@@ -136,3 +136,15 @@ Nothing was rejected and nothing deferred. No criterion was found unshown.
 - **Earlier tests changed:** none.
 - **After the review round** the session filled in the results, added the log control and corrected row 1; those edits had no further reviewer.
 - **For the orchestrator:** line 9 of `deferred-intake.md` (the limits into `accepted-limits.md`) is due when the story is done.
+
+## Orchestrator's verdicts (2026-12-18; Claude, accepted on Kevin's instruction)
+
+Checked: the report, the whole diff (four files, no product code and no test), 39 cited test names found in their files, and the README line against the code (`accountAdminStore.ts` reads `resetLinks.liveLinkOf`, whose query names `r.source`). The merged tree equals the tree the session tested, so its checks were not rerun.
+
+- **`smoke.mjs` unchanged:** accepted. The existing test forbids naming the stand-in under `deploy/`, and a smoke run with email on and no stand-in would call a real service. That self-hosted sending has no standing check is deferred (`deferred-work.md`), for the whole-story review to place.
+- **The one-off script** stays outside the repository (it holds one workstation's paths). The copy beside the session's report is not a durable record; `evidence.md` describes the run in enough detail to write it again.
+- **The README line's second half** (opening a person's details fails on an older installation): accepted as read from the code; not run.
+- **The two failures in the first server run:** recorded, not fixed, and deferred to this story's whole-story review, which may change the test's set-up. The session's cause is an inference. The run began at 14:58, minutes after the workstation's restart and while unrelated programs were being stopped on it; that may have contributed and is equally unproven.
+- **The session's last edits** (results, the log control, row 1) had no reviewer; the orchestrator read them in the diff and the whole-story review reads `evidence.md` again.
+- **Line 9 of `deferred-intake.md`** (limits into `accepted-limits.md`) is done after the story is marked done.
+- **Implementer (D-25):** Sonnet 5.5 wrote a sound script but cited tests it had not read; four reviewers caught every such row. For evidence work a reader of every cited test is necessary whatever the implementer.
