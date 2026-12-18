@@ -73,3 +73,9 @@ context:
 ## Notes from build 3 (2026-12-17)
 
 - `browser-tests/reset-page.spec.mjs` fakes the read for an emailed link. Show the whole way here with a real one: the message, its link, the page, the new password.
+
+## Notes from build 5 (2026-12-17)
+
+- The signed-out session reply now has `passwordResetByEmail`. `readSession` in `src/admin/setupState.js` does not carry it yet, and `isSessionReply` accepts the reply with or without it.
+- The client mocks of the signed-out reply lack the field: `tests/signin-client.test.mjs`, `tests/acceptance-sessions.test.mjs`, `tests/acceptance-two-step.test.mjs`, and the browser specs `invitation.spec.mjs`, `session-in-place.spec.mjs` and `session-use.spec.mjs`. Add it where the page under test reads it.
+- The request is `passwordForgot`, POST `/api/v1/password/forgot`, input `{ email }`, reply `{}`; it refuses `password_reset_email_off` (409) when email is not working.

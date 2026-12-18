@@ -222,6 +222,8 @@ Each item keeps the kind it was put forward as:
 | 20 | Joining characters in names (U+200C, U+200D) become spaces in messages, so Persian and some Indic names and joined emoji look slightly wrong | D-17 (review of build 2) | Nothing later |
 | 21 | A send cut off by a stop is recorded as not confirmed at the next run's time, so Settings can show that failure although a later message was accepted in between; the next accepted message clears it | D-4 (review of build 4) | Nothing later |
 | 22 | A send whose result cannot be stored (a storage fault) loses its Activity entry, and an accepted one does not cancel an earlier administrator's link; one log line says a row failed | D-4, D-7 (review of build 4) | Nothing later |
+| 23 | Behind one shared network address (an office, a mobile carrier), 10 "Forgot password" requests in an hour from anyone there drop everyone else's for that hour; each is still told a message is on its way | D-6 (review of build 5) | Nothing later |
+| 24 | While the job cannot send (up to 15 minutes), a request typed for an email with no account can reach an account made for that email in those minutes | D-5, D-12 (review of build 5) | Nothing later |
 
 ## Sources (all read 2026-12-17)
 

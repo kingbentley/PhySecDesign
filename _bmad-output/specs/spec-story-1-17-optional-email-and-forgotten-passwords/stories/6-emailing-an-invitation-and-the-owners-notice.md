@@ -82,3 +82,8 @@ context:
 - A notice refused with 429 or 503 after the group changed is tried again when email works (D-13, as read after build 4). A test of build 4 shows it; keep it passing.
 - Make the issuer's name required for a notice: the job falls back to an empty name today.
 - Test a notice cut off by a stop: not sent again, and its entry written.
+
+## Notes from build 5 (2026-12-17)
+
+- A notice row written in the issuing step is safe from D-26 in either order: `cancelForAccount` deletes `reset` rows only.
+- `ResetLinkStore` now receives `EmailStore` at construction, so the issuing step can write the notice through it.

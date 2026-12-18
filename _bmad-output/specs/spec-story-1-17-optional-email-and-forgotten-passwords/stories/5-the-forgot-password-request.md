@@ -150,3 +150,11 @@ Five reviewers, each on Opus 5.5 (`opus`) at medium effort: blind hunter (BH), e
 - **Notes for later builds:**
   - Build 6: the notice row written in the issuing step is safe from D-26 in either order (the delete is limited to `reset` rows).
   - Build 8: `readSession` in `src/admin/setupState.js` does not yet carry `passwordResetByEmail`, and the client mocks of the signed-out reply (`tests/signin-client.test.mjs`, `tests/acceptance-*.test.mjs`, three browser specs) lack it.
+
+## Orchestrator's verdicts (2026-12-17; Claude, accepted on Kevin's instruction)
+
+- Finding 9, the `more_addresses` entry names the address that set it off: kept as built. It is true of that request, needs no text outside `wording.md`, and Activity names at most one address beyond the 20 an hour.
+- Findings 21 and 28: accepted as limits 23 and 24 of `decisions.md`.
+- Finding 26, `cancelIssuedBy` drops no waiting row: agreed, as intended.
+- `server-tests/forgot-helpers.ts`, a shared harness the spec did not name: accepted.
+- Every other rejection in the log above: agreed after reading the code.
