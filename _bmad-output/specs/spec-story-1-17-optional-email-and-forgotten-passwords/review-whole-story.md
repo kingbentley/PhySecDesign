@@ -108,3 +108,4 @@ The fix round's commit `cb6cba6` was merged into `story/1.17` as `fc84adc`; the 
 - One run of the server suite failed 1 of 1,750 (`invitation-page-text.test.ts`, a 5-second timeout, while five reviewers were reading): no change. It passed alone and in both final runs; a repeat in continuous integration reopens it.
 - The self-hosted run was not repeated on this tree: accepted. The round changed no host-specific code.
 - The rest of the browser suite was not run: continuous integration runs it on the pull request, as criterion 14a requires.
+- Later the same day the product owner approved the question's text, confirmed D-29 as built, and accepted the two disclosures as limits 5 and 14 ("Yes, all four" to the orchestrator; the session's commits `65fa017`, `b4f0174` and `37a85d2` record them, documents only, merged here). The four lines above that say "awaits" are settled.
