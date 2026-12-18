@@ -69,3 +69,9 @@ context:
 
 - In scope, D-28's page part, in `src/admin/UserDetail.jsx`: `landedCheck` counts an Issue as done only for a link with an issuer (`issuedBy` not null), and the open link panel stays while its own link is live. The server part is build 5's. Add a test of an emailed link appearing while an Issue's reply is lost.
 - `usersClient.js` `unusedLinks` passes a null `issuedBy` on and the cell is empty until this build words it.
+
+## Notes from build 6 (2026-12-17)
+
+- `invitationEmail` answers `{ outcome, status, recipient }`, never the service's words. `recipient` is null only when the installation object stopped during the send, and the outcome is then `unconfirmed`: word that case without an address.
+- `email_off` also answers an Email group changed and tested again during the press; pressing again works. No new text is needed.
+- The route takes `{ accountId, secret }` and refuses a malformed secret `invitation_unusable`. Every press that reaches the service counts one message, whatever the service answers (limits 11, 25 and 26).

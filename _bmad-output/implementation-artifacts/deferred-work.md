@@ -1569,3 +1569,10 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The order of `password_resets` rows (`rowid`) decides which reset link is newer, so a copy or restore of the table must insert its rows in that order.
   owner: Epic 8 (backup and recovery).
   Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.17 build 6 (2026-12-17)
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/6-emailing-an-invitation-and-the-owners-notice.md` (review finding 7)
+  summary: The owner's notice and its Activity entries (`reset_notice_not_sent`, a notice's `email_limit_reached`) record the issuer with `via: null`. When a token can issue a reset link, store the issuer's `via` on the waiting row so these entries keep the agent's mark (FR-74).
+  owner: story 1.19.
+  Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).

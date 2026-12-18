@@ -137,3 +137,14 @@ Five reviewers, each on Opus 5.5 (`opus`) at medium effort: blind hunter (BH), e
 - **Notes for later builds:**
   - Build 9: the reply's `recipient` is null only when the object stopped during the send; `email_off` also answers a group changed during the press.
   - Story 1.19: the notice's entries take `via: null`; a token's issue will need the issuer's `via` stored on the row.
+
+## Orchestrator's verdicts (2026-12-17; Claude, accepted on Kevin's instruction)
+
+- The `reset_notice_not_sent` entry names the issuing administrator by the name stored at issue, the account as its subject, marked Administrative change: kept as built. It is the form of a notice's limit entry, and its words are `wording.md`'s.
+- `wakingAfter`: kept as built. The deciding step is untouched and `account-admin-store.test.ts` is unedited; the wake-up follows the step as build 5's request does.
+- The changes to `email-job.test.ts` (4 tests) and `email-overtaken.test.ts` (6 tests), outside the brief's named scope: accepted. Each follows from the issue now writing a notice; every removed line was read, none weakens an assertion, and each test now also counts the notices.
+- Finding 19 (cancelled, used or replaced during the send) and finding 20 (the invited email has since become an account's): accepted as limits 25 and 26 of `decisions.md`. No refusal is added for finding 20: the link already refuses on acceptance.
+- Finding 7 (`via: null` on the notice's entries): deferred to story 1.19 in `deferred-work.md`.
+- Finding 8 (a failed wake-up after a committed issue answers an error): agreed as low; the administrator can issue again, which replaces the link.
+- Not separately tested, accepted: a notice's third 429 (the path of the tested third 503) and an error outside any row's step (the step rolls back and the next run writes the entry).
+- Every other rejection in the log above: agreed after reading the code.
