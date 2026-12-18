@@ -621,6 +621,21 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
     await search.addWithHash("emailed reset link", emailedLink);
     await search.addWithHash("emailed reset secret", secretOfLink(emailedLink));
 
+    // 8d2. An invitation emailed (story 1.17, spec 6): its secret goes back in the request's body and out
+    //      in the message to the stand-in service, never into the log.
+    const invitee = { email: `invited.${toHex(crypto.getRandomValues(new Uint8Array(6)))}@acme.test`, name: "Ivy Invited" };
+    const toEmail = await sent(search, "Invitation to email", post(env, ROUTES.invite.path, { accountId: danaId, email: invitee.email, name: invitee.name, role: "standard" }, { cookies: dana }));
+    const { link: emailedInvitationLink } = (await toEmail.json()) as { link: string };
+    await search.addWithHash("emailed invitation link", emailedInvitationLink);
+    await search.addWithHash("emailed invitation secret", secretOfLink(emailedInvitationLink));
+    const emailedInvitation = await sent(
+      search,
+      "Invitation emailed",
+      post(env, "/api/v1/invitations/email", { accountId: danaId, secret: secretOfLink(emailedInvitationLink) }, { cookies: dana }),
+    );
+    expect(((await emailedInvitation.json()) as { outcome: string }).outcome, "the invitation emailed").toBe("accepted");
+    expect((await messagesTo(invitee.email)).length, "invitation messages").toBe(1);
+
     // 8e. A test message sent with the saved key to the stand-in service, then one over the hour's limit
     //     (story 1.17, spec 2), which is the send's only entry.
     const testBody = { accountId: danaId, version: emailVersion };
@@ -629,6 +644,30 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
       while (instance.email.claim("test", null, Date.now())) continue;
     });
     await sent(search, "Test message over the limit", post(env, ROUTES.settingsEmailTest.path, testBody, { cookies: dana }), { status: 429, code: "email_limit" });
+
+    // 8f. An owner's notice that cannot be sent (story 1.17, spec 6): a reset link issued for Robin with
+    //     email working writes the notice, and the job finds the hour's messages used up on its own clock,
+    //     set two hours ahead as in 8d, so it drops the notice with its entry. The link joins the set.
+    const noticeClock = { now: Date.now() + 2 * 60 * MINUTE };
+    // The object's own clock is put back however the flow ends.
+    let outsideBefore: Installation["email"]["outside"] | null = null;
+    try {
+      await runInDurableObject(installed.stub, (instance: Installation) => {
+        outsideBefore = instance.email.outside;
+        instance.email.outside = { ...instance.email.outside, clock: { ...instance.email.outside.clock, now: () => noticeClock.now } };
+        while (instance.email.claim("test", null, noticeClock.now)) continue;
+      });
+      const noticeIssue = await sent(search, "Reset link with a notice", post(env, ROUTES.accountResetLink.path, { accountId: danaId, userId: robinId }, { cookies: dana }));
+      const { link: noticedLink } = (await noticeIssue.json()) as { link: string };
+      await search.addWithHash("reset link of a notice", noticedLink);
+      await search.addWithHash("reset secret of a notice", secretOfLink(noticedLink));
+      noticeClock.now += 2_000;
+      await runInDurableObject(installed.stub, (instance: Installation) => instance.emailJob.run());
+    } finally {
+      await runInDurableObject(installed.stub, (instance: Installation) => {
+        if (outsideBefore) instance.email.outside = outsideBefore;
+      });
+    }
 
     // 9. A wrong administrator recovery code, then a use.
     const recoveryCode = throwawayRecoveryCode();
@@ -694,6 +733,10 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
       "typed email with no account",
       "emailed reset link",
       "emailed reset secret",
+      "emailed invitation link",
+      "emailed invitation secret",
+      "reset link of a notice",
+      "reset secret of a notice",
       // Every secret-bearing column the flows write, rows made and removed within a request included.
       ...Object.entries(SECRET_COLUMNS)
         .flatMap(([table, columns]) => columns.map((column) => `${table}.${column}`))
@@ -746,6 +789,10 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
       "typed email with no account",
       "emailed reset link",
       "emailed reset secret",
+      "emailed invitation link",
+      "emailed invitation secret",
+      "reset link of a notice",
+      "reset secret of a notice",
     ].map((kind) => `SHA-256 of ${kind}`);
     expect(digestsWanted.filter((kind) => !search.has(kind)), "SHA-256 forms missing from the search set").toEqual([]);
 
@@ -771,6 +818,7 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
       "setting_changed",
       "email_limit_reached",
       "reset_link_emailed",
+      "reset_notice_not_sent",
     ];
     expect(flowKinds.filter((kind) => !kinds.has(kind)), "flow kinds with no entry").toEqual([]);
     const methods = entries.flatMap((entry) => (entry.kind === "signed_in" ? [entry.detail.method] : []));

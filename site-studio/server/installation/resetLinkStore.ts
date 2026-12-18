@@ -206,7 +206,9 @@ export class ResetLinkStore {
    * RESET_LINK_PRUNE_BATCH expired rows, and answers the secret once with its expiry, its link id,
    * whether an earlier link was replaced and the public address. The caller has checked the account
    * (it exists, is active and is not the issuer's own, D-2, D-28). Password, sessions, two-step and
-   * markers are untouched, so the current password keeps working (criterion 3).
+   * markers are untouched, so the current password keeps working (criterion 3). Story 1.17 (spec 6; D-8):
+   * while email is working the same step writes the owner's notice for the job, which holds no link; the
+   * answer is unchanged, and the operation wakes the job after the step.
    */
   issue(accountId: string, issuer: Actor, now: number, link: PreparedResetLink): ResetLinkIssued {
     const settings = this.sql.exec<{ public_address: string }>(`SELECT public_address FROM ${SETTINGS_TABLE} WHERE id = 1`).toArray()[0];
@@ -226,6 +228,7 @@ export class ResetLinkStore {
       expiresAt,
     );
     this.prune(now);
+    this.email.addNotice(accountId, issuer);
     return { secret: link.secret, expiresAt: new Date(expiresAt).toISOString(), linkId: link.linkId, replaced, publicAddress: settings.public_address };
   }
 

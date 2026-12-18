@@ -3,7 +3,7 @@ import { resetMessage, resetNoticeMessage } from "../email/messages";
 import type { EmailMessage, SendResult } from "../email/sender";
 import type { AlarmSchedule } from "../objects/alarmSchedule";
 import { EMAILED_RESET_LINK_TTL_MS } from "../../shared/resetLink";
-import { WAITING_DUE_MS, type DueRow, type EmailDetails, type EmailDetailsRead, type EmailStore, type StartedRow } from "./emailStore";
+import { WAITING_DUE_MS, type DueRow, type EmailDetails, type EmailDetailsRead, type EmailStore, type EndedNotice, type StartedRow } from "./emailStore";
 import { prepareResetLink, type PreparedResetLink, type ResetLinkStore } from "./resetLinkStore";
 import type { SettingsStore } from "./settingsStore";
 import { USERS_TABLE } from "./setupStore";
@@ -27,6 +27,12 @@ import { USERS_TABLE } from "./setupStore";
 // - A row is started before its message is sent, and a started row is never sent again, so no message that
 //   may have gone is repeated. Only a refusal with 429 or 503 is tried again, with a new secret.
 // - A reset secret is made in memory here, put in its message and forgotten: never stored, never logged.
+// - An owner's notice (spec 6; D-8) that a run ends without an acceptance writes one `reset_notice_not_sent`
+//   entry naming the account, whatever ended it: the hour's 100, an account no longer active, 15 minutes,
+//   a refusal, the third "later", no confirmation, a stop during its send or its row's fault. So neither
+//   using up the hour nor changing the Email group hides an administrator's reset link from Activity. The
+//   entry's actor is the issuing administrator, as for a notice's limit entry. An entry that cannot be
+//   written costs one log line, never the run.
 // - `run` does not throw for anything a message or a row does: the runtime would run the alarm again at
 //   once. A fault costs its row alone, or the run, which comes again in a minute. Its log line names the
 //   event only, since an error's text may hold a typed email or a link.
@@ -152,13 +158,16 @@ export class EmailJob {
       for (const row of this.email.startedWaiting()) {
         this.alone(
           () => this.endCutOff(row, now),
-          () => this.email.dropWaiting(row.id),
+          () => {
+            this.email.dropWaiting(row.id);
+            if (row.kind === "reset_notice") this.noticeNotSent(row, now);
+          },
         );
       }
-      this.email.dropAged(now - ROW_AGE_MAX_MS);
+      for (const notice of this.email.dropAged(now - ROW_AGE_MAX_MS)) this.noticeNotSent(notice, now);
       if (this.email.workingAt()) {
         // Rows nobody is to be answered for never need the key, nor its failure recorded for them.
-        this.email.dropUnanswerable(now);
+        for (const notice of this.email.dropUnanswerable(now)) this.noticeNotSent(notice, now);
         return this.email.anyDue(now);
       }
       this.email.dropResetRows();
@@ -171,6 +180,7 @@ export class EmailJob {
   private endCutOff(row: StartedRow, now: number): void {
     this.email.recordOutcome(row.version, row.kind, { outcome: "unconfirmed", status: null }, now);
     if (row.kind === "reset") this.logEmailed(row.accountId, row.address, row.startedAt, false, now);
+    else this.noticeNotSent(row, now);
     this.email.dropWaiting(row.id);
   }
 
@@ -188,13 +198,16 @@ export class EmailJob {
     return this.storage.transactionSync(() => {
       if (!this.email.workingAt(details.version)) return [];
       const now = this.now();
-      this.email.dropUnanswerable(now);
+      for (const notice of this.email.dropUnanswerable(now)) this.noticeNotSent(notice, now);
       const lastId = this.email.lastWaitingId();
       const taken = oneForEachAccount(this.email.dueWaiting(now)).slice(0, ROWS_PER_RUN);
       const sends = taken.map((row, index) =>
         this.alone(
           () => this.startRow(row, links[index]!, details, now, lastId),
-          () => this.email.dropWaiting(row.id),
+          () => {
+            this.email.dropWaiting(row.id);
+            if (row.kind === "reset_notice") this.noticeNotSent(row, now);
+          },
         ),
       );
       return sends.filter((sending) => sending !== null);
@@ -207,13 +220,16 @@ export class EmailJob {
     if (limit !== null) {
       this.logLimit(limit, row, now);
       this.email.dropWaiting(row.id);
+      if (row.kind === "reset_notice") this.noticeNotSent(row, now);
       return null;
     }
     const { installationName, publicAddress } = this.settings.read().installation;
     const parties = { installation: installationName, sender: details.sender, recipient: row.email, name: row.name };
     if (row.kind === "reset_notice") {
+      // The notice names the administrator who issued the link; one without that name is a fault of its row.
+      if (!row.issuerName) throw new Error("An owner's notice has no issuer's name.");
       this.email.startWaiting(row, details.version, null, now);
-      return { row, message: resetNoticeMessage({ ...parties, administrator: row.issuerName ?? "" }), linkId: null, startedAt: now, lastId };
+      return { row, message: resetNoticeMessage({ ...parties, administrator: row.issuerName }), linkId: null, startedAt: now, lastId };
     }
     // `dueWaiting` found the account active in this step; its earlier links stay until acceptance (D-7).
     this.resetLinks.issueByEmail(row.accountId, now, link);
@@ -234,8 +250,7 @@ export class EmailJob {
     if (!this.email.noteLimit(limit, now, limit === "account" ? row.accountId : undefined)) return;
     if (row.kind === "reset_notice") {
       // The administrator whose issue made the notice, as the test message's entry names its sender.
-      const issuer = { ...this.account(row.issuerId), name: row.issuerName ?? "" };
-      this.activityLog.append({ kind: "email_limit_reached", actor: { kind: "account", ...issuer, via: null }, detail: { limit, viaAdministration: true } }, now);
+      this.activityLog.append({ kind: "email_limit_reached", actor: this.issuerOf(row), detail: { limit, viaAdministration: true } }, now);
       return;
     }
     const subject = limit === "account" ? { id: row.accountId, name: row.name, email: row.email } : null;
@@ -259,6 +274,7 @@ export class EmailJob {
         this.storage.transactionSync(() => {
           if (result.outcome === "refused" && sending.linkId !== null) this.resetLinks.withdraw(sending.linkId);
           this.email.dropWaiting(sending.row.id);
+          if (sending.row.kind === "reset_notice" && result.outcome !== "accepted") this.noticeNotSent(sending.row, now);
         }),
     );
   }
@@ -272,8 +288,10 @@ export class EmailJob {
       // Asked before the link goes. An owner's notice has none, and outlives a change of the group (D-13).
       const overtaken = linkId !== null && !(this.email.workingAt(version) && this.resetLinks.isLive(linkId, now));
       if (linkId !== null) this.resetLinks.withdraw(linkId);
-      if (wait === undefined || overtaken) this.email.dropWaiting(row.id);
-      else this.email.tryAgain(row.id, now + wait);
+      if (wait === undefined || overtaken) {
+        this.email.dropWaiting(row.id);
+        if (row.kind === "reset_notice") this.noticeNotSent(row, now);
+      } else this.email.tryAgain(row.id, now + wait);
       return;
     }
     if (linkId !== null) {
@@ -282,7 +300,7 @@ export class EmailJob {
         this.email.dropAnswered(row.accountId, row.email, lastId);
       }
       this.logEmailed(row.accountId, row.address, startedAt, result.outcome === "accepted", now);
-    }
+    } else if (result.outcome !== "accepted") this.noticeNotSent(row, now);
     this.email.dropWaiting(row.id);
   }
 
@@ -293,6 +311,31 @@ export class EmailJob {
       { kind: "reset_link_emailed", actor: { kind: "network" }, networkAddress: address, subject: this.account(accountId), detail: { expiresAt, confirmed } },
       now,
     );
+  }
+
+  /**
+   * The entry of an owner's notice ended without an acceptance (spec 6; D-8, D-15): the account as its
+   * subject, the issuing administrator as the actor, by the name stored with the notice, or their own now if
+   * none was. Its own step within the caller's, so an entry that cannot be written (a faulty row naming no
+   * account) costs one log line and nothing else.
+   */
+  private noticeNotSent(notice: EndedNotice, now: number): void {
+    try {
+      this.storage.transactionSync(() =>
+        this.activityLog.append(
+          { kind: "reset_notice_not_sent", actor: this.issuerOf(notice), subject: this.account(notice.accountId), detail: { viaAdministration: true } },
+          now,
+        ),
+      );
+    } catch {
+      logEvent("email_row_failed");
+    }
+  }
+
+  /** The administrator whose issue made a notice, as an entry's actor: by the name stored with the notice, else their own now. */
+  private issuerOf(notice: Pick<EndedNotice, "issuerId" | "issuerName">): { kind: "account"; id: string; name: string; email: string; via: null } {
+    const issuer = this.account(notice.issuerId);
+    return { kind: "account", ...issuer, name: notice.issuerName || issuer.name, via: null };
   }
 
   /** An account as stored now. Accounts are never deleted. */

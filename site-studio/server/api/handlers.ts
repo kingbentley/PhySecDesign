@@ -2,7 +2,7 @@ import type { z } from "zod";
 import { RELEASE } from "../../shared/release";
 import { refusalBody, type RefusalBody, type RefusalCode, REFUSALS } from "../../shared/refusal";
 import { ROUTES } from "../../shared/routes";
-import { isWellFormedInvitationSecret, passwordRules } from "../../shared/invitation";
+import { isWellFormedInvitationSecret, passwordRules, type InvitationEmailReply } from "../../shared/invitation";
 import { isWellFormedResetLinkSecret } from "../../shared/resetLink";
 import { type AdminRecoverySecret, isWellFormedAdminRecoveryCode, parseAdminRecoverySecret } from "../../shared/adminRecovery";
 import { normaliseSetupCode, passwordEqualsEmail, type SetupState } from "../../shared/setup";
@@ -668,6 +668,28 @@ export const HANDLERS: RouteHandlers = {
     if (!created.ok) return created;
     const address = created.value.publicAddress.replace(/\/+$/, "");
     return { ok: true, value: { link: `${address}/invite#${created.value.secret}`, expiresAt: created.value.expiresAt } };
+  },
+
+  // "Email it" (story 1.17, spec 6; D-3, D-4, D-10, D-12): the router has already checked the origin, the
+  // app's header and the input, and recorded the use. A secret not shaped as the server issues them is
+  // unusable without asking the object (D-3 of story 1.4). The secret goes to the object, which hashes it,
+  // finds the live invitation and puts its link in the message; the Worker's key goes only in the input
+  // (story 1.5, D-22). The object counts and sends the message during the call, so the call is never
+  // repeated: when the object stops meanwhile the message may have gone, and only that is answered. The
+  // reply is the outcome, the status and the invited email, never the service's words or the link.
+  async invitationEmail(input, env, context) {
+    if (!isWellFormedInvitationSecret(input.secret)) return refused("invitation_unusable");
+    const { namespace, id } = installation(env);
+    const sent = await callObject<InvitationEmailReply>(
+      namespace,
+      id,
+      "emailInvitation",
+      { gate: context.gate, secret: input.secret, ...deploymentKeyInput(env) },
+      { stopped: { outcome: "unconfirmed", status: null, recipient: null } },
+    );
+    if (!sent.ok) return sent;
+    const { outcome, status, recipient } = sent.value;
+    return { ok: true, value: { outcome, status, recipient } };
   },
 
   // The invitation read (story 1.4, CAP-3, CAP-5). A secret not shaped as the server issues them is

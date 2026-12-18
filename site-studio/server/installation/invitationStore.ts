@@ -194,7 +194,18 @@ type InvitationRow = {
   inviter_id: string;
   inviter_name: string;
   inviter_via: string | null;
+  expires_at: number;
 };
+
+/** What "Email it" makes its message from (story 1.17, spec 6; D-10): the stored invitation, never the request. */
+export interface InvitationToEmail {
+  email: string;
+  name: string;
+  /** The inviter's name when the invitation was sent (story 1.8's D-8). */
+  inviterName: string;
+  /** Milliseconds. */
+  expiresAt: number;
+}
 
 export class InvitationStore {
   constructor(
@@ -259,7 +270,7 @@ export class InvitationStore {
    */
   private liveInvitation(secretHash: string, now: number): InvitationRow {
     const row = this.sql
-      .exec<InvitationRow & { expires_at: number; cancelled_at: number | null }>(
+      .exec<InvitationRow & { cancelled_at: number | null }>(
         `SELECT email, name, role, inviter_id, inviter_name, inviter_via, expires_at, cancelled_at FROM ${INVITATIONS_TABLE}
            WHERE secret_hash = ?`,
         secretHash,
@@ -275,7 +286,18 @@ export class InvitationStore {
       inviter_id: row.inviter_id,
       inviter_name: row.inviter_name,
       inviter_via: row.inviter_via,
+      expires_at: row.expires_at,
     };
+  }
+
+  /**
+   * The live invitation `secretHash` names at `now`, for "Email it" (story 1.17, spec 6; D-10): its email,
+   * the name entered, the inviter's stored name and its expiry. Refuses as the read does, in D-8's order.
+   * Read-only; synchronous, in the operation's deciding step.
+   */
+  invitationToEmail(secretHash: string, now: number): InvitationToEmail {
+    const row = this.liveInvitation(secretHash, now);
+    return { email: row.email, name: row.name, inviterName: row.inviter_name, expiresAt: row.expires_at };
   }
 
   private settings(): { installationName: string; publicAddress: string } | null {

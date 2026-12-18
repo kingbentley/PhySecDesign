@@ -381,6 +381,7 @@ function minimalInputs(who: GateBrowser): Record<string, Record<string, unknown>
     settingsMaps: { accountId, version: 1, googleMapsKey: null },
     settingsEmail: { accountId, version: 1, service: "off" },
     settingsEmailTest: { accountId, version: 1 },
+    invitationEmail: { accountId, secret: "a".repeat(43) },
   };
 }
 

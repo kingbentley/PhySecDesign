@@ -176,8 +176,11 @@ function linkIn(message: ReceivedMessage | undefined): { address: string; secret
   return { address: found[1]!, secret: found[2]! };
 }
 
-/** The secrets of every message a mailbox received, oldest first. */
-const secretsTo = async (person: { email: string }) => (await messagesTo(person.email)).map((message) => linkIn(message).secret);
+/** Whether a received message is an owner's notice, which an administrator's issue makes from spec 6 (D-8) and which holds no link. */
+const isNotice = (message: ReceivedMessage) => String(message.body.subject ?? message.body.Subject ?? "").startsWith("A password reset was issued");
+
+/** The secrets of every reset message a mailbox received, oldest first: every message but an owner's notice. */
+const secretsTo = async (person: { email: string }) => (await messagesTo(person.email)).filter((message) => !isNotice(message)).map((message) => linkIn(message).secret);
 
 /** A reply as "works" or its refusal code; never its body. */
 const answerOf = async (response: Response) => (response.status === 200 ? "works" : (await refusalOf(response, [])).code);
@@ -346,6 +349,10 @@ describe("links (D-7, D-26; criterion 11a)", { timeout: 120_000 }, () => {
     const { end } = await held(world, tess);
     const byAnn = await issued(world, tess);
     await end();
+    // Ann's issue wrote the owner's notice (spec 6, D-8): it goes by the next run.
+    await standInAnswers(tess.email, {});
+    await next(world);
+    expect((await messagesTo(tess.email)).filter(isNotice)).toHaveLength(1);
     expect(await readLink(world, (await secretsTo(tess))[0]!)).toBe("reset_link_cancelled");
     expect(await useLink(world, byAnn)).toBe("works");
     expect(await confirmations(world)).toEqual([true]);
@@ -357,10 +364,12 @@ describe("links (D-7, D-26; criterion 11a)", { timeout: 120_000 }, () => {
       const world = await worldOf(`earlier-${status}`);
       const tess = await personOf(world);
       const byAnn = await issued(world, tess);
+      // Ann's issue wrote the owner's notice (spec 6, D-8): sent first, so the run below is the reset message's.
+      await next(world);
       await standInAnswers(tess.email, { status });
       await ask(world, tess.email);
       await next(world);
-      expect(await messagesTo(tess.email)).toHaveLength(1);
+      expect((await messagesTo(tess.email)).filter((message) => !isNotice(message))).toHaveLength(1);
       expect(await useLink(world, byAnn)).toBe(expected);
     });
   }
@@ -373,6 +382,10 @@ describe("links (D-7, D-26; criterion 11a)", { timeout: 120_000 }, () => {
       const { end } = await held(world, tess, status);
       const byAnn = await issued(world, tess);
       await end();
+      // Ann's issue wrote the owner's notice (spec 6, D-8): it goes by the next run, accepted, and is the only
+      // other message; the service accepting from here on would send any reset message tried again.
+      await standInAnswers(tess.email, {});
+      await next(world);
       await finished(world);
       for (const wait of [30 * SECOND, 2 * MINUTE]) {
         world.time.now += wait;
@@ -380,7 +393,7 @@ describe("links (D-7, D-26; criterion 11a)", { timeout: 120_000 }, () => {
         await next(world);
         expect(await readLink(world, byAnn)).toBe("works");
       }
-      expect(await messagesTo(tess.email)).toHaveLength(1);
+      expect([(await messagesTo(tess.email)).filter((message) => !isNotice(message)).length, (await messagesTo(tess.email)).filter(isNotice).length]).toEqual([1, 1]);
       expect(await useLink(world, byAnn)).toBe("works");
     });
   }

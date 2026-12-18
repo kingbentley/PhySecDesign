@@ -37,6 +37,7 @@ import {
   acceptInvitationInput,
   createInvitationInput,
   invitationInfoInput,
+  invitationSecretHash,
   InvitationStore,
   type InvitationAccepted,
   type InvitationCreated,
@@ -88,10 +89,11 @@ import { OperationRefusal } from "../objects/ObjectBase";
 import { ACTIVITY_GROUP_IDS, activityCursorField, ACTIVITY_READ_MAX, parseActivityCursor, type ActivityReadReply } from "../../shared/activity";
 import { ActivityLog } from "./activityLog";
 import { SettingsStore } from "./settingsStore";
-import { EmailStore, type EmailDetailsRead } from "./emailStore";
+import { EmailStore, type EmailDetails, type EmailDetailsRead } from "./emailStore";
 import { EMAIL_JOB_KIND, EmailJob } from "./emailJob";
-import { testMessage } from "../email/messages";
-import { cleanedWords } from "../email/sender";
+import { invitationMessage, testMessage } from "../email/messages";
+import { cleanedWords, type EmailMessage } from "../email/sender";
+import { isWellFormedInvitationSecret, type InvitationEmailReply } from "../../shared/invitation";
 import { EMAIL_SERVICES, emailSenderField, emailServiceKeyField } from "../../shared/email";
 import {
   invitationDaysField,
@@ -289,6 +291,23 @@ export const INVITATION_ROUTES = {
   // Story 1.11, spec 1 (D-10): cancelling one invitation by its link id.
   cancelInvitation: ["invitationCancel"],
 } as const satisfies Record<string, readonly RouteId[]>;
+
+/**
+ * Emailing a live invitation's own link (story 1.17, spec 6; D-10) and the one route it accepts: kept apart
+ * from the invitation's own operations, since it sends a message and writes no invitation.
+ */
+export const INVITATION_EMAIL_ROUTES = {
+  emailInvitation: ["invitationEmail"],
+} as const satisfies Record<string, readonly RouteId[]>;
+
+/**
+ * "Email it"'s operation input (story 1.17, spec 6; D-10, D-12): the gate input (which carries the page's
+ * account), the live invitation's secret as the panel holds it, which the Worker has checked is shaped as
+ * the server issues them, and the Worker's key (story 1.5, D-22). Never a recipient, a name or any text.
+ */
+export const emailInvitationInput = z
+  .object({ gate: gateField, secret: z.string().refine(isWellFormedInvitationSecret), deploymentKey: deploymentKeyField })
+  .strict();
 
 /**
  * The activity log's read and the one route it accepts (story 1.14, D-8): administrator only, naming
@@ -835,11 +854,20 @@ export class Installation extends ObjectBase<Env> {
     // id in the gate's one await (cryptography that depends on nothing stored and writes nothing; a
     // refused request's link is dropped), then decides, checks the account and writes in the one step,
     // the issuer the gate's actor. The secret is answered once, to the Worker, which builds the link.
+    // Story 1.17 (spec 6; D-8): while email is working the step also writes the owner's notice
+    // (`ResetLinkStore.issue`), and the job is woken once the step has ended (`wakingAfter`); the reply is
+    // unchanged.
     this.ops.set("issueResetLink", {
       run: (raw): Promise<ResetLinkIssued> => {
         const input = parseOperationInput(issueResetLinkInput, raw);
-        const issue = (admitted: Admitted, decideAt: number, link: PreparedResetLink) => this.accountAdmin.issueResetLink(input.userId, admitted.actor, decideAt, link);
-        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.issueResetLink, issue, prepareResetLink);
+        let noticeWaiting = false;
+        const issue = (admitted: Admitted, decideAt: number, link: PreparedResetLink) => {
+          const issued = this.accountAdmin.issueResetLink(input.userId, admitted.actor, decideAt, link);
+          // The step wrote the notice exactly when email is working in it.
+          noticeWaiting = this.email.workingAt();
+          return issued;
+        };
+        return this.wakingAfter(this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.issueResetLink, issue, prepareResetLink), () => noticeWaiting);
       },
     });
 
@@ -1073,6 +1101,73 @@ export class Installation extends ObjectBase<Env> {
         this.email.recordOutcome(details.version, "test", result, this.email.outside.clock.now());
         const words = result.outcome === "refused" ? cleanedWords(result.words, details.key) : null;
         return { outcome: result.outcome, status: result.status, words, recipient, email: this.email.group() };
+      },
+    });
+
+    // Story 1.17, spec 6 (D-3, D-6, D-10, D-11, D-12): "Email it", decided by the gate for its route
+    // (administrator only, the page's account, no project). The secret's hash is made and the service's key
+    // decrypted in the gate's one await, the key's refusal captured there. The one synchronous step then
+    // refuses in SPEC.md's order: email not working (`email_off`); the invitation, by `liveInvitation`'s
+    // refusals; the key, recorded as the last failure (`not_prepared`), the step committed and the refusal
+    // thrown after it; the hour's 100 (`email_limit`), with its entry at most once an hour, committed the
+    // same way. Nothing is counted before the limit. Then the message, made from the stored invitation and
+    // the stored public address, never from the request, is counted, sent outside every step, and recorded
+    // by the group's version. The secret is held in this call's memory and in the message alone: never
+    // stored, logged or answered. Never run twice: the caller gives `stopped` (server/objects/call.ts).
+    // No activity entry (D-15).
+    this.ops.set("emailInvitation", {
+      run: async (raw): Promise<InvitationEmailReply> => {
+        const input = parseOperationInput(emailInvitationInput, raw);
+        const prepare = async () => {
+          const [secretHash, read] = await Promise.all([invitationSecretHash(input.secret), this.email.readDetails(input.deploymentKey)]);
+          return { secretHash, read };
+        };
+        type Begun = { refusal: OperationRefusal } | { details: EmailDetails; recipient: string; message: EmailMessage };
+        const begin = (admitted: Admitted, decideAt: number, { secretHash, read }: Awaited<ReturnType<typeof prepare>>): Begun => {
+          if (!this.email.workingAt()) throw new OperationRefusal("email_off");
+          const invitation = this.invitations.invitationToEmail(secretHash, decideAt);
+          // Read at another version, the details are not the working ones: the group changed and was tested
+          // again during the await. Nothing is counted, and the page may try again.
+          const version = this.email.group().version;
+          if (read === null || read.version !== version) throw new OperationRefusal("email_off");
+          if ("refusal" in read.attempt) {
+            this.email.recordOutcome(version, "invitation", { outcome: "not_prepared" }, decideAt);
+            return read.attempt;
+          }
+          const details = read.attempt.value;
+          if (!this.email.claim("invitation", null, decideAt)) {
+            if (this.email.noteLimit("installation", decideAt)) {
+              const { accountId, name, via } = admitted.actor;
+              const account = this.ctx.storage.sql.exec<{ email: string }>(`SELECT email FROM ${USERS_TABLE} WHERE id = ?`, accountId).toArray()[0];
+              // The gate admitted the account in this step, and accounts are never deleted.
+              if (!account) throw new OperationRefusal("internal_error");
+              this.activityLog.append(
+                { kind: "email_limit_reached", actor: { kind: "account", id: accountId, name, email: account.email, via }, detail: { limit: "installation", viaAdministration: true } },
+                decideAt,
+              );
+            }
+            return { refusal: new OperationRefusal("email_limit") };
+          }
+          const { installationName, publicAddress } = this.settings.read().installation;
+          const message = invitationMessage({
+            installation: installationName,
+            sender: details.sender,
+            recipient: invitation.email,
+            name: invitation.name,
+            inviter: invitation.inviterName,
+            // On the stored address (CA-57), never a request's.
+            link: `${publicAddress.replace(/\/+$/, "")}/invite#${input.secret}`,
+            expiresAt: invitation.expiresAt,
+          });
+          return { details, recipient: invitation.email, message };
+        };
+        const begun = await this.gatedWithoutProject(input.gate, INVITATION_EMAIL_ROUTES.emailInvitation, begin, prepare);
+        if ("refusal" in begun) throw begun.refusal;
+        const { details, recipient, message } = begun;
+        const result = await this.email.deliver(details, message);
+        this.email.recordOutcome(details.version, "invitation", result, this.email.outside.clock.now());
+        // Never the service's words, which may repeat the recipient or the link (D-3).
+        return { outcome: result.outcome, status: result.status, recipient };
       },
     });
 
@@ -1344,6 +1439,18 @@ export class Installation extends ObjectBase<Env> {
       const admitted = this.gate.decide(caller, decideAt, accepts);
       return work(admitted, decideAt, prepared);
     });
+  }
+
+  /**
+   * Story 1.17 (spec 6; D-8): answers `step`'s result once it has ended, first waking the email job when
+   * `wrote` says the step wrote a waiting message. The step is untouched, so its operation still decides in
+   * one synchronous step after one await; the wake-up's due time is written in the turn the step ended in,
+   * and its promise only arms the alarm (emailJob.ts). A refused step wakes nothing.
+   */
+  private async wakingAfter<T>(step: Promise<T>, wrote: () => boolean): Promise<T> {
+    const done = await step;
+    if (wrote()) await this.emailJob.wake();
+    return done;
   }
 
   /**

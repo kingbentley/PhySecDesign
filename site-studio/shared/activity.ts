@@ -23,7 +23,7 @@ import { emailSenderValue, emailServiceField } from "./email";
 // itself, its tables and its one writer and reader are in `server/installation/activityLog.ts`.
 //
 // - ACTIVITY_KINDS: the 31 kinds of `wording.md`, story 1.15's two settings kinds (D-11) and story
-//   1.17's emailed reset link and message limit (D-15); each has a detail schema (`ACTIVITY_DETAILS`), strict and bounded as D-1 says, so a request's free
+//   1.17's emailed reset link, owner's notice not sent and message limit (D-15); each has a detail schema (`ACTIVITY_DETAILS`), strict and bounded as D-1 says, so a request's free
 //   text cannot reach the log: only names, emails, roles, project names, counts, times, fixed
 //   choices and flags, and a setting's value as the save stored it (story 1.15's D-11).
 // - ACTIVITY_GROUPS: D-7's seven groups the Kind filter offers, each with its kinds, and story 1.15's
@@ -61,8 +61,10 @@ export const ACTIVITY_KINDS = [
   "invitation_cancelled",
   "reset_link_issued",
   "reset_link_cancelled",
-  // Story 1.17 (D-15): a reset link sent by email, and a message limit reached, at most once an hour for each.
+  // Story 1.17 (D-15): a reset link sent by email, an owner's notice that was not sent, and a message
+  // limit reached, at most once an hour for each.
   "reset_link_emailed",
+  "reset_notice_not_sent",
   "email_limit_reached",
   "setup_completed",
   "name_changed",
@@ -110,7 +112,16 @@ export const ACTIVITY_GROUPS = [
   {
     id: "links",
     label: "Invitations and reset links",
-    kinds: ["invitation_issued", "invitation_accepted", "invitation_cancelled", "reset_link_issued", "reset_link_cancelled", "reset_link_emailed", "email_limit_reached"],
+    kinds: [
+      "invitation_issued",
+      "invitation_accepted",
+      "invitation_cancelled",
+      "reset_link_issued",
+      "reset_link_cancelled",
+      "reset_link_emailed",
+      "reset_notice_not_sent",
+      "email_limit_reached",
+    ],
   },
   {
     id: "accounts",
@@ -277,6 +288,9 @@ export const ACTIVITY_DETAILS = {
   reset_link_cancelled: administrative,
   // `confirmed` is false when the service did not say that it accepted the message, which may have arrived.
   reset_link_emailed: z.object({ expiresAt: time, confirmed: z.boolean() }).strict(),
+  // Story 1.17 (D-8): nothing of the notice; the account is the subject and the issuing administrator the
+  // actor, as for a notice's limit entry, so it is marked as made through Administration.
+  reset_notice_not_sent: z.object({ viaAdministration: z.literal(true) }).strict(),
   email_limit_reached: z.object({ limit: z.enum(EMAIL_LIMITS), viaAdministration }).strict(),
   setup_completed: z.object({ installationName: nameText }).strict(),
   name_changed: z.object({ from: nameText, to: nameText, viaAdministration }).strict(),
@@ -485,6 +499,7 @@ export const ACTIVITY_WHAT: Record<ActivityKind | typeof UNKNOWN_KIND, string> =
   reset_link_issued: "Reset link issued",
   reset_link_cancelled: "Reset link cancelled",
   reset_link_emailed: "Reset link emailed",
+  reset_notice_not_sent: "Reset notice not sent",
   email_limit_reached: "Message limit reached",
   setup_completed: "Set-up completed",
   name_changed: "Name changed",
@@ -638,6 +653,8 @@ function detailSentences(entry: KnownActivityEntry, formatTime: (iso: string) =>
         `Expires ${formatTime(entry.detail.expiresAt)}.`,
         ...(entry.detail.confirmed ? [] : ["The email service did not confirm the message."]),
       ];
+    case "reset_notice_not_sent":
+      return ["The email telling the account's owner that an administrator issued a reset link was not sent or not confirmed."];
     case "email_limit_reached":
       return [EMAIL_LIMIT_WORDS[entry.detail.limit]];
     case "setup_completed":

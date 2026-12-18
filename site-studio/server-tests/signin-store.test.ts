@@ -864,6 +864,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "deactivateAccount",
       "deploymentKeyState",
       "discardPending",
+      // Story 1.17, spec 6: "Email it".
+      "emailInvitation",
       "endOtherSessions",
       "endSession",
       "invitationInfo",
@@ -1047,6 +1049,13 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       // Story 1.17, spec 5: "Forgot password" with email working (the test message above), for an email with
       // no account; it reads no account and changes no session.
       askPasswordReset: async () => ({ email: "sweep-nobody@acme.test", address: "198.51.100.50", deploymentKey: sweepKey }),
+      // Story 1.17, spec 6: "Email it" for an invitation of its own; it runs before the Email group's save in
+      // the sweep's order, so it is refused email_off and changes no session.
+      emailInvitation: async () => {
+        const created = await call("createInvitation", { email: "emailed@acme.test", name: "Emailed Person", role: "standard", gate: gateInputFor("invite", live.cookies, { account: live.done.account.id }) });
+        if (!created.ok) throw new Error(created.body.error.code);
+        return { gate: gateInputFor("invitationEmail", live.cookies, { account: live.done.account.id }), secret: (created.value as InvitationCreated).secret, deploymentKey: sweepKey };
+      },
       createProject: async () => ({ gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Head office" }),
       projectRecord: async () => {
         const made = await call("createProject", { gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Record fixture" });
