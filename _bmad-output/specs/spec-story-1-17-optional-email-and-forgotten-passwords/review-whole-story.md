@@ -69,8 +69,8 @@ Where a test is named, it failed on the old code, or with the guarded line broke
 
 | # | Finding | Raised by | Route |
 |---|---|---|---|
-| F1 | The 100 messages an hour can tell whether an email has an account, to someone with an account who knows about 33 other emails | Blind, Edge case, Disclosure | **For the product owner.** Medium; older than the round; limit 5 does not say it. In `deferred-work.md` |
-| F2 | Limit 14 understates it: the number of one's own messages (one or two) can tell, not only their delay | Disclosure | **For the product owner.** Low to medium; older than the round; not measured. In `deferred-work.md` |
+| F1 | The 100 messages an hour can tell whether an email has an account, to someone with an account who knows about 33 other emails | Blind, Edge case, Disclosure | **Accepted by the product owner, 2026-12-18**: limit 5 widened. Medium; older than the round |
+| F2 | Limit 14 understates it: the number of one's own messages (one or two) can tell, not only their delay | Disclosure | **Accepted by the product owner, 2026-12-18**: limit 14 widened. Low to medium; older than the round; not measured |
 | F3 | With D-31 a damaged service key was no longer shown in Settings, since no request reached the job | Blind, Edge case, Disclosure | Patched: the first refusal records it; tested |
 | F4 | Nothing showed that Off saved while email is off asks nothing | Verification gap | Patched: browser test |
 | F5 | The version check after the key's decryption was untested | Verification gap | Patched: "Group saved and tested again while the request reads the key…"; failed with the check taken out |
