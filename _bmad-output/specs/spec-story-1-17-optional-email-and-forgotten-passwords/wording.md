@@ -2,7 +2,7 @@
 
 Every line this story shows, sends or logs. "New" is new wording, approved with D-16. "UX" is the UX specification's own text. "Reused" is unchanged and already tested. ‹…› marks a value filled in. A builder adds no other text; anything missing is raised.
 
-Amended 2026-12-18 by the whole-story review's fix round, on the product owner's rulings of that date (D-30, D-32 to D-34, and finding 7): the lines marked so below. **One text is proposed and awaits the product owner's approval:** the question before email is turned off.
+Amended 2026-12-18 by the whole-story review's fix round, on the product owner's rulings of that date (D-30, D-32 to D-34, and finding 7): the lines marked so below. The text of the question before email is turned off was approved by the product owner the same day.
 
 ## Refusals (`shared/refusal.ts`)
 
@@ -49,9 +49,9 @@ Placed between Sign-in and Maps (UX S-33's order).
 | Test, limit | Not sent: ‹`email_limit`'s text› | New |
 | Test, refused for anything else (finding 7; approved as built 2026-12-18) | Not sent: ‹the refusal's text›, for every other known refusal, such as `updating`, `invalid_input`, `administrator_only` and `account_changed`; for `not_signed_in` and `access_changed` once the same person has signed in again | Reused texts |
 | Button held while the form has unsaved changes | Save your changes before sending a test message. | New |
-| Before Off is saved while email is on (D-34): title | Turn off email? | **Proposed, awaiting the product owner's approval** |
-| the same: text | The service key and the sender address will be deleted, and "Forgot password" will tell people to ask an administrator. You can set up email again later. | **Proposed, awaiting the product owner's approval** |
-| the same: buttons | Turn off email; Keep it | **Proposed, awaiting the product owner's approval** ("Keep it" is story 1.15's) |
+| Before Off is saved while email is on (D-34): title | Turn off email? | New; approved by the product owner, 2026-12-18 |
+| the same: text | The service key and the sender address will be deleted, and "Forgot password" will tell people to ask an administrator. You can set up email again later. | New; approved by the product owner, 2026-12-18 |
+| the same: buttons | Turn off email; Keep it | New; approved by the product owner, 2026-12-18 ("Keep it" is story 1.15's) |
 
 ‹reason›: "the service refused it (‹status›)", "the service did not confirm it", "the service key could not be read". The line goes when a later message is accepted.
 

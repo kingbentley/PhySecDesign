@@ -227,7 +227,7 @@ Each item keeps the kind it was put forward as:
     - (b) Leave it. Cons: Activity shows a link issued and never that it stopped working.
 
 34. **D-34 Turning email off asks first** — Product owner's (visible flow; whole-story review, finding 6). Ruled (a): the product owner, 2026-12-18.
-    - (a) **Ruled.** Saving Off while email is on opens a question first, in the form and the component of the map key's removal: it deletes a key that cannot be shown again and stops "Forgot password" for everyone. "Keep it", or Escape, sends nothing and leaves Off chosen. Its text is in `wording.md`, proposed and not yet approved.
+    - (a) **Ruled.** Saving Off while email is on opens a question first, in the form and the component of the map key's removal: it deletes a key that cannot be shown again and stops "Forgot password" for everyone. "Keep it", or Escape, sends nothing and leaves Off chosen. Its text, in `wording.md`, was approved by the product owner on 2026-12-18.
     - (b) Accept it as built: the key can be pasted again.
 
 ## Limits recorded
