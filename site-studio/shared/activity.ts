@@ -287,7 +287,8 @@ export const ACTIVITY_DETAILS = {
   reset_link_issued: z.object({ expiresAt: time, viaAdministration }).strict(),
   reset_link_cancelled: administrative,
   // `confirmed` is false when the service did not say that it accepted the message, which may have arrived.
-  reset_link_emailed: z.object({ expiresAt: time, confirmed: z.boolean() }).strict(),
+  // `issuedLinkCancelled` is present, true, only when its acceptance cancelled an administrator's unused link (D-33).
+  reset_link_emailed: z.object({ expiresAt: time, confirmed: z.boolean(), issuedLinkCancelled: z.literal(true).optional() }).strict(),
   // Story 1.17 (D-8): nothing of the notice; the account is the subject and the issuing administrator the
   // actor, as for a notice's limit entry, so it is marked as made through Administration.
   reset_notice_not_sent: z.object({ viaAdministration: z.literal(true) }).strict(),
@@ -649,14 +650,16 @@ function detailSentences(entry: KnownActivityEntry, formatTime: (iso: string) =>
       return [`Account: ${account}.`, `Expires ${formatTime(entry.detail.expiresAt)}.`];
     case "reset_link_emailed":
       return [
+        `Account: ${account}.`,
         "Asked for on the sign-in page.",
         `Expires ${formatTime(entry.detail.expiresAt)}.`,
+        ...(entry.detail.issuedLinkCancelled ? ["The earlier unused reset link was cancelled."] : []),
         ...(entry.detail.confirmed ? [] : ["The email service did not confirm the message."]),
       ];
     case "reset_notice_not_sent":
-      return ["The email telling the account's owner that an administrator issued a reset link was not sent or not confirmed."];
+      return [`Account: ${account}.`, "The email telling the account's owner that an administrator issued a reset link was not sent or not confirmed."];
     case "email_limit_reached":
-      return [EMAIL_LIMIT_WORDS[entry.detail.limit]];
+      return [...(entry.detail.limit === "account" ? [`Account: ${account}.`] : []), EMAIL_LIMIT_WORDS[entry.detail.limit]];
     case "setup_completed":
       return [
         `Installation ${entry.detail.installationName} created.`,

@@ -21,6 +21,9 @@ const PLAIN_LOCAL_PART = /^[\p{L}\p{M}\p{N}!#$%&'*+\-/=?^_`{|}~.]+$/u;
 const QUOTED_LOCAL_PART = /^"(?:[^"\\]|\\.)*"$/u;
 const NOT_IN_A_DOMAIN = /[^\p{L}\p{M}\p{N}.\-_[\]]/gu;
 
+/** A character percent-encoded, also `! ' ( ) * ~`, which `encodeURIComponent` leaves as they are. */
+const percentEncoded = (character: string) => encodeURIComponent(character).replace(/[!'()*~]/g, (kept) => `%${kept.charCodeAt(0).toString(16).toUpperCase()}`);
+
 /**
  * An address as one mailbox. A part before the "@" with other characters is quoted, which names the same
  * mailbox. A domain cannot be quoted, so its other characters are percent-encoded: the service refuses
@@ -29,7 +32,7 @@ const NOT_IN_A_DOMAIN = /[^\p{L}\p{M}\p{N}.\-_[\]]/gu;
 function mailbox(address: string): string {
   const at = address.lastIndexOf("@");
   const local = address.slice(0, at);
-  const domain = address.slice(at + 1).replace(/\p{Cs}/gu, "\uFFFD").replace(NOT_IN_A_DOMAIN, encodeURIComponent);
+  const domain = address.slice(at + 1).replace(/\p{Cs}/gu, "\uFFFD").replace(NOT_IN_A_DOMAIN, percentEncoded);
   const kept = PLAIN_LOCAL_PART.test(local) || QUOTED_LOCAL_PART.test(local);
   return `${kept ? local : `"${local.replace(/["\\]/g, "\\$&")}"`}@${domain}`;
 }

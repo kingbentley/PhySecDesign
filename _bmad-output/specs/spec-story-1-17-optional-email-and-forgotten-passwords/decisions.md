@@ -1,6 +1,6 @@
 # Story 1.17: decisions (ruled and frozen 2026-12-17)
 
-**Ruled 2026-12-17: every item is ruled as its option (a), D-9 with one change.** Kevin's own rulings are D-1, D-4, D-7, D-11, D-14, D-16 (with `wording.md`, so D-22 too), D-24 and D-25 ("Yes, all eight", after the orchestrator showed him each question, the recommendation and its cost), and D-26 ("Yes, drop it", the same day). The rest, D-2, D-3, D-5, D-6, D-8, D-9, D-10, D-12, D-13, D-15, D-17 to D-21 and D-23, are "Claude, accepted on Kevin's instruction, 2026-12-17"; Kevin may overrule any. D-26 came from the check review of the corrected spec. Rejected options are kept for the record. The limits at the end are recorded with the rulings.
+**Ruled 2026-12-17: every item is ruled as its option (a), D-9 with one change.** Kevin's own rulings are D-1, D-4, D-7, D-11, D-14, D-16 (with `wording.md`, so D-22 too), D-24 and D-25 ("Yes, all eight", after the orchestrator showed him each question, the recommendation and its cost), and D-26 ("Yes, drop it", the same day). The rest, D-2, D-3, D-5, D-6, D-8, D-9, D-10, D-12, D-13, D-15, D-17 to D-21 and D-23, are "Claude, accepted on Kevin's instruction, 2026-12-17"; Kevin may overrule any. D-26 came from the check review of the corrected spec. D-29 to D-34 were ruled by the product owner on 2026-12-18 on findings 1 to 6 of the whole-story review (`review-whole-story.md`), each as the recommended option. Rejected options are kept for the record. The limits at the end are recorded with the rulings.
 
 **D-4 amends story 1.5's D-22**, for the email job alone. The amendment is recorded here only; that story's folder is unchanged.
 
@@ -43,6 +43,12 @@ Each item keeps the kind it was put forward as:
 | D-26 | A waiting request overtaken by something newer | Dropped, whatever cancels the account's links | Product owner's (extends CA-54); Kevin |
 | D-27 | What the service key's ciphertext names | The setting and the service | Orchestrator's (review of build 1); Claude |
 | D-28 | Two live reset links on the user detail page | An administrator's link first; the reply says who issued it | Orchestrator's (review of build 3); Claude |
+| D-29 | The cap of 200 waiting requests told whether an email has an account | It counts the new requests of the last 2 seconds | Product owner's (security; amends D-5); the product owner, 2026-12-18 |
+| D-30 | Which account an Activity entry is about | Three entries begin their Detail with the account | Product owner's (wording); the product owner, 2026-12-18 |
+| D-31 | "Forgot password" and a saved key that no longer decrypts | Refused as when email is not working | Product owner's (security; completes D-12); the product owner, 2026-12-18 |
+| D-32 | "Email it" reading "Not saved: …" | "Not sent: …" | Product owner's (wording); the product owner, 2026-12-18 |
+| D-33 | An administrator's link cancelled by an emailed one | The "Reset link emailed" entry says so | Product owner's (wording); the product owner, 2026-12-18 |
+| D-34 | Turning email off without a question | It asks first, as removing the map key does | Product owner's (visible flow); the product owner, 2026-12-18 |
 
 ## Decisions
 
@@ -80,7 +86,7 @@ Each item keeps the kind it was put forward as:
    - (d) Store the finished message, encrypted. Cons: a link's secret at rest, against standing rule 14.
 
 5. **D-5 "Forgot password" the same for every email** — Product owner's (security; CA-39, CA-58). Ruled (a): Claude, accepted on Kevin's instruction, 2026-12-17.
-   - (a) **Ruled.** The request checks its origin and header and the shape of the email, counts the network address, writes one waiting row with the normalised email, sets the wake-up and answers `{}`. It never reads the accounts, so nothing in its reply, time or writes can depend on one. The job looks the email up; with no account or a deactivated one it deletes the row and does nothing else. Over the address limit the reply is the same and nothing is stored; with 200 reset rows already waiting, only the address is counted. A message is sent to the account's stored email, never to the typed text.
+   - (a) **Ruled.** The request checks its origin and header and the shape of the email, counts the network address, writes one waiting row with the normalised email, sets the wake-up and answers `{}`. It never reads the accounts, so nothing in its reply, time or writes can depend on one. The job looks the email up; with no account or a deactivated one it deletes the row and does nothing else. Over the address limit the reply is the same and nothing is stored; once 200 requests were admitted in the last 2 seconds, a further one is only counted for its address (amended 2026-12-18, D-29; it read "with 200 reset rows already waiting"). A message is sent to the account's stored email, never to the typed text.
      - Cost: the typed email waits in storage, in clear, for about 2 seconds, and is dropped by the first run after 15 minutes. While nothing runs (a stopped server, a rollback to a build without this job) it stays. It is never logged.
    - (b) Look the account up in the request and store its identifier or none. Cons: equal only by care, and a later change could undo it.
    - A deeper leak is not closed: someone who watches a mailbox learns that it has an account. That is what the feature does.
@@ -94,7 +100,7 @@ Each item keeps the kind it was put forward as:
      | 3 reset messages an hour | the job's send | the account | the row is dropped |
      | 100 messages an hour | every send, the tests and notices included | the installation | the job drops the row; an administrator is told, with the link still offered |
 
-     A message is counted once, before its first try, and stays counted whatever the service answers, so refusals cannot be used to make endless calls (at most three for each counted message). The cost: during an outage a person's three an hour can be used up. An unknown network address has no address limit, as story 1.3's D-11 ruled for this story by name; the 200-row cap and the other two limits still hold. How often a limit is logged is D-15.
+     A message is counted once, before its first try, and stays counted whatever the service answers, so refusals cannot be used to make endless calls (at most three for each counted message). The cost: during an outage a person's three an hour can be used up. An unknown network address has no address limit, as story 1.3's D-11 ruled for this story by name; the cap of 200 new requests in 2 seconds (D-29) and the other two limits still hold. How often a limit is logged is D-15.
      - Limit kept: a stranger who knows 34 people's emails and uses several addresses can use the 100 messages for an hour. Administrators then copy links.
    - (b) Keep 20 of the 100 for administrators. Pros: closes that. Cons: a number CA-53 does not have.
    - (c) Count an unknown address as one address. Cons: on a server behind no known proxy, ten requests an hour would serve the whole organisation; against D-11.
@@ -127,7 +133,7 @@ Each item keeps the kind it was put forward as:
     - (b) Working as soon as it is configured. Cons: a wrong key makes "Forgot password" promise a message that never comes.
 
 12. **D-12 A missing or different deployment key** — Product owner's (security; story 1.15's D-9). Ruled (a): Claude, accepted on Kevin's instruction, 2026-12-17.
-    - (a) **Ruled.** Saving a key is refused `deployment_key_missing` or `deployment_key_mismatch` after the gate and the version check, as for the map key. Turning email off never needs the key. A test or an invitation is refused with the same two codes, nothing counted. "Forgot password" is refused `password_reset_email_off` for every email when the key is not usable, checked before the email is looked at. In the job, the rows are tried again every 60 seconds, which uses up none of their three tries, and are dropped at 15 minutes; Settings' last failure says the key could not be read. A saved key that no longer decrypts is treated the same. The request checks the Worker's key and the job the object's, so for some minutes after the key is first set a person can be told a message is on its way when none can go (limit 12).
+    - (a) **Ruled.** Saving a key is refused `deployment_key_missing` or `deployment_key_mismatch` after the gate and the version check, as for the map key. Turning email off never needs the key. A test or an invitation is refused with the same two codes, nothing counted. "Forgot password" is refused `password_reset_email_off` for every email when the key is not usable, checked before the email is looked at. In the job, the rows are tried again every 60 seconds, which uses up none of their three tries, and are dropped at 15 minutes; Settings' last failure says the key could not be read. A saved key that no longer decrypts is treated the same, by "Forgot password" too (built so from 2026-12-18, D-31). The request checks the Worker's key and the job the object's, so for some minutes after the key is first set a person can be told a message is on its way when none can go (limit 12).
 
 13. **D-13 Changes while messages wait** — Product owner's (security: what happens to a key). Ruled (a): Claude, accepted on Kevin's instruction, 2026-12-17.
     - (a) **Ruled.** Any save that changes the group (service, sender or key, or off) also deletes every waiting reset message not yet started, and the "working" mark, in its step. The job reads the group's details together and checks the version again before it starts a message, so a message never leaves with replaced details or one service's key and another's address. Owners' notices stay, and go out if email works again within 15 minutes. A send already started finishes with the old details; its outcome changes neither the new details' "working" mark nor their last failure, because the group's version is compared. Links already emailed stay valid. Changing the service needs a new key in the same save, so one service's key is never sent to another. Turning email off deletes the key and the sender. The public address is read as each message is made, so a changed address applies to waiting messages.
@@ -196,6 +202,34 @@ Each item keeps the kind it was put forward as:
     - (a) **Ruled.** The detail's link entry gains `issuedBy`, null for an emailed link, and an administrator's live link is answered before an emailed one, then the one that expires last, then the newest. The server part is build 5's, before any request can make such a link; build 9 makes the page use it: an emailed link never shows that an Issue was done. Cancelling the link shown may make the other appear; Unused links lists both.
     - (b) Leave it, as a limit. Cons: a lost reply could leave the person with no administrator's link while the page says there is one.
 
+29. **D-29 What the cap of 200 counts** — Product owner's (security; whole-story review, finding 1; amends D-5). Ruled (a): the product owner, 2026-12-18.
+    - The case: the cap counted every reset row, and only an active account's row is kept while its message is sent or waits to be tried again. A person with an account of their own could ask for an email X, send 199 made-up requests while X's message would be going out, then ask for their own: whether their own message came told whether X has an account. A run showed it.
+    - (a) **Ruled.** The cap counts only what was made in the last 2 seconds, the time before any row is due, so it cannot tell a known email from an unknown one. It means "200 new requests in 2 seconds".
+      - **As built, one step further than the ruling's words** (Claude, 2026-12-18, for the product owner to confirm): the ruling counts the reset rows made in the last 2 seconds. A test showed that this still tells: an accepted message also drops the account's newer requests, some less than 2 seconds old, so for a known email the count falls and for an unknown one it does not. The cap therefore counts the admitted requests themselves (`email_requests`), which nothing about an account ever changes. The number, the 2 seconds and the reply are the ruling's. Another build would count only the requests that wrote a row, marked in `email_requests`: it tells nothing either and keeps storing 200 in any 2 seconds under a flood, at the price of one more column.
+      - What follows: a request the cap drops counts too, so while more than 200 requests come in every 2 seconds no request is stored at all (limit 5). Requests dated ahead of the clock, after it was set back, do not count.
+      - Storage stays bounded. Any 2 seconds add at most 200 rows to `email_waiting`. A run starts at most 2 seconds after a request and first deletes the due rows with no account and all but one of an account's due rows, also when the key cannot be read. New rows gather while a run is under way, whose sends end within 10 seconds: about 1,200. Rows of real accounts that wait for another try, or for a key the job cannot read, can add to these. The ceiling in every case is the 15 minutes after which a row is dropped: 200 × 450 = 90,000 short rows, which would need 9,000 network addresses or an unknown one. A clock set back lengthens a row's stay (story 2.26). Before this change the table held at most 200 reset rows. `email_requests`, which the cap never limited, already grows by one row for each admitted request for an hour.
+    - (b) Count only rows never started or claimed. Cons: a gap stays when more than five accounts are due at once.
+    - (c) Accept it as a limit.
+
+30. **D-30 The account in Activity** — Product owner's (wording; whole-story review, finding 2). Ruled (a): the product owner, 2026-12-18.
+    - (a) **Ruled.** The Detail of `reset_link_emailed`, `reset_notice_not_sent` and the account's 3-an-hour entry of `email_limit_reached` begins with "Account: ‹name› (‹email›).", as `reset_link_issued` does. The account was stored with each entry already (D-8, D-15), so entries written before read the same way.
+    - (b) Leave it; the export and the person filter hold it.
+
+31. **D-31 A saved service key that no longer decrypts** — Product owner's (security; whole-story review, finding 3; completes D-12). Ruled (a): the product owner, 2026-12-18.
+    - (a) **Ruled.** "Forgot password" reads the group's details in full and decrypts the key, as a send does, and is refused `password_reset_email_off` for every email when that fails, with nothing counted. The first such refusal is recorded as the group's last failure, "the service key could not be read", since no row then reaches the job, which recorded it before. Before, the request looked only at the deployment key's fingerprint. The signed-out session read is unchanged: it says what D-11's mark says, so the page can still offer the form, whose answer is then the refusal's line.
+    - (b) Widen limit 12 to cover it.
+
+32. **D-32 "Email it" refused `account_changed` or `administrator_only`** — Product owner's (wording; whole-story review, finding 4). Ruled (a): the product owner, 2026-12-18.
+    - (a) **Ruled.** The line begins "Not sent: ", not "Not saved: ": nothing was being saved, and Settings says "Not sent: " for the same refusals of a test message.
+
+33. **D-33 An administrator's link cancelled by an emailed one** — Product owner's (wording; whole-story review, finding 5). Ruled (a): the product owner, 2026-12-18.
+    - (a) **Ruled.** When the acceptance of an emailed link cancels an administrator's unused link (D-7), the "Reset link emailed" entry adds "The earlier unused reset link was cancelled." Only then: not for an earlier emailed link, nor for one already used, cancelled or expired.
+    - (b) Leave it. Cons: Activity shows a link issued and never that it stopped working.
+
+34. **D-34 Turning email off asks first** — Product owner's (visible flow; whole-story review, finding 6). Ruled (a): the product owner, 2026-12-18.
+    - (a) **Ruled.** Saving Off while email is on opens a question first, in the form and the component of the map key's removal: it deletes a key that cannot be shown again and stops "Forgot password" for everyone. "Keep it", or Escape, sends nothing and leaves Off chosen. Its text is in `wording.md`, proposed and not yet approved.
+    - (b) Accept it as built: the key can be pasted again.
+
 ## Limits recorded
 
 | # | Limit | From | Fixed by |
@@ -204,7 +238,7 @@ Each item keeps the kind it was put forward as:
 | 2 | "Accepted" is the service's word; a bounce or a spam folder is not seen | D-3 | Nothing later |
 | 3 | An unconfirmed message, or one cut off by a restart, is not repeated | D-4 | Nothing later, by design |
 | 4 | A stranger can cause up to 3 messages an hour to a person, and cancel an administrator's link by it | D-6, D-7 | Nothing later (CA-54, CA-39) |
-| 5 | A stranger with many emails and addresses can use up the 100 messages for an hour, or keep 200 requests waiting for a moment, so that a real request is dropped without a word | D-5, D-6 | Nothing later |
+| 5 | A stranger with many emails and addresses can use up the 100 messages for an hour, or send more than 200 requests in 2 seconds, so that a real request made then is dropped without a word | D-5, D-6, D-29 | Nothing later |
 | 6 | With an unknown network address there is no address limit; self-hosted, a visitor can also choose the address they are counted under | D-6 | Stories 2.21 and 2.22 |
 | 7 | An administrator can avoid the owner's notice by turning email off before issuing; Activity shows both | D-8 | Nothing later |
 | 8 | Whoever runs the email service can read a reset link while it works | D-17 | Nothing later, by design |
@@ -213,7 +247,7 @@ Each item keeps the kind it was put forward as:
 | 11 | An administrator can send one person many invitations or notices, up to the 100 an hour | D-10 | Nothing later |
 | 12 | For some minutes after the deployment key is first set, "on its way" can be said when nothing can be sent | D-12 | Nothing later |
 | 13 | A typed email stays in storage past 15 minutes while no run of the job happens | D-5 | Nothing later |
-| 14 | A signed-in person who watches how long their own reset message takes may learn whether an email asked for just before it has an account | D-4, D-5 | Nothing later |
+| 14 | A signed-in person who watches how long their own reset message takes may learn whether an email asked for just before it has an account. A signed-out person who polls the session read may notice the job's later work for an email that has one, since both use the same object; whether the delay can be measured is not known (widened 2026-12-18, the product owner; whole-story review, finding 8) | D-4, D-5 | Nothing later; measure it if D-23's optional run is made |
 | 15 | A stolen administrator session can divert later reset links | D-24 | Nothing later |
 | 16 | The log names a limit at most once an hour for each key | D-15 | Nothing later, by design |
 | 17 | A request dropped because something newer overtook it leaves no trace, and the person is not told | D-26 | Nothing later, by design |
@@ -226,6 +260,7 @@ Each item keeps the kind it was put forward as:
 | 24 | While the job cannot send (up to 15 minutes), a request typed for an email with no account can reach an account made for that email in those minutes | D-5, D-12 (review of build 5) | Nothing later |
 | 25 | An invitation cancelled, accepted or replaced while its "Email it" send is under way still receives the message; its link refuses on opening | D-10 (review of build 6) | Nothing later |
 | 26 | An invitation whose email has since become an account's can still be emailed; its link refuses on acceptance | D-10 (review of build 6) | Nothing later |
+| 27 | Self-hosted sending was shown once, on 2026-12-18, and is not checked by CI | Build 10; whole-story review, placement 2 | Story 1.18, then story 2.24 |
 
 ## Sources (all read 2026-12-17)
 

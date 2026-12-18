@@ -1077,20 +1077,9 @@ export class Installation extends ObjectBase<Env> {
             return attempt;
           }
           const details = attempt.value;
-          const { accountId, name, via } = admitted.actor;
-          const account = this.ctx.storage.sql.exec<{ email: string }>(`SELECT email FROM ${USERS_TABLE} WHERE id = ?`, accountId).toArray()[0];
-          // The gate admitted the account in this step, and accounts are never deleted.
-          if (!account) throw new OperationRefusal("internal_error");
-          const recipient = account.email;
-          if (!this.email.claim("test", accountId, decideAt)) {
-            if (this.email.noteLimit("installation", decideAt)) {
-              this.activityLog.append(
-                { kind: "email_limit_reached", actor: { kind: "account", id: accountId, name, email: recipient, via }, detail: { limit: "installation", viaAdministration: true } },
-                decideAt,
-              );
-            }
-            return { refusal: new OperationRefusal("email_limit") };
-          }
+          const { name, email: recipient } = this.actingAccount(admitted);
+          const limit = this.claimOrRefusal("test", admitted, decideAt);
+          if (limit) return limit;
           const { installationName } = this.settings.read().installation;
           return { details, recipient, message: testMessage({ installation: installationName, sender: details.sender, administrator: name, recipient }) };
         };
@@ -1135,19 +1124,8 @@ export class Installation extends ObjectBase<Env> {
             return read.attempt;
           }
           const details = read.attempt.value;
-          if (!this.email.claim("invitation", null, decideAt)) {
-            if (this.email.noteLimit("installation", decideAt)) {
-              const { accountId, name, via } = admitted.actor;
-              const account = this.ctx.storage.sql.exec<{ email: string }>(`SELECT email FROM ${USERS_TABLE} WHERE id = ?`, accountId).toArray()[0];
-              // The gate admitted the account in this step, and accounts are never deleted.
-              if (!account) throw new OperationRefusal("internal_error");
-              this.activityLog.append(
-                { kind: "email_limit_reached", actor: { kind: "account", id: accountId, name, email: account.email, via }, detail: { limit: "installation", viaAdministration: true } },
-                decideAt,
-              );
-            }
-            return { refusal: new OperationRefusal("email_limit") };
-          }
+          const limit = this.claimOrRefusal("invitation", admitted, decideAt);
+          if (limit) return limit;
           const { installationName, publicAddress } = this.settings.read().installation;
           const message = invitationMessage({
             installation: installationName,
@@ -1232,21 +1210,28 @@ export class Installation extends ObjectBase<Env> {
     });
 
     // Story 1.17, spec 5 (D-5, D-6, D-11, D-12, D-15): "Forgot password", a public operation with no
-    // gate, never retried after a bare reset. The deployment key's state is read in its one await (it
-    // writes nothing); then one step: email working and the key ready, else `password_reset_email_off`
-    // with nothing counted; the address's limit, a row of `email_requests` for each request admitted, and
-    // over it at most one entry an hour; the cap of waiting reset rows, which stops only the waiting row;
+    // gate, never retried after a bare reset. The group's details are read and its key decrypted in its one
+    // await (it stores nothing; KeyGuard may write its once-only fault line), so a saved key that no longer
+    // decrypts counts as email not working too (D-12, D-31); then one step: email working with the details
+    // read, else `password_reset_email_off` with nothing counted, a key that could not be read noted once as
+    // the last failure, the step committed and the refusal thrown after it; the address's limit, a row of `email_requests` for each request admitted, and
+    // over it at most one entry an hour; the cap of new requests (D-29), which stops only the waiting row;
     // the row, with the email as accounts store it, and the job's wake-up in the same turn. It reads no
     // account, so its answer, its time and its writes are the same for every email. The typed email is
     // never logged or answered.
     this.ops.set("askPasswordReset", {
       run: async (raw): Promise<Record<string, never>> => {
         const input = parseOperationInput(askPasswordResetInput, raw);
-        const keyStatus = await this.keyGuard.keyStatus(input.deploymentKey);
+        const read = await this.email.readDetails(input.deploymentKey);
         // From here to the wake-up there is no await: the decision and the writes are one step.
         const at = this.email.outside.clock.now();
         const written = this.ctx.storage.transactionSync(() => {
-          if (!this.email.workingAt() || keyStatus !== "ready") throw new OperationRefusal("password_reset_email_off");
+          if (read === null || !this.email.workingAt(read.version)) throw new OperationRefusal("password_reset_email_off");
+          if ("refusal" in read.attempt) {
+            // Once, not at each request: anyone can send one.
+            if (this.email.group().lastFailure?.failure.outcome !== "not_prepared") this.email.recordOutcome(read.version, "reset", { outcome: "not_prepared" }, at);
+            return null;
+          }
           if (!this.email.countRequest(input.address, at)) {
             const limit = this.email.noteAddressLimit(input.address, at);
             if (limit !== null) {
@@ -1254,10 +1239,11 @@ export class Installation extends ObjectBase<Env> {
             }
             return false;
           }
-          if (this.email.resetsFull()) return false;
+          if (this.email.resetsFull(at)) return false;
           this.email.addWaiting({ kind: "reset", email: input.email, address: input.address }, at);
           return true;
         });
+        if (written === null) throw new OperationRefusal("password_reset_email_off");
         // The row's wake-up is set in this turn; its promise only arms the alarm (emailJob.ts).
         if (written) await this.emailJob.wake();
         return {};
@@ -1408,6 +1394,27 @@ export class Installation extends ObjectBase<Env> {
     });
   }
 
+  /** The administrator the gate admitted, as an entry's actor, with their stored email. Synchronous: in the deciding step. */
+  private actingAccount({ actor: { accountId, name, via } }: Admitted) {
+    const account = this.ctx.storage.sql.exec<{ email: string }>(`SELECT email FROM ${USERS_TABLE} WHERE id = ?`, accountId).toArray()[0];
+    // The gate admitted the account in this step, and accounts are never deleted.
+    if (!account) throw new OperationRefusal("internal_error");
+    return { kind: "account" as const, id: accountId, name, email: account.email, via };
+  }
+
+  /**
+   * Counts a message an administrator sends while they wait, or, over the hour's 100, logs the limit at most
+   * once an hour and answers the refusal, which the caller throws once the step has committed (story 1.17,
+   * D-6, D-15). An invitation is counted for no account. Synchronous: in the deciding step.
+   */
+  private claimOrRefusal(kind: "test" | "invitation", admitted: Admitted, decideAt: number): { refusal: OperationRefusal } | null {
+    if (this.email.claim(kind, kind === "test" ? admitted.actor.accountId : null, decideAt)) return null;
+    if (this.email.noteLimit("installation", decideAt)) {
+      this.activityLog.append({ kind: "email_limit_reached", actor: this.actingAccount(admitted), detail: { limit: "installation", viaAdministration: true } }, decideAt);
+    }
+    return { refusal: new OperationRefusal("email_limit") };
+  }
+
   /**
    * A gated operation whose routes name no project (story 1.9, D-4), as `gated` is for one on a
    * project: identifies the caller (the only await), reads the deciding clock once, then in one
@@ -1421,9 +1428,9 @@ export class Installation extends ObjectBase<Env> {
    * makes the new address's failure key, cryptography that depends on the input only. The Maps save
    * (story 1.15, D-9) encrypts the key through `KeyGuard`, which also reads the stored deployment-key
    * fingerprint; a read gone stale by the step is caught by the guard's `commit()` there. The Email save
-   * (story 1.17, D-12) does the same with its service's key, and the test message (spec 2) decrypts it. `prepare`
+   * (story 1.17, D-12) does the same with its service's key, and the test message (spec 2) and "Email it" (spec 6) decrypt it. `prepare`
    * runs whatever the gate then decides, for a refused caller too, so it must write nothing and cost
-   * little, except that these three may write KeyGuard's once-only fault line, which carries no
+   * little, except that these four may write KeyGuard's once-only fault line, which carries no
    * key material (limit 9).
    */
   private async gatedWithoutProject<T, P = undefined>(

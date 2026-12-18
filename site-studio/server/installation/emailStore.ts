@@ -12,7 +12,7 @@ import { USERS_TABLE } from "./setupStore";
 
 // The Email group (story 1.17, spec 1; D-1, D-11 to D-15, D-19) and what every send shares (spec 2; D-3,
 // D-6, D-12, D-18) and the rows its job works through (spec 4; D-4): the one writer and reader of
-// `email_settings`, `email_sends`, `email_limit_notes` and `email_waiting`.
+// `email_settings`, `email_sends`, `email_limit_notes`, `email_waiting` and `email_requests`.
 //
 // - `email_settings` holds one row (`id = 1`): the group's version, the service, the sender, when a test
 //   message was accepted since the last change (`verified_at`, the "working" mark, D-11), when any
@@ -53,6 +53,9 @@ import { USERS_TABLE } from "./setupStore";
 // REQUEST_PRUNE_BATCH a request. A known address has at most REQUESTS_PER_HOUR in a rolling hour; an
 // unknown one has no limit (story 1.3's D-11). Over the limit Activity names an address at most once an
 // hour, and at most ADDRESS_NOTES_PER_HOUR addresses an hour, then one more entry saying more were (D-15).
+// Of the requests of any 2 seconds at most NEW_RESETS_MAX write a waiting row, whatever emails they name
+// (D-29), and every row is gone by the first run after 15 minutes, which bounds `email_waiting` while the
+// machine's clock is not set back.
 
 export const EMAIL_SETTINGS_TABLE = "email_settings";
 export const EMAIL_SENDS_TABLE = "email_sends";
@@ -66,8 +69,8 @@ export const EMAILS_PER_HOUR = 100;
 export const RESET_EMAILS_PER_HOUR = 3;
 /** The most "Forgot password" requests from one known network address in a rolling hour (D-6, CA-53). */
 export const REQUESTS_PER_HOUR = 10;
-/** The most reset rows that wait at once; a request over it is counted for its address and writes none (D-5). */
-export const WAITING_RESETS_MAX = 200;
+/** The most "Forgot password" requests of any WAITING_DUE_MS that write a reset row; one over it is counted for its address and writes none (D-5, D-29). */
+export const NEW_RESETS_MAX = 200;
 /** The most network addresses whose limit Activity names in an hour; one more entry says more were (D-15). */
 export const ADDRESS_NOTES_PER_HOUR = 20;
 /** The most request rows an hour old one request deletes. */
@@ -165,15 +168,15 @@ export type StartedRow = {
 export type EndedNotice = { accountId: string | null; issuerId: string | null; issuerName: string | null };
 
 /**
- * The active account `u` a row `w` is for: a notice's own; a typed email's, unless the row was claimed for
- * another account, which had that email then.
- */
-/**
  * The kinds of waiting row this build works through. A row of another kind, left by a later build rolled
  * back, is never sent and sets no due time; it ages out with the rest.
  */
 const KNOWN_KIND = `kind IN ('reset', 'reset_notice')`;
 
+/**
+ * The active account `u` a row `w` is for: a notice's own; a typed email's, unless the row was claimed for
+ * another account, which had that email then.
+ */
 const ROW_ACCOUNT = `u.id = CASE w.kind WHEN 'reset' THEN (SELECT id FROM ${USERS_TABLE} WHERE email = w.email) ELSE w.account_id END
   AND u.active = 1 AND (w.account_id IS NULL OR w.account_id = u.id)`;
 
@@ -317,7 +320,8 @@ export class EmailStore {
    * The group's details for a send, read together, the key decrypted with `deploymentKey` as the stored
    * service's own (D-27). Null while email is off. A key that cannot be read (either key refusal, or a
    * value that does not decrypt: D-12 treats it as `deployment_key_mismatch`) is answered, not thrown.
-   * Writes nothing. Not for the deciding step: pass the answer to `detailsAt` there.
+   * Writes nothing. Not for the deciding step, which must check there that the group is still at the version
+   * read: the test message through `detailsAt`, every other caller through `workingAt` and the version.
    */
   async readDetails(deploymentKey: string | null | undefined): Promise<EmailDetailsRead | null> {
     const row = this.storage.sql
@@ -498,10 +502,17 @@ export class EmailStore {
     return this.noteLimit("more_addresses", at) ? "more_addresses" : null;
   }
 
-  /** Whether WAITING_RESETS_MAX reset rows wait already (D-5). */
-  resetsFull(): boolean {
-    const { count } = this.storage.sql.exec<{ count: number }>(`SELECT COUNT(*) AS count FROM ${EMAIL_WAITING_TABLE} WHERE kind = 'reset'`).one();
-    return count >= WAITING_RESETS_MAX;
+  /**
+   * Whether the request counted last, at `at`, is over NEW_RESETS_MAX in WAITING_DUE_MS (D-5, D-29). It counts
+   * the requests admitted, never the waiting rows: which rows still wait depends on which emails have an
+   * account (the job keeps a known email's row while it sends, and an accepted message drops the account's
+   * newer rows), so a count of them would tell. Synchronous: in the request's step, after `countRequest`.
+   */
+  resetsFull(at: number): boolean {
+    const { count } = this.storage.sql
+      .exec<{ count: number }>(`SELECT COUNT(*) AS count FROM (SELECT 1 FROM ${EMAIL_REQUESTS_TABLE} WHERE at > ? AND at <= ? LIMIT ?)`, at - WAITING_DUE_MS, at, NEW_RESETS_MAX + 1)
+      .one();
+    return count > NEW_RESETS_MAX;
   }
 
   /** The rows started and never ended, which only a run that was cut off leaves. */

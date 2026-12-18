@@ -34,8 +34,8 @@ import type { EmailStore } from "./emailStore";
 //   once its message is accepted, so until then an account can have several. A used or
 //   cancelled row is kept until it has expired and is pruned, so its link can say why it no longer
 //   works (D-8). Rows whose expiry has passed, used, cancelled or not, are deleted at most
-//   RESET_LINK_PRUNE_BATCH per successful issue (and, from spec 2, per use), oldest expiry first;
-//   nothing else prunes.
+//   RESET_LINK_PRUNE_BATCH per successful issue, an emailed link's (`issueByEmail`) included, and, from
+//   spec 2, per use, oldest expiry first; nothing else prunes.
 // - Cancelling (D-10, D-21, D-22) sets `cancelled_at` on live rows only and revives nothing: by link
 //   id from Users, by account (its deactivation or email change), and by issuer (the issuer's
 //   deactivation or demotion, so no link outlives its issuer's authority). Reactivation and promotion
@@ -253,18 +253,19 @@ export class ResetLinkStore {
    * The service accepted the message of the emailed link `linkId` (story 1.17, D-7): cancels, at `now`,
    * its account's live links inserted before it, an administrator's included, and no later one. Does
    * nothing when the link is itself no longer live, or is not an emailed one. The order is the `rowid`'s;
-   * see the header.
+   * see the header. Answers whether it cancelled an administrator's, which the entry says (D-33).
    */
-  acceptedByEmail(linkId: string, now: number): void {
-    this.sql.exec(
+  acceptedByEmail(linkId: string, now: number): boolean {
+    const cancelled = this.sql.exec<{ source: string }>(
       `UPDATE ${PASSWORD_RESETS_TABLE} AS r SET cancelled_at = ?
          FROM (SELECT rowid AS place, account_id FROM ${PASSWORD_RESETS_TABLE} WHERE link_id = ? AND source = 'email' AND ${LIVE}) AS accepted
-         WHERE r.account_id = accepted.account_id AND r.rowid < accepted.place AND ${LIVE_R}`,
+         WHERE r.account_id = accepted.account_id AND r.rowid < accepted.place AND ${LIVE_R} RETURNING source`,
       now,
       linkId,
       now,
       now,
     );
+    return cancelled.toArray().some(({ source }) => source === "issued");
   }
 
   /** Whether the link `linkId` is live at `now`: what a refused message's next try asks before `withdraw` (story 1.17, D-26). */

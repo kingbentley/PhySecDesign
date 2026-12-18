@@ -671,6 +671,37 @@ test("Forgot password view: the email typed so far, a heading that takes focus, 
   await expect(page.getByLabel("Password")).toHaveValue("");
 });
 
+test("While a sign-in is in flight, Forgot password does nothing: the form stays, and the sign-in's refusal then shows on it", async ({ page }, testInfo) => {
+  const [server] = servers(testInfo);
+  await useOwnAddress(page, testInfo);
+  await sessionSaysEmail(page, true);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let asked = false;
+  await page.route(isPath("/api/v1/session/sign-in"), async (route) => {
+    asked = true;
+    await held;
+    return route.continue();
+  });
+  await page.goto(`${server.origin}/`);
+  const email = emailFor("inflight", testInfo, "signin");
+  await fillSignIn(page, email, "a password nobody has");
+  await expect.poll(() => asked, { message: "the sign-in was sent" }).toBe(true);
+  await expect(forgotButton(page)).toHaveAttribute("aria-disabled", "true");
+  await forgotButton(page).click({ force: true });
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(forgotHeading(page)).toHaveCount(0);
+  await expect(signInHeading(page)).toBeVisible();
+  release();
+  await expect(page.getByRole("alert")).toHaveText(ONE_MESSAGE);
+  await expect(signInHeading(page)).toBeVisible();
+  await expect(forgotHeading(page)).toHaveCount(0);
+  await expect(page.getByLabel("Email")).toHaveValue(email);
+  // Answered, the control works again.
+  await forgotButton(page).click();
+  await expect(forgotHeading(page)).toBeFocused();
+});
+
 test("The one reply: after the request the same line shows for any email, without the email in it, with focus on it and the form kept to send again; the button reads Sending… meanwhile", async ({ page }, testInfo) => {
   const [server] = servers(testInfo);
   await useOwnAddress(page, testInfo);

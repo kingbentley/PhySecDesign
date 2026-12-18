@@ -130,6 +130,11 @@ export const SETTINGS_MESSAGES = {
     testUnconfirmed: 'Not known whether the message was sent: the service did not confirm it.',
     testStale: `${NOT_SENT}these settings were changed by someone else since you opened them.`,
     testNoAnswer: 'Not known whether the message was sent: there was no answer. Check the mailbox before trying again.',
+    // Turning email off asks first (D-34), as removing the map key does.
+    offHeading: 'Turn off email?',
+    offText: 'The service key and the sender address will be deleted, and "Forgot password" will tell people to ask an administrator. You can set up email again later.',
+    offConfirm: 'Turn off email',
+    offKeep: 'Keep it',
   },
 };
 

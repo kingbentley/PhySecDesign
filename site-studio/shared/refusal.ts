@@ -205,12 +205,12 @@ export const REFUSALS = {
     status: 409,
     message: "Email needs a public address that starts with https://. Change the public address first. Nothing was changed.",
   },
-  // Email (story 1.17, spec 2; wording.md): a message asked for while email is off, and one over the
+  // Email (story 1.17, spec 2; wording.md): a message asked for while email is off or not working (D-11), and one over the
   // installation's 100 an hour (D-6). Neither is sent or counted.
   email_off: { status: 409, message: "Email is not working on this installation. An administrator can set it up in Settings." },
   email_limit: { status: 429, message: "This installation has sent as many messages as it may in an hour. Try again later." },
-  // "Forgot password" (story 1.17, spec 5; D-11, D-12; UX S-26): email is not working, or the Worker's
-  // deployment key is not ready. The same for every email: checked before the email is looked at.
+  // "Forgot password" (story 1.17, spec 5; D-11, D-12; UX S-26): email is not working, or the saved
+  // service key cannot be read with the Worker's deployment key. The same for every email: checked before the email is looked at.
   password_reset_email_off: { status: 409, message: "Ask an administrator for a reset link." },
   last_administrator: {
     status: 409,

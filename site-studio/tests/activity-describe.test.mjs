@@ -314,7 +314,16 @@ const CASES = [
     entry("reset_link_emailed", { expiresAt: EXPIRES, confirmed: true }, { ...network("192.0.2.7"), ...about() }),
     "192.0.2.7",
     "Reset link emailed",
-    `Asked for on the sign-in page. Expires <${EXPIRES}>.`,
+    `Account: Ben Builder (ben@acme.test). Asked for on the sign-in page. Expires <${EXPIRES}>.`,
+    [],
+  ],
+  // The whole-story review (D-33): it cancelled an administrator's unused link.
+  [
+    "reset_link_emailed, an administrator's earlier link cancelled",
+    entry("reset_link_emailed", { expiresAt: EXPIRES, confirmed: true, issuedLinkCancelled: true }, { ...network("192.0.2.7"), ...about() }),
+    "192.0.2.7",
+    "Reset link emailed",
+    `Account: Ben Builder (ben@acme.test). Asked for on the sign-in page. Expires <${EXPIRES}>. The earlier unused reset link was cancelled.`,
     [],
   ],
   [
@@ -322,7 +331,7 @@ const CASES = [
     entry("reset_link_emailed", { expiresAt: EXPIRES, confirmed: false }, { ...network("unknown"), ...about() }),
     "Network address not known",
     "Reset link emailed",
-    `Asked for on the sign-in page. Expires <${EXPIRES}>. The email service did not confirm the message.`,
+    `Account: Ben Builder (ben@acme.test). Asked for on the sign-in page. Expires <${EXPIRES}>. The email service did not confirm the message.`,
     [],
   ],
   // Story 1.17 (D-8, D-15): an owner's notice not sent, by the administrator whose issue made it.
@@ -331,7 +340,7 @@ const CASES = [
     entry("reset_notice_not_sent", admin, about()),
     "Ana Admin",
     "Reset notice not sent",
-    "The email telling the account's owner that an administrator issued a reset link was not sent or not confirmed.",
+    "Account: Ben Builder (ben@acme.test). The email telling the account's owner that an administrator issued a reset link was not sent or not confirmed.",
     ["administrative"],
   ],
   // Story 1.17 (D-15): a message limit reached, each of wording.md's four sentences.
@@ -356,7 +365,7 @@ const CASES = [
     entry("email_limit_reached", { limit: "account" }, { ...network("unknown"), ...about() }),
     "Network address not known",
     "Message limit reached",
-    "3 reset messages an hour to this account.",
+    "Account: Ben Builder (ben@acme.test). 3 reset messages an hour to this account.",
     [],
   ],
   [
@@ -804,10 +813,11 @@ describe("the detail schemas (D-1)", () => {
     for (const detail of [{}, { emailed: false }, { issuerName: null }, { issuerName: "Ana Admin", emailed: true }, { emailed: true, note: "typed text" }]) assert.equal(reset(detail), false, JSON.stringify(detail));
   });
 
-  it("give reset_link_emailed its expiry and whether the service confirmed it, and nothing else (story 1.17, D-15)", () => {
+  it("give reset_link_emailed its expiry, whether the service confirmed it and, only when true, that an issued link was cancelled, and nothing else (story 1.17, D-15, D-33)", () => {
     const emailed = (detail) => ACTIVITY_DETAILS.reset_link_emailed.safeParse(detail).success;
     for (const confirmed of [true, false]) assert.equal(emailed({ expiresAt: EXPIRES, confirmed }), true);
-    for (const detail of [{ expiresAt: EXPIRES }, { confirmed: true }, { expiresAt: EXPIRES, confirmed: true, email: "typed@acme.test" }]) assert.equal(emailed(detail), false, JSON.stringify(detail));
+    assert.equal(emailed({ expiresAt: EXPIRES, confirmed: true, issuedLinkCancelled: true }), true);
+    for (const detail of [{ expiresAt: EXPIRES }, { confirmed: true }, { expiresAt: EXPIRES, confirmed: true, issuedLinkCancelled: false }, { expiresAt: EXPIRES, confirmed: true, email: "typed@acme.test" }]) assert.equal(emailed(detail), false, JSON.stringify(detail));
   });
 
   it("give reset_notice_not_sent the administrative flag alone, and nothing of the notice (story 1.17, D-8)", () => {

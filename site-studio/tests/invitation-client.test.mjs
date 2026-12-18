@@ -237,8 +237,9 @@ describe("Email it (story 1.17, spec 9)", () => {
   test("a lost session, a demotion and account_changed behave as the invite does", () => {
     assert.deepEqual(emailOutcome(401, refusal("not_signed_in")), inviteOutcome(401, refusal("not_signed_in")));
     assert.deepEqual(emailOutcome(403, refusal("access_changed")), inviteOutcome(403, refusal("access_changed")));
-    assert.deepEqual(emailOutcome(403, refusal("administrator_only")), inviteOutcome(403, refusal("administrator_only")));
-    assert.deepEqual(emailOutcome(409, refusal("account_changed")), inviteOutcome(409, refusal("account_changed")));
+    // Nothing was being saved, so these two read "Not sent: " (D-32).
+    assert.deepEqual(emailOutcome(403, refusal("administrator_only")), { kind: "adminOnly", message: "Not sent: access changed." });
+    assert.deepEqual(emailOutcome(409, refusal("account_changed")), { kind: "accountChanged", message: `Not sent: ${REFUSALS.account_changed.message}` });
   });
 
   test("any other failure is not known to have been sent: internal_error, invalid_input, an unknown code, a 5xx without one", () => {

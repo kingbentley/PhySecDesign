@@ -266,7 +266,7 @@ test.afterEach(async ({ playwright }, testInfo) => {
   if (maps.googleMapsKey !== null) await saveThroughApi(playwright, origin, "maps", { googleMapsKey: null });
 });
 
-test("List (criterion 1): the left-hand list holds Users, Projects, Settings, Activity; Settings opens three groups, Installation, Sign-in and Maps, with the stored values; axe on the loaded section", async ({ page, playwright }, testInfo) => {
+test("List (criterion 1): the left-hand list holds Users, Projects, Settings, Activity; Settings opens four groups, Installation, Sign-in, Email and Maps, with the stored values; axe on the loaded section", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await administratorFor(playwright, origin, "list", testInfo);
   await signInThroughApi(page.context(), origin, admin);

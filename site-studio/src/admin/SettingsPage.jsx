@@ -70,7 +70,9 @@ import './settings.css';
 // state is the one its reply holds (read again when the reply holds none: after a stop, or a key
 // refusal), never worked out from "accepted"; the fields, the values as stored and the version stay as
 // they were, so a group changed by someone else meanwhile still makes the next save stale. The service's
-// words are drawn as text.
+// words are drawn as text. Choosing another service empties the typed key, so one service's key is never
+// saved as another's, nor kept unseen once Off is chosen (D-13). Saving Off while email is on asks first, in
+// the dialog that asks before the map key's removal (D-34).
 
 /** A whole number as typed: digits only, spaces around it allowed. */
 const WHOLE = /^\d+$/;
@@ -185,6 +187,9 @@ function checkEmail(fields, stored) {
   return { values: { service: fields.service, sender: sender.data, ...(key === undefined ? {} : { key }) } };
 }
 
+/** Whether saving the Email group as shown would turn email off (D-34). */
+const turnsOff = (shown) => shown?.fields.service === 'off' && shown.stored.service !== 'off';
+
 /** One change's sentence (wording.md), in the words of its values. */
 function changeSentence(change) {
   switch (change.setting) {
@@ -245,6 +250,11 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
     setGroups((current) => (current ? { ...current, [group]: { ...current[group], ...(typeof patch === 'function' ? patch(current[group]) : patch) } } : current));
   }, [setGroups]);
   const [removing, setRemoving] = useState(false);
+  const [turningOff, setTurningOff] = useState(false);
+  // The question goes with the groups it is about, when a read replaces them by another text.
+  useEffect(() => {
+    if (load.state !== 'loaded') setTurningOff(false);
+  }, [load.state]);
   const generation = useRef(0);
   const live = useRef(true);
   const busy = useRef({ installation: false, signIn: false, email: false, maps: false });
@@ -262,6 +272,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
     service: useRef(null), sender: useRef(null), serviceKey: useRef(null),
   };
   const removeButton = useRef(null);
+  const emailSaveButton = useRef(null);
   // Where focus goes once the next view is drawn; setting it draws again, so it is never missed.
   const focusAfter = useRef(null);
   const [, setFocusRequest] = useState(0);
@@ -367,6 +378,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
     if (target.field) element = fieldRefs[target.field].current;
     else if (target.group) element = groupHeadings[target.group].current;
     else if (target.remove) element = removeButton.current ?? groupHeadings.maps.current;
+    else if (target.emailSave) element = emailSaveButton.current;
     else if (target.retry) element = retryButton.current ?? heading.current;
     else if (target.heading) element = heading.current;
     // Cleared whether or not the element exists, so a request never fires on a later, unrelated render.
@@ -387,7 +399,13 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
       const errors = { ...shown.errors };
       // The unit belongs to the period: changing it clears the period's bounds sentence.
       delete errors[field === 'periodUnit' ? 'periodN' : field];
-      return { fields: { ...shown.fields, [field]: value }, errors };
+      const fields = { ...shown.fields, [field]: value };
+      // A key typed for one service is never another's (D-13): it goes with its service.
+      if (group === 'email' && field === 'service' && value !== shown.fields.service) {
+        fields.serviceKey = '';
+        delete errors.serviceKey;
+      }
+      return { fields, errors };
     });
   }
 
@@ -445,11 +463,15 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
     }
   }
 
-  /** Sends `group`'s save, once, after the page's own check (D-13). */
-  async function save(group) {
+  /** Sends `group`'s save, once, after the page's own check (D-13); one that turns email off only once `confirmed` (D-34). */
+  async function save(group, { confirmed = false } = {}) {
     const shown = groupsNow.current?.[group];
     // The Email group's Save is held while its test message is on its way.
     if (!shown || busy.current[group] || (group === 'email' && testing.current)) return;
+    if (group === 'email' && !confirmed && turnsOff(shown)) {
+      setTurningOff(true);
+      return;
+    }
     // `checked` holds a typed key: it is dropped as soon as the request has taken it, and nothing that
     // runs after the request (no closure either) refers to it.
     let checked = check(group, shown.fields, shown.stored);
@@ -478,6 +500,13 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
       if (live.current) patchGroup(group, { busy: false });
     }
     await settle(group, result, sent, { sentKey });
+  }
+
+  /** Closes the question before turning email off, with focus back on Save; `confirmed` also sends the save. */
+  function closeTurnOff(confirmed) {
+    setTurningOff(false);
+    requestFocus({ emailSave: true });
+    if (confirmed && turnsOff(groupsNow.current?.email)) save('email', { confirmed: true });
   }
 
   /** The Email group's state lines from `reply` (the group as the server answered it); the fields, values and version stay. */
@@ -631,7 +660,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
         />
         <EmailGroup
           shown={groups.email} headingRef={groupHeadings.email} fieldRefs={fieldRefs}
-          onEdit={(field, value) => edit('email', field, value)} onSave={() => save('email')} onReload={() => reload('email')} onTest={sendTest}
+          onEdit={(field, value) => edit('email', field, value)} onSave={() => save('email')} onReload={() => reload('email')} onTest={sendTest} saveRef={emailSaveButton}
         />
         <MapsGroup
           shown={groups.maps} headingRef={groupHeadings.maps} fieldRefs={fieldRefs} removeRef={removeButton}
@@ -647,7 +676,18 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
       <h2 id={headingId} ref={heading} tabIndex={-1} className="ui-focus-target">{TEXT.heading}</h2>
       {load.state !== 'adminOnly' && <p className="settings-lead">{TEXT.lead}</p>}
       {body}
-      {removing && <RemoveKeyDialog onConfirm={removeKey} onKeep={closeRemove}/>}
+      {removing && (
+        <ConfirmDialog
+          heading={TEXT.maps.removeHeading} text={TEXT.maps.removeText} confirmLabel={TEXT.maps.removeConfirm} keepLabel={TEXT.maps.removeKeep}
+          onConfirm={removeKey} onKeep={closeRemove}
+        />
+      )}
+      {turningOff && (
+        <ConfirmDialog
+          heading={TEXT.email.offHeading} text={TEXT.email.offText} confirmLabel={TEXT.email.offConfirm} keepLabel={TEXT.email.offKeep}
+          onConfirm={() => closeTurnOff(true)} onKeep={() => closeTurnOff(false)}
+        />
+      )}
     </section>
   );
 }
@@ -663,11 +703,11 @@ function FieldError({ id, field, shown }) {
 const describedBy = (...ids) => ids.filter(Boolean).join(' ') || undefined;
 
 /** A group's Save, status line and Reload. `held` holds Save beside its own busy state (the Email group's test). */
-function GroupFooter({ shown, saveLabel, onReload, extra = null, held = false }) {
+function GroupFooter({ shown, saveLabel, onReload, extra = null, held = false, saveRef = null }) {
   return (
     <>
       <div className="settings-actions">
-        <button type="submit" className="ui-button ui-button-primary ui-button-busy-dim users-button" aria-disabled={shown.busy || held || undefined}>{shown.busy ? TEXT.saving : saveLabel}</button>
+        <button ref={saveRef} type="submit" className="ui-button ui-button-primary ui-button-busy-dim users-button" aria-disabled={shown.busy || held || undefined}>{shown.busy ? TEXT.saving : saveLabel}</button>
         {extra}
       </div>
       <div className="settings-status-area">
@@ -794,7 +834,7 @@ function SignInGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload })
  * The Email group (story 1.17, spec 7; UX S-33). Its state lines and its notice reuse the Maps group's
  * classes, the notice its markup without the bold lead (D-17). The key field never shows a saved key.
  */
-function EmailGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload, onTest }) {
+function EmailGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload, onTest, saveRef }) {
   const ids = {
     heading: useId(), lead: useId(), service: useId(), sender: useId(), senderHint: useId(), senderError: useId(),
     key: useId(), keyHint: useId(), keepHint: useId(), notice: useId(), keyError: useId(), held: useId(),
@@ -868,7 +908,7 @@ function EmailGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload, on
           </div>
         </>
       )}
-      <GroupFooter shown={shown} saveLabel={TEXT.save} onReload={onReload} extra={test} held={shown.testing}/>
+      <GroupFooter shown={shown} saveLabel={TEXT.save} onReload={onReload} extra={test} held={shown.testing} saveRef={saveRef}/>
     </form>
   );
 }
@@ -911,16 +951,15 @@ function MapsGroup({ shown, headingRef, fieldRefs, removeRef, onEdit, onSave, on
 }
 
 /**
- * The removal's confirmation (D-9): a native modal dialog over the page, its heading naming it; Keep
- * it, or Escape, closes it and nothing is sent; Remove key sends the removal. Focus goes to Keep it as
- * it opens.
+ * The question before the map key is removed (D-9) or email is turned off (story 1.17, D-34): a native
+ * modal dialog over the page, its heading naming it; Keep it, or Escape, closes it and nothing is sent;
+ * the other button sends the change. Focus goes to Keep it as it opens.
  */
-function RemoveKeyDialog({ onConfirm, onKeep }) {
+function ConfirmDialog({ heading, text, confirmLabel, keepLabel, onConfirm, onKeep }) {
   const element = useRef(null);
   const keep = useRef(null);
   const headingId = useId();
   const textId = useId();
-  const T = TEXT.maps;
   useLayoutEffect(() => {
     const dialog = element.current;
     try { dialog?.showModal(); } catch { dialog?.setAttribute('open', ''); }
@@ -934,11 +973,11 @@ function RemoveKeyDialog({ onConfirm, onKeep }) {
       ref={element} className="settings-dialog" aria-modal="true" aria-labelledby={headingId} aria-describedby={textId}
       onCancel={(event) => { event.preventDefault(); onKeep(); }}
     >
-      <h3 id={headingId}>{T.removeHeading}</h3>
-      <p id={textId}>{T.removeText}</p>
+      <h3 id={headingId}>{heading}</h3>
+      <p id={textId}>{text}</p>
       <div className="settings-dialog-actions">
-        <button type="button" className="ui-button ui-button-primary users-button" onClick={onConfirm}>{T.removeConfirm}</button>
-        <button ref={keep} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={onKeep}>{T.removeKeep}</button>
+        <button type="button" className="ui-button ui-button-primary users-button" onClick={onConfirm}>{confirmLabel}</button>
+        <button ref={keep} type="button" className="ui-button ui-button-secondary users-button secondary" onClick={onKeep}>{keepLabel}</button>
       </div>
     </dialog>
   );

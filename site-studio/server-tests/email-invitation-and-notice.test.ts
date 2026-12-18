@@ -35,6 +35,7 @@ import {
   SECOND,
   SENDER,
   setClock,
+  tested,
   versionOf,
   waiting,
   worldOf,
@@ -185,7 +186,7 @@ function expectNoticeEntry(world: World, entries: ActivityEntry[], person: Perso
     networkAddress: null,
     detail: { viaAdministration: true },
   });
-  expect(describeEntry(entry!, (iso) => iso), what).toEqual({ who: "Ann Admin", what: "Reset notice not sent", detail: NOTICE_DETAIL });
+  expect(describeEntry(entry!, (iso) => iso), what).toEqual({ who: "Ann Admin", what: "Reset notice not sent", detail: `Account: ${person.name} (${person.email}). ${NOTICE_DETAIL}` });
   expect(marksOf(entry!), what).toEqual(["administrative"]);
 }
 
@@ -367,7 +368,7 @@ describe("emailing an invitation (D-10; criteria 7 and 20)", { timeout: 120_000 
     await asked(world, tess.email);
     await issued(world, otto);
     await drained(world);
-    await asAdmin(world, ROUTES.settingsEmailTest.path, { version: 2 });
+    await tested(world, 2);
     const robin = await invited(world);
     expect(refusalOf(await emailIt(world, robin.secret))).toEqual(accepted(robin.email));
     expect((await sendsOf(world)).map((row) => row.kind).sort()).toEqual(["invitation", "reset", "reset_notice", "test"]);
@@ -383,13 +384,13 @@ describe("emailing an invitation (D-10; criteria 7 and 20)", { timeout: 120_000 
     expect(await entriesOf(world, "email_limit_reached")).toEqual([]);
   });
 
-  it("The 200-row cap does not hold a notice back", async () => {
+  it("The cap of 200 new requests does not hold a notice back", async () => {
     const world = await worldOf("notice-cap");
     const tess = await personOf(world);
     await inObject(world, (instance) => {
-      for (let count = 0; count < 200; count += 1) instance.email.addWaiting({ kind: "reset", email: `nobody-${count}@elsewhere.test`, address: "192.0.2.40" }, world.time.now + 10 * MINUTE);
+      for (let count = 0; count < 201; count += 1) instance.email.countRequest("unknown", world.time.now);
     });
-    expect(await inObject(world, (instance) => instance.email.resetsFull())).toBe(true);
+    expect(await inObject(world, (instance) => instance.email.resetsFull(world.time.now))).toBe(true);
     await issued(world, tess);
     expect((await waiting(world)).filter((row) => row.kind === "reset_notice")).toHaveLength(1);
     await next(world);
@@ -521,7 +522,7 @@ describe("emailing an invitation (D-10; criteria 7 and 20)", { timeout: 120_000 
     const sending = emailIt(world, robin.secret);
     await until(() => read);
     await asAdmin(world, ROUTES.settingsEmail.path, { version: 2, service: "resend", sender: "plans@acme.test" });
-    await asAdmin(world, ROUTES.settingsEmailTest.path, { version: 3 });
+    await tested(world, 3);
     const group = await inObject(world, (instance) => instance.email.group());
     changed = true;
     expect(refusalOf(await sending)).toEqual(refusedAs("email_off"));
@@ -725,23 +726,33 @@ describe("the owner's notice (D-8; criterion 10)", { timeout: 120_000 }, () => {
     }
   });
 
+  it("An accepted notice whose result cannot be stored writes no entry: it was sent, once", async () => {
+    const world = await worldOf("notice-accepted-unstored");
+    const tess = await personOf(world);
+    await issued(world, tess);
+    await inObject(world, (instance) => once(instance.emailJob as unknown as { record: () => void }, "record", () => broken));
+    await next(world);
+    await finished(world);
+    expect([(await messagesTo(tess.email)).length, await noticesNotSent(world)]).toEqual([1, []]);
+  });
+
   it("Notice, group saved while it waits: changed and tested again, sent; changed and left, or turned off, dropped at 15 minutes with its entry", async () => {
     for (const [what, save] of [
       ["changed and tested again", { version: 2, service: "resend", sender: "plans@acme.test" }],
       ["changed and left", { version: 2, service: "resend", sender: "plans@acme.test" }],
       ["turned off", { version: 2, service: "off" }],
     ] as const) {
-      const tested = what === "changed and tested again";
+      const again = what === "changed and tested again";
       const world = await worldOf(`notice-group-${what.replace(/\W+/g, "-")}`);
       const tess = await personOf(world);
       await issued(world, tess);
       await asAdmin(world, ROUTES.settingsEmail.path, save);
       expect((await waiting(world)).map((row) => row.kind), `${what}: the notice stays (D-13)`).toEqual(["reset_notice"]);
-      if (tested) await asAdmin(world, ROUTES.settingsEmailTest.path, { version: 3 });
+      if (again) await tested(world, 3);
       await drained(world);
       await finished(world, what);
-      expect((await messagesTo(tess.email)).length, what).toBe(tested ? 1 : 0);
-      if (tested) expect(await noticesNotSent(world)).toEqual([]);
+      expect((await messagesTo(tess.email)).length, what).toBe(again ? 1 : 0);
+      if (again) expect(await noticesNotSent(world)).toEqual([]);
       else expectNoticeEntry(world, await noticesNotSent(world), tess, what);
     }
   });

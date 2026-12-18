@@ -81,6 +81,7 @@ const keyField = (page) => group(page).getByLabel("Service key", { exact: true }
 const saveButton = (page) => group(page).getByRole("button", { name: /^(Save|Saving…)$/ });
 const testButton = (page) => group(page).getByRole("button", { name: /^(Send a test message|Sending…)$/ });
 const line = (page, text) => group(page).getByText(text, { exact: true });
+const offDialog = (page) => page.getByRole("dialog", { name: "Turn off email?" });
 const reloadIn = (page) => group(page).getByRole("button", { name: "Reload", exact: true });
 
 /** This file's administrator: its request context (kept open), account id, email, name and the session's cookies. */
@@ -269,7 +270,7 @@ test.afterAll(async ({}, testInfo) => {
   }
 });
 
-test("Turn email on and off (criterion 1): the group sits between Sign-in and Maps; off shows its state alone; Resend with a sender and a generated key saves with the change sentences, empties the key field and keeps no part of the key; not in use yet; Off removes the key and the sender; keyboard order; axe; shared classes", async ({ page }, testInfo) => {
+test("Turn email on and off (criterion 1): the group sits between Sign-in and Maps; off shows its state alone; Resend with a sender and a generated key saves with the change sentences, empties the key field and keeps no part of the key; not in use yet; Off asks first (D-34): Keep it and Escape send nothing, Turn off email removes the key and the sender; keyboard order; axe; shared classes", async ({ page }, testInfo) => {
   const { origin } = server(testInfo);
   const key = generatedKey();
   const saves = watchRequests(page, EMAIL_SAVE, "POST", key);
@@ -353,10 +354,29 @@ test("Turn email on and off (criterion 1): the group sits between Sign-in and Ma
   await expect(line(page, NOT_IN_USE)).toBeVisible();
   expect(holdsKeyPart(await pageAndStorage(page), key), "after a reload, the page or its storage holds a part of the key").toBe(false);
 
-  // Off: the key and the sender are removed.
+  // Off asks first, in the form of the map key's removal: Keep it, then Escape, send nothing and leave Off chosen.
   await serviceField(page).selectOption("off");
   await expect(senderField(page)).toHaveCount(0);
+  for (const keep of [() => offDialog(page).getByRole("button", { name: "Keep it", exact: true }).click(), () => page.keyboard.press("Escape")]) {
+    await saveButton(page).click();
+    await expect(offDialog(page)).toBeVisible();
+    await expect(offDialog(page)).toHaveAccessibleDescription('The service key and the sender address will be deleted, and "Forgot password" will tell people to ask an administrator. You can set up email again later.');
+    await expect(offDialog(page).getByRole("button")).toHaveText(["Turn off email", "Keep it"]);
+    await expect(offDialog(page).getByRole("button", { name: "Keep it", exact: true })).toBeFocused();
+    await keep();
+    await expect(offDialog(page)).toHaveCount(0);
+    await expect(saveButton(page)).toBeFocused();
+    await expect(serviceField(page)).toHaveValue("off");
+  }
+  expect(saves, "nothing sent before the answer").toHaveLength(1);
+  expect((await readSettings(origin)).email.service).toBe("resend");
+  // Turn off email: the key and the sender are removed.
   await saveButton(page).click();
+  await expectAccessible(page);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page, { except: [".settings-dialog"] });
+  await offDialog(page).getByRole("button", { name: "Turn off email", exact: true }).click();
+  await expect(offDialog(page)).toHaveCount(0);
+  await expect(saveButton(page)).toBeFocused();
   await expect(statusOf(page)).toHaveText(`Saved. Email service changed from Resend to Off. Sender address changed from ${sender} to None. Service key removed.`);
   expect(saves).toHaveLength(2);
   expect(Object.keys(saves[1]).sort()).toEqual(["accountId", "service", "version"]);
@@ -365,6 +385,11 @@ test("Turn email on and off (criterion 1): the group sits between Sign-in and Ma
   await expect(testButton(page)).toHaveCount(0);
   await expect(group(page).getByText(/^Saved key ending in/)).toHaveCount(0);
   expect((await readSettings(origin)).email).toMatchObject({ service: "off", sender: null, key: null, working: false });
+  // Off saved again asks nothing: there is nothing to delete.
+  await saveButton(page).click();
+  await expect(statusOf(page)).toHaveText("Nothing changed.");
+  await expect(offDialog(page)).toHaveCount(0);
+  expect(saves).toHaveLength(3);
 });
 
 test("Test accepted (supporting 3): with email saved as on, Send a test message goes to the administrator's own email at the stand-in; the accepted line names it, and Email is working with the time; the fields stay as they were", async ({ page }, testInfo) => {
@@ -561,6 +586,49 @@ test("Sender, key and key needed: a sender that is not an address and a short ke
   expect(saves).toHaveLength(1);
   expect("key" in saves[0], "no key sent").toBe(false);
   expect((await readSettings(origin)).email).toMatchObject({ service: "resend", sender: changed, key: { last4: before.key.last4 } });
+});
+
+test("A typed key goes with its service (D-13): chosen Postmark after a key was typed for Resend, the field and its error are empty, Save asks for the key and sends nothing; Postmark's own key is the one saved and sent to it; Off and back leaves no key", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  const [first, second] = [generatedKey(), generatedKey()];
+  const saves = watchRequests(page, EMAIL_SAVE, "POST", second);
+  await openSettings(page, testInfo);
+  await serviceField(page).selectOption("resend");
+  await senderField(page).fill(`sender.typed.${testInfo.project.name}@harbourside.example`);
+  // A key refused by the page stays with its line; another service takes both away.
+  await keyField(page).fill("short");
+  await saveButton(page).click();
+  await expect(line(page, KEY_BOUNDS)).toBeVisible();
+  await serviceField(page).selectOption("postmark");
+  await expect(line(page, KEY_BOUNDS)).toHaveCount(0);
+  await expect(keyField(page)).toHaveValue("");
+  await expect(keyField(page)).not.toHaveAttribute("aria-invalid", /.*/);
+
+  // A whole key typed for Resend, then Postmark: no part of it is left, and Save needs Postmark's own.
+  await serviceField(page).selectOption("resend");
+  await keyField(page).fill(first);
+  await serviceField(page).selectOption("postmark");
+  expect((await keyField(page).inputValue()) === "", "the key typed for Resend is gone from the field").toBe(true);
+  expect(holdsKeyPart(await pageAndStorage(page), first), "the page or its storage holds a part of that key").toBe(false);
+  await saveButton(page).click();
+  await expect(line(page, KEY_NEEDED)).toBeVisible();
+  // Off and back: none either.
+  await keyField(page).fill(first);
+  await serviceField(page).selectOption("off");
+  await serviceField(page).selectOption("postmark");
+  expect((await keyField(page).inputValue()) === "", "the key typed before Off is gone").toBe(true);
+  expect(saves, "nothing sent").toEqual([]);
+
+  await keyField(page).fill(second);
+  await saveButton(page).click();
+  await expect(statusOf(page)).toHaveText(/^Saved\. Email service changed from Off to Postmark\./);
+  expect(saves.map(({ service, key }) => [service, key]), "one save, with Postmark's own key").toEqual([["postmark", KEY_MATCHES]]);
+  await testButton(page).click();
+  await expect(statusOf(page)).toHaveText(accepted(owner.email));
+  const message = standIn.messagesTo(owner.email).at(-1);
+  expect(message.path).toBe("/email");
+  expect(message.headers["x-postmark-server-token"] === second, "Postmark is sent its own key").toBe(true);
+  expect(holdsKeyPart(JSON.stringify(message), first), "Postmark is sent a part of Resend's key").toBe(false);
 });
 
 test("Stale save: another session saves the Email group first; this page's save reads Not saved with Reload, the entry kept; Reload shows the stored values, focus on the group's heading", async ({ page }, testInfo) => {
@@ -849,9 +917,9 @@ test("An email with no account (criterion 16): the page shows the same text for 
 
 // Story 1.17, spec 9 (criteria 4, 15, 20; D-10, D-11, D-28; wording.md "Invite panel", "Users", "Activity"):
 // "Email it" in Users' invite panel, the Unused links row of an emailed link, and the new Activity entries.
-// The five tests cause 11 messages a run for each project: one test message in each of four to make email working,
+// The six tests cause 11 messages a run for each project: one test message in each of four to make email working,
 // then 2 invitation messages ("Email an invitation"), 2 ("Refused, not confirmed"), none ("Answered by the
-// test" and "Session and role", whose replies the test gives), and 3 ("Unused links and Activity": two reset messages and one
+// test" and the two "Session and role", whose replies the test gives), and 3 ("Unused links and Activity": two reset messages and one
 // notice), with 2 "Forgot password" requests under that test's own address. An invitation link is a
 // secret (standing rule 14): read from the page into a variable, compared as a boolean, never printed.
 const EMAIL_INVITATION = "/api/v1/invitations/email";
@@ -1012,7 +1080,7 @@ test("Refused, not confirmed, cancelled meanwhile (criterion 15): the stand-in r
   await expect(linkFieldFor(page, invitee.name)).toBeVisible();
 });
 
-test("Answered by the test (criterion 20): over the limit, either deployment key refusal, email off meanwhile, no answer, internal_error and updating each read their line with the link still offered; account_changed reads the invite's line and the session is read; a reply after Invite another person or after Close is dropped", async ({ page }, testInfo) => {
+test("Answered by the test (criterion 20): over the limit, either deployment key refusal, email off meanwhile, no answer, internal_error and updating each read their line with the link still offered; account_changed reads Not sent and its text (D-32) and the session is read; a reply after Invite another person or after Close is dropped", async ({ page }, testInfo) => {
   const { origin } = server(testInfo);
   await turnOn(origin, testInfo, { label: "answered" });
   await makeWorking(origin);
@@ -1039,11 +1107,11 @@ test("Answered by the test (criterion 20): over the limit, either deployment key
   }
   await expectAccessible(page, ".invite-panel");
 
-  // account_changed: the invite's line, and the session read.
+  // account_changed: "Not sent: ", since nothing was being saved, and the session read.
   const sessionReads = watchRequests(page, "/api/v1/session", "GET");
   await page.route(isPath(EMAIL_INVITATION), refusal("account_changed"));
   await emailButton(page).click();
-  await expect(emailStatus(page)).toHaveText(`Not saved: ${REFUSALS.account_changed.message}`);
+  await expect(emailStatus(page)).toHaveText(`Not sent: ${REFUSALS.account_changed.message}`);
   await expect.poll(() => sessionReads.length, { message: "the session read" }).toBeGreaterThanOrEqual(1);
   await page.unroute(isPath(EMAIL_INVITATION));
 
@@ -1090,7 +1158,7 @@ test("Answered by the test (criterion 20): over the limit, either deployment key
   await page.unroute(isPath(EMAIL_INVITATION));
 });
 
-test("Session and role, answered by the test: Email it refused not_signed_in with the session live reads the renewed-meanwhile line, the link still offered; administrator_only brings the session read and the panel stays (the role did not drop); not_signed_in with the session ended opens the session-ended dialog over the panel, the link kept. No message is sent", async ({ page }, testInfo) => {
+test("Session and role, answered by the test: Email it refused not_signed_in with the session live reads the renewed-meanwhile line, the link still offered; administrator_only reads Not sent: access changed., brings the session read and the panel stays (the role did not drop); not_signed_in with the session ended opens the session-ended dialog over the panel, the link kept. No message is sent", async ({ page }, testInfo) => {
   const { origin } = server(testInfo);
   const RENEWED = "That did not go through because your session was renewed meanwhile. Try again.";
   // Email is off on the server; the panel's settings read is answered as working, so the button shows
@@ -1119,6 +1187,7 @@ test("Session and role, answered by the test: Email it refused not_signed_in wit
   const sessionReads = watchRequests(page, "/api/v1/session", "GET");
   await page.route(isPath(EMAIL_INVITATION), refusal("administrator_only"));
   await emailButton(page).click();
+  await expect(emailStatus(page)).toHaveText("Not sent: access changed.");
   await expect.poll(() => sessionReads.length, { message: "the session read after administrator_only" }).toBeGreaterThanOrEqual(1);
   await expect(emailButton(page)).toHaveText(EMAIL_IT);
   await page.unroute(isPath(EMAIL_INVITATION));
@@ -1142,7 +1211,41 @@ test("Session and role, answered by the test: Email it refused not_signed_in wit
   await page.unroute(isPath(SETTINGS_READ));
 });
 
-test("Unused links and Activity: an emailed reset link reads Issued by \"Forgot password\" and Cancel cancels it; Activity shows the new entries' Who, What and Detail: the settings changes, Reset link emailed by the network address, Reset notice not sent, and a reset with an emailed link (D-28's page part in users-links.spec.mjs)", async ({ page, playwright }, testInfo) => {
+test("Session and role, the panel closed before the reply, answered by the test: Email it refused administrator_only, account_changed, not_signed_in or access_changed after Close still brings the session read, and shows nothing. No message is sent", async ({ page }, testInfo) => {
+  // Email is off on the server; the panel's settings read is answered as working, as in the test above.
+  await page.route(isPath(SETTINGS_READ), async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const response = await route.fetch();
+    const body = await response.json();
+    return route.fulfill({ response, json: { ...body, email: { ...body.email, working: true } } });
+  });
+  await openUsersPage(page, testInfo);
+  const sessionReads = watchRequests(page, "/api/v1/session", "GET");
+  for (const code of ["administrator_only", "account_changed", "not_signed_in", "access_changed"]) {
+    await inviteInPanel(page, { email: emailFor(`closed-${code.replaceAll("_", "-")}`, testInfo), name: nameFor(`closed ${code}`, testInfo) });
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    await page.route(isPath(EMAIL_INVITATION), async (route) => {
+      await held;
+      return route.fulfill(jsonReply({ error: { code, message: REFUSALS[code].message } }, REFUSALS[code].status));
+    });
+    await emailButton(page).click();
+    await expect(emailButton(page)).toHaveText(SENDING);
+    await invitePanel(page).getByRole("button", { name: "Close" }).click();
+    await expect(invitePanel(page)).toHaveCount(0);
+    // Not "networkidle", which the held request would keep away until the page gave up on it.
+    await page.waitForTimeout(300);
+    const before = sessionReads.length;
+    release();
+    await expect.poll(() => sessionReads.length - before, { message: `${code} after Close brought a session read` }).toBeGreaterThanOrEqual(1);
+    await expect(invitePanel(page)).toHaveCount(0);
+    await expect(page.getByText(/^Not sent: /)).toHaveCount(0);
+    await page.unroute(isPath(EMAIL_INVITATION));
+  }
+  await page.unroute(isPath(SETTINGS_READ));
+});
+
+test("Unused links and Activity: an emailed reset link reads Issued by \"Forgot password\" and Cancel cancels it; Activity shows the new entries' Who, What and Detail: the settings changes, Reset link emailed by the network address with its account and, when it cancelled an administrator's unused link, that it did, Reset notice not sent with its account, and a reset with an emailed link (D-28's page part in users-links.spec.mjs)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const person = await accountWithTwoStep(playwright, origin, testInfo, "unusedemailed");
   const { sender } = await turnOn(origin, testInfo, { label: "unusedemailed" });
@@ -1211,8 +1314,14 @@ test("Unused links and Activity: an emailed reset link reads Issued by \"Forgot 
   expect(has(owner.name, "Setting changed", "Email service: from Off to Resend."), "Setting changed: the service").toBe(true);
   expect(has(owner.name, "Setting changed", `Sender address: from None to ${sender}.`), "Setting changed: the sender").toBe(true);
   expect(has(owner.name, "Secret setting changed", "Email service key saved."), "Secret setting changed").toBe(true);
-  expect(has(addressKey, "Reset link emailed", /^Asked for on the sign-in page\. ?Expires .+\.$/), "Reset link emailed, by this test's network address").toBe(true);
-  expect(has(owner.name, "Reset notice not sent", "The email telling the account's owner that an administrator issued a reset link was not sent or not confirmed."), "Reset notice not sent").toBe(true);
+  // Newest first: the second message cancelled the administrator's unused link, the first had none to cancel (D-33).
+  const theirs = `Account: ${person.name} (${person.email}).`;
+  const emailedLines = entries.filter((entry) => entry.who === addressKey && entry.what === "Reset link emailed" && entry.detail.startsWith(theirs)).map((entry) => entry.detail.slice(theirs.length));
+  expect(emailedLines, "Reset link emailed, by this test's network address, naming the account").toEqual([
+    expect.stringMatching(/^ ?Asked for on the sign-in page\. ?Expires [^.]+\. ?The earlier unused reset link was cancelled\.$/),
+    expect.stringMatching(/^ ?Asked for on the sign-in page\. ?Expires [^.]+\.$/),
+  ]);
+  expect(has(owner.name, "Reset notice not sent", `${theirs} The email telling the account's owner that an administrator issued a reset link was not sent or not confirmed.`), "Reset notice not sent").toBe(true);
   expect(has("Holder of a reset link", "Password reset with a reset link", new RegExp(`^Account: ${escaped(person.name)} \\(${escaped(person.email)}\\)\\. ?Used an emailed reset link\\. ?Every session ended\\.`)), "Password reset with an emailed link").toBe(true);
   await expectAccessible(page);
 });

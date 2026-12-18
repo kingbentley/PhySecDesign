@@ -440,6 +440,11 @@ describe("story 1.17: the Email group's wording (wording.md, Settings, Email gro
     assert.equal(T.testHeld, "Save your changes before sending a test message.");
     assert.equal(T.testStale, "Not sent: these settings were changed by someone else since you opened them.");
     assert.equal(T.testNoAnswer, "Not known whether the message was sent: there was no answer. Check the mailbox before trying again.");
+    // Turning email off asks first (D-34).
+    assert.equal(T.offHeading, "Turn off email?");
+    assert.equal(T.offText, 'The service key and the sender address will be deleted, and "Forgot password" will tell people to ask an administrator. You can set up email again later.');
+    assert.equal(T.offConfirm, "Turn off email");
+    assert.equal(T.offKeep, SETTINGS_MESSAGES.maps.removeKeep);
   });
 
   test("the change sentences: the service and the sender in their words, the key saved, replaced or removed", () => {
