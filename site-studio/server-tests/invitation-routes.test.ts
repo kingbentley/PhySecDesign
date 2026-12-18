@@ -659,6 +659,13 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
         expect((await post(admin.installed.env, ROUTES.settingsEmail.path, on, { cookies: admin.cookies })).status).toBe(200);
         return { setupId: "", code: "", accountId: admin.adminId };
       },
+      // Story 1.17, spec 5: "Forgot password", with email turned on and made working by a test message first.
+      passwordForgot: async (admin) => {
+        const on = { accountId: admin.adminId, version: 1, service: "resend", sender: "survey@acme.test", key: `sweep-${crypto.randomUUID()}~ab` };
+        expect((await post(admin.installed.env, ROUTES.settingsEmail.path, on, { cookies: admin.cookies })).status).toBe(200);
+        expect((await post(admin.installed.env, ROUTES.settingsEmailTest.path, { accountId: admin.adminId, version: 2 }, { cookies: admin.cookies })).status).toBe(200);
+        return { setupId: "", code: "" };
+      },
       // Story 1.9, spec 2: deactivation of another account, a copy of the administrator's row made
       // standard (no session); reactivation of the administrator, already active at its first version
       // (a success that writes nothing).
@@ -833,6 +840,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       settingsEmail: (_secret, _installed, two) => ({ accountId: two.accountId, version: 1, service: "resend", sender: "survey@acme.test", key: `sweep-${crypto.randomUUID()}~ab` }),
       // Story 1.17, spec 2: the test message, at the version the preparing save made.
       settingsEmailTest: (_secret, _installed, two) => ({ accountId: two.accountId, version: 2 }),
+      // Story 1.17, spec 5: "Forgot password" for an email with no account, so the job sends nothing.
+      passwordForgot: () => ({ email: "sweep-nobody@acme.test" }),
     };
 
     const reached: Record<string, string[]> = {};
@@ -915,6 +924,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
     expect(reaching("requireAccountTwoStep")).toEqual(["accountTwoStepRequire"]);
     // Story 1.14, spec 1: the activity log's read reaches its own operation only.
     expect(reaching("activityRead")).toEqual(["activity"]);
+    // Story 1.17, spec 5: "Forgot password" reaches its own operation only.
+    expect(reaching("askPasswordReset")).toEqual(["passwordForgot"]);
     expect(Object.keys(usersAdded).filter((id) => usersAdded[id] !== 0).sort()).toEqual(["acceptInvite", "setup"]);
     expect(Object.keys(reached).sort()).toEqual(Object.keys(ROUTES).sort());
   });

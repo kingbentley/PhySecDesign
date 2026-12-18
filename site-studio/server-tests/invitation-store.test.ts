@@ -898,6 +898,9 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
           deploymentKey: sweepKey,
         }),
       ],
+      // Story 1.17, spec 5: "Forgot password" with email working (the test message above), for an email with no
+      // account, so the job sends nothing; it reads no account.
+      ["askPasswordReset", async () => ({ email: "sweep-nobody@acme.test", address: "198.51.100.50", deploymentKey: sweepKey })],
       ["createProject", async () => ({ gate: gateInputFor("projectCreate", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }), name: "Head office" })],
       [
         "projectRecord",
@@ -1164,5 +1167,5 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
       tableExists(state.storage.sql, INVITATIONS_TABLE),
     );
     expect(roomHasInvitations).toBe(false);
-  });
+  }, 30_000);
 });

@@ -2,7 +2,7 @@
 title: 'Story 1.17, spec 5: The "Forgot password" request'
 type: 'feature'
 created: '2026-12-17'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '2c4c7e0'
 story_key: '1-17-optional-email-and-forgotten-passwords'
@@ -71,10 +71,10 @@ context:
 
 ## Tasks & Acceptance
 
-- [ ] Tests first, run failing.
-- [ ] The code above.
-- [ ] New `server-tests/email-forgot.test.ts`; new `server-tests/email-overtaken.test.ts`, one test for each event, through its own route; extend `activity-secrets.test.ts` (the table, a typed unknown email), the session reply's tests and the exact lists of `brownfield.md` section 13.
-- [ ] `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`.
+- [x] Tests first, run failing.
+- [x] The code above.
+- [x] New `server-tests/email-forgot.test.ts`; new `server-tests/email-overtaken.test.ts`, one test for each event, through its own route; extend `activity-secrets.test.ts` (the table, a typed unknown email), the session reply's tests and the exact lists of `brownfield.md` section 13.
+- [x] `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`.
 
 **Acceptance:** every row of the matrix passes; earlier tests pass unchanged, or each change is listed with its reason in the build record.
 
@@ -97,3 +97,56 @@ context:
 - `ActivityLog.append` takes a network actor only for `reset_link_emailed` and `email_limit_reached`, and only with a network address.
 - The job's test of the public address goes to the object directly. This build's forged-host row goes through the route.
 - In scope, tests only: the three sweep tests that read every operation ("is changed only by completeSignIn…" in `signin-store.test.ts`, "change the two-step tables only…" in `two-step-store.test.ts`, "change the invitations table only…" in `invitation-store.test.ts`) take 3 to 6 seconds under the full server run and time out at the 5-second default, on the code before build 4 too. Give each a timeout of 30 seconds, change no assertion, and list it in the build record. Then the full run must be green.
+
+## Review Triage Log
+
+Five reviewers, each on Opus 5.5 (`opus`) at medium effort: blind hunter (BH), edge case hunter (EC), verification gap (VG), a stranger at the sign-in page (ST), a reader of D-26 (DR). Verdicts are this session's, after reading the code each finding cites.
+
+| # | Finding | Verdict | Route | Evidence |
+|---|---|---|---|---|
+| 1 | VG: an address over its limit is never shown to be named again after an hour, nor the 20-address cap to reopen | medium | patch | Deleting the prune in `noteAddressLimit` leaves every test green; the existence check runs before `noteLimit`'s own prune. Test added. |
+| 2 | ST: the "Forged host" test builds its request on the real origin, so `request.url` never carries a forged host | medium | patch | The router reads `new URL(request.url)`; a forged `Host` header alone tests nothing. A request on a forged URL host with a matching origin added. |
+| 3 | DR: "a started row is left to its run" is untested | low | patch | Removing `started_at IS NULL` from `dropResetRowsFor` left 92 of 92 email tests green; the row would lose its cut-off entry. Test added. |
+| 4 | DR, BH: "rolled back" is shown only by refusals thrown before `cancelForAccount`; an administrator's cancel of one link is untested | low | patch | Both are right by construction today (one `transactionSync` each; `cancel` does not call it), but the matrix and the Always list name them. Tests added. |
+| 5 | EC: the no-read test's cleanup deletes `exec` instead of restoring it | low | patch | Restores the prototype's method today; a direct correction. |
+| 6 | BH: flow 8d of `activity-secrets.test.ts` leaves the email clock two hours ahead | low | patch | Later steps happen not to read it; a direct correction. |
+| 7 | EC: `passwordResetByEmail` ignores the Worker's deployment key, so the page can offer the form and then be refused | false | rejected | D-11 defines the reply as "working" (configured and a test accepted); D-12 refuses the request for an unusable key and limit 12 accepts the minutes after the key is first set. The refusal's text is the page's "without email" line. |
+| 8 | EC: `wake()` rejecting after the row is committed answers an error | false | rejected | `wake` only arms the alarm; a storage fault there answers the same error for every email that writes a row, and over-limit requests write none whatever the email. |
+| 9 | BH (also the implementer's note): the `more_addresses` entry names the 21st address | low | rejected (raised to the orchestrator) | `ActivityLog.append` takes a network actor only with an address, and `wording.md` has no "Who" text for "many addresses". It names one address more than 20 at most once an hour. Changing it needs text not in `wording.md`: raised, not decided here. |
+| 10 | BH: `noteAddressLimit` copies `noteLimit`'s key form and counts with `LIKE` | low | rejected | Both in one file; the notes table holds at most about 22 rows an hour. No named harm. |
+| 11 | BH: the 200 cap drops a request without an entry | false | rejected | D-5 and D-15 give no entry for it; limit 5 accepts the silent drop. An entry would need new wording. |
+| 12 | BH: no address limit for `unknown` | false | rejected | Story 1.3's D-11 and limit 6, by name. |
+| 13 | BH: the email field checks only length | false | rejected | The spec says "by the sign-in's email field". |
+| 14 | BH: no test of an event during a send | false | rejected | `email-job.test.ts` "Link cancelled during the send" and the deactivation case cover it (DR confirmed). |
+| 15 | BH: the 100 ms timing bound is coarse | false | rejected | The bound is the matrix's; the statement-capture test is the structural guard and exists. |
+| 16 | BH: client mocks and `readSession` lack `passwordResetByEmail` | false | rejected (note for build 8) | Nothing in `src/` validates the field yet; `npm test` passes. The page's use of it is build 8's. |
+| 17 | BH: the route summary omits refusals and limits | false | rejected | `wording.md` gives the summary exactly. |
+| 18 | BH: the request's entries use the email group's clock | low | rejected | The job's entries use the same clock (build 4); one clock in production. |
+| 19 | BH: a stored email with capitals would not match | false | rejected | Accounts store emails normalised (`emailField`). |
+| 20 | BH: three timeouts raised without a reason | false | rejected | Build 4's note asked for them; listed in the build record. |
+| 21 | ST-A: one shared address (an office NAT) can be silenced for an hour by 10 requests | low | rejected (proposed limit line) | D-6's address limit as ruled; not in "Limits recorded" by this case. |
+| 22 | ST-B, ST-C: IPv6 /64 keys multiply addresses; a stranger can use a person's 3 | false | rejected | Limits 5 and 4. |
+| 23 | ST: the job does more work for a known email seconds later | low | rejected | Limit 14's kind; the reply leaves before the job starts. |
+| 24 | ST: a look-alike such as U+212A lower-cases onto an account | false | rejected | The message goes to the stored email only. |
+| 25 | DR: the `account_id = ?` arm is never needed by a test | low | rejected | Redundant backstop: only an email change re-keys a row, and it passes the former email. |
+| 26 | DR: `cancelIssuedBy` drops no waiting row | false | rejected (recorded as intended) | No newer link exists to protect; the matrix does not list it, and the request becomes the person's only way. |
+| 27 | DR: an accepted send whose link an event cancelled still arrives and logs as confirmed | false | rejected | "A started row is left to its run" (Always); its link is refused `reset_link_cancelled`. |
+| 28 | DR: a request typed before the account exists can reach an account made within its 15 minutes | low | rejected (proposed limit line) | Only while the job cannot send (key unreadable); no link is cancelled by account creation, so D-26 does not apply. |
+
+## Build Record (2026-12-17)
+
+- **Base:** `d6476e0` on `story/1.17` (the frontmatter's `baseline_commit` names the spec's own base).
+- **The request's one step, as built** (`Installation.ts`, operation `askPasswordReset`): the deployment key's state in its one await (it depends on no email); then one `transactionSync`: email working and the key `ready`, else `password_reset_email_off` with nothing counted; the address's count (rows an hour old pruned, at most 100), over 10 an hour from a known address the same `{}` with no row, and an `email_limit_reached` entry at most once an hour for that address, for at most 20 addresses an hour, then one `more_addresses`; the 200 waiting reset rows, which stop only the waiting row; `addWaiting` with the normalised email and the address key; then `wake()` awaited in the same turn before the reply. An `unknown` address writes its row and is never limited (story 1.3's D-11). No statement names `users`; a test captures every statement and fails if one does.
+- **D-26:** `ResetLinkStore.cancelForAccount(accountId, now, formerEmail?)` calls `EmailStore.dropResetRowsFor` in the caller's step: reset rows not started, of the claimed account or typed with the account's stored email or the former one. Callers: an issue, a link's use (both in `resetLinkStore.ts`), a promotion, a deactivation and an email change (with the old email) in `accountAdminStore.ts`, the person's own password change (`accountStore.ts`), story 1.13's recovery (`adminRecoveryStore.ts`). `cancelIssuedBy`, `cancel` and `acceptedByEmail` drop nothing.
+- **D-28's server part:** `liveLinkOf` puts an administrator's live link first, then the one that expires last, then the newest, with `issuedBy` (null for an emailed link).
+- **Decided here:** the address note's key is `address:‹key›`, as build 4's account key. The `more_addresses` entry names the address that set it off, because `append` takes a network actor only with an address and `wording.md` has no "Who" for many addresses (raised to the orchestrator, finding 9). `emailJob.ts` and `src/` are unchanged.
+- **Existing tests changed** (no assertion weakened):
+  - Exact lists and sweeps that every new route or operation joins: `route-classes.test.ts`, `signin-declarations.test.ts`, `invitation-routes.test.ts` (its sweep turns email on and asks for an email with no account), `two-step-routes.test.ts` (refused `password_reset_email_off` there), `account-store.test.ts`, `setup-store.test.ts`, `signin-store.test.ts`, `invitation-store.test.ts`, `two-step-store.test.ts`.
+  - The signed-out session reply's new field (`false`): `signin-routes.test.ts`, `account-deactivation.test.ts`, `second-step-routes.test.ts`, `signin-store.test.ts`.
+  - D-28's `issuedBy`: `reset-links.test.ts`, `emailed-reset-links.test.ts`. The amended summaries: `account-users-read.test.ts`, `reset-link-use.test.ts`.
+  - `activity-secrets.test.ts`: `email_requests` classified; flow 8d asks through the route for a known and an unknown email.
+  - Build 4's note: the three sweep tests ("is changed only by completeSignIn…", "change the two-step tables only…", "change the invitations table only…") get a 30-second timeout and nothing else.
+- **Checks on the final tree:** tests first, 23 of 23 failing before the code; `npm run typecheck` passed; `npm test` 1,285 of 1,285; `npm run test:server` 96 files, 1,719 of 1,719; `npm run build` passed; the two new files 28 of 28 three times; the median-times test five times, medians (known, unknown) 3/3, 2/2, 3/3, 2/2, 2/3 ms. Browser tests not run: no file under `src/` changed.
+- **Notes for later builds:**
+  - Build 6: the notice row written in the issuing step is safe from D-26 in either order (the delete is limited to `reset` rows).
+  - Build 8: `readSession` in `src/admin/setupState.js` does not yet carry `passwordResetByEmail`, and the client mocks of the signed-out reply (`tests/signin-client.test.mjs`, `tests/acceptance-*.test.mjs`, three browser specs) lack it.

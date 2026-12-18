@@ -36,8 +36,9 @@ import type { ActivityLog } from "./activityLog";
 // earlier has no such column and stops signing people in until it is set up again.
 //
 // Story 1.11, spec 2 (D-6, D-14): `reset_notice_by` (the reset link's issuer name as stored at issue)
-// and `reset_notice_at` (UTC milliseconds of the use) are written by a reset link's use and read and
-// cleared by the next completed sign-in, on either path; `two_step_offer` (0 or 1) is set by the use
+// and `reset_notice_at` (UTC milliseconds of the use) are written by the use of an administrator's reset
+// link (never an emailed one's, story 1.17, D-9) and read and cleared by the next completed sign-in, on
+// either path; `two_step_offer` (0 or 1) is set by the use
 // when two-step verification is off and cleared by the same completion (spec 3 also sets it on a
 // two-step reset). None raises `version`. Added under data format 1 with no conversion (standing
 // rule 8): every installation made before is set up again.

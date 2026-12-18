@@ -257,8 +257,10 @@ function accountDetailValue(read: AccountDetailReply): AccountDetailReply {
   return {
     ...usersReadEntryReply(read),
     projects: read.projects.map((project) => ({ id: project.id, name: project.name, role: project.role })),
-    // Story 1.11 (D-19): the account's unused reset link, its link id and expiry only.
-    resetLink: read.resetLink === null ? null : { linkId: read.resetLink.linkId, expiresAt: read.resetLink.expiresAt },
+    // Story 1.11 (D-19): the account's unused reset link, its link id and expiry only; story 1.17
+    // (D-28): and who issued it, null for an emailed link.
+    resetLink:
+      read.resetLink === null ? null : { linkId: read.resetLink.linkId, expiresAt: read.resetLink.expiresAt, issuedBy: read.resetLink.issuedBy },
     // Story 1.16 (D-3, D-10): whether two-step verification is required for everyone.
     requireTwoStepForEveryone: read.requireTwoStepForEveryone,
   };
@@ -511,7 +513,8 @@ export const HANDLERS: RouteHandlers = {
     }
     return {
       ok: true,
-      value: { signedIn: false, installationName: info.installationName },
+      // Story 1.17 (D-11): whether a password reset can be sent by email; nothing else of email.
+      value: { signedIn: false, installationName: info.installationName, passwordResetByEmail: info.passwordResetByEmail },
       cookies: info.clearSession ? [clearSessionCookieLine(info.identifier)] : [],
     };
   },
@@ -770,6 +773,22 @@ export const HANDLERS: RouteHandlers = {
       address: clientAddressKey(context.request),
     });
     if (!usedLink.ok) return usedLink;
+    return { ok: true, value: {} };
+  },
+
+  // "Forgot password" (story 1.17, spec 5; D-5, D-6, D-11, D-12). The router has already checked the
+  // origin and the app's header (standing rule 13), then the input: the email by the sign-in's field,
+  // normalised as accounts store it. The object is passed the email, the request's network address key
+  // and the Worker's key, and answers the same for every email; a write, never retried after a bare
+  // reset. The reply is `{}`, never the email. Nothing here looks at the accounts or logs the email.
+  async passwordForgot(input, env, context) {
+    const { namespace, id } = installation(env);
+    const asked = await callObject<Record<string, never>>(namespace, id, "askPasswordReset", {
+      email: input.email,
+      address: clientAddressKey(context.request),
+      ...deploymentKeyInput(env),
+    });
+    if (!asked.ok) return asked;
     return { ok: true, value: {} };
   },
 

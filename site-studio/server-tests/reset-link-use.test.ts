@@ -238,7 +238,7 @@ describe("the declarations and wording (D-4, D-8; wording.md)", () => {
       path: "/api/v1/reset-links/read",
       class: "public",
       appOriginOnly: true,
-      summary: "Reads a password reset link by its secret, for the reset page: who issued it, the installation's name, the account's email and name. Writes nothing.",
+      summary: "Reads a password reset link by its secret, for the reset page: who issued it, if an administrator did, the installation's name, the account's email and name. Writes nothing.",
     });
     expect(ROUTES.resetLinkUse).toMatchObject({
       id: "resetLinkUse",

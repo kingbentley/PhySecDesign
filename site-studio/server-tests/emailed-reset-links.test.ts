@@ -778,7 +778,7 @@ describe("the administrator's lists (D-19)", { timeout: 300_000 }, () => {
       [otto.accountId, "Ann Admin"],
     ]);
     expect(listed[0]).toEqual({ linkId: link.linkId, userId: tess.accountId, name: tess.name, email: tess.email, issuedBy: null, expiresAt: expect.any(String) });
-    expect(accountDetailReply.parse(JSON.parse(detail)).resetLink).toEqual({ linkId: link.linkId, expiresAt: listed[0]!.expiresAt });
+    expect(accountDetailReply.parse(JSON.parse(detail)).resetLink).toEqual({ linkId: link.linkId, expiresAt: listed[0]!.expiresAt, issuedBy: null });
 
     await changed(ann, ROUTES.accountResetLinkCancel.path, { linkId: link.linkId });
     expect(accountsReply.parse(JSON.parse(await usersRead())).resetLinks.map((entry) => entry.linkId)).toEqual([ottos.linkId]);

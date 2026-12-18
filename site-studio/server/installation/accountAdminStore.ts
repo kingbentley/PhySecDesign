@@ -413,8 +413,9 @@ export class AccountAdminStore {
     this.sql.exec(`UPDATE ${USERS_TABLE} SET email = ?, version = version + 1 WHERE id = ?`, email, userId);
     this.signIn.clearEmailCount(emailKey);
     if (current.active === 1) this.signIn.endAllSessions(userId);
-    // Story 1.11 (D-21, deferred row R2): the account's live reset links, active or deactivated.
-    const resetLinksCancelled = this.resetLinks.cancelForAccount(userId, now);
+    // Story 1.11 (D-21, deferred row R2): the account's live reset links, active or deactivated. Story
+    // 1.17 (D-26): with the requests waiting for the old email as well as the new one, stored above.
+    const resetLinksCancelled = this.resetLinks.cancelForAccount(userId, now, current.email);
     this.record(
       {
         kind: "email_changed",

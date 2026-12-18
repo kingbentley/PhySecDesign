@@ -5,6 +5,7 @@ import { isStrictPublicAddress, secretAssociatedData, type EmailGroup, type Sett
 import { REAL_OUTSIDE, send, type EmailMessage, type Outside, type SendResult } from "../email/sender";
 import { emailStandIn } from "../env";
 import { OperationRefusal } from "../objects/ObjectBase";
+import { UNKNOWN_ADDRESS } from "../api/clientAddress";
 import { keyAttempt, type KeyGuard } from "./keyGuard";
 import { SETTINGS_SECRETS_TABLE, type SettingsStore } from "./settingsStore";
 import { USERS_TABLE } from "./setupStore";
@@ -42,16 +43,31 @@ import { USERS_TABLE } from "./setupStore";
 // used twice, so it says which of two rows was written first whatever the clock did. `claimed` is kept
 // between tries, with the account the claim was made for; `started_at`, `link_id` and `version` only while
 // a message is being sent.
+//
+// `email_requests` (spec 5; D-6) counts the "Forgot password" requests admitted, one row each: the network
+// address key and the time, never the typed email. Rows an hour old are pruned, at most
+// REQUEST_PRUNE_BATCH a request. A known address has at most REQUESTS_PER_HOUR in a rolling hour; an
+// unknown one has no limit (story 1.3's D-11). Over the limit Activity names an address at most once an
+// hour, and at most ADDRESS_NOTES_PER_HOUR addresses an hour, then one more entry saying more were (D-15).
 
 export const EMAIL_SETTINGS_TABLE = "email_settings";
 export const EMAIL_SENDS_TABLE = "email_sends";
 export const EMAIL_LIMIT_NOTES_TABLE = "email_limit_notes";
 export const EMAIL_WAITING_TABLE = "email_waiting";
+export const EMAIL_REQUESTS_TABLE = "email_requests";
 
 /** The most messages this installation sends in a rolling hour, every kind counted (D-6, CA-53). */
 export const EMAILS_PER_HOUR = 100;
 /** The most reset messages to one account in a rolling hour (D-6, CA-39). */
 export const RESET_EMAILS_PER_HOUR = 3;
+/** The most "Forgot password" requests from one known network address in a rolling hour (D-6, CA-53). */
+export const REQUESTS_PER_HOUR = 10;
+/** The most reset rows that wait at once; a request over it is counted for its address and writes none (D-5). */
+export const WAITING_RESETS_MAX = 200;
+/** The most network addresses whose limit Activity names in an hour; one more entry says more were (D-15). */
+export const ADDRESS_NOTES_PER_HOUR = 20;
+/** The most request rows an hour old one request deletes. */
+const REQUEST_PRUNE_BATCH = 100;
 const HOUR_MS = 3_600_000;
 
 const SCHEMA = [
@@ -91,6 +107,13 @@ const SCHEMA = [
      link_id TEXT,
      version INTEGER
    )`,
+  `CREATE TABLE IF NOT EXISTS ${EMAIL_REQUESTS_TABLE} (
+     id INTEGER PRIMARY KEY,
+     address TEXT NOT NULL,
+     at INTEGER NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS email_requests_address_at ON ${EMAIL_REQUESTS_TABLE} (address, at)`,
+  `CREATE INDEX IF NOT EXISTS email_requests_at ON ${EMAIL_REQUESTS_TABLE} (at)`,
 ];
 
 /** A new row is not due before its wake-up, so a run already under way does not take it early. */
@@ -404,6 +427,47 @@ export class EmailStore {
     );
   }
 
+  /**
+   * Counts a "Forgot password" request from the network address key `address` at `at` (D-6): true with its
+   * row written, or false, for a known address that has had its REQUESTS_PER_HOUR, with none. First deletes
+   * at most REQUEST_PRUNE_BATCH rows an hour old. Never given an email. Synchronous: in the request's step.
+   */
+  countRequest(address: string, at: number): boolean {
+    this.storage.sql.exec(
+      `DELETE FROM ${EMAIL_REQUESTS_TABLE} WHERE id IN (SELECT id FROM ${EMAIL_REQUESTS_TABLE} WHERE at <= ? ORDER BY at LIMIT ?)`,
+      at - HOUR_MS,
+      REQUEST_PRUNE_BATCH,
+    );
+    if (address !== UNKNOWN_ADDRESS) {
+      const { count } = this.storage.sql
+        .exec<{ count: number }>(`SELECT COUNT(*) AS count FROM ${EMAIL_REQUESTS_TABLE} WHERE address = ? AND at > ?`, address, at - HOUR_MS)
+        .one();
+      if (count >= REQUESTS_PER_HOUR) return false;
+    }
+    this.storage.sql.exec(`INSERT INTO ${EMAIL_REQUESTS_TABLE} (address, at) VALUES (?, ?)`, address, at);
+    return true;
+  }
+
+  /**
+   * The entry to log for `address` over its limit at `at` (D-15), noting it: `address` once an hour for each
+   * address, for at most ADDRESS_NOTES_PER_HOUR addresses; past them `more_addresses` once an hour; else
+   * null. Synchronous: in the request's step.
+   */
+  noteAddressLimit(address: string, at: number): "address" | "more_addresses" | null {
+    this.storage.sql.exec(`DELETE FROM ${EMAIL_LIMIT_NOTES_TABLE} WHERE noted_at <= ?`, at - HOUR_MS);
+    const key = `address:${address}`;
+    if (this.storage.sql.exec(`SELECT 1 FROM ${EMAIL_LIMIT_NOTES_TABLE} WHERE limit_key = ?`, key).toArray().length > 0) return null;
+    const { count } = this.storage.sql.exec<{ count: number }>(`SELECT COUNT(*) AS count FROM ${EMAIL_LIMIT_NOTES_TABLE} WHERE limit_key LIKE 'address:%'`).one();
+    if (count < ADDRESS_NOTES_PER_HOUR) return this.noteLimit("address", at, address) ? "address" : null;
+    return this.noteLimit("more_addresses", at) ? "more_addresses" : null;
+  }
+
+  /** Whether WAITING_RESETS_MAX reset rows wait already (D-5). */
+  resetsFull(): boolean {
+    const { count } = this.storage.sql.exec<{ count: number }>(`SELECT COUNT(*) AS count FROM ${EMAIL_WAITING_TABLE} WHERE kind = 'reset'`).one();
+    return count >= WAITING_RESETS_MAX;
+  }
+
   /** The rows started and never ended, which only a run that was cut off leaves. */
   startedWaiting(): StartedRow[] {
     return this.storage.sql
@@ -491,6 +555,20 @@ export class EmailStore {
   /** Drops every reset row not started (D-13). A started one stays, so that what came of it is still recorded. */
   dropResetRows(): void {
     this.storage.sql.exec(`DELETE FROM ${EMAIL_WAITING_TABLE} WHERE kind = 'reset' AND started_at IS NULL`);
+  }
+
+  /**
+   * Drops the reset rows not started of `accountId`, or typed with one of `emails` (D-26): what cancels an
+   * account's links also drops the requests that wait for it. A started row is left to its run, and an
+   * owner's notice is never dropped here. Synchronous: in the cancelling step.
+   */
+  dropResetRowsFor(accountId: string, emails: readonly string[]): void {
+    this.storage.sql.exec(
+      `DELETE FROM ${EMAIL_WAITING_TABLE} WHERE kind = 'reset' AND started_at IS NULL
+         AND (account_id = ? OR email IN (SELECT value FROM json_each(?)))`,
+      accountId,
+      JSON.stringify(emails),
+    );
   }
 
   /** Drops the account's other reset rows, up to `lastId`, that an accepted message to `email` answers (D-4). */

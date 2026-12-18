@@ -297,7 +297,7 @@ describe("deactivation ends everything in flight (story 1.9, criteria 3 and 10; 
     expect(read.status).toBe(200);
     const cleared = setCookiesOf(read).find((cookie) => cookie.name === sessionCookieName(identifier));
     expect(cleared).toMatchObject({ value: "", attributes: { "max-age": "0" } });
-    expect(await read.json()).toEqual({ signedIn: false, installationName: "Acme Security" });
+    expect(await read.json()).toEqual({ signedIn: false, installationName: "Acme Security", passwordResetByEmail: false });
   });
 
   it("refuses the cancelled invitation's read and accept invitation_cancelled (story 1.11, D-8, D-9), before and after the sender's reactivation", async () => {
@@ -338,7 +338,7 @@ describe("reactivation (story 1.9, criterion 4; D-1, D-8)", { timeout: 600_000 }
         expect(response.status, `${label} on ${route}`).toBe(401);
         expect((await refusalOf(response, [])).code, `${label} on ${route}`).toBe("not_signed_in");
       }
-      expect(await (await readSession(installed.env, { cookies })).json(), label).toEqual({ signedIn: false, installationName: "Acme Security" });
+      expect(await (await readSession(installed.env, { cookies })).json(), label).toEqual({ signedIn: false, installationName: "Acme Security", passwordResetByEmail: false });
     }
 
     // The same password signs in, and the new session works (still an Editor of P, and an administrator).

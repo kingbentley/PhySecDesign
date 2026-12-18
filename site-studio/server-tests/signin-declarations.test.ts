@@ -178,6 +178,8 @@ describe("the route declarations", () => {
       "invitationCancel",
       "invitationRead",
       "invite",
+      // Story 1.17, spec 5: "Forgot password".
+      "passwordForgot",
       "projectCreate",
       "projectMemberAdd",
       "projectMemberRemove",
@@ -306,6 +308,8 @@ describe("the request context", () => {
       "adminRecoveryUse",
       "deploymentKeyState",
       "invitationRead",
+      // Story 1.17, spec 5: "Forgot password".
+      "passwordForgot",
       "resetLinkRead",
       "resetLinkUse",
       "setup",
