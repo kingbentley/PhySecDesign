@@ -12,7 +12,7 @@ import { PASSWORD_RESETS_TABLE } from "../server/installation/resetLinkStore";
 import { SETTINGS_SECRETS_TABLE } from "../server/installation/settingsStore";
 import { SETTINGS_TABLE, USERS_TABLE } from "../server/installation/setupStore";
 import type { Env } from "../server/env";
-import { messageArrived, messagesTo, releaseHeld, standInAnswers, type ReceivedMessage } from "./email-helpers";
+import { messageArrived, messagesTo, releaseHeld, standInAnswers, testMessageAccepted, type ReceivedMessage } from "./email-helpers";
 import { rawObjectCall } from "./helpers";
 import { gateAdministrator, get, post, randomCode, refusalOf, seedAccount, type GateBrowser, type Installed } from "./signin-helpers";
 import { newDeploymentKey } from "./two-step-fixtures";
@@ -56,6 +56,9 @@ afterEach(() => {
   expect(neverLogged.some((value) => text.includes(value)), "a console line holds a key, a link's secret or a typed email").toBe(false);
 });
 
+/** What Activity adds when an emailed link cancelled an administrator's unused one (wording.md). */
+const EARLIER_CANCELLED = "The earlier unused reset link was cancelled.";
+
 /** The log lines of one event, parsed. */
 const logged = (event: string) => lines.filter((line) => line.includes(`"event":"${event}"`)).map((line) => JSON.parse(line) as Record<string, unknown>);
 const ROW_FAILED = { event: "email_row_failed", object: "installation" };
@@ -98,8 +101,9 @@ const asAdmin = async (world: World, path: string, body: Record<string, unknown>
   ok(await post(world.installed.env, path, { accountId: world.admin.accountId, ...body }, { cookies: world.admin.cookies }), path);
 
 const save = (world: World, body: Record<string, unknown>) => asAdmin(world, ROUTES.settingsEmail.path, body);
-/** Sends the test message, which makes the group's `version` working. */
-const tested = (world: World, version: number) => asAdmin(world, ROUTES.settingsEmailTest.path, { version });
+/** Sends the test message, which makes the group's `version` working; expects the service to accept it. */
+const tested = async (world: World, version: number) =>
+  testMessageAccepted(await post(world.installed.env, ROUTES.settingsEmailTest.path, { accountId: world.admin.accountId, version }, { cookies: world.admin.cookies }));
 
 async function worldOf(name: string, service: EmailService = "resend"): Promise<World> {
   const admin = await gateAdministrator(`email-job:${name}`, undefined, { email: `ann-${crypto.randomUUID()}@acme.test`, name: "Ann Admin" });
@@ -277,7 +281,7 @@ describe("who gets a message (criteria 5, 7, 8, 14)", { timeout: 120_000 }, () =
       detail: { expiresAt: new Date(startedAt + HOUR).toISOString(), confirmed: true },
     });
     expect(marksOf(entries[0]!)).toEqual([]);
-    expect(describeEntry(entries[0]!, () => "‹time›")).toEqual({ who: ADDRESS, what: "Reset link emailed", detail: "Asked for on the sign-in page. Expires ‹time›." });
+    expect(describeEntry(entries[0]!, () => "‹time›")).toEqual({ who: ADDRESS, what: "Reset link emailed", detail: `Account: ${tess.name} (${tess.email}). Asked for on the sign-in page. Expires ‹time›.` });
     await finished(world);
     expect(await useLink(world, secret)).toBe("works");
   });
@@ -370,9 +374,36 @@ describe("links (D-7, D-26; criterion 11a)", { timeout: 120_000 }, () => {
       await ask(world, tess.email);
       await next(world);
       expect((await messagesTo(tess.email)).filter((message) => !isNotice(message))).toHaveLength(1);
+      // Activity says that Ann's link stopped working, only when it did (D-33).
+      const said = (await entriesOf(world, "reset_link_emailed")).map((entry) => describeEntry(entry, (iso) => iso).detail.includes(EARLIER_CANCELLED));
+      expect(said).toEqual({ accepts: [true], refuses: [], "does not confirm": [false] }[what]);
       expect(await useLink(world, byAnn)).toBe(expected);
     });
   }
+
+  it("No administrator's unused link cancelled: the entry says nothing of one, after an earlier emailed link or a used, cancelled or expired one of an administrator's", async () => {
+    const world = await worldOf("no-earlier");
+    const ended: [string, string][] = [
+      ["used", "used_at = 1"],
+      ["cancelled", "cancelled_at = 1"],
+      ["expired", "expires_at = 1"],
+    ];
+    for (const [what, set] of [["an emailed link", null], ...ended] as const) {
+      const person = await personOf(world, "Pat Person");
+      if (set === null) {
+        await ask(world, person.email);
+      } else {
+        await issued(world, person);
+        await rows(world, `UPDATE ${PASSWORD_RESETS_TABLE} SET ${set} WHERE account_id = ?`, person.accountId);
+      }
+      await next(world);
+      await ask(world, person.email);
+      await next(world);
+      await finished(world, what);
+      const entries = (await entriesOf(world, "reset_link_emailed")).filter((entry) => entry.subject?.id === person.accountId);
+      expect(entries.map((entry) => entry.detail), what).toEqual(Array.from({ length: set === null ? 2 : 1 }, () => ({ expiresAt: expect.any(String), confirmed: true })));
+    }
+  });
 
   for (const status of [429, 503]) {
     it(`Link cancelled during the send: an administrator issues, the service answers ${status}; not tried again, and the administrator's link works after 30 seconds and 2 minutes`, async () => {
@@ -453,7 +484,7 @@ describe("the limits (D-6, D-15; criterion 19a)", { timeout: 120_000 }, () => {
     const entries = await entriesOf(world, "email_limit_reached");
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({ actor: { kind: "network" }, networkAddress: ADDRESS, subject: { id: tess.accountId, name: tess.name, email: tess.email }, detail: { limit: "account" } });
-    expect(describeEntry(entries[0]!, (iso) => iso)).toEqual({ who: ADDRESS, what: "Message limit reached", detail: "3 reset messages an hour to this account." });
+    expect(describeEntry(entries[0]!, (iso) => iso)).toEqual({ who: ADDRESS, what: "Message limit reached", detail: `Account: ${tess.name} (${tess.email}). 3 reset messages an hour to this account.` });
     // Another account has its own count and its own note (D-15).
     const otto = await personOf(world, "Otto Other");
     await rows(world, `INSERT INTO ${EMAIL_SENDS_TABLE} (at, kind, account_id) VALUES (?, 'reset', ?), (?, 'reset', ?), (?, 'reset', ?)`, ...[0, 1, 2].flatMap(() => [world.time.now, otto.accountId]));
@@ -548,7 +579,7 @@ describe("what the service answers (D-3, D-4)", { timeout: 120_000 }, () => {
     expect([await readLink(world, refused!), await useLink(world, unconfirmed!)]).toEqual(["reset_link_unusable", "works"]);
     const entries = await entriesOf(world, "reset_link_emailed");
     expect(entries.map((entry) => entry.subject?.id)).toEqual([otto.accountId]);
-    expect(describeEntry(entries[0]!, () => "‹time›").detail).toBe("Asked for on the sign-in page. Expires ‹time›. The email service did not confirm the message.");
+    expect(describeEntry(entries[0]!, () => "‹time›").detail).toBe(`Account: ${otto.name} (${otto.email}). Asked for on the sign-in page. Expires ‹time›. The email service did not confirm the message.`);
     expect([(await messagesTo(tess.email)).length, (await messagesTo(otto.email)).length]).toEqual([1, 1]);
   });
 

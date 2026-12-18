@@ -348,7 +348,7 @@ function InviteResult({ result, accountId, onAnother, onSessionLost, onAccountCh
         <button type="button" className="ui-button ui-button-primary ui-button-busy-fill invite-button" onClick={copyLink}>Copy link</button>
         {emailWorking && (
           <button
-            type="button" className="ui-button ui-button-secondary ui-button-busy-dim invite-secondary invite-email-it"
+            type="button" className="ui-button ui-button-secondary ui-button-busy-dim invite-secondary"
             aria-disabled={emailSending ? true : undefined} onClick={emailLink}
           >
             {emailLabel}

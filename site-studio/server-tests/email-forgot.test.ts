@@ -6,9 +6,10 @@ import type { Env } from "../server/env";
 import { handleRequest } from "../server/index";
 import { EMAIL_LIMIT_NOTES_TABLE, EMAIL_REQUESTS_TABLE, EMAIL_WAITING_TABLE } from "../server/installation/emailStore";
 import { PASSWORD_RESETS_TABLE, prepareResetLink } from "../server/installation/resetLinkStore";
+import { SETTINGS_SECRETS_TABLE } from "../server/installation/settingsStore";
 import { SETTINGS_TABLE } from "../server/installation/setupStore";
 import { ADDRESS_FAILURES_TABLE, EMAIL_FAILURES_TABLE, MARKER_FAILURES_TABLE } from "../server/installation/signInStore";
-import { messagesTo } from "./email-helpers";
+import { messageArrived, messagesTo, releaseHeld, standInAnswers } from "./email-helpers";
 import {
   asAdmin,
   asked,
@@ -28,12 +29,13 @@ import {
   personOf,
   rows,
   SECOND,
+  tested,
   versionOf,
   waiting,
   worldOf,
   type World,
 } from "./forgot-helpers";
-import { gateAccountOn, GATE_PASSWORD, get, ORIGIN, post, readSession, refusalOf, signIn, wholeReply } from "./signin-helpers";
+import { gateAccountOn, GATE_PASSWORD, get, ORIGIN, post, readSession, refusalOf, signIn, wholeReply, type Wrap } from "./signin-helpers";
 import { newDeploymentKey } from "./two-step-fixtures";
 
 // The "Forgot password" request (story 1.17, spec 5; D-5, D-6, D-11, D-12, D-15). Owns criteria 6, 12,
@@ -55,6 +57,13 @@ const shapeOf = (row: Record<string, SqlStorageValue>) =>
   Object.entries(row)
     .filter(([, value]) => value !== null)
     .map(([column, value]) => [column, column === "email" || column === "address" || column === "id" ? typeof value : value]);
+
+/** `count` requests for `email`, or each for an email of its own with no account, ten from one address, from 10.0.`block`.0 on. */
+async function flood(world: World, count: number, block: number, email?: string): Promise<void> {
+  for (let index = 0; index < count; index += 1) {
+    await asked(world, email ?? madeEmail("nobody", "elsewhere.test"), { address: `10.0.${block}.${Math.floor(index / 10)}` });
+  }
+}
 
 describe("the reply (criteria 6, 12, 16)", { timeout: 120_000 }, () => {
   it("Same status, headers, body and row (16): known, unknown, deactivated and invited only give identical replies and one row each with the same filled columns", async () => {
@@ -291,33 +300,90 @@ describe("the address limit (criteria 19b, 21)", { timeout: 120_000 }, () => {
       [{ limit: "more_addresses" }, addresses[20]],
     ]);
     expect(describeEntry(entries[20]!, (iso) => iso).detail).toBe('More network addresses reached the "Forgot password" limit.');
-    // The 200 waiting reset rows stop the rest (D-5).
+    // 250 of them were admitted at one time: the cap of 200 new requests in 2 seconds stops the rest (D-29).
     expect((await waiting(world)).length).toBe(200);
   });
 
-  it("201st waiting: with 200 reset rows waiting the reply is the same and the request is counted for its address, with no waiting row", async () => {
+  it("201st in 2 seconds: the reply is the same and the request is counted for its address, with no waiting row; 2 seconds after the 200 one is written again, though all 200 still wait", async () => {
     const world = await worldOf("forgot-201st");
-    await inObject(world, (instance) => {
-      for (let count = 0; count < 200; count += 1) instance.email.addWaiting({ kind: "reset", email: `filler-${count}@elsewhere.test`, address: "192.0.2.50" }, world.time.now);
-    });
+    await flood(world, 200, 1);
+    world.time.now += 2 * SECOND - 1;
     const typed = madeEmail("nobody", "elsewhere.test");
+    const written = async () => (await waiting(world)).some((row) => row.email === typed);
     await asked(world, typed, { address: "192.0.2.51" });
-    expect((await waiting(world)).length).toBe(200);
-    expect((await waiting(world)).some((row) => row.email === typed), "a row for the 201st").toBe(false);
-    expect((await requests(world)).map((row) => row.address)).toEqual(["192.0.2.51"]);
+    expect([(await waiting(world)).length, await written()]).toEqual([200, false]);
+    expect((await requests(world)).slice(200).map((row) => row.address)).toEqual(["192.0.2.51"]);
+    world.time.now += 1;
+    await asked(world, typed, { address: "192.0.2.51" });
+    expect([(await waiting(world)).length, await written()]).toEqual([201, true]);
+  });
+
+  it("201st after the clock was set back: the requests dated ahead do not count, so they stop nobody", async () => {
+    const world = await worldOf("forgot-201st-clock");
+    await flood(world, 200, 1);
+    world.time.now -= HOUR / 2;
+    await asked(world, madeEmail("nobody", "elsewhere.test"), { address: "192.0.2.52" });
+    expect((await waiting(world)).length).toBe(201);
+  });
+
+  // The whole-story review's finding 1 (D-29). Someone with an account of their own asks for an email X, fills
+  // the cap, then asks for their own: whether their own message comes must not depend on X having an account.
+  it("The cap tells nothing of an email (16): with X's message being sent and 199 more requests, the asker's own is stored the same for a known and an unknown X", async () => {
+    const ownStored: Record<string, boolean> = {};
+    for (const what of ["known", "unknown"]) {
+      const world = await worldOf(`forgot-oracle-${what}`);
+      const asker = await personOf(world, "Ash Asker");
+      const x = what === "known" ? (await personOf(world, "Xia Known")).email : madeEmail("xia", "elsewhere.test");
+      await standInAnswers(x, { hold: true });
+      await asked(world, x, { address: "192.0.2.61" });
+      const running = next(world);
+      if (what === "known") await messageArrived(x);
+      else await running;
+      await flood(world, 199, 2);
+      await asked(world, asker.email, { address: "192.0.2.62" });
+      ownStored[what] = (await waiting(world)).some((row) => row.email === asker.email);
+      await releaseHeld(x);
+      await running;
+    }
+    expect(ownStored).toEqual({ known: true, unknown: true });
+  });
+
+  it("The cap tells nothing of an email (16): an accepted message that answers 199 newer requests for X frees no place, so the asker's own is stored the same for a known and an unknown X", async () => {
+    const ownStored: Record<string, boolean> = {};
+    for (const what of ["known", "unknown"]) {
+      const world = await worldOf(`forgot-oracle-answered-${what}`);
+      const asker = await personOf(world, "Ash Asker");
+      const x = what === "known" ? (await personOf(world, "Xia Known")).email : madeEmail("xia", "elsewhere.test");
+      await asked(world, x, { address: "192.0.2.61" });
+      world.time.now += 1_900;
+      await flood(world, 199, 2, x);
+      await next(world);
+      expect((await messagesTo(x)).length).toBe(what === "known" ? 1 : 0);
+      await asked(world, madeEmail("nobody", "elsewhere.test"), { address: "192.0.2.63" });
+      await asked(world, asker.email, { address: "192.0.2.62" });
+      ownStored[what] = (await waiting(world)).some((row) => row.email === asker.email);
+    }
+    expect(ownStored).toEqual({ known: false, unknown: false });
   });
 });
 
 describe("when it is refused (criterion 13) and what it never touches", { timeout: 120_000 }, () => {
-  it("Refused when not working (13): off, saved and never tested, or the key not ready, the same refusal for every email and nothing counted", async () => {
+  it("Refused when not working (13): off, saved and never tested, the key not ready, or the saved service key damaged, the same refusal for every email and nothing counted", async () => {
     const off = await worldOf("forgot-off", "off");
     const saved = await worldOf("forgot-saved", "saved");
     const keyless = await worldOf("forgot-keyless");
+    // The deployment key is the right one and the saved service key alone no longer decrypts (D-12, D-31).
+    const damaged = await worldOf("forgot-damaged");
+    const [row] = await rows(damaged, `SELECT ciphertext FROM ${SETTINGS_SECRETS_TABLE} WHERE name = 'email_service_key'`);
+    const ciphertext = String(row!.ciphertext);
+    const at = ciphertext.lastIndexOf(".") + 5;
+    await rows(damaged, `UPDATE ${SETTINGS_SECRETS_TABLE} SET ciphertext = ? WHERE name = 'email_service_key'`, ciphertext.slice(0, at) + (ciphertext[at] === "A" ? "B" : "A") + ciphertext.slice(at + 1));
     const cases: [string, World, Env][] = [
       ["off", off, off.installed.env],
       ["saved, not tested", saved, saved.installed.env],
       ["no deployment key", keyless, { ...keyless.installed.env, DEPLOYMENT_KEY: undefined } as Env],
       ["another deployment key", keyless, { ...keyless.installed.env, DEPLOYMENT_KEY: newDeploymentKey() } as Env],
+      ["a saved service key that does not decrypt", damaged, damaged.installed.env],
     ];
     for (const [what, world, target] of cases) {
       const tess = await personOf(world);
@@ -330,7 +396,52 @@ describe("when it is refused (criterion 13) and what it never touches", { timeou
       expect(replies[0], what).toEqual({ status: 409, error: { code: "password_reset_email_off", message: "Ask an administrator for a reset link." }, headers: expect.any(Array) });
       expect(replies[1], what).toEqual(replies[0]);
       expect([await requests(world), await waiting(world), await entriesOf(world, "email_limit_reached")], what).toEqual([[], [], []]);
+      // An administrator is told that the key could not be read, as the job and the test message tell them (D-12, D-31).
+      const failure = await inObject(world, (instance) => instance.email.group().lastFailure?.failure ?? null);
+      expect(failure, what).toEqual(world === keyless || world === damaged ? { outcome: "not_prepared" } : null);
     }
+  });
+
+  it("Group saved and tested again while the request reads the key: refused, nothing counted, and the new group's marks untouched", async () => {
+    const world = await worldOf("forgot-group-changed");
+    let [read, changed] = [false, false];
+    await inObject(world, ({ email }) => {
+      const original = email.readDetails.bind(email);
+      email.readDetails = async (key) => {
+        email.readDetails = original;
+        const details = await original(key);
+        read = true;
+        while (!changed) await new Promise((resolve) => setTimeout(resolve, 10));
+        return details;
+      };
+    });
+    const typed = madeEmail("nobody", "elsewhere.test");
+    const asking = forgot(world, typed, { address: "192.0.2.66" });
+    await expect.poll(() => read, { timeout: 10_000, interval: 10 }).toBe(true);
+    await asAdmin(world, ROUTES.settingsEmail.path, { version: 2, service: "resend", sender: "plans@acme.test" });
+    await tested(world, 3);
+    changed = true;
+    const response = await asking;
+    expect([response.status, (await refusalOf(response, [typed])).code]).toEqual([409, "password_reset_email_off"]);
+    expect([await requests(world), await waiting(world)]).toEqual([[], []]);
+    const group = await inObject(world, (instance) => instance.email.group());
+    expect([group.version, group.working, group.lastFailure]).toEqual([3, true, null]);
+  });
+
+  it("Not repeated: a bare reset after the request was stored reaches the client as an error, after one call, with one request counted and one row", async () => {
+    let done = false;
+    const resetOnce: Wrap = async (name, _init, send) => {
+      const response = await send();
+      if (name !== "askPasswordReset" || done) return response;
+      done = true;
+      await response.arrayBuffer();
+      throw Object.assign(new Error("Durable Object reset because its code was updated."), { durableObjectReset: true });
+    };
+    const world = await worldOf("forgot-bare-reset", "working", resetOnce);
+    const typed = madeEmail("nobody", "elsewhere.test");
+    const response = await forgot(world, typed, { address: "192.0.2.65" });
+    expect([response.status, (await refusalOf(response, [typed])).code]).toEqual([500, "internal_error"]);
+    expect([world.installed.calls.get("askPasswordReset"), (await requests(world)).length, (await waiting(world)).length]).toEqual([1, 1, 1]);
   });
 
   it("Sign-in counts: 10 requests for one email raise and clear no count, and leave sign-in without a wait", async () => {

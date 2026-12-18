@@ -151,7 +151,7 @@ export default function SignInPage({ installationName, passwordResetByEmail, onS
   // A refusal: shown in the alert, which takes focus once it is drawn (a new object each time, so
   // the same message shown twice is announced and focused again), unless `focus` is false.
   const [general, setGeneral] = useState({ message: '' });
-  // Where focus goes once a newly shown view is drawn: 'heading', 'password', 'code' or 'recovery'.
+  // Where focus goes once a newly shown view is drawn: 'heading', 'email', 'password', 'code' or 'recovery'.
   const [focusTo, setFocusTo] = useState(null);
   const [sending, setSending] = useState(false);
   // "Forgot password" (story 1.17, spec 8): the line shown under the control or in the view (the reply

@@ -40,7 +40,7 @@ import {
 } from "../server/installation/twoStepStore";
 import { ALARM_SCHEDULE_TABLE } from "../server/objects/alarmSchedule";
 import { META_TABLE } from "../server/objects/ObjectBase";
-import { messagesTo } from "./email-helpers";
+import { messagesTo, testMessageAccepted } from "./email-helpers";
 import {
   installationFor,
   jarFrom,
@@ -594,7 +594,7 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
     //     with one typed that has no account (story 1.17, specs 4 and 5). The object's email clock is set
     //     two hours ahead first, so the request's wake-up lies hours away and the test runs the job itself,
     //     2 seconds later on that clock; the run leaves nothing scheduled.
-    await sent(search, "Test message that makes email work", post(env, ROUTES.settingsEmailTest.path, { accountId: danaId, version: emailVersion }, { cookies: dana }));
+    await testMessageAccepted(await sent(search, "Test message that makes email work", post(env, ROUTES.settingsEmailTest.path, { accountId: danaId, version: emailVersion }, { cookies: dana })));
     const typedEmail = `nobody.${toHex(crypto.getRandomValues(new Uint8Array(6)))}@elsewhere.test`;
     await search.addWithHash("typed email with no account", typedEmail);
     const earlierMessages = (await messagesTo(ROBIN.email)).length;

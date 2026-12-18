@@ -547,7 +547,7 @@ describe("links cancelling each other (D-7; criterion 11)", { timeout: 600_000 }
     const link = await emailed(installed, tess.accountId);
     for (const each of [byAnn, earlier, link]) expect(await readOf(installed, each)).toEqual(OK);
     const at = Date.now();
-    expect((await accept(installed, link.linkId, at)) === undefined, "the acceptance answers nothing").toBe(true);
+    expect(await accept(installed, link.linkId, at), "the acceptance says that it cancelled an administrator's link").toBe(true);
     for (const each of [byAnn, earlier]) {
       const [row] = await rows(installed, `SELECT cancelled_at FROM ${PASSWORD_RESETS_TABLE} WHERE link_id = ?`, each.linkId);
       expect(row!.cancelled_at).toBe(at);

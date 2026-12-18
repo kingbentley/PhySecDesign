@@ -70,6 +70,9 @@ export const INVITATION_MESSAGES = {
   emailLimit: `Not sent: ${REFUSALS.email_limit.message} Copy the link instead.`,
   emailOff: `Not sent: ${REFUSALS.email_off.message} Copy the link instead.`,
   emailKey: `Not sent: ${SETTINGS_MESSAGES.email.deploymentKey} Copy the link instead.`,
+  // The invite's two refusals that read the session again, which here are of a message, not a save (D-32).
+  emailAccessChanged: 'Not sent: access changed.',
+  emailAccountChanged: `Not sent: ${REFUSALS.account_changed.message}`,
 };
 
 /** "Email it" accepted (wording.md): "Sent to ‹email›. You can still copy the link.", the invited email as the server answered it. */
@@ -213,8 +216,8 @@ const isWholeNumberOrNull = (value) => value === null || Number.isInteger(value)
  *   worded without an address); the limit, email off, the deployment key, an update; the invitation
  *   cancelled or no longer usable (the refusal's text); anything else, a success that is not the declared
  *   reply included, is not known to have been sent;
- * - `{ kind: 'signedOut' | 'adminOnly' | 'accountChanged', message }`: as `inviteOutcome` answers them, so
- *   the panel behaves as the invite does.
+ * - `{ kind: 'signedOut' | 'adminOnly' | 'accountChanged', message }`: the kinds `inviteOutcome` answers, so
+ *   the panel behaves as the invite does; the last two read "Not sent: " (D-32).
  */
 export function emailOutcome(status, body) {
   if (status >= 200 && status < 300) {
@@ -230,9 +233,11 @@ export function emailOutcome(status, body) {
   switch (code) {
     case 'not_signed_in':
     case 'access_changed':
-    case 'administrator_only':
-    case 'account_changed':
       return inviteOutcome(status, body);
+    case 'administrator_only':
+      return { kind: 'adminOnly', message: INVITATION_MESSAGES.emailAccessChanged };
+    case 'account_changed':
+      return { kind: 'accountChanged', message: INVITATION_MESSAGES.emailAccountChanged };
     case 'email_limit':
       return { kind: 'line', message: INVITATION_MESSAGES.emailLimit };
     case 'email_off':

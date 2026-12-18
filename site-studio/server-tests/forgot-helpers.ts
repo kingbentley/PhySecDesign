@@ -6,8 +6,8 @@ import { toBase64Url } from "../server/auth/session";
 import { EMAIL_WAITING_TABLE } from "../server/installation/emailStore";
 import type { Installation } from "../server/installation/Installation";
 import { USERS_TABLE } from "../server/installation/setupStore";
-import { messagesTo, type ReceivedMessage } from "./email-helpers";
-import { gateAdministrator, post, randomCode, refusalOf, seedAccount, type GateBrowser, type Installed, type RequestOptions } from "./signin-helpers";
+import { messagesTo, testMessageAccepted, type ReceivedMessage } from "./email-helpers";
+import { gateAdministrator, post, randomCode, refusalOf, seedAccount, type GateBrowser, type Installed, type RequestOptions, type Wrap } from "./signin-helpers";
 
 // What the tests of the "Forgot password" request and of the requests it overtakes share (story 1.17,
 // spec 5): an installation with email working, people, the request through its route, the job run by
@@ -91,16 +91,21 @@ export async function ok(response: Response, what: string): Promise<void> {
 export const asAdmin = async (world: World, path: string, body: Record<string, unknown>) =>
   ok(await post(world.installed.env, path, { accountId: world.admin.accountId, ...body }, { cookies: world.admin.cookies }), path);
 
+/** Sends the test message, which makes the group's `version` working; expects the service to accept it. */
+export const tested = async (world: World, version: number) =>
+  testMessageAccepted(await post(world.installed.env, ROUTES.settingsEmailTest.path, { accountId: world.admin.accountId, version }, { cookies: world.admin.cookies }));
+
 /**
  * An installation of the test's own; with `working` (the default) email is saved and a test message
- * accepted, so the group's version 2 is working. `saved` saves it without the test message.
+ * accepted, so the group's version 2 is working. `saved` saves it without the test message. `wrap` stands
+ * around each call to the object.
  */
-export async function worldOf(name: string, state: "working" | "saved" | "off" = "working"): Promise<World> {
-  const admin = await gateAdministrator(name, undefined, { email: madeEmail("ann"), name: "Ann Admin" });
+export async function worldOf(name: string, state: "working" | "saved" | "off" = "working", wrap?: Wrap): Promise<World> {
+  const admin = await gateAdministrator(name, wrap, { email: madeEmail("ann"), name: "Ann Admin" });
   const world: World = { admin, installed: { ...admin.installed }, time: { now: Date.now() + 2 * HOUR } };
   await setClock(world);
   if (state !== "off") await asAdmin(world, ROUTES.settingsEmail.path, { version: 1, service: "resend", sender: SENDER, key: madeKey() });
-  if (state === "working") await asAdmin(world, ROUTES.settingsEmailTest.path, { version: 2 });
+  if (state === "working") await tested(world, 2);
   return world;
 }
 

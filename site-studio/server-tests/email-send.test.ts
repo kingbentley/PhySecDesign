@@ -580,6 +580,8 @@ describe("Names (D-17)", { timeout: 120_000 }, () => {
     expect(made('a"b\\<c>@acme.test')).toBe('"a\\"b\\\\<c>"@acme.test');
     // A domain cannot be quoted: the service is given one address it will refuse, never two.
     expect(made("dana@acme.test,evil.test>")).toBe("dana@acme.test%2Cevil.test%3E");
+    // Those encodeURIComponent leaves as they are too: "x@b.test(c)" may be read as a comment after "x@b.test".
+    expect(made("dana@acme.test(c)!'*~")).toBe("dana@acme.test%28c%29%21%27%2A%7E");
   });
 
   it("The other messages of wording.md, with their link and time", () => {

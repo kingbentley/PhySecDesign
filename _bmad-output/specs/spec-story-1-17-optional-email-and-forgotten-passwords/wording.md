@@ -2,6 +2,8 @@
 
 Every line this story shows, sends or logs. "New" is new wording, approved with D-16. "UX" is the UX specification's own text. "Reused" is unchanged and already tested. ‹…› marks a value filled in. A builder adds no other text; anything missing is raised.
 
+Amended 2026-12-18 by the whole-story review's fix round, on the product owner's rulings of that date (D-30, D-32 to D-34, and finding 7): the lines marked so below. **One text is proposed and awaits the product owner's approval:** the question before email is turned off.
+
 ## Refusals (`shared/refusal.ts`)
 
 | Code | Status | Text | Source |
@@ -45,7 +47,11 @@ Placed between Sign-in and Maps (UX S-33's order).
 | Test, email turned off meanwhile | Not sent: ‹`email_off`'s text› | New |
 | Test, no answer from this installation | Not known whether the message was sent: there was no answer. Check the mailbox before trying again. | New |
 | Test, limit | Not sent: ‹`email_limit`'s text› | New |
+| Test, refused for anything else (finding 7; approved as built 2026-12-18) | Not sent: ‹the refusal's text›, for every other known refusal, such as `updating`, `invalid_input`, `administrator_only` and `account_changed`; for `not_signed_in` and `access_changed` once the same person has signed in again | Reused texts |
 | Button held while the form has unsaved changes | Save your changes before sending a test message. | New |
+| Before Off is saved while email is on (D-34): title | Turn off email? | **Proposed, awaiting the product owner's approval** |
+| the same: text | The service key and the sender address will be deleted, and "Forgot password" will tell people to ask an administrator. You can set up email again later. | **Proposed, awaiting the product owner's approval** |
+| the same: buttons | Turn off email; Keep it | **Proposed, awaiting the product owner's approval** ("Keep it" is story 1.15's) |
 
 ‹reason›: "the service refused it (‹status›)", "the service did not confirm it", "the service key could not be read". The line goes when a later message is accepted.
 
@@ -84,6 +90,8 @@ Placed between Sign-in and Maps (UX S-33's order).
 | Updating | Not sent: ‹`updating`'s text› | Reused text |
 | Limit, email off, key | Not sent: ‹the line above for that refusal› Copy the link instead. | New |
 | The invitation was cancelled or used | the refusal's text | Reused |
+| `administrator_only` (D-32, 2026-12-18; was "Not saved: ") | Not sent: access changed. | Story 1.10's, with "Not sent: " |
+| `account_changed` (D-32, 2026-12-18; was "Not saved: ") | Not sent: ‹`account_changed`'s text› | Reused text |
 
 ## Users (S-30; build 9)
 
@@ -97,9 +105,9 @@ Placed between Sign-in and Maps (UX S-33's order).
 |---|---|---|---|---|
 | `setting_changed` | Settings | Setting changed | Email service: from ‹old› to ‹new›. / Sender address: from ‹old› to ‹new›. Off and no sender read "Off" and "None". | New labels |
 | `setting_secret_changed` | Settings | Secret setting changed | Email service key saved. / replaced. / removed. | New label |
-| `reset_link_emailed` | Invitations and reset links | Reset link emailed | Asked for on the sign-in page. Expires ‹time›. When not confirmed, also: The email service did not confirm the message. | New |
-| `reset_notice_not_sent` | Invitations and reset links | Reset notice not sent | The email telling the account's owner that an administrator issued a reset link was not sent or not confirmed. | New |
-| `email_limit_reached` | Invitations and reset links | Message limit reached | 10 "Forgot password" requests an hour from this network address. / 3 reset messages an hour to this account. / 100 messages an hour from this installation. / More network addresses reached the "Forgot password" limit. | New |
+| `reset_link_emailed` | Invitations and reset links | Reset link emailed | Account: ‹name› (‹email›). Asked for on the sign-in page. Expires ‹time›. When it cancelled an administrator's unused link, also: The earlier unused reset link was cancelled. When not confirmed, also: The email service did not confirm the message. | New; the account D-30 and the cancelled link D-33, 2026-12-18 |
+| `reset_notice_not_sent` | Invitations and reset links | Reset notice not sent | Account: ‹name› (‹email›). The email telling the account's owner that an administrator issued a reset link was not sent or not confirmed. | New; the account D-30, 2026-12-18 |
+| `email_limit_reached` | Invitations and reset links | Message limit reached | 10 "Forgot password" requests an hour from this network address. / Account: ‹name› (‹email›). 3 reset messages an hour to this account. / 100 messages an hour from this installation. / More network addresses reached the "Forgot password" limit. | New; the account D-30, 2026-12-18 |
 | `password_reset` without an issuer | Passwords and two-step verification | Password reset with a reset link (the kind's one title, story 1.14; corrected 2026-12-17 after build 3) | Used an emailed reset link. | New Detail |
 
 Who, for an entry made by "Forgot password": the network address, or "Network address not known" (reused).

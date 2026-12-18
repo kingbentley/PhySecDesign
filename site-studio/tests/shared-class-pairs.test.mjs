@@ -45,7 +45,7 @@
 //   - text fields, selects and the choice kinds (`ui-field-control`, `ui-choice`) on a bare <input> or
 //     <select>: the element has no screen class (only the three that have one are in the table);
 //   - the project form's container and the `projects-status` line (drawn through Line, judged above);
-//   - the Settings Remove key dialog, `.settings-dialog` (D-10, X9): it takes no shared dialog class, so
+//   - the Settings confirmation dialog, `.settings-dialog` (D-10, X9): it takes no shared dialog class, so
 //     nothing about it is asked here (the browser helper skips it with `except`);
 //   - the `users-chip`-style status colours and anything on an element with no screen class;
 //   - classes set outside a `className` attribute (a spread, `classList`, a library): none exists in

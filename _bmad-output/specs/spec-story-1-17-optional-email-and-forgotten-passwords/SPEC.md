@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-17-optional-email-and-forgotten-passwords
-status: frozen 2026-12-17 on the rulings of D-1 to D-26 (all option (a), D-9 with one change): D-1, D-4, D-7, D-11, D-14, D-16 (with D-22), D-24, D-25 and D-26 Kevin's (2026-12-17), the rest Claude, accepted on Kevin's instruction, 2026-12-17; spec review and check review applied (review-spec.md); nothing is built
+status: frozen 2026-12-17 on the rulings of D-1 to D-26 (all option (a), D-9 with one change): D-1, D-4, D-7, D-11, D-14, D-16 (with D-22), D-24, D-25 and D-26 Kevin's (2026-12-17), the rest Claude, accepted on Kevin's instruction, 2026-12-17; spec review and check review applied (review-spec.md); D-27 and D-28 added by the builds' reviews and D-29 to D-34 by the whole-story review; builds 1 to 10, the whole-story review (review-whole-story.md) and its fix round are done (2026-12-18)
 companions:
   - acceptance-trace.md
   - brownfield.md
@@ -8,6 +8,8 @@ companions:
   - wording.md
   - deferred-intake.md
   - review-spec.md
+  - review-whole-story.md
+  - evidence.md
   - ../spec-story-1-11-administration-reset-links-and-two-step-control/decisions.md
   - ../spec-story-1-11-administration-reset-links-and-two-step-control/wording.md
   - ../spec-story-1-15-settings-installation-sign-in-and-maps/decisions.md
@@ -30,7 +32,7 @@ sources: []
 
 The acceptance contract is story 1.17 of epics draft 0.7 (`epics.md`, "### Story 1.17"), read with standing rules 1–17, the definition of done, FR-67, FR-70, AD-18, AD-12's refinements, UX S-26, S-30 and S-33, and choices CA-38, CA-39, CA-44, CA-53, CA-54, CA-57 and CA-58. Where this spec summarises a criterion, the story's wording governs. `acceptance-trace.md` numbers 30 criteria and gives each one owning build. Earlier stories' decisions hold except where a **Flag** in `decisions.md` asks to change one. Jira: SCRUM-156 (label `1-17-optional-email-and-forgotten-passwords`).
 
-**Status: frozen 2026-12-17.** Every decision, D-1 to D-26, is ruled as its option (a), D-9 with one change; `decisions.md` says whose each ruling is. D-4 amends story 1.5's D-22 for the email job alone. D-27 was added by the review of build 1 and D-28 by the review of build 3, the same day. The spec review (three readers) and a check review of the corrected parts are applied as `review-spec.md` records. The dated lines of `deferred-intake.md` are in `deferred-work.md`. Builds 1 to 10 are done; the whole-story review is next. Code references are to `site-studio/` at `2c4c7e0`.
+**Status: frozen 2026-12-17.** Every decision, D-1 to D-26, is ruled as its option (a), D-9 with one change; `decisions.md` says whose each ruling is. D-4 amends story 1.5's D-22 for the email job alone. D-27 was added by the review of build 1 and D-28 by the review of build 3, the same day. The spec review (three readers) and a check review of the corrected parts are applied as `review-spec.md` records. The dated lines of `deferred-intake.md` are in `deferred-work.md`. Builds 1 to 10 are done. The whole-story review of 2026-12-18 is done (`review-whole-story.md`), and so is its fix round, which added D-29 to D-34 on the product owner's rulings of that date; the text of D-34's question awaits approval, and the way D-29 is built awaits confirmation. Code references are to `site-studio/` at `2c4c7e0`.
 
 ## Why
 
@@ -45,7 +47,7 @@ Every screen reflects these; none is decided on a page.
 - **Email is on** when a service, a sender and a key are saved. **Email is working** when, besides, the service accepted a test message since the group last changed (D-11). The test needs "on"; everything else needs "working".
 - **Forgot password.** The request never reads the accounts (D-5). It answers the same body, after the same work, for every email, and before any message is made.
 - **The job.** An `email` kind in the installation object's one alarm (D-4). Waiting rows hold no secret. The job re-checks everything at the send: email working, the row under 15 minutes old, the account present and active, the two limits.
-- **A reset link's life.** 32 random bytes made in memory at the send, only the SHA-256 stored, 1 hour, single use. Links made before it are cancelled when the service accepts the message, unless it was itself cancelled meanwhile (D-7). Whatever cancels an account's links also drops its waiting requests (D-26).
+- **A reset link's life.** 32 random bytes made in memory at the send, only the SHA-256 stored, 1 hour, single use. Links made before it are cancelled when the service accepts the message, unless it was itself cancelled meanwhile (D-7). The events D-26 lists (an administrator's issue, an email change, a deactivation, a promotion, the person's own password change, the use of a link, story 1.13's recovery) cancel all an account's links and also drop its waiting requests; cancelling one link by its identifier, and an acceptance, drop none by that rule.
 - **A use** is story 1.11's one step: password, every session, the email's wait, the marker floor, the account's other links; two-step stays on; nobody is signed in (D-9).
 - **Limits** are counted in the object's storage over a rolling hour; a message is counted once, before its first try, and never uncounted (D-6).
 - **Order of checks** in an administrator's send: the gate, the group's version (test only), email on or working (`email_off`), the invitation (invitation only), the deployment key, the limit (`email_limit`), then the send. Nothing is counted for a refusal before the limit.
@@ -140,11 +142,12 @@ The email settings, waiting rows, counts and reset links are installation record
 
 | Situation | Answer | Source of the wording |
 |---|---|---|
+| "Forgot password", the deployment key or the saved service key unusable (D-12, D-31) | the sign-in page still offers the form; the request is refused `password_reset_email_off`, whose line the page shows | UX S-26 |
 | "Forgot password", email not working | the sign-in page says "Ask an administrator for a reset link."; a request sent anyway is refused `password_reset_email_off` | UX S-26; the story |
 | "Forgot password", any email, over a limit or not | `{}` and one line | `wording.md`, new |
 | Emailed link used, expired, unknown | `reset_link_unusable` | story 1.11 |
 | Emailed link cancelled, or account deactivated | `reset_link_cancelled` | story 1.11 |
-| Test or invitation with email off or not working | `email_off` | new |
+| A test message with email off, or an invitation with email off or not working | `email_off` | new |
 | Over 100 messages | `email_limit` | new |
 | Deployment key missing or different | `deployment_key_missing`, `deployment_key_mismatch`; the page's own line | story 1.5; new line |
 | Stale save of the group | `settings_changed`, "Not saved: …" with Reload | story 1.15 |

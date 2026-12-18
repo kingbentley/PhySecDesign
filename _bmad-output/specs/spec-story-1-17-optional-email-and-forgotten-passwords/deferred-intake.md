@@ -43,5 +43,5 @@
 6. Story 4.2: "A revision restore leaves the email settings, waiting messages and counts unchanged."
 7. Epic 8: "The email settings and the key's ciphertext are in the installation's backup. Waiting messages and the hour's counts are not restored, and restored reset links are cancelled."
 8. Epic 9 (AD-20): "The `email` alarm kind is ordinary background work: while an update's record exists it does nothing but set its alarm again. Rows older than 15 minutes are then dropped, so an update loses any request made just before it. A call from another release that stops the object during an administrator's send must not repeat the send (`call.ts` option, build 2)."
-9. `accepted-limits.md`, after the story is done: limits 1 to 5, 7 to 9 and 11 to 17 of `decisions.md`.
+9. `accepted-limits.md`, after the story is done: limits 1 to 5, 7 to 9 and 11 to 26 of `decisions.md`, and limit 27, which the whole-story review's fix round added (corrected 2026-12-18; it stopped at 17).
 10. Row 1375: "update (2026-12-17, story 1.17 spec, frozen): taken by build 9 for the invite panel; the reset link panel remains."

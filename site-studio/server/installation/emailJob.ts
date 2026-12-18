@@ -295,22 +295,24 @@ export class EmailJob {
       return;
     }
     if (linkId !== null) {
+      let issuedLinkCancelled = false;
       if (result.outcome === "accepted") {
-        this.resetLinks.acceptedByEmail(linkId, now);
+        issuedLinkCancelled = this.resetLinks.acceptedByEmail(linkId, now);
         this.email.dropAnswered(row.accountId, row.email, lastId);
       }
-      this.logEmailed(row.accountId, row.address, startedAt, result.outcome === "accepted", now);
+      this.logEmailed(row.accountId, row.address, startedAt, result.outcome === "accepted", now, issuedLinkCancelled);
     } else if (result.outcome !== "accepted") this.noticeNotSent(row, now);
     this.email.dropWaiting(row.id);
   }
 
-  /** The entry of a reset link that was sent, or may have been (D-15): never the link. */
-  private logEmailed(accountId: string, address: string | null, startedAt: number, confirmed: boolean, now: number): void {
+  /**
+   * The entry of a reset link that was sent, or may have been (D-15): never the link. `issuedLinkCancelled`:
+   * its acceptance cancelled an administrator's unused link (D-33), which the detail holds only when it did.
+   */
+  private logEmailed(accountId: string, address: string | null, startedAt: number, confirmed: boolean, now: number, issuedLinkCancelled = false): void {
     const expiresAt = new Date(startedAt + EMAILED_RESET_LINK_TTL_MS).toISOString();
-    this.activityLog.append(
-      { kind: "reset_link_emailed", actor: { kind: "network" }, networkAddress: address, subject: this.account(accountId), detail: { expiresAt, confirmed } },
-      now,
-    );
+    const detail = { expiresAt, confirmed, ...(issuedLinkCancelled ? { issuedLinkCancelled: true as const } : {}) };
+    this.activityLog.append({ kind: "reset_link_emailed", actor: { kind: "network" }, networkAddress: address, subject: this.account(accountId), detail }, now);
   }
 
   /**

@@ -43,6 +43,7 @@ import {
   turnedOnByRoutes,
   type Installed,
 } from "./signin-helpers";
+import { testMessageAccepted } from "./email-helpers";
 import { stepAt, totpAt } from "../server/auth/totp";
 
 // The invitation routes (story 1.4, spec 2): invite, read and accept, the session read's new
@@ -663,7 +664,7 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       passwordForgot: async (admin) => {
         const on = { accountId: admin.adminId, version: 1, service: "resend", sender: "survey@acme.test", key: `sweep-${crypto.randomUUID()}~ab` };
         expect((await post(admin.installed.env, ROUTES.settingsEmail.path, on, { cookies: admin.cookies })).status).toBe(200);
-        expect((await post(admin.installed.env, ROUTES.settingsEmailTest.path, { accountId: admin.adminId, version: 2 }, { cookies: admin.cookies })).status).toBe(200);
+        await testMessageAccepted(await post(admin.installed.env, ROUTES.settingsEmailTest.path, { accountId: admin.adminId, version: 2 }, { cookies: admin.cookies }));
         return { setupId: "", code: "" };
       },
       // Story 1.17, spec 6: "Email it", with email turned on and made working by a test message first, for
@@ -671,7 +672,7 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       invitationEmail: async (admin) => {
         const on = { accountId: admin.adminId, version: 1, service: "resend", sender: "survey@acme.test", key: `sweep-${crypto.randomUUID()}~ab` };
         expect((await post(admin.installed.env, ROUTES.settingsEmail.path, on, { cookies: admin.cookies })).status).toBe(200);
-        expect((await post(admin.installed.env, ROUTES.settingsEmailTest.path, { accountId: admin.adminId, version: 2 }, { cookies: admin.cookies })).status).toBe(200);
+        await testMessageAccepted(await post(admin.installed.env, ROUTES.settingsEmailTest.path, { accountId: admin.adminId, version: 2 }, { cookies: admin.cookies }));
         return { setupId: "", code: "", accountId: admin.adminId };
       },
       // Story 1.9, spec 2: deactivation of another account, a copy of the administrator's row made

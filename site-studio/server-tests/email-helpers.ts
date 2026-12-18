@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { expect } from "vitest";
 
 // The tests' side of the stand-in email service (email-stand-in.mjs; story 1.17, spec 2): sets its
 // answer for a recipient and reads what it received. A received request holds the test's service key,
@@ -27,8 +28,10 @@ export function standInAddress(): string {
   return address;
 }
 
+/** Setting an answer, reading messages and releasing replies are safe to repeat, so a lost connection is tried once more. */
 async function control<T>(path: string, body?: unknown): Promise<T> {
-  const response = await fetch(`${standInAddress()}/control/${path}`, body === undefined ? {} : { method: "POST", body: JSON.stringify(body) });
+  const ask = () => fetch(`${standInAddress()}/control/${path}`, body === undefined ? {} : { method: "POST", body: JSON.stringify(body) });
+  const response = await ask().catch(ask);
   if (response.status !== 200) throw new Error(`The stand-in's control answered ${response.status}.`);
   return (await response.json()) as T;
 }
@@ -44,6 +47,15 @@ export const messagesTo = (recipient: string): Promise<ReceivedMessage[]> => con
 
 /** The second stand-in: its address, and every path it was asked for. */
 export const elsewhere = (): Promise<{ address: string; received: string[] }> => control("elsewhere");
+
+/**
+ * Expects that the service accepted a set-up's test message, which is what makes email work: the route
+ * answers 200 for an unconfirmed one too. The reply is never printed. Never repeated: a send is not.
+ */
+export async function testMessageAccepted(response: Response): Promise<void> {
+  const reply = response.status === 200 ? ((await response.json()) as { outcome?: unknown }) : null;
+  expect(reply?.outcome === "accepted", "the service accepted the set-up's test message").toBe(true);
+}
 
 /** Waits until the stand-in has received a message for `recipient`. */
 export async function messageArrived(recipient: string): Promise<void> {
