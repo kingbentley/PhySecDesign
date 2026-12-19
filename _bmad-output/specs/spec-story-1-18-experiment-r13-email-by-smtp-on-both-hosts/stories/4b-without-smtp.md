@@ -2,7 +2,7 @@
 title: 'Story 1.18, spec 4b: Without SMTP (only after a failed gate)'
 type: 'chore'
 created: '2026-12-18'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '9fff12e'
 story_key: '1-18-experiment-r13-email-by-smtp-on-both-hosts'
@@ -15,8 +15,8 @@ context:
 ---
 
 > **Touches secrets, stored settings and the network block: build with an Opus implementer. Owns criterion 2 and the records of 14 and 15, after a failed gate only.**
-> **Draft: not ready for `bmad-build` until the decisions it builds to are ruled.**
-> **Built only if the product owner rules that the gate failed, or rules D-1 (c).** Builds 5, 6 and 7 are then not built.
+> **Frozen 2026-12-18 on the rulings (all option (a)); ready for `bmad-build` once its condition below is met.**
+> **Built only if the product owner rules that the gate failed, or that the run is not to be made after all.** Builds 5, 6 and 7 are then not built.
 
 ## Intent
 
@@ -32,7 +32,6 @@ context:
 - `selfhost-email.mjs` with its HTTP cases only, its CI step, and a temporary configuration that allows the one loopback address (D-20).
 - D-18 for the two existing keys, as build 7 describes it.
 - `tests/outgoing-requests.test.mjs` again allows no socket.
-- With D-1 (c) there is nothing to remove; D-14 is built here as build 2 describes it.
 
 **Ask First:** anything `SPEC.md` lists under Ask First.
 

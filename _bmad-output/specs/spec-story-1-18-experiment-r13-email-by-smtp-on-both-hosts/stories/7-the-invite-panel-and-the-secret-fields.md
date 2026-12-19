@@ -2,7 +2,7 @@
 title: 'Story 1.18, spec 7: The invite panel and the secret fields'
 type: 'feature'
 created: '2026-12-18'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '9fff12e'
 story_key: '1-18-experiment-r13-email-by-smtp-on-both-hosts'
@@ -14,8 +14,8 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-18-experiment-r13-email-by-smtp-on-both-hosts/wording.md'
 ---
 
-> **Touches no server rule; texts, a shared rule and how three fields look: a Sonnet implementer may build it if the product owner agrees (D-23). Owns no criterion; supports 19.**
-> **Draft: not ready for `bmad-build` until the decisions it builds to are ruled.**
+> **Touches no server rule; texts, a shared rule and how three fields look: a Sonnet implementer may build it (D-23). Owns no criterion; supports 19.**
+> **Frozen 2026-12-18 on the rulings (all option (a)); ready for `bmad-build` once its condition below is met.**
 > After build 6.
 
 ## Intent

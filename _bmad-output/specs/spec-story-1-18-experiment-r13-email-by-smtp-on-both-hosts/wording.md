@@ -1,4 +1,4 @@
-# Story 1.18: wording (draft for approval, D-19)
+# Story 1.18: wording (frozen 2026-12-18; D-19 ruled (a) by the product owner)
 
 Every new line. Lines of story 1.17's `wording.md` not named here are unchanged. ‹…› is a filled-in value. A builder adds no other text; anything missing is raised.
 
@@ -52,7 +52,7 @@ Every new line. Lines of story 1.17's `wording.md` not named here are unchanged.
 
 "The server said" is left out when there is no reply to show, and for a refusal before the secure connection.
 
-If build 4 finds that Cloudflare's log does not hold the reason for a failed secure connection, the proposal for that host is the first sentence alone: "Not sent: the secure connection to the mail server failed." It needs a ruling before build 6.
+If build 4 finds that Cloudflare's log does not hold the reason for a failed secure connection, the text proposed for that host is the first sentence alone: "Not sent: the secure connection to the mail server failed." This one is not ruled: it goes back to the product owner before build 6.
 
 ## The last failure (Settings, build 6)
 
