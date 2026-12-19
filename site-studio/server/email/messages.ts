@@ -46,8 +46,12 @@ export interface MessageParties {
 
 /** A message from its subject and paragraphs, with the line that ends each one. `installation` is cleaned already. */
 function message(parties: MessageParties, installation: string, subject: string, paragraphs: string[]): EmailMessage {
+  const fromName = installation.replace(/[<>"\\]/g, "");
+  const fromAddress = mailbox(parties.sender);
   return {
-    from: `"${installation.replace(/[<>"\\]/g, "")}" <${mailbox(parties.sender)}>`,
+    from: `"${fromName}" <${fromAddress}>`,
+    fromName,
+    fromAddress,
     to: mailbox(parties.recipient),
     subject,
     text: [...paragraphs, `Sent by Site Survey Design for ${installation}.`].join("\n\n"),
