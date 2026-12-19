@@ -2,7 +2,7 @@
 title: 'Story 1.18, spec 5: The self-hosted setting and its standing check'
 type: 'feature'
 created: '2026-12-18'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '9fff12e'
 story_key: '1-18-experiment-r13-email-by-smtp-on-both-hosts'
@@ -15,7 +15,7 @@ context:
 ---
 
 > **Touches what the server may reach: build with an Opus implementer. Owns criteria 4, 5, 14 and 15.**
-> **Draft: not ready for `bmad-build` until the decisions it builds to are ruled.**
+> **Frozen 2026-12-18 on the rulings (all option (a)); ready for `bmad-build`.**
 > May go ahead of build 4 (D-22).
 
 ## Intent

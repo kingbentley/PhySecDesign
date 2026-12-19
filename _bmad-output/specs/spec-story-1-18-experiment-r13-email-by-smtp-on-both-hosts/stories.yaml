@@ -5,9 +5,8 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Touches no secret, access rule or network: a Sonnet implementer may build it if the product owner agrees
-    (D-23). Draft: not to be dispatched before its decisions are ruled. Does not start before D-1 is answered
-    (with D-1 (c) it is not built).
+    Touches no secret, access rule or network: a Sonnet implementer may build it (D-23). Frozen 2026-12-18;
+    ready-for-dev.
 - id: "1b"
   title: "The SMTP conversation"
   description: >-
@@ -16,8 +15,8 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Touches secrets and security: build with an Opus implementer. Draft: not to be dispatched before its
-    decisions are ruled. After build 1a.
+    Touches secrets and security: build with an Opus implementer. Frozen 2026-12-18; ready-for-dev. After build
+    1a.
 - id: "2"
   title: "SMTP settings in the store"
   description: >-
@@ -26,8 +25,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Touches secrets and access rules: build with an Opus implementer. Draft: not to be dispatched before its
-    decisions are ruled.
+    Touches secrets and access rules: build with an Opus implementer. Frozen 2026-12-18; ready-for-dev.
 - id: "3"
   title: "Sending by SMTP"
   description: >-
@@ -36,8 +34,7 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Touches secrets and security: build with an Opus implementer. Draft: not to be dispatched before its
-    decisions are ruled.
+    Touches secrets and security: build with an Opus implementer. Frozen 2026-12-18; ready-for-dev.
 - id: "4"
   title: "The real run: experiment R13 on both hosts (gate)"
   description: >-
@@ -46,9 +43,9 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Touches a real mailbox's password and a deployed installation: build with an Opus implementer. Draft: not to
-    be dispatched before its decisions are ruled. The run needs the product owner's go-ahead in that session,
-    for D-1 and D-2 as ruled, and their presence. The script and its tests need none.
+    Touches a real mailbox's password and a deployed installation: build with an Opus implementer. Frozen
+    2026-12-18; ready-for-dev. The run needs the product owner's go-ahead in that session, for D-1 and D-2 as
+    ruled, and their presence. The script and its tests need none.
 - id: "4b"
   title: "Without SMTP (only after a failed gate)"
   description: >-
@@ -57,9 +54,9 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Touches secrets, stored settings and the network block: build with an Opus implementer. Draft: not to be
-    dispatched before its decisions are ruled. Built only if the product owner rules that the gate failed, or
-    rules D-1 (c). Builds 5, 6 and 7 are then not built.
+    Touches secrets, stored settings and the network block: build with an Opus implementer. Frozen 2026-12-18;
+    ready-for-dev once its condition is met. Built only if the product owner rules that the gate failed, or that
+    the run is not to be made after all. Builds 5, 6 and 7 are then not built.
 - id: "5"
   title: "The self-hosted setting and its standing check"
   description: >-
@@ -68,8 +65,8 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Touches what the server may reach: build with an Opus implementer. Draft: not to be dispatched before its
-    decisions are ruled. May go ahead of build 4 (D-22).
+    Touches what the server may reach: build with an Opus implementer. Frozen 2026-12-18; ready-for-dev. May go
+    ahead of build 4 (D-22).
 - id: "6"
   title: "SMTP on the Settings page"
   description: >-
@@ -78,9 +75,9 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Touches a secret in the page (the password as it is typed): build with an Opus implementer. Draft: not to be
-    dispatched before its decisions are ruled. Does not start before the product owner has ruled build 4's
-    result a pass on both hosts.
+    Touches a secret in the page (the password as it is typed): build with an Opus implementer. Frozen
+    2026-12-18; ready-for-dev once its condition is met. Does not start before the product owner has ruled build
+    4's result a pass on both hosts.
 - id: "7"
   title: "The invite panel and the secret fields"
   description: >-
@@ -89,8 +86,8 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Touches no server rule; texts, a shared rule and how three fields look: a Sonnet implementer may build it if
-    the product owner agrees (D-23). Draft: not to be dispatched before its decisions are ruled. After build 6.
+    Touches no server rule; texts, a shared rule and how three fields look: a Sonnet implementer may build it
+    (D-23). Frozen 2026-12-18; ready-for-dev once its condition is met. After build 6.
 - id: "8"
   title: "Evidence"
   description: >-
@@ -98,6 +95,5 @@
   spec_checkpoint: true
   done_checkpoint: true
   invoke_dev_with: >-
-    Touches no secret, access rule or product code: a Sonnet implementer may build it if the product owner
-    agrees (D-23). Draft: not to be dispatched before its decisions are ruled. Last. After a failed gate it
-    records the failure and what remains.
+    Touches no secret, access rule or product code: a Sonnet implementer may build it (D-23). Frozen 2026-12-18;
+    ready-for-dev. Last. After a failed gate it records the failure and what remains.

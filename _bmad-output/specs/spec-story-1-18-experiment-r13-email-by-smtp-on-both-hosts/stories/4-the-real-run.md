@@ -2,7 +2,7 @@
 title: 'Story 1.18, spec 4: The real run: experiment R13 on both hosts (gate)'
 type: 'chore'
 created: '2026-12-18'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '9fff12e'
 story_key: '1-18-experiment-r13-email-by-smtp-on-both-hosts'
@@ -15,7 +15,7 @@ context:
 ---
 
 > **Touches a real mailbox's password and a deployed installation: build with an Opus implementer. Owns criteria 2, 3, 12 and 13.**
-> **Draft: not ready for `bmad-build` until the decisions it builds to are ruled.**
+> **Frozen 2026-12-18 on the rulings (all option (a)); ready for `bmad-build`.**
 > **The run needs the product owner's go-ahead in that session, for D-1 and D-2 as ruled, and their presence.** The script and its tests need none.
 
 ## Intent

@@ -2,7 +2,7 @@
 title: 'Story 1.18, spec 6: SMTP on the Settings page'
 type: 'feature'
 created: '2026-12-18'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '9fff12e'
 story_key: '1-18-experiment-r13-email-by-smtp-on-both-hosts'
@@ -15,7 +15,7 @@ context:
 ---
 
 > **Touches a secret in the page (the password as it is typed): build with an Opus implementer. Owns criteria 1, 6 and 10.**
-> **Draft: not ready for `bmad-build` until the decisions it builds to are ruled.**
+> **Frozen 2026-12-18 on the rulings (all option (a)); ready for `bmad-build` once its condition below is met.**
 > **Does not start before the product owner has ruled build 4's result a pass on both hosts.**
 
 ## Intent

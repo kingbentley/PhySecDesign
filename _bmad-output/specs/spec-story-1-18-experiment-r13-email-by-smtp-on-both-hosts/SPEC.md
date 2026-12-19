@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-18-experiment-r13-email-by-smtp-on-both-hosts
-status: draft, 2026-12-18; nothing ruled. Build 1 does not start before D-1 is answered
+status: frozen 2026-12-18 on the rulings of D-1 to D-25 (all option (a)); D-1 to D-4, D-6 to D-11, D-15, D-16, D-18, D-19, D-21 and D-23 to D-25 the product owner's, the rest Claude, accepted on Kevin's instruction, 2026-12-18; spec review and check review applied (review-spec.md). The real run of build 4 still needs the product owner's go-ahead on the day
 companions:
   - acceptance-trace.md
   - brownfield.md
@@ -25,9 +25,9 @@ sources: []
 
 # Story 1.18: Experiment R13, email by SMTP on both hosts
 
-The acceptance contract is story 1.18 of epics draft 0.7 (`epics.md`, "### Story 1.18"), read with standing rules 1–17, the definition of done, AD-12, AD-16, AD-18, experiment R13, and choices CA-35, CA-40 and CA-42. Where this spec summarises a criterion, the story's wording governs, except where a ruled decision says otherwise. `acceptance-trace.md` numbers the criteria. Story 1.17's decisions hold except where a **Flag** in `decisions.md` asks to change one. Jira: SCRUM-163 (label `1-18-experiment-r13-email-by-smtp-on-both-hosts`).
+The acceptance contract is story 1.18 of epics draft 0.7 (`epics.md`, "### Story 1.18"), read with standing rules 1–17, the definition of done, AD-12, AD-16, AD-18, experiment R13, and choices CA-35, CA-40 and CA-42. Where this spec summarises a criterion, the story's wording governs, except where a ruled decision says otherwise. `acceptance-trace.md` numbers the criteria. Story 1.17's decisions hold except where a **Flag** in `decisions.md` changes one. Jira: SCRUM-163 (label `1-18-experiment-r13-email-by-smtp-on-both-hosts`).
 
-**Status: draft.** Every decision stands on its recommended option, so that the spec can be read as a whole; none is ruled. Seventeen are the product owner's: D-1 (with D-21), D-2 to D-4, D-6 to D-11, D-15, D-16, D-18, D-19 and D-23 to D-25. Code references are to `site-studio/` at `9fff12e`.
+**Status: frozen 2026-12-18.** Every decision, D-1 to D-25, is ruled as its option (a); `decisions.md` says whose each ruling is, which earlier rulings they amend, and what stays the product owner's: the go-ahead for the real run, its result, and two points that depend on it. The dated lines of `deferred-intake.md` are in `deferred-work.md`. Code references are to `site-studio/` at `9fff12e`.
 
 ## Why
 

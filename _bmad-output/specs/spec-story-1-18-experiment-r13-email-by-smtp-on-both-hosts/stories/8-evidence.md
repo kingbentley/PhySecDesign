@@ -2,7 +2,7 @@
 title: 'Story 1.18, spec 8: Evidence'
 type: 'chore'
 created: '2026-12-18'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '9fff12e'
 story_key: '1-18-experiment-r13-email-by-smtp-on-both-hosts'
@@ -14,8 +14,8 @@ context:
   - '{project-root}/_bmad-output/specs/spec-story-1-18-experiment-r13-email-by-smtp-on-both-hosts/wording.md'
 ---
 
-> **Touches no secret, access rule or product code: a Sonnet implementer may build it if the product owner agrees (D-23). Owns criterion 19.**
-> **Draft: not ready for `bmad-build` until the decisions it builds to are ruled.**
+> **Touches no secret, access rule or product code: a Sonnet implementer may build it (D-23). Owns criterion 19.**
+> **Frozen 2026-12-18 on the rulings (all option (a)); ready for `bmad-build`.**
 > Last. After a failed gate it records the failure and what remains.
 
 ## Intent

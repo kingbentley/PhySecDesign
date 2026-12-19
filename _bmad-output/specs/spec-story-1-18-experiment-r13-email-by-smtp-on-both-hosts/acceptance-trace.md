@@ -1,10 +1,10 @@
-# Story 1.18: acceptance trace (draft, 2026-12-18)
+# Story 1.18: acceptance trace (frozen 2026-12-18)
 
 Criteria 1–15 are the story's lines in order; 16–19 follow from the standing rules and this spec's decisions. One build owns each. "both" means `chromium` and `webkit-iphone`. Server tests are in `server-tests/`, browser tests in `browser-tests/`; test names are proposals.
 
 | # | Criterion | Source | Owner | Supports | What shows it |
 |---|---|---|---|---|---|
-| 1 | If R13 passed on both hosts, the Email group offers SMTP details; the password is stored and shown as story 1.15 states (D-7 asks to change "shown"); the test message works through SMTP | core 1; CA-40 | 6 | 2, 3, 4 | `email.spec.mjs` "Set up an SMTP server and test it" (both); `email-smtp-settings.test.ts` "Password encrypted, in no reply" |
+| 1 | If R13 passed on both hosts, the Email group offers SMTP details; the password is stored and shown as story 1.15 states (D-7 amends "shown": no characters of it); the test message works through SMTP | core 1; CA-40 | 6 | 2, 3, 4 | `email.spec.mjs` "Set up an SMTP server and test it" (both); `email-smtp-settings.test.ts` "Password encrypted, in no reply" |
 | 2 | If R13 did not pass on both, only the HTTP services are offered | core 2; CA-40 | 4 | 4b, 8 | The run's record and its ruling. Then either criterion 1 applies, or build 4b's `email-rules.test.mjs` "No SMTP choice" |
 | 3 | A pass on a host is a message sent from it by SMTP, signed in, delivered to a real mailbox | core 3 | 4 | 3 | The run's record: the product owner's answer for each message |
 | 4 | The self-hosted configuration has a documented setting for a private mail server and an own certificate authority | core 4 | 5 | — | `selfhost-email.mjs` uses the block read from `config.capnp`; the README section |
