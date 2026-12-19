@@ -31,7 +31,7 @@ const SAFE_RANDOM = /^[A-Za-z0-9_-]+$/;
 /** Words of printable ASCII with one space between them (the length of a word is checked apart). */
 const PLAIN = /^[\x21-\x7E]+(?: [\x21-\x7E]+)*$/;
 
-function toBase64(bytes: Uint8Array): string {
+export function toBase64(bytes: Uint8Array): string {
   let binary = "";
   for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
   return btoa(binary);

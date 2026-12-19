@@ -9,7 +9,7 @@ import { toBase64Url } from "../server/auth/session";
 import { cleaned } from "../server/email/messages";
 import type { Env } from "../server/env";
 import { EMAIL_SENDS_TABLE, EMAIL_SETTINGS_TABLE, EMAIL_SMTP_TABLE, EMAIL_WAITING_TABLE } from "../server/installation/emailStore";
-import type { Installation } from "../server/installation/Installation";
+import { settingsEmailOperationInput, type Installation } from "../server/installation/Installation";
 import { DEPLOYMENT_KEY_TABLE } from "../server/installation/keyGuard";
 import { INSTALLATION_SETTINGS_TABLE, SETTINGS_SECRETS_TABLE } from "../server/installation/settingsStore";
 import { SETTINGS_TABLE } from "../server/installation/setupStore";
@@ -19,7 +19,8 @@ import { newDeploymentKey } from "./two-step-fixtures";
 
 // SMTP settings in the store (story 1.18, spec 2; D-7, D-8, D-13, D-14, D-15): the Email group's third
 // service, its details and its password, a stored service this version does not know, and the host's kind in
-// the settings read. Owns criteria 16 and 17. Nothing is sent: no test here connects to a mail server.
+// the settings read. Owns criteria 16 and 17. Nothing is sent: no test here connects to a mail server (what
+// is sent is in email-smtp-send.test.ts).
 //
 // Every user name, password and key is made at run time, kept in memory only and never printed: a check that
 // involves one compares booleans, and whole replies are compared with the user name taken out. The console is
@@ -137,9 +138,11 @@ const setAddress = (installed: Installed, address: string) => rows(installed, `U
 /** The password as the store reads it for a send: whether it is the one expected, or the refusal's code; null without details. */
 const readsAs = (installed: Installed, password: string, deploymentKey = installed.env.DEPLOYMENT_KEY): Promise<boolean | string | null> =>
   runInDurableObject(installed.stub, async (instance: Installation) => {
-    const read = await instance.email.readSmtpDetails(deploymentKey);
+    const read = await instance.email.readDetails(deploymentKey);
     if (read === null) return null;
-    return "refusal" in read.attempt ? read.attempt.refusal.code : read.attempt.value.smtp.password === password;
+    if ("refusal" in read.attempt) return read.attempt.refusal.code;
+    const details = read.attempt.value;
+    return details.service === "smtp" ? details.smtp.password === password : "another service's";
   });
 
 const SNAPSHOT_TABLES = [EMAIL_SETTINGS_TABLE, EMAIL_SMTP_TABLE, SETTINGS_SECRETS_TABLE, DEPLOYMENT_KEY_TABLE, INSTALLATION_SETTINGS_TABLE, SETTINGS_TABLE, EMAIL_SENDS_TABLE, EMAIL_WAITING_TABLE];
@@ -508,6 +511,31 @@ describe("the fields", { timeout: 120_000 }, () => {
     });
   });
 
+  it("A password equal to its user name is refused on password, after trimming, before the version; with a saved password kept no user name can become it", async () => {
+    const { admin, password, smtp } = await withSmtp("password-is-user");
+    const body = { version: 2, service: "smtp", sender: SENDER, ...smtp };
+    await writesNothing(admin.installed, "equal to the user name", async () => {
+      for (const version of [2, 9]) {
+        expect(refusal(await save(admin, { ...body, version, user: ` ${password}`, password: `${password} ` })), `version ${version}`).toEqual(refusedAs("invalid_input", "password"));
+      }
+      // The kept password is never compared: another user name needs it entered again (D-8).
+      expect(refusal(await save(admin, { ...body, user: password }))).toEqual(refusedAs("invalid_input", "password"));
+    });
+    const operation = { gate: null, ...body, user: password, password };
+    const issues = settingsEmailOperationInput.safeParse(operation).error?.issues.map((issue) => issue.path.join("."));
+    expect(issues, "the operation's own input refuses it too").toEqual(["password"]);
+  });
+
+  it("A user name with an invisible character is refused on user, nothing written", async () => {
+    const { admin, smtp } = await withSmtp("invisible");
+    await writesNothing(admin.installed, "an invisible character", async () => {
+      for (const inside of ["\u200B", "\u200D", "\u00AD", "\u202E", "\u2028", "\u2029"]) {
+        const reply = await save(admin, { version: 2, service: "smtp", sender: SENDER, ...smtp, user: `mailer${inside}one`, password: madeSecret() });
+        expect(refusal(reply), JSON.stringify(inside)).toEqual(refusedAs("invalid_input", "user"));
+      }
+    });
+  });
+
   it("The host's rule takes and refuses in this runtime what it does in Node (tests/fixtures/smtp-hosts.mjs)", () => {
     const stored = (entered: string) => smtpHostField.safeParse(entered).data ?? null;
     expect(ACCEPTED_SMTP_HOSTS.map(({ entered }) => stored(entered))).toEqual(ACCEPTED_SMTP_HOSTS.map((host) => host.stored));
@@ -605,20 +633,7 @@ describe("a stored service this version does not know (D-14)", { timeout: 120_00
   });
 });
 
-describe("a saved SMTP server until build 3, rows this version cannot read, and an earlier installation", { timeout: 120_000 }, () => {
-  it("The test is refused email_off, after the version, and nothing is counted", async () => {
-    const { admin } = await withSmtp("no-send");
-    const test = async (version: number) => {
-      const response = await post(admin.installed.env, ROUTES.settingsEmailTest.path, { accountId: admin.accountId, version }, { cookies: admin.cookies });
-      return ((await response.json()) as { error?: { code: string } }).error?.code;
-    };
-    await writesNothing(admin.installed, "the test", async () => {
-      expect([await test(1), await test(2)]).toEqual(["settings_changed", "email_off"]);
-    });
-    const read = await runInDurableObject(admin.installed.stub, async (instance: Installation) => (await instance.email.readDetails(admin.installed.env.DEPLOYMENT_KEY)) === null);
-    expect(read, "no details for an HTTP service").toBe(true);
-  });
-
+describe("rows this version cannot read, and an earlier installation", { timeout: 120_000 }, () => {
   it("The SMTP row missing or unreadable: the read answers no details, and a save needs the password", async () => {
     const { admin, password, smtp } = await withSmtp("unreadable");
     const { installed } = admin;
@@ -662,7 +677,7 @@ describe("a saved SMTP server until build 3, rows this version cannot read, and 
     expect((await saveOk(admin, { version: 2, service: "resend", sender: "plans@acme.test" })).email.version).toBe(3);
     const kept = await runInDurableObject(installed.stub, async (instance: Installation) => {
       const read = await instance.email.readDetails(installed.env.DEPLOYMENT_KEY);
-      return read !== null && "value" in read.attempt && hidden.includes(read.attempt.value.key);
+      return read !== null && "value" in read.attempt && read.attempt.value.service !== "smtp" && hidden.includes(read.attempt.value.key);
     });
     expect(kept, "the kept key still decrypts").toBe(true);
     const password = madeSecret();

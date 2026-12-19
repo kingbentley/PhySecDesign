@@ -1,6 +1,6 @@
 import type { ActivityLog } from "./activityLog";
 import { resetMessage, resetNoticeMessage } from "../email/messages";
-import type { EmailMessage, SendResult } from "../email/sender";
+import { nothingSent, type EmailMessage, type SendResult } from "../email/sender";
 import type { AlarmSchedule } from "../objects/alarmSchedule";
 import { EMAILED_RESET_LINK_TTL_MS } from "../../shared/resetLink";
 import { WAITING_DUE_MS, type DueRow, type EmailDetails, type EmailDetailsRead, type EmailStore, type EndedNotice, type StartedRow } from "./emailStore";
@@ -16,8 +16,8 @@ import { USERS_TABLE } from "./setupStore";
 // 1. Rows a run that was cut off had started end as not confirmed, since their message may have gone.
 //    Rows 15 minutes old are dropped. With email not working, reset rows are dropped and due notices
 //    wait a minute; then, or with no due row, the run goes to step 6 and nothing is decrypted.
-// 2. The group's details are read together and the key decrypted. If it cannot be, every due row waits a
-//    minute, no attempt is counted, and the failure is recorded.
+// 2. The group's details are read together and the key or password decrypted. If it cannot be, every due row
+//    waits a minute, no attempt is counted, and the failure is recorded.
 // 3. If the group is still the one read: due rows nobody is to be answered for are dropped, and up to
 //    ROWS_PER_RUN are claimed and marked started, a reset row's link stored as its hash.
 // 4. The sends, together, outside every step.
@@ -25,7 +25,14 @@ import { USERS_TABLE } from "./setupStore";
 // 6. The next due time, always later than now, or none.
 //
 // - A row is started before its message is sent, and a started row is never sent again, so no message that
-//   may have gone is repeated. Only a refusal with 429 or 503 is tried again, with a new secret.
+//   may have gone is repeated. What certainly sent nothing (`nothingSent`) withdraws its link and, where its
+//   sender says "later", is tried again with a new secret (story 1.18, D-11): over HTTP a 429 or a 503, by SMTP
+//   a 4xx reply, a server not reached, or one lost or silent before the message at any point but the sign-in.
+// - A run takes as long as its slowest send: 10 seconds over HTTP, 50 by SMTP (story 1.18, D-10). Nothing else
+//   is sent by the job meanwhile.
+// - A mail server's permanent refusal of the sign-in ends "working" and drops the reset rows that wait
+//   (`recordOutcome`; story 1.18, D-25). A reset the same run still has under way is then not tried again; an
+//   owner's notice that ends "later" waits as any notice does while email is not working.
 // - A reset secret is made in memory here, put in its message and forgotten: never stored, never logged.
 // - An owner's notice (spec 6; D-8) that a run ends without an acceptance writes one `reset_notice_not_sent`
 //   entry naming the account, whatever ended it: the hour's 100, an account no longer active, 15 minutes,
@@ -47,9 +54,8 @@ const HELD_BACK_MS = 60_000;
 const ROW_AGE_MAX_MS = 15 * 60_000;
 /** The most messages one run sends. */
 const ROWS_PER_RUN = 5;
-/** The wait after the first and the second refusal that says "later"; the third ends the row. */
+/** The wait after the first and the second result that says "later"; the third ends the row. */
 const TRY_AGAIN_MS: readonly number[] = [30_000, 120_000];
-const TRY_AGAIN_STATUSES: readonly number[] = [429, 503];
 
 /** A message claimed and started in step 3. */
 interface Sending {
@@ -60,6 +66,8 @@ interface Sending {
   startedAt: number;
   /** The highest row id there was then: a later row was asked for after this send. */
   lastId: number;
+  /** The "working" mark then (story 1.18, D-25). */
+  mark: number | null;
 }
 
 /** Writes one log line that names the event and nothing of what failed. */
@@ -187,7 +195,7 @@ export class EmailJob {
 
   /** A row whose run was cut off during its send: the link is kept, since the message may have arrived. */
   private endCutOff(row: StartedRow, now: number): void {
-    this.email.recordOutcome(row.version, row.kind, { outcome: "unconfirmed", status: null }, now);
+    this.email.recordOutcome(row.version, row.kind, { outcome: "unconfirmed", status: null, later: false }, now, null);
     if (row.kind === "reset") this.logEmailed(row.accountId, row.address, row.startedAt, false, now);
     else this.noticeNotSent(row, now);
     this.email.dropWaiting(row.id);
@@ -198,7 +206,7 @@ export class EmailJob {
     this.storage.transactionSync(() => {
       const now = this.now();
       this.email.holdBackDue(now, now + HELD_BACK_MS);
-      this.email.recordOutcome(read?.version ?? this.email.group().version, "reset", { outcome: "not_prepared" }, now);
+      this.email.recordOutcome(read?.version ?? this.email.group().version, "reset", { outcome: "not_prepared" }, now, null);
     });
   }
 
@@ -208,7 +216,7 @@ export class EmailJob {
       if (!this.email.workingAt(details.version)) return [];
       const now = this.now();
       for (const notice of this.email.dropUnanswerable(now)) this.noticeNotSent(notice, now);
-      const lastId = this.email.lastWaitingId();
+      const then = { startedAt: now, lastId: this.email.lastWaitingId(), mark: this.email.workingMark() };
       const taken = oneForEachAccount(this.email.dueWaiting(now)).slice(0, ROWS_PER_RUN);
       const sends = taken.map((row, index) =>
         this.alone(
@@ -216,7 +224,7 @@ export class EmailJob {
             const link = links.at(index);
             // One is prepared for each row a run may take; a row without one is a fault of its own.
             if (!link) throw new Error("No reset link was prepared for a row.");
-            return this.startRow(row, link, details, now, lastId);
+            return this.startRow(row, link, details, then);
           },
           () => {
             this.email.dropWaiting(row.id);
@@ -229,7 +237,8 @@ export class EmailJob {
   }
 
   /** One row's part of step 3. Null when a limit drops it. A row trying again is counted already (D-6). */
-  private startRow(row: DueRow, link: PreparedResetLink, details: EmailDetails, now: number, lastId: number): Sending | null {
+  private startRow(row: DueRow, link: PreparedResetLink, details: EmailDetails, then: Pick<Sending, "startedAt" | "lastId" | "mark">): Sending | null {
+    const now = then.startedAt;
     const limit = row.claimed ? null : this.limitReached(row, now);
     if (limit !== null) {
       this.logLimit(limit, row, now);
@@ -243,14 +252,14 @@ export class EmailJob {
       // The notice names the administrator who issued the link; one without that name is a fault of its row.
       if (!row.issuerName) throw new Error("An owner's notice has no issuer's name.");
       this.email.startWaiting(row, details.version, null, now);
-      return { row, message: resetNoticeMessage({ ...parties, administrator: row.issuerName }), linkId: null, startedAt: now, lastId };
+      return { row, message: resetNoticeMessage({ ...parties, administrator: row.issuerName }), linkId: null, ...then };
     }
     // `dueWaiting` found the account active in this step; its earlier links stay until acceptance (D-7).
     this.resetLinks.issueByEmail(row.accountId, now, link);
     this.email.startWaiting(row, details.version, link.linkId, now);
     // On the stored address, as it is now (CA-57), never a request's.
     const message = resetMessage({ ...parties, link: `${publicAddress.replace(/\/+$/, "")}/reset#${link.secret}` });
-    return { row, message, linkId: link.linkId, startedAt: now, lastId };
+    return { row, message, linkId: link.linkId, ...then };
   }
 
   /** The limit the row's message is over, or null with the message counted (D-6). */
@@ -279,7 +288,7 @@ export class EmailJob {
     } catch {
       // The message may have gone; the throw is a fault here, not the service's answer.
       logEvent("email_row_failed");
-      result = { outcome: "unconfirmed", status: null };
+      result = { outcome: "unconfirmed", status: null, later: false };
     }
     const now = this.now();
     this.alone(
@@ -288,7 +297,7 @@ export class EmailJob {
       },
       () =>
         this.storage.transactionSync(() => {
-          if (result.outcome === "refused" && sending.linkId !== null) this.resetLinks.withdraw(sending.linkId);
+          if (nothingSent(result) && sending.linkId !== null) this.resetLinks.withdraw(sending.linkId);
           this.email.dropWaiting(sending.row.id);
           if (sending.row.kind === "reset_notice" && result.outcome !== "accepted") this.noticeNotSent(sending.row, now);
         }),
@@ -297,10 +306,10 @@ export class EmailJob {
 
   /** Step 5: what became of one message. */
   private record(version: number, sending: Sending, result: SendResult, now: number): void {
-    const { row, linkId, startedAt, lastId } = sending;
-    this.email.recordOutcome(version, row.kind, result, now);
-    if (result.outcome === "refused") {
-      const wait = TRY_AGAIN_STATUSES.includes(result.status) ? TRY_AGAIN_MS[row.attempts] : undefined;
+    const { row, linkId, startedAt, lastId, mark } = sending;
+    this.email.recordOutcome(version, row.kind, result, now, mark);
+    if (nothingSent(result)) {
+      const wait = result.later ? TRY_AGAIN_MS[row.attempts] : undefined;
       // Asked before the link goes. An owner's notice has none, and outlives a change of the group (D-13).
       const overtaken = linkId !== null && !(this.email.workingAt(version) && this.resetLinks.isLive(linkId, now));
       if (linkId !== null) this.resetLinks.withdraw(linkId);

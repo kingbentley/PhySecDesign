@@ -219,11 +219,11 @@ describe("the route (D-2)", () => {
     expect(Object.hasOwn(route, "countsAsUse")).toBe(false);
     expect(Object.hasOwn(route, "bindsAccount")).toBe(false);
     expect(route.summary).toBe(
-      // Story 1.17 (its wording.md, Route summaries): the Email group's parts are added; story 1.18, the SMTP server's and the host's.
+      // Story 1.17 (its wording.md, Route summaries): the Email group's parts are added; story 1.18, the SMTP server's, the password's and the host's.
       "The installation's settings, for a signed-in administrator: each group's values and version, the email service, sender, " +
         "for an SMTP server its host, port, encryption and user name, never the password, " +
-        "whether email is working, and the last failure, and for each secret only whether one is saved, its last 4 characters, " +
-        "who saved it and when; and which kind of host the installation runs on. Changes nothing.",
+        "whether email is working, and the last failure, and for each secret only whether one is saved, who saved it and when, " +
+        "and of a key its last 4 characters, of a password none of its characters; and which kind of host the installation runs on. Changes nothing.",
     );
     expect(ROUTE_LIST.filter((candidate) => candidate.path === PATH).map((candidate) => candidate.id)).toEqual(["settings"]);
   });
