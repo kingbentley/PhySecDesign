@@ -44,3 +44,13 @@ One pass, asked for on `opus` at medium effort (the tool does not report what ra
 - 7, 8 (low, patch): the records say what was seen in CI and what was not, and rest on the handshake counts.
 - 9 (low, patch): `style-capture.spec.mjs` now points to the cause found here.
 - 10 (closed): this log.
+
+## Orchestrator's verdicts (2026-12-18; Claude, accepted on Kevin's instruction)
+
+Checked by reading the report and the whole diff of `01ed942`; the session's checks were not run again (the merged tree equals the tested tree).
+
+- Item 1: accepted. Two counts instead of CodeRabbit's one is the right call: one count would discard the read that follows an earlier test. The new browser test was reported failing without the fix; not seen failing by me.
+- Item 2: accepted. `--ignore-certificate-errors` reaches the test browser only, against this machine's own servers whose certificate `ignoreHTTPSErrors` already accepted; no retry and no timeout was added. The cause in CI is inferred from handshake counts; the CI trace was not read. The first whole Chromium run with the flag is CI's on this push.
+- Review findings 1 to 3: deferral accepted; older than the story's pull request, corrected by the next read or Reload, recorded in `deferred-work.md`.
+- Findings 4, 5, 7 to 10: accepted as patched. Finding 6: false, accepted.
+- Not run: `npm run test:server` (no server code changed), the rest of the browser suite, `smoke:selfhost`.
