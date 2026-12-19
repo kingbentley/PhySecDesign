@@ -38,6 +38,7 @@ Every new line. Lines of story 1.17's `wording.md` not named here are unchanged.
 | Accepted | The mail server accepted a test message to ‹email›. Check that it arrived. |
 | Refused | Not sent: the mail server refused the message (‹number›). The server said: ‹cleaned reply› |
 | Sign-in refused (number 535) | Not sent: the mail server refused the user name or password (535). The server said: ‹cleaned reply› |
+| Sign-in refused (another number; the product owner, 2026-12-19) | Not sent: the mail server refused the sign-in (‹number›). The server said: ‹cleaned reply› |
 | Sign-in not offered | Not sent: the mail server does not accept a user name and password. |
 | Not reached | Not sent: the mail server could not be reached. Check its name and port. |
 | Not reached, self-hosted, added to it | If it is on a private network, it needs a deployment setting. |
@@ -71,6 +72,7 @@ For the last failure (below) the case needs the stored failure to carry the step
 |---|---|
 | Refused | the mail server refused it (‹number›) |
 | Sign-in refused (535) | the mail server refused the user name or password (535) |
+| Sign-in refused (another number; the product owner, 2026-12-19) | the mail server refused the sign-in (‹number›) |
 | Sign-in not offered | the mail server does not accept a user name and password |
 | Not reached | the mail server could not be reached |
 | Secure connection failed | the secure connection to the mail server failed |
