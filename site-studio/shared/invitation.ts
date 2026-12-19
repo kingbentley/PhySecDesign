@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { accountIdField } from "./accounts";
+import { EMAIL_SEND_OUTCOMES } from "./email";
 import { memberRole, projectIdField } from "./projects";
 import { linkIdField } from "./resetLink";
 import {
@@ -86,6 +87,23 @@ export const invitationCancelInput = z.object({ accountId: accountIdField, linkI
 
 /** The secret as a request carries it: present and bounded; its shape is checked separately. */
 export const invitationSecretField = z.string().min(1).max(INVITATION_SECRET_INPUT_MAX);
+
+/**
+ * "Email it" (story 1.17, spec 6; D-10): the page's account and the live invitation's secret, which the
+ * panel holds, sent back in the body as accepting sends it. Never a recipient, a name or any text: the
+ * message is made from the stored invitation.
+ */
+export const invitationEmailInput = z.object({ accountId: accountIdField, secret: invitationSecretField }).strict();
+
+/**
+ * What "Email it" answers (D-3, D-10): what became of the message, the service's status (null when none was
+ * received) and the invited email it went to. Never the service's words or the link. When the installation
+ * object stopped during the send, only the outcome (`unconfirmed`) is known and the rest is null.
+ */
+export const invitationEmailReply = z
+  .object({ outcome: z.enum(EMAIL_SEND_OUTCOMES), status: z.number().int().nullable(), recipient: z.string().nullable() })
+  .strict();
+export type InvitationEmailReply = z.infer<typeof invitationEmailReply>;
 
 /**
  * The accept request's input. The password's equality with the invitation's email is checked once

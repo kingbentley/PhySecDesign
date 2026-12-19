@@ -41,6 +41,17 @@ describe("reading a reset link", () => {
     assert.deepEqual(resetReadOutcome(200, { ...LINK, extra: 1 }), { kind: "link", link: LINK });
   });
 
+  test("an emailed link's reply, with a null issuer, gives the link's details (story 1.17, D-9)", () => {
+    assert.deepEqual(resetReadOutcome(200, { ...LINK, issuerName: null }), { kind: "link", link: { ...LINK, issuerName: null } });
+  });
+
+  test("an issuer that is missing, or neither a string nor null, cannot be checked; no other field may be null", () => {
+    const { issuerName: _issuerName, ...without } = LINK;
+    assert.deepEqual(resetReadOutcome(200, without), { kind: "unknown" });
+    for (const issuerName of [undefined, 0, false, {}, []]) assert.deepEqual(resetReadOutcome(200, { ...LINK, issuerName }), { kind: "unknown" });
+    for (const key of ["installationName", "email", "name"]) assert.deepEqual(resetReadOutcome(200, { ...LINK, issuerName: null, [key]: null }), { kind: "unknown" }, key);
+  });
+
   test("a reply of any other shape cannot be checked", () => {
     assert.deepEqual(resetReadOutcome(200, null), { kind: "unknown" });
     assert.deepEqual(resetReadOutcome(200, { ...LINK, email: 3 }), { kind: "unknown" });

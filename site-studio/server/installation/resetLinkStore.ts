@@ -1,6 +1,6 @@
 import type { AccountResetLinkEntry, UsersReadResetLink } from "../../shared/accounts";
 import { type Actor, viaText } from "../../shared/actor";
-import { LINK_ID_LENGTH, RESET_LINK_TTL_MS } from "../../shared/resetLink";
+import { EMAILED_RESET_LINK_TTL_MS, LINK_ID_LENGTH, RESET_LINK_TTL_MS } from "../../shared/resetLink";
 import { sha256Hex, toBase64Url } from "../auth/session";
 import { z } from "zod";
 import { OperationRefusal } from "../objects/ObjectBase";
@@ -11,6 +11,7 @@ import { TWO_STEP_TABLE } from "./twoStepStore";
 import { twoStepRequiredSql } from "./twoStepRule";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
 import type { ActivityLog } from "./activityLog";
+import type { EmailStore } from "./emailStore";
 
 // Password reset links in the installation object (story 1.11, spec 1; D-1, D-2, D-10, D-22, D-24).
 // The table is created if absent under data format 1 (standing rule 8): a new table, so every
@@ -20,19 +21,21 @@ import type { ActivityLog } from "./activityLog";
 //   characters), made here and answered once, in the issuing reply, and never stored, logged or
 //   answered again; a row holds only its SHA-256 (`secret_hash`, unique). Spec 2's read and use take
 //   the hash the Worker computes from the request body, so the object sees the secret only when it
-//   makes it. A link cannot be shown again (D-12): issuing a new one replaces it.
+//   makes it. A link cannot be shown again (D-12): an administrator's new one replaces it.
 // - Every row has a public link id (`link_id`, 16 random bytes as base64url, 22 characters, never
 //   derived from the secret; D-10), by which the Users read lists it and an administrator cancels it.
-// - A row records the account it resets, the issuer's account id, the issuer's name at issue
-//   (`issuer_name`, never updated, FR-69) and how they acted (`issuer_via`, null for a signed-in
-//   person; story 1.19 writes a token's there), the issue time and an indexed expiry, 24 hours later
-//   (CA-24, D-24), and when it was used (spec 2) or cancelled.
-// - A link is live while unused, uncancelled and unexpired (`expires_at > now`). An account has at
-//   most one live link (D-2): issuing cancels any earlier live one in the same step. A used or
+// - A row records the account it resets and, for an administrator's link, the issuer's account id, the
+//   issuer's name at issue (`issuer_name`, never updated, FR-69) and how they acted (`issuer_via`, null
+//   for a signed-in person; story 1.19 writes a token's there), the issue time and an indexed expiry, 24
+//   hours later (CA-24, D-24), and when it was used (spec 2) or cancelled. An emailed link has no issuer
+//   and lasts 1 hour (below).
+// - A link is live while unused, uncancelled and unexpired (`expires_at > now`). An administrator's
+//   issue cancels the account's earlier live links in the same step (D-2); an emailed link does so only
+//   once its message is accepted, so until then an account can have several. A used or
 //   cancelled row is kept until it has expired and is pruned, so its link can say why it no longer
 //   works (D-8). Rows whose expiry has passed, used, cancelled or not, are deleted at most
-//   RESET_LINK_PRUNE_BATCH per successful issue (and, from spec 2, per use), oldest expiry first;
-//   nothing else prunes.
+//   RESET_LINK_PRUNE_BATCH per successful issue, an emailed link's (`issueByEmail`) included, and, from
+//   spec 2, per use, oldest expiry first; nothing else prunes.
 // - Cancelling (D-10, D-21, D-22) sets `cancelled_at` on live rows only and revives nothing: by link
 //   id from Users, by account (its deactivation or email change), and by issuer (the issuer's
 //   deactivation or demotion, so no link outlives its issuer's authority). Reactivation and promotion
@@ -58,10 +61,23 @@ import type { ActivityLog } from "./activityLog";
 //   refused), decides the link again and writes: the Worker's new hash, `used_at`, the account's
 //   other live links cancelled, every session, pending second step, ticket, account check and
 //   set-up ended (`SignInStore.endAllSessions`), the email's failure count cleared, the marker floor
-//   set to the deciding time (D-5), the notice stored on `users` (D-6), the offer flagged when
+//   set to the deciding time (D-5), an administrator's link's notice stored on `users` (D-6), the offer flagged when
 //   two-step verification is off and not required (D-14; a required account is confined by the
 //   gate instead, D-16), and at most RESET_LINK_PRUNE_BATCH expired rows pruned. It creates no
 //   session. Two-step, recovery codes, memberships, role, version and address counts are untouched.
+//
+// Emailed links (story 1.17, spec 3; D-7, D-9, D-19): `source` is `email`, with no issuer; the table's
+// CHECK allows no other mix. Added under data format 1 with no conversion (standing rule 8): every
+// installation made before is re-created.
+// - `issueByEmail` cancels nothing. `acceptedByEmail`, when the service has accepted the message, cancels
+//   the account's live links inserted before this one, unless this one is no longer live. `withdraw`
+//   deletes a link whose message was refused. The last two act on emailed links alone.
+// - "Before" is the table's `rowid`, never `issued_at`: two links can share a millisecond, and a clock
+//   can go back. SQLite gives a new row a `rowid` above that of every row in the table, so among rows that
+//   exist together it is the order they were inserted. It may be one a deleted row had, which misleads
+//   nothing: it is read and compared inside one statement, and never stored, returned or passed on.
+// - The use of an emailed link writes no notice, so an earlier administrator's unread one is kept and
+//   still shown (D-9), and its activity entry names no issuer. All else is as for an administrator's.
 //
 // No refusal carries a value; nothing here logs.
 
@@ -76,13 +92,16 @@ const SCHEMA = [
      link_id TEXT PRIMARY KEY,
      secret_hash TEXT NOT NULL UNIQUE,
      account_id TEXT NOT NULL,
-     issuer_id TEXT NOT NULL,
-     issuer_name TEXT NOT NULL,
+     source TEXT NOT NULL DEFAULT 'issued',
+     issuer_id TEXT,
+     issuer_name TEXT,
      issuer_via TEXT,
      issued_at INTEGER NOT NULL,
      expires_at INTEGER NOT NULL,
      used_at INTEGER,
-     cancelled_at INTEGER
+     cancelled_at INTEGER,
+     CHECK ((source = 'issued' AND issuer_id IS NOT NULL AND issuer_name IS NOT NULL)
+       OR (source = 'email' AND issuer_id IS NULL AND issuer_name IS NULL AND issuer_via IS NULL))
    )`,
   `CREATE INDEX IF NOT EXISTS password_resets_expires_at ON ${PASSWORD_RESETS_TABLE} (expires_at)`,
   `CREATE INDEX IF NOT EXISTS password_resets_account_id ON ${PASSWORD_RESETS_TABLE} (account_id)`,
@@ -147,7 +166,8 @@ export type UseResetLinkInput = z.output<typeof useResetLinkInput>;
 
 /** What the read answers (D-4): never the hash, the link id or the account's id. */
 export interface ResetLinkInfo {
-  issuerName: string;
+  /** Null for an emailed link (story 1.17, D-9). */
+  issuerName: string | null;
   installationName: string;
   email: string;
   name: string;
@@ -157,16 +177,19 @@ export interface ResetLinkInfo {
 interface DecidedLink {
   linkId: string;
   accountId: string;
-  issuerName: string;
+  /** Null for an emailed link, and for no other: the table's CHECK. */
+  issuerName: string | null;
   email: string;
   name: string;
 }
 
 export class ResetLinkStore {
+  /** `email` is the Email group's store, built before this one, whose waiting requests a cancel drops (story 1.17, D-26). */
   constructor(
     private readonly storage: DurableObjectStorage,
     private readonly signIn: SignInStore,
     private readonly activityLog: ActivityLog,
+    private readonly email: EmailStore,
   ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }
@@ -183,7 +206,9 @@ export class ResetLinkStore {
    * RESET_LINK_PRUNE_BATCH expired rows, and answers the secret once with its expiry, its link id,
    * whether an earlier link was replaced and the public address. The caller has checked the account
    * (it exists, is active and is not the issuer's own, D-2, D-28). Password, sessions, two-step and
-   * markers are untouched, so the current password keeps working (criterion 3).
+   * markers are untouched, so the current password keeps working (criterion 3). Story 1.17 (spec 6; D-8):
+   * while email is working the same step writes the owner's notice for the job, which holds no link; the
+   * answer is unchanged, and the operation wakes the job after the step.
    */
   issue(accountId: string, issuer: Actor, now: number, link: PreparedResetLink): ResetLinkIssued {
     const settings = this.sql.exec<{ public_address: string }>(`SELECT public_address FROM ${SETTINGS_TABLE} WHERE id = 1`).toArray()[0];
@@ -191,8 +216,8 @@ export class ResetLinkStore {
     const replaced = this.cancelForAccount(accountId, now) > 0;
     const expiresAt = now + RESET_LINK_TTL_MS;
     this.sql.exec(
-      `INSERT INTO ${PASSWORD_RESETS_TABLE} (link_id, secret_hash, account_id, issuer_id, issuer_name, issuer_via, issued_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO ${PASSWORD_RESETS_TABLE} (link_id, secret_hash, account_id, source, issuer_id, issuer_name, issuer_via, issued_at, expires_at)
+         VALUES (?, ?, ?, 'issued', ?, ?, ?, ?, ?)`,
       link.linkId,
       link.secretHash,
       accountId,
@@ -203,7 +228,54 @@ export class ResetLinkStore {
       expiresAt,
     );
     this.prune(now);
+    this.email.addNotice(accountId, issuer);
     return { secret: link.secret, expiresAt: new Date(expiresAt).toISOString(), linkId: link.linkId, replaced, publicAddress: settings.public_address };
+  }
+
+  /**
+   * Stores an emailed link for `accountId` at `now` (story 1.17, D-7), from `link` made before the step:
+   * its hash only, with no issuer, for 1 hour. Cancels nothing and prunes as an issue does. The caller
+   * has checked the account.
+   */
+  issueByEmail(accountId: string, now: number, link: Pick<PreparedResetLink, "linkId" | "secretHash">): void {
+    this.sql.exec(
+      `INSERT INTO ${PASSWORD_RESETS_TABLE} (link_id, secret_hash, account_id, source, issued_at, expires_at) VALUES (?, ?, ?, 'email', ?, ?)`,
+      link.linkId,
+      link.secretHash,
+      accountId,
+      now,
+      now + EMAILED_RESET_LINK_TTL_MS,
+    );
+    this.prune(now);
+  }
+
+  /**
+   * The service accepted the message of the emailed link `linkId` (story 1.17, D-7): cancels, at `now`,
+   * its account's live links inserted before it, an administrator's included, and no later one. Does
+   * nothing when the link is itself no longer live, or is not an emailed one. The order is the `rowid`'s;
+   * see the header. Answers whether it cancelled an administrator's, which the entry says (D-33).
+   */
+  acceptedByEmail(linkId: string, now: number): boolean {
+    const cancelled = this.sql.exec<{ source: string }>(
+      `UPDATE ${PASSWORD_RESETS_TABLE} AS r SET cancelled_at = ?
+         FROM (SELECT rowid AS place, account_id FROM ${PASSWORD_RESETS_TABLE} WHERE link_id = ? AND source = 'email' AND ${LIVE}) AS accepted
+         WHERE r.account_id = accepted.account_id AND r.rowid < accepted.place AND ${LIVE_R} RETURNING source`,
+      now,
+      linkId,
+      now,
+      now,
+    );
+    return cancelled.toArray().some(({ source }) => source === "issued");
+  }
+
+  /** Whether the link `linkId` is live at `now`: what a refused message's next try asks before `withdraw` (story 1.17, D-26). */
+  isLive(linkId: string, now: number): boolean {
+    return this.sql.exec(`SELECT 1 FROM ${PASSWORD_RESETS_TABLE} WHERE link_id = ? AND ${LIVE}`, linkId, now).toArray().length > 0;
+  }
+
+  /** Deletes the emailed link `linkId`, whose message the service refused (story 1.17, D-7). No other kind. */
+  withdraw(linkId: string): void {
+    this.sql.exec(`DELETE FROM ${PASSWORD_RESETS_TABLE} WHERE link_id = ? AND source = 'email'`, linkId);
   }
 
   /**
@@ -240,11 +312,19 @@ export class ResetLinkStore {
   }
 
   /**
-   * Marks every live reset link of `accountId` cancelled at `now` (D-2, D-21, D-22); answers how many.
-   * A link already used, cancelled or expired keeps its state. Called by an issue, a deactivation, an
-   * email change and a promotion (D-22 extended, 2026-12-06), in their step.
+   * Marks every live reset link of `accountId` cancelled at `now` (D-2, D-21, D-22); answers how many
+   * links. A link already used, cancelled or expired keeps its state. Called by an issue, a deactivation,
+   * an email change, a promotion (D-22 extended, 2026-12-06), the person's own password change, a link's
+   * use and story 1.13's recovery, in their step.
+   *
+   * Story 1.17 (spec 5, D-26): the same step drops the account's "Forgot password" requests that wait and
+   * are not started, found by the email typed, compared as stored: the account's email as stored now and
+   * `formerEmail`, which an email change passes since it stores the new email first. A started one is left
+   * to its run, whose link this cancels; owners' notices stay. The answer still counts links only.
    */
-  cancelForAccount(accountId: string, now: number): number {
+  cancelForAccount(accountId: string, now: number, formerEmail?: string): number {
+    const emails = [this.account(accountId)?.email, formerEmail].filter((email) => email !== undefined);
+    this.email.dropResetRowsFor(accountId, emails);
     return this.sql.exec(`UPDATE ${PASSWORD_RESETS_TABLE} SET cancelled_at = ? WHERE account_id = ? AND ${LIVE} RETURNING link_id`, now, accountId, now).toArray().length;
   }
 
@@ -252,6 +332,7 @@ export class ResetLinkStore {
    * Marks every live reset link `issuerId` issued cancelled at `now` (D-22, as story 1.9's D-8 does for
    * invitations): called where `InvitationStore.cancelSentBy` is, by the issuer's deactivation and
    * demotion, in their step. Answers how many, for that step's activity entry (story 1.14, spec 3b).
+   * An emailed link has no issuer, so this never cancels one.
    */
   cancelIssuedBy(issuerId: string, now: number): number {
     return this.sql.exec(`UPDATE ${PASSWORD_RESETS_TABLE} SET cancelled_at = ? WHERE issuer_id = ? AND ${LIVE} RETURNING link_id`, now, issuerId, now).toArray().length;
@@ -259,12 +340,13 @@ export class ResetLinkStore {
 
   /**
    * The live reset links at `now` of active accounts (D-11), by expiry then link id, at most `limit`,
-   * each with the account's id and current name and email, the issuer's name stored at issue and the
-   * expiry. Never the secret's hash. Read-only: the caller passes `limit + 1` to learn whether more exist.
+   * each with the account's id and current name and email, the issuer's name stored at issue (null for an
+   * emailed link) and the expiry. Never the secret's hash. Read-only: the caller passes `limit + 1` to
+   * learn whether more exist.
    */
   liveLinks(now: number, limit: number): UsersReadResetLink[] {
     return this.sql
-      .exec<{ link_id: string; account_id: string; name: string; email: string; issuer_name: string; expires_at: number }>(
+      .exec<{ link_id: string; account_id: string; name: string; email: string; issuer_name: string | null; expires_at: number }>(
         `SELECT r.link_id AS link_id, r.account_id AS account_id, u.name AS name, u.email AS email, r.issuer_name AS issuer_name,
                 r.expires_at AS expires_at
            FROM ${PASSWORD_RESETS_TABLE} r JOIN ${USERS_TABLE} u ON u.id = r.account_id
@@ -283,18 +365,24 @@ export class ResetLinkStore {
       }));
   }
 
-  /** The account's live reset link at `now`, as its detail shows it (D-19), or null; none for an inactive account. Read-only. */
+  /**
+   * The account's live reset link at `now`, as its detail shows it (D-19), or null; none for an inactive
+   * account. Of several, an administrator's before an emailed one (story 1.17, D-28), then the one that
+   * expires last, and of those that expire together the newest (the highest `rowid`). With the issuer's
+   * name at issue, null for an emailed link. Read-only.
+   */
   liveLinkOf(accountId: string, now: number): AccountResetLinkEntry | null {
     const row = this.sql
-      .exec<{ link_id: string; expires_at: number }>(
-        `SELECT r.link_id AS link_id, r.expires_at AS expires_at
+      .exec<{ link_id: string; expires_at: number; issuer_name: string | null }>(
+        `SELECT r.link_id AS link_id, r.expires_at AS expires_at, r.issuer_name AS issuer_name
            FROM ${PASSWORD_RESETS_TABLE} r JOIN ${USERS_TABLE} u ON u.id = r.account_id
-           WHERE r.account_id = ? AND ${LIVE_R} AND u.active = 1 ORDER BY r.expires_at DESC LIMIT 1`,
+           WHERE r.account_id = ? AND ${LIVE_R} AND u.active = 1
+           ORDER BY r.source = 'issued' DESC, r.expires_at DESC, r.rowid DESC LIMIT 1`,
         accountId,
         now,
       )
       .toArray()[0];
-    return row ? { linkId: row.link_id, expiresAt: new Date(row.expires_at).toISOString() } : null;
+    return row ? { linkId: row.link_id, expiresAt: new Date(row.expires_at).toISOString(), issuedBy: row.issuer_name } : null;
   }
 
   /**
@@ -306,7 +394,7 @@ export class ResetLinkStore {
       .exec<{
         link_id: string;
         account_id: string;
-        issuer_name: string;
+        issuer_name: string | null;
         expires_at: number;
         used_at: number | null;
         cancelled_at: number | null;
@@ -329,9 +417,9 @@ export class ResetLinkStore {
   }
 
   /**
-   * Reads a live reset link by its secret's hash at `now` (D-4): the issuer's name at issue, the
-   * installation's name, and the account's current email and name; refuses as `decided` does.
-   * Writes nothing and never prunes.
+   * Reads a live reset link by its secret's hash at `now` (D-4): the issuer's name at issue (null for an
+   * emailed link), the installation's name, and the account's current email and name; refuses as
+   * `decided` does. Writes nothing and never prunes.
    */
   info(secretHash: string, now: number): ResetLinkInfo {
     const link = this.decided(secretHash, now);
@@ -360,11 +448,14 @@ export class ResetLinkStore {
       // meet a live link here; were it to, it is a fault, never a silent wrong clear.
       if (link.accountId !== before.accountId || link.email !== before.email) throw new OperationRefusal("internal_error");
       const hash = parsed.passwordHash;
+      // The stored row says whether the link was emailed: that use makes no notice and leaves an unread
+      // one as it is (story 1.17, D-9).
+      const notice = link.issuerName === null ? null : [link.issuerName, decideAt];
       // The set-up offer only for an account not required (story 1.16, D-1: the rule's fragment, by its
       // flag or the installation's setting) and without two-step verification.
       this.sql.exec(
         `UPDATE ${USERS_TABLE} SET password_algorithm = ?, password_n = ?, password_r = ?, password_p = ?, password_key_length = ?,
-           password_salt = ?, password_hash = ?, reset_notice_by = ?, reset_notice_at = ?,
+           password_salt = ?, password_hash = ?,${notice ? " reset_notice_by = ?, reset_notice_at = ?," : ""}
            two_step_offer = CASE WHEN ${twoStepRequiredSql(USERS_TABLE)} OR EXISTS (SELECT 1 FROM ${TWO_STEP_TABLE} WHERE account_id = ?) THEN two_step_offer ELSE 1 END
          WHERE id = ?`,
         hash.algorithm,
@@ -374,8 +465,7 @@ export class ResetLinkStore {
         hash.keyLength,
         hash.salt,
         hash.hash,
-        link.issuerName,
-        decideAt,
+        ...(notice ?? []),
         link.accountId,
         link.accountId,
       );
@@ -386,15 +476,15 @@ export class ResetLinkStore {
       this.signIn.setMarkerFloor(link.accountId, decideAt);
       // Story 1.14 (spec 3; D-2, D-5, D-6): the use, in its step at its deciding time: the link's
       // holder acting (not known to be the account's owner), the account as the link row names it, the
-      // issuer's name stored at issue and the network address. A refusal above wrote nothing; an append
-      // that throws rolls the whole use back.
+      // issuer's name stored at issue, or that the link was emailed, and the network address. A refusal
+      // above wrote nothing; an append that throws rolls the whole use back.
       this.activityLog.append(
         {
           kind: "password_reset",
           actor: { kind: "link_holder" },
           subject: { id: link.accountId, name: link.name, email: link.email },
           networkAddress: parsed.address ?? UNKNOWN_ADDRESS,
-          detail: { issuerName: link.issuerName },
+          detail: link.issuerName === null ? { emailed: true } : { issuerName: link.issuerName },
         },
         decideAt,
       );

@@ -384,6 +384,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   update (2026-12-01, story 1.8 spec, draft, deferred-intake.md row 44): taken by story 1.8 (constraint): no spec changes `playwright.config.mjs` or `serve.mjs`; spec 7 runs its browser files alone on the machine.
   update (2026-12-09, story 1.13's pull request 25 review round 1): the same failure in CI. In `browser (chromium, shard 1 of 5)` on `549bb46`, `browser-tests/invitation.spec.mjs` "a malformed fragment says the link no longer works without asking the server" (line 392) failed: its trace shows Chromium's request for `/assets/account-*.css` failing with `net::ERR_TOO_MANY_RETRIES` while the local server logged its usual `CertificateUnknown` handshake lines, so the invitation page showed "The invitation page could not be loaded" and 18 tests after it did not run. The same test passed in WebKit in CI and alone locally. Not caused by story 1.13: its changes leave the `/invite` path's handling as it was (`carriesSecret` is the old `isLinkPath` for that path) and the test's wait is not at fault (the page had already shown its load failure). Unlike the recovery, projects, project and administration pages, the invitation and reset pages have no one-time retry of their code (`loadPage` in `main.jsx`); giving them one would let this pass; proposed to the orchestrator in this round's report, and until it rules, that fix belongs with this entry. Owner unchanged, story 10.1.
   update (2026-12-11, story 1.20 spec, frozen, deferred-intake.md row I1): taken in part by spec 2, D-11 ruled (a), Claude, accepted on Kevin's instruction, 2026-12-11: the computed-style capture fails at once, naming the file, when a same-origin `/assets/*.css` request fails or is answered other than 200 or 304, so a failed load cannot pass or fail as a style difference. The machine limit itself is unchanged. Owner unchanged, story 10.1.
+  update (2026-12-18, story 1.17's pull request 34, round 2): the cause of `net::ERR_TOO_MANY_RETRIES` found, and removed for Chromium. Chromium refused the servers' self-signed certificate on each new connection and asked again (`ignoreHTTPSErrors`): about 20 refused handshakes for a page load, 39 to 58 in the four failing loads counted (three local, one in CI); in the local ones the trace shows one request for a stylesheet running out of tries, and the CI trace was not read. `playwright.config.mjs` now starts Chromium with `--ignore-certificate-errors`: no refused handshake in 70 page loads or in the runs after it. `net::ERR_NO_BUFFER_SPACE` (Windows) was seen once more before the change; fewer connections should make it rarer, not shown. WebKit is unchanged and still logs its handshake lines. The explanation in `style-capture.spec.mjs` (idle connections the server closed) was never measured, and these counts point to the certificate instead; its retry is left. Open for story 10.1: `net::ERR_NO_BUFFER_SPACE`, and the degrading back-to-back runs.
 
 - source_spec: `_bmad-output/specs/spec-story-1-5-two-step-verification/stories/2-two-step-storage-and-account-actions.md` (Review Triage Log row 17)
   summary: Two Workers with different keys racing on an installation's first encryption.
@@ -1259,7 +1260,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/specs/spec-story-1-15-settings-installation-sign-in-and-maps/decisions.md` (D-4, D-9, D-17)
   summary: Story 1.17's Email group joins Settings as a fourth group with its own version and save; an HTTP email service key or SMTP password is a `settings_secrets` row, encrypted and shown by its last 4 characters; emailed links use the public address stored by story 1.15 (normalised origin, `https:` for a changed address), never a request header (CA-57).
   owner: story 1.17.
-  Status: open, deferred (2026-12-10; D-4, D-9 and D-17 ruled (a), D-4 and D-9 by Kevin; D-17 Claude, accepted on Kevin's instruction).
+  update (2026-12-18, story 1.17 whole-story review's fix round; Claude, accepted on Kevin's instruction): met by story 1.17's builds 1, 4 and 6 (`evidence.md`, rows 1, 2, 7 and 22). The SMTP password is story 1.18's, under story 1.17's line on the sender interface.
+  Status: closed (2026-12-18; Claude, accepted on Kevin's instruction).
 
 ## Deferred from: story 1.20 spec, frozen (2026-12-11)
 
@@ -1374,7 +1376,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 
 - source_spec: `_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/stories/11-whole-story-review-fixes.md` (review D5)
   summary: A late copy result can overwrite a newer one: neither `InvitePanel.jsx`'s copy handler nor `ResetLinkPanel.jsx`'s `copyLink` guards against a stale attempt, so pressing Copy link twice can let the first `writeText`, settling after the second, show its result (Copied, or a failure that refocuses the field) over the newer one. `TwoStepSetup`'s `useCopy` keeps an attempt counter; the two panels should do the same. There since before story 1.21 (the story moved the clipboard call into `copyText` and kept the race).
-  owner: the next story that changes the invite panel or the reset link panel.
+  owner: the next story that changes the reset link panel.
+  update (2026-12-18, story 1.17 whole-story review's fix round; Claude, accepted on Kevin's instruction): met for `InvitePanel.jsx` by story 1.17's build 9; open for `ResetLinkPanel.jsx` alone.
   Status: open, deferred (2026-12-13; low, pre-existing; Claude, accepted on Kevin's instruction).
 
 - source_spec: `_bmad-output/specs/spec-story-1-21-shared-classes-and-components-for-the-app-s-screens/stories/11-whole-story-review-fixes.md` (review G6)
@@ -1496,3 +1499,171 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The shared test helper `refusalOf` (site-studio/server-tests/signin-helpers.ts) searches a refusal for entered values with `toContain`, so when that check fails the message prints the raw reply and the value it found. The values are throwaway ones made by the tests. The settings save test no longer relies on it; other server tests do. Use `includes` and name the value by its place, with the next change to that file.
   owner: none named.
   Status: open, deferred (2026-12-17; low; Claude, accepted on Kevin's instruction, 2026-12-17).
+
+## Deferred from: story 1.17 spec (2026-12-17)
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/decisions.md` (D-1, D-9, D-13; deferred-intake.md, row 1260)
+  summary: update to the entry at row 1260 of this file (story 1.15's hand-off of the Email group): taken by story 1.17 builds 1, 4 and 6: a fourth group with its own version and save, its key a `settings_secrets` row (`email_service_key`), and links built on the stored public address. The SMTP password goes to story 1.18.
+  owner: story 1.17.
+  Status: closed, met by builds 1, 4 and 6 (2026-12-18; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/decisions.md` (D-2, D-3, D-20; limit 1)
+  summary: Story 1.17 leaves one sender interface in `server/email/sender.ts` (a message in; accepted, refused with a status, or unconfirmed out) and a service list in `shared/email.ts`. SMTP is a second sender with its own fields, its own 10-second and 30-second limits (CA-42) and a private-network deployment setting, which story 1.17 does not add: its requests reach public addresses only. What an SMTP error may show follows story 1.17's D-3.
+  owner: story 1.18.
+  Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/decisions.md` (D-20; limit 10)
+  summary: Story 1.17 adds the administrator-only routes `settingsEmail`, `settingsEmailTest` and `invitationEmail`, untested with tokens (none exists yet): story 1.19 shows each refuses every token. `passwordForgot` is public and ignores one (CG-22). Extends the entries at rows 1000 and 1229 of this file.
+  owner: story 1.19.
+  Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/decisions.md` (D-4)
+  summary: The installation object's email job reads the deployment key from its own `env` (D-4 amends story 1.5's D-22 for that job alone). Story 2.23's self-hosted key file must reach the object as well as the Worker.
+  owner: story 2.23.
+  Status: open, deferred (2026-12-17; D-4 Kevin's).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/decisions.md` (D-6; limit 6)
+  summary: The limit of 10 "Forgot password" requests an hour from one network address relies on a trustworthy client address, as the sign-in limit does (the entry at row 181 of this file): an unknown address has no address limit, and self-hosted a visitor can choose the address they are counted under.
+  owner: stories 2.21 and 2.22.
+  Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/decisions.md` (D-20; SPEC.md, Access and restore)
+  summary: A revision restore leaves the email settings, waiting messages, counts and reset links unchanged (standing rule 9). No revision restore exists yet; story 4.2 tests it.
+  owner: story 4.2.
+  Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/decisions.md` (D-20; SPEC.md, Access and restore)
+  summary: The email settings and the service key's ciphertext are part of the installation's backup. Recovering the whole installation does not restore waiting messages or the hour's counts, and cancels restored reset links.
+  owner: stories 8.1 (backup) and 8.7 (recovery).
+  Status: open, deferred (2026-12-17; owner named 2026-12-18; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/decisions.md` (D-4, D-20)
+  summary: The `email` alarm kind is ordinary background work under AD-20: while an update's record exists it does nothing but set its alarm again. Rows older than 15 minutes are then dropped, so an update loses any "Forgot password" request made just before it. A call from another release that stops the object during an administrator's send must not repeat the send (the `call.ts` option of story 1.17 build 2).
+  owner: Epic 9 (story 9.3).
+  Status: open, deferred (2026-12-17; D-4 Kevin's, D-20 Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/decisions.md` (deferred-intake.md, row 1375)
+  summary: update to the entry at row 1375 of this file (a late copy result can overwrite a newer one): taken by story 1.17 build 9 for `InvitePanel.jsx` only. `ResetLinkPanel.jsx` is unchanged by story 1.17 and stays with that entry's owner.
+  owner: story 1.17 (the invite panel).
+  Status: closed, met by build 9 for the invite panel; the entry at row 1375 stays open for `ResetLinkPanel.jsx` (2026-12-18; Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.17 build 1 (2026-12-17)
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/1-email-settings-in-the-store.md` (review findings B1, E1)
+  summary: An installation rolled back from a build with a third email service would hold a service name the older build does not know. The whole settings read would then fail, and so would turning email off. Read an unknown service as a defined state, or state the limit. Not reachable until a third service exists.
+  owner: story 1.18.
+  Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.17 build 2 (2026-12-17)
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/2-sending-and-the-test-message.md` (review findings E8, A-W3)
+  summary: The count of messages and the limit notes trust the machine's clock. Rows written while it ran ahead keep counting after it is corrected, so 100 of them hold email back until that time passes. Ignore rows dated in the future, or state the limit. Not tested.
+  update (2026-12-18, story 1.17 whole-story review's fix round; Claude, accepted on Kevin's instruction): see also the whole-story review's finding 23 below, the same clock and the waiting rows. The cap of 200 new requests (D-29) already ignores requests dated ahead.
+  owner: story 2.26.
+  Status: open, deferred (2026-12-17; moved from Epic 2 2026-12-18; Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.17 build 3 (2026-12-17)
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/3-emailed-reset-links.md` (review finding A1)
+  summary: Reset links, an administrator's included, trust the machine's clock. Set back, it lengthens a live link's life, and an expired link that a cancel skipped works again until it is pruned. Marking expired, unused rows cancelled as well would close the second. Not tested.
+  owner: story 2.26, beside build 2's line on the clock.
+  Status: open, deferred (2026-12-17; moved from Epic 2 2026-12-18; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/3-emailed-reset-links.md` (review finding B8)
+  summary: The order of `password_resets` rows (`rowid`) decides which reset link is newer, so a copy or restore of the table must insert its rows in that order.
+  owner: story 8.7.
+  Status: open, deferred (2026-12-17; owner named 2026-12-18; Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.17 build 6 (2026-12-17)
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/6-emailing-an-invitation-and-the-owners-notice.md` (review finding 7)
+  summary: The owner's notice and its Activity entries (`reset_notice_not_sent`, a notice's `email_limit_reached`) record the issuer with `via: null`. When a token can issue a reset link, store the issuer's `via` on the waiting row so these entries keep the agent's mark (FR-74).
+  owner: story 1.19.
+  Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.17 build 7 (2026-12-18)
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/7-the-email-group-on-the-settings-page.md` (review finding 9)
+  summary: Settings' key fields (the map key and the email service key) are password fields in a submitted form, so a browser may offer to save the key in its password manager; the Email group's sender field gives it a username to pair. A fix (no real form submission, or a text field masked by CSS) changes both groups. Not observed in a real browser.
+  update (2026-12-18, story 1.17 whole-story review's fix round; Claude, accepted on Kevin's instruction): placed with story 1.18, which adds an SMTP user name and password to the same group, so that one fix covers all three fields; look at it in real browsers first. The harm is a key kept in the administrator's own password manager.
+  owner: story 1.18.
+  Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/7-the-email-group-on-the-settings-page.md` (review finding 10)
+  summary: A failed browser test's Playwright trace and report (kept on failure, uploaded by CI for 14 days) hold the generated test keys typed into Settings' key fields. The keys are made for the run and reach only the stand-in on the same machine; `settings.spec.mjs` does the same with the map key.
+  update (2026-12-18, story 1.17 whole-story review's fix round; Claude, accepted on Kevin's instruction): merged with build 8's line below: the trace and call log also hold the generated new password typed on the reset page and the emailed reset link.
+  owner: story 10.1, which holds the test harness rows.
+  Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.17 build 8 (2026-12-18)
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/8-forgot-password-on-the-sign-in-and-reset-pages.md` (review finding 21)
+  summary: A failed browser test's Playwright trace and call log (kept on failure, uploaded by CI) hold the generated new password typed on the reset page and the emailed reset link, secret included, passed to `page.goto`. The values are made for the run and reach only the local test servers; `reset-page.spec.mjs` already does the same, and build 7's line covers the test keys.
+  owner: story 10.1, under build 7's line above.
+  Status: closed, merged into build 7's line (2026-12-18; Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.17 build 10 (2026-12-18)
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/10-evidence.md` (first server run, 2026-12-18)
+  summary: `server-tests/email-job.test.ts` can fail under the full run when a connection to the local stand-in is lost; its set-up does not check that the test message was accepted, so a lost one shows up later as an unrelated failure. 2 of 1,744 failed once ("Network connection lost"; a missing link with last failure `unconfirmed`), then the file passed three times alone and the full run twice. The second failure's cause is inferred. Asserting `accepted` in `worldOf` would settle it if it recurs.
+  update (2026-12-18, story 1.17 whole-story review's fix round; Claude, accepted on Kevin's instruction): every set-up the review named now expects its test message to be accepted (`testMessageAccepted` in `server-tests/email-helpers.ts`; `email-send.test.ts` tests the message itself), and the test's own control call to the stand-in is tried once more when its `fetch` throws. Nothing the product sends is repeated. Why the connection was lost is still not known.
+  owner: story 1.17.
+  Status: closed, fixed (2026-12-18; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/10-evidence.md` (decision 1)
+  summary: Self-hosted sending has no standing check. `smoke.mjs` cannot name the stand-in (`tests/outgoing-requests.test.mjs`, D-18), so the email job under the self-hosted runtime was shown once by a script outside the repository (`evidence.md`, C7). A standing check would have to live outside `deploy/`.
+  update (2026-12-18, story 1.17 whole-story review's fix round; Claude, accepted on Kevin's instruction): placed with story 1.18, which sends under the self-hosted configuration against a test mail server and needs the same harness (a script under `server-tests/` that adds the stand-in binding to a temporary copy of `config.capnp`), then one of story 2.24's named cases. Until then limit 27 of story 1.17's `decisions.md`.
+  owner: story 1.18, then story 2.24.
+  Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction).
+
+## Deferred from: story 1.17 whole-story review (2026-12-18)
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/review-whole-story.md` (fix round, F1)
+  summary: The 100 messages an hour can tell whether an email has an account. Only a request for an active account uses a place, so a person with an account of their own who knows about 33 other accounts' emails can fill the hour but for one place, ask for an email X, then ask for their own: their message comes only if X has no account. Older than the fix round; limit 5 records only the dropped request. Either accept it in words (limit 5) or charge "Forgot password" for every admitted request from a budget of its own, which strangers could then use up.
+  owner: story 1.17 (limit 5).
+  Status: closed, accepted as a limit by the product owner, 2026-12-18 (limit 5 widened).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/review-whole-story.md` (fix round, F2)
+  summary: Limit 14 understates what one's own messages tell. While a known email's message is being sent the job waits, so two requests of one's own, timed around it, are answered by one message instead of two. Read from the code, not measured. Either reword limit 14 or also remove the fixed second between runs, which narrows the window without closing it.
+  owner: story 1.17 (limit 14).
+  Status: closed, accepted as a limit by the product owner, 2026-12-18 (limit 14 widened).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/review-whole-story.md` (finding 23)
+  summary: If the machine's clock is set back, waiting "Forgot password" rows and owners' notices dated ahead go out late, once the clock reaches their due time, and the rule that drops a row at 15 minutes counts from their later date. Beside build 2's line (counted messages keep counting) and build 3's (links). Not tested.
+  owner: story 2.26.
+  Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/review-whole-story.md` (finding 25)
+  summary: "Email it"'s status line in the invite panel is hidden with `display:none` while empty, so a screen reader may miss its first message, which is the only sign of the result since focus stays on the button. Extends the entry at row 404 of this file. No screen reader was used.
+  owner: story 3.4.
+  Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/review-whole-story.md` (finding 26)
+  summary: The service key's rule (20 to 200 characters, the pattern, the trim) and its sentence repeat the map key's. Story 1.18 adds a third secret to Settings: write the shared part once then.
+  owner: story 1.18.
+  Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/review-whole-story.md` (finding 27)
+  summary: The invite panel keeps its own list of send outcomes and its own 25-second limit (`src/admin/invitationClient.js`) beside the shared list and Settings' value, so a new outcome would read "there was no answer" there. Story 1.18 adds the second sender.
+  owner: story 1.18.
+  Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/11-pull-request-34-round-1.md` (B1, V6)
+  summary: On the Settings page a read that started before a Reload, or before a later read of the same group, can still overwrite what that showed.
+  evidence: `read` in `src/admin/SettingsPage.jsx` compares versions only after a save or a test, and `reload` raises no count. The next save is then refused as changed, and Reload answers it. Found by reading; not reproduced. Older than the round.
+  Status: open, deferred (2026-12-18; Claude).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/11-pull-request-34-round-1.md` (V5)
+  summary: On the Settings page a read still on its way removes the line of a test message refused for the limit, not answered, or sent with an old version.
+  evidence: these answers raise no count, so `read` replaces the Email group and its line. It needs a test sent while the read after signing in again is on its way. Found by reading; not reproduced. Older than the round.
+  Status: closed (2026-12-18; pull request 34, round 2, CodeRabbit's finding): reproduced and fixed. Every test answer is counted, so such a read keeps the line and gives the group only its newer state; a newer version still replaces the group. Browser test in `browser-tests/email.spec.mjs`.
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/12-pull-request-34-round-2.md` (review 1, 2)
+  summary: On the Settings page a read that arrives while a test message is still on its way, or after something was typed in the Email group, leaves the group's state as it was, though the read's may be newer.
+  evidence: `read` in `src/admin/SettingsPage.jsx` keeps such a group whole on a merge; taking the state alone when the versions are equal would do. The next read or Reload corrects it. Found by reading; not reproduced. Older than the round.
+  Status: open, deferred (2026-12-18; Claude).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/12-pull-request-34-round-2.md` (review 3)
+  summary: On the Settings page a read still on its way can remove the line of a save that was refused, stale or not answered, with its Reload: the fault round 2 fixed for tests.
+  evidence: `savedCount` is raised only by a save answered `saved`. It needs a save of a key alone (its field is emptied on sending, so nothing counts as entered) while the read after signing in again is on its way. Found by reading; not reproduced. Older than the round.
+  Status: open, deferred (2026-12-18; Claude).

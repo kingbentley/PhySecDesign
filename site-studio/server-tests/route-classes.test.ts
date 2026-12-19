@@ -49,6 +49,8 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   resetLinkUse: "public",
   adminRecoveryRead: "public",
   adminRecoveryUse: "public",
+  // Story 1.17, spec 5 (D-5): "Forgot password".
+  passwordForgot: "public",
   sessionUse: "personOnly",
   account: "personOnly",
   twoStepState: "personOnly",
@@ -87,6 +89,8 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   accountResetLink: "administratorOnly",
   accountResetLinkCancel: "administratorOnly",
   invitationCancel: "administratorOnly",
+  // Story 1.17, spec 6 (D-10): emailing an invitation.
+  invitationEmail: "administratorOnly",
   // Story 1.11, spec 3 (D-13, D-15): the two-step reset and the requirement.
   accountTwoStepReset: "administratorOnly",
   accountTwoStepRequire: "administratorOnly",
@@ -100,6 +104,10 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   settingsSignIn: "administratorOnly",
   // Story 1.15, spec 5 (D-2): the Maps group's save.
   settingsMaps: "administratorOnly",
+  // Story 1.17, spec 1 (D-13): the Email group's save.
+  settingsEmail: "administratorOnly",
+  // Story 1.17, spec 2: the test message.
+  settingsEmailTest: "administratorOnly",
 };
 
 /** The input keys that would name an actor (criterion 17): the actor comes only from the gate (D-8). */
@@ -183,7 +191,7 @@ describe("the route classes (story 1.8, D-3)", () => {
   });
 
   it("keep sign-out, the session read, the pre-session routes and the second step public (deferred-intake row 28)", () => {
-    for (const id of ["signOut", "session", "signIn", "secondStep", "acceptInvite", "invitationRead", "resetLinkRead", "resetLinkUse", "adminRecoveryRead", "adminRecoveryUse", "setup", "status", "setupState", "deploymentKeyState"] as const) {
+    for (const id of ["signOut", "session", "signIn", "secondStep", "acceptInvite", "invitationRead", "resetLinkRead", "resetLinkUse", "adminRecoveryRead", "adminRecoveryUse", "passwordForgot", "setup", "status", "setupState", "deploymentKeyState"] as const) {
       expect(ROUTES[id].class, id).toBe("public");
     }
   });
@@ -216,12 +224,18 @@ describe("the route classes (story 1.8, D-3)", () => {
       "accountTwoStepReset",
       // Story 1.11 (D-10): cancelling an invitation is bound to the page's account.
       "invitationCancel",
+      // Story 1.17, spec 6 (D-10): emailing an invitation is bound to the page's account.
+      "invitationEmail",
       // Story 1.10 (D-6): the invite is bound to the page's account.
       "invite",
       "projectCreate",
       "projectMemberAdd",
       "projectMemberRemove",
       "projectMemberRole",
+      // Story 1.17, spec 1 (D-13): the Email group's save is bound to the page's account.
+      "settingsEmail",
+      // Story 1.17, spec 2: the test message is bound to the page's account.
+      "settingsEmailTest",
       // Story 1.15, spec 2 (D-2): the Installation group's save is bound to the page's account.
       "settingsInstallation",
       // Story 1.15, spec 5 (D-2): the Maps group's save is bound to the page's account.

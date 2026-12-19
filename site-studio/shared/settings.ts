@@ -1,5 +1,17 @@
 import { z } from "zod";
 import { accountIdField } from "./accounts";
+import {
+  EMAIL_SEND_OUTCOMES,
+  EMAIL_SERVICE_NAMES,
+  EMAIL_SERVICE_WORDS_MAX,
+  emailFailure,
+  emailSenderField,
+  emailSenderValue,
+  emailServiceField,
+  emailServiceKeyField,
+  type EmailService,
+  type EmailServiceChoice,
+} from "./email";
 import { INVITATION_TTL_MS } from "./invitation";
 import { characterCount, INSTALLATION_NAME_MAX, installationNameField } from "./setup";
 import { IDLE_LIMIT_MS } from "./signin";
@@ -22,12 +34,21 @@ import { IDLE_LIMIT_MS } from "./signin";
 //   back; the strict rule (`https:`, or `http:` on a loopback host) applies to a changed address, in
 //   the save's step (spec 2) and on the page (spec 6).
 
-/** The settings an administrator changes, as the log's `setting_changed` names them (D-11; story 1.16's D-11 adds the last). */
-export const SETTING_NAMES = ["installation_name", "public_address", "session_idle_minutes", "invitation_days", "standard_users_create", "require_two_step"] as const;
+/** The settings an administrator changes, as the log's `setting_changed` names them (D-11; story 1.16's D-11 adds `require_two_step`, story 1.17's D-15 the last two). */
+export const SETTING_NAMES = [
+  "installation_name",
+  "public_address",
+  "session_idle_minutes",
+  "invitation_days",
+  "standard_users_create",
+  "require_two_step",
+  "email_service",
+  "email_sender",
+] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
-/** The secrets saved in settings (D-9): one, the Google Maps key. A story that adds a keyed provider adds its own. */
-export const SECRET_SETTING_NAMES = ["google_maps_key"] as const;
+/** The secrets saved in settings: the Google Maps key (D-9) and the email service's key (story 1.17). A story that adds a keyed provider adds its own. */
+export const SECRET_SETTING_NAMES = ["google_maps_key", "email_service_key"] as const;
 export type SecretSettingName = (typeof SECRET_SETTING_NAMES)[number];
 
 /** Each setting's name in the log's Detail (`wording.md`, Activity). */
@@ -38,6 +59,14 @@ export const SETTING_LABELS: Record<SettingName, string> = {
   invitation_days: "Invitation life",
   standard_users_create: "Project creation by standard users",
   require_two_step: "Two-step verification for everyone",
+  email_service: "Email service",
+  email_sender: "Sender address",
+};
+
+/** Each secret's name in the log's Detail (`wording.md`, Activity). */
+export const SECRET_SETTING_LABELS: Record<SecretSettingName, string> = {
+  google_maps_key: "Google Maps key",
+  email_service_key: "Email service key",
 };
 
 /** The session period with no saved setting: `IDLE_LIMIT_MS` in minutes, 1,440 (D-1). */
@@ -237,6 +266,24 @@ export const mapsGroupReply = z.object({ version: settingsVersionField, googleMa
 export type MapsGroup = z.infer<typeof mapsGroupReply>;
 
 /**
+ * The Email group as stored (story 1.17; D-3, D-11): its version, the service or off, the sender, the
+ * key's state, whether email is working (a test message accepted since the group last changed), when a
+ * message was last accepted, and the last failure. Never the key, its ciphertext or the service's words.
+ */
+export const emailGroupReply = z
+  .object({
+    version: settingsVersionField,
+    service: emailServiceField,
+    sender: emailSenderValue,
+    key: savedSecretState.nullable(),
+    working: z.boolean(),
+    lastAcceptedAt: z.iso.datetime().nullable(),
+    lastFailure: z.object({ at: z.iso.datetime(), failure: emailFailure }).strict().nullable(),
+  })
+  .strict();
+export type EmailGroup = z.infer<typeof emailGroupReply>;
+
+/**
  * The settings read's reply (D-2, D-10): each group's values and version; each secret null or its
  * state, never the key or its ciphertext.
  */
@@ -245,6 +292,7 @@ export const settingsReadReply = z
     installation: installationGroupReply,
     signIn: signInGroupReply,
     maps: mapsGroupReply,
+    email: emailGroupReply,
   })
   .strict();
 export type SettingsReadReply = z.infer<typeof settingsReadReply>;
@@ -257,9 +305,11 @@ export interface SettingValues {
   invitation_days: number;
   standard_users_create: boolean;
   require_two_step: boolean;
+  email_service: EmailServiceChoice;
+  email_sender: string | null;
 }
 
-/** A setting's value in `wording.md`'s words: a name or address as it is, a ‹duration›, "‹n› days", Allowed or Not allowed, Required or Not required. */
+/** A setting's value in `wording.md`'s words: a name or address as it is, a ‹duration›, "‹n› days", Allowed or Not allowed, Required or Not required, a service's name or Off, None for no sender. */
 export function settingValueWords<S extends SettingName>(setting: S, value: SettingValues[S]): string {
   switch (setting) {
     case "session_idle_minutes":
@@ -270,6 +320,10 @@ export function settingValueWords<S extends SettingName>(setting: S, value: Sett
       return value ? "Allowed" : "Not allowed";
     case "require_two_step":
       return value ? "Required" : "Not required";
+    case "email_service":
+      return EMAIL_SERVICE_NAMES[value as EmailServiceChoice];
+    case "email_sender":
+      return (value as string | null) ?? "None";
     default:
       return value as string;
   }
@@ -287,6 +341,8 @@ export const settingChangeReply = z.discriminatedUnion("setting", [
   settingChangeOf("invitation_days", invitationDaysField),
   settingChangeOf("standard_users_create", standardUsersCreateField),
   settingChangeOf("require_two_step", requireTwoStepField),
+  settingChangeOf("email_service", emailServiceField),
+  settingChangeOf("email_sender", emailSenderValue),
 ]);
 export type SettingChange = z.infer<typeof settingChangeReply>;
 
@@ -328,16 +384,23 @@ export const settingsSignInInput = z
 export const settingsSignInReply = z.object({ signIn: signInGroupReply, changes: z.array(settingChangeReply).max(4) }).strict();
 export type SettingsSignInReply = z.infer<typeof settingsSignInReply>;
 
-/** What a Maps save did to a secret (D-9, D-11): the page's status line and the log's detail name only this. */
+/** What a save did to a secret (D-9, D-11): the page's status line and the log's detail name only this. */
 export const SECRET_CHANGES = ["saved", "replaced", "removed"] as const;
 export type SecretChange = (typeof SECRET_CHANGES)[number];
 
-/** The associated data a saved secret is encrypted with (D-9): the setting's own name, so a ciphertext cannot stand in for another value. */
-export function secretAssociatedData(name: SecretSettingName): string {
-  return `settings:${name}`;
+/**
+ * The associated data a saved secret is encrypted with (D-9): the setting's own name, so a ciphertext
+ * cannot stand in for another value. The email key's also names its service (story 1.17, spec 1), so one
+ * service's key never decrypts as the other's; it cannot be made without one. The service is the checked
+ * input's when a key is saved and the stored group's when it is read.
+ */
+export function secretAssociatedData(name: "google_maps_key"): string;
+export function secretAssociatedData(name: "email_service_key", service: EmailService): string;
+export function secretAssociatedData(name: SecretSettingName, service?: EmailService): string {
+  return name === "email_service_key" ? `settings:${name}:${service}` : `settings:${name}`;
 }
 
-/** A secret's change as a Maps save answers it (D-2, D-14): the secret and what was done, nothing of the key. */
+/** A secret's change as a save answers it (D-2, D-14): the secret and what was done, nothing of the key. */
 export const secretChangeReply = z.object({ setting: z.enum(SECRET_SETTING_NAMES), change: z.enum(SECRET_CHANGES) }).strict();
 export type SecretSettingChange = z.infer<typeof secretChangeReply>;
 
@@ -356,3 +419,50 @@ export const settingsMapsInput = z
  */
 export const settingsMapsReply = z.object({ maps: mapsGroupReply, changes: z.array(secretChangeReply).max(1) }).strict();
 export type SettingsMapsReply = z.infer<typeof settingsMapsReply>;
+
+/**
+ * The Email save's input (story 1.17, spec 1; D-1, D-2, D-13): the page's account, the version the page
+ * read, and off alone, or a service with its sender and, unless the saved key is to be kept, its key. A
+ * sender or a key sent with off is refused rather than dropped. One object, not a union, so the route's
+ * declaration sees the `accountId` it binds.
+ */
+export const settingsEmailInput = z
+  .object({
+    accountId: accountIdField,
+    version: settingsVersionField,
+    service: emailServiceField,
+    sender: emailSenderField.optional(),
+    key: emailServiceKeyField.optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    const off = value.service === "off";
+    if (off !== (value.sender === undefined)) context.addIssue({ code: "custom", path: ["sender"] });
+    if (off && value.key !== undefined) context.addIssue({ code: "custom", path: ["key"] });
+  });
+
+/** The Email save's reply (story 1.17, spec 1): the group as stored and what changed: the service, the sender, then the key. */
+export const settingsEmailReply = z
+  .object({ email: emailGroupReply, changes: z.array(z.union([settingChangeReply, secretChangeReply])).max(3) })
+  .strict();
+export type SettingsEmailReply = z.infer<typeof settingsEmailReply>;
+
+/** The test message's input (story 1.17, spec 2): the page's account and the version the page read. No recipient is ever taken. */
+export const settingsEmailTestInput = z.object({ accountId: accountIdField, version: settingsVersionField }).strict();
+
+/**
+ * The test message's reply (story 1.17, spec 2; D-3): the outcome; the service's status, null when none was
+ * received; the service's own words, cleaned, for a refusal that had some; the administrator's email it
+ * went to; and the group as stored after the outcome was recorded. When the installation object stopped
+ * during the send, only the outcome (`unconfirmed`) is known and the rest is null.
+ */
+export const settingsEmailTestReply = z
+  .object({
+    outcome: z.enum(EMAIL_SEND_OUTCOMES),
+    status: z.number().int().nullable(),
+    words: z.string().refine((value) => characterCount(value) <= EMAIL_SERVICE_WORDS_MAX).nullable(),
+    recipient: z.string().nullable(),
+    email: emailGroupReply.nullable(),
+  })
+  .strict();
+export type SettingsEmailTestReply = z.infer<typeof settingsEmailTestReply>;

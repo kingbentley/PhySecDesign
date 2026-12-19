@@ -248,6 +248,50 @@ export function createSecondStepRun(fetcher = fetch, { timeoutMs = SIGN_IN_TIMEO
   };
 }
 
+const FORGOT_URL = '/api/v1/password/forgot';
+
+/** "Forgot password" (story 1.17, spec 8; S-26): every line the page shows, from wording.md word for word. */
+export const FORGOT_MESSAGES = {
+  control: 'Forgot password',
+  withoutEmail: REFUSALS.password_reset_email_off.message,
+  heading: 'Reset your password',
+  lead: 'Enter your email. If it has an account here, we will send a link to set a new password.',
+  field: 'Email',
+  send: 'Send reset link',
+  sending: 'Sending…',
+  reply: 'If that email has an account here, a message with a reset link is on its way. The link works for 1 hour. If nothing arrives in a few minutes, check your spam folder or ask an administrator.',
+  failed: 'We could not send that request. Check the connection and try again.',
+  back: 'Back to sign in',
+};
+
+/**
+ * Maps the "Forgot password" reply to what the page shows (D-5, D-16): `{ kind: 'sent' }` for the one
+ * reply `{}`, whatever the email; `{ kind: 'off' }` when email is not working
+ * (`password_reset_email_off`); `{ kind: 'field', field: 'email' }` when the email was not accepted;
+ * and `{ kind: 'failed' }` for anything else, so nothing tells a limit, a fault or an update apart.
+ */
+export function passwordForgotOutcome(status, body) {
+  if (status >= 200 && status < 300) {
+    const isEmpty = body && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === 0;
+    return isEmpty ? { kind: 'sent' } : { kind: 'failed' };
+  }
+  const error = body?.error ?? {};
+  if (error.code === 'password_reset_email_off') return { kind: 'off' };
+  if (error.code === 'invalid_input' && error.field === 'email') return { kind: 'field', field: 'email' };
+  return { kind: 'failed' };
+}
+
+/**
+ * Sends the "Forgot password" request `{ email }`; resolves as `passwordForgotOutcome` does, or to
+ * `{ kind: 'failed' }` when there is no answer within the deadline. It changes no session, so the page
+ * does not count it as a sign-in in flight.
+ */
+export async function requestPasswordReset(input, fetcher = fetch, { timeoutMs = SIGN_IN_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
+  const reply = await postJson(fetcher, FORGOT_URL, JSON.stringify({ email: input.email }), { timeoutMs, loadHeaders });
+  if (reply === NO_ANSWER) return { kind: 'failed' };
+  return passwordForgotOutcome(reply.status, reply.body);
+}
+
 /**
  * Sends the sign-out request; resolves to true only when the server confirmed it, and to false
  * when there is no answer within the deadline (the page then stays signed in and says so).

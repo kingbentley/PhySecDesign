@@ -85,12 +85,14 @@ function readAgainFocus(section) {
  * For a change that raises no version (Issue, Cancel, two-step Reset; D-3), a check of whether a
  * person read shows the state the change asked for: a waiting link other than the one `person` had
  * (Issue), no waiting link with the cancelled id (Cancel), two-step off (Reset). Null for the other
- * changes, whose version tells (whole-story review, finding 15).
+ * changes, whose version tells (whole-story review, finding 15). Story 1.17 (D-28): only a link an
+ * administrator issued shows an Issue was done; an emailed link (`issuedBy` null), which the person can
+ * ask for meanwhile, never does.
  */
 function landedCheck(change, person, extra) {
   if (change === 'resetLink') {
     const before = person.resetLink?.linkId ?? null;
-    return (read) => Boolean(read.resetLink) && read.resetLink.linkId !== before;
+    return (read) => Boolean(read.resetLink) && typeof read.resetLink.issuedBy === 'string' && read.resetLink.linkId !== before;
   }
   if (change === 'resetLinkCancel') return (read) => read.resetLink?.linkId !== extra.linkId;
   if (change === 'twoStepReset') return (read) => !read.twoStep;

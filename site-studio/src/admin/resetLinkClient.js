@@ -48,14 +48,16 @@ function linkRefusal(error) {
 
 /**
  * Maps a reset link read's reply to what the page shows. Returns one of
- * `{ kind: 'link', link }` (`{ issuerName, installationName, email, name }`),
+ * `{ kind: 'link', link }` (`{ issuerName, installationName, email, name }`; a null `issuerName` is an
+ * emailed link's, story 1.17, D-9),
  * `{ kind: 'refused', message }` (a used, expired, unknown, malformed or cancelled link, D-8: the
  * message's first sentence as the heading, the rest below), `{ kind: 'updating' }` or
  * `{ kind: 'unknown' }` (the link could not be checked).
  */
 export function resetReadOutcome(status, body) {
   if (status >= 200 && status < 300) {
-    if (isObject(body) && ['issuerName', 'installationName', 'email', 'name'].every((key) => typeof body[key] === 'string')) {
+    if (isObject(body) && (body.issuerName === null || typeof body.issuerName === 'string')
+      && ['installationName', 'email', 'name'].every((key) => typeof body[key] === 'string')) {
       const { issuerName, installationName, email, name } = body;
       return { kind: 'link', link: { issuerName, installationName, email, name } };
     }

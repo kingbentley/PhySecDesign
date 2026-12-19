@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
-import { adminRecoveryVarsLine, removeQuietly, RUN_ID_PATTERN, varsFile, wranglerEnvironment } from "../browser-tests/serve.mjs";
+import { adminRecoveryVarsLine, emailStandInVarsLine, removeQuietly, RUN_ID_PATTERN, varsFile, wranglerEnvironment } from "../browser-tests/serve.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -126,6 +126,33 @@ describe("browser-tests/serve.mjs", () => {
     assert.deepEqual(out, { PATH: "/usr/bin", MY_ADMIN_RECOVERY: "kept", ADMIN_RECOVER: "kept too", WRANGLER_SEND_METRICS: "false" });
   });
 
+  // Story 1.17, spec 7 (D-18): the second sign-in server of each project is given EMAIL_STAND_IN, the
+  // loopback address of email.spec.mjs's stand-in, through its vars file alone.
+  it("writes EMAIL_STAND_IN only for an http:// loopback address with a port, and refuses anything else (D-18)", () => {
+    assert.equal(emailStandInVarsLine("http://127.0.0.1:8797"), "EMAIL_STAND_IN=http://127.0.0.1:8797\n");
+    const bad = [
+      "",
+      "https://127.0.0.1:8797",
+      "http://127.0.0.1",
+      "http://127.0.0.1:8797/",
+      "http://127.0.0.1:8797/emails",
+      "http://localhost:8797",
+      "http://10.0.0.1:8797",
+      "http://api.resend.com:80",
+      "http://127.0.0.1:0",
+      "http://127.0.0.1:70000",
+      "http://127.0.0.1:8797\nDEPLOYMENT_KEY=x",
+    ];
+    for (const value of bad) assert.throws(() => emailStandInVarsLine(value), /EMAIL_STAND_IN_FOR_TESTS/, JSON.stringify(value));
+  });
+
+  it("gives Wrangler no EMAIL_STAND_IN name, exact, suffixed or in any case (D-18)", () => {
+    const env = { PATH: "/usr/bin", EMAIL_STAND_IN: "a", EMAIL_STAND_IN_FOR_TESTS: "b", email_stand_in_for_tests: "c", MY_EMAIL_STAND_IN: "kept" };
+    const out = wranglerEnvironment(env);
+    for (const name of Object.keys(out)) assert.doesNotMatch(name, /^EMAIL_STAND_IN/i, `${name} reached Wrangler's environment`);
+    assert.deepEqual(out, { PATH: "/usr/bin", MY_EMAIL_STAND_IN: "kept", WRANGLER_SEND_METRICS: "false" });
+  });
+
   it("names a vars file for each server and run inside browser-tests/.local/<server>/ (C8)", () => {
     const file = varsFile(root, "chromium", "0123456789abcdef");
     assert.equal(file, path.join(root, "browser-tests", ".local", "chromium", "run-0123456789abcdef.vars"));
@@ -136,6 +163,14 @@ describe("browser-tests/serve.mjs", () => {
 });
 
 describe("browser-tests/playwright.config.mjs", () => {
+  it("Chromium alone takes the local certificate as it connects, so no page request is used up on refused handshakes (story 1.17, pull request 34, round 2)", () => {
+    const configUrl = new URL("../browser-tests/playwright.config.mjs", import.meta.url).href;
+    const script = `const { default: config } = await import(${JSON.stringify(configUrl)}); console.log(JSON.stringify(config.projects.map(({ name, use }) => [name, use.launchOptions?.args ?? []])));`;
+    const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], { cwd: root, encoding: "utf8", timeout: 120_000, windowsHide: true });
+    assert.equal(result.status, 0, "the config loaded");
+    assert.deepEqual(JSON.parse(result.stdout), [["chromium", ["--ignore-certificate-errors"]], ["webkit-iphone", []]]);
+  });
+
   it("a process that loads the config without starting the servers removes only its own run's vars files at exit (C8)", () => {
     // Loading the config in a plain Node process stands for `playwright test --list` or an editor
     // listing the tests: the runner's exit hook is installed, no web server is started. Its run id
@@ -208,6 +243,35 @@ describe("browser-tests/playwright.config.mjs", () => {
     `;
     const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], { cwd: root, env, encoding: "utf8", timeout: 120_000, windowsHide: true });
     assert.equal(result.status, 0);
+    assert.equal(result.stdout, "ok");
+  });
+
+  it("gives EMAIL_STAND_IN to each project's second sign-in server alone, on a port fixed for that project and used by no server (story 1.17, D-18)", () => {
+    const configUrl = new URL("../browser-tests/playwright.config.mjs", import.meta.url).href;
+    const env = { ...process.env, BROWSER_TESTS_RUN_ID: randomBytes(8).toString("hex") };
+    delete env.TEST_WORKER_INDEX;
+    for (const name of Object.keys(env)) if (/^EMAIL_STAND_IN/i.test(name)) delete env[name];
+    const script = `
+      const config = await import(${JSON.stringify(configUrl)});
+      const problems = [];
+      const ports = new Set();
+      for (const project of ["chromium", "webkit-iphone"]) {
+        const port = config.emailStandInPort(project);
+        if (!Number.isInteger(port) || port < 1024 || port > 65535) problems.push(project + ": port");
+        ports.add(port);
+      }
+      if (ports.size !== 2) problems.push("the projects share a stand-in port");
+      for (const server of config.default.webServer) {
+        const [, , id, port] = server.command.split(" ");
+        if (ports.has(Number(port)) || ports.has(Number(port) + 1000)) problems.push("a server uses a stand-in port: " + id);
+        const owner = ["chromium", "webkit-iphone"].find((project) => id === project + "-signin-b");
+        const wanted = owner ? "http://127.0.0.1:" + config.emailStandInPort(owner) : "";
+        if (server.env.EMAIL_STAND_IN_FOR_TESTS !== wanted) problems.push("a server's stand-in is not its own: " + id);
+      }
+      process.stdout.write(problems.length ? problems.join("; ") : "ok");
+    `;
+    const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], { cwd: root, env, encoding: "utf8", timeout: 120_000, windowsHide: true });
+    assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout, "ok");
   });
 

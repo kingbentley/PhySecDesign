@@ -45,7 +45,7 @@
 //   - text fields, selects and the choice kinds (`ui-field-control`, `ui-choice`) on a bare <input> or
 //     <select>: the element has no screen class (only the three that have one are in the table);
 //   - the project form's container and the `projects-status` line (drawn through Line, judged above);
-//   - the Settings Remove key dialog, `.settings-dialog` (D-10, X9): it takes no shared dialog class, so
+//   - the Settings confirmation dialog, `.settings-dialog` (D-10, X9): it takes no shared dialog class, so
 //     nothing about it is asked here (the browser helper skips it with `except`);
 //   - the `users-chip`-style status colours and anything on an element with no screen class;
 //   - classes set outside a `className` attribute (a spread, `classList`, a library): none exists in
@@ -788,7 +788,7 @@ test("every focusable element carries a focus class, apart from D-8's two listed
 // and by how each was found, so a reader change that stops finding them fails here.
 const EXPECTED_PASS_THROUGH = ["src/account/TwoStepSetup.jsx#Heading"];
 const EXPECTED_JUDGED = {
-  "src/admin/SignInPage.jsx tag": 2, // the cannot-check heading and the second step's heading (h1 or h3)
+  "src/admin/SignInPage.jsx tag": 3, // the cannot-check heading, the second step's heading and "Forgot password"'s (h1 or h3; story 1.17, spec 8)
   "src/AccountMenu.jsx tag": 1, // the sign-out warning heading
   "src/account/TwoStepOffer.jsx tag": 1, // the offer's own Heading's Tag
   "src/account/TwoStepSetup.jsx pass-through": 3, // <Heading className="ui-focus-target two-step-heading">

@@ -7,6 +7,8 @@ import {
   publicAddressValue,
   requireTwoStepField,
   SECRET_CHANGES,
+  SECRET_SETTING_LABELS,
+  SECRET_SETTING_NAMES,
   sessionIdleMinutesField,
   SETTING_LABELS,
   settingValueWords,
@@ -14,13 +16,14 @@ import {
   type SettingName,
   type SettingValues,
 } from "./settings";
+import { emailSenderValue, emailServiceField } from "./email";
 
 // The activity log's shared rules and words (story 1.14, spec 1; D-1, D-4, D-6, D-7, D-8, D-10),
 // written once for the server, the Activity page and the CSV export (standing rule 6). The log
 // itself, its tables and its one writer and reader are in `server/installation/activityLog.ts`.
 //
-// - ACTIVITY_KINDS: the 31 kinds of `wording.md`, and story 1.15's two settings kinds (D-11); each
-//   has a detail schema (`ACTIVITY_DETAILS`), strict and bounded as D-1 says, so a request's free
+// - ACTIVITY_KINDS: the 31 kinds of `wording.md`, story 1.15's two settings kinds (D-11) and story
+//   1.17's emailed reset link, owner's notice not sent and message limit (D-15); each has a detail schema (`ACTIVITY_DETAILS`), strict and bounded as D-1 says, so a request's free
 //   text cannot reach the log: only names, emails, roles, project names, counts, times, fixed
 //   choices and flags, and a setting's value as the save stored it (story 1.15's D-11).
 // - ACTIVITY_GROUPS: D-7's seven groups the Kind filter offers, each with its kinds, and story 1.15's
@@ -37,7 +40,7 @@ import {
 //
 // "Address" alone is an email address; a machine's address is always the network address.
 
-/** The 31 kinds of `wording.md`, in its order, then story 1.15's two (its `wording.md`, D-11). */
+/** The 31 kinds of `wording.md`, in its order, with story 1.17's beside the links, then story 1.15's two (its `wording.md`, D-11). */
 export const ACTIVITY_KINDS = [
   "signed_in",
   "signed_out",
@@ -58,6 +61,11 @@ export const ACTIVITY_KINDS = [
   "invitation_cancelled",
   "reset_link_issued",
   "reset_link_cancelled",
+  // Story 1.17 (D-15): a reset link sent by email, an owner's notice that was not sent, and a message
+  // limit reached, at most once an hour for each.
+  "reset_link_emailed",
+  "reset_notice_not_sent",
+  "email_limit_reached",
   "setup_completed",
   "name_changed",
   "email_changed",
@@ -104,7 +112,16 @@ export const ACTIVITY_GROUPS = [
   {
     id: "links",
     label: "Invitations and reset links",
-    kinds: ["invitation_issued", "invitation_accepted", "invitation_cancelled", "reset_link_issued", "reset_link_cancelled"],
+    kinds: [
+      "invitation_issued",
+      "invitation_accepted",
+      "invitation_cancelled",
+      "reset_link_issued",
+      "reset_link_cancelled",
+      "reset_link_emailed",
+      "reset_notice_not_sent",
+      "email_limit_reached",
+    ],
   },
   {
     id: "accounts",
@@ -204,7 +221,8 @@ const administrative = z.object({ viaAdministration }).strict();
  * One changed setting (story 1.15, D-11): its earlier and new value, each typed by the setting. A
  * name is bounded as set-up's; an address takes set-up's loose rule, never the strict one, so
  * correcting a stored `http:` address can be logged; the period and the invitation life take their
- * bounds; creation and two-step for everyone (story 1.16, D-11) are flags. No secret is ever a
+ * bounds; creation and two-step for everyone (story 1.16, D-11) are flags; the email service is one of
+ * its choices and the sender an email address or none (story 1.17, D-15). No secret is ever a
  * `setting_changed`. Every settings entry is made through an administrator-only route, so
  * `viaAdministration` is required (the Administrative change mark).
  */
@@ -218,10 +236,22 @@ const settingChanged = z.discriminatedUnion("setting", [
   settingChange("invitation_days", invitationDaysField),
   settingChange("standard_users_create", standardUsersCreateField),
   settingChange("require_two_step", requireTwoStepField),
+  settingChange("email_service", emailServiceField),
+  settingChange("email_sender", emailSenderValue),
 ]);
 
 /** A secret's save, replacement or removal (story 1.15, D-11): nothing of the key, not its last 4 characters. */
-const settingSecretChanged = z.object({ setting: z.literal("google_maps_key"), change: z.enum(SECRET_CHANGES), viaAdministration: z.literal(true) }).strict();
+const settingSecretChanged = z.object({ setting: z.enum(SECRET_SETTING_NAMES), change: z.enum(SECRET_CHANGES), viaAdministration: z.literal(true) }).strict();
+
+/** The message limits (story 1.17, D-6, D-15), each with its Detail (`wording.md`). */
+const EMAIL_LIMIT_WORDS = {
+  address: '10 "Forgot password" requests an hour from this network address.',
+  account: "3 reset messages an hour to this account.",
+  installation: "100 messages an hour from this installation.",
+  more_addresses: 'More network addresses reached the "Forgot password" limit.',
+} as const;
+export type EmailLimit = keyof typeof EMAIL_LIMIT_WORDS;
+const EMAIL_LIMITS = Object.keys(EMAIL_LIMIT_WORDS) as [EmailLimit, ...EmailLimit[]];
 
 /** Each kind's detail (D-1): strict, bounded, and only what `describeEntry` words. */
 export const ACTIVITY_DETAILS = {
@@ -234,7 +264,8 @@ export const ACTIVITY_DETAILS = {
   signin_failed: z.object({ reasons: signinReasons, otherAccounts: count }).strict(),
   admin_recovery_failed: z.object({ reasons: adminRecoveryReasons }).strict(),
   password_changed: z.object({ sessionsEnded: z.boolean(), resetLinkCancelled: z.boolean() }).strict(),
-  password_reset: z.object({ issuerName: nameText }).strict(),
+  // Story 1.17 (D-9): an emailed link has no issuer.
+  password_reset: z.union([z.object({ issuerName: nameText }).strict(), z.object({ emailed: z.literal(true) }).strict()]),
   recovery_codes_renewed: none,
   two_step_on: none,
   two_step_off: none,
@@ -255,6 +286,13 @@ export const ACTIVITY_DETAILS = {
   invitation_cancelled: z.object({ email: emailText, viaAdministration }).strict(),
   reset_link_issued: z.object({ expiresAt: time, viaAdministration }).strict(),
   reset_link_cancelled: administrative,
+  // `confirmed` is false when the service did not say that it accepted the message, which may have arrived.
+  // `issuedLinkCancelled` is present, true, only when its acceptance cancelled an administrator's unused link (D-33).
+  reset_link_emailed: z.object({ expiresAt: time, confirmed: z.boolean(), issuedLinkCancelled: z.literal(true).optional() }).strict(),
+  // Story 1.17 (D-8): nothing of the notice; the account is the subject and the issuing administrator the
+  // actor, as for a notice's limit entry, so it is marked as made through Administration.
+  reset_notice_not_sent: z.object({ viaAdministration: z.literal(true) }).strict(),
+  email_limit_reached: z.object({ limit: z.enum(EMAIL_LIMITS), viaAdministration }).strict(),
   setup_completed: z.object({ installationName: nameText }).strict(),
   name_changed: z.object({ from: nameText, to: nameText, viaAdministration }).strict(),
   email_changed: z
@@ -289,7 +327,7 @@ export const ACTIVITY_DETAILS = {
 
 export type ActivityDetails = { [K in ActivityKind]: z.infer<(typeof ACTIVITY_DETAILS)[K]> };
 
-/** Who acted (D-6): an account, the host, the holder of a reset link or recovery code, or a network address (D-4's failures). */
+/** Who acted (D-6): an account, the host, the holder of a reset link or recovery code, or a network address (D-4's failures, and story 1.17's "Forgot password"). */
 export const ACTOR_KINDS = ["account", "host", "link_holder", "code_holder", "network"] as const;
 export type ActorKind = (typeof ACTOR_KINDS)[number];
 
@@ -461,6 +499,9 @@ export const ACTIVITY_WHAT: Record<ActivityKind | typeof UNKNOWN_KIND, string> =
   invitation_cancelled: "Invitation cancelled",
   reset_link_issued: "Reset link issued",
   reset_link_cancelled: "Reset link cancelled",
+  reset_link_emailed: "Reset link emailed",
+  reset_notice_not_sent: "Reset notice not sent",
+  email_limit_reached: "Message limit reached",
   setup_completed: "Set-up completed",
   name_changed: "Name changed",
   email_changed: "Email changed",
@@ -567,7 +608,12 @@ function detailSentences(entry: KnownActivityEntry, formatTime: (iso: string) =>
         ...(entry.detail.resetLinkCancelled ? ["The unused reset link was cancelled."] : []),
       ];
     case "password_reset":
-      return [`Account: ${account}.`, `Link issued by ${entry.detail.issuerName}.`, "Every session ended.", ...networkSentence(entry.networkAddress)];
+      return [
+        `Account: ${account}.`,
+        "emailed" in entry.detail ? "Used an emailed reset link." : `Link issued by ${entry.detail.issuerName}.`,
+        "Every session ended.",
+        ...networkSentence(entry.networkAddress),
+      ];
     case "recovery_codes_renewed":
       return ["The earlier recovery codes no longer work."];
     case "two_step_on":
@@ -602,6 +648,18 @@ function detailSentences(entry: KnownActivityEntry, formatTime: (iso: string) =>
       return [`To ${entry.detail.email}.`];
     case "reset_link_issued":
       return [`Account: ${account}.`, `Expires ${formatTime(entry.detail.expiresAt)}.`];
+    case "reset_link_emailed":
+      return [
+        `Account: ${account}.`,
+        "Asked for on the sign-in page.",
+        `Expires ${formatTime(entry.detail.expiresAt)}.`,
+        ...(entry.detail.issuedLinkCancelled ? ["The earlier unused reset link was cancelled."] : []),
+        ...(entry.detail.confirmed ? [] : ["The email service did not confirm the message."]),
+      ];
+    case "reset_notice_not_sent":
+      return [`Account: ${account}.`, "The email telling the account's owner that an administrator issued a reset link was not sent or not confirmed."];
+    case "email_limit_reached":
+      return [...(entry.detail.limit === "account" ? [`Account: ${account}.`] : []), EMAIL_LIMIT_WORDS[entry.detail.limit]];
     case "setup_completed":
       return [
         `Installation ${entry.detail.installationName} created.`,
@@ -660,7 +718,7 @@ function detailSentences(entry: KnownActivityEntry, formatTime: (iso: string) =>
       return [`${SETTING_LABELS[setting]}: from ${words(from)} to ${words(to)}.`];
     }
     case "setting_secret_changed":
-      return [`Google Maps key ${entry.detail.change}.`];
+      return [`${SECRET_SETTING_LABELS[entry.detail.setting]} ${entry.detail.change}.`];
   }
 }
 

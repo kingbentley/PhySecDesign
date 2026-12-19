@@ -234,7 +234,7 @@ function strongerSource(a, b) {
  * sign-in) and putting focus back on the element that had it before the dialog opened, when it
  * closes.
  */
-function SessionEndedDialog({ installationName, checkFailed, onRecheck, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, closingSignedIn, pendingSignOut }) {
+function SessionEndedDialog({ installationName, passwordResetByEmail, checkFailed, onRecheck, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, closingSignedIn, pendingSignOut }) {
   const heading = useRef(null);
   const [module, setModule] = useState(signInModule);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -272,7 +272,7 @@ function SessionEndedDialog({ installationName, checkFailed, onRecheck, onSigned
   } else if (module) {
     body = (
       <module.default
-        variant="dialog" installationName={installationName} onSignedIn={onSignedIn} onSessionEnded={onSessionEnded}
+        variant="dialog" installationName={installationName} passwordResetByEmail={passwordResetByEmail} onSignedIn={onSignedIn} onSessionEnded={onSessionEnded}
         onSessionChanging={onSessionChanging} onSignedOut={onSignedOut} onInFlight={onInFlight} pendingSignOut={pendingSignOut}
       />
     );
@@ -362,7 +362,8 @@ class QuietBoundary extends React.Component {
  */
 function sessionShownDiffers(previous, next) {
   return previous?.name !== next?.name || previous?.role !== next?.role
-    || (previous?.twoStepSetupRequired === true) !== (next?.twoStepSetupRequired === true);
+    || (previous?.twoStepSetupRequired === true) !== (next?.twoStepSetupRequired === true)
+    || previous?.passwordResetByEmail !== next?.passwordResetByEmail;
 }
 
 const currentHash = () => location.hash;
@@ -479,14 +480,14 @@ function Signed({ session, claim, onRetryClaim, onLandingUsed, onSignedIn, onSig
     return (
       <>
         {page}
-        {session.kind === "ended" && <SessionEndedDialog installationName={session.installationName} {...ended} pendingSignOut={pending?.signOut}/>}
+        {session.kind === "ended" && <SessionEndedDialog installationName={session.installationName} passwordResetByEmail={session.passwordResetByEmail} {...ended} pendingSignOut={pending?.signOut}/>}
       </>
     );
   }
   const access = wellFormedReviewLink(hash);
   if (access) return <RevisionReviewPage key={hash} access={access}/>;
   if (session.kind === "unknown") return <Lazy page="sign-in"><SignInUnknown onRetry={onRetry}/></Lazy>;
-  return <Lazy page="sign-in"><SignInPage installationName={session.installationName} onSignedIn={onSignedIn} onSessionEnded={onSessionEnded} onSessionChanging={onSessionChanging}/></Lazy>;
+  return <Lazy page="sign-in"><SignInPage installationName={session.installationName} passwordResetByEmail={session.passwordResetByEmail} onSignedIn={onSignedIn} onSessionEnded={onSessionEnded} onSessionChanging={onSessionChanging}/></Lazy>;
 }
 
 /** The notice's date: day, month name and year, `en-GB`, in the viewer's time zone (wording.md). */
@@ -777,6 +778,8 @@ function Start() {
     return {
       kind: "ended", accountId: previous.accountId, name: previous.name, role: previous.role,
       installationName: next.installationName ?? previous.installationName ?? installationName.current,
+      // Story 1.17, spec 8 (D-11): the signed-out read's boolean for "Forgot password" in the dialog.
+      passwordResetByEmail: next.passwordResetByEmail,
     };
   }, []);
 

@@ -744,6 +744,8 @@ describe("the session read (D-4 as amended, V-18)", () => {
         identifier,
         signedIn: false,
         installationName: "Acme Security",
+        // Story 1.17 (spec 5, D-11): email is off here.
+        passwordResetByEmail: false,
         clearSession,
       });
     }
@@ -845,6 +847,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "adminRecoveryInfo",
       "adminRecoveryUse",
       "admit",
+      // Story 1.17, spec 5: "Forgot password".
+      "askPasswordReset",
       "cancelInvitation",
       "cancelResetLink",
       "changeAccountEmail",
@@ -860,6 +864,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "deactivateAccount",
       "deploymentKeyState",
       "discardPending",
+      // Story 1.17, spec 6: "Email it".
+      "emailInvitation",
       "endOtherSessions",
       "endSession",
       "invitationInfo",
@@ -879,6 +885,10 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "resetLinkInfo",
       "secondStep",
       "sessionInfo",
+      // Story 1.17, spec 1 (D-13): the Email group's save.
+      "settingsEmail",
+      // Story 1.17, spec 2: the test message.
+      "settingsEmailTest",
       // Story 1.15, spec 2 (D-2): the Installation group's save.
       "settingsInstallation",
       // Story 1.15, spec 5 (D-2, D-9): the Maps group's save and removal.
@@ -1021,6 +1031,31 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         googleMapsKey: `sweep-${crypto.randomUUID()}~ab`,
         deploymentKey: sweepKey,
       }),
+      // Story 1.17, spec 1 (D-13): the Email group's save, a made-up key encrypted under the sweep's deployment key; it changes no session.
+      settingsEmail: async () => ({
+        gate: gateInputFor("settingsEmail", live.cookies, { account: live.done.account.id }),
+        version: 1,
+        service: "resend",
+        sender: "survey@acme.test",
+        key: `sweep-${crypto.randomUUID()}~ab`,
+        deploymentKey: sweepKey,
+      }),
+      // Story 1.17, spec 2: the test message with the details just saved, sent to the stand-in service; it changes no session.
+      settingsEmailTest: async () => ({
+        gate: gateInputFor("settingsEmailTest", live.cookies, { account: live.done.account.id }),
+        version: 2,
+        deploymentKey: sweepKey,
+      }),
+      // Story 1.17, spec 5: "Forgot password" with email working (the test message above), for an email with
+      // no account; it reads no account and changes no session.
+      askPasswordReset: async () => ({ email: "sweep-nobody@acme.test", address: "198.51.100.50", deploymentKey: sweepKey }),
+      // Story 1.17, spec 6: "Email it" for an invitation of its own; it runs before the Email group's save in
+      // the sweep's order, so it is refused email_off and changes no session.
+      emailInvitation: async () => {
+        const created = await call("createInvitation", { email: "emailed@acme.test", name: "Emailed Person", role: "standard", gate: gateInputFor("invite", live.cookies, { account: live.done.account.id }) });
+        if (!created.ok) throw new Error(created.body.error.code);
+        return { gate: gateInputFor("invitationEmail", live.cookies, { account: live.done.account.id }), secret: (created.value as InvitationCreated).secret, deploymentKey: sweepKey };
+      },
       createProject: async () => ({ gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Head office" }),
       projectRecord: async () => {
         const made = await call("createProject", { gate: gateInputFor("projectCreate", live.cookies, { account: live.done.account.id }), name: "Record fixture" });
@@ -1262,7 +1297,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       [SESSIONS_TABLE, SESSION_ROTATIONS_TABLE].some((table) => tableExists(state.storage.sql, table)),
     );
     expect(roomHasSessions).toBe(false);
-  });
+  }, 30_000);
 });
 
 describe("addresses and tickets kept in storage", () => {

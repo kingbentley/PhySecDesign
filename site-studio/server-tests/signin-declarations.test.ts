@@ -86,6 +86,8 @@ describe("the route declarations", () => {
       // Story 1.12, spec 1 (D-2): the administrator's read of every project.
       ["allProjects", "GET"],
       ["invitationCancel", "POST"],
+      // Story 1.17, spec 6: emailing an invitation.
+      ["invitationEmail", "POST"],
       ["invite", "POST"],
       ["project", "GET"],
       ["projectCreate", "POST"],
@@ -99,6 +101,10 @@ describe("the route declarations", () => {
       ["sessionUse", "POST"],
       // Story 1.15, spec 1 (D-2): the settings read.
       ["settings", "GET"],
+      // Story 1.17, spec 1 (D-13): the Email group's save.
+      ["settingsEmail", "POST"],
+      // Story 1.17, spec 2: the test message.
+      ["settingsEmailTest", "POST"],
       // Story 1.15, spec 2 (D-2): the Installation group's save.
       ["settingsInstallation", "POST"],
       // Story 1.15, spec 5 (D-2): the Maps group's save.
@@ -172,8 +178,12 @@ describe("the route declarations", () => {
       "adminRecoveryRead",
       "adminRecoveryUse",
       "invitationCancel",
+      // Story 1.17, spec 6: emailing an invitation.
+      "invitationEmail",
       "invitationRead",
       "invite",
+      // Story 1.17, spec 5: "Forgot password".
+      "passwordForgot",
       "projectCreate",
       "projectMemberAdd",
       "projectMemberRemove",
@@ -182,6 +192,10 @@ describe("the route declarations", () => {
       "resetLinkUse",
       "secondStep",
       "sessionUse",
+      // Story 1.17, spec 1 (D-13): the Email group's save.
+      "settingsEmail",
+      // Story 1.17, spec 2: the test message.
+      "settingsEmailTest",
       // Story 1.15, spec 2 (D-2): the Installation group's save.
       "settingsInstallation",
       // Story 1.15, spec 5 (D-2): the Maps group's save.
@@ -218,11 +232,17 @@ describe("the route declarations", () => {
       "accountTwoStepRequire",
       "accountTwoStepReset",
       "invitationCancel",
+      // Story 1.17, spec 6: emailing an invitation.
+      "invitationEmail",
       "invite",
       "projectCreate",
       "projectMemberAdd",
       "projectMemberRemove",
       "projectMemberRole",
+      // Story 1.17, spec 1 (D-13): the Email group's save.
+      "settingsEmail",
+      // Story 1.17, spec 2: the test message.
+      "settingsEmailTest",
       // Story 1.15, spec 2 (D-2): the Installation group's save.
       "settingsInstallation",
       // Story 1.15, spec 5 (D-2): the Maps group's save.
@@ -294,6 +314,8 @@ describe("the request context", () => {
       "adminRecoveryUse",
       "deploymentKeyState",
       "invitationRead",
+      // Story 1.17, spec 5: "Forgot password".
+      "passwordForgot",
       "resetLinkRead",
       "resetLinkUse",
       "setup",

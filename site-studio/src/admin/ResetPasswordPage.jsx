@@ -43,6 +43,8 @@ function Refused({ message }) {
     <Frame>
       <h1 ref={heading} tabIndex={-1} data-testid="reset-refused-title" className="ui-focus-target">{title}</h1>
       <p className="invitation-lead" data-testid="reset-refused-detail">{detail}</p>
+      {/* Story 1.17, spec 8 (D-22): the next step from a refused link, a text link and not a button. */}
+      <p><a href="/" className="ui-focus-ring">Go to sign in</a></p>
     </Frame>
   );
 }
@@ -103,7 +105,10 @@ function ResetForm({ secret, link, onRefused, onDone }) {
       <div>
         <h1 className="ui-focus-target">Set a new password</h1>
         <p className="invitation-lead" data-testid="reset-lead">
-          {`${link.issuerName} issued this link to reset the password of the account ${link.email} on ${link.installationName}.`}
+          {/* An emailed link has no issuer to name (story 1.17, D-9). */}
+          {link.issuerName === null
+            ? `This link sets a new password for the account ${link.email} on ${link.installationName}.`
+            : `${link.issuerName} issued this link to reset the password of the account ${link.email} on ${link.installationName}.`}
         </p>
       </div>
       <Message messageRef={generalRef} className="invitation-alert" empty={!general}>

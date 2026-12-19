@@ -614,6 +614,8 @@ export const UNUSED_LINKS_MESSAGES = {
   // Not in wording.md: the orchestrator's ruling of 2026-12-05 ("Claude, accepted on Kevin's
   // instruction"), story 1.10's no-answer line without "this person".
   noAnswer: `${NOT_SAVED}there was no answer from the server. Check the list before trying once more.`,
+  // Story 1.17, spec 9 (wording.md, "Users"): Issued by for an emailed reset link, which has no issuer.
+  forgotPassword: 'Forgot password',
 };
 
 /**
@@ -633,13 +635,17 @@ const KIND_ORDER = { invitation: 0, resetLink: 1 };
 
 /**
  * The section's rows: every invitation and reset link of the read, each as `{ kind, linkId, name,
- * email, issuedBy, expiresAt }` (nothing else: no link is ever shown, D-12), sorted by expiry, the
+ * email, issuedBy, expiresAt }` (nothing else: no link is ever shown, D-12; `issuedBy` "Forgot password"
+ * for an emailed reset link, story 1.17), sorted by expiry, the
  * earliest first; at the same instant invitations first, then by link id, so the order is stable.
  */
 export function unusedLinks(invitations, resetLinks) {
   const rows = [
     ...invitations.map(({ linkId, name, email, invitedBy, expiresAt }) => ({ kind: 'invitation', linkId, name, email, issuedBy: invitedBy, expiresAt })),
-    ...resetLinks.map(({ linkId, name, email, issuedBy, expiresAt }) => ({ kind: 'resetLink', linkId, name, email, issuedBy, expiresAt })),
+    // An emailed reset link has no issuer (story 1.17): "Forgot password" names how it was asked for.
+    ...resetLinks.map(({ linkId, name, email, issuedBy, expiresAt }) => ({
+      kind: 'resetLink', linkId, name, email, issuedBy: issuedBy ?? UNUSED_LINKS_MESSAGES.forgotPassword, expiresAt,
+    })),
   ];
   return rows.sort((a, b) => (Date.parse(a.expiresAt) - Date.parse(b.expiresAt))
     || (KIND_ORDER[a.kind] - KIND_ORDER[b.kind])

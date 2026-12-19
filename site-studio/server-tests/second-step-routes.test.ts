@@ -153,7 +153,7 @@ describe("POST /api/v1/session/sign-in with two-step verification (story 1.5)", 
     const jar = jarFrom(response);
     const read = await readSession(installed.env, { cookies: jar });
     expect(read.headers.getSetCookie()).toEqual([]);
-    expect(await read.json()).toEqual({ signedIn: false, installationName: "Acme Security" });
+    expect(await read.json()).toEqual({ signedIn: false, installationName: "Acme Security", passwordResetByEmail: false });
 
     const done = await secondStep(installed.env, { method: "code", code: await on.codes.next() }, { cookies: jar });
     expect(done.status, await done.clone().text()).toBe(200);

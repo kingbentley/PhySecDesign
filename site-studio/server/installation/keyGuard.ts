@@ -6,8 +6,9 @@ import { OperationRefusal } from "../objects/ObjectBase";
 //
 // The Worker reads `DEPLOYMENT_KEY` from its own `env` and passes it, when it is a non-empty
 // string, in the input of each operation that encrypts, decrypts or reports the key's state. The
-// object never reads it from its `env`, never stores or logs it, and keeps in memory only the
-// AES-GCM key derived from it, keyed by its fingerprint, for the life of the object.
+// object reads it from its own `env` for the email job alone, which no request starts (story 1.17,
+// D-4). It never stores or logs it, and keeps in memory only the AES-GCM key derived from it, keyed
+// by its fingerprint, for the life of the object.
 //
 // The `deployment_key` table holds one row: the fingerprint of the key the first encrypted value
 // was saved with. Every encrypted read and write passes `keyStatus`:
@@ -75,8 +76,9 @@ const SCHEMA = [
 /**
  * Runs a key guard action and catches its key refusal (`deployment_key_missing` or
  * `deployment_key_mismatch`) instead of throwing it, so the caller can raise it later in its deciding
- * step: the two-step store after the ticket is consumed (story 1.5), and the Maps save (story 1.15,
- * D-9) after the gate admits the caller and the version matches. Any other error is thrown.
+ * step: the two-step store after the ticket is consumed (story 1.5), the Maps save (story 1.15, D-9)
+ * after the gate admits the caller and the version matches, and the Email save (story 1.17, D-12) after
+ * those, the address rule and a missing key. Any other error is thrown.
  */
 export async function keyAttempt<T>(run: () => Promise<T>): Promise<{ value: T } | { refusal: OperationRefusal }> {
   try {

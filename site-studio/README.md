@@ -22,13 +22,13 @@ While the local installation has no administrator, every address opens the set-u
 
     SETUP_CODE=<at least 20 letters and digits>
 
-Once set-up is done, `/setup` says set-up is already complete and the rest of the app is the prototype as before. The local state is in `.wrangler/state`; deleting it starts over. An installation made before story 1.16 must be deleted and set up again: its settings table lacks that story's column, so signing in and every signed-in page fail.
+Once set-up is done, `/setup` says set-up is already complete and the rest of the app is the prototype as before. The local state is in `.wrangler/state`; deleting it starts over. An installation made before story 1.16 must be deleted and set up again: its settings table lacks that story's column, so signing in and every signed-in page fail. The same goes for one made before story 1.17: its `password_resets` table has no `source` column, so opening a person's details in Users and issuing a reset link fail.
 
-A server you start yourself (`npm run dev`, or `wrangler dev` with `deploy/cloudflare/wrangler.jsonc`) has no deployment key, so two-step verification (story 1.5) answers that it is not available. To try it locally, add a `DEPLOYMENT_KEY` line to the same `deploy/cloudflare/.dev.vars`: 32 random bytes written as 43 base64url characters. This prints a new one:
+A server you start yourself (`npm run dev`, or `wrangler dev` with `deploy/cloudflare/wrangler.jsonc`) has no deployment key, so two-step verification (story 1.5) answers that it is not available, and a Google Maps key or an email service (story 1.17) cannot be saved. To try them locally, add a `DEPLOYMENT_KEY` line to the same `deploy/cloudflare/.dev.vars`: 32 random bytes written as 43 base64url characters. This prints a new one:
 
     node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
 
-Keep the same key for as long as you keep the local state: two-step secrets saved with one key cannot be read with another. The server tests and `npm run smoke:selfhost` make their own key for each run.
+Keep the same key for as long as you keep the local state: two-step secrets and the email service's key saved with one key cannot be read with another. The server tests and `npm run smoke:selfhost` make their own key for each run.
 
 ## Server build and hosts
 
@@ -39,7 +39,7 @@ One TypeScript Worker build serves the app and the API on both hosts: Cloudflare
 | `src/` | The React app (JavaScript). `src/admin/` holds the set-up page (S-25). |
 | `browser-tests/` | Playwright browser tests with axe, against the built Worker served by `wrangler dev`. |
 | `shared/` | TypeScript shared by browser and server: the release and data-format version, reason codes and their wording, the entered-text type, and the route declarations with their input and reply schemas. |
-| `server/` | The Worker: `index.ts` (entry), `api/` (routing through the declarations), `objects/` (the shared object base: data-format version, conversion runner, version rule, alarm schedule, object-call helper), `project-room/` and `installation/` (the two Durable Object classes), `files/` and `update/` (the file-store and update interfaces, the only place for host-specific code). |
+| `server/` | The Worker: `index.ts` (entry), `api/` (routing through the declarations), `objects/` (the shared object base: data-format version, conversion runner, version rule, alarm schedule, object-call helper), `project-room/` and `installation/` (the two Durable Object classes), `email/` (the messages, and the only requests to an outside service), `files/` and `update/` (the file-store and update interfaces, the only place for host-specific code). |
 | `deploy/cloudflare/` | `wrangler.jsonc` for Cloudflare. |
 | `deploy/selfhost/` | `config.capnp` for `workerd` and the self-hosted smoke test. |
 | `server-tests/` | Server tests run inside the Workers runtime with Vitest and `@cloudflare/vitest-plugin`. |
@@ -63,11 +63,15 @@ Deploy to Cloudflare (Workers Paid plan; sign in once with `npx wrangler login`)
 
     npm run deploy:cloudflare -- --name site-studio-test
 
+An installation made before story 1.17 must be created again, since deploying over it keeps its stored data: its `password_resets` table has no `source` column, so opening a person's details in Users and issuing a reset link fail. Everything in it is lost: accounts, projects, settings and Activity. The stored data is the Worker's two Durable Object classes, `Installation` and `ProjectRoom`, and goes with the Worker: check the name, delete the Worker (`npx wrangler delete --name <worker>`, run from `site-studio/`; this cannot be undone), then run the deploy command again and complete set-up. The deployment key goes with the Worker too, so the deploy is a first deploy again: it makes and prints a new key unless you supply one. This follows Cloudflare's documentation and has not been tried on an installation. One made before story 1.16 cannot be signed in to at all (see **Run locally**); the remedy is the same.
+
 Run self-hosted after a build (Linux in production, inside the Docker image of a later story):
 
     npx workerd serve deploy/selfhost/config.capnp --directory-path do-storage=/var/lib/site-studio/do --directory-path assets=dist/client --socket-addr http=127.0.0.1:8787
 
-Set the `DEPLOYMENT_KEY` environment variable before `workerd` starts: 32 random bytes as 43 base64url characters, made with the Node command under **Run locally**. Never write it into `config.capnp` or another committed file. Without it, two-step verification cannot be turned on. Keep a copy, and give the installation the same key every time it starts: if the key changes, authenticator codes stop working (recovery codes still sign in) until the original key is restored. Story 2.23 replaces the variable with a key file kept by the self-hosted server.
+An installation made before story 1.17 must be created again here too, for the same reason and with the same loss. Stop `workerd`, delete everything inside the `do-storage` folder (`/var/lib/site-studio/do` above) but keep the folder, start it again and complete set-up. The deployment key can stay the same.
+
+Set the `DEPLOYMENT_KEY` environment variable before `workerd` starts: 32 random bytes as 43 base64url characters, made with the Node command under **Run locally**. Never write it into `config.capnp` or another committed file. Without it, two-step verification and email cannot be turned on. Keep a copy, and give the installation the same key every time it starts: if the key changes, authenticator codes stop working (recovery codes still sign in) and no email can be sent, "Forgot password" included, until the original key is restored. Story 2.23 replaces the variable with a key file kept by the self-hosted server.
 
 Both host configurations declare only the two SQLite Durable Object classes, `ProjectRoom` and `Installation`, and no D1, Workflows, Queues, cron triggers or KV; a server test checks this. Dependency versions are pinned exactly; continuous integration (`.github/workflows/test.yml`) installs from the lock file and runs every command above.
 

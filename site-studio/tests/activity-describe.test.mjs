@@ -210,6 +210,15 @@ const CASES = [
     "Account: Ben Builder (ben@acme.test). Link issued by Ana Admin. Every session ended. From 192.0.2.7.",
     [],
   ],
+  // Story 1.17 (spec 3, D-9, D-15): the same kind for an emailed link, which has no issuer.
+  [
+    "password_reset, with an emailed link (story 1.17, D-15)",
+    entry("password_reset", { emailed: true }, { ...about(), ...from("192.0.2.7"), actor: { kind: "link_holder", id: null, name: null, email: null, via: null } }),
+    "Holder of a reset link",
+    "Password reset with a reset link",
+    "Account: Ben Builder (ben@acme.test). Used an emailed reset link. Every session ended. From 192.0.2.7.",
+    [],
+  ],
   ["recovery_codes_renewed", entry("recovery_codes_renewed", {}), "Ana Admin", "Recovery codes renewed", "The earlier recovery codes no longer work.", []],
   ["two_step_on", entry("two_step_on", {}), "Ana Admin", "Two-step verification turned on", "", []],
   ["two_step_off", entry("two_step_off", {}), "Ana Admin", "Two-step verification turned off", "", []],
@@ -299,6 +308,74 @@ const CASES = [
     ["administrative"],
   ],
   ["reset_link_cancelled", entry("reset_link_cancelled", admin, about()), "Ana Admin", "Reset link cancelled", "Account: Ben Builder (ben@acme.test).", ["administrative"]],
+  // Story 1.17 (D-15): a reset link sent by email, confirmed by the service or not.
+  [
+    "reset_link_emailed, confirmed",
+    entry("reset_link_emailed", { expiresAt: EXPIRES, confirmed: true }, { ...network("192.0.2.7"), ...about() }),
+    "192.0.2.7",
+    "Reset link emailed",
+    `Account: Ben Builder (ben@acme.test). Asked for on the sign-in page. Expires <${EXPIRES}>.`,
+    [],
+  ],
+  // The whole-story review (D-33): it cancelled an administrator's unused link.
+  [
+    "reset_link_emailed, an administrator's earlier link cancelled",
+    entry("reset_link_emailed", { expiresAt: EXPIRES, confirmed: true, issuedLinkCancelled: true }, { ...network("192.0.2.7"), ...about() }),
+    "192.0.2.7",
+    "Reset link emailed",
+    `Account: Ben Builder (ben@acme.test). Asked for on the sign-in page. Expires <${EXPIRES}>. The earlier unused reset link was cancelled.`,
+    [],
+  ],
+  [
+    "reset_link_emailed, not confirmed, unknown network address",
+    entry("reset_link_emailed", { expiresAt: EXPIRES, confirmed: false }, { ...network("unknown"), ...about() }),
+    "Network address not known",
+    "Reset link emailed",
+    `Account: Ben Builder (ben@acme.test). Asked for on the sign-in page. Expires <${EXPIRES}>. The email service did not confirm the message.`,
+    [],
+  ],
+  // Story 1.17 (D-8, D-15): an owner's notice not sent, by the administrator whose issue made it.
+  [
+    "reset_notice_not_sent",
+    entry("reset_notice_not_sent", admin, about()),
+    "Ana Admin",
+    "Reset notice not sent",
+    "Account: Ben Builder (ben@acme.test). The email telling the account's owner that an administrator issued a reset link was not sent or not confirmed.",
+    ["administrative"],
+  ],
+  // Story 1.17 (D-15): a message limit reached, each of wording.md's four sentences.
+  [
+    "email_limit_reached, the installation's, through Administration",
+    entry("email_limit_reached", { limit: "installation", ...admin }),
+    "Ana Admin",
+    "Message limit reached",
+    "100 messages an hour from this installation.",
+    ["administrative"],
+  ],
+  [
+    "email_limit_reached, a network address's",
+    entry("email_limit_reached", { limit: "address" }, network("192.0.2.7")),
+    "192.0.2.7",
+    "Message limit reached",
+    '10 "Forgot password" requests an hour from this network address.',
+    [],
+  ],
+  [
+    "email_limit_reached, an account's",
+    entry("email_limit_reached", { limit: "account" }, { ...network("unknown"), ...about() }),
+    "Network address not known",
+    "Message limit reached",
+    "Account: Ben Builder (ben@acme.test). 3 reset messages an hour to this account.",
+    [],
+  ],
+  [
+    "email_limit_reached, more network addresses",
+    entry("email_limit_reached", { limit: "more_addresses" }, network("192.0.2.7")),
+    "192.0.2.7",
+    "Message limit reached",
+    'More network addresses reached the "Forgot password" limit.',
+    [],
+  ],
   // Accounts and roles.
   [
     "setup_completed",
@@ -568,6 +645,63 @@ const CASES = [
     "Google Maps key removed.",
     ["administrative"],
   ],
+  // Story 1.17 (spec 1, D-15): the Email group's settings and its key.
+  [
+    "setting_changed, the email service turned on (story 1.17, D-15)",
+    entry("setting_changed", { setting: "email_service", from: "off", to: "resend", ...admin }),
+    "Ana Admin",
+    "Setting changed",
+    "Email service: from Off to Resend.",
+    ["administrative"],
+  ],
+  [
+    "setting_changed, the email service turned off (story 1.17, D-15)",
+    entry("setting_changed", { setting: "email_service", from: "postmark", to: "off", ...admin }),
+    "Ana Admin",
+    "Setting changed",
+    "Email service: from Postmark to Off.",
+    ["administrative"],
+  ],
+  [
+    "setting_changed, the sender address from none (story 1.17, D-15)",
+    entry("setting_changed", { setting: "email_sender", from: null, to: "survey@acme.test", ...admin }),
+    "Ana Admin",
+    "Setting changed",
+    "Sender address: from None to survey@acme.test.",
+    ["administrative"],
+  ],
+  [
+    "setting_changed, the sender address to none (story 1.17, D-15)",
+    entry("setting_changed", { setting: "email_sender", from: "survey@acme.test", to: null, ...admin }),
+    "Ana Admin",
+    "Setting changed",
+    "Sender address: from survey@acme.test to None.",
+    ["administrative"],
+  ],
+  [
+    "setting_secret_changed, the email service key saved (story 1.17, D-15)",
+    entry("setting_secret_changed", { setting: "email_service_key", change: "saved", ...admin }),
+    "Ana Admin",
+    "Secret setting changed",
+    "Email service key saved.",
+    ["administrative"],
+  ],
+  [
+    "setting_secret_changed, the email service key replaced (story 1.17, D-15)",
+    entry("setting_secret_changed", { setting: "email_service_key", change: "replaced", ...admin }),
+    "Ana Admin",
+    "Secret setting changed",
+    "Email service key replaced.",
+    ["administrative"],
+  ],
+  [
+    "setting_secret_changed, the email service key removed (story 1.17, D-15)",
+    entry("setting_secret_changed", { setting: "email_service_key", change: "removed", ...admin }),
+    "Ana Admin",
+    "Secret setting changed",
+    "Email service key removed.",
+    ["administrative"],
+  ],
   // An entry this version does not know (D-8).
   ["unknown", entry("unknown", null), "Ana Admin", "Unknown entry", "Recorded by a later version of the software.", []],
 ];
@@ -581,11 +715,11 @@ describe("describeEntry and marksOf (D-7, D-10): every kind and variant of wordi
     });
   }
 
-  it("cover all 33 kinds", () => {
+  it("cover all 36 kinds", () => {
     const covered = new Set(CASES.map(([, value]) => value.kind));
     for (const kind of ACTIVITY_KINDS) assert.ok(covered.has(kind), kind);
-    // Story 1.15 (D-11): the two settings kinds join story 1.14's 31.
-    assert.equal(ACTIVITY_KINDS.length, 33);
+    // Story 1.15 (D-11): the two settings kinds join story 1.14's 31; story 1.17 (D-15): the message limit, the emailed reset link and the notice not sent.
+    assert.equal(ACTIVITY_KINDS.length, 36);
   });
 
   it("label the marks as wording.md does", () => {
@@ -606,7 +740,10 @@ describe("the kinds, groups and reasons (D-4, D-7)", () => {
           "Passwords and two-step verification",
           ["password_changed", "password_reset", "recovery_codes_renewed", "two_step_on", "two_step_off", "two_step_reset", "two_step_required", "two_step_not_required"],
         ],
-        ["Invitations and reset links", ["invitation_issued", "invitation_accepted", "invitation_cancelled", "reset_link_issued", "reset_link_cancelled"]],
+        [
+          "Invitations and reset links",
+          ["invitation_issued", "invitation_accepted", "invitation_cancelled", "reset_link_issued", "reset_link_cancelled", "reset_link_emailed", "reset_notice_not_sent", "email_limit_reached"],
+        ],
         ["Accounts and roles", ["setup_completed", "name_changed", "email_changed", "role_changed", "account_deactivated", "account_reactivated"]],
         ["Projects and members", ["project_created", "member_added", "member_role_changed", "member_removed"]],
         ["Administrator recovery", ["admin_recovery_failed", "admin_recovery_issued", "admin_recovery_used"]],
@@ -669,6 +806,28 @@ describe("the detail schemas (D-1)", () => {
     assert.equal(created({ creatorMadeEditor: true, viaAdministration: true }), false);
   });
 
+  it("give password_reset an issuer's name or the flag emailed, never both or neither (story 1.17, D-9)", () => {
+    const reset = (detail) => ACTIVITY_DETAILS.password_reset.safeParse(detail).success;
+    assert.equal(reset({ issuerName: "Ana Admin" }), true);
+    assert.equal(reset({ emailed: true }), true);
+    for (const detail of [{}, { emailed: false }, { issuerName: null }, { issuerName: "Ana Admin", emailed: true }, { emailed: true, note: "typed text" }]) assert.equal(reset(detail), false, JSON.stringify(detail));
+  });
+
+  it("give reset_link_emailed its expiry, whether the service confirmed it and, only when true, that an issued link was cancelled, and nothing else (story 1.17, D-15, D-33)", () => {
+    const emailed = (detail) => ACTIVITY_DETAILS.reset_link_emailed.safeParse(detail).success;
+    for (const confirmed of [true, false]) assert.equal(emailed({ expiresAt: EXPIRES, confirmed }), true);
+    assert.equal(emailed({ expiresAt: EXPIRES, confirmed: true, issuedLinkCancelled: true }), true);
+    for (const detail of [{ expiresAt: EXPIRES }, { confirmed: true }, { expiresAt: EXPIRES, confirmed: true, issuedLinkCancelled: false }, { expiresAt: EXPIRES, confirmed: true, email: "typed@acme.test" }]) assert.equal(emailed(detail), false, JSON.stringify(detail));
+  });
+
+  it("give reset_notice_not_sent the administrative flag alone, and nothing of the notice (story 1.17, D-8)", () => {
+    const notSent = (detail) => ACTIVITY_DETAILS.reset_notice_not_sent.safeParse(detail).success;
+    assert.equal(notSent({ viaAdministration: true }), true);
+    for (const detail of [{ viaAdministration: false }, { viaAdministration: true, email: "ben@acme.test" }, { viaAdministration: true, link: "https://survey.acme.test/reset#x" }]) {
+      assert.equal(notSent(detail), false, JSON.stringify(detail));
+    }
+  });
+
   it("type a setting's from and to by the setting, and hold nothing of a secret (story 1.15, D-11)", () => {
     const changed = (detail) => ACTIVITY_DETAILS.setting_changed.safeParse(detail).success;
     assert.equal(changed({ setting: "installation_name", from: "A", to: "B", viaAdministration: true }), true);
@@ -686,6 +845,12 @@ describe("the detail schemas (D-1)", () => {
     assert.equal(changed({ setting: "standard_users_create", from: 0, to: 1, viaAdministration: true }), false);
     assert.equal(changed({ setting: "require_two_step", from: false, to: true, viaAdministration: true }), true);
     assert.equal(changed({ setting: "require_two_step", from: 0, to: 1, viaAdministration: true }), false);
+    // Story 1.17 (spec 1, D-15): the email service by its choices, the sender as an email address or none.
+    assert.equal(changed({ setting: "email_service", from: "off", to: "postmark", viaAdministration: true }), true);
+    assert.equal(changed({ setting: "email_service", from: "off", to: "smtp", viaAdministration: true }), false);
+    assert.equal(changed({ setting: "email_sender", from: null, to: "survey@acme.test", viaAdministration: true }), true);
+    assert.equal(changed({ setting: "email_sender", from: null, to: "typed text", viaAdministration: true }), false);
+    assert.equal(changed({ setting: "email_service_key", from: "a", to: "b", viaAdministration: true }), false);
     // A value typed as another setting's, an unknown setting, a secret's name and an extra field.
     assert.equal(changed({ setting: "invitation_days", from: "Acme", to: "Acme Surveys", viaAdministration: true }), false);
     assert.equal(changed({ setting: "google_maps_key", from: "a", to: "b", viaAdministration: true }), false);
@@ -696,6 +861,8 @@ describe("the detail schemas (D-1)", () => {
 
     const secret = (detail) => ACTIVITY_DETAILS.setting_secret_changed.safeParse(detail).success;
     for (const change of ["saved", "replaced", "removed"]) assert.equal(secret({ setting: "google_maps_key", change, viaAdministration: true }), true, change);
+    for (const change of ["saved", "replaced", "removed"]) assert.equal(secret({ setting: "email_service_key", change, viaAdministration: true }), true, change);
+    assert.equal(secret({ setting: "email_service_key", change: "saved", last4: "Ab3~", viaAdministration: true }), false);
     assert.equal(secret({ setting: "google_maps_key", change: "shown", viaAdministration: true }), false);
     assert.equal(secret({ setting: "google_maps_key", change: "saved" }), false);
     assert.equal(secret({ setting: "installation_name", change: "saved", viaAdministration: true }), false);

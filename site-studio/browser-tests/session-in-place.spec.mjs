@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { BACKDROP_COLOUR, expectBackdropColours } from "./backdrop-helpers.mjs";
+import { countHandledReplies } from "./handled-replies.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import { PROTOTYPE_PATH, answerPrototypeProject } from "./project-test-helpers.mjs";
 import { openInvitePanel } from "./invite-helpers.mjs";
@@ -182,37 +183,6 @@ function countGets(page, path) {
     if (request.method() === "GET" && new URL(request.url()).pathname === path) count += 1;
   });
   return () => count;
-}
-
-/**
- * Counts the replies on `path` the page has read and acted on. An init script wraps
- * `Response.prototype.text` (how `postJson` reads a reply) and counts a reply one task after its
- * body is read, so every step the page chains on it without a timer has run by then: for a refusal,
- * up to joining or starting the session read (`onSessionLost`). Call it before the page loads.
- */
-async function countHandledReplies(page, path) {
-  await page.addInitScript((watched) => {
-    window.__handledReplies = 0;
-    const text = Response.prototype.text;
-    Response.prototype.text = function handledText(...args) {
-      const reading = text.apply(this, args);
-      let mine = false;
-      try { mine = new URL(this.url).pathname === watched; } catch { mine = false; }
-      if (mine) {
-        const handled = () => setTimeout(() => { window.__handledReplies += 1; }, 0);
-        reading.then(handled, handled);
-      }
-      return reading;
-    };
-  }, path);
-  return {
-    async atLeast(count) {
-      await page.waitForFunction((n) => window.__handledReplies >= n, count, { timeout: 10_000 }).catch(async (error) => {
-        const seen = await page.evaluate(() => window.__handledReplies).catch(() => "unreadable");
-        throw new Error(`the page handled ${seen} of the ${count} replies on ${path} awaited: ${error.message}`);
-      });
-    },
-  };
 }
 
 /** Holds every request `matches` until `release()`; `arrived` settles at the first. */
@@ -1876,4 +1846,131 @@ test("Story 1.21 spec 4: session-ended dialog on a page reached signed in by coo
   await passwordInDialog(page, account);
   await expect(endedDialog(page)).toHaveCount(0);
   await expect(nameField).toBeFocused();
+});
+
+// Story 1.17, spec 8 (D-11, D-16): "Forgot password" in the session-ended dialog. The read that finds the
+// session signed out is answered by the test with `passwordResetByEmail: true` (email is off on this server);
+// the request is answered by the test too. Nothing is sent to any real service.
+test("Forgot password in the session-ended dialog: the control sits in the dialog; its view has a level-3 heading with focus; the request works; Back to sign in, then signing in, closes the dialog and the typed name is still there", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "forgotdialog", "Flora Forgotdialog");
+  await signIn(page, server.origin, account);
+  await typeNameInMyAccount(page);
+  await markDocument(page);
+  const remove = await answerNextSessionRead(page, jsonReply(200, { signedIn: false, installationName: SIGN_IN_ADMIN.installationName, passwordResetByEmail: true }));
+  await setVisibility(page, "hidden");
+  await setVisibility(page, "visible");
+  const dialog = endedDialog(page);
+  await expect(dialog).toBeVisible();
+  await remove();
+  const sent = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/v1/password/forgot") sent.push(request.postDataJSON());
+  });
+  await page.route(pathIs("/api/v1/password/forgot"), (route) => route.fulfill(jsonReply(200, {})));
+  await dialog.getByRole("button", { name: "Forgot password", exact: true }).click();
+  const heading = dialog.getByRole("heading", { name: "Reset your password", level: 3 });
+  await expect(heading).toBeFocused();
+  await expect(dialog.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
+  await dialog.getByLabel("Email").fill(account.email);
+  await dialog.getByRole("button", { name: "Send reset link" }).click();
+  await expect(dialog.getByRole("status")).toHaveText("If that email has an account here, a message with a reset link is on its way. The link works for 1 hour. If nothing arrives in a few minutes, check your spam folder or ask an administrator.");
+  expect(sent).toEqual([{ email: account.email }]);
+  // The pending input was not touched, and nothing signed anyone in or out.
+  expect(await typedName(page)).toBe(TYPED_NAME);
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page, { within: '[data-testid="session-ended"]' });
+  await expectAccessible(page);
+  await dialog.getByRole("button", { name: "Back to sign in", exact: true }).click();
+  await expect(dialog.getByLabel("Email")).toBeFocused();
+  await passwordInDialog(page, account);
+  await expect(endedDialog(page)).toHaveCount(0);
+  await expect(myAccount(page).getByLabel("Name", { exact: true })).toHaveValue(TYPED_NAME);
+  expect(await documentMarked(page), "the page did not reload").toBe(true);
+});
+
+const FORGOT_ROUTE = "/api/v1/password/forgot";
+const FORGOT_REPLY_LINE = "If that email has an account here, a message with a reset link is on its way. The link works for 1 hour. If nothing arrives in a few minutes, check your spam folder or ask an administrator.";
+
+/** Opens the session-ended dialog with the read that finds the session signed out saying `passwordResetByEmail: value`. */
+async function endedWithFlag(page, value) {
+  const remove = await answerNextSessionRead(page, jsonReply(200, { signedIn: false, installationName: SIGN_IN_ADMIN.installationName, passwordResetByEmail: value }));
+  await setVisibility(page, "hidden");
+  await setVisibility(page, "visible");
+  await expect(endedDialog(page)).toBeVisible();
+  await remove();
+}
+
+function watchForgotRequests(page) {
+  const sent = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === FORGOT_ROUTE) sent.push(request.postDataJSON());
+  });
+  return sent;
+}
+
+test("Forgot password in the dialog with email off: the read saying false shows the one line, focused, no view and nothing sent", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "forgotoff", "Offa Forgotoff");
+  await signIn(page, server.origin, account);
+  await typeNameInMyAccount(page);
+  await endedWithFlag(page, false);
+  const sent = watchForgotRequests(page);
+  const dialog = endedDialog(page);
+  await dialog.getByRole("button", { name: "Forgot password", exact: true }).click();
+  const line = dialog.getByRole("status");
+  await expect(line).toHaveText("Ask an administrator for a reset link.");
+  await expect(line).toBeFocused();
+  await expect(dialog.getByRole("heading", { name: "Reset your password" })).toHaveCount(0);
+  expect(sent).toEqual([]);
+  expect(await typedName(page)).toBe(TYPED_NAME);
+});
+
+test("Forgot password after the dialog's own sign-out: the full sign-in page, the value unknown, the request answered {} by the test shows the one reply", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "forgotafter", "Afta Forgotafter");
+  await signIn(page, server.origin, account);
+  await page.locator(".account-trigger").click();
+  await page.locator(".account-trigger").click();
+  await endSessionUnderPage(page, playwright, server.origin);
+  const dialog = endedDialog(page);
+  await expect(dialog).toBeVisible();
+  await page.route(pathIs(FORGOT_ROUTE), (route) => route.fulfill(jsonReply(200, {})));
+  await dialog.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(signInHeading(page)).toBeVisible();
+  await page.getByRole("button", { name: "Forgot password", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Reset your password" })).toBeFocused();
+  await page.getByLabel("Email").fill(account.email);
+  await page.getByRole("button", { name: "Send reset link" }).click();
+  await expect(page.getByRole("main").getByRole("status")).toHaveText(FORGOT_REPLY_LINE);
+});
+
+test("Late reply after the dialog's sign-out: the request held, Sign out confirmed, then released; no reply line shows and focus does not move", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const account = await newAccount(playwright, server, testInfo, "forgotlate", "Lata Forgotlate");
+  const forgotReplies = await countHandledReplies(page, FORGOT_ROUTE);
+  await signIn(page, server.origin, account);
+  await typeNameInMyAccount(page);
+  await endedWithFlag(page, true);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(pathIs(FORGOT_ROUTE), async (route) => {
+    await held;
+    return route.fulfill(jsonReply(200, {}));
+  });
+  const dialog = endedDialog(page);
+  await dialog.getByRole("button", { name: "Forgot password", exact: true }).click();
+  await dialog.getByLabel("Email").fill(account.email);
+  await dialog.getByRole("button", { name: "Send reset link" }).click();
+  await expect(dialog.getByRole("button", { name: "Sending…" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Sign out", exact: true }).click();
+  // The typed name is pending input, so the warning comes first.
+  await dialog.getByRole("button", { name: "Sign out and remove it" }).click();
+  await expect(signInHeading(page)).toBeVisible();
+  const focusedBefore = await page.evaluate(() => `${document.activeElement?.tagName}#${document.activeElement?.id}`);
+  release();
+  await forgotReplies.atLeast(1);
+  await settlePage(page);
+  await expect(page.getByRole("main").getByRole("status")).toHaveCount(0);
+  expect(await page.evaluate(() => `${document.activeElement?.tagName}#${document.activeElement?.id}`)).toBe(focusedBefore);
 });

@@ -5,8 +5,11 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { REFUSALS } from "../shared/refusal.ts";
 import {
+  FORGOT_MESSAGES,
   SIGN_IN_MESSAGES,
   createSecondStepRun,
+  passwordForgotOutcome,
+  requestPasswordReset,
   requestSignOut,
   secondStepOutcome,
   signInOutcome,
@@ -471,5 +474,74 @@ describe("the sign-in and sign-out requests (pull request 12)", () => {
     // In time, the request goes out as before.
     assert.deepEqual(await submitSignIn(input, counted, { timeoutMs: 1000, loadHeaders: async () => headers }), { kind: "signedIn", name: "Robin Example" });
     assert.equal(requests, 1);
+  });
+});
+
+// Story 1.17, spec 8 (D-11, D-16, D-22): "Forgot password" on the sign-in page.
+describe("Forgot password: the session read and the request", () => {
+  const headers = { "content-type": "application/json", accept: "application/json", "x-site-survey-design": "1" };
+  const loaded = { loadHeaders: async () => headers };
+  const replying = (status, body) => {
+    const sent = [];
+    const fetcher = async (url, init) => {
+      sent.push({ url, init });
+      return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    };
+    return { fetcher, sent };
+  };
+  const never = (_url, init) => new Promise((_resolve, reject) => init.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+
+  test("the signed-out read carries whether a reset can be sent by email, only when it is a boolean", async () => {
+    assert.deepEqual(await readSession(reply(200, { signedIn: false, installationName: "Harbourside", passwordResetByEmail: true })),
+      { kind: "signedOut", installationName: "Harbourside", passwordResetByEmail: true });
+    assert.deepEqual(await readSession(reply(200, { signedIn: false, installationName: "Harbourside", passwordResetByEmail: false })),
+      { kind: "signedOut", installationName: "Harbourside", passwordResetByEmail: false });
+    for (const odd of ["true", 1, null]) {
+      assert.deepEqual(await readSession(reply(200, { signedIn: false, installationName: "Harbourside", passwordResetByEmail: odd })),
+        { kind: "signedOut", installationName: "Harbourside" });
+    }
+    // A signed-in session has no use for it.
+    assert.deepEqual(await readSession(reply(200, { signedIn: true, name: "Robin", accountId: "acc-1", role: "standard", installationName: "Harbourside", passwordResetByEmail: true })),
+      { kind: "signedIn", name: "Robin", accountId: "acc-1", role: "standard", installationName: "Harbourside" });
+  });
+
+  test("the page's words are the wording file's, word for word", () => {
+    assert.deepEqual(FORGOT_MESSAGES, {
+      control: "Forgot password",
+      withoutEmail: "Ask an administrator for a reset link.",
+      heading: "Reset your password",
+      lead: "Enter your email. If it has an account here, we will send a link to set a new password.",
+      field: "Email",
+      send: "Send reset link",
+      sending: "Sending…",
+      reply: "If that email has an account here, a message with a reset link is on its way. The link works for 1 hour. If nothing arrives in a few minutes, check your spam folder or ask an administrator.",
+      failed: "We could not send that request. Check the connection and try again.",
+      back: "Back to sign in",
+    });
+    assert.equal(FORGOT_MESSAGES.withoutEmail, REFUSALS.password_reset_email_off.message);
+  });
+
+  test("the reply maps to one of sent, off, field or failed, whatever the email", () => {
+    const outcome = passwordForgotOutcome;
+    assert.deepEqual(outcome(200, {}), { kind: "sent" });
+    assert.deepEqual(outcome(409, refusal("password_reset_email_off")), { kind: "off" });
+    assert.deepEqual(outcome(400, refusal("invalid_input", { field: "email" })), { kind: "field", field: "email" });
+    // Anything else is the one failure: a 200 with something in it, a limit, a refusal of the origin, a fault.
+    for (const [status, body] of [[200, { sent: true }], [200, null], [429, refusal("signin_wait")], [403, refusal("origin_refused")], [503, refusal("updating")], [500, refusal("internal_error")], [400, refusal("invalid_input", { field: "password" })], [404, ""]]) {
+      assert.deepEqual(outcome(status, body), { kind: "failed" }, `${status}`);
+    }
+  });
+
+  test("it posts the typed email to the forgot route and maps the answer; no answer is the failure", async () => {
+    const answered = replying(200, {});
+    assert.deepEqual(await requestPasswordReset({ email: "Robin@Harbourside.example" }, answered.fetcher, loaded), { kind: "sent" });
+    assert.equal(answered.sent.length, 1);
+    assert.equal(answered.sent[0].url, "/api/v1/password/forgot");
+    assert.equal(answered.sent[0].init.method, "POST");
+    assert.deepEqual(answered.sent[0].init.headers, headers);
+    assert.deepEqual(JSON.parse(answered.sent[0].init.body), { email: "Robin@Harbourside.example" });
+    assert.deepEqual(await requestPasswordReset({ email: "a@b.example" }, replying(409, refusal("password_reset_email_off")).fetcher, loaded), { kind: "off" });
+    assert.deepEqual(await requestPasswordReset({ email: "a@b.example" }, never, { ...loaded, timeoutMs: 20 }), { kind: "failed" });
+    assert.deepEqual(await requestPasswordReset({ email: "a@b.example" }, async () => { throw new TypeError("network"); }, loaded), { kind: "failed" });
   });
 });

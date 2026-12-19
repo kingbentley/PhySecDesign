@@ -211,6 +211,23 @@ test("Open, Query (criterion 2): a link opened with a query shows the form with 
   await expectAccessible(page);
 });
 
+test("Emailed link (story 1.17, D-9): a read with no issuer shows the form with the lead that names none (shared classes, axe)", async ({ page }, testInfo) => {
+  const [server] = servers(testInfo);
+  // No request makes an emailed link yet, so the read is answered here, for a secret no link has.
+  const email = "emailed@reset.example";
+  await page.route((url) => new URL(url).pathname === READ_PATH, (route) => route.fulfill({
+    status: 200, contentType: "application/json",
+    body: JSON.stringify({ issuerName: null, installationName: SIGN_IN_ADMIN.installationName, email, name: "Emil Emailed" }),
+  }));
+  await openForm(page, `${server.origin}/reset#${"Q".repeat(43)}`);
+  await expect(page.getByTestId("reset-lead")).toHaveText(`This link sets a new password for the account ${email} on ${SIGN_IN_ADMIN.installationName}.`);
+  await expect(page.getByText("issued this link")).toHaveCount(0);
+  await expect(newPassword(page)).toBeVisible();
+  await expect(setButton(page)).toBeVisible();
+  await expectSharedClasses(page);
+  await expectAccessible(page);
+});
+
 test("Field checks, Set (supporting 5): a short password, one equal to the email and two that do not match each show the field's line and send nothing; a valid password shows the success line and Sign in; the old password then fails and the new one signs in (axe on success)", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const account = await newAccount(playwright, server, testInfo, "set", "Seth Set");
@@ -629,4 +646,27 @@ test("Use answered updating, a refused password, then a cancelled link: the upda
   await expect(page.getByRole("heading", { name: CANCELLED_TITLE })).toBeVisible();
   await expect(page.getByRole("heading", { name: CANCELLED_TITLE })).toBeFocused();
   await expect(newPassword(page)).toHaveCount(0);
+});
+
+// Story 1.17, spec 8 (D-22): a refused link's page (used, cancelled) gains a text link to the sign-in page, not a button.
+test("Refused pages (D-22): a used and a cancelled link each show a plain text link 'Go to sign in' to /, which opens the sign-in page", async ({ page, playwright }, testInfo) => {
+  const [server] = servers(testInfo);
+  const used = await newAccount(playwright, server, testInfo, "refusedused", "Rhea Refusedused");
+  const usedLink = await issueResetLink(playwright, server.origin, used.email);
+  await useThroughApi(playwright, server.origin, usedLink.secret);
+  const cancelled = await newAccount(playwright, server, testInfo, "refusedcancelled", "Cora Refusedcancelled");
+  const cancelledLink = await issueResetLink(playwright, server.origin, cancelled.email);
+  await cancelResetLink(playwright, server.origin, cancelledLink.linkId);
+  for (const [link, title] of [[usedLink, UNUSABLE_TITLE], [cancelledLink, CANCELLED_TITLE]]) {
+    await page.goto(link.url);
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    const goToSignIn = page.getByRole("link", { name: "Go to sign in", exact: true });
+    await expect(goToSignIn).toHaveAttribute("href", "/");
+    await expect(goToSignIn).toHaveJSProperty("tagName", "A");
+    await expect(goToSignIn).toHaveClass(/\bui-focus-ring\b/);
+    await expect(page.getByRole("button", { name: "Go to sign in" })).toHaveCount(0);
+    await expectAccessible(page);
+    await goToSignIn.click();
+    await expect(signInHeading(page)).toBeVisible();
+  }
 });

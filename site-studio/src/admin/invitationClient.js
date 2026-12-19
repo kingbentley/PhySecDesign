@@ -6,17 +6,27 @@
 // This module imports nothing from shared/ except refusal.ts, as signInClient.js does, so
 // `tests/invitation-client.test.mjs` runs it under `node --test` (review finding 8); the app's
 // header comes from shared/routes.ts when a request is sent (`postJson.js`).
+//
+// Story 1.17, spec 9: "Email it" reads the settings through settingsClient.js, which keeps the same rule
+// (only refusal.ts from shared/ at its start), and takes the Email group's deployment key line from it.
 import { REFUSALS } from '../../shared/refusal.ts';
 import { NO_ANSWER, appHeaders, postJson } from './postJson.js';
+import { SETTINGS_MESSAGES, readSettings } from './settingsClient.js';
 
 const INVITE_URL = '/api/v1/invitations';
 const READ_URL = '/api/v1/invitations/read';
 const ACCEPT_URL = '/api/v1/invitations/accept';
+const EMAIL_URL = '/api/v1/invitations/email';
 
 /** How long each request may take before it counts as no answer. Accepting includes a slow hash. */
 export const INVITE_TIMEOUT_MS = 15000;
 export const READ_TIMEOUT_MS = 10000;
 export const ACCEPT_TIMEOUT_MS = 30000;
+/**
+ * "Email it" (story 1.17, spec 9): the server gives the service 10 seconds (D-2), so this is well past
+ * that, as Settings' test message; a service that never answers is the server's "not confirmed".
+ */
+export const EMAIL_TIMEOUT_MS = 25000;
 
 /** The invite panel's fields, in page order. */
 export const INVITE_FIELDS = ['email', 'name', 'role'];
@@ -46,7 +56,27 @@ export const INVITATION_MESSAGES = {
   projectsHint: 'They are added to these projects when they accept the invitation.',
   noProjects: 'There are no projects yet.',
   projectsNotLoaded: 'Projects could not be loaded. You can invite without them, or close and try again.',
+  // Story 1.17, spec 9 (D-10; wording.md "Invite panel"): "Email it" beside Copy link and its own status
+  // line. The accepted line names the invited email (`emailSentLine`). Limit, email off and either
+  // deployment key refusal read "Not sent: ", their line and "Copy the link instead."; the key's line is
+  // the Email group's own, in place of the refusals' text, which speaks of two-step verification.
+  emailIt: 'Email it',
+  emailAgain: 'Email it again',
+  emailSending: 'Sending…',
+  emailRefused: 'Not sent: the email service refused the message. Copy the link instead.',
+  emailUnconfirmed: 'Not known whether it was sent: the email service did not confirm it. Copy the link to be sure.',
+  emailNoAnswer: 'Not known whether it was sent: there was no answer. Copy the link to be sure.',
+  emailUpdating: `Not sent: ${REFUSALS.updating.message}`,
+  emailLimit: `Not sent: ${REFUSALS.email_limit.message} Copy the link instead.`,
+  emailOff: `Not sent: ${REFUSALS.email_off.message} Copy the link instead.`,
+  emailKey: `Not sent: ${SETTINGS_MESSAGES.email.deploymentKey} Copy the link instead.`,
+  // The invite's two refusals that read the session again, which here are of a message, not a save (D-32).
+  emailAccessChanged: 'Not sent: access changed.',
+  emailAccountChanged: `Not sent: ${REFUSALS.account_changed.message}`,
 };
+
+/** "Email it" accepted (wording.md): "Sent to ‹email›. You can still copy the link.", the invited email as the server answered it. */
+export const emailSentLine = (recipient) => `Sent to ${recipient}. You can still copy the link.`;
 
 /** Each project's choices in the panel, in order: its value and its label (D-6). Not added is the default. */
 export const INVITATION_PROJECT_ROLES = [['none', 'Not added'], ['editor', 'Editor'], ['viewer', 'Viewer']];
@@ -174,6 +204,75 @@ export function acceptOutcome(status, body) {
   }
 }
 
+const EMAIL_OUTCOMES = new Set(['accepted', 'refused', 'unconfirmed']);
+const isWholeNumberOrNull = (value) => value === null || Number.isInteger(value);
+
+/**
+ * Maps an "Email it" reply (story 1.17, spec 6's `invitationEmail`: `{ outcome, status, recipient }`) to
+ * what the panel shows. Returns one of
+ * - `{ kind: 'sent', message }`: the service accepted it; the line names the invited email;
+ * - `{ kind: 'line', message }`: any other answer, shown in the button's own status line: the service
+ *   refused it or did not confirm it (the latter also when the object stopped and the recipient is null,
+ *   worded without an address); the limit, email off, the deployment key, an update; the invitation
+ *   cancelled or no longer usable (the refusal's text); anything else, a success that is not the declared
+ *   reply included, is not known to have been sent;
+ * - `{ kind: 'signedOut' | 'adminOnly' | 'accountChanged', message }`: the kinds `inviteOutcome` answers, so
+ *   the panel behaves as the invite does; the last two read "Not sent: " (D-32).
+ */
+export function emailOutcome(status, body) {
+  if (status >= 200 && status < 300) {
+    if (isObject(body) && EMAIL_OUTCOMES.has(body.outcome) && isWholeNumberOrNull(body.status)
+      && (body.recipient === null || typeof body.recipient === 'string')) {
+      if (body.outcome === 'refused') return { kind: 'line', message: INVITATION_MESSAGES.emailRefused };
+      if (body.outcome === 'unconfirmed') return { kind: 'line', message: INVITATION_MESSAGES.emailUnconfirmed };
+      if (typeof body.recipient === 'string' && body.recipient.length > 0) return { kind: 'sent', message: emailSentLine(body.recipient) };
+    }
+    return { kind: 'line', message: INVITATION_MESSAGES.emailNoAnswer };
+  }
+  const { code } = refusalOf(body);
+  switch (code) {
+    case 'not_signed_in':
+    case 'access_changed':
+      return inviteOutcome(status, body);
+    case 'administrator_only':
+      return { kind: 'adminOnly', message: INVITATION_MESSAGES.emailAccessChanged };
+    case 'account_changed':
+      return { kind: 'accountChanged', message: INVITATION_MESSAGES.emailAccountChanged };
+    case 'email_limit':
+      return { kind: 'line', message: INVITATION_MESSAGES.emailLimit };
+    case 'email_off':
+      return { kind: 'line', message: INVITATION_MESSAGES.emailOff };
+    case 'deployment_key_missing':
+    case 'deployment_key_mismatch':
+      return { kind: 'line', message: INVITATION_MESSAGES.emailKey };
+    case 'updating':
+      return { kind: 'line', message: INVITATION_MESSAGES.emailUpdating };
+    case 'invitation_cancelled':
+    case 'invitation_unusable':
+      return { kind: 'line', message: REFUSALS[code].message };
+    default:
+      return { kind: 'line', message: INVITATION_MESSAGES.emailNoAnswer };
+  }
+}
+
+/** The secret of an invitation link: its fragment, which no server ever receives in an address (standing rule 14). */
+export function invitationSecretOf(link) {
+  return link.slice(link.lastIndexOf('#') + 1);
+}
+
+/**
+ * Whether email is working (D-11), from the administrator's settings read, made when the panel shows a
+ * link. Anything but a read that says so, a failed read included, is false: then no button.
+ */
+export async function readEmailWorking({ read = readSettings } = {}) {
+  try {
+    const outcome = await read();
+    return outcome?.kind === 'settings' && outcome.settings?.email?.working === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Posts `input` as JSON under `postJson`'s one deadline, which covers loading the app's header as
  * well as the request (pull request 12, review round 1); resolves as `postJson` does.
@@ -190,6 +289,18 @@ export async function submitInvite(input, fetcher = fetch, { timeoutMs = INVITE_
   const reply = await post(fetcher, INVITE_URL, input, timeoutMs, loadHeaders);
   if (reply === NO_ANSWER) return { kind: 'refused', message: INVITATION_MESSAGES.network };
   return inviteOutcome(reply.status, reply.body);
+}
+
+/**
+ * Sends "Email it" (`{ accountId, secret }`: the account the page shows and the shown link's secret, in
+ * the JSON body only, D-10) under one deadline longer than the server's 10 seconds; never sent again,
+ * since the message may have gone. Resolves as `emailOutcome` does; no answer, a body cut off or the
+ * deadline is not known to have been sent.
+ */
+export async function sendInvitationEmail(input, fetcher = fetch, { timeoutMs = EMAIL_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
+  const reply = await post(fetcher, EMAIL_URL, { accountId: input.accountId, secret: input.secret }, timeoutMs, loadHeaders);
+  if (reply === NO_ANSWER || reply.bodyUnreadable) return { kind: 'line', message: INVITATION_MESSAGES.emailNoAnswer };
+  return emailOutcome(reply.status, reply.body);
 }
 
 /** Reads the invitation for `secret`; resolves as `readOutcome` does. */

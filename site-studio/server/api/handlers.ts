@@ -2,7 +2,7 @@ import type { z } from "zod";
 import { RELEASE } from "../../shared/release";
 import { refusalBody, type RefusalBody, type RefusalCode, REFUSALS } from "../../shared/refusal";
 import { ROUTES } from "../../shared/routes";
-import { isWellFormedInvitationSecret, passwordRules } from "../../shared/invitation";
+import { isWellFormedInvitationSecret, passwordRules, type InvitationEmailReply } from "../../shared/invitation";
 import { isWellFormedResetLinkSecret } from "../../shared/resetLink";
 import { type AdminRecoverySecret, isWellFormedAdminRecoveryCode, parseAdminRecoverySecret } from "../../shared/adminRecovery";
 import { normaliseSetupCode, passwordEqualsEmail, type SetupState } from "../../shared/setup";
@@ -53,7 +53,7 @@ import type { AccountDetailReply, AccountEntry, AccountsReply, UsersReadEntry, U
 import type { ResetLinkInfo, ResetLinkIssued } from "../installation/resetLinkStore";
 import type { AdminRecoveryAttemptCounted, AdminRecoveryInfo } from "../installation/adminRecoveryStore";
 import type { ActivityReadReply } from "../../shared/activity";
-import type { SettingsInstallationReply, SettingsMapsReply, SettingsReadReply, SettingsSignInReply } from "../../shared/settings";
+import type { SettingsEmailReply, SettingsEmailTestReply, SettingsInstallationReply, SettingsMapsReply, SettingsReadReply, SettingsSignInReply } from "../../shared/settings";
 import type {
   AccountSessionsListed,
   OtherSessionsEnded,
@@ -257,8 +257,10 @@ function accountDetailValue(read: AccountDetailReply): AccountDetailReply {
   return {
     ...usersReadEntryReply(read),
     projects: read.projects.map((project) => ({ id: project.id, name: project.name, role: project.role })),
-    // Story 1.11 (D-19): the account's unused reset link, its link id and expiry only.
-    resetLink: read.resetLink === null ? null : { linkId: read.resetLink.linkId, expiresAt: read.resetLink.expiresAt },
+    // Story 1.11 (D-19): the account's unused reset link, its link id and expiry only; story 1.17
+    // (D-28): and who issued it, null for an emailed link.
+    resetLink:
+      read.resetLink === null ? null : { linkId: read.resetLink.linkId, expiresAt: read.resetLink.expiresAt, issuedBy: read.resetLink.issuedBy },
     // Story 1.16 (D-3, D-10): whether two-step verification is required for everyone.
     requireTwoStepForEveryone: read.requireTwoStepForEveryone,
   };
@@ -511,7 +513,8 @@ export const HANDLERS: RouteHandlers = {
     }
     return {
       ok: true,
-      value: { signedIn: false, installationName: info.installationName },
+      // Story 1.17 (D-11): whether a password reset can be sent by email; nothing else of email.
+      value: { signedIn: false, installationName: info.installationName, passwordResetByEmail: info.passwordResetByEmail },
       cookies: info.clearSession ? [clearSessionCookieLine(info.identifier)] : [],
     };
   },
@@ -667,6 +670,28 @@ export const HANDLERS: RouteHandlers = {
     return { ok: true, value: { link: `${address}/invite#${created.value.secret}`, expiresAt: created.value.expiresAt } };
   },
 
+  // "Email it" (story 1.17, spec 6; D-3, D-4, D-10, D-12): the router has already checked the origin, the
+  // app's header and the input, and recorded the use. A secret not shaped as the server issues them is
+  // unusable without asking the object (D-3 of story 1.4). The secret goes to the object, which hashes it,
+  // finds the live invitation and puts its link in the message; the Worker's key goes only in the input
+  // (story 1.5, D-22). The object counts and sends the message during the call, so the call is never
+  // repeated: when the object stops meanwhile the message may have gone, and only that is answered. The
+  // reply is the outcome, the status and the invited email, never the service's words or the link.
+  async invitationEmail(input, env, context) {
+    if (!isWellFormedInvitationSecret(input.secret)) return refused("invitation_unusable");
+    const { namespace, id } = installation(env);
+    const sent = await callObject<InvitationEmailReply>(
+      namespace,
+      id,
+      "emailInvitation",
+      { gate: context.gate, secret: input.secret, ...deploymentKeyInput(env) },
+      { stopped: { outcome: "unconfirmed", status: null, recipient: null } },
+    );
+    if (!sent.ok) return sent;
+    const { outcome, status, recipient } = sent.value;
+    return { ok: true, value: { outcome, status, recipient } };
+  },
+
   // The invitation read (story 1.4, CAP-3, CAP-5). A secret not shaped as the server issues them is
   // unusable without asking the object (D-3); otherwise only its SHA-256 is passed on. Read-only, so
   // retried once after a bare reset.
@@ -770,6 +795,22 @@ export const HANDLERS: RouteHandlers = {
       address: clientAddressKey(context.request),
     });
     if (!usedLink.ok) return usedLink;
+    return { ok: true, value: {} };
+  },
+
+  // "Forgot password" (story 1.17, spec 5; D-5, D-6, D-11, D-12). The router has already checked the
+  // origin and the app's header (standing rule 13), then the input: the email by the sign-in's field,
+  // normalised as accounts store it. The object is passed the email, the request's network address key
+  // and the Worker's key, and answers the same for every email; a write, never retried after a bare
+  // reset. The reply is `{}`, never the email. Nothing here looks at the accounts or logs the email.
+  async passwordForgot(input, env, context) {
+    const { namespace, id } = installation(env);
+    const asked = await callObject<Record<string, never>>(namespace, id, "askPasswordReset", {
+      email: input.email,
+      address: clientAddressKey(context.request),
+      ...deploymentKeyInput(env),
+    });
+    if (!asked.ok) return asked;
     return { ok: true, value: {} };
   },
 
@@ -1312,7 +1353,7 @@ export const HANDLERS: RouteHandlers = {
     const { namespace, id } = installation(env);
     const read = await callObject<SettingsReadReply>(namespace, id, "settingsRead", { gate: context.gate }, { idempotent: true });
     if (!read.ok) return read;
-    return { ok: true, value: { installation: read.value.installation, signIn: read.value.signIn, maps: read.value.maps } };
+    return { ok: true, value: { installation: read.value.installation, signIn: read.value.signIn, maps: read.value.maps, email: read.value.email } };
   },
 
   // The Installation group's save (story 1.15, spec 2; D-2, D-3, D-4): the router has already checked
@@ -1374,6 +1415,43 @@ export const HANDLERS: RouteHandlers = {
     });
     if (!saved.ok) return saved;
     return { ok: true, value: { maps: saved.value.maps, changes: saved.value.changes } };
+  },
+
+  // The Email group's save (story 1.17, spec 1; D-12, D-13, D-14): the router has already checked the
+  // origin and the app's header, then the input (off alone, or a service, its sender and an optional
+  // key), and recorded the use. The Worker's key goes only in the input (story 1.5, D-22), and only when
+  // a service key is sent: turning email off and keeping the saved key never need it. The object's gate
+  // and the save's step decide the rest. The reply holds only the key's last 4 characters. A write:
+  // never retried after a bare reset.
+  async settingsEmail(input, env, context) {
+    const { namespace, id } = installation(env);
+    const saved = await callObject<SettingsEmailReply>(namespace, id, "settingsEmail", {
+      gate: context.gate,
+      version: input.version,
+      service: input.service,
+      ...(input.service === "off" ? {} : { sender: input.sender }),
+      ...(input.key === undefined ? {} : { key: input.key, ...deploymentKeyInput(env) }),
+    });
+    if (!saved.ok) return saved;
+    return { ok: true, value: { email: saved.value.email, changes: saved.value.changes } };
+  },
+
+  // The test message (story 1.17, spec 2; D-3, D-4, D-12): the router has already checked the origin, the
+  // app's header and the input, and recorded the use. The Worker's key goes only in the input (story 1.5,
+  // D-22). The object counts and sends the message during the call, so the call is never repeated: when
+  // the object stops meanwhile the message may have gone, and only that is answered.
+  async settingsEmailTest(input, env, context) {
+    const { namespace, id } = installation(env);
+    const tested = await callObject<SettingsEmailTestReply>(
+      namespace,
+      id,
+      "settingsEmailTest",
+      { gate: context.gate, version: input.version, ...deploymentKeyInput(env) },
+      { stopped: { outcome: "unconfirmed", status: null, words: null, recipient: null, email: null } },
+    );
+    if (!tested.ok) return tested;
+    const { outcome, status, words, recipient, email } = tested.value;
+    return { ok: true, value: { outcome, status, words, recipient, email } };
   },
 
   // The public key-state read (D-18 as ruled): read-only, so retried once after a bare reset.

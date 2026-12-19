@@ -266,7 +266,7 @@ test.afterEach(async ({ playwright }, testInfo) => {
   if (maps.googleMapsKey !== null) await saveThroughApi(playwright, origin, "maps", { googleMapsKey: null });
 });
 
-test("List (criterion 1): the left-hand list holds Users, Projects, Settings, Activity; Settings opens three groups, Installation, Sign-in and Maps, with the stored values; axe on the loaded section", async ({ page, playwright }, testInfo) => {
+test("List (criterion 1): the left-hand list holds Users, Projects, Settings, Activity; Settings opens four groups, Installation, Sign-in, Email and Maps, with the stored values; axe on the loaded section", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await administratorFor(playwright, origin, "list", testInfo);
   await signInThroughApi(page.context(), origin, admin);
@@ -283,7 +283,8 @@ test("List (criterion 1): the left-hand list holds Users, Projects, Settings, Ac
   await expect(settingsItem).toHaveAttribute("aria-current", "page");
   for (const other of ["Users", "Projects", "Activity"]) await expect(leftList(page).getByRole("link", { name: other, exact: true })).not.toHaveAttribute("aria-current", /.*/);
   await expect(section(page).getByText(LEAD, { exact: true })).toBeVisible();
-  await expect(section(page).getByRole("heading", { level: 3 })).toHaveText(["Installation", "Sign-in", "Maps"]);
+  // Story 1.17, spec 7: the Email group sits between Sign-in and Maps (UX S-33's order).
+  await expect(section(page).getByRole("heading", { level: 3 })).toHaveText(["Installation", "Sign-in", "Email", "Maps"]);
 
   // The stored values: set-up's name and address, and the defaults.
   await expect(nameField(page)).toHaveValue(installationAtStart.installationName);

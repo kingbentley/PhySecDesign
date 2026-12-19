@@ -9,6 +9,7 @@ import {
   type MapsGroup,
   type SavedSecretState,
   type SecretChange,
+  type SecretSettingChange,
   type SecretSettingName,
   type SettingChange,
   type SettingsInstallationReply,
@@ -25,8 +26,9 @@ import { SETTINGS_TABLE, USERS_TABLE } from "./setupStore";
 import { TWO_STEP_RULE_TWO_STEP_TABLE } from "./twoStepRule";
 import { keyRefusal } from "./twoStepStore";
 
-// The installation's settings (story 1.15; D-1, D-2, D-10, D-16): the one writer of the settings an
-// administrator changes in Administration's Settings, and the reader of their values (`idleMinutes`,
+// The installation's settings (story 1.15; D-1, D-2, D-10, D-16): the one writer of the Installation,
+// Sign-in and Maps groups an administrator changes in Administration's Settings and of every saved
+// secret (the Email group's own values are `EmailStore`'s, story 1.17, emailStore.ts), and the reader of their values (`idleMinutes`,
 // `invitationDays`, `standardUsersCreate`, `requireTwoStep`) for the code that is not SQL of the
 // two-step rule: the access rule reads `require_two_step` itself, in SQL, through `twoStepRule.ts`.
 //
@@ -46,10 +48,11 @@ import { keyRefusal } from "./twoStepStore";
 //   log through `ActivityLog`, so it is built right after the set-up store and before the sign-in
 //   store, which with the gate, the invitation, project and account administration stores and the
 //   installation object's Sign-in save reads values through it (D-2, spec 3).
-// - `read` answers the settings read (D-2, D-10): each group's values and version, and each secret
+// - `read` answers those three groups for the settings read (D-2, D-10), whose operation adds the Email
+//   group from `EmailStore`: each group's values and version, and the map key
 //   only as null or its last 4 characters, when and by whom it was saved by name; never the key or
 //   its ciphertext. It writes nothing.
-// - The saves (D-2), each called in its operation's `gatedWithoutProject` step after the gate admitted
+// - The three groups' saves (D-2), each called in its operation's `gatedWithoutProject` step after the gate admitted
 //   the caller, check in this order: the version the page read (`settings_changed`, nothing written),
 //   then the group's rules beyond the route's schema (the Installation group: D-4's strict address
 //   rule, for a changed address only), then whether anything changed (no change answers
@@ -77,6 +80,10 @@ import { keyRefusal } from "./twoStepStore";
 //   the installation object is on a revision restore path (revisions belong to project rooms), so a
 //   revision restore leaves every setting and saved secret unchanged. No revision restore exists yet;
 //   story 4.2 tests this when it builds one (limit 12).
+// - Story 1.17 (spec 1): the Email group is `EmailStore`'s (emailStore.ts), with its own table; the
+//   settings read's operation joins it to `read`'s groups. Its key is a row of `settings_secrets`, so
+//   this store writes it (`saveSecret`, `removeSecret`), as it does the map key, and appends the
+//   group's entries (`recordChanges`).
 
 export const INSTALLATION_SETTINGS_TABLE = "installation_settings";
 export const SETTINGS_SECRETS_TABLE = "settings_secrets";
@@ -147,7 +154,7 @@ export class SettingsStore {
   }
 
   /** A saved secret's state (D-10): its last 4 characters, when and by whom; never its ciphertext. */
-  private secretState(name: SecretSettingName): SavedSecretState | null {
+  secretState(name: SecretSettingName): SavedSecretState | null {
     const saved = this.sql
       .exec<{ last4: string; saved_at: number; saved_by_name: string }>(
         `SELECT last4, saved_at, saved_by_name FROM ${SETTINGS_SECRETS_TABLE} WHERE name = ?`,
@@ -158,11 +165,11 @@ export class SettingsStore {
   }
 
   /**
-   * The settings read (D-2): set-up's name and address, every value or its default, the three
-   * versions and each secret's state. Writes nothing. An installation with no `settings` row has not
+   * The settings read's groups this store holds (D-2; all but Email): set-up's name and address, every
+   * value or its default, the three versions and the map key's state. Writes nothing. An installation with no `settings` row has not
    * been set up, so no administrator can have been admitted: `internal_error`.
    */
-  read(): SettingsReadReply {
+  read(): Omit<SettingsReadReply, "email"> {
     const installation = this.installationGroup();
     const row = this.row();
     return {
@@ -190,6 +197,11 @@ export class SettingsStore {
       .toArray()[0];
     if (!installation) throw new OperationRefusal("internal_error");
     return { version: this.row().installation_version, installationName: installation.installation_name, publicAddress: installation.public_address };
+  }
+
+  /** The installation's public address as stored, for the Email save's rule (story 1.17, D-14). */
+  publicAddress(): string {
+    return this.installationGroup().publicAddress;
   }
 
   /**
@@ -308,22 +320,39 @@ export class SettingsStore {
     const current = this.mapsGroup();
     if (input.version !== current.version) throw new OperationRefusal("settings_changed");
     const ciphertext = encrypted();
-    const change: SecretChange = current.googleMapsKey === null ? "saved" : "replaced";
+    this.raiseVersion("maps_version");
+    const change = this.saveSecret("google_maps_key", input.key, ciphertext, actor, decideAt);
+    return { maps: this.mapsGroup(), changes: [change] };
+  }
+
+  /**
+   * Writes a secret's row, saved or replaced: its ciphertext, the last 4 characters of `key`, when and by
+   * whom; and appends its one entry. Answers the change. The caller has checked its group's version and
+   * raises it. Synchronous, in the caller's deciding step.
+   */
+  saveSecret(name: SecretSettingName, key: string, ciphertext: string, actor: Actor, at: number): SecretSettingChange {
+    const change: SecretChange = this.secretState(name) === null ? "saved" : "replaced";
     this.sql.exec(
       `INSERT INTO ${SETTINGS_SECRETS_TABLE} (name, ciphertext, last4, saved_at, saved_by, saved_by_name)
        VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT (name) DO UPDATE SET ciphertext = excluded.ciphertext, last4 = excluded.last4, saved_at = excluded.saved_at,
          saved_by = excluded.saved_by, saved_by_name = excluded.saved_by_name`,
-      "google_maps_key",
+      name,
       ciphertext,
-      input.key.slice(-SECRET_LAST_CHARACTERS),
-      decideAt,
+      key.slice(-SECRET_LAST_CHARACTERS),
+      at,
       actor.accountId,
       actor.name,
     );
-    this.raiseVersion("maps_version");
-    this.recordSecretChange("google_maps_key", change, actor, decideAt);
-    return { maps: this.mapsGroup(), changes: [{ setting: "google_maps_key", change }] };
+    this.recordSecretChange(name, change, actor, at);
+    return { setting: name, change };
+  }
+
+  /** Deletes a saved secret's row and appends its one entry; answers the change. As `saveSecret`, in the caller's step. */
+  removeSecret(name: SecretSettingName, actor: Actor, at: number): SecretSettingChange {
+    this.sql.exec(`DELETE FROM ${SETTINGS_SECRETS_TABLE} WHERE name = ?`, name);
+    this.recordSecretChange(name, "removed", actor, at);
+    return { setting: name, change: "removed" };
   }
 
   /**
@@ -338,10 +367,9 @@ export class SettingsStore {
     const current = this.mapsGroup();
     if (input.version !== current.version) throw new OperationRefusal("settings_changed");
     if (current.googleMapsKey === null) return { maps: current, changes: [] };
-    this.sql.exec(`DELETE FROM ${SETTINGS_SECRETS_TABLE} WHERE name = ?`, "google_maps_key");
     this.raiseVersion("maps_version");
-    this.recordSecretChange("google_maps_key", "removed", actor, decideAt);
-    return { maps: this.mapsGroup(), changes: [{ setting: "google_maps_key", change: "removed" }] };
+    const change = this.removeSecret("google_maps_key", actor, decideAt);
+    return { maps: this.mapsGroup(), changes: [change] };
   }
 
   /**
@@ -367,9 +395,10 @@ export class SettingsStore {
   /**
    * One `setting_changed` entry per change (D-11), in the save's step at the deciding time, the gate's
    * actor acting with their email as stored, marked `viaAdministration` (Administrative change). The
-   * values are those this step stores, never other request text.
+   * values are those this step stores, never other request text. `EmailStore` calls it too, in the Email
+   * save's step, for the service and the sender (story 1.17, D-15).
    */
-  private recordChanges(changes: readonly SettingChange[], actor: Actor, at: number): void {
+  recordChanges(changes: readonly SettingChange[], actor: Actor, at: number): void {
     const acting = this.actingAccount(actor);
     for (const change of changes) {
       this.activityLog.append({ kind: "setting_changed", actor: acting, detail: { ...change, viaAdministration: true } }, at);

@@ -15,7 +15,7 @@ import {
 } from "./accounts";
 import { activityReadInput, activityReadReply } from "./activity";
 import { adminRecoveryReadInput, adminRecoveryReadReply, adminRecoveryUseInput, adminRecoveryUseReply } from "./adminRecovery";
-import { acceptInput, INVITATION_ROLES, invitationCancelInput, invitationSecretField, inviteInput } from "./invitation";
+import { acceptInput, INVITATION_ROLES, invitationCancelInput, invitationEmailInput, invitationEmailReply, invitationSecretField, inviteInput } from "./invitation";
 import {
   accountResetLinkInput,
   accountResetLinkReply,
@@ -45,13 +45,17 @@ import { passwordField, personNameField, SETUP_STATES, setupInput } from "./setu
 import {
   settingsInstallationInput,
   settingsInstallationReply,
+  settingsEmailInput,
+  settingsEmailReply,
+  settingsEmailTestInput,
+  settingsEmailTestReply,
   settingsMapsInput,
   settingsMapsReply,
   settingsReadReply,
   settingsSignInInput,
   settingsSignInReply,
 } from "./settings";
-import { signInInput, signInPasswordField } from "./signin";
+import { signInEmailField, signInInput, signInPasswordField } from "./signin";
 import { RECOVERY_CODE_COUNT, secondStepInput, twoStepConfirmInput, twoStepPasswordInput, twoStepRecoveryCodesInput } from "./twoStep";
 
 // Route declarations (AD-22). Every server address other than the app's own pages and files is
@@ -285,10 +289,12 @@ export const setupReply = z.object({ installationName: z.string(), email: z.stri
  * name, random identifier and installation role if so (story 1.4, D-5), and the installation's
  * name, `null` while set-up is open. Never the token. Story 1.11, spec 3 (D-16): a signed-in reply
  * also says whether the account must set up two-step verification before anything else (an
- * administrator requires it and it is off), when every gated route but set-up's refuses it.
+ * administrator requires it and it is off), when every gated route but set-up's refuses it. Story 1.17,
+ * spec 5 (D-11): a signed-out reply also says whether a password reset can be sent by email, which is
+ * whether email is working.
  */
 export const sessionReply = z.discriminatedUnion("signedIn", [
-  z.object({ signedIn: z.literal(false), installationName: z.string().nullable() }).strict(),
+  z.object({ signedIn: z.literal(false), installationName: z.string().nullable(), passwordResetByEmail: z.boolean() }).strict(),
   z
     .object({
       signedIn: z.literal(true),
@@ -470,6 +476,12 @@ export const projectCreateInput = z.object({ accountId: accountIdField, name: pr
 /** A project's record read (D-2): its identifier, in the query string (paths take no parameters). */
 export const projectReadInput = z.object({ id: projectIdField }).strict();
 
+/** "Forgot password"'s input (story 1.17, spec 5): the email, by the sign-in's email field (trimmed, lower-cased, 1 to 254 code points). */
+export const passwordForgotInput = z.object({ email: signInEmailField }).strict();
+
+/** "Forgot password"'s one reply, the same for every email (D-5). */
+export const passwordForgotReply = z.object({}).strict();
+
 export const ROUTES = {
   status: declareRoute({
     id: "status",
@@ -509,7 +521,7 @@ export const ROUTES = {
     summary:
       "Whether the caller is signed in, the account's name if so, and the installation's name. Public and read-only; " +
       "clears this installation's session cookie when it names no live session. Also answers whether the signed-in account " +
-      "must set up two-step verification before anything else.",
+      "must set up two-step verification before anything else. When signed out, also answers whether a password reset can be sent by email.",
     class: "public",
     readsSessionCookie: true,
   }),
@@ -583,6 +595,21 @@ export const ROUTES = {
     bindsAccount: true,
     countsAsUse: true,
   }),
+  // Story 1.17, spec 6 (D-3, D-6, D-10): "Email it". Administrator only, binding the page's account and
+  // counting as use. The live invitation's secret comes back in the body, and the message goes to the
+  // stored invitation's email while the administrator waits, so the call is never repeated, not even when
+  // the object stops for another release.
+  invitationEmail: declareRoute({
+    id: "invitationEmail",
+    method: "POST",
+    path: "/api/v1/invitations/email",
+    input: invitationEmailInput,
+    reply: invitationEmailReply,
+    summary: "Sends a live invitation's link, given its secret, to the invited email; answers whether the service accepted it.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
   invitationRead: declareRoute({
     id: "invitationRead",
     method: "POST",
@@ -617,7 +644,7 @@ export const ROUTES = {
     path: "/api/v1/reset-links/read",
     input: resetLinkReadInput,
     reply: resetLinkReadReply,
-    summary: "Reads a password reset link by its secret, for the reset page: who issued it, the installation's name, the account's email and name. Writes nothing.",
+    summary: "Reads a password reset link by its secret, for the reset page: who issued it, if an administrator did, the installation's name, the account's email and name. Writes nothing.",
     class: "public",
     appOriginOnly: true,
   }),
@@ -630,6 +657,20 @@ export const ROUTES = {
     summary:
       "Sets a new password with a password reset link, once: ends every session of the account, clears its sign-in wait and leaves " +
       "two-step verification as it was. Signs nobody in.",
+    class: "public",
+    appOriginOnly: true,
+  }),
+  // Story 1.17, spec 5 (D-5, D-6, D-11, D-12, standing rule 13): "Forgot password". Public and
+  // app-origin-only, the email only in the body; it gets no session cookie, so it records no use. It asks
+  // for a waiting message and answers the same for every email, never reading the accounts; it writes, so
+  // it is never retried after a bare reset.
+  passwordForgot: declareRoute({
+    id: "passwordForgot",
+    method: "POST",
+    path: "/api/v1/password/forgot",
+    input: passwordForgotInput,
+    reply: passwordForgotReply,
+    summary: "Asks for a password reset message to an email; answers the same for every email.",
     class: "public",
     appOriginOnly: true,
   }),
@@ -896,7 +937,7 @@ export const ROUTES = {
       "The installation's accounts, live invitations and unused password reset links, for a signed-in administrator: each " +
       "account's identifier, name, email, installation role, whether it is active, version, whether two-step verification " +
       "is on, its two-step requirement, its own and in effect, last sign-in and number of projects; each invitation's link identifier, email, name, role, expiry, inviter, " +
-      "number of projects and whether two-step verification will be required; each reset link's link identifier, account, issuer and expiry; how many active administrators " +
+      "number of projects and whether two-step verification will be required; each reset link's link identifier, account, issuer, if an administrator issued it, and expiry; how many active administrators " +
       "there are; whether it is required for everyone; at most 2,000 of each list, saying when more exist.",
     class: "administratorOnly",
   }),
@@ -1084,8 +1125,9 @@ export const ROUTES = {
     input: z.object({}).strict(),
     reply: settingsReadReply,
     summary:
-      "The installation's settings, for a signed-in administrator: each group's values and version, and for each secret only " +
-      "whether one is saved, its last 4 characters, who saved it and when. Changes nothing.",
+      "The installation's settings, for a signed-in administrator: each group's values and version, the email service, sender, " +
+      "whether email is working, and the last failure, and for each secret only whether one is saved, its last 4 characters, " +
+      "who saved it and when. Changes nothing.",
     class: "administratorOnly",
   }),
   // The Installation group's save (story 1.15, spec 2; D-2, D-3, D-4, D-12): administrator only,
@@ -1134,6 +1176,39 @@ export const ROUTES = {
     summary:
       "Saves, replaces or removes the Google Maps key, given the group's version; stores it encrypted and answers only its " +
       "last 4 characters and what changed.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  // The Email group's save (story 1.17, spec 1; D-1, D-12, D-13, D-14): administrator only, binding the
+  // page's account and counting as use; a write, never retried after a bare reset. Off, or a service
+  // with its sender and a key (absent: the saved one is kept). The key is trimmed and checked here,
+  // encrypted with the deployment key and never answered. No address is ever entered.
+  settingsEmail: declareRoute({
+    id: "settingsEmail",
+    method: "POST",
+    path: "/api/v1/settings/email",
+    input: settingsEmailInput,
+    reply: settingsEmailReply,
+    summary:
+      "Saves the email service, its sender address and key, or turns email off, given the group's version; stores the key " +
+      "encrypted and answers only its last 4 characters and what changed.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  // The test message (story 1.17, spec 2; D-3, D-6, D-11): administrator only, binding the page's account
+  // and counting as use. Sends one message through the saved service, so it is never repeated, not even
+  // when the object stops for another release. The recipient is the administrator's stored email.
+  settingsEmailTest: declareRoute({
+    id: "settingsEmailTest",
+    method: "POST",
+    path: "/api/v1/settings/email/test",
+    input: settingsEmailTestInput,
+    reply: settingsEmailTestReply,
+    summary:
+      "Sends a test message to the signed-in administrator's own email with the saved details; answers whether the service " +
+      "accepted it.",
     class: "administratorOnly",
     bindsAccount: true,
     countsAsUse: true,

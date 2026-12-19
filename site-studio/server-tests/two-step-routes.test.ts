@@ -781,6 +781,18 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       // a made-up key, never a real one, and no code.
       settingsMaps: () =>
         post(installed.env, ROUTES.settingsMaps.path, { accountId: "another-account", version: 1, googleMapsKey: `sweep-${crypto.randomUUID()}~ab` }, { cookies }),
+      // Story 1.17, spec 1 (D-13): the Email group's save, naming another account, as the others above.
+      settingsEmail: () =>
+        post(
+          installed.env,
+          ROUTES.settingsEmail.path,
+          { accountId: "another-account", version: 1, service: "resend", sender: "survey@acme.test", key: `sweep-${crypto.randomUUID()}~ab` },
+          { cookies },
+        ),
+      // Story 1.17, spec 2: the test message, refused account_changed (nothing sent).
+      settingsEmailTest: () => post(installed.env, ROUTES.settingsEmailTest.path, { accountId: "another-account", version: 1 }, { cookies }),
+      // Story 1.17, spec 6: emailing an unknown, well-formed invitation, refused account_changed (nothing sent).
+      invitationEmail: () => post(installed.env, ROUTES.invitationEmail.path, { accountId: "another-account", secret: "a".repeat(43) }, { cookies }),
       // Story 1.11, spec 2: an unknown, well-formed reset link, refused by both.
       resetLinkRead: () => post(installed.env, ROUTES.resetLinkRead.path, { secret: "a".repeat(43) }),
       resetLinkUse: () => post(installed.env, ROUTES.resetLinkUse.path, { secret: "a".repeat(43), password: `pw-${crypto.randomUUID()}` }),
@@ -788,6 +800,9 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       // admin_recovery_not_issued; neither holds a secret or a code.
       adminRecoveryRead: () => post(installed.env, ROUTES.adminRecoveryRead.path, { code: "A".repeat(24) }),
       adminRecoveryUse: () => post(installed.env, ROUTES.adminRecoveryUse.path, { code: "A".repeat(24), password: `pw-${crypto.randomUUID()}` }),
+      // Story 1.17, spec 5: "Forgot password" with email off here, so refused password_reset_email_off; it
+      // holds no secret or code.
+      passwordForgot: () => post(installed.env, ROUTES.passwordForgot.path, { email: EMAIL }),
     };
     for (const route of ROUTE_LIST) {
       const id = route.id as RouteId;

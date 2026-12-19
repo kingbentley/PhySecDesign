@@ -1207,6 +1207,40 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
           deploymentKey: sweepKey,
         }),
       ],
+      // Story 1.17, spec 1 (D-13): the Email group's save, a made-up key encrypted under the sweep's deployment key.
+      [
+        "settingsEmail",
+        async () => ({
+          gate: gateInputFor("settingsEmail", sessionCookies(), { account: done!.account.id }),
+          version: 1,
+          service: "resend",
+          sender: "survey@acme.test",
+          key: `sweep-${crypto.randomUUID()}~ab`,
+          deploymentKey: sweepKey,
+        }),
+      ],
+      // Story 1.17, spec 2: the test message with the details just saved, sent to the stand-in service.
+      [
+        "settingsEmailTest",
+        async () => ({
+          gate: gateInputFor("settingsEmailTest", sessionCookies(), { account: done!.account.id }),
+          version: 2,
+          deploymentKey: sweepKey,
+        }),
+      ],
+      // Story 1.17, spec 5: "Forgot password" with email working (the test message above), for an email with no
+      // account, so the job sends nothing; it reads no account.
+      ["askPasswordReset", async () => ({ email: "sweep-nobody@acme.test", address: "198.51.100.50", deploymentKey: sweepKey })],
+      // Story 1.17, spec 6: "Email it" with email working (the test message above), for an invitation of its own
+      // made before the snapshot and sent to the stand-in service.
+      [
+        "emailInvitation",
+        async () => {
+          const created = await call("createInvitation", { email: "emailed@acme.test", name: "Emailed Person", role: "standard", gate: gateInputFor("invite", sessionCookies(), { account: done!.account.id }) });
+          if (!created.ok) throw new Error(`emailInvitation fixture: ${created.body.error.code}`);
+          return { gate: gateInputFor("invitationEmail", sessionCookies(), { account: done!.account.id }), secret: (created.value as InvitationCreated).secret, deploymentKey: sweepKey };
+        },
+      ],
       ["createProject", async () => ({ gate: gateInputFor("projectCreate", sessionCookies(), { account: done!.account.id }), name: "Head office" })],
       [
         "projectRecord",
@@ -1497,5 +1531,5 @@ describe("the installation object's operations (criterion 28, standing rule 9)",
       TWO_STEP_TABLES.filter((table) => tableExists(s.storage.sql, table)),
     );
     expect(roomTables).toEqual([]);
-  });
+  }, 30_000);
 });

@@ -197,6 +197,7 @@ describe("issuing (D-1, D-2, D-24; criteria 2, 3, 20)", { timeout: 300_000 }, ()
       link_id: body.linkId,
       secret_hash: await sha256Hex(secret),
       account_id: tess.accountId,
+      source: "issued",
       issuer_id: ann.accountId,
       issuer_name: "Ann Admin",
       issuer_via: null,
@@ -403,13 +404,13 @@ describe("the Users read and the detail (D-11, D-19)", { timeout: 300_000 }, () 
       own: instance.resetLinks.liveLinkOf(tess.accountId, Date.now()),
     }));
     expect(fromStore.links.map((link) => Object.keys(link).sort())).toEqual([["email", "expiresAt", "issuedBy", "linkId", "name", "userId"]]);
-    expect(Object.keys(fromStore.own!).sort()).toEqual(["expiresAt", "linkId"]);
+    expect(Object.keys(fromStore.own!).sort()).toEqual(["expiresAt", "issuedBy", "linkId"]);
     expect(JSON.stringify(fromStore)).not.toContain(String(row!.secret_hash));
 
-    expect(await answer(await detail(ann, tess.accountId))).toMatchObject({ status: 200, body: { id: tess.accountId, resetLink: { linkId: tessLink.linkId, expiresAt: tessLink.expiresAt } } });
+    expect(await answer(await detail(ann, tess.accountId))).toMatchObject({ status: 200, body: { id: tess.accountId, resetLink: { linkId: tessLink.linkId, expiresAt: tessLink.expiresAt, issuedBy: "Ann Admin" } } });
     expect(await answer(await detail(ann, otto.accountId))).toMatchObject({ status: 200, body: { id: otto.accountId, resetLink: null } });
     const tessDetail = (await answer(await detail(ann, tess.accountId))).body as Record<string, unknown>;
-    expect(Object.keys(tessDetail.resetLink as object).sort()).toEqual(["expiresAt", "linkId"]);
+    expect(Object.keys(tessDetail.resetLink as object).sort()).toEqual(["expiresAt", "issuedBy", "linkId"]);
 
     // Sorted by expiry: Otto's link, issued later, comes after Tess's. A link left live on a deactivated
     // account by a direct write is not listed (the same live condition as the use).
@@ -553,6 +554,7 @@ describe("the store's statements (D-25; criterion 21)", () => {
       "link_id",
       "secret_hash",
       "account_id",
+      "source",
       "issuer_id",
       "issuer_name",
       "issuer_via",

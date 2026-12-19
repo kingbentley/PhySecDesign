@@ -4,7 +4,9 @@ import { X } from '@phosphor-icons/react';
 import { PanelDialog } from '../ui/PanelDialog.jsx';
 import { readProjects } from '../projects/projectsClient.js';
 import { TWO_STEP_DIALOG_OPENED_EVENT } from '../twoStepRequired.js';
-import { INVITATION_MESSAGES as TEXT, INVITATION_PROJECT_ROLES, INVITE_FIELDS, submitInvite } from './invitationClient.js';
+import {
+  INVITATION_MESSAGES as TEXT, INVITATION_PROJECT_ROLES, INVITE_FIELDS, invitationSecretOf, readEmailWorking, sendInvitationEmail, submitInvite,
+} from './invitationClient.js';
 import { INVITE_FIELD_MESSAGES, checkInviteFields, expirySentence } from './invitationRules.js';
 import { Field } from '../ui/Field.jsx';
 import { Message } from '../ui/Message.jsx';
@@ -248,11 +250,39 @@ function InviteForm({ accountId, onInvited, onCreated, onSessionLost, onAccountC
   );
 }
 
-function InviteResult({ result, onAnother }) {
+/**
+ * The link shown (D-9). Story 1.17, spec 9 (D-10, D-11; criteria 4, 15, 20): "Email it" beside Copy link,
+ * only while the settings read, made when the link is shown, says email is working (a failed read means no
+ * button). Sending holds only that button; the link stays on screen, selectable and copyable, before,
+ * during and after. Its status line is its own, apart from Copy's. A reply that comes after the panel
+ * closed, or after "Invite another person" (either unmounts this part), is ignored; a lost session, a
+ * demotion and `account_changed` behave as the invite does, their session reads running even then.
+ * Deferred row 1375, for this panel: a copy result older than the last press is dropped.
+ */
+function InviteResult({ result, accountId, onAnother, onSessionLost, onAccountChanged, loadEmailWorking, sendEmail }) {
   const linkRef = useRef(null);
   const headingRef = useFocusOnMount();
   // 'idle', 'copied' or 'failed': the status line says "Copied" or how to copy by hand.
   const [copy, setCopy] = useState('idle');
+  const copyPress = useRef(0);
+  // "Email it": shown once the settings read says email is working; its press in flight; its own line
+  // (`ok` for the accepted one); "Email it again" once one was accepted.
+  const [emailWorking, setEmailWorking] = useState(false);
+  const [emailSending, setEmailSending] = useState(false);
+  const [emailLine, setEmailLine] = useState({ message: '', ok: false });
+  const [emailAccepted, setEmailAccepted] = useState(false);
+  const emailInFlight = useRef(false);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+
+  useEffect(() => {
+    let current = true;
+    loadEmailWorking().then((working) => { if (current) setEmailWorking(working === true); }, () => {});
+    return () => { current = false; };
+  }, [loadEmailWorking]);
 
   function copyFailed() {
     setCopy('failed');
@@ -261,13 +291,49 @@ function InviteResult({ result, onAnother }) {
   }
 
   async function copyLink() {
+    const press = ++copyPress.current;
     // Cleared first, so a refused or successful copy is announced afresh; with no clipboard API the failure is set in the same handler, so it renders once.
     setCopy('idle');
     const pending = copyText(result.link);
     if (pending === false) { copyFailed(); return; }
-    if (await pending) setCopy('copied');
+    const copied = await pending;
+    // A result older than the last press, or one that comes after the panel closed, is dropped.
+    if (!live.current || press !== copyPress.current) return;
+    if (copied) setCopy('copied');
     else copyFailed();
   }
+
+  async function emailLink() {
+    if (emailInFlight.current) return;
+    emailInFlight.current = true;
+    setEmailSending(true);
+    // Cleared first, so the next line is announced afresh.
+    setEmailLine({ message: '', ok: false });
+    let outcome;
+    let lost = null;
+    try {
+      outcome = await sendEmail({ accountId, secret: invitationSecretOf(result.link) });
+      // Not signed in: nothing is shown until the session read answers (as the invite, E1). The read is
+      // the page's, so it runs even when the panel has closed meanwhile.
+      if (outcome.kind === 'signedOut') lost = (await onSessionLost?.(outcome.message)) ?? null;
+    } finally {
+      emailInFlight.current = false;
+      if (live.current) setEmailSending(false);
+    }
+    // A demotion or another account: the session is read, whether or not the panel is still open (as the invite).
+    if (outcome.kind === 'adminOnly' || outcome.kind === 'accountChanged') onAccountChanged?.();
+    if (!live.current) return;
+    if (outcome.kind === 'signedOut') {
+      if (lost) setEmailLine({ message: lost, ok: false });
+      return;
+    }
+    if (outcome.kind === 'sent') setEmailAccepted(true);
+    setEmailLine({ message: outcome.message, ok: outcome.kind === 'sent' });
+  }
+
+  let emailLabel = TEXT.emailIt;
+  if (emailSending) emailLabel = TEXT.emailSending;
+  else if (emailAccepted) emailLabel = TEXT.emailAgain;
 
   return (
     <div className="invite-result">
@@ -280,10 +346,23 @@ function InviteResult({ result, onAnother }) {
       />
       <div className="invite-copy-row">
         <button type="button" className="ui-button ui-button-primary ui-button-busy-fill invite-button" onClick={copyLink}>Copy link</button>
+        {emailWorking && (
+          <button
+            type="button" className="ui-button ui-button-secondary ui-button-busy-dim invite-secondary"
+            aria-disabled={emailSending ? true : undefined} onClick={emailLink}
+          >
+            {emailLabel}
+          </button>
+        )}
         <p role="status" className={copy === 'failed' ? 'invite-copy-status invite-copy-failed' : 'invite-copy-status'} data-testid="invite-copy-status">
           {copy === 'copied' ? 'Copied' : copy === 'failed' ? COPY_FAILED : ''}
         </p>
       </div>
+      {emailWorking && (
+        <p role="status" className={emailLine.ok ? 'invite-email-status' : 'invite-email-status invite-email-failed'} data-testid="invite-email-status">
+          {emailLine.message}
+        </p>
+      )}
       <p className="invite-expiry" data-testid="invite-expiry">{expirySentence(result.expiresAt)}</p>
       <button type="button" className="ui-button ui-button-secondary invite-secondary" onClick={onAnother}>Invite another person</button>
     </div>
@@ -299,9 +378,15 @@ function InviteResult({ result, onAnother }) {
  * account the page shows, sent with each invite (story 1.10, D-6). `administrator` is the role as the
  * session now shows it: when it drops, a panel showing a just-made link closes, as the demotion
  * cancelled that invitation (story 1.9's D-8 as extended; D-17 (a)), while a panel with unsaved
- * fields stays. `loadProjects` reads the projects (`readProjects` unless given).
+ * fields stays. `loadProjects` reads the projects (`readProjects` unless given). Story 1.17, spec 9:
+ * `loadEmailWorking` tells whether email is working when a link is shown (`readEmailWorking` unless
+ * given), and `sendEmail` sends "Email it" (`sendInvitationEmail` unless given); `onSessionLost` and
+ * `onAccountChanged` serve its replies as they serve the invite's.
  */
-export default function InvitePanel({ accountId, administrator = true, onClose, onSessionLost, onAccountChanged, onInviteCreated, loadProjects = readProjects }) {
+export default function InvitePanel({
+  accountId, administrator = true, onClose, onSessionLost, onAccountChanged, onInviteCreated, loadProjects = readProjects,
+  loadEmailWorking = readEmailWorking, sendEmail = sendInvitationEmail,
+}) {
   const headingId = useId();
   // The link lives only in this state: closing the panel unmounts it and discards the link (D-9).
   const [result, setResult] = useState(null);
@@ -334,7 +419,12 @@ export default function InvitePanel({ accountId, administrator = true, onClose, 
         <button type="button" className="ui-button ui-button-quiet invite-close" onClick={onClose}><X size={18} aria-hidden="true"/>Close</button>
       </div>
       {result
-        ? <InviteResult result={result} onAnother={() => { setResult(null); setForm((count) => count + 1); }}/>
+        ? (
+          <InviteResult
+            result={result} accountId={accountId} onAnother={() => { setResult(null); setForm((count) => count + 1); }}
+            onSessionLost={onSessionLost} onAccountChanged={onAccountChanged} loadEmailWorking={loadEmailWorking} sendEmail={sendEmail}
+          />
+        )
         : (
           <InviteForm
             key={form} accountId={accountId} onInvited={setResult} onCreated={onInviteCreated}

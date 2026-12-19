@@ -6,7 +6,9 @@ import { TEST_ROUTES_ON, type TestRouteId } from "../../shared/testRoutes";
 import type { Env } from "../env";
 import { ObjectBase } from "../objects/ObjectBase";
 import { emailField, personNameField, type SetupState } from "../../shared/setup";
+import { signInEmailField } from "../../shared/signin";
 import {
+  addressField,
   createFirstAdministratorInput,
   parseOperationInput,
   setupAttemptInput,
@@ -35,6 +37,7 @@ import {
   acceptInvitationInput,
   createInvitationInput,
   invitationInfoInput,
+  invitationSecretHash,
   InvitationStore,
   type InvitationAccepted,
   type InvitationCreated,
@@ -86,6 +89,12 @@ import { OperationRefusal } from "../objects/ObjectBase";
 import { ACTIVITY_GROUP_IDS, activityCursorField, ACTIVITY_READ_MAX, parseActivityCursor, type ActivityReadReply } from "../../shared/activity";
 import { ActivityLog } from "./activityLog";
 import { SettingsStore } from "./settingsStore";
+import { EmailStore, type EmailDetails, type EmailDetailsRead } from "./emailStore";
+import { EMAIL_JOB_KIND, EmailJob } from "./emailJob";
+import { invitationMessage, testMessage } from "../email/messages";
+import { cleanedWords, type EmailMessage } from "../email/sender";
+import { isWellFormedInvitationSecret, type InvitationEmailReply } from "../../shared/invitation";
+import { EMAIL_SERVICES, emailSenderField, emailServiceKeyField } from "../../shared/email";
 import {
   invitationDaysField,
   mapsKeyField,
@@ -95,6 +104,8 @@ import {
   sessionIdleMinutesField,
   settingsVersionField,
   standardUsersCreateField,
+  type SettingsEmailReply,
+  type SettingsEmailTestReply,
   type SettingsInstallationReply,
   type SettingsMapsReply,
   type SettingsReadReply,
@@ -135,7 +146,8 @@ import {
 // (adminRecoveryStore.ts), counted in set-up's tables; from story 1.14 the activity log
 // (activityLog.ts), its one writer and reader, given to every store that records an entry; from
 // story 1.15 the settings an administrator changes and the saved secrets (settingsStore.ts), their
-// one writer and reader.
+// one writer and reader; from story 1.17 the Email group and the messages waiting to be sent
+// (emailStore.ts), and the object's first alarm work, the job that sends them (emailJob.ts).
 
 /**
  * The routes `admit` serves (story 1.8, D-2): the gate's test routes (D-6). Story 2.1's project-room
@@ -281,6 +293,23 @@ export const INVITATION_ROUTES = {
 } as const satisfies Record<string, readonly RouteId[]>;
 
 /**
+ * Emailing a live invitation's own link (story 1.17, spec 6; D-10) and the one route it accepts: kept apart
+ * from the invitation's own operations, since it sends a message and writes no invitation.
+ */
+export const INVITATION_EMAIL_ROUTES = {
+  emailInvitation: ["invitationEmail"],
+} as const satisfies Record<string, readonly RouteId[]>;
+
+/**
+ * "Email it"'s operation input (story 1.17, spec 6; D-10, D-12): the gate input (which carries the page's
+ * account), the live invitation's secret as the panel holds it, which the Worker has checked is shaped as
+ * the server issues them, and the Worker's key (story 1.5, D-22). Never a recipient, a name or any text.
+ */
+export const emailInvitationInput = z
+  .object({ gate: gateField, secret: z.string().refine(isWellFormedInvitationSecret), deploymentKey: deploymentKeyField })
+  .strict();
+
+/**
  * The activity log's read and the one route it accepts (story 1.14, D-8): administrator only, naming
  * no project; it writes nothing. No route writes the log (D-14).
  */
@@ -308,13 +337,16 @@ export const activityReadOperationInput = z
 /**
  * The settings operations and the route each accepts (story 1.15, D-2): administrator only, naming no
  * project. The read writes nothing; the Installation save is spec 2's, the Sign-in save spec 3's, the
- * Maps save is spec 5's.
+ * Maps save is spec 5's. Story 1.17 (spec 1) adds the Email save.
  */
 export const SETTINGS_ROUTES = {
   settingsRead: ["settings"],
   settingsInstallation: ["settingsInstallation"],
   settingsSignIn: ["settingsSignIn"],
   settingsMaps: ["settingsMaps"],
+  settingsEmail: ["settingsEmail"],
+  // Story 1.17, spec 2: the test message.
+  settingsEmailTest: ["settingsEmailTest"],
 } as const satisfies Record<string, readonly RouteId[]>;
 
 /** The settings read's operation input (D-2): the gate input only. */
@@ -328,6 +360,37 @@ export const settingsReadInput = z.object({ gate: gateField }).strict();
 export const settingsInstallationOperationInput = z
   .object({ gate: gateField, version: settingsVersionField, installationName: installationNameField, publicAddress: publicAddressValue })
   .strict();
+
+/**
+ * The Email save's operation input (story 1.17, spec 1; D-1, D-12, D-13): the gate input (which carries
+ * the page's account), the version the page read, and off alone, or a service with its sender and, when
+ * one was sent, its key with the Worker's key (story 1.5, D-22).
+ */
+export const settingsEmailOperationInput = z.discriminatedUnion("service", [
+  z.object({ gate: gateField, version: settingsVersionField, service: z.literal("off") }).strict(),
+  z
+    .object({
+      gate: gateField,
+      version: settingsVersionField,
+      service: z.enum(EMAIL_SERVICES),
+      sender: emailSenderField,
+      key: emailServiceKeyField.optional(),
+      deploymentKey: deploymentKeyField,
+    })
+    .strict(),
+]);
+
+/**
+ * The test message's operation input (story 1.17, spec 2): the gate input (which carries the page's
+ * account), the version the page read and the Worker's key (story 1.5, D-22). No recipient.
+ */
+export const settingsEmailTestOperationInput = z.object({ gate: gateField, version: settingsVersionField, deploymentKey: deploymentKeyField }).strict();
+
+/**
+ * "Forgot password"'s operation input (story 1.17, spec 5; D-5, D-12): the email as the route normalised it,
+ * the request's network address key and the Worker's key (story 1.5, D-22), absent when it has none.
+ */
+export const askPasswordResetInput = z.object({ email: signInEmailField, address: addressField, deploymentKey: deploymentKeyField }).strict();
 
 /**
  * The Sign-in save's operation input (spec 3; D-2, D-5, D-6, D-7): the gate input (which carries the
@@ -367,7 +430,10 @@ export class Installation extends ObjectBase<Env> {
   readonly setup: SetupStore;
   readonly signIn: SignInStore;
   readonly invitations: InvitationStore;
-  /** The deployment-key guard (story 1.5): the key only ever arrives in an operation's input (D-22). */
+  /**
+   * The deployment-key guard (story 1.5): the key arrives in an operation's input (D-22), but for the email
+   * job, which reads it from `env` (story 1.17, D-4).
+   */
   readonly keyGuard: KeyGuard;
   /** Two-step verification's storage and account actions (story 1.5). */
   readonly twoStep: TwoStepStore;
@@ -389,6 +455,10 @@ export class Installation extends ObjectBase<Env> {
   readonly activityLog: ActivityLog;
   /** The installation's settings and saved secrets (story 1.15, D-1, D-2): their one writer and reader. */
   readonly settings: SettingsStore;
+  /** The Email group (story 1.17, D-19): its one writer and reader. */
+  readonly email: EmailStore;
+  /** The job that sends waiting messages (story 1.17, spec 4; D-4). */
+  readonly emailJob: EmailJob;
   /**
    * Test build only (story 1.8, D-6): the actors `admit` recorded for the `testProjectChange` route,
    * in order, in memory, so a test reads back what was stored (criterion 17). Always empty in a
@@ -406,12 +476,21 @@ export class Installation extends ObjectBase<Env> {
     // The settings (story 1.15, D-2) right after the set-up store, whose `settings` row they read, and
     // before the sign-in store: they read only their own tables and `settings`.
     this.settings = new SettingsStore(ctx.storage, this.activityLog);
+    // The Email group (story 1.17, spec 1) after the settings, which hold its key and the public address,
+    // and the key guard, which decrypts that key for a send (spec 2).
+    this.email = new EmailStore(ctx.storage, this.settings, this.keyGuard, env.EMAIL_STAND_IN);
     // After the set-up store, whose `users` and `settings` tables the sign-in store reads.
     // The sign-in store reads the session period through the settings (story 1.15, spec 3; D-5).
-    this.signIn = new SignInStore(ctx.storage, this.activityLog, this.settings);
+    // Story 1.17 (spec 5, D-11): the signed-out session read says whether email is working.
+    this.signIn = new SignInStore(ctx.storage, this.activityLog, this.settings, this.email);
     // Password reset links (story 1.11, D-1), after the sign-in store; they read `users` and
-    // `settings` only when an operation runs.
-    this.resetLinks = new ResetLinkStore(ctx.storage, this.signIn, this.activityLog);
+    // `settings` only when an operation runs. After the Email group too, whose waiting requests a
+    // cancel drops (story 1.17, D-26).
+    this.resetLinks = new ResetLinkStore(ctx.storage, this.signIn, this.activityLog, this.email);
+    // The email job (story 1.17, spec 4) after the reset links it makes. An alarm has no request to bring
+    // the deployment key, so the job, and nothing else in the object, reads it from `env` (D-4).
+    this.emailJob = new EmailJob(ctx.storage, this.schedule, this.email, this.resetLinks, this.settings, this.activityLog, () => this.env.DEPLOYMENT_KEY);
+    this.alarmHandlers.set(EMAIL_JOB_KIND, () => this.emailJob.run());
     // Project membership, beside the projects table (story 1.8, D-1), and the access gate after the
     // sign-in store, whose session cookie hash it uses (D-2). The gate reads `users`, `sessions`,
     // `projects` and `project_members` only when an operation decides, after every table exists.
@@ -775,11 +854,20 @@ export class Installation extends ObjectBase<Env> {
     // id in the gate's one await (cryptography that depends on nothing stored and writes nothing; a
     // refused request's link is dropped), then decides, checks the account and writes in the one step,
     // the issuer the gate's actor. The secret is answered once, to the Worker, which builds the link.
+    // Story 1.17 (spec 6; D-8): while email is working the step also writes the owner's notice
+    // (`ResetLinkStore.issue`), and the job is woken once the step has ended (`wakingAfter`); the reply is
+    // unchanged.
     this.ops.set("issueResetLink", {
       run: (raw): Promise<ResetLinkIssued> => {
         const input = parseOperationInput(issueResetLinkInput, raw);
-        const issue = (admitted: Admitted, decideAt: number, link: PreparedResetLink) => this.accountAdmin.issueResetLink(input.userId, admitted.actor, decideAt, link);
-        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.issueResetLink, issue, prepareResetLink);
+        let noticeWaiting = false;
+        const issue = (admitted: Admitted, decideAt: number, link: PreparedResetLink) => {
+          const issued = this.accountAdmin.issueResetLink(input.userId, admitted.actor, decideAt, link);
+          // The step wrote the notice exactly when email is working in it.
+          noticeWaiting = this.email.workingAt();
+          return issued;
+        };
+        return this.wakingAfter(this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.issueResetLink, issue, prepareResetLink), () => noticeWaiting);
       },
     });
 
@@ -847,7 +935,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("settingsRead", {
       run: (raw): Promise<SettingsReadReply> => {
         const input = parseOperationInput(settingsReadInput, raw);
-        return this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsRead, () => this.settings.read());
+        return this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsRead, () => ({ ...this.settings.read(), email: this.email.group() }));
       },
     });
 
@@ -938,6 +1026,129 @@ export class Installation extends ObjectBase<Env> {
       },
     });
 
+    // Story 1.17, spec 1 (D-12 to D-15): the Email group's save, or turning email off, decided by the gate
+    // for its route (administrator only, the page's account, no project). A key is encrypted in the
+    // gate's one await and its refusal captured there, as the Maps save's, so it surfaces only after the
+    // gate, the version, the address rule and a missing key. The ciphertext names the service sent with
+    // the key, the one the step stores. Without a key nothing is encrypted and no
+    // deployment key is needed. Sends nothing. A write: never retried after a bare reset.
+    this.ops.set("settingsEmail", {
+      run: (raw): Promise<SettingsEmailReply> => {
+        const input = parseOperationInput(settingsEmailOperationInput, raw);
+        const sent = input.service !== "off" && input.key !== undefined ? { key: input.key, service: input.service, deploymentKey: input.deploymentKey } : null;
+        const encrypt = async () =>
+          sent &&
+          keyAttempt(() =>
+            this.keyGuard.encrypt(sent.deploymentKey, new TextEncoder().encode(sent.key), secretAssociatedData("email_service_key", sent.service)),
+          );
+        const save = (admitted: Admitted, decideAt: number, attempt: Awaited<ReturnType<typeof encrypt>>) =>
+          this.email.save(
+            input,
+            () => {
+              // Asked for only when a key was sent, which is when there is an attempt.
+              if (!attempt) throw new OperationRefusal("internal_error");
+              if ("refusal" in attempt) throw attempt.refusal;
+              attempt.value.commit();
+              return attempt.value.value;
+            },
+            admitted.actor,
+            decideAt,
+          );
+        return this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsEmail, save, encrypt);
+      },
+    });
+
+    // Story 1.17, spec 2 (D-3, D-6, D-11, D-12): the test message, decided by the gate for its route
+    // (administrator only, the page's account, no project). The service's key is decrypted in the gate's
+    // one await, its refusal captured there. The one synchronous step then checks the version, that email
+    // is on and the key, reads the recipient (the administrator's stored email) and the names, and counts
+    // the message. A key that cannot be read is recorded as the last failure, and the limit by its entry:
+    // the step commits either, and the refusal is thrown after it. The send
+    // is outside every step, so other requests run meanwhile, and what came of it is recorded by the
+    // group's version. The service's words are cleaned here and answered by this operation alone. Never
+    // run twice: the caller gives `stopped` (server/objects/call.ts).
+    this.ops.set("settingsEmailTest", {
+      run: async (raw): Promise<SettingsEmailTestReply> => {
+        const input = parseOperationInput(settingsEmailTestOperationInput, raw);
+        const begin = (admitted: Admitted, decideAt: number, read: EmailDetailsRead | null) => {
+          const attempt = this.email.detailsAt(input.version, read);
+          if ("refusal" in attempt) {
+            this.email.recordOutcome(input.version, "test", { outcome: "not_prepared" }, decideAt);
+            return attempt;
+          }
+          const details = attempt.value;
+          const { name, email: recipient } = this.actingAccount(admitted);
+          const limit = this.claimOrRefusal("test", admitted, decideAt);
+          if (limit) return limit;
+          const { installationName } = this.settings.read().installation;
+          return { details, recipient, message: testMessage({ installation: installationName, sender: details.sender, administrator: name, recipient }) };
+        };
+        const begun = await this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsEmailTest, begin, () => this.email.readDetails(input.deploymentKey));
+        if ("refusal" in begun) throw begun.refusal;
+        const { details, recipient, message } = begun;
+        const result = await this.email.deliver(details, message);
+        this.email.recordOutcome(details.version, "test", result, this.email.outside.clock.now());
+        const words = result.outcome === "refused" ? cleanedWords(result.words, details.key) : null;
+        return { outcome: result.outcome, status: result.status, words, recipient, email: this.email.group() };
+      },
+    });
+
+    // Story 1.17, spec 6 (D-3, D-6, D-10, D-11, D-12): "Email it", decided by the gate for its route
+    // (administrator only, the page's account, no project). The secret's hash is made and the service's key
+    // decrypted in the gate's one await, the key's refusal captured there. The one synchronous step then
+    // refuses in SPEC.md's order: email not working (`email_off`); the invitation, by `liveInvitation`'s
+    // refusals; the key, recorded as the last failure (`not_prepared`), the step committed and the refusal
+    // thrown after it; the hour's 100 (`email_limit`), with its entry at most once an hour, committed the
+    // same way. Nothing is counted before the limit. Then the message, made from the stored invitation and
+    // the stored public address, never from the request, is counted, sent outside every step, and recorded
+    // by the group's version. The secret is held in this call's memory and in the message alone: never
+    // stored, logged or answered. Never run twice: the caller gives `stopped` (server/objects/call.ts).
+    // No activity entry (D-15).
+    this.ops.set("emailInvitation", {
+      run: async (raw): Promise<InvitationEmailReply> => {
+        const input = parseOperationInput(emailInvitationInput, raw);
+        const prepare = async () => {
+          const [secretHash, read] = await Promise.all([invitationSecretHash(input.secret), this.email.readDetails(input.deploymentKey)]);
+          return { secretHash, read };
+        };
+        type Begun = { refusal: OperationRefusal } | { details: EmailDetails; recipient: string; message: EmailMessage };
+        const begin = (admitted: Admitted, decideAt: number, { secretHash, read }: Awaited<ReturnType<typeof prepare>>): Begun => {
+          if (!this.email.workingAt()) throw new OperationRefusal("email_off");
+          const invitation = this.invitations.invitationToEmail(secretHash, decideAt);
+          // Read at another version, the details are not the working ones: the group changed and was tested
+          // again during the await. Nothing is counted, and the page may try again.
+          const version = this.email.group().version;
+          if (read === null || read.version !== version) throw new OperationRefusal("email_off");
+          if ("refusal" in read.attempt) {
+            this.email.recordOutcome(version, "invitation", { outcome: "not_prepared" }, decideAt);
+            return read.attempt;
+          }
+          const details = read.attempt.value;
+          const limit = this.claimOrRefusal("invitation", admitted, decideAt);
+          if (limit) return limit;
+          const { installationName, publicAddress } = this.settings.read().installation;
+          const message = invitationMessage({
+            installation: installationName,
+            sender: details.sender,
+            recipient: invitation.email,
+            name: invitation.name,
+            inviter: invitation.inviterName,
+            // On the stored address (CA-57), never a request's.
+            link: `${publicAddress.replace(/\/+$/, "")}/invite#${input.secret}`,
+            expiresAt: invitation.expiresAt,
+          });
+          return { details, recipient: invitation.email, message };
+        };
+        const begun = await this.gatedWithoutProject(input.gate, INVITATION_EMAIL_ROUTES.emailInvitation, begin, prepare);
+        if ("refusal" in begun) throw begun.refusal;
+        const { details, recipient, message } = begun;
+        const result = await this.email.deliver(details, message);
+        this.email.recordOutcome(details.version, "invitation", result, this.email.outside.clock.now());
+        // Never the service's words, which may repeat the recipient or the link (D-3).
+        return { outcome: result.outcome, status: result.status, recipient };
+      },
+    });
+
     // Story 1.14, spec 6 (D-17): the acceptance seed, registered only in an acceptance build (a build
     // made with SITE_STUDIO_ACTIVITY_SEED=1, or the seed's own server-test project); every other build
     // has no such operation, and the bundler drops this block. Decided by the gate for the seed route
@@ -995,6 +1206,47 @@ export class Installation extends ObjectBase<Env> {
       run: (raw): Promise<Record<string, never>> => {
         const input = parseOperationInput(useResetLinkInput, raw);
         return this.resetLinks.use(input, Date.now(), () => Date.now());
+      },
+    });
+
+    // Story 1.17, spec 5 (D-5, D-6, D-11, D-12, D-15): "Forgot password", a public operation with no
+    // gate, never retried after a bare reset. The group's details are read and its key decrypted in its one
+    // await (it stores nothing; KeyGuard may write its once-only fault line), so a saved key that no longer
+    // decrypts counts as email not working too (D-12, D-31); then one step: email working with the details
+    // read, else `password_reset_email_off` with nothing counted, a key that could not be read noted once as
+    // the last failure, the step committed and the refusal thrown after it; the address's limit, a row of `email_requests` for each request admitted, and
+    // over it at most one entry an hour; the cap of new requests (D-29), which stops only the waiting row;
+    // the row, with the email as accounts store it, and the job's wake-up in the same turn. It reads no
+    // account, so its answer, its time and its writes are the same for every email. The typed email is
+    // never logged or answered.
+    this.ops.set("askPasswordReset", {
+      run: async (raw): Promise<Record<string, never>> => {
+        const input = parseOperationInput(askPasswordResetInput, raw);
+        const read = await this.email.readDetails(input.deploymentKey);
+        // From here to the wake-up there is no await: the decision and the writes are one step.
+        const at = this.email.outside.clock.now();
+        const written = this.ctx.storage.transactionSync(() => {
+          if (read === null || !this.email.workingAt(read.version)) throw new OperationRefusal("password_reset_email_off");
+          if ("refusal" in read.attempt) {
+            // Once, not at each request: anyone can send one.
+            if (this.email.group().lastFailure?.failure.outcome !== "not_prepared") this.email.recordOutcome(read.version, "reset", { outcome: "not_prepared" }, at);
+            return null;
+          }
+          if (!this.email.countRequest(input.address, at)) {
+            const limit = this.email.noteAddressLimit(input.address, at);
+            if (limit !== null) {
+              this.activityLog.append({ kind: "email_limit_reached", actor: { kind: "network" }, networkAddress: input.address, subject: null, detail: { limit } }, at);
+            }
+            return false;
+          }
+          if (this.email.resetsFull(at)) return false;
+          this.email.addWaiting({ kind: "reset", email: input.email, address: input.address }, at);
+          return true;
+        });
+        if (written === null) throw new OperationRefusal("password_reset_email_off");
+        // The row's wake-up is set in this turn; its promise only arms the alarm (emailJob.ts).
+        if (written) await this.emailJob.wake();
+        return {};
       },
     });
 
@@ -1142,6 +1394,27 @@ export class Installation extends ObjectBase<Env> {
     });
   }
 
+  /** The administrator the gate admitted, as an entry's actor, with their stored email. Synchronous: in the deciding step. */
+  private actingAccount({ actor: { accountId, name, via } }: Admitted) {
+    const account = this.ctx.storage.sql.exec<{ email: string }>(`SELECT email FROM ${USERS_TABLE} WHERE id = ?`, accountId).toArray()[0];
+    // The gate admitted the account in this step, and accounts are never deleted.
+    if (!account) throw new OperationRefusal("internal_error");
+    return { kind: "account" as const, id: accountId, name, email: account.email, via };
+  }
+
+  /**
+   * Counts a message an administrator sends while they wait, or, over the hour's 100, logs the limit at most
+   * once an hour and answers the refusal, which the caller throws once the step has committed (story 1.17,
+   * D-6, D-15). An invitation is counted for no account. Synchronous: in the deciding step.
+   */
+  private claimOrRefusal(kind: "test" | "invitation", admitted: Admitted, decideAt: number): { refusal: OperationRefusal } | null {
+    if (this.email.claim(kind, kind === "test" ? admitted.actor.accountId : null, decideAt)) return null;
+    if (this.email.noteLimit("installation", decideAt)) {
+      this.activityLog.append({ kind: "email_limit_reached", actor: this.actingAccount(admitted), detail: { limit: "installation", viaAdministration: true } }, decideAt);
+    }
+    return { refusal: new OperationRefusal("email_limit") };
+  }
+
   /**
    * A gated operation whose routes name no project (story 1.9, D-4), as `gated` is for one on a
    * project: identifies the caller (the only await), reads the deciding clock once, then in one
@@ -1154,9 +1427,10 @@ export class Installation extends ObjectBase<Env> {
    * the operation still has one await before its one synchronous step. Story 1.10's email change
    * makes the new address's failure key, cryptography that depends on the input only. The Maps save
    * (story 1.15, D-9) encrypts the key through `KeyGuard`, which also reads the stored deployment-key
-   * fingerprint; a read gone stale by the step is caught by the guard's `commit()` there. `prepare`
+   * fingerprint; a read gone stale by the step is caught by the guard's `commit()` there. The Email save
+   * (story 1.17, D-12) does the same with its service's key, and the test message (spec 2) and "Email it" (spec 6) decrypt it. `prepare`
    * runs whatever the gate then decides, for a refused caller too, so it must write nothing and cost
-   * little, except that the Maps save's may write KeyGuard's once-only fault line, which carries no
+   * little, except that these four may write KeyGuard's once-only fault line, which carries no
    * key material (limit 9).
    */
   private async gatedWithoutProject<T, P = undefined>(
@@ -1172,6 +1446,18 @@ export class Installation extends ObjectBase<Env> {
       const admitted = this.gate.decide(caller, decideAt, accepts);
       return work(admitted, decideAt, prepared);
     });
+  }
+
+  /**
+   * Story 1.17 (spec 6; D-8): answers `step`'s result once it has ended, first waking the email job when
+   * `wrote` says the step wrote a waiting message. The step is untouched, so its operation still decides in
+   * one synchronous step after one await; the wake-up's due time is written in the turn the step ended in,
+   * and its promise only arms the alarm (emailJob.ts). A refused step wakes nothing.
+   */
+  private async wakingAfter<T>(step: Promise<T>, wrote: () => boolean): Promise<T> {
+    const done = await step;
+    if (wrote()) await this.emailJob.wake();
+    return done;
   }
 
   /**

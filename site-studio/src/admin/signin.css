@@ -18,7 +18,8 @@ body.signin-open{min-width:0;background:var(--color-surface)}
 /* The second step's link-style buttons (story 1.5): teal underlined text, 44 px tall targets. */
 .signin-second-actions{display:flex;flex-direction:column;align-items:flex-start;gap:2px}
 .signin-link-button{min-height:44px;padding:0 2px;font-size:16px;text-underline-offset:3px}
-.signin-alert{padding:12px 14px}
+/* .signin-status: "Forgot password"'s reply and without-email line (story 1.17, spec 8), the shared notice. */
+.signin-alert,.signin-status{padding:12px 14px}
 .signin-alert-empty{display:none}
 .signin-button{min-height:48px;padding:0 22px;font-size:16px}
 .signin-main>.signin-button{align-self:flex-start}

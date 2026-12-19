@@ -6,16 +6,26 @@
 // sent is made up at run time.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import { REFUSALS } from "../shared/refusal.ts";
 import {
+  EMAIL_TEST_TIMEOUT_MS,
+  EMAIL_TEST_URL,
   GROUP_FIELDS,
+  GROUP_REPLY_KEYS,
   SAVE_URLS,
   SETTINGS_MESSAGES,
   SETTINGS_URL,
+  emailChangeSentence,
+  emailFailureLine,
+  emailStateLine,
+  emailTestLine,
+  emailTestOutcome,
   readOutcome,
   readSettings,
   saveOutcome,
+  sendEmailTest,
   sendSettingsSave,
 } from "../src/admin/settingsClient.js";
 
@@ -24,7 +34,7 @@ const refusal = (code, extra = {}) => ({ error: { code, message: REFUSALS[code].
 /** A stand-in for a zod schema: accepts what `accepts` says, answering the value unchanged. */
 const schema = (accepts) => ({ safeParse: (value) => (accepts(value) ? { success: true, data: value } : { success: false }) });
 const isObject = (value) => value !== null && typeof value === "object";
-const READ = schema((value) => isObject(value) && isObject(value.installation) && isObject(value.signIn) && isObject(value.maps));
+const READ = schema((value) => isObject(value) && isObject(value.installation) && isObject(value.signIn) && isObject(value.maps) && isObject(value.email));
 const saveSchema = (key) => schema((value) => isObject(value) && isObject(value[key]) && Array.isArray(value.changes));
 const SCHEMAS = { installation: saveSchema("installation"), signIn: saveSchema("signIn"), maps: saveSchema("maps") };
 const loadRules = async () => ({
@@ -38,7 +48,9 @@ const loadHeaders = async () => ({ "content-type": "application/json", accept: "
 const INSTALLATION = { version: 2, installationName: "Harbour Estate", publicAddress: "https://survey.example.com" };
 const SIGN_IN = { version: 1, sessionIdleMinutes: 1440, invitationDays: 7, standardUsersCreate: false };
 const MAPS = { version: 1, googleMapsKey: null };
-const READ_BODY = { installation: INSTALLATION, signIn: SIGN_IN, maps: MAPS };
+// Story 1.17 (spec 1, D-11): the read's fourth group, off.
+const EMAIL = { version: 1, service: "off", sender: null, key: null, working: false, lastAcceptedAt: null, lastFailure: null };
+const READ_BODY = { installation: INSTALLATION, signIn: SIGN_IN, maps: MAPS, email: EMAIL };
 const SAVED = {
   installation: { installation: INSTALLATION, changes: [{ setting: "installation_name", from: "Old", to: "Harbour Estate" }] },
   signIn: { signIn: SIGN_IN, changes: [] },
@@ -239,5 +251,212 @@ describe("the wording", () => {
     assert.equal(SETTINGS_MESSAGES.noAnswer, "Not known whether this was saved: there was no answer. Reload to check before saving again.");
     assert.equal(SETTINGS_MESSAGES.loadFailed, "Settings could not be loaded. Check the connection and try again.");
     assert.equal(SETTINGS_MESSAGES.settingsItem, "Settings");
+  });
+});
+
+// Story 1.17, spec 7 (D-11, D-14, D-16; story 1.17's wording.md, "Settings, Email group"): the Email group's
+// save, the test message and the group's wording. No real key, address or service appears here: the one
+// key sent is made up at run time, and every address is under example.
+const EMAIL_ON = {
+  version: 4, service: "resend", sender: "survey@harbourside.example",
+  key: { last4: "a1b2", savedAt: "2026-12-17T10:00:00.000Z", savedByName: "Robin Example" },
+  working: false, lastAcceptedAt: null, lastFailure: null,
+};
+const EMAIL_SAVED = {
+  email: EMAIL_ON,
+  changes: [
+    { setting: "email_service", from: "off", to: "resend" },
+    { setting: "email_sender", from: null, to: "survey@harbourside.example" },
+    { setting: "email_service_key", change: "saved" },
+  ],
+};
+const EMAIL_SCHEMA = saveSchema("email");
+const TEST_SCHEMA = schema((value) => isObject(value) && typeof value.outcome === "string" && "email" in value);
+const emailRules = async () => ({ settingsEmailReply: EMAIL_SCHEMA, settingsEmailTestReply: TEST_SCHEMA });
+const KEY_LINE = "this installation's deployment key is missing or does not match, so the service key cannot be protected or read. Ask the person who deployed it.";
+
+describe("story 1.17: the Email group's save", () => {
+  test("its route, its fields as the save names them, and its key in the read's and the save's reply", () => {
+    assert.equal(SAVE_URLS.email, "/api/v1/settings/email");
+    assert.deepEqual(GROUP_FIELDS.email, ["service", "sender", "key"]);
+    assert.equal(GROUP_REPLY_KEYS.email, "email");
+  });
+
+  test("saved, with the group as stored and its changes; stale; no answer", () => {
+    assert.deepEqual(saveOutcome("email", 200, EMAIL_SAVED, EMAIL_SCHEMA), { kind: "saved", group: EMAIL_ON, changes: EMAIL_SAVED.changes });
+    assert.deepEqual(saveOutcome("email", 409, refusal("settings_changed"), EMAIL_SCHEMA), { kind: "stale" });
+    assert.deepEqual(saveOutcome("email", 200, { changes: [] }, EMAIL_SCHEMA), { kind: "noAnswer" });
+    assert.deepEqual(saveOutcome("email", 500, refusal("internal_error"), EMAIL_SCHEMA), { kind: "noAnswer" });
+  });
+
+  test("invalid_input on the sender, the key or the service names that field; on another field it is refused", () => {
+    for (const field of ["service", "sender", "key"]) {
+      assert.deepEqual(saveOutcome("email", 400, refusal("invalid_input", { field }), EMAIL_SCHEMA), { kind: "invalid", field }, field);
+    }
+    assert.deepEqual(
+      saveOutcome("email", 400, refusal("invalid_input", { field: "googleMapsKey" }), EMAIL_SCHEMA),
+      { kind: "refused", message: `Not saved: ${REFUSALS.invalid_input.message}` },
+    );
+    // No other group takes the Email group's fields.
+    for (const group of GROUPS) {
+      for (const field of GROUP_FIELDS.email) {
+        assert.equal(GROUP_FIELDS[group].includes(field), false, `${group} ${field}`);
+        assert.deepEqual(
+          saveOutcome(group, 400, refusal("invalid_input", { field }), SCHEMAS[group]),
+          { kind: "refused", message: `Not saved: ${REFUSALS.invalid_input.message}` }, `${group} ${field}`,
+        );
+      }
+    }
+  });
+
+  test("signed out, administrator only and account changed, as for the other groups; updating is 'Not saved: ' and its message", () => {
+    assert.deepEqual(saveOutcome("email", 401, refusal("not_signed_in"), EMAIL_SCHEMA), { kind: "signedOut", message: REFUSALS.not_signed_in.message });
+    assert.deepEqual(saveOutcome("email", 403, refusal("access_changed"), EMAIL_SCHEMA), { kind: "signedOut", message: REFUSALS.access_changed.message });
+    assert.deepEqual(saveOutcome("email", 403, refusal("administrator_only"), EMAIL_SCHEMA), { kind: "adminOnly", message: `Not saved: ${REFUSALS.administrator_only.message}` });
+    assert.deepEqual(saveOutcome("email", 409, refusal("account_changed"), EMAIL_SCHEMA), { kind: "accountChanged", message: `Not saved: ${REFUSALS.account_changed.message}` });
+    assert.deepEqual(saveOutcome("email", 503, refusal("updating"), EMAIL_SCHEMA), { kind: "refused", message: `Not saved: ${REFUSALS.updating.message}` });
+    assert.deepEqual(saveOutcome("email", 409, { error: { code: "not_a_known_code", message: "x" } }, EMAIL_SCHEMA), { kind: "noAnswer" });
+    assert.deepEqual(saveOutcome("email", 500, null, EMAIL_SCHEMA), { kind: "noAnswer" });
+  });
+
+  test("either deployment key refusal reads the Email group's own line after 'Not saved: ', never two-step verification's", () => {
+    for (const code of ["deployment_key_missing", "deployment_key_mismatch"]) {
+      assert.deepEqual(saveOutcome("email", 503, refusal(code), EMAIL_SCHEMA), { kind: "refused", message: `Not saved: ${KEY_LINE}` }, code);
+    }
+    // The other groups keep the refusal's own message.
+    assert.deepEqual(saveOutcome("maps", 503, refusal("deployment_key_missing"), SCHEMAS.maps), { kind: "refused", message: `Not saved: ${REFUSALS.deployment_key_missing.message}` });
+  });
+
+  test("email_needs_https is 'Not saved: ' and its own text", () => {
+    assert.deepEqual(saveOutcome("email", 409, refusal("email_needs_https"), EMAIL_SCHEMA), { kind: "refused", message: `Not saved: ${REFUSALS.email_needs_https.message}` });
+    assert.equal(REFUSALS.email_needs_https.message, "Email needs a public address that starts with https://. Change the public address first. Nothing was changed.");
+  });
+
+  test("sent once, to its own route, with the app's header; a made-up key is in the body only", async () => {
+    const key = `fake${randomBytes(18).toString("hex")}`;
+    const calls = [];
+    const fetcher = async (url, init) => { calls.push({ url, init }); return reply(200, EMAIL_SAVED); };
+    const input = { accountId: "account-1", version: 3, service: "resend", sender: "survey@harbourside.example", key };
+    const outcome = await sendSettingsSave("email", input, { fetcher, loadRules: emailRules, loadHeaders });
+    assert.deepEqual(outcome, { kind: "saved", group: EMAIL_ON, changes: EMAIL_SAVED.changes });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, "/api/v1/settings/email");
+    assert.equal(calls[0].init.headers["x-site-survey-design"], "1");
+    assert.equal(JSON.parse(calls[0].init.body).key === key, true);
+  });
+});
+
+describe("story 1.17: the test message", () => {
+  const TESTED = { outcome: "accepted", status: 200, words: null, recipient: "dana@harbourside.example", email: { ...EMAIL_ON, version: 4, working: true, lastAcceptedAt: "2026-12-17T10:05:00.000Z" } };
+
+  test("its route and its deadline, longer than the server's 10 seconds", () => {
+    assert.equal(EMAIL_TEST_URL, "/api/v1/settings/email/test");
+    assert.ok(EMAIL_TEST_TIMEOUT_MS > 10_000 + 5_000);
+  });
+
+  test("a reply of the declared shape is the outcome, as the server answered it; any other 2xx is no answer", () => {
+    assert.deepEqual(emailTestOutcome(200, TESTED, TEST_SCHEMA), { kind: "tested", ...TESTED });
+    const stopped = { outcome: "unconfirmed", status: null, words: null, recipient: null, email: null };
+    assert.deepEqual(emailTestOutcome(200, stopped, TEST_SCHEMA), { kind: "tested", ...stopped });
+    assert.deepEqual(emailTestOutcome(200, { outcome: 1 }, TEST_SCHEMA), { kind: "noAnswer" });
+  });
+
+  test("refusals: stale; email off and the limit 'Not sent: ' and their text; the key's own line, the group to be read again", () => {
+    assert.deepEqual(emailTestOutcome(409, refusal("settings_changed"), TEST_SCHEMA), { kind: "stale" });
+    assert.deepEqual(emailTestOutcome(409, refusal("email_off"), TEST_SCHEMA), { kind: "refused", message: `Not sent: ${REFUSALS.email_off.message}` });
+    assert.deepEqual(emailTestOutcome(429, refusal("email_limit"), TEST_SCHEMA), { kind: "refused", message: `Not sent: ${REFUSALS.email_limit.message}` });
+    for (const code of ["deployment_key_missing", "deployment_key_mismatch"]) {
+      assert.deepEqual(emailTestOutcome(503, refusal(code), TEST_SCHEMA), { kind: "keyRefused", message: `Not sent: ${KEY_LINE}` }, code);
+    }
+  });
+
+  test("internal_error, an unknown code or a 5xx without one is no answer (build 2's note); signed out, administrator only, account changed", () => {
+    assert.deepEqual(emailTestOutcome(500, refusal("internal_error"), TEST_SCHEMA), { kind: "noAnswer" });
+    assert.deepEqual(emailTestOutcome(409, { error: { code: "not_a_known_code" } }, TEST_SCHEMA), { kind: "noAnswer" });
+    assert.deepEqual(emailTestOutcome(502, null, TEST_SCHEMA), { kind: "noAnswer" });
+    assert.deepEqual(emailTestOutcome(401, refusal("not_signed_in"), TEST_SCHEMA), { kind: "signedOut", message: REFUSALS.not_signed_in.message });
+    assert.deepEqual(emailTestOutcome(403, refusal("administrator_only"), TEST_SCHEMA), { kind: "adminOnly", message: `Not sent: ${REFUSALS.administrator_only.message}` });
+    assert.deepEqual(emailTestOutcome(409, refusal("account_changed"), TEST_SCHEMA), { kind: "accountChanged", message: `Not sent: ${REFUSALS.account_changed.message}` });
+  });
+
+  test("sent once with the page's account and the group's version, and nothing else; no answer when there is none", async () => {
+    const calls = [];
+    const fetcher = async (url, init) => { calls.push({ url, init }); return reply(200, TESTED); };
+    const outcome = await sendEmailTest({ accountId: "account-1", version: 4 }, { fetcher, loadRules: emailRules, loadHeaders });
+    assert.deepEqual(outcome, { kind: "tested", ...TESTED });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, EMAIL_TEST_URL);
+    assert.equal(calls[0].init.method, "POST");
+    assert.equal(calls[0].init.headers["x-site-survey-design"], "1");
+    assert.deepEqual(JSON.parse(calls[0].init.body), { accountId: "account-1", version: 4 });
+    assert.deepEqual(await sendEmailTest({ accountId: "account-1", version: 4 }, { fetcher: async () => { throw new TypeError("network"); }, loadRules: emailRules, loadHeaders }), { kind: "noAnswer" });
+    let signal;
+    const stalled = (url, init) => { signal = init.signal; return new Promise(() => {}); };
+    assert.deepEqual(await sendEmailTest({ accountId: "account-1", version: 4 }, { fetcher: stalled, loadRules: emailRules, loadHeaders, timeoutMs: 20 }), { kind: "noAnswer" });
+    assert.equal(signal.aborted, true);
+  });
+
+  test("the outcome's line: accepted with the address, refused with its status and the words only when there are some, not confirmed", () => {
+    assert.equal(emailTestLine({ outcome: "accepted", status: 200, words: null, recipient: "dana@harbourside.example" }), "The service accepted a test message to dana@harbourside.example. Check that it arrived.");
+    assert.equal(emailTestLine({ outcome: "refused", status: 403, words: "The <b>domain</b> is not verified", recipient: "x@harbourside.example" }), "Not sent: the service refused the message (403). The service said: The <b>domain</b> is not verified");
+    assert.equal(emailTestLine({ outcome: "refused", status: 422, words: null, recipient: "x@harbourside.example" }), "Not sent: the service refused the message (422).");
+    assert.equal(emailTestLine({ outcome: "unconfirmed", status: null, words: null, recipient: null }), "Not known whether the message was sent: the service did not confirm it.");
+  });
+});
+
+describe("story 1.17: the Email group's wording (wording.md, Settings, Email group)", () => {
+  const when = (iso) => `when ${iso}`;
+
+  test("the state: off, not in use yet, working with the time a message was last accepted", () => {
+    assert.equal(emailStateLine({ service: "off", working: false, lastAcceptedAt: null }, when), "Email is off.");
+    assert.equal(emailStateLine({ service: "resend", working: false, lastAcceptedAt: null }, when), "Email is not in use yet. Send a test message to start using it.");
+    assert.equal(emailStateLine({ service: "postmark", working: true, lastAcceptedAt: "T1" }, when), "Email is working. The service last accepted a message on when T1.");
+  });
+
+  test("the last failure, with its reason; none without one", () => {
+    assert.equal(emailFailureLine(null, when), null);
+    assert.equal(emailFailureLine({ at: "T2", failure: { outcome: "refused", status: 401 } }, when), "The last message failed on when T2: the service refused it (401).");
+    assert.equal(emailFailureLine({ at: "T2", failure: { outcome: "unconfirmed" } }, when), "The last message failed on when T2: the service did not confirm it.");
+    assert.equal(emailFailureLine({ at: "T2", failure: { outcome: "not_prepared" } }, when), "The last message failed on when T2: the service key could not be read.");
+  });
+
+  test("the group's labels, hints, field lines, notice and buttons, word for word", () => {
+    const T = SETTINGS_MESSAGES.email;
+    assert.equal(SETTINGS_MESSAGES.groups.email, "Email");
+    assert.equal(T.lead, "Without email, administrators copy invitation and reset links and pass them on. With email, Site Survey Design can send them.");
+    assert.equal(T.serviceLabel, "Email service");
+    assert.equal(T.senderLabel, "Sender address");
+    assert.equal(T.senderHint, "The address messages come from. Your email service must have approved it.");
+    assert.equal(T.senderBounds, "Enter the email address messages come from.");
+    assert.equal(T.keyLabel, "Service key");
+    assert.equal(T.keyHint, "Paste the service's API key. It is stored encrypted and never shown again in full.");
+    assert.equal(T.keyKeepHint, "Leave this empty to keep the saved key.");
+    assert.equal(T.keyBounds, "Enter a key of 20 to 200 characters with no spaces.");
+    assert.equal(T.keyNeeded, "Enter the key for this service.");
+    assert.equal(T.deploymentKey, KEY_LINE);
+    assert.equal(T.notice, "Your email service can read the messages it carries, reset links included. Choose one your organisation trusts.");
+    assert.equal(T.test, "Send a test message");
+    assert.equal(T.testing, "Sending…");
+    assert.equal(T.testHeld, "Save your changes before sending a test message.");
+    assert.equal(T.testStale, "Not sent: these settings were changed by someone else since you opened them.");
+    assert.equal(T.testNoAnswer, "Not known whether the message was sent: there was no answer. Check the mailbox before trying again.");
+    // Turning email off asks first (D-34).
+    assert.equal(T.offHeading, "Turn off email?");
+    assert.equal(T.offText, 'The service key and the sender address will be deleted, and "Forgot password" will tell people to ask an administrator. You can set up email again later.');
+    assert.equal(T.offConfirm, "Turn off email");
+    assert.equal(T.offKeep, SETTINGS_MESSAGES.maps.removeKeep);
+  });
+
+  test("the change sentences: the service and the sender in their words, the key saved, replaced or removed", () => {
+    // shared/email.ts' EMAIL_SERVICE_NAMES, which the page passes (its text is read here, as it cannot be loaded under `node --test`).
+    const source = readFileSync(new URL("../shared/email.ts", import.meta.url), "utf8");
+    assert.match(source, /EMAIL_SERVICE_NAMES: Record<EmailServiceChoice, string> = \{ off: "Off", resend: "Resend", postmark: "Postmark" \}/);
+    const names = { off: "Off", resend: "Resend", postmark: "Postmark" };
+    assert.equal(emailChangeSentence({ setting: "email_service", from: "off", to: "resend" }, names), "Email service changed from Off to Resend.");
+    assert.equal(emailChangeSentence({ setting: "email_service", from: "resend", to: "postmark" }, names), "Email service changed from Resend to Postmark.");
+    assert.equal(emailChangeSentence({ setting: "email_sender", from: null, to: "survey@harbourside.example" }, names), "Sender address changed from None to survey@harbourside.example.");
+    assert.equal(emailChangeSentence({ setting: "email_sender", from: "survey@harbourside.example", to: null }, names), "Sender address changed from survey@harbourside.example to None.");
+    for (const change of ["saved", "replaced", "removed"]) assert.equal(emailChangeSentence({ setting: "email_service_key", change }, names), `Service key ${change}.`);
+    assert.equal(emailChangeSentence({ setting: "installation_name", from: "a", to: "b" }, names), null);
   });
 });

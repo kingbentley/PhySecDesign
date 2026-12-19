@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BrandMark } from '../BrandMark.jsx';
-import { EMAIL_MAX } from '../../shared/setup.ts';
+import { EMAIL_MAX, emailField } from '../../shared/setup.ts';
 import { SIGNIN_PASSWORD_MAX_UNITS, signInEmailField, signInPasswordField } from '../../shared/signin.ts';
 import { CODE_FIELD_MAX_LENGTH } from '../../shared/twoStep.ts';
-import { SIGN_IN_FIELDS, createSecondStepRun, requestSignOut, submitSignIn } from './signInClient.js';
+import { FORGOT_MESSAGES, SIGN_IN_FIELDS, createSecondStepRun, requestPasswordReset, requestSignOut, submitSignIn } from './signInClient.js';
 import { SECOND_STEP_FIELD_MESSAGES, checkSecondStepCode } from './secondStepRules.js';
 import { SIGN_OUT_NOT_CONFIRMED, SignOutWarning } from '../AccountMenu.jsx';
 import { postSessionChange } from '../sessionChannel.js';
@@ -15,7 +15,8 @@ import './signin.css';
 
 // The sign-in page (S-26, FR-67, story 1.3). Shown to anyone not signed in once an administrator
 // exists. The fields are a real form a password manager fills (`username`, `current-password`).
-// There is no "Forgot password" link until story 1.17 (D-8).
+// "Forgot password" (story 1.17, spec 8) is a link-styled button under the form, on the page and in the
+// session-ended dialog, and opens a third view that asks for an email.
 //
 // Story 1.5 (spec 8, D-3, D-13): when the password is right for an account with two-step
 // verification on, the page shows the second step in place, asking for a code from the
@@ -129,11 +130,16 @@ function signedInInfo(result) {
  * sign-out this page sends starts and stops being in flight, so the reads the page would start
  * meanwhile wait for it.
  *
+ * Story 1.17, spec 8 (D-11): `passwordResetByEmail` is the session read's boolean for "a reset can be
+ * sent by email", or undefined when it is not known (after a deliberate sign-out, which reads nothing).
+ * False: "Forgot password" shows one line and sends nothing; true or unknown: it opens the view that
+ * asks for an email. That request changes no session, so `onInFlight` is never told of it.
+ *
  * Story 1.6, spec 8 (D-14, E7): in the dialog, `pendingSignOut` tells whether the account has
  * pending input (`has()`): its "Sign out" then shows the warning first, and confirming it removes
  * the input (`remove()`) before the sign-out request is sent.
  */
-export default function SignInPage({ installationName, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, pendingSignOut, variant = 'page' }) {
+export default function SignInPage({ installationName, passwordResetByEmail, onSignedIn, onSessionEnded, onSessionChanging, onSignedOut, onInFlight, pendingSignOut, variant = 'page' }) {
   const inDialog = variant === 'dialog';
   usePageTitle('Sign in · Site Survey Design', 'signin-open', { enabled: !inDialog });
   const [values, setValues] = useState({ email: '', password: '' });
@@ -145,9 +151,18 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
   // A refusal: shown in the alert, which takes focus once it is drawn (a new object each time, so
   // the same message shown twice is announced and focused again), unless `focus` is false.
   const [general, setGeneral] = useState({ message: '' });
-  // Where focus goes once a newly shown view is drawn: 'heading', 'password', 'code' or 'recovery'.
+  // Where focus goes once a newly shown view is drawn: 'heading', 'email', 'password', 'code' or 'recovery'.
   const [focusTo, setFocusTo] = useState(null);
   const [sending, setSending] = useState(false);
+  // "Forgot password" (story 1.17, spec 8): the line shown under the control or in the view (the reply
+  // or the without-email line; a new object each time, so it takes focus each time), whether the request
+  // is on its way, and a count that Back, a sign-out or the page going moves on, so a reply that arrives
+  // afterwards changes nothing and moves no focus.
+  const [forgotLine, setForgotLine] = useState({ message: '' });
+  const [forgotSending, setForgotSending] = useState(false);
+  const forgotRun = useRef(0);
+  const forgotBusy = useRef(false);
+  const forgotLineRef = useRef(null);
   const inFlight = useRef(false);
   const inFlightChanged = useRef(onInFlight);
   inFlightChanged.current = onInFlight;
@@ -216,6 +231,7 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
   const generalRef = useRef(null);
   const secondHeading = useRef(null);
   useLayoutEffect(() => { if (general.message && general.focus !== false) generalRef.current?.focus(); }, [general]);
+  useLayoutEffect(() => { if (forgotLine.message) forgotLineRef.current?.focus(); }, [forgotLine]);
   useLayoutEffect(() => {
     if (!focusTo) return;
     if (focusTo.to === 'heading') secondHeading.current?.focus();
@@ -239,6 +255,7 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
     // A sign-in sent closes the sign-out warning (spec 8): its buttons would do nothing meanwhile.
     setSignOutWarning(false);
     setGeneral({ message: '' });
+    setForgotLine({ message: '' });
     const found = checkFields(values);
     setErrors(found);
     const first = SIGN_IN_FIELDS.find((field) => found[field]);
@@ -427,6 +444,7 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
     if (inFlight.current || signOutRunning.current) return;
     signOutRunning.current = true;
     reportBusy();
+    leaveForgotRequest();
     setSigningOut(true);
     setGeneral({ message: '' });
     let confirmed = false;
@@ -448,6 +466,80 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
     setGeneral({ message: SIGN_OUT_NOT_CONFIRMED });
   }
 
+  /** Ends a "Forgot password" request's hold on the page: a reply that comes later is dropped. */
+  function leaveForgotRequest() {
+    forgotRun.current += 1;
+    forgotBusy.current = false;
+    setForgotSending(false);
+  }
+
+  /** "Forgot password": not while a sign-in is in flight; with email off one line, otherwise the view. */
+  function pressForgot() {
+    if (inFlight.current || signOutRunning.current) return;
+    setGeneral({ message: '' });
+    setErrors({});
+    if (passwordResetByEmail === false) {
+      setForgotLine({ message: FORGOT_MESSAGES.withoutEmail });
+      return;
+    }
+    setForgotLine({ message: '' });
+    // The password is not needed here: dropped from state, the email kept (as the second step does).
+    setValues((current) => ({ ...current, password: '' }));
+    setView('forgot');
+    setFocusTo({ to: 'heading' });
+  }
+
+  /** "Back to sign in" from the view: the password form, the email kept, focus on the email field. */
+  function backFromForgot() {
+    leaveForgotRequest();
+    setView('password');
+    setErrors({});
+    setGeneral({ message: '' });
+    setForgotLine({ message: '' });
+    setFocusTo({ to: 'email' });
+  }
+
+  async function submitForgot(event) {
+    event.preventDefault();
+    if (forgotBusy.current) return;
+    setGeneral({ message: '' });
+    setForgotLine({ message: '' });
+    // The email as the accounts' own rule reads it (standing rule 6): what cannot be an address is not sent.
+    if (!emailField.safeParse(values.email).success) {
+      setErrors({ email: FIELD_MESSAGES.email });
+      refs.current.email?.focus();
+      return;
+    }
+    setErrors({});
+    const run = forgotRun.current + 1;
+    forgotRun.current = run;
+    forgotBusy.current = true;
+    setForgotSending(true);
+    const result = await requestPasswordReset({ email: values.email });
+    // Back to sign in, a sign-out or the page going meanwhile: nothing is shown and no focus moves.
+    if (run !== forgotRun.current || !mounted.current) return;
+    forgotBusy.current = false;
+    setForgotSending(false);
+    switch (result.kind) {
+      case 'sent':
+        setForgotLine({ message: FORGOT_MESSAGES.reply });
+        return;
+      case 'off':
+        setForgotLine({ message: FORGOT_MESSAGES.withoutEmail });
+        return;
+      case 'field':
+        setErrors({ email: FIELD_MESSAGES.email });
+        refs.current.email?.focus();
+        return;
+      default:
+        setGeneral({ message: FORGOT_MESSAGES.failed });
+    }
+  }
+
+  const forgotLineElement = forgotLine.message && (
+    <p ref={forgotLineRef} tabIndex={-1} role="status" className="ui-notice ui-focus-target signin-status">{forgotLine.message}</p>
+  );
+
   let dialogSignOut = null;
   if (inDialog && signOutWarning) {
     dialogSignOut = <SignOutWarning onConfirm={confirmSignOut} onCancel={cancelSignOut}/>;
@@ -455,6 +547,13 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
     dialogSignOut = <button ref={signOutButton} type="button" className="ui-button ui-button-link signin-link-button" onClick={askSignOut} aria-disabled={signingOut ? true : undefined}>Sign out</button>;
   }
   const Shell = inDialog ? DialogBody : Frame;
+
+  /** "Forgot password"'s button, link-styled, under the form (a sign-in in flight makes it do nothing). */
+  const forgotControl = (
+    <button type="button" className="ui-button ui-button-link signin-link-button" onClick={pressForgot} aria-disabled={sending || signingOut ? true : undefined}>
+      {FORGOT_MESSAGES.control}
+    </button>
+  );
 
   /** "Use a recovery code" and "Use a code from your authenticator app"; not while a code is being checked. */
   function switchMode(next) {
@@ -567,9 +666,32 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
     </Message>
   );
 
+  // "Forgot password" (story 1.17, spec 8): its own branch, before the second step's, which is drawn for
+  // any view that is not the password form.
+  const SecondHeading = inDialog ? 'h3' : 'h1';
+  if (view === 'forgot') {
+    return (
+      <Shell installationName={installationName}>
+        <SecondHeading ref={secondHeading} tabIndex={-1} className="ui-focus-target">{FORGOT_MESSAGES.heading}</SecondHeading>
+        <p className="signin-lead">{FORGOT_MESSAGES.lead}</p>
+        {alert}
+        {forgotLineElement}
+        <form className="signin-form" noValidate onSubmit={submitForgot}>
+          <Field {...field('email')} label={FORGOT_MESSAGES.field} type="email" autoComplete="email" spellCheck={false} autoCapitalize="none"/>
+          <button type="submit" className="ui-button ui-button-primary ui-button-busy-fill signin-button" aria-disabled={forgotSending ? true : undefined}>
+            {forgotSending ? FORGOT_MESSAGES.sending : FORGOT_MESSAGES.send}
+          </button>
+        </form>
+        <div className="signin-second-actions">
+          <button type="button" className="ui-button ui-button-link signin-link-button" onClick={backFromForgot}>{FORGOT_MESSAGES.back}</button>
+          {dialogSignOut}
+        </div>
+      </Shell>
+    );
+  }
+
   if (view !== 'password') {
     const recovery = view === 'recovery';
-    const SecondHeading = inDialog ? 'h3' : 'h1';
     return (
       <Shell installationName={installationName}>
         <SecondHeading ref={secondHeading} tabIndex={-1} className="ui-focus-target">Two-step verification</SecondHeading>
@@ -612,9 +734,13 @@ export default function SignInPage({ installationName, onSignedIn, onSessionEnde
           {sending ? 'Signing in…' : 'Sign in'}
         </button>
       </form>
+      <div className="signin-second-actions">
+        {forgotControl}
+        {dialogSignOut}
+      </div>
+      {forgotLineElement}
       <p className="signin-note">Accounts are created by invitation. If you do not have one, ask an administrator at your organisation.</p>
       <p className="signin-note">Reviewing a design for someone? Open the review link they sent you. You do not need an account.</p>
-      {dialogSignOut && <div className="signin-second-actions">{dialogSignOut}</div>}
     </Shell>
   );
 }
