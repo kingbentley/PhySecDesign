@@ -87,6 +87,8 @@ An installation can send its email through a mail server of your own (SMTP). The
 
 In both forms the mail server's certificate must name the server exactly as you enter it. If you enter a name, the certificate must hold that name; if you enter a number such as 10.1.2.3, it must hold that number. There is no way to accept a certificate that fails this check.
 
+**Setting it up on the Settings page.** An administrator sets the mail server up in **Settings**, in the **Email** group. Choose **SMTP server** as the **Email service**, fill in **Mail server**, **Encryption**, **Port**, **User name**, **Password** and **Sender address**, and press **Save**. The password is stored encrypted and never shown again. When you change the server, the port or the user name later, enter the password again; to change only the encryption or the sender address, leave it empty to keep the saved password. Then press **Send a test message**: email is not in use until the mail server has accepted one, and after each change it needs a new one.
+
 **A server on a private network, or a certificate from your own authority (self-hosted only).** As delivered, a self-hosted installation connects only to public addresses and trusts only the usual certificate authorities. `deploy/selfhost/config.capnp` holds a setting that changes this, as comments in two parts, each between a line with `>>>` and a line with `<<<`:
 
 1. Remove the `# ` in front of every line between the markers, in both parts.
