@@ -26,9 +26,14 @@ const USER_AGENT = "Site-Survey-Design";
 /** The shortest run of the key's characters that is never shown (D-3). */
 const KEY_RUN = 8;
 
-/** A message ready for either service: one line each but the text (messages.ts). */
+/**
+ * A message ready for either service: one line each but the text (messages.ts). `fromName` and `fromAddress`
+ * are the parts `from` is made of, for the mail writer (mime.ts); the HTTP services use `from` alone.
+ */
 export interface EmailMessage {
   from: string;
+  fromName: string;
+  fromAddress: string;
   to: string;
   subject: string;
   text: string;

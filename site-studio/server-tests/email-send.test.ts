@@ -140,7 +140,7 @@ const limitEntries = async (installed: Installed): Promise<ActivityEntry[]> => {
   return entries.filter((entry) => entry.kind === "email_limit_reached");
 };
 
-const MESSAGE: EmailMessage = { from: '"Acme" <survey@acme.test>', to: "dana@acme.test", subject: "S", text: "T" };
+const MESSAGE: EmailMessage = { from: '"Acme" <survey@acme.test>', fromName: "Acme", fromAddress: "survey@acme.test", to: "dana@acme.test", subject: "S", text: "T" };
 const clock = { now: () => Date.now(), after: (ms: number) => AbortSignal.timeout(ms) };
 type Seen = { url: string; init: RequestInit };
 
@@ -588,9 +588,11 @@ describe("Names (D-17)", { timeout: 120_000 }, () => {
     const common = { installation: "Acme\nSecurity", sender: SENDER, recipient: "robin@acme.test", name: "Robin\u2029New" };
     const link = "https://survey.acme.test/reset#made-up";
     const from = `"Acme Security" <${SENDER}>`;
+    const parts = { fromName: "Acme Security", fromAddress: SENDER };
     const end = "\n\nSent by Site Survey Design for Acme Security.";
     expect(resetMessage({ ...common, link })).toEqual({
       from,
+      ...parts,
       to: "robin@acme.test",
       subject: "Reset your password for Acme Security",
       text:
@@ -599,6 +601,7 @@ describe("Names (D-17)", { timeout: 120_000 }, () => {
     });
     expect(invitationMessage({ ...common, link, inviter: "Dana\tAdmin", expiresAt: Date.UTC(2026, 11, 7, 9, 5) })).toEqual({
       from,
+      ...parts,
       to: "robin@acme.test",
       subject: "Dana Admin invited you to Acme Security",
       text:
@@ -607,6 +610,7 @@ describe("Names (D-17)", { timeout: 120_000 }, () => {
     });
     expect(resetNoticeMessage({ ...common, administrator: "Dana Admin" })).toEqual({
       from,
+      ...parts,
       to: "robin@acme.test",
       subject: "A password reset was issued for your account on Acme Security",
       text:
