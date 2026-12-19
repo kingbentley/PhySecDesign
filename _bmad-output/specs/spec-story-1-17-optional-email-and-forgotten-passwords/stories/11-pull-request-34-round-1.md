@@ -56,3 +56,15 @@ Two passes, both asked for on `opus` at medium effort (the tool does not report 
 - B12 (false): the branch without a link cannot be reached: `ROWS_PER_RUN` links are made and at most that many rows taken. The reviewer says so too.
 - B13 (low, patch in part): the counter's comment says once for a page. The short wait after it stays copied, as in other files.
 - V5 (low, defer): a page read still on its way removes the line of a test that did not change the state (the limit, no answer, a stale version). Older than this round; `deferred-work.md`.
+## Orchestrator's verdicts (2026-12-18; Claude, accepted on Kevin's instruction)
+
+Commit `643e56f` was merged into `story/1.17`; the merged tree equals the tree the session tested, so its checks were not run again. Read by the orchestrator: the report, and the diff of `SettingsPage.jsx`, `emailJob.ts`, the README, the stand-in and the one-use test.
+
+- Workflow: `bmad-build`'s one-shot route was used because `bmad-quick-dev` is not installed: accepted.
+- The README's Cloudflare re-create step was not tried: accepted. The README says so, and no installation of the product exists on Cloudflare.
+- Findings 7 and 8's tests were not seen failing on broken code: accepted. Both are tests made stricter, and both pass.
+- New limit, the Email state shown stays older when the read after a second test fails: accepted; the status line is right and the next read corrects it.
+- Two older Settings page faults, found by reading: stay deferred as written in `deferred-work.md`.
+- The same one-after-the-other helper in `admin-recovery-routes.test.ts` (story 1.13): left; outside this pull request.
+- Patches after the session's own review were tested and not reviewed again: accepted; the pull request's reviewers read the pushed commit.
+- The 14 Codacy issues read as false: to be marked ignored in Codacy by the product owner.
