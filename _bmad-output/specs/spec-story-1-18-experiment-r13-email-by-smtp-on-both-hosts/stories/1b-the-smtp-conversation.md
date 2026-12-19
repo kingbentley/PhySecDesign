@@ -2,7 +2,7 @@
 title: 'Story 1.18, spec 1b: The SMTP conversation'
 type: 'feature'
 created: '2026-12-18'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '9fff12e'
 story_key: '1-18-experiment-r13-email-by-smtp-on-both-hosts'
@@ -73,8 +73,88 @@ New `server/email/smtp.ts`, `server-tests/smtp-stand-in.mjs`, `server-tests/test
 
 ## Tasks & Acceptance
 
-- [ ] Tests first, run failing.
-- [ ] The work above.
-- [ ] Checks: `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`.
+- [x] Tests first, run failing.
+- [x] The work above.
+- [x] Checks: `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`.
 
 **Done:** every row passes against the throwaway server in the Workers runtime; no product code calls `sendBySmtp`. Each change to an earlier test is listed in the build record with its reason.
+
+## Review Triage Log
+
+Review of 2026-12-19 by the workflow's three layers, each a subagent started on `opus` at medium effort: Blind Hunter (B, 18 findings), Edge Case Hunter (E, 10), Verification Gap (V, 6, each shown by changing a copy). None is `high`; none needed a change of the spec.
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| B1, E2 | A surplus reply that arrives in a later read is taken for the next command's answer | low | True: only bytes already read can be checked. The server is authenticated by then, and sends such a thing only if broken; before encryption such bytes spoil the encryption's start instead. A read kept open would narrow the race, not end it | rejected; note in the build record |
+| B2, E4 | A number alone (`250` and a line end) is not taken as a reply | medium | True: RFC 5321, section 4.2 allows it. The spec's reply form is `NNN `, and a test holds it | rejected here (the fix is in the spec); question 2 of the build record |
+| B3, E1 | A refusal sent while our write is under way is lost if that write fails | low | The spec names the failing write `unconfirmed`. Our messages and commands are a few KB, so the write ends at once | rejected |
+| B4 | A fault of our own after the point of no return is thrown, not `unconfirmed` | low | Nothing was found that throws there: every stream failure is turned into an answer | rejected |
+| B5 | A port such as 70000 is `not_reached`, `later` | low | Build 2 refuses the port when it is saved | rejected; note for build 2 |
+| B6 | An IPv6 number always ends as `secure_failed`, and the code did not say so | medium | Shown by a test | patch: comment. Question 1 of the build record |
+| B7 | `name:465` as a host is put in brackets | low | Build 2 refuses a host with a port | rejected; note for build 2 |
+| B8 | An address with `>` could add a parameter to a command | false | `mailbox` quotes such a part before the "@" and percent-encodes it in a domain; both addresses come from it | rejected |
+| B9 | Nothing at `words` says that they can hold the password | low | True; build 3 cleans them | patch: comment |
+| B10, E3 | A second `AUTH` line replaced the first | medium | True: a usable server would read as "sign-in not offered" | patch, with a test |
+| B11 | A long reply sent byte by byte is read again from its start each time | low | At most 8 KB | rejected |
+| B12 | The test server does not record raw bytes during the handshake | low | The two servers that never start encryption do record them, and show that nothing readable follows | rejected |
+| B13, E10 | Another file could open a socket through `openSocket` or `REAL_OUTSIDE.connect` unseen | medium | True; D-24 allows one file | patch: an exact list of uses |
+| B14, E9, V6 | The sweep over the tests' hosts misses `{ host }`, `"host":` and `.host =` | medium | V6 planted one; the sweep passed | patch |
+| B15 | The tests' own waits are longer than Vitest's limits | low | 10 s against 5 s | patch |
+| B16 | Every server test now needs `openssl` | low | D-17 as ruled; the run says what is missing | rejected |
+| B17, E7 | `NODE_EXTRA_CA_CERTS` set by the developer is replaced for the run | low | The spec sets it; the tests connect to this machine only | rejected |
+| B18 | A free port can be taken before it is used | low | Story 1.17's way, kept; a clash fails the run loudly | rejected |
+| E5 | After a failure to make the certificates, a second load hid the cause | low | True | patch |
+| E6 | A killed run leaves its folder behind | low | Throwaway keys of certificates valid for 2 days; the authorities' keys are gone by then | rejected |
+| E8 | A preset list of ports is checked loosely | low | Only a deliberate preset meets it | rejected |
+| V1 | 250 or 354 to `STARTTLS` was untested | medium | The check was deleted; all tests passed | patch |
+| V2 | `SMTPUTF8` for the sender's address was untested | medium | The same | patch |
+| V3 | Nothing showed that `sendBySmtp` passes the bracketed form | low | The same | patch |
+| V4 | `QUIT` was asserted only after acceptance | low | The same | patch |
+| V5 | 30 seconds for a whole reply could have been 30 for each read | medium | The same | patch |
+
+## Build Record
+
+Building on branch `claude/story-1-18-build-1b-c65908`, from `story/1.18` at `711fd80` (the diff starts there, not at the frontmatter's `baseline_commit`). `{project-root}` in this file means this worktree's root. Commands run in `site-studio/`, where `npm ci` has been run.
+
+### Shown before the work
+
+- A temporary import of `cloudflare:sockets` reached from `server/index.ts` passed `npm run build`: the bundle keeps it as an outside import. `npm run smoke:selfhost` then started that bundle under the self-hosted runtime. The probe was removed again. What is left of the first task is the tests' own ground.
+
+### Notes for the implementer
+
+Carried over from build 1a:
+- `sendBySmtp` calls `mimeMessage(message, { date, random })` itself, before it connects (it throws on a fault), with the clock it is given, and writes the result as UTF-8. The random part has letters, digits, `_` and `-` only.
+- `fromAddress` and `to` are the envelope's addresses. `SMTPUTF8` goes on `MAIL FROM` when either holds other than ASCII characters and the last `EHLO` offered it; otherwise the address goes as it is (D-12).
+
+How this session reads the points the spec leaves open:
+- `sender.ts`'s `REAL_OUTSIDE` takes the real `connect` from `smtp.ts`, which alone names the module. `smtp.ts` writes no log.
+- A 4xx or 5xx answer to `STARTTLS` is `no_secure`, whatever its number (D-4).
+- The fault check covers everything given: host, user name, password, both addresses. The fault's text never holds the value.
+- A refusal names its step with a fixed word; export the list of steps as a type, for build 3.
+- Behaviour that comes before the recipient is known (greeting, encryption, `EHLO`, sign-in) cannot be set by recipient: ask the control address for a listener with that behaviour, and get its port.
+- A bracketed IPv6 address given as a host is not bracketed twice. The rule on `host:` values stands as written; show the IPv6 form within it.
+- The temporary folder with the certificates is also deleted when the process ends without the teardown (another project run alone, a failed setup). The authorities' keys are needed only while the certificates are made.
+
+Rules for this build: user names, passwords and recipients are made up at run time; nothing made so is printed, also not by a failing check (compare booleans). Connect to nothing but this machine (`no-such.invalid` may be looked up). No Wrangler or Cloudflare call. Commit and push nothing; do not touch `_bmad-output/`, `.claude/`, `.enola/` or `Site Studio UX screens.pdf`. Run the new tests and see them fail before writing the code, and report how they failed.
+
+### Built 2026-12-18 and 19
+
+By `bmad-build` (BMAD 6.12.4). Implementation and review fixes by one subagent on `opus`, which reported Opus 5.5; the three reviewers, asked for on `opus` at medium effort, reported the same. None saw a named effort level; the implementer and one reviewer saw the number 4. `sprint-status.yaml` and `deferred-work.md` were not changed.
+
+- **Tests first:** against a stub, 37 tests failed before that run was cut short at 110 seconds, nearly all on the outcome. For the review's one change of behaviour (a second `AUTH` line) the test failed first. For each new test of code already right, the implementer broke the line, saw the test fail and put it back.
+- **Checks** in `site-studio/`, run by the building session on the final code: `npm run typecheck` clean; `npm test` 1,334 passed; `npm run test:server` 99 files, 1,959 passed; `npm run build` passed. A search of both test logs found no made-up user name, password, recipient, sign-in command or key. The runtime's lines give the reasons `NotValidForName` and `UnknownIssuer`. No certificate folder was left.
+- **Not shown:** anything on Cloudflare, on Linux or with a real mail server. No browser test was run: nothing on a page changes.
+- **Earlier tests changed:** `email-send.test.ts`, whose hand-made `Outside` takes `connect` and the clock from `REAL_OUTSIDE`, since the type gained members, no assertion changed; `outgoing-requests.test.mjs`, where the socket module may be named by `smtp.ts`, once, as the spec says.
+- **Steps of a refusal:** `greeting`, `hello`, `sign_in`, `sender`, `recipient`, `data`, `message` (`SMTP_STEPS`). `words` has one line for each reply line, without the numbers.
+- **The sweep's rule, wider by one character:** a name ending `.invalid` or `.test` may hold a colon, so that the bracketed form can be tested through `sendBySmtp`.
+
+**For a ruling:**
+1. **IPv6 numbers as a host.** The runtime connects only to the bracketed form, then refuses to check a certificate against it ("invalid dns name"), so every send ends as `secure_failed`; nothing is sent. The spec's reason for leaving out `expectedServerHostname`, that no host supports it, does not hold for the local runtime: the implementer saw `::1` accepted with it, and wrong names and the untrusted authority still refused. Unknown on Cloudflare. Either build 2 refuses IPv6 numbers (recommended), or the option is used for them alone after build 4 has tried it.
+2. **A reply of a number alone** is valid by RFC 5321 and is read here as `not_smtp`, or `unconfirmed` after the closing dot, as the spec's form says. Recommended: accept it, a small change in `replyIn` and its test.
+
+**Limits found:**
+- A connection whose encryption never finishes stays open at the server, however it is closed; the send still answers in time. How long was not measured beyond 3 seconds.
+- After `unconfirmed` because the server stopped reading, the message may still arrive once it reads again.
+- A surplus reply that arrives late is not seen (B1).
+
+**For later builds:** build 2 refuses a port outside 1 to 65535, a host with a port, and, if so ruled, an IPv6 number. Build 3 cleans `words`, which can echo the password, before showing them, and never logs them.
