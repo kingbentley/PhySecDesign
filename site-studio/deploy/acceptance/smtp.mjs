@@ -42,7 +42,7 @@ import { fileURLToPath } from "node:url";
 import { childEnvironment, generateDeploymentKey, generateSetupCode } from "../../scripts/deploy-cloudflare.mjs";
 import { CONFIRM_FLAG, createDeployCommand, createSourceRevision, createWranglerRunner, monotonicNow, parseRunnerArgs, workerOrigin } from "./admin-recovery.mjs";
 import { checkAddress, checkPassword, checkUser, createTerminal, isTerminal } from "./smtp-prompts.mjs";
-import { FORMS, HOSTS, OUTCOMES, STEPS, buildRecordMarkdown, cleanupConfirmed, createSecretGuard, exitCodeFor, judgeHost, judgeNumber, mayHaveGone, outcomeText, remarksOn } from "./smtp-record.mjs";
+import { FORMS, HOSTS, OUTCOMES, STEPS, buildRecordMarkdown, cleanupConfirmed, createSecretGuard, exitCodeFor, goesBackText, judgeHost, judgeNumber, mayHaveGone, outcomeText, remarksOn } from "./smtp-record.mjs";
 import { ACCOUNT_NAME, AcceptanceError, checkAccount, createBrowser, createFreshConnectionFetch, deriveWorkerAddress, fixedMessage, isNotFound, iso, killTree, readDeployLines, refusalCode } from "./two-step.mjs";
 
 export { CONFIRM_FLAG };
@@ -126,6 +126,10 @@ function sampleOf(observed) {
     wrong: index === 0 ? untried : tried(attempt),
     numbers: [tried(attempt), index === 0 ? untried : tried({ ...attempt, outcome: "timed_out", step: "reply" })],
   }));
+  // A host whose attempts by number were both dropped while securing: that answer, its result and its question.
+  const arrived = () => tried(attempts[0], { answer: "arrived", reading: "both right" });
+  const dropped = () => tried({ ...attempts[0], outcome: "connection_lost", number: null, step: "secure" });
+  hosts.push({ signedIn: true, hostKind: "selfhost", complete: true, messages: [arrived(), arrived()], wrong: tried(attempts[0]), numbers: [dropped(), dropped()] });
   const cleanup = ["Email turned off", `Worker ${observed.worker} deleted`, "workerd stopped", "The temporary folder deleted"].flatMap((what) => ["confirmed", "NOT CONFIRMED"].map((state) => ({ what, state })));
   const filled = (index) => ({ ...observed, hosts: { cloudflare: hosts[index], selfhost: hosts[(index + 1) % hosts.length] }, cleanup, withheld: true, selfHostedStarted: true, reasons: {}, log: { answer: "yes", reason: "something else" }, removed: index % 2 ? "yes" : "no", stopped: { why: "interrupted", where: "the start" }, later: [{ why: "interrupted", where: "the start" }], d21: { routes: { entries: TEST_ROUTES.map((route) => ({ ...route, answer: "not found" })) }, clock: {} } });
   return hosts.map((_, index) => buildRecordMarkdown(filled(index))).join("\n");
@@ -643,9 +647,10 @@ export async function runSmtpAcceptance(effects, { worker, signal } = {}) {
       }
     }
     const hosts = Object.fromEntries(Object.keys(HOSTS).map((kind) => [kind, judgeHost(observed.hosts[kind])]));
-    for (const [kind, { result, missing, goesBack }] of Object.entries(hosts)) {
+    for (const [kind, judged] of Object.entries(hosts)) {
+      const { result, missing, goesBack } = judged;
       for (const remark of remarksOn(kind, observed.hosts[kind])) say(`${HOSTS[kind]}: ${remark}.`);
-      say(`${HOSTS[kind]}: ${result}${missing.length ? ` (${missing.join("; ")})` : ""}.${goesBack ? " This goes back to the product owner with D-1's choices." : ""}`);
+      say(`${HOSTS[kind]}: ${result}${missing.length ? ` (${missing.join("; ")})` : ""}.${goesBack ? ` ${goesBackText(judged)}.` : ""}`);
     }
     say(`Clean-up: ${cleanupConfirmed(observed.cleanup) ? "confirmed" : "NOT CONFIRMED, see above"}. The gate is the product owner's to rule.`);
     return { exitCode, stopped: observed.stopped, hosts, recordFile, finishedAt: observed.finishedAt };

@@ -24,6 +24,8 @@ const ACCEPTED: SmtpResult = { outcome: "accepted", status: 250 };
 const UNCONFIRMED: SmtpResult = { outcome: "unconfirmed", later: false };
 const NOT_SMTP: SmtpResult = { outcome: "not_smtp", later: false };
 const SECURE_FAILED: SmtpResult = { outcome: "secure_failed", later: false };
+/** Lost once encryption was up and before one whole reply over it: no sign-in was sent. */
+const LOST_SECURING = { outcome: "connection_lost", step: "secure", later: true };
 
 // The throwaway server's control is in smtp-helpers.ts.
 
@@ -555,15 +557,51 @@ describe("Odd replies", () => {
   });
 });
 
+/** The step of each form's first reply over the secured connection. */
+const FIRST_SECURED: Record<SmtpEncryption, string> = { tls: "greeting", starttls: "ehloSecure" };
+
 describe("Cut off", { timeout: 60_000 }, () => {
   it.each(EVERY_STEP.flatMap(([form, step]) => [[form, step, "reset"], [form, step, "close"]] as const))("%s: at %s (%s)", async (form, step, how) => {
     const { result } = await sendTo(form, rulesAt(step, { [how]: true }));
-    expect(result).toEqual(step === "message" ? UNCONFIRMED : { outcome: "connection_lost", later: !SIGN_IN_STEPS.includes(step) });
+    const lost = step === FIRST_SECURED[form] ? LOST_SECURING : { outcome: "connection_lost", later: !SIGN_IN_STEPS.includes(step) };
+    // Strict: any other lost connection has no `step` at all, not even an undefined one.
+    expect(result).toStrictEqual(step === "message" ? UNCONFIRMED : lost);
   });
 
   it("in the middle of a reply", async () => {
     const { result } = await sendTo("tls", { mail: { reply: "250-ok\r\n25", close: true } });
-    expect(result).toEqual({ outcome: "connection_lost", later: true });
+    expect(result).toStrictEqual({ outcome: "connection_lost", later: true });
+  });
+
+  /** Expects that the one connection to `port` was lost before any sign-in, as the server saw it. */
+  async function expectNoSignIn(port: number): Promise<void> {
+    await until("the connection is closed", async () => (await sessionsOf(port))[0]!.closed);
+    const sessions = await sessionsOf(port);
+    expect(sessions.length).toBe(1);
+    expect(sessions[0]!.plain.includes("AUTH") || sessions[0]!.secure.includes("AUTH"), "a sign-in was sent").toBe(false);
+  }
+
+  it.each(FORMS.flatMap((form) => [[form, "reset"], [form, "close"]] as const))("%s: straight after encryption is up (%s): lost while securing, and no sign-in was sent", async (form, how) => {
+    const { result, port } = await sendTo(form, { secured: { [how]: true } });
+    expect(result).toStrictEqual(LOST_SECURING);
+    await expectNoSignIn(port);
+  });
+
+  it.each(FORMS)("%s: at the first reply over the secured connection, before it or in its middle: the same", async (form) => {
+    const number = form === "tls" ? 220 : 250;
+    for (const reply of [undefined, "2", `${number}-mail.test\r\n`, `${number}-mail.test\r\n${number} AUTH PLAIN\r`]) {
+      const { result, port } = await sendTo(form, { [FIRST_SECURED[form]]: { ...(reply === undefined ? {} : { reply }), close: true } });
+      expect(result, `after ${JSON.stringify(reply)}`).toStrictEqual(LOST_SECURING);
+      await expectNoSignIn(port);
+    }
+  });
+
+  it("after the first whole reply over the secured connection: no step", async () => {
+    expect((await sendTo("tls", { greeting: { reply: "220 mail.test\r\n", close: true } })).result).toStrictEqual({ outcome: "connection_lost", later: true });
+    expect((await sendTo("tls", { ehloSecure: { reply: "250-mail.test\r\n25", close: true } })).result).toStrictEqual({ outcome: "connection_lost", later: true });
+    // By STARTTLS that reply is the one to EHLO, so the sign-in may have gone.
+    const ehloSecure = { reply: "250-mail.test\r\n250 AUTH PLAIN\r\n", close: true };
+    expect((await sendTo("starttls", { ehloSecure })).result).toStrictEqual({ outcome: "connection_lost", later: false });
   });
 });
 

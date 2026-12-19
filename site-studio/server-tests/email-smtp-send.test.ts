@@ -240,6 +240,7 @@ const nothingSent = (form: Form): Case[] => [
   ...(form === "starttls" ? [{ what: "no STARTTLS", make: onRules({ ehlo: { reply: "250 mail.test\r\n" } }), outcome: "no_secure", later: false }] : []),
   { what: "no sign-in offered", make: onRules({ ehloSecure: { reply: "250 mail.test\r\n" } }), outcome: "sign_in_not_offered", later: false },
   { what: "no SMTP", make: onRules({ mail: { reply: "hello\r\n" } }), outcome: "not_smtp", later: false },
+  { what: "dropped while securing", make: onRules({ secured: { close: true } }), outcome: "connection_lost", step: "secure", later: true },
   { what: "cut off before the message", make: onRules({ mail: { close: true } }), outcome: "connection_lost", later: true },
   {
     what: "silent at the sign-in",
@@ -551,6 +552,30 @@ describe("Later and never (criterion 18)", LIMIT, () => {
     const secrets = await secretsTo(tess);
     expect([secrets.length, await readLink(world, secrets[0]!), await readLink(world, secrets[1]!), await useLink(world, secrets[2]!)]).toEqual([3, "reset_link_unusable", "reset_link_unusable", "works"]);
     expect([await confirmations(world), await failureOf(world)]).toEqual([[true], null]);
+  });
+
+  it.each(FORMS)("%s: dropped while securing: the test's reply and the log name the step, Settings the outcome alone; a waiting reset is tried again and then arrives", async (form) => {
+    const world = await smtpWorld("securing", form);
+    const tess = await personOf(world);
+    await asked(world, tess.email);
+    await setRules(world.port, { secured: { close: true } });
+    const line = { event: "email_not_accepted", object: "installation", service: "smtp", outcome: "connection_lost", step: "secure", status: null };
+
+    const reply = await testOk(world);
+    expect([facts(reply), reply.words]).toEqual([{ outcome: "connection_lost", status: null, step: "secure" }, null]);
+    expect([reply.email?.lastFailure?.failure, await failureOf(world)]).toEqual([{ outcome: "connection_lost" }, { outcome: "connection_lost" }]);
+    expect(logged("email_not_accepted")).toEqual([line]);
+
+    await next(world);
+    expect([await dueIn(world), await links(world), (await group(world)).working]).toEqual([30 * SECOND, [], true]);
+    expect(await waiting(world)).toEqual([expect.objectContaining({ attempts: 1, started_at: null })]);
+    expect(logged("email_not_accepted")).toEqual([line, line]);
+    expect((await sessionsOf(world.port)).filter((session) => session.secure.includes("AUTH")).length, "connections with a sign-in: the set-up's test alone").toBe(1);
+
+    await setRules(world.port, {});
+    await next(world);
+    expect([(await receivedBy(tess.email)).length, await confirmations(world), await failureOf(world)]).toEqual([1, [true], null]);
+    await finished(world);
   });
 
   it.each(FORMS)("%s: Never: 503, 550, a bad certificate: one try", async (form) => {

@@ -167,3 +167,26 @@ The product owner ran the script twice in their own terminal, from commit `11a72
 - **D-21:** on Cloudflare every test route answered "not found". The clock did not move over a password hash inside a Durable Object there (0 ms three times); self-hosted it moved by 205 to 208 ms.
 - **Clean-up** confirmed by the script in both runs; the product owner confirmed that the app password or the mailbox was removed.
 - The status stays `in-progress`: the gate is the product owner's to rule.
+
+### Addendum 2026-12-19: the script reads a connection dropped while securing
+
+The product half is the addendum of `3-sending-by-smtp.md`; the same branch, baseline `4d5e6ba` and rules. A third run follows, made by the product owner. The parts above stay as they are. Files: `deploy/acceptance/smtp-record.mjs`, `deploy/acceptance/smtp.mjs`, `tests/smtp-acceptance.test.mjs`.
+
+- `judgeNumber` gains a fourth answer, for `connection_lost` with step `secure`, on both forms: "dropped while securing, no sign-in sent". Neither "refused" nor "taken". `connection_lost` without a step stays "not shown".
+- `judgeHost`: where both forms delivered and each attempt by number is "refused" or the new answer, with at least one new answer, the result is "pass only if the product owner rules that a connection dropped while securing counts as a refusal (D-1)"; `missing` names each form it applies to; it goes back to the product owner. Never a plain "pass"; the exit code is 1. "Taken" wins over everything, as now. Where a form did not deliver or an attempt is "not shown", the result stays "not a pass", and a dropped attempt of a form that delivered is named in `missing` too. `complete` decides `goesBack` as now.
+- The record shows `secure` in its Step column for these rows, and its Result section says which case applied. The line "goes back to the product owner" names the question to rule in this case, and D-1's choices in the others, in the record and in the last printed lines alike.
+- `sampleOf` in `smtp.mjs` must also produce the new fixed words, since the check that a user name is not ordinary text reads them there.
+- Nothing else in the script changes: prompts, clean-up, guard, the fixed mail server.
+
+Cases to test: the new answer on both forms; one new and one "refused", in both orders; a new answer beside "taken", beside "not shown", and beside a form that did not deliver; a run cut short; whole stand-in runs with the new answer on one host (exit code 1, the record's row, Result section and printed line) while the other passes; the sample of words.
+
+- [x] Tests first, each seen failing for its own reason.
+- [x] The work above; each change to an earlier test listed with its reason.
+
+**Rules for the implementer (both addenda):** no Wrangler command by hand, no Cloudflare call, no mail server but the stand-in, and never run `smtp.mjs` itself beyond its refusals. No real address, password, key or code in any file; checks on what the stand-in received compare booleans. Touch no other file: not `decisions.md`, `wording.md`, this spec's folder, `package.json`, `.claude/`, `.enola/` or `Site Studio UX screens.pdf`. Start no subagent. Commit and push nothing. Run the affected test files, `npm run typecheck` and `npm test` while working; the building session runs every check afterwards. The Git Bash shell hangs on this machine: use PowerShell. Report how each new test failed before the code.
+
+**Built 2026-12-19**, with the product half; models, checks, the review's log and two questions for a ruling are in the addendum of `3-sending-by-smtp.md`.
+
+- **Tests first** (as the implementer reported): the 14 new tests of `smtp-acceptance.test.mjs` all failed before the code: "not shown" for the attempt, "not a pass" or no mention of the drop for the host, and the new words accepted as a user name. No earlier test was changed.
+- **Besides the new case:** the last printed line for a host that goes back now spells out D-1's choices, as the record always did, since both use one function.
+- The third run is not made, and the gate is not ruled.

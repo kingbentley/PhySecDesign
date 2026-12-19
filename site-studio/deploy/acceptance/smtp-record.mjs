@@ -20,16 +20,22 @@ export const STEPS = Object.freeze(["greeting", "hello", "sign_in", "sender", "r
 /** Whether a message may have gone, so that its arrival is worth asking about. */
 export const mayHaveGone = (attempt) => ["accepted", "unconfirmed", "no answer"].includes(attempt?.outcome);
 
+/** A connection lost once encryption was up and before any whole reply over it (server/email/smtp.ts). */
+const DROPPED = "dropped while securing, no sign-in sent";
+/** The result of a host that lacks only a ruling on such a drop. */
+const PASS_IF_RULED = "pass only if the product owner rules that a connection dropped while securing counts as a refusal (D-1)";
+
 const delivered = (message) => message?.answer === "arrived" || message?.answer === "in spam";
 
 /**
  * An attempt with the server's number, whose certificate names another host: "refused" as wanted; "taken"
- * when its outcome comes only after encryption was up; else "not shown".
+ * when its outcome comes only after encryption was up; `DROPPED`, which is neither; else "not shown".
  */
 export function judgeNumber(form, attempt) {
   if (!attempt) return "not shown";
   const { outcome, step } = attempt;
   if (outcome === "secure_failed") return "refused";
+  if (outcome === "connection_lost" && step === "secure") return DROPPED;
   if (["accepted", "unconfirmed", "sign_in_not_offered"].includes(outcome)) return "taken";
   // With STARTTLS the greeting and the first hello come before encryption, so there they show nothing.
   const early = form.encryption === "tls";
@@ -39,7 +45,8 @@ export function judgeNumber(form, attempt) {
 
 /**
  * A host's result (D-1): `missing` says what a pass lacks; `goesBack` whether it is a case D-1 gives back to
- * the product owner (one form alone delivered, or a wrong certificate not shown to be refused).
+ * the product owner (one form alone delivered, or a wrong certificate not shown to be refused), or lacks only
+ * their ruling on a connection dropped while securing.
  */
 export function judgeHost(host) {
   const of = (form) => `port ${form.port} (${form.name})`;
@@ -51,6 +58,7 @@ export function judgeHost(host) {
   for (const { form, attempt, delivered: arrived, number } of forms) {
     if (number === "taken") missing.push(`the wrong certificate was taken on ${of(form)}`);
     if (!arrived) missing.push(`no message was delivered by ${of(form)}`);
+    else if (number === DROPPED) missing.push(`the connection was dropped while securing, with no sign-in sent, on ${of(form)}`);
     else if (number === "not shown") {
       // For this form these two come only once encryption was reported as ready: worth a closer look.
       const late = form.encryption === "tls" && (attempt?.outcome === "connection_lost" || (attempt?.outcome === "timed_out" && attempt.step === "reply"));
@@ -60,8 +68,15 @@ export function judgeHost(host) {
   if (forms.some(({ number }) => number === "taken")) return { result: "not a pass: the wrong certificate was taken", missing, goesBack: false };
   if (missing.length === 0) return { result: "pass", missing, goesBack: false };
   const arrived = forms.filter((form) => form.delivered);
-  return { result: "not a pass", missing, goesBack: host?.complete === true && arrived.length > 0 };
+  const goesBack = host?.complete === true && arrived.length > 0;
+  // A pass was answered above, so here at least one attempt was dropped.
+  if (forms.every((form) => form.delivered && form.number !== "not shown")) return { result: PASS_IF_RULED, missing, goesBack };
+  return { result: "not a pass", missing, goesBack };
 }
+
+/** What a result that goes back asks of the product owner, for the record and the last lines. */
+export const goesBackText = ({ result }) =>
+  `This goes back to the product owner with ${result === PASS_IF_RULED ? "one question to rule: whether a connection dropped while securing counts as a refusal (D-1)" : "D-1's choices: one form alone, D-5 (b), or a failure"}`;
 
 // ---------------------------------------------------------------------------------------------
 // Secrets.
@@ -178,10 +193,11 @@ export function buildRecordMarkdown(observed) {
   for (const { why, where } of observed.later ?? []) lines.push(`- Failed later: ${why}, at: ${where}`);
   if (observed.withheld) lines.push("- A line was withheld, since it would have held a secret value");
   lines.push("", "## Result", "");
-  for (const [kind, { result, missing, goesBack }] of results) {
+  for (const [kind, judged] of results) {
+    const { result, missing, goesBack } = judged;
     lines.push(`- ${HOSTS[kind]}: ${result}${missing.length && hosts[kind] ? `. ${missing.join("; ")}` : hosts[kind] ? "" : ". The run did not reach it"}`);
     for (const remark of remarksOn(kind, hosts[kind])) lines.push(`  - ${remark}`);
-    if (goesBack) lines.push(`  - This goes back to the product owner with D-1's choices: one form alone, D-5 (b), or a failure`);
+    if (goesBack) lines.push(`  - ${goesBackText(judged)}`);
   }
   const passed = exitCodeFor(observed) === 0;
   lines.push(`- The run: ${passed ? "pass on both hosts" : "not a pass on both hosts, or not complete"}`);

@@ -168,18 +168,22 @@ export type EmailSendOutcome = (typeof EMAIL_SEND_OUTCOMES)[number];
 export const SMTP_STEPS = ["greeting", "hello", "sign_in", "sender", "recipient", "data", "message"] as const;
 export type SmtpStep = (typeof SMTP_STEPS)[number];
 
-/** Which limit of the conversation ran out (story 1.18, D-10). */
+/**
+ * Which limit of the conversation ran out (story 1.18, D-10). `secure` is also the step of a `connection_lost`
+ * that came once encryption was up and before one whole reply over it, so that no sign-in was sent; any other
+ * `connection_lost` has no step.
+ */
 export const SMTP_LIMITS = ["connect", "secure", "reply", "whole"] as const;
 export type SmtpLimit = (typeof SMTP_LIMITS)[number];
 
 /**
- * Why a message failed, as stored and shown (D-3; story 1.18, D-9): the service refused it, with its status and,
- * only where a mail server did so at the sign-in, `signIn`; a time limit ran out, with which one; another of
- * the outcomes; or the message could not be prepared, the saved key or password being unreadable (D-12). Never
- * the service's words, a recipient or any text of a message. A status of 500 or more with `signIn` is the
- * refusal that stops email (story 1.18, D-25), but one that comes late, after a newer accepted test, is stored
- * too while email goes on working: a reader must also see that email is not working before it says that email
- * stopped.
+ * Why a message failed, as stored and shown (D-3; story 1.18, D-9): the service refused it, with its status
+ * and, only where a mail server did so at the sign-in, `signIn`; a time limit ran out, with which one; another
+ * of the outcomes, alone (a `connection_lost` without the step its result may have); or the message could not
+ * be prepared, the saved key or password being unreadable (D-12). Never the service's words, a recipient or any
+ * text of a message. A status of 500 or more with `signIn` is the refusal that stops email (story 1.18, D-25),
+ * but one that comes late, after a newer accepted test, is stored too while email goes on working: a reader
+ * must also see that email is not working before it says that email stopped.
  */
 export const emailFailure = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("refused"), status: z.number().int().min(100).max(599), signIn: z.literal(true).optional() }).strict(),

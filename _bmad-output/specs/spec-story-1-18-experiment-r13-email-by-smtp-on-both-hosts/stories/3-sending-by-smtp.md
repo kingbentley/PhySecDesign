@@ -173,3 +173,64 @@ Checked by reading the report and the whole diff of `305cd72` under `server/` an
 - The review's fixes had no second review: accepted, they were read here.
 - Leftover notes 2 to 5: to the briefs of builds 6 and 7. Note 6 (a user name saved earlier with an invisible character reads as no details): to the whole-story review; test installations only. Note 7 (a test file that loads a store before `server/index`): to the whole-story review as a question, not investigated.
 - Not verified: Cloudflare, Linux and CI; no real mail server (build 4); the 50-second limit only with shortened timers.
+
+## Addendum 2026-12-19: a connection dropped while securing
+
+Asked for by the orchestrator after the real run (build 4, part 2), with the product owner's approval. Built with `bmad-build` on branch `claude/story-1-18-build-4-fix-28e7dd`, from `4d5e6ba` (the diff starts there). The parts above stay as they are, and so does the status. `{project-root}` means this worktree's root; commands run in `site-studio/`. The script's half is in the addendum of `4-the-real-run.md`.
+
+**Problem:** On Cloudflare a server whose certificate names another host ended as `connection_lost` with no step, so nobody could tell whether a sign-in had been sent.
+
+**Change** (`server/email/smtp.ts`, `server/email/sender.ts`, comments of `shared/`):
+- A connection lost after encryption was started (from the start, or after STARTTLS) and before one whole reply was read on the secured connection is still `connection_lost`, now with `step: "secure"`. Every other `connection_lost` has no `step` at all.
+- `later` is as before: true here, so a brief drop is tried again. Not `secure_failed`: a server that hangs up for another reason looks the same.
+- The step travels through `factsOf` to the log line `email_not_accepted` and the test message's reply, whose schema already allows `secure`. The invitation's reply names the outcome and number only, as before.
+- The stored failure does not change: `emailFailure` is strict and gives `connection_lost` no step, so carrying it would change the stored shape.
+- No visible wording, no new outcome, nothing in `wording.md`.
+
+**Invariant:** `connection_lost` with step `secure` means that no sign-in was sent, since the code writes `AUTH` only after a whole reply read on the secured connection (the greeting and the `EHLO` reply on 465, the `EHLO` reply on 587).
+
+| Scenario, both forms unless named | Expected |
+|---|---|
+| Encryption completes, the server closes at once, or resets, or closes on the first `EHLO` (587) before any reply | `connection_lost`, `secure`, `later` true; no `AUTH` among the bytes received |
+| It closes in the middle of the first secured reply | the same |
+| It closes after the first whole secured reply, or at any later step before the closing dot | `connection_lost`, no `step`, `later` as before |
+| 587: it closes before encryption (greeting, first `EHLO`, `STARTTLS`) | `connection_lost`, no `step` |
+| Encryption itself fails | `secure_failed`, as before |
+| Through the routes: a test message so dropped | the reply and the log line carry `secure`; Settings' last failure is `{ outcome: "connection_lost" }`; a waiting reset is tried again as before |
+
+**Tasks:**
+- [x] Tests first, each seen failing for its own reason: `server-tests/smtp.test.ts`, `server-tests/email-smtp-send.test.ts`; `smtp-stand-in.mjs` gains a step for closing straight after the secure handshake, before anything is read or written.
+- [x] The code, and the comments that describe the results.
+- [x] Each change to an earlier test listed with its reason.
+
+**Built 2026-12-19.** Implementation and review fixes by one subagent on `opus`, no effort named; the three reviewers on `opus` at medium effort. All reported Opus 5.5; none could see its effort. The review covered both halves and its log is here.
+
+- **Tests first** (as the implementer reported): in `smtp.test.ts` the six new or changed cases failed because `step: "secure"` was missing; in `email-smtp-send.test.ts` the new route test and "Counting" failed the same way, in both forms. Two passed before the code, since they guard what does not change: "after the first whole reply: no step" (seen failing afterwards with the line that clears the flag removed), and the new case under "Nothing sent".
+- **Earlier tests changed:** `smtp.test.ts`, "Cut off … at each step" (the first secured reply now expects the step; compared strictly, so an undefined `step` fails too) and "in the middle of a reply" (compared strictly, the same value). The list of cases in `email-smtp-send.test.ts` gained one.
+- **Checks** in `site-studio/`, by the building session on the final code: `npm run typecheck` clean; `npm test` 1,443 passed; `npm run test:server` 102 files, 2,050 passed; `npm run build` and `npm run smoke:selfhost` passed.
+- **Browser tests not run:** no page, wording or schema changed, and no page reads the test reply's step.
+
+| # | Finding | Verdict | Evidence | Route |
+|---|---|---|---|---|
+| B1, E1, V1 | On port 465 `connection_lost` without a step now proves that a reply was read over encryption, so the wrong certificate was taken; the script says "not shown, look closer" | medium | True. Never a pass, and the exit code stays 1, but the record understates it. The task fixes what `judgeNumber` gains and says that nothing else in the script changes | not changed: question 1 |
+| B2, E2 | A drop in the middle of the first secured reply reads as "dropped while securing", though bytes came over encryption | medium | True. "Before one whole reply" is the task's own line, and no sign-in was sent either way; but such a drop would not be a refused certificate | not changed: question 2 |
+| B3 | A drop beside a form that did not deliver: the question on drops is not asked | low | `missing` names the drop; D-1's choices come first there | rejected |
+| B4 | An incomplete run can say "pass only if …" without going back | low | `complete` is set straight after the last attempt, so with both forms judged it is true in a real run; a plain "pass" is built the same way | rejected |
+| B5 | A drop on a form that did not deliver is in the table only | low | As for every attempt that is not "taken" | rejected |
+| B6 | The stored failure has no step | low | True and asked for: it would change the stored shape | rejected; note for build 6 |
+| B7 | The same wrong name is tried again on Cloudflare and not self-hosted; no comment says so | low | True; `later` is as asked | patch: comment |
+| B8 | Silence in the same window (`timed_out`, `reply`) cannot be told from silence at the sign-in | low | True; outside the task, which is about lost connections | rejected; limit |
+| B9 | `goesBackText` compares with a sentence | false | One constant is used on both sides, so rewording it changes both | rejected |
+| B10 | The types allow a drop while securing without its step | low | True; `lost()` is the only place that makes one, and strict tests hold it | rejected |
+| B11 | The comment could be read as proof that Cloudflare now gives the step | false | It says that those sends ended as a lost connection, which the record shows | rejected; stated below |
+| B12 | Comments not wrapped | low | True | patch |
+
+The Verification Gap layer (V) found no gap. Nothing was deferred to `deferred-work.md`.
+
+**For a ruling, best before the third run:**
+1. Should `connection_lost` without a step on port 465 count as "taken" (B1)? Recommended: yes. By build 4's own rule, an outcome possible only after encryption was up is "taken".
+2. Does a drop in the middle of the first reply need telling apart (B2)? Recommended: no. The reply is one short line, so this is unlikely, and no sign-in was sent.
+
+**For later builds:** build 6, if the page is to say something about a drop while securing for a stored failure, `emailFailure` must take the step. The comment above `settingsEmailTest` in `Installation.ts` names a refusal's step and a limit's, not this one.
+
+**Not shown:** that Cloudflare's drop comes before the first whole reply, and so gets the step. Only the third run can show it. The step does not show that the certificate was the reason.

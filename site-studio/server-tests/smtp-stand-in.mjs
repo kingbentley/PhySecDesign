@@ -8,13 +8,15 @@
 //   `{ form, certificate, address, rules }` starts one more and answers its port (null when this machine
 //   does not have that address). `POST /control/rules` `{ port, rules }` replaces a listener's rules, from its
 //   next step on.
-// - `rules` is by step: greeting, ehlo (before encryption), starttls, secure (encryption), ehloSecure, auth,
-//   user, password (the last two for AUTH LOGIN), mail, rcpt, data, body (the message's first bytes), message.
+// - `rules` is by step: greeting, ehlo (before encryption), starttls, secure (encryption), secured
+//   (encryption is up, and nothing was read or written over it yet: for `close` and `reset`), ehloSecure,
+//   auth, user, password (the last two for AUTH LOGIN), mail, rcpt, data, body (the message's first bytes),
+//   message.
 //   A rule: `reply` (text) or `base64` in place of the usual answer, `bytewise` to write it one byte at a
 //   time, `close` or `reset` the connection (after the reply, if one is given), `hang` (never answers; at
 //   `body` it stops reading until the release), `hold` (answers after `POST /control/release` `{ port }`),
-//   `more` (text written after that release, following `reply`; then nothing more). The step "*" holds
-//   for every step without a rule of its own.
+//   `more` (text written after that release, following `reply`; then nothing more). The step "*" holds for
+//   every step of the conversation without a rule of its own (not secure, secured or body).
 // - `GET /control/messages?recipient=` reads the messages taken; `GET /control/sessions?port=` each
 //   connection: what it sent before and after encryption, the step it waits at, and whether it is closed.
 //
@@ -128,7 +130,7 @@ export default async function setup() {
     /** Answers one step. False when the conversation ends there. */
     async function answer(step, usual) {
       const rules = { ...listener.rules, ...(recipient === null ? {} : behaviours.get(recipient)) };
-      const rule = rules[step] ?? (step === "body" || step === "secure" ? {} : rules["*"]) ?? {};
+      const rule = rules[step] ?? (["body", "secure", "secured"].includes(step) ? {} : rules["*"]) ?? {};
       if (rule.hang) {
         session.waiting = step;
         return false;
@@ -181,7 +183,7 @@ export default async function setup() {
       stream = wrapped;
       encrypted = true;
       incoming = new Incoming(wrapped, (text) => (session.secure += text));
-      return true;
+      return answer("secured", "");
     }
 
     /** One line and, for AUTH LOGIN, its answers in base64. Null when the connection ended. */

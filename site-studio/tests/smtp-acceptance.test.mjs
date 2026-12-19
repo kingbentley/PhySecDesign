@@ -938,6 +938,98 @@ describe("judging", () => {
     assert.equal(judgeHost({ ...tried(["arrived", null], [refused, refused]), complete: false }).goesBack, false, "a run cut short decides nothing");
   });
 
+  const lost = attempt("connection_lost", "secure");
+  const DROPPED = "dropped while securing, no sign-in sent";
+  const CONDITIONAL = "pass only if the product owner rules that a connection dropped while securing counts as a refusal (D-1)";
+  const droppedOn = (form) => `the connection was dropped while securing, with no sign-in sent, on port ${form.port} (${form.name})`;
+
+  test("a connection dropped while securing is an answer of its own, on both forms; one without a step is not shown", () => {
+    for (const form of FORMS) {
+      assert.equal(judgeNumber(form, lost), DROPPED);
+      assert.equal(judgeNumber(form, attempt("connection_lost")), "not shown");
+    }
+  });
+
+  test("dropped while securing, beside a refusal or on both forms: a pass only by the product owner's ruling", () => {
+    for (const [numbers, missing] of [[[lost, refused], [tls]], [[refused, lost], [starttls]], [[lost, lost], [tls, starttls]]]) {
+      assert.deepEqual(judgeHost(tried(["arrived", "in spam"], numbers)), { result: CONDITIONAL, missing: missing.map(droppedOn), goesBack: true });
+    }
+  });
+
+  test("dropped while securing, beside a certificate that was taken: taken, in both orders", () => {
+    for (const numbers of [[lost, attempt("accepted")], [attempt("accepted"), lost]]) {
+      const { result, missing, goesBack } = judgeHost(tried(["arrived", "arrived"], numbers));
+      assert.deepEqual([result, goesBack], ["not a pass: the wrong certificate was taken", false]);
+      assert.ok(missing.includes(droppedOn(FORMS[numbers.indexOf(lost)])), missing.join("; "));
+    }
+  });
+
+  test("dropped while securing, beside an attempt that is not shown: not a pass, both named", () => {
+    for (const numbers of [[lost, attempt("not_reached")], [attempt("not_reached"), lost]]) {
+      const { result, missing, goesBack } = judgeHost(tried(["arrived", "arrived"], numbers));
+      assert.deepEqual([result, goesBack, missing.length], ["not a pass", true, 2]);
+      assert.ok(missing.includes(droppedOn(FORMS[numbers.indexOf(lost)])), missing.join("; "));
+    }
+  });
+
+  test("dropped while securing, beside a form that did not deliver: not a pass; named only for a form that did", () => {
+    const other = judgeHost(tried(["arrived", "not there"], [lost, refused]));
+    assert.deepEqual(other, { result: "not a pass", missing: [droppedOn(tls), "no message was delivered by port 587 (STARTTLS)"], goesBack: true });
+    const same = judgeHost(tried(["arrived", "not there"], [refused, lost]));
+    assert.deepEqual(same, { result: "not a pass", missing: ["no message was delivered by port 587 (STARTTLS)"], goesBack: true });
+  });
+
+  test("dropped while securing in a run cut short goes back to nobody", () => {
+    const { result, goesBack } = judgeHost({ ...tried(["arrived", "arrived"], [lost, refused]), complete: false });
+    assert.deepEqual([result, goesBack], [CONDITIONAL, false]);
+  });
+
+  const QUESTION = "This goes back to the product owner with one question to rule: whether a connection dropped while securing counts as a refusal (D-1)";
+  const CHOICES = "This goes back to the product owner with D-1's choices: one form alone, D-5 (b), or a failure";
+
+  for (const [kind, name, otherKind, otherName] of [["cloudflare", "Cloudflare", "selfhost", "Self-hosted"], ["selfhost", "Self-hosted", "cloudflare", "Cloudflare"]]) {
+    for (const ports of [[465, 587], [465], [587]]) {
+      test(`a whole run, dropped while securing on ${name}, port ${ports.join(" and ")}: the question to rule, in the record and in the last lines`, async () => {
+        const world = createWorld({ send: (message) => (message.kind === kind && message.number && ports.includes(message.port) ? { outcome: "connection_lost", step: "secure" } : undefined) });
+        const result = await world.run();
+        assert.equal(result.exitCode, 1);
+        assert.equal(result.stopped, null);
+        assert.deepEqual([result.hosts[kind].result, result.hosts[kind].goesBack, result.hosts[otherKind].result], [CONDITIONAL, true, "pass"]);
+        const missing = FORMS.filter(({ port }) => ports.includes(port)).map(droppedOn).join("; ");
+        const record = lastRecord(world);
+        const [, results] = /## Result\n([^]*?)\n## /.exec(record);
+        assert.ok(results.includes(`- ${name}: ${CONDITIONAL}. ${missing}\n  - ${QUESTION}\n`), results);
+        assert.ok(results.includes(`- ${otherName}: pass\n`), results);
+        assert.ok(results.includes("- The run: not a pass on both hosts, or not complete\n"), results);
+        assert.ok(!record.includes(CHOICES) && !/look closer/.test(record));
+        const rows = record.split("\n").filter((line) => /^\| Server by its number .*\| connection_lost \| – \| secure \| 1\.6 \| 1 \| wrong certificate: dropped while securing, no sign-in sent \|$/.test(line));
+        assert.deepEqual(rows.map((line) => Number(line.split(" | ")[1])), ports);
+        assert.ok(world.printed.includes(`${name}: ${CONDITIONAL} (${missing}). ${QUESTION}.`), world.printed.slice(-4).join("\n"));
+        assertNothingSecret(world, result);
+        assertCleanedUp(world);
+      });
+    }
+  }
+
+  test("every other case that goes back names D-1's choices, in the record and in the last lines, also beside a dropped connection", async () => {
+    for (const given of [undefined, { outcome: "connection_lost", step: "secure" }]) {
+      const world = createWorld({ answers: { arrival: ["a", "n", "a", "a"] }, send: ({ kind, number }) => (kind === "cloudflare" && number ? given : undefined) });
+      const result = await world.run();
+      assert.equal(result.hosts.cloudflare.result, "not a pass");
+      for (const text of [lastRecord(world), world.printed.join("\n")]) assert.deepEqual([text.includes(CHOICES), text.includes(QUESTION)], [true, false]);
+    }
+  });
+
+  test("a user name that the words for a dropped connection hold is asked again", async () => {
+    // Pieces of each new fixed text: the attempt's answer, the host's result, what is missing, the question.
+    for (const piece of ["no sign-in sent", "pass only if", "dropped while securing, with no", "one question to rule"]) {
+      const mailbox = madeUpMailbox();
+      const world = createWorld({ mailbox, typed: [mailbox.address, piece, mailbox.user, mailbox.typed] });
+      await world.run();
+      assert.equal(world.state.prompts, 4, piece);
+    }
+  });
+
   test("a certificate that was taken fails the gate whatever was delivered", async () => {
     assert.equal(judgeHost(tried(["arrived", "arrived"], [refused, attempt("refused", "sign_in")])).result, "not a pass: the wrong certificate was taken");
     assert.equal(judgeHost(tried(["not there", "not there"], [attempt("accepted"), refused])).result, "not a pass: the wrong certificate was taken");
