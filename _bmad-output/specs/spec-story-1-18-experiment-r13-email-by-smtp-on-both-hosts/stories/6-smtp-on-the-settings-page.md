@@ -147,3 +147,23 @@ By `bmad-build` (BMAD 6.12.4), rendered from the main checkout's `_bmad`. Implem
 **For the product owner:** the README's paragraph on "not allowed", and three wording questions, in the hand-over.
 
 **Not shown:** the page on a deployed or self-hosted installation (the notes by host and all but two failures are answered by the test); the 65 seconds as a wait; real browsers offering to keep the password (build 7); Linux and CI.
+
+## Orchestrator's verdicts (2026-12-19; Claude, accepted on Kevin's instruction)
+
+Merged into `story/1.18` from `claude/story-1-18-build-6-8ee6f0` at `8a2f75d`; the merged tree equals the branch's tree, so the session's checks were not rerun (typecheck clean, 1,455 unit, 2,058 server, build and `smoke:selfhost-email` passed; `settings`, `email`, `email-smtp` and `invitation` 91 passed in `chromium`, 90 passed and 1 skipped in `webkit-iphone`; on Windows).
+
+**Checked by the orchestrator:** the report; the diff of `src/admin/SettingsPage.jsx`, `settingsClient.js`, `settings.css`, `shared/email.ts`, `server/installation/emailStore.ts`, `Installation.ts` (a comment), `server-tests/test-certificates.mjs` and `README.md`, read line by line; two of the four screenshots (desktop with a saved server, iPhone with every field in error: no password visible, the lines are those of `wording.md`). The browser and unit test files were not read line by line.
+
+**Findings left open, accepted:** B2/E1 (switching the service away and back during a save leaves the earlier values in the fields; the save is right and a reload shows it: an accepted limit), B6, B7, B8, B11 to B15 as the build's report rules them.
+
+**The change beyond the files in scope, accepted:** `test-certificates.mjs` deletes its folder only in the process that made it, since Playwright's workers share it.
+
+**To the product owner (wording), not decided here:** the README paragraph on "not allowed"; a line for a sign-in refused with another number than 535 (Q1); the length line for a password with an invisible character (Q2); a short README paragraph on setting SMTP up on the page (Q3).
+
+**Notes carried on:**
+- Build 7: fix the race in "Five at once, one slow" (`server-tests/email-smtp-send.test.ts`, from build 3): wait until the first person's message has arrived before the count. It failed once in 2,058 here and can fail in CI.
+- Build 7: D-18 is still unseen in a real browser; Playwright's two browsers showed the password field empty after a reload.
+- Build 8 or the pull request: the browser tests now need `openssl` in CI; the browser jobs have not been seen with it. Q3's paragraph, if approved.
+- Whole-story review: "Email has stopped" also shows when the very first test is refused at the sign-in, as D-25 is written.
+
+**Not verified:** the page on a self-hosted or deployed installation (the self-hosted and unknown-host notes and most failure lines come from answered replies); the 65 seconds by waiting; Linux and CI.
