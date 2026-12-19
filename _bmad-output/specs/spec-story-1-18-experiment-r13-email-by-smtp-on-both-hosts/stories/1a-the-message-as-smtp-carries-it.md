@@ -101,3 +101,13 @@ Built 2026-12-18 by `bmad-build` (BMAD 6.12.4) on branch `claude/story-1-18-buil
 - **Earlier tests changed,** both in `email-send.test.ts`, none weakened: the `MESSAGE` literal and the three whole-message comparisons of "Names (D-17)" gained `fromName` and `fromAddress`, which the type now requires. The expected request bodies are unchanged, as are `resend.ts` and `postmark.ts`.
 - **For build 1b:** encode the string as UTF-8 before writing it; work out from the two addresses whether `SMTPUTF8` is needed; make the random part without dots. The bare addresses for `MAIL FROM` and `RCPT TO` are `fromAddress` and `to`.
 - **For build 4:** no real mail program has read this output. A subject with other than ASCII characters, long enough to start on its second line (B7), would be worth having in the run.
+
+## Orchestrator's verdicts (2026-12-18; Claude, accepted on Kevin's instruction)
+
+Checked by reading the report and the product code of `d0e77ef` line by line (`mime.ts`, `messages.ts`, `sender.ts`); the tests were read by their list, not line by line. The session's checks were not run again (the merged tree equals the tested tree).
+
+- The build: accepted. Nothing calls `mimeMessage` yet, and what goes to Resend and Postmark is unchanged.
+- CRLF line breaks in the text: ruled as built. RFC 2045 requires them for text in base64, and "the same text after decoding" is read as the same words and lines. This is a point of the mail standard, not of visible wording, so it is ruled here; the product owner was told and can overrule it.
+- The review's fixes and rejections: accepted as the log gives them. The fixes were not reviewed a second time.
+- Leftover notes 1 and 2 (UTF-8 encoding, `SMTPUTF8` from the two addresses, a random part without dots, the writer's signature): go to build 1b's brief. Note 3 (a long accented subject in the real run): goes to build 4's brief. Note 4 (`Content-Type` and `Content-Transfer-Encoding` beside D-12's list): accepted, base64 text cannot be read without them.
+- Not verified: no real mail program, server or independent parser has read the output; build 1b's throwaway server and build 4's real run are the first to.
