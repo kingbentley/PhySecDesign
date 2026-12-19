@@ -992,6 +992,8 @@ describe("Five at once, one slow (D-10)", LIMIT, () => {
     let done = false;
     const running = next(world).finally(() => (done = true));
     await until("the other four are recorded", async () => (await waiting(world)).length === 2);
+    // The first person's message may still be on its way to the stand-in when the four are recorded.
+    await until("the first person's message has arrived", async () => (await receivedBy(people[0]!.email)).length === 1);
     expect([await taken(), (await sessionsOf(world.port)).length - sessions]).toEqual([[1, 1, 1, 1, 1, 0], 5]);
     expect([(await group(world)).working, done], "a request answered during the send").toEqual([true, false]);
     await release(world.port);

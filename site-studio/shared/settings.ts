@@ -12,6 +12,8 @@ import {
   SMTP_ENCRYPTION_NAMES,
   SMTP_LIMITS,
   SMTP_STEPS,
+  VISIBLE_ASCII,
+  secretField,
   smtpDetailsValue,
   smtpEncryptionField,
   smtpHostField,
@@ -174,20 +176,8 @@ export const standardUsersCreateField = z.boolean();
 /** Whether two-step verification is required for everyone (story 1.16, D-2). */
 export const requireTwoStepField = z.boolean();
 
-const MAPS_KEY_PATTERN = new RegExp(`^[\\x21-\\x7E]{${MAPS_KEY_MIN},${MAPS_KEY_MAX}}$`);
-
-/** A map key as checked and stored: trimmed on both sides first (D-9). */
-export function normaliseMapsKey(text: string): string {
-  return text.trim();
-}
-
-/** True for a trimmed key of 20 to 200 visible ASCII characters with no spaces (D-9). */
-export function isValidMapsKey(trimmed: string): boolean {
-  return MAPS_KEY_PATTERN.test(trimmed);
-}
-
-/** A map key: trimmed, then 20 to 200 visible ASCII characters with no spaces (D-9). */
-export const mapsKeyField = z.string().transform(normaliseMapsKey).refine(isValidMapsKey);
+/** A map key: trimmed, then 20 to 200 visible ASCII characters with no spaces (D-9), made by the one secret helper. */
+export const mapsKeyField = secretField(MAPS_KEY_MIN, MAPS_KEY_MAX, VISIBLE_ASCII);
 
 /** An installation's name as stored and logged: 1 to 80 characters (CA-04), not transformed. */
 export const installationNameValue = z.string().refine((value) => {

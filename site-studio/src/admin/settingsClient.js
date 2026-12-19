@@ -26,11 +26,12 @@ export const SAVE_URLS = {
 export const EMAIL_TEST_URL = '/api/v1/settings/email/test';
 
 /**
- * How long the test message may take before it counts as no answer, whichever service is used: the server
- * gives an HTTP service 10 seconds (D-2) and a mail server 50 (story 1.18, D-10), so this is well past both,
- * and one that never answers is reported by the server, not as no answer here.
+ * How long a request that sends a message (the test message here, "Email it" in the invite panel) may take
+ * before it counts as no answer, whichever service is used: the server gives an HTTP service 10 seconds (D-2)
+ * and a mail server 50 (story 1.18, D-10), so this is well past both, and one that never answers is reported by
+ * the server, not as no answer here.
  */
-export const EMAIL_TEST_TIMEOUT_MS = 65000;
+export const EMAIL_SEND_TIMEOUT_MS = 65000;
 
 /** How long the read may take before it counts as no answer, as the Users read's. */
 export const SETTINGS_TIMEOUT_MS = 10000;
@@ -182,6 +183,11 @@ const SMTP_REASONS = {
 };
 const SMTP_LOST_SECURING = "the mail server's connection closed while the secure connection was being set up. Check that the server's name matches its certificate";
 const SMTP_SIGN_IN_REFUSED = 'the mail server refused the user name or password (535)';
+/**
+ * A sign-in refused with another number than 535 (the product owner, 2026-12-19): said as what it is, never as a
+ * wrong user name or password, which only 535 is about.
+ */
+const smtpSignInRefusedWith = (status) => `the mail server refused the sign-in (${status})`;
 /** The test message's reason by the limit that ran out (D-10). */
 const SMTP_TIMED_OUT = {
   connect: 'the mail server could not be reached within 10 seconds',
@@ -220,7 +226,8 @@ export function emailStateLine(state, when) {
 function smtpFailureReason({ outcome, status, signIn, step }) {
   switch (outcome) {
     case 'refused':
-      return signIn && status === 535 ? SMTP_SIGN_IN_REFUSED : `the mail server refused it (${status})`;
+      if (signIn) return status === 535 ? SMTP_SIGN_IN_REFUSED : smtpSignInRefusedWith(status);
+      return `the mail server refused it (${status})`;
     case 'timed_out':
       return 'the mail server did not reply in time';
     case 'unconfirmed':
@@ -282,7 +289,8 @@ function smtpTestLine({ outcome, status, step, words, recipient }, hostKind) {
     case 'unconfirmed':
       return SETTINGS_MESSAGES.email.smtp.testUnconfirmed;
     case 'refused': {
-      const reason = step === 'sign_in' && status === 535 ? SMTP_SIGN_IN_REFUSED : `the mail server refused the message (${status})`;
+      let reason = `the mail server refused the message (${status})`;
+      if (step === 'sign_in') reason = status === 535 ? SMTP_SIGN_IN_REFUSED : smtpSignInRefusedWith(status);
       return `${NOT_SENT}${reason}.${words ? ` The server said: ${words}` : ''}`;
     }
     case 'timed_out':
@@ -532,7 +540,7 @@ export async function sendSettingsSave(group, input, {
  * answer, the body was cut off, or the reply's rules could not be loaded.
  */
 export async function sendEmailTest(input, {
-  service, fetcher = fetch, timeoutMs = EMAIL_TEST_TIMEOUT_MS, loadHeaders = appHeaders, loadRules = loadSettingsRules,
+  service, fetcher = fetch, timeoutMs = EMAIL_SEND_TIMEOUT_MS, loadHeaders = appHeaders, loadRules = loadSettingsRules,
 } = {}) {
   const rules = loadRules().catch(() => null);
   const reply = await postJson(fetcher, EMAIL_TEST_URL, JSON.stringify(input), { timeoutMs, loadHeaders });

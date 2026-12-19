@@ -344,8 +344,10 @@ const DOM_CONFIG = { times: TIME_PATTERNS, last4: KEY_LAST4, uuid: UUID, address
  * key's text, state 12) and `qr-path` (the QR code's path data, state 12), `invite-link` (the link
  * field's value, state 36), `reset-link` (the reset link field's value, state 17), `recovery-code` (a
  * recovery code list item, or the recovery code field's value: none in any state), `key-last4`
- * (Settings' saved-key line, state 22), `password` (the value attribute of an `input[type="password"]`, found by value in the
- * aria snapshot too) and `app-address` (the test server's absolute `http://127.0.0.1:<port>...` address, a pattern, in text and attributes). `time`, `href-id` and `uuid` (a server-made id outside an `href`) follow the states' data (rows, sessions,
+ * (Settings' saved-key line, state 22), `password` (the value attribute of an `input[type="password"]` or of a Settings secret's masked text
+ * field (story 1.18, spec 7), found by value in the aria snapshot too) and `app-address` (the test server's absolute
+ * `http://127.0.0.1:<port>...` address, a pattern, in text and attributes). `time`, `href-id` and `uuid` (a server-made
+ * id outside an `href`) follow the states' data (rows, sessions,
  * links), which the fixed flow of this file makes the same on every run. The counts are the ones two
  * runs of the base (8edcf38) measured from the `MASKED` lines each capture prints (story 1.21, spec 2,
  * 2026-12-12); a state whose screen gains or loses a row, a date or a link changes its count here.
@@ -449,7 +451,7 @@ function collectDom(config) {
       if (name === "value" && element.matches("input#invite-link")) value = secret("invite-link", value);
       else if (name === "value" && element.matches("input.reset-link-field")) value = secret("reset-link", value);
       else if (name === "value" && element.matches("input#recover-code") && value !== "") value = secret("recovery-code", value);
-      else if (name === "value" && element.matches('input[type="password"]') && value !== "") value = secret("password", value);
+      else if (name === "value" && element.matches('input[type="password"], input.settings-secret') && value !== "") value = secret("password", value);
       else if (name === "href") value = maskHref(value);
       else if (name === "d" && element.localName === "path" && element.closest('[data-testid="two-step-qr"]')) { count("qr-path"); value = "[qr-path]"; }
       else value = maskText(value);

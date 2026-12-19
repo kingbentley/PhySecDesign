@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { REFUSALS } from "../shared/refusal.ts";
-import { DATE_TIME, escaped, group, groupHeading, holdsKeyPart, isPath, jsonReply, line, offDialog, pageAndStorage, reloadIn, saveButton, senderField, serviceField, settingsHeading, statusOf, testButton } from "./email-helpers.mjs";
+import { DATE_TIME, escaped, expectSecretField, group, groupHeading, holdsKeyPart, isPath, jsonReply, line, masksText, offDialog, pageAndStorage, reloadIn, saveButton, senderField, serviceField, settingsHeading, statusOf, testButton } from "./email-helpers.mjs";
+import { invitePanel, openInvitePanel } from "./invite-helpers.mjs";
 import { startMailServer, textOf } from "./mail-server.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import { SECOND, secondServerAdministrator, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
@@ -249,8 +250,7 @@ test("Set up an SMTP server and test it (criterion 1), with both forms: the fiel
   await expect(portField(page)).toHaveAttribute("type", "text");
   await expect(portField(page)).toHaveAttribute("inputmode", "numeric");
   await expect(userField(page)).toHaveAttribute("autocomplete", "off");
-  await expect(passwordField(page)).toHaveAttribute("type", "password");
-  await expect(passwordField(page)).toHaveAttribute("autocomplete", "new-password");
+  await expectSecretField(page, passwordField(page));
   // `wrangler dev` runs the build's Cloudflare configuration.
   await expect(serverField(page)).toHaveAccessibleDescription(`${HOST_HINT} ${CLOUDFLARE_NOTE}`);
   await expect(passwordField(page)).toHaveAccessibleDescription(`${PASSWORD_HINT} ${NOTICE}`);
@@ -350,6 +350,8 @@ test("Each failure's line, from the mail server: a wrong password reads its line
 const ANSWERED = [
   { result: { outcome: "refused", status: 550, step: "recipient", words: "no such person" }, failure: { outcome: "refused", status: 550 }, text: "Not sent: the mail server refused the message (550). The server said: no such person", reason: "the mail server refused it (550)." },
   { result: { outcome: "refused", status: 554, step: "greeting" }, failure: { outcome: "refused", status: 554 }, text: "Not sent: the mail server refused the message (554).", reason: "the mail server refused it (554)." },
+  // A sign-in refused with another number than 535 (the product owner, 2026-12-19): its own line, never a word of a wrong user name or password.
+  { result: { outcome: "refused", status: 454, step: "sign_in", words: "try again later" }, failure: { outcome: "refused", status: 454, signIn: true }, text: "Not sent: the mail server refused the sign-in (454). The server said: try again later", reason: "the mail server refused the sign-in (454)." },
   { result: { outcome: "sign_in_not_offered" }, text: "Not sent: the mail server does not accept a user name and password.", reason: "the mail server does not accept a user name and password." },
   { result: { outcome: "no_secure" }, text: "Not sent: the mail server does not offer a secure connection.", reason: "the mail server does not offer a secure connection." },
   { result: { outcome: "not_smtp" }, text: "Not sent: the server did not answer as a mail server.", reason: "the server did not answer as a mail server." },
@@ -795,6 +797,112 @@ test("Style: the group with every field as saved, in the shared classes, with no
   expect(await widthOf(userField), "the user name's width").toBeCloseTo(await widthOf(serverField), 0);
   // For the hand-over, in Playwright's output folder.
   await group(page).screenshot({ path: testInfo.outputPath("email-group.png") });
+});
+
+// The three secrets' fields (story 1.18, spec 7; D-18): the service key, the mail server's password and the Maps key.
+const mapsKeyField = (page) => page.getByLabel("Google Maps key", { exact: true });
+const madeUpKey = () => randomBytes(24).toString("base64url");
+
+/**
+ * Whether the field draws what is typed as discs: two different made-up values of one length give the same picture
+ * of the field, and the picture changes with the mask taken off, so the comparison can tell. Booleans only: no
+ * value and no picture is printed.
+ */
+async function drawsOnlyDiscs(field, one, two) {
+  expect(one.length, "the two values have one length").toBe(two.length);
+  expect(one === two, "the two values differ").toBe(false);
+  const pictureOf = async (value) => {
+    await field.fill(value);
+    await field.blur();
+    return field.screenshot({ animations: "disabled", caret: "hide" });
+  };
+  const first = await pictureOf(one);
+  const second = await pictureOf(two);
+  expect(first.equals(second), "two values of one length are drawn alike").toBe(true);
+  // With the mask off the same two values are drawn differently, which shows that the check could fail.
+  await field.evaluate((element) => { element.style.setProperty("-webkit-text-security", "none"); });
+  const bareFirst = await pictureOf(one);
+  const bareSecond = await pictureOf(two);
+  expect(bareFirst.equals(bareSecond), "without the mask the two values are drawn differently").toBe(false);
+  await field.evaluate((element) => { element.style.removeProperty("-webkit-text-security"); });
+  // The same while focused, the value typed by key presses and no blur.
+  const typedPicture = async (value) => {
+    await field.fill("");
+    await field.focus();
+    await field.pressSequentially(value);
+    await expect(field).toBeFocused();
+    return field.screenshot({ animations: "disabled", caret: "hide" });
+  };
+  const typedFirst = await typedPicture(one);
+  const typedSecond = await typedPicture(two);
+  expect(typedFirst.equals(typedSecond), "two values typed by key presses, the field focused, are drawn alike").toBe(true);
+  await field.fill("");
+}
+
+test("The secrets' fields (D-18): the service key, the mail server's password and the Maps key are masked text fields with no autocomplete, drawn as discs whatever is typed; the value is the one typed; no serious axe violation", async ({ page }, testInfo) => {
+  await openSettings(page, testInfo);
+  test.skip(!(await masksText(page)), "This browser does not mask a text field: the next test shows the password field used instead.");
+  const typed = { key: madeUpKey(), password: madeUpPassword() };
+  await serviceField(page).selectOption("resend");
+  expect(await expectSecretField(page, keyField(page)), "the service key's field is the masked kind").toBe(true);
+  await drawsOnlyDiscs(keyField(page), madeUpKey(), madeUpKey());
+  await keyField(page).fill(typed.key);
+  await holds(keyField(page), typed.key);
+  await expectAccessible(page, ".settings");
+  await serviceField(page).selectOption({ label: "SMTP server" });
+  expect(await expectSecretField(page, passwordField(page)), "the password's field is the masked kind").toBe(true);
+  await drawsOnlyDiscs(passwordField(page), madeUpPassword(), madeUpPassword());
+  await passwordField(page).fill(typed.password);
+  await holds(passwordField(page), typed.password);
+  await expectAccessible(page, ".settings");
+  expect(await expectSecretField(page, mapsKeyField(page)), "the Maps key's field is the masked kind").toBe(true);
+  await drawsOnlyDiscs(mapsKeyField(page), madeUpKey(), madeUpKey());
+  await mapsKeyField(page).fill(madeUpKey());
+  await expectAccessible(page, ".settings");
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
+});
+
+test("Where the browser cannot mask a text field the three fields stay password fields: CSS.supports answers no before the page loads", async ({ page }, testInfo) => {
+  await page.addInitScript(() => {
+    const supports = CSS.supports.bind(CSS);
+    CSS.supports = (...given) => (String(given[0]).includes("-webkit-text-security") ? false : supports(...given));
+  });
+  await openSettings(page, testInfo);
+  expect(await masksText(page), "the page was told the style is not supported").toBe(false);
+  await serviceField(page).selectOption("resend");
+  expect(await expectSecretField(page, keyField(page)), "the service key's field").toBe(false);
+  await serviceField(page).selectOption({ label: "SMTP server" });
+  expect(await expectSecretField(page, passwordField(page)), "the password's field").toBe(false);
+  expect(await expectSecretField(page, mapsKeyField(page)), "the Maps key's field").toBe(false);
+  await expect(passwordField(page)).toHaveAttribute("type", "password");
+  await expectAccessible(page, ".settings");
+});
+
+test("Invitation by SMTP: with the mail server working, Email it sends the message, which arrives holding the link shown, and the panel reads Sent to the invited email with the link still on screen and copyable", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  await turnOn(origin, testInfo, { label: "invite" });
+  expect((await postEmail(origin, EMAIL_TEST)).outcome, "the test message").toBe("accepted");
+  const invitee = { email: emailFor("invited", testInfo), name: nameFor("invited", testInfo) };
+  await useOwnAddress(page, testInfo);
+  await page.context().addCookies(owner.cookies);
+  await page.goto(`${origin}/administration/users`);
+  await expect(page.getByTestId("account-name")).toHaveText(owner.name);
+  await openInvitePanel(page);
+  const panel = invitePanel(page);
+  await panel.getByLabel("Email").fill(invitee.email);
+  await panel.getByLabel("Name", { exact: true }).fill(invitee.name);
+  await panel.getByRole("button", { name: "Create invitation" }).click();
+  const field = panel.getByLabel(`Invitation link for ${invitee.name}`);
+  await expect(field).toBeVisible();
+  const link = await field.inputValue();
+  await panel.getByRole("button", { name: "Email it", exact: true }).click();
+  await expect(panel.getByTestId("invite-email-status")).toHaveText(`Sent to ${invitee.email}. You can still copy the link.`);
+  await expect.poll(async () => (await mail.messagesTo(invitee.email)).length, { message: "the invitation reached the mail server", timeout: 60_000 }).toBe(1);
+  const found = textOf((await mail.messagesTo(invitee.email))[0]).match(/https?:\/\/\S+\/invite#[A-Za-z0-9_-]+/)?.[0];
+  expect(found === link, "the message holds the link shown").toBe(true);
+  expect((await field.inputValue()) === link, "the link shown is unchanged").toBe(true);
+  await panel.getByRole("button", { name: "Copy link", exact: true }).click();
+  await expect(panel.getByTestId("invite-copy-status")).toHaveText(/^(Copied|Select the link and copy it\.)$/);
 });
 
 test("Forgot password by SMTP (chromium): asked for on the sign-in page, the message arrives at the mail server; its link sets a new password, which signs in", async ({ page, playwright }, testInfo) => {

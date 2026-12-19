@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { REFUSALS } from "../shared/refusal.ts";
-import { DATE_TIME, escaped, group, groupHeading, holdsKeyPart, isPath, jsonReply, line, offDialog, pageAndStorage, reloadIn, saveButton, senderField, serviceField, settingsHeading, statusOf, testButton } from "./email-helpers.mjs";
+import { DATE_TIME, escaped, expectSecretField, group, groupHeading, holdsKeyPart, isPath, jsonReply, line, offDialog, pageAndStorage, reloadIn, saveButton, senderField, serviceField, settingsHeading, statusOf, testButton } from "./email-helpers.mjs";
 import { startEmailStandIn } from "./email-stand-in.mjs";
 import { countHandledReplies } from "./handled-replies.mjs";
 import { invitePanel, openInvitePanel } from "./invite-helpers.mjs";
@@ -223,8 +223,7 @@ test("Turn email on and off (criterion 1): the group sits between Sign-in and Ma
 
   await serviceField(page).selectOption("resend");
   await expect(senderField(page)).toHaveAccessibleDescription(SENDER_HINT);
-  await expect(keyField(page)).toHaveAttribute("type", "password");
-  await expect(keyField(page)).toHaveAttribute("autocomplete", "new-password");
+  await expectSecretField(page, keyField(page));
   await expect(keyField(page)).toHaveValue("");
   // The notice beside the key: the Maps group's markup, an information icon and no bold lead; it describes the key.
   const notice = group(page).locator(".settings-notice");
@@ -1044,6 +1043,11 @@ const sentTo = (email) => `Sent to ${email}. You can still copy the link.`;
 const INVITE_REFUSED = "Not sent: the email service refused the message. Copy the link instead.";
 const INVITE_UNCONFIRMED = "Not known whether it was sent: the email service did not confirm it. Copy the link to be sure.";
 const INVITE_NO_ANSWER = "Not known whether it was sent: there was no answer. Copy the link to be sure.";
+// Story 1.18, spec 7 (wording.md, "Invite panel"): the panel's own deployment key line, whatever the service, and the one
+// line for the seven outcomes of a mail server that certainly sent nothing.
+const INVITE_KEY_LINE = "Not sent: this installation's deployment key is missing or does not match, so the email settings cannot be read. Ask the person who deployed it. Copy the link instead.";
+const INVITE_NOT_SENT = "Not sent: the mail server could not take the message. Copy the link instead. A test message in Settings shows why.";
+const MAIL_SERVER_OUTCOMES = ["not_reached", "secure_failed", "no_secure", "sign_in_not_offered", "not_smtp", "connection_lost", "timed_out"];
 const COPY_RESULT = /^(Copied|Select the link and copy it\.)$/;
 const emailButton = (page) => invitePanel(page).getByRole("button", { name: /^(Email it|Email it again|Sending…)$/ });
 const copyLinkButton = (page) => invitePanel(page).getByRole("button", { name: "Copy link", exact: true });
@@ -1202,13 +1206,17 @@ test("Answered by the test (criterion 20): over the limit, either deployment key
   const refusal = (code) => (route) => route.fulfill(jsonReply({ error: { code, message: REFUSALS[code].message } }, REFUSALS[code].status));
   for (const [answer, expected] of [
     [refusal("email_limit"), `Not sent: ${REFUSALS.email_limit.message} Copy the link instead.`],
-    [refusal("deployment_key_missing"), `Not sent: ${KEY_LINE} Copy the link instead.`],
-    [refusal("deployment_key_mismatch"), `Not sent: ${KEY_LINE} Copy the link instead.`],
+    [refusal("deployment_key_missing"), INVITE_KEY_LINE],
+    [refusal("deployment_key_mismatch"), INVITE_KEY_LINE],
     [refusal("email_off"), `Not sent: ${REFUSALS.email_off.message} Copy the link instead.`],
     [refusal("updating"), `Not sent: ${REFUSALS.updating.message}`],
     [refusal("internal_error"), INVITE_NO_ANSWER],
     [(route) => route.abort("connectionreset"), INVITE_NO_ANSWER],
     [(route) => route.fulfill(jsonReply({ outcome: "unconfirmed", status: null, recipient: null })), INVITE_UNCONFIRMED],
+    // Each outcome of the shared list, as the panel words it (story 1.18, spec 7): the answered replies of a mail server.
+    [(route) => route.fulfill(jsonReply({ outcome: "refused", status: 403, recipient: invitee.email })), INVITE_REFUSED],
+    ...MAIL_SERVER_OUTCOMES.map((outcome) => [(route) => route.fulfill(jsonReply({ outcome, status: null, recipient: invitee.email })), INVITE_NOT_SENT]),
+    [(route) => route.fulfill(jsonReply({ outcome: "not_reached", status: null, recipient: null })), INVITE_NOT_SENT],
   ]) {
     await page.route(isPath(EMAIL_INVITATION), answer);
     await emailButton(page).click();
