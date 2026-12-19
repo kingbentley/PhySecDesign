@@ -160,3 +160,16 @@ By `bmad-build` (BMAD 6.12.4). Implementation and review fixes by one subagent o
 - Builds 6 and 7: the page still waits 25 seconds for a test and for "Email it"; D-10 says 65. The invite panel says "not known" for the new outcomes.
 
 **Not shown:** anything on Cloudflare, on Linux or with a real mail server. The implementer noted that a test file which loads one of the stores before `server/index` can get a 500 from the invite route; whether that was so before this build was not checked.
+
+## Orchestrator's verdicts (2026-12-19; Claude, accepted on Kevin's instruction)
+
+Checked by reading the report and the whole diff of `305cd72` under `server/` and `shared/` line by line; the tests were read by their list only. The session's checks were not run again (the merged tree equals the tested tree).
+
+- The build: accepted. One read path serves both kinds of service; a result says itself whether nothing was sent and whether to try again; a permanent refusal at the sign-in ends "working" only under the mark the send started with; the server's words reach the test message's reply alone, cleaned, and no table or log line.
+- The question (a sign-in refused by hanging up or by silence, with no number): put to the product owner, with the recommendation to keep D-25 as ruled and record the limit. D-25 is his ruling, so this is not ruled here.
+- The three readings of open points (marks compared, not times; a later failure of the same run does not replace the reason email stopped; `email_off` when the stored details cannot be read): accepted.
+- The three rejected findings recorded as limits (up to five refused sign-ins in one run; a password with fewer than 8 characters besides its spaces hides ordinary letters of a reply; a password equal to the sender address, or to the user name in another letter case, is accepted): accepted as limits, to be entered with the story's accepted limits. The ruling named the user name and an exact comparison follows it.
+- The tests of items 5 to 7 were not seen failing first: accepted; the rules are one line each and were read in the diff.
+- The review's fixes had no second review: accepted, they were read here.
+- Leftover notes 2 to 5: to the briefs of builds 6 and 7. Note 6 (a user name saved earlier with an invisible character reads as no details): to the whole-story review; test installations only. Note 7 (a test file that loads a store before `server/index`): to the whole-story review as a question, not investigated.
+- Not verified: Cloudflare, Linux and CI; no real mail server (build 4); the 50-second limit only with shortened timers.
