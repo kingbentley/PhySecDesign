@@ -54,10 +54,10 @@ const {
 const SOURCE = readFileSync(new URL("../shared/settings.ts", import.meta.url), "utf8");
 
 describe("the setting names (D-1, D-9)", () => {
-  it("are the eight values (story 1.16's D-11 adds require_two_step, story 1.17's D-15 the email service and sender) and the two secrets", () => {
-    assert.deepEqual([...SETTING_NAMES], ["installation_name", "public_address", "session_idle_minutes", "invitation_days", "standard_users_create", "require_two_step", "email_service", "email_sender"]);
-    assert.deepEqual([...SECRET_SETTING_NAMES], ["google_maps_key", "email_service_key"]);
-    assert.deepEqual(SECRET_SETTING_LABELS, { google_maps_key: "Google Maps key", email_service_key: "Email service key" });
+  it("are the eleven values (story 1.16's D-11 adds require_two_step, story 1.17's D-15 the email service and sender, story 1.18 the mail server's) and the three secrets", () => {
+    assert.deepEqual([...SETTING_NAMES], ["installation_name", "public_address", "session_idle_minutes", "invitation_days", "standard_users_create", "require_two_step", "email_service", "email_sender", "email_smtp_server", "email_smtp_encryption", "email_smtp_user"]);
+    assert.deepEqual([...SECRET_SETTING_NAMES], ["google_maps_key", "email_service_key", "email_smtp_password"]);
+    assert.deepEqual(SECRET_SETTING_LABELS, { google_maps_key: "Google Maps key", email_service_key: "Email service key", email_smtp_password: "Mail server password" });
     assert.equal(secretAssociatedData("google_maps_key"), "settings:google_maps_key");
     assert.equal(secretAssociatedData("email_service_key", "resend"), "settings:email_service_key:resend");
     assert.equal(secretAssociatedData("email_service_key", "postmark"), "settings:email_service_key:postmark");
@@ -73,6 +73,9 @@ describe("the setting names (D-1, D-9)", () => {
       require_two_step: "Two-step verification for everyone",
       email_service: "Email service",
       email_sender: "Sender address",
+      email_smtp_server: "Mail server",
+      email_smtp_encryption: "Mail server encryption",
+      email_smtp_user: "Mail server user name",
     });
   });
 });
@@ -153,6 +156,14 @@ describe("the words for values (wording.md ‹duration›)", () => {
     assert.equal(settingValueWords("email_service", "postmark"), "Postmark");
     assert.equal(settingValueWords("email_sender", "survey@acme.test"), "survey@acme.test");
     assert.equal(settingValueWords("email_sender", null), "None");
+    // Story 1.18 (its wording.md, Activity).
+    assert.equal(settingValueWords("email_service", "smtp"), "SMTP server");
+    assert.equal(settingValueWords("email_service", "unknown"), "Unknown service");
+    assert.equal(settingValueWords("email_smtp_server", { host: "mail.example.test", port: 465 }), "mail.example.test, port 465");
+    assert.equal(settingValueWords("email_smtp_encryption", "tls"), "From the start");
+    assert.equal(settingValueWords("email_smtp_encryption", "starttls"), "STARTTLS");
+    assert.equal(settingValueWords("email_smtp_user", "mailer"), "mailer");
+    for (const setting of ["email_smtp_server", "email_smtp_encryption", "email_smtp_user"]) assert.equal(settingValueWords(setting, null), "None");
   });
 });
 
@@ -250,13 +261,21 @@ describe("the read's reply schema (D-2, D-10)", () => {
     signIn: { version: 1, sessionIdleMinutes: 1440, invitationDays: 7, standardUsersCreate: false, requireTwoStep: false },
     maps: { version: 1, googleMapsKey: null },
     // Story 1.17 (spec 1, D-11): the read's fourth group.
-    email: { version: 1, service: "off", sender: null, key: null, working: false, lastAcceptedAt: null, lastFailure: null },
+    email: { version: 1, service: "off", sender: null, key: null, smtp: null, password: null, working: false, lastAcceptedAt: null, lastFailure: null },
+    // Story 1.18 (D-15): the host's kind.
+    host: "cloudflare",
   };
 
   it("takes each group's values and version, and a secret as null or its last 4 characters, who saved it and when", () => {
     assert.equal(settingsReadReply.safeParse(reply).success, true);
     const saved = { ...reply, maps: { version: 2, googleMapsKey: { last4: "Ab3~", savedAt: "2026-12-10T09:00:00.000Z", savedByName: "Dana Admin" } } };
     assert.equal(settingsReadReply.safeParse(saved).success, true);
+  });
+
+  it("takes the host's kind as one of two words or null (story 1.18, D-15)", () => {
+    const taken = (kind) => settingsReadReply.safeParse(Object.assign({}, reply, Object.fromEntries([["host", kind]]))).success;
+    for (const kind of ["cloudflare", "selfhost", null]) assert.equal(taken(kind), true, String(kind));
+    for (const kind of ["", "docker", undefined]) assert.equal(taken(kind), false, String(kind));
   });
 
   it("refuses a key, a ciphertext or anything else beside a secret's state", () => {

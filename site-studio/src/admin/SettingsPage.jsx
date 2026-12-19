@@ -8,7 +8,7 @@ import { installationNameField } from '../../shared/setup.ts';
 import { EMAIL_SERVICE_CHOICES, EMAIL_SERVICE_NAMES, emailSenderField, emailServiceKeyField } from '../../shared/email.ts';
 import { REFUSALS } from '../../shared/refusal.ts';
 import {
-  SETTINGS_MESSAGES as TEXT, emailChangeSentence, emailFailureLine, emailStateLine, emailTestLine, notSaved, notSent, readSettings,
+  SETTINGS_MESSAGES as TEXT, emailChangeSentence, emailFailureLine, emailStateLine, emailTestLine, notSaved, notSent, offeredEmailServices, readSettings,
   savedKeyText, sendEmailTest, sendSettingsSave,
 } from './settingsClient.js';
 import { linkExpiryText } from './usersClient.js';
@@ -892,7 +892,7 @@ function EmailGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload, on
       <div className="ui-field settings-field">
         <label htmlFor={ids.service}>{T.serviceLabel}</label>
         <select ref={fieldRefs.service} id={ids.service} className="ui-field-control" value={fields.service} onChange={(event) => onEdit('service', event.target.value)}>
-          {EMAIL_SERVICE_CHOICES.map((choice) => <option key={choice} value={choice}>{EMAIL_SERVICE_NAMES[choice]}</option>)}
+          {offeredEmailServices(EMAIL_SERVICE_CHOICES).map((choice) => <option key={choice} value={choice}>{EMAIL_SERVICE_NAMES[choice]}</option>)}
         </select>
       </div>
       {on && (

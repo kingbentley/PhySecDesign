@@ -29,6 +29,8 @@ describe("host configurations", () => {
       { name: "INSTALLATION", class_name: "Installation" },
     ]);
     expect(config.migrations).toEqual([{ tag: "v1", new_sqlite_classes: ["ProjectRoom", "Installation"] }]);
+    // Story 1.18 (D-15): the host's kind is the one plain variable.
+    expect(config.vars).toEqual({ HOST_KIND: "cloudflare" });
   });
 
   it("self-hosted: declares only the two SQLite object classes and no banned binding", () => {
@@ -46,6 +48,11 @@ describe("host configurations", () => {
     expect(code.match(/className = /g)).toHaveLength(2);
     expect(code).toMatch(/durableObjectStorage = \(localDisk = "do-storage"\)/);
     expect(code).toMatch(/embed "\.\.\/\.\.\/dist\/worker\/index\.js"/);
+    // Story 1.18 (D-15): the host's kind is the one binding with a text in the file.
+    expect(code.match(/\btext = "[^"]*"/g)).toEqual(['text = "selfhost"']);
+    expect(code).toContain('(name = "HOST_KIND", text = "selfhost")');
+    // Story 1.18 (D-16): the runtime's default network, public addresses only, stays as delivered.
+    expect(code).not.toMatch(/\bnetwork\b|globalOutbound|\ballow\b|\btrustedCertificates\b/i);
   });
 
   it("self-hosted: binds DEPLOYMENT_KEY from the environment and never as a value in the file", () => {

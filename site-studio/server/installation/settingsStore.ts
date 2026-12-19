@@ -5,8 +5,11 @@ import {
   DEFAULT_STANDARD_USERS_CREATE,
   isStrictPublicAddress,
   SECRET_LAST_CHARACTERS,
+  SECRET_SETTING_NAMES,
   type InstallationGroup,
+  type KeySettingName,
   type MapsGroup,
+  type SavedPasswordState,
   type SavedSecretState,
   type SecretChange,
   type SecretSettingChange,
@@ -39,7 +42,8 @@ import { keyRefusal } from "./twoStepStore";
 //     default (`shared/settings.ts`: today's constants, 1,440 minutes and 7 days, and creation off)
 //     and versions 1; the first save writes the row (specs 2, 3).
 //   - `settings_secrets`: one row per saved secret (`shared/settings.ts`' secret names): its
-//     ciphertext (`KeyGuard`'s `v1.…`), its last 4 characters, when and by whom it was saved. A
+//     ciphertext (`KeyGuard`'s `v1.…`), its last 4 characters (an empty text for the mail server's
+//     password, of which none are kept: story 1.18, D-7), when and by whom it was saved. A
 //     removed secret's row is deleted (spec 5).
 //   - The installation's name and public address stay in `settings` (story 1.2), changed by the
 //     Installation save (spec 2) with `UPDATE … WHERE id = 1`.
@@ -83,7 +87,8 @@ import { keyRefusal } from "./twoStepStore";
 // - Story 1.17 (spec 1): the Email group is `EmailStore`'s (emailStore.ts), with its own table; the
 //   settings read's operation joins it to `read`'s groups. Its key is a row of `settings_secrets`, so
 //   this store writes it (`saveSecret`, `removeSecret`), as it does the map key, and appends the
-//   group's entries (`recordChanges`).
+//   group's entries (`recordChanges`). Story 1.18: the mail server's password is another, and this store
+//   deletes the group's secrets that this version cannot name (`dropUnnamedEmailSecrets`).
 
 export const INSTALLATION_SETTINGS_TABLE = "installation_settings";
 export const SETTINGS_SECRETS_TABLE = "settings_secrets";
@@ -130,6 +135,9 @@ const DEFAULT_ROW: InstallationSettingsRow = {
   require_two_step: Number(DEFAULT_REQUIRE_TWO_STEP),
 };
 
+/** The settings read as the installation object answers it: all but the host's kind, which the Worker adds (story 1.18, D-15). */
+export type StoredSettings = Omit<SettingsReadReply, "host">;
+
 export class SettingsStore {
   constructor(
     private readonly storage: DurableObjectStorage,
@@ -153,15 +161,23 @@ export class SettingsStore {
     return saved ?? DEFAULT_ROW;
   }
 
-  /** A saved secret's state (D-10): its last 4 characters, when and by whom; never its ciphertext. */
-  secretState(name: SecretSettingName): SavedSecretState | null {
+  /**
+   * A saved secret's state (D-10): when and by whom it was saved, and a key's last 4 characters; never its
+   * ciphertext, nor any character of a password (story 1.18, D-7).
+   */
+  secretState(name: KeySettingName): SavedSecretState | null;
+  secretState(name: "email_smtp_password"): SavedPasswordState | null;
+  secretState(name: SecretSettingName): SavedSecretState | SavedPasswordState | null;
+  secretState(name: SecretSettingName): SavedSecretState | SavedPasswordState | null {
     const saved = this.sql
       .exec<{ last4: string; saved_at: number; saved_by_name: string }>(
         `SELECT last4, saved_at, saved_by_name FROM ${SETTINGS_SECRETS_TABLE} WHERE name = ?`,
         name,
       )
       .toArray()[0];
-    return saved ? { last4: saved.last4, savedAt: new Date(saved.saved_at).toISOString(), savedByName: saved.saved_by_name } : null;
+    if (!saved) return null;
+    const state = { savedAt: new Date(saved.saved_at).toISOString(), savedByName: saved.saved_by_name };
+    return name === "email_smtp_password" ? state : { last4: saved.last4, ...state };
   }
 
   /**
@@ -169,7 +185,7 @@ export class SettingsStore {
    * value or its default, the three versions and the map key's state. Writes nothing. An installation with no `settings` row has not
    * been set up, so no administrator can have been admitted: `internal_error`.
    */
-  read(): Omit<SettingsReadReply, "email"> {
+  read(): Omit<StoredSettings, "email"> {
     const installation = this.installationGroup();
     const row = this.row();
     return {
@@ -326,11 +342,11 @@ export class SettingsStore {
   }
 
   /**
-   * Writes a secret's row, saved or replaced: its ciphertext, the last 4 characters of `key`, when and by
-   * whom; and appends its one entry. Answers the change. The caller has checked its group's version and
+   * Writes a secret's row, saved or replaced: its ciphertext, the last 4 characters of `secret` when it is a
+   * key, when and by whom; and appends its one entry. Answers the change. The caller has checked its group's version and
    * raises it. Synchronous, in the caller's deciding step.
    */
-  saveSecret(name: SecretSettingName, key: string, ciphertext: string, actor: Actor, at: number): SecretSettingChange {
+  saveSecret(name: SecretSettingName, secret: string, ciphertext: string, actor: Actor, at: number): SecretSettingChange {
     const change: SecretChange = this.secretState(name) === null ? "saved" : "replaced";
     this.sql.exec(
       `INSERT INTO ${SETTINGS_SECRETS_TABLE} (name, ciphertext, last4, saved_at, saved_by, saved_by_name)
@@ -339,7 +355,7 @@ export class SettingsStore {
          saved_by = excluded.saved_by, saved_by_name = excluded.saved_by_name`,
       name,
       ciphertext,
-      key.slice(-SECRET_LAST_CHARACTERS),
+      name === "email_smtp_password" ? "" : secret.slice(-SECRET_LAST_CHARACTERS),
       at,
       actor.accountId,
       actor.name,
@@ -353,6 +369,18 @@ export class SettingsStore {
     this.sql.exec(`DELETE FROM ${SETTINGS_SECRETS_TABLE} WHERE name = ?`, name);
     this.recordSecretChange(name, "removed", actor, at);
     return { setting: name, change: "removed" };
+  }
+
+  /**
+   * Deletes the Email group's secrets (`email_…`) that this version cannot name, left by a later one (story
+   * 1.18, D-14): with no entry and no change, since neither may hold an unknown name. Synchronous, in the
+   * Email save's step.
+   */
+  dropUnnamedEmailSecrets(): void {
+    this.sql.exec(
+      `DELETE FROM ${SETTINGS_SECRETS_TABLE} WHERE substr(name, 1, 6) = 'email_' AND name NOT IN (SELECT value FROM json_each(?))`,
+      JSON.stringify(SECRET_SETTING_NAMES),
+    );
   }
 
   /**

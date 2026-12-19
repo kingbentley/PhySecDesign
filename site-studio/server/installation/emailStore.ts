@@ -1,8 +1,19 @@
 import type { Actor } from "../../shared/actor";
 import type { EmailLimit } from "../../shared/activity";
-import { EMAIL_SERVICES, emailFailure, type EmailFailure, type EmailService, type EmailServiceChoice } from "../../shared/email";
+import {
+  EMAIL_SERVICE_CHOICES,
+  emailFailure,
+  emailSenderValue,
+  HTTP_EMAIL_SERVICES,
+  smtpDetailsValue,
+  type EmailFailure,
+  type HttpEmailService,
+  type SmtpServerDetails,
+  type StoredEmailService,
+} from "../../shared/email";
 import { isStrictPublicAddress, secretAssociatedData, type EmailGroup, type SettingChange, type SettingsEmailReply } from "../../shared/settings";
 import { REAL_OUTSIDE, send, type EmailMessage, type Outside, type SendResult } from "../email/sender";
+import type { SmtpDetails } from "../email/smtp";
 import { emailStandIn } from "../env";
 import { OperationRefusal } from "../objects/ObjectBase";
 import { UNKNOWN_ADDRESS } from "../api/clientAddress";
@@ -12,23 +23,35 @@ import { USERS_TABLE } from "./setupStore";
 
 // The Email group (story 1.17, spec 1; D-1, D-11 to D-15, D-19) and what every send shares (spec 2; D-3,
 // D-6, D-12, D-18) and the rows its job works through (spec 4; D-4): the one writer and reader of
-// `email_settings`, `email_sends`, `email_limit_notes`, `email_waiting` and `email_requests`.
+// `email_settings`, `email_smtp`, `email_sends`, `email_limit_notes`, `email_waiting` and `email_requests`.
 //
 // - `email_settings` holds one row (`id = 1`): the group's version, the service, the sender, when a test
 //   message was accepted since the last change (`verified_at`, the "working" mark, D-11), when any
 //   message was (`accepted_at`), and the last failure's time and reason (`shared/email.ts`'
 //   `emailFailure` as JSON, never the service's words). No row means off and version 1. Created if
 //   absent; no existing table changes shape.
-// - The service's key is a row of `settings_secrets`, which `SettingsStore` owns: ciphertext and last 4
-//   characters only. A row exists exactly while email is on, and always belongs to the stored service.
+// - `email_smtp` (story 1.18, D-13) holds one row (`id = 1`) while the service is `smtp`: the mail server's
+//   host, port, form of encryption and user name. A row that is missing or that this version cannot read is
+//   answered as no details, and one beside another service is not answered.
+// - The service's secret is a row of `settings_secrets`, which `SettingsStore` owns: an HTTP service's key
+//   (ciphertext and last 4 characters) or the mail server's password (ciphertext only, D-7). A save leaves
+//   the stored service's own and no other.
+// - A stored service this version does not know, left by a later one, is read as `unknown` by `row()` (story
+//   1.18, D-14), without its working mark, so that every user of `workingAt` sees email off.
 // - The save checks in this order, writing nothing for a refusal: the version; D-14's address rule when
-//   the save turns email on; a needed key; the key guard's refusal; whether anything changed. A key sent
-//   is always a change (`replaced`, the same key included), since keys are never compared. Any change
-//   raises the version, clears the marks and the last failure, and drops the waiting reset rows.
+//   the save turns email on; a needed key or password; the key guard's refusal; whether anything changed. A
+//   password is needed unless the saved one was entered for the same host, port and user name (story 1.18,
+//   D-8). A secret sent is always a change (`replaced`, the same one included), since secrets are never
+//   compared. Any change raises the version, clears the marks and the last failure, and drops the waiting
+//   reset rows.
+// - Every save deletes the `email_` secrets and the `email_smtp` row that do not belong to the new choice,
+//   whatever was stored before (story 1.18, D-14). Removing a secret this version can name is a change. One
+//   it cannot name, and a leftover row, go with no entry and no change, and alone raise no version.
 //
 // Sending, for every kind of message, in this order:
 // 1. `readDetails`, before the deciding step: the version, the service, the sender and the key are read
-//    together and the key decrypted as its service's own (D-27).
+//    together and the key decrypted as its service's own (D-27). It answers nothing for `smtp`, by which
+//    nothing is sent before story 1.18's build 3; `readSmtpDetails` is what that build reads.
 // 2. In the deciding step, `claim`: one row of `email_sends` for each message, at most 100 in a rolling
 //    hour, made before the send and never given back, whatever the service answers (D-6). Over the limit
 //    `noteLimit` says whether Activity is to name it: `email_limit_notes` keeps when it last did.
@@ -58,6 +81,7 @@ import { USERS_TABLE } from "./setupStore";
 // machine's clock is not set back.
 
 export const EMAIL_SETTINGS_TABLE = "email_settings";
+export const EMAIL_SMTP_TABLE = "email_smtp";
 export const EMAIL_SENDS_TABLE = "email_sends";
 export const EMAIL_LIMIT_NOTES_TABLE = "email_limit_notes";
 export const EMAIL_WAITING_TABLE = "email_waiting";
@@ -87,6 +111,13 @@ const SCHEMA = [
      accepted_at INTEGER,
      last_failure_at INTEGER,
      last_failure TEXT
+   )`,
+  `CREATE TABLE IF NOT EXISTS ${EMAIL_SMTP_TABLE} (
+     id INTEGER PRIMARY KEY CHECK (id = 1),
+     host TEXT NOT NULL,
+     port INTEGER NOT NULL,
+     encryption TEXT NOT NULL,
+     user TEXT NOT NULL
    )`,
   `CREATE TABLE IF NOT EXISTS ${EMAIL_SENDS_TABLE} (
      id INTEGER PRIMARY KEY,
@@ -183,17 +214,24 @@ const ROW_ACCOUNT = `u.id = CASE w.kind WHEN 'reset' THEN (SELECT id FROM ${USER
 /** What a message is sent with, read together at one version. The key is the service's own, in clear: in memory only. */
 export interface EmailDetails {
   version: number;
-  service: EmailService;
+  service: HttpEmailService;
   sender: string;
   key: string;
 }
 
+/** The same for a mail server, its password in clear: in memory only. */
+export interface SmtpSendDetails {
+  version: number;
+  sender: string;
+  smtp: SmtpDetails;
+}
+
 /** `readDetails`' answer: the version it read, with the details or the key refusal to raise in the deciding step. */
-export type EmailDetailsRead = { version: number; attempt: { value: EmailDetails } | { refusal: OperationRefusal } };
+export type EmailDetailsRead<Details = EmailDetails> = { version: number; attempt: { value: Details } | { refusal: OperationRefusal } };
 
 type EmailSettingsRow = {
   version: number;
-  service: EmailServiceChoice;
+  service: StoredEmailService;
   sender: string | null;
   verified_at: number | null;
   accepted_at: number | null;
@@ -212,8 +250,14 @@ const DEFAULT_ROW: EmailSettingsRow = {
   last_failure: null,
 };
 
-/** A save as the operation checked it: off, or a service with its sender and, when one was sent, a key. */
-export type EmailSaveInput = { version: number; service: "off" } | { version: number; service: EmailService; sender: string; key?: string };
+/** A save as the operation checked it: off; or a service with its sender and, when one was sent, its key; or a mail server with its password, likewise. */
+export type EmailSaveInput =
+  | { version: number; service: "off" }
+  | { version: number; service: HttpEmailService; sender: string; key?: string }
+  | ({ version: number; service: "smtp"; sender: string; password?: string } & SmtpServerDetails);
+
+/** The group's secrets this version can name. */
+const EMAIL_SECRETS = ["email_service_key", "email_smtp_password"] as const;
 
 const isoOrNull = (at: number | null) => (at === null ? null : new Date(at).toISOString());
 
@@ -247,16 +291,26 @@ export class EmailStore {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }
 
+  /** The group's row, or the defaults. A service not in the list is `unknown`: without its mark, and with no sender where the reply would refuse it (D-14). */
   private row(): EmailSettingsRow {
     const saved = this.storage.sql
-      .exec<EmailSettingsRow>(
+      .exec<Omit<EmailSettingsRow, "service"> & { service: string }>(
         `SELECT version, service, sender, verified_at, accepted_at, last_failure_at, last_failure FROM ${EMAIL_SETTINGS_TABLE} WHERE id = 1`,
       )
       .toArray()[0];
-    return saved ?? DEFAULT_ROW;
+    if (!saved) return DEFAULT_ROW;
+    const service = EMAIL_SERVICE_CHOICES.find((known) => known === saved.service);
+    if (service) return { ...saved, service };
+    return { ...saved, service: "unknown", sender: emailSenderValue.safeParse(saved.sender).data ?? null, verified_at: null };
   }
 
-  /** The group as stored, the key as its state only (last 4 characters, when and by whom). Writes nothing. */
+  /** The stored mail server's details, or null for a row that is missing or that this version cannot read. */
+  private smtpRow(): SmtpServerDetails | null {
+    const saved = this.storage.sql.exec(`SELECT host, port, encryption, user FROM ${EMAIL_SMTP_TABLE} WHERE id = 1`).toArray()[0];
+    return smtpDetailsValue.safeParse(saved).data ?? null;
+  }
+
+  /** The group as stored, each secret as its state only (when and by whom, and a key's last 4 characters). Writes nothing. */
   group(): EmailGroup {
     const row = this.row();
     const failure = row.last_failure === null ? null : failureOf(row.last_failure);
@@ -265,6 +319,8 @@ export class EmailStore {
       service: row.service,
       sender: row.sender,
       key: this.settings.secretState("email_service_key"),
+      smtp: row.service === "smtp" ? this.smtpRow() : null,
+      password: this.settings.secretState("email_smtp_password"),
       working: row.verified_at !== null,
       lastAcceptedAt: isoOrNull(row.accepted_at),
       lastFailure: failure === null || row.last_failure_at === null ? null : { at: new Date(row.last_failure_at).toISOString(), failure },
@@ -274,30 +330,53 @@ export class EmailStore {
   /**
    * Saves the group, in the order the file's head gives. `encrypted` is the operation's step over the
    * encryption made before the gate decided: it raises a key refusal captured then, else stores the
-   * deployment key's fingerprint and answers the ciphertext; it is called only when a key was sent.
-   * Turning email off deletes the key's row and the sender and needs no deployment key. Appends one entry
-   * per change at `decideAt`: the service, the sender, then the key. Answers the group as stored and what
-   * changed, never the key or its ciphertext. Synchronous: call it in the operation's deciding step,
-   * after the gate admitted `actor`.
+   * deployment key's fingerprint and answers the ciphertext; it is called only when a key or a password was
+   * sent. Turning email off deletes the secret, the sender and a mail server's details, and needs no
+   * deployment key. Appends one entry per change at `decideAt`, in `settingsEmailReply`'s order. Answers the
+   * group as stored and what changed, never a secret or its ciphertext. Synchronous: call it in the
+   * operation's deciding step, after the gate admitted `actor`.
    */
   save(input: EmailSaveInput, encrypted: () => string, actor: Actor, decideAt: number): SettingsEmailReply {
     const current = this.group();
     if (input.version !== current.version) throw new OperationRefusal("settings_changed");
     const { service } = input;
     const sender = input.service === "off" ? null : input.sender;
-    const key = input.service === "off" ? undefined : input.key;
-    if (service !== "off") {
-      if (current.service === "off" && !isStrictPublicAddress(this.settings.publicAddress())) throw new OperationRefusal("email_needs_https");
-      // One service's key is never kept for another (D-13).
-      if (key === undefined && (current.key === null || service !== current.service)) throw new OperationRefusal("invalid_input", "key");
+    const smtp = input.service === "smtp" ? { host: input.host, port: input.port, encryption: input.encryption, user: input.user } : null;
+    // The secret of the new choice, with its value when one was sent.
+    const secret =
+      input.service === "off"
+        ? null
+        : input.service === "smtp"
+          ? ({ name: "email_smtp_password", field: "password", value: input.password } as const)
+          : ({ name: "email_service_key", field: "key", value: input.key } as const);
+    if (secret) {
+      const wasOff = current.service === "off" || current.service === "unknown";
+      if (wasOff && !isStrictPublicAddress(this.settings.publicAddress())) throw new OperationRefusal("email_needs_https");
+      if (secret.value === undefined) {
+        // One service's key is never kept for another (D-13), nor a password for another server or user (story 1.18, D-8).
+        const sameServer = current.smtp?.host === smtp?.host && current.smtp?.port === smtp?.port && current.smtp?.user === smtp?.user;
+        const kept = service === current.service && sameServer && this.settings.secretState(secret.name) !== null;
+        if (!kept) throw new OperationRefusal("invalid_input", secret.field);
+      }
     }
-    const ciphertext = key === undefined ? null : encrypted();
+    const ciphertext = secret?.value === undefined ? null : encrypted();
+
+    // Nothing is refused from here on. What nobody can name goes whether or not anything else changed.
+    this.settings.dropUnnamedEmailSecrets();
+    if (smtp === null) this.storage.sql.exec(`DELETE FROM ${EMAIL_SMTP_TABLE}`);
 
     const changed: SettingChange[] = [];
     if (service !== current.service) changed.push({ setting: "email_service", from: current.service, to: service });
     if (sender !== current.sender) changed.push({ setting: "email_sender", from: current.sender, to: sender });
-    const removesKey = service === "off" && current.key !== null;
-    if (changed.length === 0 && ciphertext === null && !removesKey) return { email: current, changes: [] };
+    const before = current.smtp;
+    if (before?.host !== smtp?.host || before?.port !== smtp?.port) {
+      const server = (details: SmtpServerDetails | null) => details && { host: details.host, port: details.port };
+      changed.push({ setting: "email_smtp_server", from: server(before), to: server(smtp) });
+    }
+    if (before?.encryption !== smtp?.encryption) changed.push({ setting: "email_smtp_encryption", from: before?.encryption ?? null, to: smtp?.encryption ?? null });
+    if (before?.user !== smtp?.user) changed.push({ setting: "email_smtp_user", from: before?.user ?? null, to: smtp?.user ?? null });
+    const removed = EMAIL_SECRETS.filter((name) => name !== secret?.name && this.settings.secretState(name) !== null);
+    if (changed.length === 0 && ciphertext === null && removed.length === 0) return { email: current, changes: [] };
 
     this.storage.sql.exec(
       `INSERT INTO ${EMAIL_SETTINGS_TABLE} (id, version, service, sender) VALUES (1, ?, ?, ?)
@@ -307,20 +386,29 @@ export class EmailStore {
       service,
       sender,
     );
+    if (smtp) {
+      this.storage.sql.exec(
+        `INSERT OR REPLACE INTO ${EMAIL_SMTP_TABLE} (id, host, port, encryption, user) VALUES (1, ?, ?, ?, ?)`,
+        smtp.host,
+        smtp.port,
+        smtp.encryption,
+        smtp.user,
+      );
+    }
     // Messages asked for under the old details go; one being sent ends as its run, or the next, says (D-13).
     this.dropResetRows();
     this.settings.recordChanges(changed, actor, decideAt);
     const changes: SettingsEmailReply["changes"] = [...changed];
-    if (key !== undefined && ciphertext !== null) changes.push(this.settings.saveSecret("email_service_key", key, ciphertext, actor, decideAt));
-    if (removesKey) changes.push(this.settings.removeSecret("email_service_key", actor, decideAt));
+    for (const name of removed) changes.push(this.settings.removeSecret(name, actor, decideAt));
+    if (secret?.value !== undefined && ciphertext !== null) changes.push(this.settings.saveSecret(secret.name, secret.value, ciphertext, actor, decideAt));
     return { email: this.group(), changes };
   }
 
   /**
    * The group's details for a send, read together, the key decrypted with `deploymentKey` as the stored
-   * service's own (D-27). Null while email is off. A key that cannot be read (either key refusal, or a
-   * value that does not decrypt: D-12 treats it as `deployment_key_mismatch`) is answered, not thrown.
-   * Writes nothing. Not for the deciding step, which must check there that the group is still at the version
+   * service's own (D-27). Null while email is off, and for a mail server or an unknown service. A key that
+   * cannot be read (either key refusal, or a value that does not decrypt: D-12 treats it as
+   * `deployment_key_mismatch`) is answered, not thrown. Writes nothing. Not for the deciding step, which must check there that the group is still at the version
    * read: the test message through `detailsAt`, every other caller through `workingAt` and the version.
    */
   async readDetails(deploymentKey: string | null | undefined): Promise<EmailDetailsRead | null> {
@@ -330,7 +418,7 @@ export class EmailStore {
            JOIN ${SETTINGS_SECRETS_TABLE} s ON s.name = 'email_service_key' WHERE e.id = 1 AND e.sender IS NOT NULL`,
       )
       .toArray()[0];
-    const service = EMAIL_SERVICES.find((known) => known === row?.service);
+    const service = HTTP_EMAIL_SERVICES.find((known) => known === row?.service);
     if (!row || !service) return null;
     const { version, sender, ciphertext } = row;
     const attempt = await keyAttempt(async () => {
@@ -342,15 +430,34 @@ export class EmailStore {
   }
 
   /**
+   * The same for a mail server: the stored details and the password, read together, the password decrypted as
+   * the one of that row's host, port and user name (story 1.18, D-8), so that rows mixed up in storage are
+   * refused as a key that does not decrypt is. Null unless the service is `smtp`, with details this version
+   * can read and a password. Only tests call it until build 3. Writes nothing.
+   */
+  async readSmtpDetails(deploymentKey: string | null | undefined): Promise<EmailDetailsRead<SmtpSendDetails> | null> {
+    const { version, service, sender } = this.row();
+    const server = this.smtpRow();
+    const secret = this.storage.sql.exec<{ ciphertext: string }>(`SELECT ciphertext FROM ${SETTINGS_SECRETS_TABLE} WHERE name = 'email_smtp_password'`).toArray()[0];
+    if (service !== "smtp" || sender === null || !server || !secret) return null;
+    const attempt = await keyAttempt(async () => {
+      const bytes = await this.keyGuard.decrypt(deploymentKey, secret.ciphertext, secretAssociatedData("email_smtp_password", server));
+      if (!bytes) throw new OperationRefusal("deployment_key_mismatch");
+      return { version, sender, smtp: { ...server, password: new TextDecoder().decode(bytes) } };
+    });
+    return { version, attempt };
+  }
+
+  /**
    * The details read before this step, for a page that read the group at `version`. Refuses, in this order:
-   * `settings_changed` for a version other than the stored one, `email_off`, `settings_changed` when the
-   * group changed while the key was decrypted. A key refusal is answered, not thrown: the caller records
-   * `not_prepared` in this step, commits, then throws it. Synchronous: in the deciding step.
+   * `settings_changed` for a version other than the stored one, `email_off` (also for an unknown service, and
+   * for a mail server until story 1.18's build 3), `settings_changed` when the group changed while the key
+   * was decrypted. A key refusal is answered, not thrown: the caller records `not_prepared` in this step, commits, then throws it. Synchronous: in the deciding step.
    */
   detailsAt(version: number, read: EmailDetailsRead | null): EmailDetailsRead["attempt"] {
     const current = this.row();
     if (version !== current.version) throw new OperationRefusal("settings_changed");
-    if (current.service === "off") throw new OperationRefusal("email_off");
+    if (!HTTP_EMAIL_SERVICES.some((known) => known === current.service)) throw new OperationRefusal("email_off");
     if (read?.version !== current.version) throw new OperationRefusal("settings_changed");
     return read.attempt;
   }

@@ -34,6 +34,9 @@
 // answer the changed name and list no place for any session (self-hosted, workerd supplies no
 // `request.cf`), and the name is then changed back for the checks that follow.
 //
+// Story 1.18 (spec 2, D-15): signed in on the first start, `GET /api/v1/settings` must answer the host's kind
+// as `selfhost`, the word config.capnp gives.
+//
 // Waits: a code is accepted only for a step later than the last accepted one, so a code expected to
 // sign in may wait for the next 30-second step (nextCode prints how long). That can happen only for
 // the confirm and the code sign-ins of the first start and the restart, never in the changed-key
@@ -142,6 +145,7 @@ async function main() {
       await completeSetup(base);
       const cookies = await signIn(base);
       await expectSession(base, cookies, true);
+      await expectHostKind(base, cookies);
       await failSignIn(base, 1);
       // Two-step verification (story 1.5, CAP-1, CAP-3, CAP-5, CAP-10).
       await expectKeyState(base, { fingerprint: "none", key: "present" });
@@ -586,6 +590,14 @@ async function expectSession(base, cookies, signedIn) {
     fail(`GET /api/v1/session answered ${response.status} with signedIn ${body?.signedIn}, expected ${signedIn}.`);
   }
   if (signedIn && body.name !== ADMIN_NAME) fail("The session read did not name the administrator.");
+}
+
+/** Reads the settings as the administrator and checks the host's kind (story 1.18, D-15). No value of the reply is printed. */
+async function expectHostKind(base, cookies) {
+  const response = await get(base + "/api/v1/settings", { headers: { cookie: cookieHeader(cookies) } });
+  if (response.status !== 200) fail(`GET /api/v1/settings answered ${await refusalOf(response)}.`);
+  const body = await response.json().catch(() => null);
+  if (body?.host !== "selfhost") fail("GET /api/v1/settings did not answer the host's kind as selfhost.");
 }
 
 /**

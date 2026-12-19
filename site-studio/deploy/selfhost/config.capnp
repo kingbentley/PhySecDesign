@@ -39,6 +39,9 @@ const siteStudio :Workerd.Worker = (
     # `null` when it is unset, which counts as no key. Never write a key in this file. Story 2.23
     # replaces this binding with the self-hosted key file.
     (name = "DEPLOYMENT_KEY", fromEnvironment = "DEPLOYMENT_KEY"),
+    # Which kind of host this is (story 1.18, D-15): a plain word, not a secret. Only texts of the
+    # Settings page's Email group depend on it.
+    (name = "HOST_KIND", text = "selfhost"),
   ],
   durableObjectNamespaces = [
     (className = "ProjectRoom", uniqueKey = "site-studio-project-room", enableSql = true),

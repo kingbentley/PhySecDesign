@@ -702,6 +702,71 @@ const CASES = [
     "Email service key removed.",
     ["administrative"],
   ],
+  // Story 1.18 (spec 2): the mail server's settings and its password, and an earlier service not known.
+  [
+    "setting_changed, the email service from an unknown one",
+    entry("setting_changed", { setting: "email_service", from: "unknown", to: "smtp", ...admin }),
+    "Ana Admin",
+    "Setting changed",
+    "Email service: from Unknown service to SMTP server.",
+    ["administrative"],
+  ],
+  [
+    "setting_changed, the mail server from none",
+    entry("setting_changed", { setting: "email_smtp_server", from: null, to: { host: "mail.acme.test", port: 465 }, ...admin }),
+    "Ana Admin",
+    "Setting changed",
+    "Mail server: from None to mail.acme.test, port 465.",
+    ["administrative"],
+  ],
+  [
+    "setting_changed, the mail server to none",
+    entry("setting_changed", { setting: "email_smtp_server", from: { host: "mail.acme.test", port: 587 }, to: null, ...admin }),
+    "Ana Admin",
+    "Setting changed",
+    "Mail server: from mail.acme.test, port 587 to None.",
+    ["administrative"],
+  ],
+  [
+    "setting_changed, the mail server's encryption",
+    entry("setting_changed", { setting: "email_smtp_encryption", from: "tls", to: "starttls", ...admin }),
+    "Ana Admin",
+    "Setting changed",
+    "Mail server encryption: from From the start to STARTTLS.",
+    ["administrative"],
+  ],
+  [
+    "setting_changed, the mail server's user name",
+    entry("setting_changed", { setting: "email_smtp_user", from: "mailer", to: "survey", ...admin }),
+    "Ana Admin",
+    "Setting changed",
+    "Mail server user name: from mailer to survey.",
+    ["administrative"],
+  ],
+  [
+    "setting_secret_changed, the mail server's password saved",
+    entry("setting_secret_changed", { setting: "email_smtp_password", change: "saved", ...admin }),
+    "Ana Admin",
+    "Secret setting changed",
+    "Mail server password saved.",
+    ["administrative"],
+  ],
+  [
+    "setting_secret_changed, the mail server's password replaced",
+    entry("setting_secret_changed", { setting: "email_smtp_password", change: "replaced", ...admin }),
+    "Ana Admin",
+    "Secret setting changed",
+    "Mail server password replaced.",
+    ["administrative"],
+  ],
+  [
+    "setting_secret_changed, the mail server's password removed",
+    entry("setting_secret_changed", { setting: "email_smtp_password", change: "removed", ...admin }),
+    "Ana Admin",
+    "Secret setting changed",
+    "Mail server password removed.",
+    ["administrative"],
+  ],
   // An entry this version does not know (D-8).
   ["unknown", entry("unknown", null), "Ana Admin", "Unknown entry", "Recorded by a later version of the software.", []],
 ];
@@ -847,7 +912,15 @@ describe("the detail schemas (D-1)", () => {
     assert.equal(changed({ setting: "require_two_step", from: 0, to: 1, viaAdministration: true }), false);
     // Story 1.17 (spec 1, D-15): the email service by its choices, the sender as an email address or none.
     assert.equal(changed({ setting: "email_service", from: "off", to: "postmark", viaAdministration: true }), true);
-    assert.equal(changed({ setting: "email_service", from: "off", to: "smtp", viaAdministration: true }), false);
+    // Story 1.18 (D-14): an unknown service is an earlier value only.
+    assert.equal(changed({ setting: "email_service", from: "unknown", to: "smtp", viaAdministration: true }), true);
+    assert.equal(changed({ setting: "email_service", from: "off", to: "unknown", viaAdministration: true }), false);
+    assert.equal(changed({ setting: "email_service", from: "later-service", to: "off", viaAdministration: true }), false);
+    assert.equal(changed({ setting: "email_smtp_server", from: null, to: { host: "mail.acme.test", port: 465 }, viaAdministration: true }), true);
+    assert.equal(changed({ setting: "email_smtp_server", from: null, to: { host: "-mail.acme.test", port: 465 }, viaAdministration: true }), false);
+    assert.equal(changed({ setting: "email_smtp_encryption", from: "tls", to: "none", viaAdministration: true }), false);
+    assert.equal(changed({ setting: "email_smtp_user", from: null, to: "a\nb", viaAdministration: true }), false);
+    assert.equal(changed({ setting: "email_smtp_password", from: "a", to: "b", viaAdministration: true }), false);
     assert.equal(changed({ setting: "email_sender", from: null, to: "survey@acme.test", viaAdministration: true }), true);
     assert.equal(changed({ setting: "email_sender", from: null, to: "typed text", viaAdministration: true }), false);
     assert.equal(changed({ setting: "email_service_key", from: "a", to: "b", viaAdministration: true }), false);

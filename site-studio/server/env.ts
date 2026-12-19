@@ -1,3 +1,4 @@
+import { HOST_KINDS, type HostKind } from "../shared/settings";
 import type { Installation } from "./installation/Installation";
 import type { ProjectRoom } from "./project-room/ProjectRoom";
 
@@ -41,6 +42,17 @@ export interface Env {
    * deploy script names it (`tests/outgoing-requests.test.mjs`). Read by the installation object.
    */
   EMAIL_STAND_IN?: string | null;
+  /**
+   * The kind of host (story 1.18, D-15): a plain word, not a secret, fixed in each host's configuration.
+   * Read by the settings read's handler alone, through `hostKind`. Only texts depend on it: no rule, limit
+   * or stored value does.
+   */
+  HOST_KIND?: string | null;
+}
+
+/** The host's kind, or null when the configuration gives none of the words (D-15). */
+export function hostKind(env: Env): HostKind | null {
+  return HOST_KINDS.find((known) => known === env.HOST_KIND) ?? null;
 }
 
 /**

@@ -121,7 +121,9 @@ describe("the read (D-2, D-10)", { timeout: 120_000 }, () => {
       signIn: { version: 1, sessionIdleMinutes: 1440, invitationDays: 7, standardUsersCreate: false, requireTwoStep: false },
       maps: { version: 1, googleMapsKey: null },
       // Story 1.17 (spec 1, D-11, D-19): the Email group, off at version 1 with no row.
-      email: { version: 1, service: "off", sender: null, key: null, working: false, lastAcceptedAt: null, lastFailure: null },
+      email: { version: 1, service: "off", sender: null, key: null, smtp: null, password: null, working: false, lastAcceptedAt: null, lastFailure: null },
+      // Story 1.18 (spec 2, D-15): the host's kind, from the Cloudflare configuration.
+      host: "cloudflare",
     });
     expect(await snapshot(admin.installed)).toBe(before);
     expect(admin.installed.calls.get("settingsRead")).toBe(1);
@@ -152,7 +154,8 @@ describe("the read (D-2, D-10)", { timeout: 120_000 }, () => {
       // Story 1.16 (spec 1, D-2): require_two_step takes its column default, 0.
       signIn: { version: 5, sessionIdleMinutes: 90, invitationDays: 2, standardUsersCreate: true, requireTwoStep: false },
       maps: { version: 2, googleMapsKey: null },
-      email: { version: 1, service: "off", sender: null, key: null, working: false, lastAcceptedAt: null, lastFailure: null },
+      email: { version: 1, service: "off", sender: null, key: null, smtp: null, password: null, working: false, lastAcceptedAt: null, lastFailure: null },
+      host: "cloudflare",
     });
     const values = await runInDurableObject(admin.installed.stub, (instance: Installation) => [
       instance.settings.idleMinutes(),
@@ -216,10 +219,11 @@ describe("the route (D-2)", () => {
     expect(Object.hasOwn(route, "countsAsUse")).toBe(false);
     expect(Object.hasOwn(route, "bindsAccount")).toBe(false);
     expect(route.summary).toBe(
-      // Story 1.17 (its wording.md, Route summaries): the Email group's parts are added.
+      // Story 1.17 (its wording.md, Route summaries): the Email group's parts are added; story 1.18, the SMTP server's and the host's.
       "The installation's settings, for a signed-in administrator: each group's values and version, the email service, sender, " +
+        "for an SMTP server its host, port, encryption and user name, never the password, " +
         "whether email is working, and the last failure, and for each secret only whether one is saved, its last 4 characters, " +
-        "who saved it and when. Changes nothing.",
+        "who saved it and when; and which kind of host the installation runs on. Changes nothing.",
     );
     expect(ROUTE_LIST.filter((candidate) => candidate.path === PATH).map((candidate) => candidate.id)).toEqual(["settings"]);
   });

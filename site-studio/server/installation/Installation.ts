@@ -88,13 +88,22 @@ import {
 import { OperationRefusal } from "../objects/ObjectBase";
 import { ACTIVITY_GROUP_IDS, activityCursorField, ACTIVITY_READ_MAX, parseActivityCursor, type ActivityReadReply } from "../../shared/activity";
 import { ActivityLog } from "./activityLog";
-import { SettingsStore } from "./settingsStore";
+import { SettingsStore, type StoredSettings } from "./settingsStore";
 import { EmailStore, type EmailDetails, type EmailDetailsRead } from "./emailStore";
 import { EMAIL_JOB_KIND, EmailJob } from "./emailJob";
 import { invitationMessage, testMessage } from "../email/messages";
 import { cleanedWords, type EmailMessage } from "../email/sender";
 import { isWellFormedInvitationSecret, type InvitationEmailReply } from "../../shared/invitation";
-import { EMAIL_SERVICES, emailSenderField, emailServiceKeyField } from "../../shared/email";
+import {
+  emailSenderField,
+  emailServiceKeyField,
+  HTTP_EMAIL_SERVICES,
+  smtpEncryptionField,
+  smtpHostField,
+  smtpPasswordField,
+  smtpPortField,
+  smtpUserField,
+} from "../../shared/email";
 import {
   invitationDaysField,
   mapsKeyField,
@@ -108,7 +117,6 @@ import {
   type SettingsEmailTestReply,
   type SettingsInstallationReply,
   type SettingsMapsReply,
-  type SettingsReadReply,
   type SettingsSignInReply,
 } from "../../shared/settings";
 import { installationNameField } from "../../shared/setup";
@@ -364,7 +372,8 @@ export const settingsInstallationOperationInput = z
 /**
  * The Email save's operation input (story 1.17, spec 1; D-1, D-12, D-13): the gate input (which carries
  * the page's account), the version the page read, and off alone, or a service with its sender and, when
- * one was sent, its key with the Worker's key (story 1.5, D-22).
+ * one was sent, its key with the Worker's key (story 1.5, D-22), or an SMTP server's details with its
+ * password, likewise (story 1.18, spec 2).
  */
 export const settingsEmailOperationInput = z.discriminatedUnion("service", [
   z.object({ gate: gateField, version: settingsVersionField, service: z.literal("off") }).strict(),
@@ -372,9 +381,23 @@ export const settingsEmailOperationInput = z.discriminatedUnion("service", [
     .object({
       gate: gateField,
       version: settingsVersionField,
-      service: z.enum(EMAIL_SERVICES),
+      service: z.enum(HTTP_EMAIL_SERVICES),
       sender: emailSenderField,
       key: emailServiceKeyField.optional(),
+      deploymentKey: deploymentKeyField,
+    })
+    .strict(),
+  z
+    .object({
+      gate: gateField,
+      version: settingsVersionField,
+      service: z.literal("smtp"),
+      sender: emailSenderField,
+      host: smtpHostField,
+      port: smtpPortField,
+      encryption: smtpEncryptionField,
+      user: smtpUserField,
+      password: smtpPasswordField.optional(),
       deploymentKey: deploymentKeyField,
     })
     .strict(),
@@ -933,7 +956,7 @@ export class Installation extends ObjectBase<Env> {
     // no project) in one synchronous step with the read, after the cookie's hash
     // (`gatedWithoutProject`). Writes nothing, so it may be retried once after a bare reset.
     this.ops.set("settingsRead", {
-      run: (raw): Promise<SettingsReadReply> => {
+      run: (raw): Promise<StoredSettings> => {
         const input = parseOperationInput(settingsReadInput, raw);
         return this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsRead, () => ({ ...this.settings.read(), email: this.email.group() }));
       },
@@ -1030,22 +1053,24 @@ export class Installation extends ObjectBase<Env> {
     // for its route (administrator only, the page's account, no project). A key is encrypted in the
     // gate's one await and its refusal captured there, as the Maps save's, so it surfaces only after the
     // gate, the version, the address rule and a missing key. The ciphertext names the service sent with
-    // the key, the one the step stores. Without a key nothing is encrypted and no
-    // deployment key is needed. Sends nothing. A write: never retried after a bare reset.
+    // the key, the one the step stores. A mail server's password is encrypted in the same way (story 1.18,
+    // D-8), its ciphertext naming the host, port and user name sent with it. Without either nothing is
+    // encrypted and no deployment key is needed. Sends nothing. A write: never retried after a bare reset.
     this.ops.set("settingsEmail", {
       run: (raw): Promise<SettingsEmailReply> => {
         const input = parseOperationInput(settingsEmailOperationInput, raw);
-        const sent = input.service !== "off" && input.key !== undefined ? { key: input.key, service: input.service, deploymentKey: input.deploymentKey } : null;
-        const encrypt = async () =>
-          sent &&
-          keyAttempt(() =>
-            this.keyGuard.encrypt(sent.deploymentKey, new TextEncoder().encode(sent.key), secretAssociatedData("email_service_key", sent.service)),
-          );
+        const encrypted = (secret: string | undefined, associatedData: string, deploymentKey: string | null | undefined) =>
+          secret === undefined ? null : keyAttempt(() => this.keyGuard.encrypt(deploymentKey, new TextEncoder().encode(secret), associatedData));
+        const encrypt = async () => {
+          if (input.service === "off") return null;
+          if (input.service === "smtp") return encrypted(input.password, secretAssociatedData("email_smtp_password", input), input.deploymentKey);
+          return encrypted(input.key, secretAssociatedData("email_service_key", input.service), input.deploymentKey);
+        };
         const save = (admitted: Admitted, decideAt: number, attempt: Awaited<ReturnType<typeof encrypt>>) =>
           this.email.save(
             input,
             () => {
-              // Asked for only when a key was sent, which is when there is an attempt.
+              // Asked for only when a key or a password was sent, which is when there is an attempt.
               if (!attempt) throw new OperationRefusal("internal_error");
               if ("refusal" in attempt) throw attempt.refusal;
               attempt.value.commit();

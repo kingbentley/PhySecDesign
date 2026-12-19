@@ -1,7 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { describeEntry, marksOf, type ActivityEntry } from "../shared/activity";
-import type { EmailService } from "../shared/email";
+import type { HttpEmailService } from "../shared/email";
 import { REFUSALS, type RefusalCode } from "../shared/refusal";
 import { ROUTE_LIST, ROUTES } from "../shared/routes";
 import { secretAssociatedData, settingsEmailReply, settingsReadReply, type EmailGroup, type SettingsEmailReply } from "../shared/settings";
@@ -26,7 +26,7 @@ import { newDeploymentKey } from "./two-step-fixtures";
 const PATH = ROUTES.settingsEmail.path;
 const SENDER = "survey@acme.test";
 const VERIFIED_AT = Date.UTC(2026, 11, 17, 9, 0, 0);
-const OFF: EmailGroup = { version: 1, service: "off", sender: null, key: null, working: false, lastAcceptedAt: null, lastFailure: null };
+const OFF: EmailGroup = { version: 1, service: "off", sender: null, key: null, smtp: null, password: null, working: false, lastAcceptedAt: null, lastFailure: null };
 
 /** Every service key and ciphertext this file has seen, for the console check; never printed. */
 const secrets: string[] = [];
@@ -238,6 +238,8 @@ describe("saving (criteria 2, 22)", { timeout: 120_000 }, () => {
       service: "resend",
       sender: SENDER,
       key: { last4: row.last4, savedAt: new Date(row.saved_at).toISOString(), savedByName: admin.name },
+      smtp: null,
+      password: null,
       working: false,
       lastAcceptedAt: null,
       lastFailure: null,
@@ -272,7 +274,7 @@ describe("saving (criteria 2, 22)", { timeout: 120_000 }, () => {
 
   it("The ciphertext names its service: each service's key decrypts as its own, not as the other's, the setting's alone or the map key's", async () => {
     const admin = await gateAdministrator("email-settings:names-service");
-    const services: [EmailService, EmailService][] = [["resend", "postmark"], ["postmark", "resend"]];
+    const services: [HttpEmailService, HttpEmailService][] = [["resend", "postmark"], ["postmark", "resend"]];
     for (const [index, [service, other]] of services.entries()) {
       const key = madeKey();
       await saveOk(admin, { version: 1 + index, service, sender: SENDER, key });
@@ -366,7 +368,7 @@ describe("the stored last failure, a save not repeated, and two at once", { time
     };
     const before = await readAll();
     expect(before.email.lastFailure).not.toBeNull();
-    expect(Object.keys(before.others).sort()).toEqual(["installation", "maps", "signIn"]);
+    expect(Object.keys(before.others).sort()).toEqual(["host", "installation", "maps", "signIn"]);
     for (const [what, stored] of [["an unknown outcome", JSON.stringify({ outcome: "bounced" })], ["not JSON", "refused 403"]] as const) {
       await exec(admin.installed, `UPDATE ${EMAIL_SETTINGS_TABLE} SET last_failure = ? WHERE id = 1`, stored);
       expect(await readAll(), what).toEqual({ email: { ...before.email, lastFailure: null }, others: before.others });
@@ -595,7 +597,7 @@ describe("the input's bounds (D-1, D-2)", { timeout: 120_000 }, () => {
   it("An unknown service, a missing or bad sender, and anything sent beside off: refused by field, nothing written", async () => {
     const { admin } = await withEmailOn("shapes");
     await writesNothing(admin.installed, "other shapes", async () => {
-      expect(refusal(await save(admin, { version: 2, service: "smtp", sender: SENDER }))).toEqual(refusedAs("invalid_input", "service"));
+      expect(refusal(await save(admin, { version: 2, service: "later-service", sender: SENDER }))).toEqual(refusedAs("invalid_input", "service"));
       expect(refusal(await save(admin, { version: 2, service: "resend" }))).toEqual(refusedAs("invalid_input", "sender"));
       expect(refusal(await save(admin, { version: 2, service: "resend", sender: "survey" }))).toEqual(refusedAs("invalid_input", "sender"));
       expect(refusal(await save(admin, { version: 2, service: "off", sender: SENDER }))).toEqual(refusedAs("invalid_input", "sender"));

@@ -1,10 +1,10 @@
-import { EMAIL_SERVICE_WORDS_MAX, type EmailService } from "../../shared/email";
+import { EMAIL_SERVICE_WORDS_MAX, type HttpEmailService } from "../../shared/email";
 import { cleaned } from "./messages";
 import { postmarkRequest } from "./postmark";
 import { resendRequest } from "./resend";
 import { openSocket } from "./smtp";
 
-// Sending one message through the chosen service (story 1.17, spec 2; D-1, D-2, D-3, D-18).
+// Sending one message through the chosen HTTP service (story 1.17, spec 2; D-1, D-2, D-3, D-18).
 //
 // - This file holds the only `fetch` under `server/` on an outside address
 //   (`tests/outgoing-requests.test.mjs`): the service's fixed one, or the same path on the deployment's
@@ -47,7 +47,7 @@ export interface ServiceRequest {
   body: Record<string, unknown>;
 }
 
-const REQUESTS: Record<EmailService, (key: string, message: EmailMessage) => ServiceRequest> = { resend: resendRequest, postmark: postmarkRequest };
+const REQUESTS: Record<HttpEmailService, (key: string, message: EmailMessage) => ServiceRequest> = { resend: resendRequest, postmark: postmarkRequest };
 
 /** What a send takes from the store that calls it, so a test can replace it. */
 export interface Outside {
@@ -86,7 +86,7 @@ export type SendResult =
   | { outcome: "unconfirmed"; status: number | null };
 
 /** Sends `message` through `service` with its key, once. */
-export async function send(service: EmailService, key: string, message: EmailMessage, outside: Outside): Promise<SendResult> {
+export async function send(service: HttpEmailService, key: string, message: EmailMessage, outside: Outside): Promise<SendResult> {
   const result = await sendOnce(service, key, message, outside);
   if (result.outcome !== "accepted") {
     console.log(JSON.stringify({ event: "email_not_accepted", object: "installation", service, outcome: result.outcome, status: result.status }));
@@ -94,7 +94,7 @@ export async function send(service: EmailService, key: string, message: EmailMes
   return result;
 }
 
-async function sendOnce(service: EmailService, key: string, message: EmailMessage, outside: Outside): Promise<SendResult> {
+async function sendOnce(service: HttpEmailService, key: string, message: EmailMessage, outside: Outside): Promise<SendResult> {
   const request = REQUESTS[service](key, message);
   const url = outside.standIn === null ? request.url : outside.standIn + new URL(request.url).pathname;
   let response: Response;
