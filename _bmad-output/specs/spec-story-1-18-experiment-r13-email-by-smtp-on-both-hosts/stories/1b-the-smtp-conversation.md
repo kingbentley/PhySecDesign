@@ -158,3 +158,15 @@ By `bmad-build` (BMAD 6.12.4). Implementation and review fixes by one subagent o
 - A surplus reply that arrives late is not seen (B1).
 
 **For later builds:** build 2 refuses a port outside 1 to 65535, a host with a port, and, if so ruled, an IPv6 number. Build 3 cleans `words`, which can echo the password, before showing them, and never logs them.
+
+## Orchestrator's verdicts (2026-12-19; Claude, accepted on Kevin's instruction)
+
+Checked by reading the report, `smtp.ts` and the change to `sender.ts` line by line, and the test configuration and the certificate helper; `smtp.test.ts` and `smtp-stand-in.mjs` were not read. The session's checks were not run again (the merged tree equals the tested tree).
+
+- The build: accepted. Nothing before encryption but the fixed greeting and the request to encrypt; the server's words are kept only when they came encrypted; a lost connection or a time limit during sign-in is not tried again; after the hand-over only a whole reply counts.
+- Question 1 (an IPv6 number as the mail server): put to the product owner with the recommendation that build 2 refuses it; it is about what an administrator may enter and what they are told.
+- Question 2 (a reply that is a number alone, such as `250`): ruled, accept it, as RFC 5321 section 4.2 allows. A point of the mail standard, not of security or wording, so it is ruled here; the product owner was told and can overrule it. Build 3 makes the change in `replyIn` with its test; this amends the frozen reply form of this build spec for that one case.
+- The review's fixes and rejections: accepted as the log gives them. The fixes were not reviewed a second time.
+- Leftover note 1: to build 2's brief. Notes 2 and 3: to build 3's brief. Note 4: to build 4's brief. Notes 5 and 7 (a connection left open at the server; `openssl` needed for the server tests, to be said in the README): to build 5's brief. Note 6 (after "not confirmed" the message may still arrive): a limit, to be recorded with the story's limits at the whole-story review.
+- My own note, for the whole-story review: with a user name and a password near their 256-character limits, the `AUTH PLAIN` line passes the 512 bytes RFC 5321 gives a command line; servers commonly accept more, not shown.
+- Not verified: Linux and CI; the self-hosted smoke run after the review's fixes; and everything only the real run on Cloudflare can show (encryption as a second step on port 465, a wrong certificate refused there, a provider accepting the sign-in, a message arriving).
