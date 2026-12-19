@@ -2,6 +2,7 @@ import { EMAIL_SERVICE_WORDS_MAX, type EmailService } from "../../shared/email";
 import { cleaned } from "./messages";
 import { postmarkRequest } from "./postmark";
 import { resendRequest } from "./resend";
+import { openSocket } from "./smtp";
 
 // Sending one message through the chosen service (story 1.17, spec 2; D-1, D-2, D-3, D-18).
 //
@@ -51,19 +52,31 @@ const REQUESTS: Record<EmailService, (key: string, message: EmailMessage) => Ser
 /** What a send takes from the store that calls it, so a test can replace it. */
 export interface Outside {
   fetch: (url: string, init: RequestInit) => Promise<Response>;
+  /** Opens a connection to a mail server (smtp.ts). */
+  connect: (address: SocketAddress, options: SocketOptions) => Socket;
   clock: {
     now(): number;
     /** A signal that aborts after `ms`. */
     after(ms: number): AbortSignal;
+    /** Calls `run` once after `ms`, unless the function it answers is called first. */
+    timer(ms: number, run: () => void): () => void;
   };
   /** The deployment's stand-in (`emailStandIn`, server/env.ts), or null for the service's own address. */
   standIn: string | null;
 }
 
-/** The real `fetch` and clock. */
+/** The real `fetch`, socket and clock. */
 export const REAL_OUTSIDE: Omit<Outside, "standIn"> = {
   fetch: (url, init) => fetch(url, init),
-  clock: { now: () => Date.now(), after: (ms) => AbortSignal.timeout(ms) },
+  connect: openSocket,
+  clock: {
+    now: () => Date.now(),
+    after: (ms) => AbortSignal.timeout(ms),
+    timer: (ms, run) => {
+      const id = setTimeout(run, ms);
+      return () => clearTimeout(id);
+    },
+  },
 };
 
 export type SendResult =

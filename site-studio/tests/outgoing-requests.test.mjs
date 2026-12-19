@@ -2,7 +2,9 @@
 // - `server/email/sender.ts` holds the only `fetch` on an outside address under server/ and shared/, which
 //   are both built into the Worker. Every other use
 //   is one of the calls to the app's own files or to an object, or an object's own entry, listed here
-//   with their exact number, so a new one fails; no other way out (a socket, EventSource) is named.
+//   with their exact number, so a new one fails; no other way out (EventSource, a Node client) is named.
+// - `server/email/smtp.ts` alone names the socket module, once (story 1.18, build 1b; D-24).
+// - No test names a mail server but this machine or a name that cannot exist (story 1.18, D-17).
 // - The services' two addresses are written once each, in their adapters, and no other `https:` address
 //   is written in server/email/.
 // - No host configuration, deploy script or package script names EMAIL_STAND_IN, so no installation's
@@ -49,7 +51,7 @@ const ALLOWED = [
   "server/objects/call.ts: stub.fetch(",
 ].sort();
 
-const OTHER_WAYS_OUT = /\bnew WebSocket\b|\bEventSource\b|\bcloudflare:sockets\b|\bXMLHttpRequest\b|\bnode:(?:https?|net|tls|dgram)\b|\bsendBeacon\b/;
+const OTHER_WAYS_OUT = /\bnew WebSocket\b|\bEventSource\b|\bXMLHttpRequest\b|\bnode:(?:https?|net|tls|dgram)\b|\bsendBeacon\b/;
 
 describe("the one outside fetch (D-2)", () => {
   it("is in server/email/sender.ts, every other fetch staying inside the installation", () => {
@@ -65,8 +67,66 @@ describe("the one outside fetch (D-2)", () => {
     assert.equal(fetches(planted).length, ALLOWED.length + 3);
   });
 
-  it("is the only way out: no socket or other client is named under server/ or shared/", () => {
+  it("is the only way out but the mail server's socket: no other client is named under server/ or shared/", () => {
     assert.deepEqual(WORKER.filter(([, text]) => OTHER_WAYS_OUT.test(text)).map(([name]) => name), []);
+  });
+});
+
+describe("the one outgoing socket (story 1.18, D-24)", () => {
+  const sockets = (sources) => sources.flatMap(([name, text]) => [...text.matchAll(/\bcloudflare:sockets\b/g)].map(() => name));
+
+  it("is in server/email/smtp.ts, which names the socket module once", () => {
+    assert.deepEqual(sockets(WORKER), ["server/email/smtp.ts"]);
+    const smtp = SERVER.find(([name]) => name === "server/email/smtp.ts")[1];
+    assert.match(smtp, /^import \{ connect \} from "cloudflare:sockets";$/m);
+    assert.equal(smtp.match(/(?<![.\w])connect\(/g).length, 1);
+  });
+
+  /** Every use of the opened socket's two names, as "file: use", in order. */
+  const opens = (sources) => sources.flatMap(([name, text]) => [...text.matchAll(/\bopenSocket\b|(?:[\w$]+\.)*\bconnect\(/g)].map((use) => `${name}: ${use[0]}`)).sort();
+  const OPENS = [
+    // The import, and the real outside's `connect`.
+    "server/email/sender.ts: openSocket",
+    "server/email/sender.ts: openSocket",
+    // The definition, the one real call, and the conversation's own step through the `connect` it was given.
+    "server/email/smtp.ts: connect(",
+    "server/email/smtp.ts: openSocket",
+    "server/email/smtp.ts: outside.connect(",
+  ];
+
+  it("is opened by the conversation alone", () => {
+    assert.deepEqual(opens(WORKER), OPENS);
+    const planted = [["server/x.ts", "REAL_OUTSIDE.connect(address, options);"], ["server/y.ts", "openSocket(address, options);"], ["shared/x.ts", "email.outside.connect(address, options);"]];
+    assert.equal(opens([...WORKER, ...planted]).length, OPENS.length + 3);
+  });
+
+  it("would catch another one", () => {
+    const planted = [...WORKER, ["server/x.ts", 'import { connect } from "cloudflare:sockets";'], ["shared/x.ts", 'await import("cloudflare:sockets");']];
+    assert.equal(sockets(planted).length, 3);
+  });
+});
+
+describe("the mail servers the tests name (story 1.18, D-17)", () => {
+  const ONLY_HERE = /^(["'])(?:localhost|127\.0\.0\.\d{1,3}|[a-z0-9.:-]+\.(?:invalid|test))\1$/;
+  /**
+   * Every value given to `host` in the test files that name SMTP, as written: after `host:`, `"host":` or
+   * `host =`. A shorthand `{ host }` has no value to read, so it stands as itself.
+   */
+  const hosts = (sources) => sources.filter(([, text]) => /smtp/i.test(text)).flatMap(([name, text]) => [...text.matchAll(/\bhost["'\]]*\s*(?::|=(?![=>]))\s*([^,;})\r\n]*)|[{,]\s*(host)\s*(?=[,}])/g)].map((use) => [name, (use[1] ?? use[2]).trim()]));
+  const elsewhere = (sources) => hosts(sources).filter(([, host]) => !ONLY_HERE.test(host));
+  // This file's own planted values are not read.
+  const TESTS = ["tests", "server-tests", "browser-tests"].flatMap(files).filter(([name]) => name !== "tests/outgoing-requests.test.mjs").map(([name, text]) => [name, code(text)]);
+
+  it("are this machine or a name that cannot exist", () => {
+    assert.ok(hosts(TESTS).some(([name]) => name === "server-tests/smtp.test.ts"));
+    assert.deepEqual(elsewhere(TESTS), []);
+  });
+
+  it("would catch any other, and a value it cannot read", () => {
+    const planted = ['"mail.example.com"', '"10.0.0.1"', '"localhost.example.com"', "name", '`${name}.test`'].map((host) => ["x.test.ts", `sendBySmtp({ host: ${host}, port: 465 })`]);
+    planted.push(...["smtp({ host })", "smtp({ port, host, user })", 'smtp({ "host": "mail.example.com" })', 'smtp(details); details.host = "mail.example.com";', 'smtp(details); details["host"] = name;'].map((text) => ["x.test.ts", text]));
+    for (const one of planted) assert.equal(elsewhere([one]).length, 1, one[1]);
+    assert.deepEqual(elsewhere([["x.test.ts", 'smtp({ host: "no-such.invalid" }, { host: "127.0.0.2" })']]), []);
   });
 });
 

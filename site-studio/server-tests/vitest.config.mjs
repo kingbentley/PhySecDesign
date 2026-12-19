@@ -8,13 +8,22 @@
 //
 // Email (story 1.17, spec 2; D-18): the "server" project starts a stand-in email service on this machine
 // (email-stand-in.mjs), and `EMAIL_STAND_IN` points every object at it, so no test reaches a real one.
-import { cloudflareTest } from "@cloudflare/vitest-plugin";
+//
+// SMTP (story 1.18, build 1b; D-17): that project also starts a throwaway mail server (smtp-stand-in.mjs),
+// with certificates made for this run. The local runtime trusts their authority through
+// `NODE_EXTRA_CA_CERTS`, which the test plugin reads once, as it loads: so it is set first, and the plugin
+// imported after it.
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import { PORT_VARIABLE, standInPort } from "./email-stand-in.mjs";
+import { SMTP_PORTS_VARIABLE, smtpPorts } from "./smtp-stand-in.mjs";
+import { trustedAuthority } from "./test-certificates.mjs";
+
+process.env.NODE_EXTRA_CA_CERTS = trustedAuthority();
+const { cloudflareTest } = await import("@cloudflare/vitest-plugin");
 
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 
@@ -23,19 +32,30 @@ const { version } = JSON.parse(readFileSync(new URL("../package.json", import.me
 // Store-level tests pass keys of their own.
 const deploymentKey = randomBytes(32).toString("base64url");
 
-// The stand-in's port: a free one, chosen here because the binding is made before `globalSetup` runs. The
-// configuration loads once for each project, so the first load's choice is kept for this process. A preset
-// value that is no port stops the run here (`standInPort`).
-process.env[PORT_VARIABLE] ??= await new Promise((resolve, reject) => {
-  const probe = createServer().once("error", reject);
-  probe.listen(0, "127.0.0.1", () => {
-    const { port } = probe.address();
-    probe.close(() => resolve(String(port)));
-  });
-});
-const emailStandIn = `http://127.0.0.1:${standInPort()}`;
+/** Free ports, all different: every probe stays open until the last one has its port. */
+async function freePorts(count) {
+  const probes = await Promise.all(
+    Array.from({ length: count }, () => new Promise((resolve, reject) => {
+      const probe = createServer().once("error", reject);
+      probe.listen(0, "127.0.0.1", () => resolve(probe));
+    })),
+  );
+  const ports = probes.map((probe) => probe.address().port);
+  await Promise.all(probes.map((probe) => new Promise((resolve) => probe.close(resolve))));
+  return ports;
+}
 
-const EMAIL_STAND_IN_SETUP = fileURLToPath(new URL("./email-stand-in.mjs", import.meta.url));
+// The stand-ins' ports: free ones, chosen here because the binding is made before `globalSetup` runs. The
+// configuration loads once for each project, so the first load's choice is kept for this process. A preset
+// value that is no port stops the run here (`standInPort`, `smtpPorts`).
+const [emailPort, ...mailPorts] = await freePorts(4);
+process.env[PORT_VARIABLE] ??= String(emailPort);
+process.env[SMTP_PORTS_VARIABLE] ??= mailPorts.join(",");
+const emailStandIn = `http://127.0.0.1:${standInPort()}`;
+const { control, ...smtp } = smtpPorts();
+const smtpStandIn = { control: `http://127.0.0.1:${control}`, ...smtp };
+
+const STAND_IN_SETUPS = ["./email-stand-in.mjs", "./smtp-stand-in.mjs"].map((file) => fileURLToPath(new URL(file, import.meta.url)));
 
 /** The seed route's own server test (story 1.14, spec 6), run only with the seed's constant on. */
 const SEED_TEST = "server-tests/activity-seed.test.ts";
@@ -53,14 +73,14 @@ export default defineConfig({
   plugins: [
     cloudflareTest({
       wrangler: { configPath: fileURLToPath(new URL("../deploy/cloudflare/wrangler.jsonc", import.meta.url)) },
-      miniflare: { bindings: { DEPLOYMENT_KEY: deploymentKey, EMAIL_STAND_IN: emailStandIn } },
+      miniflare: { bindings: { DEPLOYMENT_KEY: deploymentKey, EMAIL_STAND_IN: emailStandIn, SMTP_STAND_IN: smtpStandIn } },
     }),
   ],
   test: {
     projects: [
       {
         extends: true,
-        test: { name: "server", include: ["server-tests/**/*.test.ts"], exclude: [SEED_TEST], globalSetup: [EMAIL_STAND_IN_SETUP] },
+        test: { name: "server", include: ["server-tests/**/*.test.ts"], exclude: [SEED_TEST], globalSetup: STAND_IN_SETUPS },
       },
       {
         extends: true,

@@ -8,7 +8,7 @@ import { ROUTE_LIST, ROUTES } from "../shared/routes";
 import { settingsEmailTestReply, type EmailGroup, type SettingsEmailTestReply } from "../shared/settings";
 import { toBase64Url } from "../server/auth/session";
 import { invitationMessage, resetMessage, resetNoticeMessage, testMessage } from "../server/email/messages";
-import { cleanedWords, REPLY_BYTES_MAX, send, SEND_LIMIT_MS, type EmailMessage, type Outside, type SendResult } from "../server/email/sender";
+import { cleanedWords, REAL_OUTSIDE, REPLY_BYTES_MAX, send, SEND_LIMIT_MS, type EmailMessage, type Outside, type SendResult } from "../server/email/sender";
 import { emailStandIn, type Env } from "../server/env";
 import { EMAIL_LIMIT_NOTES_TABLE, EMAIL_SENDS_TABLE, EMAIL_SETTINGS_TABLE, EMAILS_PER_HOUR } from "../server/installation/emailStore";
 import type { Installation } from "../server/installation/Installation";
@@ -141,7 +141,7 @@ const limitEntries = async (installed: Installed): Promise<ActivityEntry[]> => {
 };
 
 const MESSAGE: EmailMessage = { from: '"Acme" <survey@acme.test>', fromName: "Acme", fromAddress: "survey@acme.test", to: "dana@acme.test", subject: "S", text: "T" };
-const clock = { now: () => Date.now(), after: (ms: number) => AbortSignal.timeout(ms) };
+const { clock, connect } = REAL_OUTSIDE;
 type Seen = { url: string; init: RequestInit };
 
 /** Sends with a `fetch` that answers `reply` and keeps what it was asked. */
@@ -151,7 +151,7 @@ async function sendSeen(service: EmailService, key: string, reply: () => Respons
     seen.push({ url, init });
     return reply();
   };
-  return { result: await send(service, key, MESSAGE, { fetch, clock, standIn }), seen };
+  return { result: await send(service, key, MESSAGE, { fetch, connect, clock, standIn }), seen };
 }
 
 describe("the route", () => {
@@ -308,6 +308,7 @@ describe("Address, redirect, time and size (criterion 23)", { timeout: 120_000 }
           seen.push({ url, init });
           return new Response("{}");
         },
+        connect,
         clock: { ...clock, after: (ms) => (limits.push(ms), AbortSignal.timeout(ms)) },
         standIn: null,
       });
