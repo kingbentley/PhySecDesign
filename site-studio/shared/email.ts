@@ -178,19 +178,21 @@ export type SmtpLimit = (typeof SMTP_LIMITS)[number];
 
 /**
  * Why a message failed, as stored and shown (D-3; story 1.18, D-9): the service refused it, with its status
- * and, only where a mail server did so at the sign-in, `signIn`; a time limit ran out, with which one; another
- * of the outcomes, alone (a `connection_lost` without the step its result may have); or the message could not
- * be prepared, the saved key or password being unreadable (D-12). Never the service's words, a recipient or any
- * text of a message. A status of 500 or more with `signIn` is the refusal that stops email (story 1.18, D-25),
+ * and, only where a mail server did so at the sign-in, `signIn`; a time limit ran out, with which one; the
+ * connection was lost, with the step `secure` where its result has it (SMTP_LIMITS; a failure stored before
+ * story 1.18's spec 6 never does); another of the outcomes, alone; or the message could not be prepared, the
+ * saved key or password being unreadable (D-12). Never the service's words, a recipient or any text of a
+ * message. A status of 500 or more with `signIn` is the refusal that stops email (story 1.18, D-25),
  * but one that comes late, after a newer accepted test, is stored too while email goes on working: a reader
  * must also see that email is not working before it says that email stopped.
  */
 export const emailFailure = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("refused"), status: z.number().int().min(100).max(599), signIn: z.literal(true).optional() }).strict(),
   z.object({ outcome: z.literal("timed_out"), step: z.enum(SMTP_LIMITS) }).strict(),
+  z.object({ outcome: z.literal("connection_lost"), step: z.literal("secure").optional() }).strict(),
   z
     .object({
-      outcome: z.enum(["unconfirmed", "not_reached", "secure_failed", "no_secure", "sign_in_not_offered", "not_smtp", "connection_lost", "not_prepared"]),
+      outcome: z.enum(["unconfirmed", "not_reached", "secure_failed", "no_secure", "sign_in_not_offered", "not_smtp", "not_prepared"]),
     })
     .strict(),
 ]);

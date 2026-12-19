@@ -1,21 +1,23 @@
-// Certificates for the throwaway mail server of the server tests (story 1.18, build 1b; D-17), made with
-// `openssl` for one run only, in a temporary folder that is deleted afterwards. Nothing here is kept in the
-// repository.
+// Certificates for the throwaway mail server of the server and browser tests (story 1.18, builds 1b and 6;
+// D-17), made with `openssl` for one run only, in a temporary folder that is deleted afterwards. Nothing here is
+// kept in the repository.
 //
 // - "good" names `localhost`, `127.0.0.1` and `::1`; "other" names another host. Both come from the authority
-//   the runtime is told to trust (`NODE_EXTRA_CA_CERTS`, vitest.config.mjs). "untrusted" names the same as
+//   the runtime is told to trust (`NODE_EXTRA_CA_CERTS`, vitest.config.mjs and browser-tests/serve.mjs). "untrusted" names the same as
 //   "good" and comes from a second authority that nothing trusts.
 // - The authorities' keys are deleted as soon as the certificates are made.
-// - The folder is deleted by the "server" project's teardown (smtp-stand-in.mjs), and when the process ends
-//   without it.
+// - The folder is deleted only by the process that made it: as its mail server stops (smtp-stand-in.mjs), and
+//   when the process ends without that. Playwright's workers inherit the folder's name and start the mail
+//   server themselves, so stopping it there leaves the folder to the run.
 import { execFileSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-/** The environment variable that carries the folder from the configuration to the mail server, inside one process. */
+/** The environment variables that carry the folder from the configuration to the mail server, and the id of the process that made it. */
 const FOLDER_VARIABLE = "SITE_STUDIO_TEST_CERTIFICATES";
+const MAKER_VARIABLE = "SITE_STUDIO_TEST_CERTIFICATES_MAKER";
 const FOLDER_PREFIX = "site-studio-mail-";
 
 const SERVER_NAMES = "DNS:localhost,IP:127.0.0.1,IP:::1";
@@ -39,7 +41,7 @@ function openssl() {
       // Not this one.
     }
   }
-  throw new Error("The server tests need `openssl`, to make certificates for this run. It is not on the PATH, nor beside Git for Windows.");
+  throw new Error("These tests need `openssl`, to make certificates for this run. It is not on the PATH, nor beside Git for Windows.");
 }
 
 function makeCertificates(folder) {
@@ -73,6 +75,7 @@ export function trustedAuthority() {
     makeCertificates(folder);
     // Only now: after a failure the next load tries again and fails with the same cause.
     process.env[FOLDER_VARIABLE] = folder;
+    process.env[MAKER_VARIABLE] = String(process.pid);
   }
   return path.join(process.env[FOLDER_VARIABLE], "authority.crt");
 }
@@ -86,12 +89,14 @@ export function certificate(name) {
 export const CERTIFICATE_NAMES = Object.keys(CERTIFICATES);
 
 function deleteFolder(folder) {
-  // Only ever a folder made here, also if the variable was preset by someone.
+  // Only ever a folder made here, also if the variables were preset by someone.
   if (path.basename(folder).startsWith(FOLDER_PREFIX)) rmSync(folder, { recursive: true, force: true });
 }
 
-/** Deletes this run's folder. */
+/** Deletes this run's folder, in the process that made it; nothing in any other. */
 export function deleteCertificates() {
+  if (process.env[MAKER_VARIABLE] !== String(process.pid)) return;
   if (process.env[FOLDER_VARIABLE]) deleteFolder(process.env[FOLDER_VARIABLE]);
   delete process.env[FOLDER_VARIABLE];
+  delete process.env[MAKER_VARIABLE];
 }

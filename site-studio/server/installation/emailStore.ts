@@ -272,6 +272,7 @@ function failureOf(text: string): EmailFailure | null {
 function failureFrom(result: Exclude<RecordedResult, { outcome: "accepted" }>): EmailFailure {
   if (result.outcome === "refused") return { outcome: "refused", status: result.status, ...(result.step === "sign_in" ? { signIn: true as const } : {}) };
   if (result.outcome === "timed_out") return { outcome: "timed_out", step: result.step };
+  if (result.outcome === "connection_lost") return { outcome: "connection_lost", ...("step" in result ? { step: result.step } : {}) };
   return { outcome: result.outcome };
 }
 

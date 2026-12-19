@@ -1093,8 +1093,9 @@ export class Installation extends ObjectBase<Env> {
     // recorded as the last failure, and the limit by its entry: the step commits either, and the refusal is
     // thrown after it. The send is outside every step, so other requests run meanwhile, and what came of it
     // is recorded by the group's version. The service's words are cleaned here and answered by this
-    // operation alone, with the step at which a mail server refused or which limit ran out (story 1.18,
-    // D-9). Never run twice: the caller gives `stopped` (server/objects/call.ts).
+    // operation alone, with the step at which a mail server refused, which limit ran out, or that the
+    // connection was lost while the secure connection was being set up (story 1.18, D-9). Never run twice: the
+    // caller gives `stopped` (server/objects/call.ts).
     this.ops.set("settingsEmailTest", {
       run: async (raw): Promise<SettingsEmailTestReply> => {
         const input = parseOperationInput(settingsEmailTestOperationInput, raw);

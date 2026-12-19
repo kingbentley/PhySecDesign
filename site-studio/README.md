@@ -58,7 +58,7 @@ Commands:
     npm run smoke:selfhost-email    # after a build: email under workerd, through stand-in services and a private mail server on this machine
     npm run test:browser      # builds, then Playwright in desktop Chromium and WebKit with an iPhone profile, with axe
 
-`npm run test:server` and `npm run smoke:selfhost-email` need `openssl`, to make certificates for each run: on the PATH, or on Windows the one that comes with Git.
+`npm run test:server`, `npm run test:browser` and `npm run smoke:selfhost-email` need `openssl`, to make certificates for each run: on the PATH, or on Windows the one that comes with Git.
 
 `npm run test:browser` starts one local server per browser project, each with an empty state folder and a set-up code generated for the run (in the git-ignored `browser-tests/.local/`). Run one project with `npm run test:browser -- --project=chromium`. The browsers come from `npx playwright install chromium webkit`; the versions are pinned to `@playwright/test` 1.63.0.
 
@@ -105,6 +105,8 @@ The setting holds for every connection the installation makes, not only for emai
 | --- | --- |
 | `NotValidForName` | The certificate does not name the server as you entered it. Enter the name the certificate holds. |
 | `UnknownIssuer` | The certificate comes from an authority this server does not trust. If it is your organisation's own, put its certificate file in the setting above. |
+
+If the page says that the mail server could not be reached, look in the same log for `not allowed`. It means that the installation may not connect to that address until the setting above is turned on. The log says it once after each start.
 
 **On Cloudflare** an installation cannot use a mail server on a private network, one at Cloudflare's own addresses, or port 25, and the setting above does not exist. The reason for a failed secure connection is not shown there, not even in the log. A server whose certificate names another host shows as a connection that closed while the secure connection was being set up.
 

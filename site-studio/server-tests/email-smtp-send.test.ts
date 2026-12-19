@@ -64,6 +64,7 @@ const FORMS = ["tls", "starttls"] as const;
 type Form = (typeof FORMS)[number];
 const LIMIT = { timeout: 180_000 };
 const SIGN_IN_REFUSED = { outcome: "refused", status: 535, signIn: true };
+const LOST_SECURING = { outcome: "connection_lost", step: "secure" };
 
 const base64 = (text: string) => btoa(String.fromCharCode(...new TextEncoder().encode(text)));
 const fromBase64 = (text: string) => new TextDecoder().decode(Uint8Array.from(atob(text), (character) => character.charCodeAt(0)));
@@ -291,7 +292,7 @@ const nothingSent = (form: Form): Case[] => [
 
 /** The failure Settings shows for a case. */
 const failureFor = ({ outcome, step, status }: Case) =>
-  outcome === "refused" ? { outcome, status, ...(step === "sign_in" ? { signIn: true } : {}) } : outcome === "timed_out" ? { outcome, step } : { outcome };
+  outcome === "refused" ? { outcome, status, ...(step === "sign_in" ? { signIn: true } : {}) } : step === undefined ? { outcome } : { outcome, step };
 
 const usual = async (world: SmtpWorld) => {
   await restored(world);
@@ -554,7 +555,7 @@ describe("Later and never (criterion 18)", LIMIT, () => {
     expect([await confirmations(world), await failureOf(world)]).toEqual([[true], null]);
   });
 
-  it.each(FORMS)("%s: dropped while securing: the test's reply and the log name the step, Settings the outcome alone; a waiting reset is tried again and then arrives", async (form) => {
+  it.each(FORMS)("%s: dropped while securing: the test's reply, the log and Settings name the step, and a failure stored without it still reads; a waiting reset is tried again and then arrives", async (form) => {
     const world = await smtpWorld("securing", form);
     const tess = await personOf(world);
     await asked(world, tess.email);
@@ -563,8 +564,11 @@ describe("Later and never (criterion 18)", LIMIT, () => {
 
     const reply = await testOk(world);
     expect([facts(reply), reply.words]).toEqual([{ outcome: "connection_lost", status: null, step: "secure" }, null]);
-    expect([reply.email?.lastFailure?.failure, await failureOf(world)]).toEqual([{ outcome: "connection_lost" }, { outcome: "connection_lost" }]);
+    expect([reply.email?.lastFailure?.failure, await failureOf(world)]).toEqual([LOST_SECURING, LOST_SECURING]);
     expect(logged("email_not_accepted")).toEqual([line]);
+    // As stored before the step was kept (spec 6).
+    await rows(world, `UPDATE ${EMAIL_SETTINGS_TABLE} SET last_failure = '{"outcome":"connection_lost"}'`);
+    expect(await failureOf(world)).toEqual({ outcome: "connection_lost" });
 
     await next(world);
     expect([await dueIn(world), await links(world), (await group(world)).working]).toEqual([30 * SECOND, [], true]);

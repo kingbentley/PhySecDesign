@@ -37,6 +37,8 @@ const FILES = {
   // Story 1.17, spec 7: the Email group; builds 8 and 9 add its "Forgot password" requests, counted per
   // address (10 an hour), so every request of the file is counted under its own address.
   "email.spec.mjs": 12,
+  // Story 1.18, spec 6: the Email group's SMTP server, with one "Forgot password" request.
+  "email-smtp.spec.mjs": 13,
 };
 
 /** This test's own address: `fd00:<file>:<repeat>:<line>::1`, distinct per file, test and repeat. */

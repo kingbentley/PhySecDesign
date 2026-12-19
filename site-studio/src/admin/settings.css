@@ -19,6 +19,8 @@
 .settings-field select{padding:0 10px}
 .settings-field input[aria-invalid=true]{border-color:var(--color-danger-text);border-width:2px}
 .settings-inline{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.settings-field-wide{align-self:stretch}
+.settings-host-notes{display:flex;flex-direction:column;gap:6px}
 .settings-unit{color:var(--color-text-lead);font-weight:600}
 .settings-check input[type=checkbox]{width:20px;height:20px}
 .settings-error{color:var(--color-danger-text);max-width:640px}

@@ -558,7 +558,7 @@ test("with the marker, the account holder signs in from the same browser while t
 // Story 1.17, spec 8 (D-11, D-16, D-22; criteria 13, 16): "Forgot password" on the sign-in page. The server's
 // email is off on this server, so the real session read says false; a test that needs the view has the
 // signed-out session read say true (`sessionSaysEmail`), and answers the request itself. No real message is
-// sent: only email.spec.mjs turns email on and goes the whole way with the stand-in service.
+// sent: only email.spec.mjs and email-smtp.spec.mjs turn email on and go the whole way, with stand-ins.
 const FORGOT_PATH = "/api/v1/password/forgot";
 const SESSION_PATH = "/api/v1/session";
 const WITHOUT_EMAIL = "Ask an administrator for a reset link.";

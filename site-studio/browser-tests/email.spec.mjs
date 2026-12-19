@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { REFUSALS } from "../shared/refusal.ts";
+import { DATE_TIME, escaped, group, groupHeading, holdsKeyPart, isPath, jsonReply, line, offDialog, pageAndStorage, reloadIn, saveButton, senderField, serviceField, settingsHeading, statusOf, testButton } from "./email-helpers.mjs";
 import { startEmailStandIn } from "./email-stand-in.mjs";
 import { countHandledReplies } from "./handled-replies.mjs";
 import { invitePanel, openInvitePanel } from "./invite-helpers.mjs";
@@ -12,9 +13,10 @@ import { emailFor as emailForSpec, expectAccessible, turnOnThroughApi as turnOnT
 
 // Settings' Email group (story 1.17, spec 7; D-11, D-14, D-16, D-18; criterion 1, supporting 3), against
 // the real built Worker on each project's second sign-in server (`signInServers(project)[1]`), which other
-// files share. This is the only file that turns email on (SPEC.md): every message goes to the stand-in
-// service on this machine (email-stand-in.mjs), on the port playwright.config.mjs fixes for that server,
-// which the server is given as EMAIL_STAND_IN. No real service, mailbox or account is reached.
+// files share. Only this file and email-smtp.spec.mjs turn email on, at the same server but never at once (a
+// project's files run one after another): every message of this one goes to the stand-in service on this
+// machine (email-stand-in.mjs), on the port playwright.config.mjs fixes for that server, which the server is
+// given as EMAIL_STAND_IN. No real service, mailbox or account is reached.
 //
 // The file makes its own administrator through an invitation, as two-step-everyone.spec.mjs does, and
 // keeps its session in one request context opened in `beforeAll`; every browser here takes the session's
@@ -55,35 +57,13 @@ const UNCONFIRMED = "Not known whether the message was sent: the service did not
 const TEST_STALE = "Not sent: these settings were changed by someone else since you opened them.";
 const TEST_NO_ANSWER = "Not known whether the message was sent: there was no answer. Check the mailbox before trying again.";
 const STALE = "Not saved: these settings were changed by someone else since you opened them.";
-/** "‹day› ‹month name› ‹year›, ‹HH›:‹mm›", story 1.10's date and time. */
-const DATE_TIME = String.raw`\d{1,2} [A-Z][a-z]+ \d{4}, \d{2}:\d{2}`;
 const accepted = (email) => `The service accepted a test message to ${email}. Check that it arrived.`;
 
 const server = (testInfo) => signInServers(testInfo.project.name)[1];
 const emailFor = (label, testInfo) => emailForSpec(label, testInfo, "email");
 const nameFor = (label, testInfo) => `Email ${label} ${testInfo.project.name} ${testInfo.repeatEachIndex}`;
-const jsonReply = (body, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
-const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-// One matcher per path, so `page.unroute(isPath(path))` removes the route `page.route(isPath(path))` added.
-const matchers = new Map();
-const isPath = (path) => {
-  if (!matchers.has(path)) matchers.set(path, (url) => new URL(url).pathname === path);
-  return matchers.get(path);
-};
-
-const settingsHeading = (page) => page.getByRole("heading", { name: "Settings", exact: true, level: 2 });
 const section = (page) => page.getByRole("region", { name: "Settings", exact: true });
-const group = (page) => page.getByRole("form", { name: "Email", exact: true });
-const groupHeading = (page) => page.getByRole("heading", { name: "Email", exact: true, level: 3 });
-const statusOf = (page) => group(page).locator(".settings-status");
-const serviceField = (page) => group(page).getByLabel("Email service", { exact: true });
-const senderField = (page) => group(page).getByLabel("Sender address", { exact: true });
 const keyField = (page) => group(page).getByLabel("Service key", { exact: true });
-const saveButton = (page) => group(page).getByRole("button", { name: /^(Save|Saving…)$/ });
-const testButton = (page) => group(page).getByRole("button", { name: /^(Send a test message|Sending…)$/ });
-const line = (page, text) => group(page).getByText(text, { exact: true });
-const offDialog = (page) => page.getByRole("dialog", { name: "Turn off email?" });
-const reloadIn = (page) => group(page).getByRole("button", { name: "Reload", exact: true });
 
 /** This file's administrator: its request context (kept open), account id, email, name and the session's cookies. */
 let owner = null;
@@ -127,52 +107,6 @@ function generatedKey() {
   let key = "";
   for (let start = 0; start < 30; start += 3) key += `${random.slice(start, start + 3)}~`;
   return key.slice(0, 39);
-}
-
-/** Whether `text` holds a part of `key` of 5 characters or more. A boolean only, so a failure prints nothing of the key. */
-function holdsKeyPart(text, key) {
-  for (let start = 0; start + 5 <= key.length; start += 1) {
-    if (text.includes(key.slice(start, start + 5))) return true;
-  }
-  return false;
-}
-
-/** The page's whole DOM, every field's value, and every browser storage it can read, as one text (settings.spec.mjs's copy). */
-async function pageAndStorage(page) {
-  return page.evaluate(async () => {
-    const parts = [document.documentElement.outerHTML, document.body.innerText];
-    for (const field of document.querySelectorAll("input, textarea, select")) parts.push(field.value ?? "");
-    for (const storage of [localStorage, sessionStorage]) {
-      for (let index = 0; index < storage.length; index += 1) {
-        const key = storage.key(index);
-        parts.push(key, storage.getItem(key) ?? "");
-      }
-    }
-    parts.push(document.cookie);
-    if (indexedDB.databases) {
-      for (const { name } of await indexedDB.databases()) {
-        if (!name) continue;
-        const db = await new Promise((resolve, reject) => {
-          const opening = indexedDB.open(name);
-          opening.onsuccess = () => resolve(opening.result);
-          opening.onerror = () => reject(opening.error);
-        });
-        for (const store of db.objectStoreNames) {
-          const records = await new Promise((resolve) => {
-            const reading = db.transaction(store, "readonly").objectStore(store).getAll();
-            reading.onsuccess = () => resolve(reading.result);
-            reading.onerror = () => resolve([]);
-          });
-          parts.push(JSON.stringify(records));
-        }
-        db.close();
-      }
-    }
-    if (window.caches) {
-      for (const cacheName of await caches.keys()) parts.push(cacheName);
-    }
-    return parts.join("\n");
-  });
 }
 
 /** What `watchRequests` keeps in place of a body's key: whether it was the key the test expected. */
@@ -280,7 +214,7 @@ test("Turn email on and off (criterion 1): the group sits between Sign-in and Ma
   await expect(line(page, LEAD)).toBeVisible();
   await expect(line(page, OFF)).toBeVisible();
   await expect(serviceField(page)).toHaveValue("off");
-  await expect(serviceField(page).locator("option")).toHaveText(["Off", "Resend", "Postmark"]);
+  await expect(serviceField(page).locator("option")).toHaveText(["Off", "Resend", "Postmark", "SMTP server"]);
   // Off hides the sender, the key and the test.
   await expect(senderField(page)).toHaveCount(0);
   await expect(keyField(page)).toHaveCount(0);
@@ -587,6 +521,22 @@ test("Sender, key and key needed: a sender that is not an address and a short ke
   expect(saves).toHaveLength(1);
   expect("key" in saves[0], "no key sent").toBe(false);
   expect((await readSettings(origin)).email).toMatchObject({ service: "resend", sender: changed, key: { last4: before.key.last4 } });
+});
+
+test("A key refused by the server, answered by the test: its bounds line when a key was sent, and that the service needs one when the saved key was kept", async ({ page }, testInfo) => {
+  const { sender } = await turnOn(server(testInfo).origin, testInfo, { label: "key-refused" });
+  await openSettings(page, testInfo);
+  await page.route(isPath(EMAIL_SAVE), (route) => route.fulfill(jsonReply({ error: { code: "invalid_input", message: REFUSALS.invalid_input.message, field: "key" } }, REFUSALS.invalid_input.status)));
+  await senderField(page).fill(`changed.${sender}`);
+  for (const [typed, shown, other] of [[generatedKey(), KEY_BOUNDS, KEY_NEEDED], ["", KEY_NEEDED, KEY_BOUNDS]]) {
+    await keyField(page).fill(typed);
+    await saveButton(page).click();
+    await expect(line(page, shown)).toBeVisible();
+    await expect(line(page, other)).toHaveCount(0);
+    await expect(keyField(page)).toHaveAttribute("aria-invalid", "true");
+    await expect(keyField(page)).toBeFocused();
+  }
+  await page.unroute(isPath(EMAIL_SAVE));
 });
 
 test("A typed key goes with its service (D-13): chosen Postmark after a key was typed for Resend, the field and its error are empty, Save asks for the key and sends nothing; Postmark's own key is the one saved and sent to it; Off and back leaves no key", async ({ page }, testInfo) => {

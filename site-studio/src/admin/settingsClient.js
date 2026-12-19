@@ -26,11 +26,11 @@ export const SAVE_URLS = {
 export const EMAIL_TEST_URL = '/api/v1/settings/email/test';
 
 /**
- * How long the test message may take before it counts as no answer: the server gives the service 10
- * seconds (D-2), so this is well past that, and a service that never answers is reported as not
- * confirmed by the server, not as no answer here.
+ * How long the test message may take before it counts as no answer, whichever service is used: the server
+ * gives an HTTP service 10 seconds (D-2) and a mail server 50 (story 1.18, D-10), so this is well past both,
+ * and one that never answers is reported by the server, not as no answer here.
  */
-export const EMAIL_TEST_TIMEOUT_MS = 25000;
+export const EMAIL_TEST_TIMEOUT_MS = 65000;
 
 /** How long the read may take before it counts as no answer, as the Users read's. */
 export const SETTINGS_TIMEOUT_MS = 10000;
@@ -135,32 +135,125 @@ export const SETTINGS_MESSAGES = {
     offText: 'The service key and the sender address will be deleted, and "Forgot password" will tell people to ask an administrator. You can set up email again later.',
     offConfirm: 'Turn off email',
     offKeep: 'Keep it',
+    // Story 1.18, spec 6 (D-14): a stored service this version does not know.
+    unknown: 'Email is off. It was set up with a service this version does not know. Choose a service, or save Off to remove it.',
+    // A mail server's own lines (story 1.18's wording.md), each in place of the service's of the same name above
+    // where there is one.
+    smtp: {
+      stopped: 'Email has stopped: the mail server refused the sign-in. Send a test message to start using it again.',
+      hostLabel: 'Mail server',
+      hostHint: "The server's name as its certificate gives it, such as mail.example.com.",
+      hostBounds: "Enter the mail server's name or address, with no port or path.",
+      // By the kind of host the installation runs on (D-15).
+      hostNotes: {
+        selfhost: "A mail server on a private network, or with a certificate from your organisation's own authority, needs a deployment setting. It cannot be turned on here. Ask the person who runs this server.",
+        cloudflare: 'This installation runs on Cloudflare, so it cannot reach a mail server on a private network or use port 25.',
+      },
+      encryptionLabel: 'Encryption',
+      encryptionChoices: { tls: 'From the start (usually port 465)', starttls: 'STARTTLS (usually port 587)' },
+      portLabel: 'Port',
+      portBounds: 'Enter a port from 1 to 65535.',
+      userLabel: 'User name',
+      userBounds: 'Enter the user name for the mail server, of at most 256 characters.',
+      passwordLabel: 'Password',
+      passwordHint: 'It is stored encrypted and never shown again.',
+      passwordKeepHint: 'Leave this empty to keep the saved password.',
+      passwordBounds: 'Enter a password of 8 to 256 characters.',
+      passwordIsUser: 'The password cannot be the same as the user name.',
+      passwordNeeded: 'Enter the password for this server and user name.',
+      senderHint: 'The address messages come from. Your mail server must allow this user to send from it.',
+      deploymentKey: "this installation's deployment key is missing or does not match, so the password cannot be protected or read. Ask the person who deployed it.",
+      notice: 'Whoever runs this mail server can read the messages it carries, reset links included. Use one your organisation trusts.',
+      testUnconfirmed: 'Not known whether the message was sent: the mail server did not confirm it.',
+      offText: 'The mail server\'s details, the password and the sender address will be deleted, and "Forgot password" will tell people to ask an administrator. You can set up email again later.',
+    },
   },
 };
 
-/** The Email group's state (wording.md): off; saved but not working yet; working, with the time a message was last accepted. `when` writes a time. */
-export function emailStateLine(state, when) {
-  if (state.service === 'off') return SETTINGS_MESSAGES.email.off;
-  if (state.working && state.lastAcceptedAt) return `Email is working. The service last accepted a message on ${when(state.lastAcceptedAt)}.`;
-  return SETTINGS_MESSAGES.email.notInUse;
+// A mail server's failures (story 1.18's wording.md): the sentence the test message and the last failure share,
+// without its full stop.
+const SMTP_REASONS = {
+  sign_in_not_offered: 'the mail server does not accept a user name and password',
+  not_reached: 'the mail server could not be reached',
+  secure_failed: 'the secure connection to the mail server failed',
+  no_secure: 'the mail server does not offer a secure connection',
+  not_smtp: 'the server did not answer as a mail server',
+  connection_lost: 'the mail server closed the connection before it took the message',
+};
+const SMTP_LOST_SECURING = "the mail server's connection closed while the secure connection was being set up. Check that the server's name matches its certificate";
+const SMTP_SIGN_IN_REFUSED = 'the mail server refused the user name or password (535)';
+/** The test message's reason by the limit that ran out (D-10). */
+const SMTP_TIMED_OUT = {
+  connect: 'the mail server could not be reached within 10 seconds',
+  secure: 'the secure connection to the mail server was not ready within 10 seconds',
+  reply: 'the mail server did not reply within 30 seconds',
+  whole: 'the mail server took longer than 50 seconds',
+};
+
+/** Whether a failure is the mail server's permanent refusal of the sign-in, which stops email (story 1.18, D-25). */
+const refusedSignIn = (lastFailure) => lastFailure?.failure.outcome === 'refused' && lastFailure.failure.signIn === true && lastFailure.failure.status >= 500;
+
+/** The notes under the mail server's field for the host's kind: its own, or both when it is not known (story 1.18, D-15). */
+export function emailHostNotes(hostKind) {
+  const { selfhost, cloudflare } = SETTINGS_MESSAGES.email.smtp.hostNotes;
+  if (hostKind === 'selfhost') return [selfhost];
+  return hostKind === 'cloudflare' ? [cloudflare] : [selfhost, cloudflare];
 }
 
-/** The last failure's line (wording.md), or null without one: "The last message failed on ‹date and time›: ‹reason›." */
-export function emailFailureLine(lastFailure, when) {
-  if (!lastFailure) return null;
+/**
+ * The Email group's state (wording.md): off; a service this version does not know; saved but not working yet;
+ * stopped by the mail server's refusal of the sign-in; working, with the time a message was last accepted.
+ * `when` writes a time.
+ */
+export function emailStateLine(state, when) {
+  const T = SETTINGS_MESSAGES.email;
+  if (state.service === 'off') return T.off;
+  if (state.service === 'unknown') return T.unknown;
+  const smtp = state.service === 'smtp';
+  if (state.working && state.lastAcceptedAt) return `Email is working. The ${smtp ? 'mail server' : 'service'} last accepted a message on ${when(state.lastAcceptedAt)}.`;
+  // Such a refusal may be stored while email goes on working (shared/email.ts' `emailFailure`).
+  if (smtp && !state.working && refusedSignIn(state.lastFailure)) return T.smtp.stopped;
+  return T.notInUse;
+}
+
+/** Why a mail server's message failed, as the last failure says it, without its full stop. */
+function smtpFailureReason({ outcome, status, signIn, step }) {
+  switch (outcome) {
+    case 'refused':
+      return signIn && status === 535 ? SMTP_SIGN_IN_REFUSED : `the mail server refused it (${status})`;
+    case 'timed_out':
+      return 'the mail server did not reply in time';
+    case 'unconfirmed':
+      return 'the mail server did not confirm it';
+    case 'not_prepared':
+      return 'the password could not be read';
+    default:
+      return outcome === 'connection_lost' && step === 'secure' ? SMTP_LOST_SECURING : SMTP_REASONS[outcome];
+  }
+}
+
+/**
+ * The last failure's line (wording.md), in the words of the saved `service`, or null without one and for a
+ * service this version does not know: "The last message failed on ‹date and time›: ‹reason›."
+ */
+export function emailFailureLine(lastFailure, when, service) {
+  if (!lastFailure || service === 'unknown') return null;
   const { failure } = lastFailure;
   let reason = 'the service key could not be read';
-  if (failure.outcome === 'refused') reason = `the service refused it (${failure.status})`;
+  if (service === 'smtp') reason = smtpFailureReason(failure);
+  else if (failure.outcome === 'refused') reason = `the service refused it (${failure.status})`;
   else if (failure.outcome === 'unconfirmed') reason = 'the service did not confirm it';
   return `The last message failed on ${when(lastFailure.at)}: ${reason}.`;
 }
 
 /**
  * The sentence of one of the Email group's changes (wording.md), or null for a change of another group.
- * `names` are the services' names, shared/email.ts' EMAIL_SERVICE_NAMES, which the page passes (this
- * module loads no shared rule at its start, so `tests/` can load it under `node --test`).
+ * `names` are the services' names, shared/email.ts' EMAIL_SERVICE_NAMES, and `words` writes a mail server's
+ * values, shared/settings.ts' settingValueWords; the page passes both (this module loads no shared rule at its
+ * start, so `tests/` can load it under `node --test`).
  */
-export function emailChangeSentence(change, names) {
+export function emailChangeSentence(change, names, words) {
+  const fromTo = (what) => `${what} changed from ${words(change.setting, change.from)} to ${words(change.setting, change.to)}.`;
   switch (change.setting) {
     case 'email_service':
       return `Email service changed from ${names[change.from]} to ${names[change.to]}.`;
@@ -168,17 +261,52 @@ export function emailChangeSentence(change, names) {
       return `Sender address changed from ${change.from ?? 'None'} to ${change.to ?? 'None'}.`;
     case 'email_service_key':
       return `Service key ${change.change}.`;
+    case 'email_smtp_server':
+      return fromTo('Mail server');
+    case 'email_smtp_encryption':
+      return fromTo('Encryption');
+    case 'email_smtp_user':
+      return fromTo('User name');
+    case 'email_smtp_password':
+      return `Password ${change.change}.`;
     default:
       return null;
   }
 }
 
+/** A mail server's test message (story 1.18's wording.md), on a host of `hostKind` (null when not known; D-15). */
+function smtpTestLine({ outcome, status, step, words, recipient }, hostKind) {
+  switch (outcome) {
+    case 'accepted':
+      return `The mail server accepted a test message to ${recipient}. Check that it arrived.`;
+    case 'unconfirmed':
+      return SETTINGS_MESSAGES.email.smtp.testUnconfirmed;
+    case 'refused': {
+      const reason = step === 'sign_in' && status === 535 ? SMTP_SIGN_IN_REFUSED : `the mail server refused the message (${status})`;
+      return `${NOT_SENT}${reason}.${words ? ` The server said: ${words}` : ''}`;
+    }
+    case 'timed_out':
+      return `${NOT_SENT}${SMTP_TIMED_OUT[step]}.`;
+    case 'not_reached':
+      return `${NOT_SENT}${SMTP_REASONS.not_reached}. Check its name and port.${hostKind === 'selfhost' ? ' If it is on a private network, it needs a deployment setting.' : ''}`;
+    case 'secure_failed':
+      // Cloudflare's log does not hold the reason (wording.md, ruled 2026-12-19).
+      return `${NOT_SENT}${SMTP_REASONS.secure_failed}.${hostKind === 'cloudflare' ? '' : ' Look for the reason in the server log.'}`;
+    case 'connection_lost':
+      return `${NOT_SENT}${step === 'secure' ? SMTP_LOST_SECURING : SMTP_REASONS.connection_lost}.`;
+    default:
+      return `${NOT_SENT}${SMTP_REASONS[outcome]}.`;
+  }
+}
+
 /**
- * The line of a test message the server answered (wording.md): accepted, naming the administrator's
- * email; refused, with the service's status and, only when there are some, its cleaned words, which the
- * page draws as text; or not confirmed.
+ * The line of a test message the server answered (wording.md), sent through `service` on a host of `hostKind`:
+ * accepted, naming the administrator's email; refused, with the service's status and, only when there are some,
+ * its cleaned words, which the page draws as text; not confirmed; or one of a mail server's failures.
  */
-export function emailTestLine({ outcome, status, words, recipient }) {
+export function emailTestLine(result, { service, hostKind = null } = {}) {
+  if (service === 'smtp') return smtpTestLine(result, hostKind);
+  const { outcome, status, words, recipient } = result;
   if (outcome === 'accepted') return `The service accepted a test message to ${recipient}. Check that it arrived.`;
   if (outcome === 'refused') return `${NOT_SENT}the service refused the message (${status}).${words ? ` The service said: ${words}` : ''}`;
   return SETTINGS_MESSAGES.email.testUnconfirmed;
@@ -189,25 +317,25 @@ export function savedKeyText(last4, savedByName, dateTime) {
   return `Saved key ending in ${last4}, saved by ${savedByName} on ${dateTime}.`;
 }
 
-/**
- * The services the page offers among `choices` (shared/email.ts' EMAIL_SERVICE_CHOICES, which the page
- * passes): all but the SMTP server, which the server takes from story 1.18's build 2 and the page offers
- * from its build 6.
- */
-export const offeredEmailServices = (choices) => choices.filter((choice) => choice !== 'smtp');
+/** The saved password's state (story 1.18, D-7): no characters of it. */
+export function savedPasswordText(savedByName, dateTime) {
+  return `A password is saved, saved by ${savedByName} on ${dateTime}.`;
+}
 
 /** Each group's fields as the saves name them in an `invalid_input` refusal (D-13). */
 export const GROUP_FIELDS = {
   installation: ['installationName', 'publicAddress'],
   signIn: ['sessionIdleMinutes', 'invitationDays', 'requireTwoStep', 'standardUsersCreate'],
   maps: ['googleMapsKey'],
-  email: ['service', 'sender', 'key'],
+  email: ['service', 'host', 'encryption', 'port', 'user', 'password', 'sender', 'key'],
 };
 
 /** The key of each group in the read's reply and in its save's reply. */
 export const GROUP_REPLY_KEYS = { installation: 'installation', signIn: 'signIn', maps: 'maps', email: 'email' };
 
 const DEPLOYMENT_KEY_CODES = new Set(['deployment_key_missing', 'deployment_key_mismatch']);
+/** The Email group's line for either deployment key refusal, in the words of `service`'s secret. */
+const deploymentKeyLine = (service) => (service === 'smtp' ? SETTINGS_MESSAGES.email.smtp : SETTINGS_MESSAGES.email).deploymentKey;
 
 /** The rules this client checks replies against, loaded when a request is sent. */
 const loadSettingsRules = () => import('../../shared/settings.ts');
@@ -251,14 +379,15 @@ export function readOutcome(status, body, schema) {
  *   refusal's message, then the session read;
  * - `{ kind: 'refused', message }`: "Not saved: " and any other known refusal's message
  *   (`deployment_key_missing`, `deployment_key_mismatch`, `updating`, an `invalid_input` on no field
- *   of the group); for the Email group, either deployment key refusal reads the group's own line in
- *   place of the refusal's text, which speaks of two-step verification (story 1.17's wording.md);
+ *   of the group); for the Email group, either deployment key refusal reads the group's own line, for the
+ *   `service` saved to, in place of the refusal's text, which speaks of two-step verification (story 1.17's
+ *   wording.md);
  * - `{ kind: 'noAnswer' }`: a refusal with no known code, `internal_error` (the router answers it
  *   when a committed save's reply fails its schema, as `projectsClient.js` reads it; Kevin,
  *   2026-12-11), or a success that is not the declared reply: it is not known whether the save was
  *   made (D-12, wording.md).
  */
-export function saveOutcome(group, status, body, schema) {
+export function saveOutcome(group, status, body, schema, { service } = {}) {
   if (status >= 200 && status < 300) {
     const parsed = schema.safeParse(body);
     if (!parsed.success) return { kind: 'noAnswer' };
@@ -282,7 +411,7 @@ export function saveOutcome(group, status, body, schema) {
     case 'account_changed':
       return { kind: 'accountChanged', message: notSaved(REFUSALS.account_changed.message) };
     default:
-      if (group === 'email' && DEPLOYMENT_KEY_CODES.has(code)) return { kind: 'refused', message: notSaved(SETTINGS_MESSAGES.email.deploymentKey) };
+      if (group === 'email' && DEPLOYMENT_KEY_CODES.has(code)) return { kind: 'refused', message: notSaved(deploymentKeyLine(service)) };
       return { kind: 'refused', message: notSaved(refusalMessage(error)) };
   }
 }
@@ -290,11 +419,11 @@ export function saveOutcome(group, status, body, schema) {
 /**
  * Maps the test message's reply (story 1.17, spec 2's `settingsEmailTest`), checked against `schema`
  * (`settingsEmailTestReply`):
- * - `{ kind: 'tested', outcome, status, words, recipient, email }`: what the server answered, the group
+ * - `{ kind: 'tested', outcome, status, step, words, recipient, email }`: what the server answered, the group
  *   as stored after it, null only when the object stopped during the send;
  * - `{ kind: 'stale' }`: `settings_changed`, "Not sent: …" with Reload;
  * - `{ kind: 'keyRefused', message }`: either deployment key refusal, "Not sent: " and the group's own
- *   line; the refusal recorded the last failure and its reply holds no group, so the page reads it again;
+ *   line for the saved `service`; the refusal recorded the last failure and its reply holds no group, so the page reads it again;
  * - `{ kind: 'signedOut', message }`, `{ kind: 'adminOnly', message }`, `{ kind: 'accountChanged', message }`
  *   as a save's, with "Not sent: ";
  * - `{ kind: 'refused', message }`: "Not sent: " and any other known refusal's text (`email_off`,
@@ -303,18 +432,18 @@ export function saveOutcome(group, status, body, schema) {
  *   to the object ends there: build 2's note), or a success that is not the declared reply. The message
  *   may have gone.
  */
-export function emailTestOutcome(status, body, schema) {
+export function emailTestOutcome(status, body, schema, { service } = {}) {
   if (status >= 200 && status < 300) {
     const parsed = schema.safeParse(body);
     if (!parsed.success) return { kind: 'noAnswer' };
-    const { outcome, status: serviceStatus, words, recipient, email } = parsed.data;
-    return { kind: 'tested', outcome, status: serviceStatus, words, recipient, email };
+    const { outcome, status: serviceStatus, step, words, recipient, email } = parsed.data;
+    return { kind: 'tested', outcome, status: serviceStatus, step, words, recipient, email };
   }
   const error = errorOf(body);
   const { code } = error;
   if (!isKnownCode(code) || code === 'internal_error') return { kind: 'noAnswer' };
   if (code === 'settings_changed') return { kind: 'stale' };
-  if (DEPLOYMENT_KEY_CODES.has(code)) return { kind: 'keyRefused', message: notSent(SETTINGS_MESSAGES.email.deploymentKey) };
+  if (DEPLOYMENT_KEY_CODES.has(code)) return { kind: 'keyRefused', message: notSent(deploymentKeyLine(service)) };
   if (code === 'not_signed_in' || code === 'access_changed') return { kind: 'signedOut', message: refusalMessage(error) };
   if (code === 'administrator_only') return { kind: 'adminOnly', message: notSent(REFUSALS.administrator_only.message) };
   if (code === 'account_changed') return { kind: 'accountChanged', message: notSent(REFUSALS.account_changed.message) };
@@ -387,27 +516,28 @@ export async function sendSettingsSave(group, input, {
   fetcher = fetch, timeoutMs = SAVE_TIMEOUT_MS, loadHeaders = appHeaders, loadRules = loadSettingsRules,
 } = {}) {
   const rules = loadRules().catch(() => null);
+  const { service } = input;
   const reply = await postJson(fetcher, SAVE_URLS[group], JSON.stringify(input), { timeoutMs, loadHeaders });
   if (reply === POST_NO_ANSWER || reply.bodyUnreadable) return { kind: 'noAnswer' };
   const loaded = await rules;
   if (!loaded) return { kind: 'noAnswer' };
-  return saveOutcome(group, reply.status, reply.body, loaded[REPLY_SCHEMAS[group]]);
+  return saveOutcome(group, reply.status, reply.body, loaded[REPLY_SCHEMAS[group]], { service });
 }
 
 /**
- * Sends the test message (story 1.17, spec 2) with `input` (the page's account and the Email group's
+ * Sends the test message (story 1.17, spec 2) through the saved `service` with `input` (the page's account and the Email group's
  * version as read, nothing else: the recipient is the administrator's stored email) as JSON with the
- * app's header, under one deadline longer than the server's 10 seconds; never sent again, since the
+ * app's header, under one deadline longer than the server's own limits; never sent again, since the
  * message may have gone. Resolves as `emailTestOutcome` does, or `{ kind: 'noAnswer' }` when there was no
  * answer, the body was cut off, or the reply's rules could not be loaded.
  */
 export async function sendEmailTest(input, {
-  fetcher = fetch, timeoutMs = EMAIL_TEST_TIMEOUT_MS, loadHeaders = appHeaders, loadRules = loadSettingsRules,
+  service, fetcher = fetch, timeoutMs = EMAIL_TEST_TIMEOUT_MS, loadHeaders = appHeaders, loadRules = loadSettingsRules,
 } = {}) {
   const rules = loadRules().catch(() => null);
   const reply = await postJson(fetcher, EMAIL_TEST_URL, JSON.stringify(input), { timeoutMs, loadHeaders });
   if (reply === POST_NO_ANSWER || reply.bodyUnreadable) return { kind: 'noAnswer' };
   const loaded = await rules;
   if (!loaded) return { kind: 'noAnswer' };
-  return emailTestOutcome(reply.status, reply.body, loaded.settingsEmailTestReply);
+  return emailTestOutcome(reply.status, reply.body, loaded.settingsEmailTestReply, { service });
 }
