@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import wranglerText from "../deploy/cloudflare/wrangler.jsonc?raw";
 import selfhostText from "../deploy/selfhost/config.capnp?raw";
+import { withAddress, withBinding, withBlock, withCertificate, withoutCertificate } from "./selfhost-network.mjs";
 
 // Allowed platform features only (AD-16): Durable Objects with SQLite, their alarms and
 // web-standard APIs. Neither host configuration may declare D1, Workflows, Queues, scheduled
@@ -85,5 +86,67 @@ describe("host configurations", () => {
     const selfhostDate = selfhostText.match(/compatibilityDate = "([0-9-]+)"/)?.[1];
     expect(typeof cloudflareDate).toBe("string");
     expect(selfhostDate).toBe(cloudflareDate);
+  });
+});
+
+// Story 1.18, spec 5 (D-16): the commented block for a private mail server, which selfhost-email.mjs turns on and
+// uses. Checked with both kinds of line ending, since a checkout on Windows has CR LF.
+describe.each([
+  ["LF", "\n"],
+  ["CR LF", "\r\n"],
+])("the private mail server's block in config.capnp (%s)", (_name, ending) => {
+  const delivered = selfhostText.replace(/\r?\n/g, ending);
+  const lines = (text: string) => text.split(ending);
+  const active = (text: string) => lines(text).filter((line) => !line.trim().startsWith("#"));
+  const NETWORK = /\bnetwork\b|globalOutbound|\ballow\b|\btlsOptions\b|\btrustBrowserCas\b|\btrustedCertificates\b/;
+
+  it("is commented out as delivered: no network is active", () => {
+    expect(active(delivered).filter((line) => NETWORK.test(line))).toEqual([]);
+  });
+
+  it("turned on, adds one network and the line that uses it, and changes nothing else", () => {
+    const before = lines(delivered);
+    const after = lines(withBlock(delivered));
+    expect(after).toHaveLength(before.length);
+    const changed = before.flatMap((line, at) => (line === after[at] ? [] : [at]));
+    // Each changed line only lost its "# ".
+    for (const at of changed) expect(before[at]!.replace("# ", "")).toBe(after[at]);
+    expect(changed.map((at) => after[at]!.trim())).toEqual([
+      '(name = "outgoing", network = (',
+      'allow = ["public", "10.1.2.3/32"],',
+      "tlsOptions = (",
+      "trustBrowserCas = true,",
+      'trustedCertificates = [embed "mail-authority.pem"],',
+      "),",
+      ")),",
+      'globalOutbound = "outgoing",',
+    ]);
+  });
+
+  it("is filled in with one address and one certificate file, and keeps the usual authorities and the public addresses", () => {
+    const filled = withCertificate(withAddress(withBlock(delivered), "127.0.0.1/32"), "own.pem");
+    const code = active(filled).join("\n");
+    expect(code.match(/\ballow = .*/g)).toEqual(['allow = ["public", "127.0.0.1/32"],']);
+    expect(code.match(/\btrustedCertificates = .*/g)).toEqual(['trustedCertificates = [embed "own.pem"],']);
+    expect(code.match(/\btrustBrowserCas = .*/g)).toEqual(["trustBrowserCas = true,"]);
+    const without = withoutCertificate(filled);
+    expect(active(without)).toEqual(active(filled).filter((line) => !line.includes("trustedCertificates")));
+    const bound = withBinding(delivered, '(name = "X", text = "y")');
+    expect(lines(bound).filter((line) => !lines(delivered).includes(line))).toEqual(['    (name = "X", text = "y"),']);
+  });
+
+  it("with a marker or a line of it missing or there twice, throws", () => {
+    const block = lines(delivered).filter((line) => /private mail server, part \d of 2$|^\s*# *(?:allow|trustBrowserCas|trustedCertificates|globalOutbound) = /.test(line));
+    expect(block).toHaveLength(8);
+    for (const line of block) {
+      expect(() => withBlock(delivered.replace(line + ending, "")), `missing: ${line.trim()}`).toThrow(/config\.capnp/);
+      expect(() => withBlock(delivered.replace(line + ending, (line + ending).repeat(2))), `twice: ${line.trim()}`).toThrow(/config\.capnp/);
+    }
+    const on = withBlock(delivered);
+    expect(() => withBlock(on), "already on").toThrow(/without "# "/);
+    for (const change of [(text: string) => withAddress(text, "127.0.0.1/32"), (text: string) => withCertificate(text, "own.pem"), withoutCertificate]) {
+      expect(() => change(delivered)).toThrow(/0 times/);
+      expect(() => change(on + on)).toThrow(/2 times/);
+    }
   });
 });

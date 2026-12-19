@@ -41,6 +41,8 @@ jobs:
         run: npm run test:sites
       - name: Self-hosted smoke test
         run: npm run smoke:selfhost
+      - name: Self-hosted email check
+        run: npm run smoke:selfhost-email
 
   changes:
     # Decides whether the browser tests are needed: `code` is `false` only when every changed file is
