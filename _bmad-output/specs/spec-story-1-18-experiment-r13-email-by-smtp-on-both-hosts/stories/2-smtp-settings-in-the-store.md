@@ -146,3 +146,17 @@ By `bmad-build` (BMAD 6.12.4). Implementation and review fixes by one subagent o
 - Build 6: until then, with `smtp` or an unknown service stored, the page's list has no such choice and by the code shows "Off" (not looked at in a browser), Off cannot be chosen at once, the state line reads "not in use yet", the test button answers `email_off`, and "Saved" names none of the four new changes. `offeredEmailServices` is what to remove.
 
 **Not shown:** anything on a deployed Cloudflare installation; Linux; any sending by SMTP.
+
+## Orchestrator's verdicts (2026-12-19; Claude, accepted on Kevin's instruction)
+
+Checked by reading the report and the whole diff of `f42b572` under `server/`, `shared/` and `src/` line by line; the tests, the two host configurations and the smoke script were read by their list only. The session's checks were not run again (the merged tree equals the tested tree).
+
+- The build: accepted. The password's ciphertext is tied to its host, port and user name; no character of it is stored in clear, answered or logged; a kept password needs the same service, host, port and user name; one new table and no changed one.
+- Question 1 (a password equal to the user name): put to the product owner with the recommendation to refuse it and a proposed line of wording. Postmark's SMTP form is one service that uses one token for both.
+- Question 2 (invisible characters in a user name): ruled, refuse them as the password's rule does, with the existing "User name not valid" text. Build 3 makes the change with its tests. The product owner was told and can overrule it.
+- Question 3 (two route summaries that say every secret's last 4 characters are answered): ruled, correct them so that they say a password is answered without them. A statement of fact about the API, not new page wording. Build 3 makes the change.
+- The server test that timed out once (`invitation-page-text.test.ts`, 5 seconds, while three reviewers ran): taken as load, as on story 1.17; it passed on the next whole run. Not investigated.
+- The review's fixes and rejections: accepted as the log gives them. The fixes were not reviewed a second time.
+- Leftover note 1: to build 3's brief. Note 2: to build 5's brief. Note 3 (the page with SMTP or an unknown service stored, reachable until build 6 only by a direct API call): to build 6's brief.
+- My own note, for the whole-story review: a password is trimmed when saved, so one that really begins or ends with a space cannot be used.
+- Not verified: Cloudflare, Linux and CI; nothing has been sent by SMTP from these settings.
