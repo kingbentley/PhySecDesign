@@ -450,7 +450,7 @@ describe("story 1.17: the Email group's wording (wording.md, Settings, Email gro
   test("the change sentences: the service and the sender in their words, the key saved, replaced or removed", () => {
     // shared/email.ts' EMAIL_SERVICE_NAMES, which the page passes (its text is read here, as it cannot be loaded under `node --test`).
     const source = readFileSync(new URL("../shared/email.ts", import.meta.url), "utf8");
-    assert.match(source, /EMAIL_SERVICE_NAMES: Record<EmailServiceChoice, string> = \{ off: "Off", resend: "Resend", postmark: "Postmark" \}/);
+    for (const name of ['off: "Off"', 'resend: "Resend"', 'postmark: "Postmark"']) assert.ok(source.slice(source.indexOf("EMAIL_SERVICE_NAMES:")).split("};")[0].includes(name), name);
     const names = { off: "Off", resend: "Resend", postmark: "Postmark" };
     assert.equal(emailChangeSentence({ setting: "email_service", from: "off", to: "resend" }, names), "Email service changed from Off to Resend.");
     assert.equal(emailChangeSentence({ setting: "email_service", from: "resend", to: "postmark" }, names), "Email service changed from Resend to Postmark.");

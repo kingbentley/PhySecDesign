@@ -2,7 +2,7 @@ import { env as testEnv } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { describeEntry, marksOf, type ActivityEntry } from "../shared/activity";
-import type { EmailService } from "../shared/email";
+import type { HttpEmailService } from "../shared/email";
 import { REFUSALS, type RefusalCode } from "../shared/refusal";
 import { ROUTE_LIST, ROUTES } from "../shared/routes";
 import { settingsEmailTestReply, type EmailGroup, type SettingsEmailTestReply } from "../shared/settings";
@@ -30,7 +30,7 @@ import { newDeploymentKey } from "./two-step-fixtures";
 const PATH = ROUTES.settingsEmailTest.path;
 const SENDER = "survey@acme.test";
 const HOUR = 3_600_000;
-const ADDRESSES: Record<EmailService, string> = { resend: "https://api.resend.com/emails", postmark: "https://api.postmarkapp.com/email" };
+const ADDRESSES: Record<HttpEmailService, string> = { resend: "https://api.resend.com/emails", postmark: "https://api.postmarkapp.com/email" };
 const SERVICES = ["resend", "postmark"] as const;
 
 const keys: string[] = [];
@@ -110,7 +110,7 @@ function administrator(name: string, personName?: string): Promise<GateBrowser> 
 }
 
 /** The same, with email on at version 2. */
-async function withEmailOn(name: string, service: EmailService = "resend", personName?: string): Promise<{ admin: GateBrowser; key: string }> {
+async function withEmailOn(name: string, service: HttpEmailService = "resend", personName?: string): Promise<{ admin: GateBrowser; key: string }> {
   const admin = await administrator(name, personName);
   const key = madeKey();
   await save(admin, { version: 1, service, sender: SENDER, key });
@@ -145,7 +145,7 @@ const { clock, connect } = REAL_OUTSIDE;
 type Seen = { url: string; init: RequestInit };
 
 /** Sends with a `fetch` that answers `reply` and keeps what it was asked. */
-async function sendSeen(service: EmailService, key: string, reply: () => Response | Promise<Response>, standIn: string | null = null): Promise<{ result: SendResult; seen: Seen[] }> {
+async function sendSeen(service: HttpEmailService, key: string, reply: () => Response | Promise<Response>, standIn: string | null = null): Promise<{ result: SendResult; seen: Seen[] }> {
   const seen: Seen[] = [];
   const fetch: Outside["fetch"] = async (url, init) => {
     seen.push({ url, init });

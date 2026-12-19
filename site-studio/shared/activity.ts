@@ -16,7 +16,7 @@ import {
   type SettingName,
   type SettingValues,
 } from "./settings";
-import { emailSenderValue, emailServiceField } from "./email";
+import { emailSenderValue, emailServiceField, smtpEncryptionField, smtpServerValue, smtpUserValue, storedEmailServiceValue } from "./email";
 
 // The activity log's shared rules and words (story 1.14, spec 1; D-1, D-4, D-6, D-7, D-8, D-10),
 // written once for the server, the Activity page and the CSV export (standing rule 6). The log
@@ -222,12 +222,13 @@ const administrative = z.object({ viaAdministration }).strict();
  * name is bounded as set-up's; an address takes set-up's loose rule, never the strict one, so
  * correcting a stored `http:` address can be logged; the period and the invitation life take their
  * bounds; creation and two-step for everyone (story 1.16, D-11) are flags; the email service is one of
- * its choices and the sender an email address or none (story 1.17, D-15). No secret is ever a
- * `setting_changed`. Every settings entry is made through an administrator-only route, so
+ * its choices and the sender an email address or none (story 1.17, D-15); a mail server's host and port,
+ * encryption and user name take their own rules, or none, and only an earlier service may be `unknown`
+ * (story 1.18, D-14). No secret is ever a `setting_changed`. Every settings entry is made through an administrator-only route, so
  * `viaAdministration` is required (the Administrative change mark).
  */
-const settingChange = <S extends SettingName>(setting: S, value: z.ZodType<SettingValues[S]>) =>
-  z.object({ setting: z.literal(setting), from: value, to: value, viaAdministration: z.literal(true) }).strict();
+const settingChange = <S extends SettingName>(setting: S, value: z.ZodType<SettingValues[S]>, earlier = value) =>
+  z.object({ setting: z.literal(setting), from: earlier, to: value, viaAdministration: z.literal(true) }).strict();
 
 const settingChanged = z.discriminatedUnion("setting", [
   settingChange("installation_name", installationNameValue),
@@ -236,11 +237,14 @@ const settingChanged = z.discriminatedUnion("setting", [
   settingChange("invitation_days", invitationDaysField),
   settingChange("standard_users_create", standardUsersCreateField),
   settingChange("require_two_step", requireTwoStepField),
-  settingChange("email_service", emailServiceField),
+  settingChange("email_service", emailServiceField, storedEmailServiceValue),
   settingChange("email_sender", emailSenderValue),
+  settingChange("email_smtp_server", smtpServerValue.nullable()),
+  settingChange("email_smtp_encryption", smtpEncryptionField.nullable()),
+  settingChange("email_smtp_user", smtpUserValue.nullable()),
 ]);
 
-/** A secret's save, replacement or removal (story 1.15, D-11): nothing of the key, not its last 4 characters. */
+/** A secret's save, replacement or removal (story 1.15, D-11): nothing of the key or password, not a key's last 4 characters. */
 const settingSecretChanged = z.object({ setting: z.enum(SECRET_SETTING_NAMES), change: z.enum(SECRET_CHANGES), viaAdministration: z.literal(true) }).strict();
 
 /** The message limits (story 1.17, D-6, D-15), each with its Detail (`wording.md`). */

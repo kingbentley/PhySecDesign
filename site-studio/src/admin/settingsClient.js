@@ -189,6 +189,13 @@ export function savedKeyText(last4, savedByName, dateTime) {
   return `Saved key ending in ${last4}, saved by ${savedByName} on ${dateTime}.`;
 }
 
+/**
+ * The services the page offers among `choices` (shared/email.ts' EMAIL_SERVICE_CHOICES, which the page
+ * passes): all but the SMTP server, which the server takes from story 1.18's build 2 and the page offers
+ * from its build 6.
+ */
+export const offeredEmailServices = (choices) => choices.filter((choice) => choice !== 'smtp');
+
 /** Each group's fields as the saves name them in an `invalid_input` refusal (D-13). */
 export const GROUP_FIELDS = {
   installation: ['installationName', 'publicAddress'],

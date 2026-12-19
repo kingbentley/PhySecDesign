@@ -107,7 +107,8 @@ describe("the one outgoing socket (story 1.18, D-24)", () => {
 });
 
 describe("the mail servers the tests name (story 1.18, D-17)", () => {
-  const ONLY_HERE = /^(["'])(?:localhost|127\.0\.0\.\d{1,3}|[a-z0-9.:-]+\.(?:invalid|test))\1$/;
+  // `cloudflare` and `selfhost` are the settings read's word for the kind of host (D-15), not a mail server.
+  const ONLY_HERE = /^(["'])(?:cloudflare|selfhost|localhost|127\.0\.0\.\d{1,3}|[a-z0-9.:-]+\.(?:invalid|test))\1$/;
   /**
    * Every value given to `host` in the test files that name SMTP, as written: after `host:`, `"host":` or
    * `host =`. A shorthand `{ host }` has no value to read, so it stands as itself.
