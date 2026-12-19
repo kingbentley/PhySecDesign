@@ -28,7 +28,7 @@ A server you start yourself (`npm run dev`, or `wrangler dev` with `deploy/cloud
 
     node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
 
-Keep the same key for as long as you keep the local state: two-step secrets and the email service's key saved with one key cannot be read with another. The server tests and `npm run smoke:selfhost` make their own key for each run.
+Keep the same key for as long as you keep the local state: two-step secrets and the email service's key saved with one key cannot be read with another. The server tests, `npm run smoke:selfhost` and `npm run smoke:selfhost-email` make their own key for each run.
 
 ## Server build and hosts
 
@@ -55,7 +55,10 @@ Commands:
     npm run build             # dist/client (app), dist/worker (Worker bundle), dist/server and dist/.openai (Sites package)
     npm run test:sites        # the Sites package test, after a build
     npm run smoke:selfhost    # after a build: runs dist/worker under workerd, restarts it, and checks the saved value
+    npm run smoke:selfhost-email    # after a build: email under workerd, through stand-in services and a private mail server on this machine
     npm run test:browser      # builds, then Playwright in desktop Chromium and WebKit with an iPhone profile, with axe
+
+`npm run test:server` and `npm run smoke:selfhost-email` need `openssl`, to make certificates for each run: on the PATH, or on Windows the one that comes with Git.
 
 `npm run test:browser` starts one local server per browser project, each with an empty state folder and a set-up code generated for the run (in the git-ignored `browser-tests/.local/`). Run one project with `npm run test:browser -- --project=chromium`. The browsers come from `npx playwright install chromium webkit`; the versions are pinned to `@playwright/test` 1.63.0.
 
@@ -74,6 +77,36 @@ An installation made before story 1.17 must be created again here too, for the s
 Set the `DEPLOYMENT_KEY` environment variable before `workerd` starts: 32 random bytes as 43 base64url characters, made with the Node command under **Run locally**. Never write it into `config.capnp` or another committed file. Without it, two-step verification and email cannot be turned on. Keep a copy, and give the installation the same key every time it starts: if the key changes, authenticator codes stop working (recovery codes still sign in) and no email can be sent, "Forgot password" included, until the original key is restored. Story 2.23 replaces the variable with a key file kept by the self-hosted server.
 
 Both host configurations declare only the two SQLite Durable Object classes, `ProjectRoom` and `Installation`, and no D1, Workflows, Queues, cron triggers or KV; a server test checks this. Dependency versions are pinned exactly; continuous integration (`.github/workflows/test.yml`) installs from the lock file and runs every command above.
+
+## Email through your own mail server
+
+An installation can send its email through a mail server of your own (SMTP). The connection is always encrypted, in one of two forms:
+
+- **From the start**, usually on port 465.
+- **STARTTLS**, usually on port 587: the connection opens unencrypted, and encryption starts before the user name or password is sent.
+
+In both forms the mail server's certificate must name the server exactly as you enter it. If you enter a name, the certificate must hold that name; if you enter a number such as 10.1.2.3, it must hold that number. There is no way to accept a certificate that fails this check.
+
+**A server on a private network, or a certificate from your own authority (self-hosted only).** As delivered, a self-hosted installation connects only to public addresses and trusts only the usual certificate authorities. `deploy/selfhost/config.capnp` holds a setting that changes this, as comments in two parts, each between a line with `>>>` and a line with `<<<`:
+
+1. Remove the `# ` in front of every line between the markers, in both parts.
+2. Put the number your mail server's name leads to on this machine in place of `10.1.2.3`. Keep the `/32` after it for an IPv4 address, and write `/128` for an IPv6 one: either allows that one address and no other.
+3. Put the file of your authority's certificate (PEM) in place of `mail-authority.pem`. Its path starts from the folder of `config.capnp`. If a usual authority issued the mail server's certificate, delete this line.
+4. Keep the line `trustBrowserCas = true`. Without it the usual authorities are no longer trusted, and the installation's other encrypted connections fail.
+5. Restart `workerd`.
+
+The setting holds for every connection the installation makes, not only for email: each may reach that address, on any port, and trusts that authority.
+
+**A web server in front.** Sending a message can take up to 50 seconds. A web server in front of the installation must wait at least 60 seconds for a reply.
+
+**When the secure connection fails.** The reason is in the log of `workerd`, which it writes to its output:
+
+| The log says | Meaning |
+| --- | --- |
+| `NotValidForName` | The certificate does not name the server as you entered it. Enter the name the certificate holds. |
+| `UnknownIssuer` | The certificate comes from an authority this server does not trust. If it is your organisation's own, put its certificate file in the setting above. |
+
+**On Cloudflare** an installation cannot use a mail server on a private network, one at Cloudflare's own addresses, or port 25, and the setting above does not exist. The reason for a failed secure connection is not shown there, not even in the log. A server whose certificate names another host shows as a connection that closed while the secure connection was being set up.
 
 ## The deployment key on Cloudflare
 

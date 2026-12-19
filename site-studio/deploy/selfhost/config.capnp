@@ -19,6 +19,25 @@ const config :Workerd.Config = (
     (name = "main", worker = .siteStudio),
     (name = "do-storage", disk = (path = "data/do", writable = true)),
     (name = "assets", disk = (path = "dist/client", writable = false)),
+    # A private mail server (story 1.18, D-16; README.md, "Email through your own mail server"). As
+    # delivered, this server reaches public addresses only and trusts only the usual certificate
+    # authorities. To let it use one mail server on your private network:
+    # 1. Remove the "# " in front of every line between the markers, here and in part 2 below.
+    # 2. Put the number your mail server's name leads to on this machine in place of 10.1.2.3. Keep /32
+    #    for an IPv4 address, and write /128 for an IPv6 one: either allows that one address only.
+    # 3. Put the file of your own authority's certificate (PEM) in place of mail-authority.pem; its path
+    #    starts from this file's folder. If a usual authority issued the mail server's certificate,
+    #    delete that line. Keep the line trustBrowserCas = true: without it no usual authority is trusted.
+    # 4. Restart. The setting holds for every outgoing connection, not only for email.
+    # >>> private mail server, part 1 of 2
+    # (name = "outgoing", network = (
+    #   allow = ["public", "10.1.2.3/32"],
+    #   tlsOptions = (
+    #     trustBrowserCas = true,
+    #     trustedCertificates = [embed "mail-authority.pem"],
+    #   ),
+    # )),
+    # <<< private mail server, part 1 of 2
   ],
   sockets = [
     (name = "http", address = "127.0.0.1:8787", http = (), service = "main"),
@@ -43,6 +62,10 @@ const siteStudio :Workerd.Worker = (
     # Settings page's Email group depend on it.
     (name = "HOST_KIND", text = "selfhost"),
   ],
+  # The private mail server's setting, part 2: outgoing connections use the network named above.
+  # >>> private mail server, part 2 of 2
+  # globalOutbound = "outgoing",
+  # <<< private mail server, part 2 of 2
   durableObjectNamespaces = [
     (className = "ProjectRoom", uniqueKey = "site-studio-project-room", enableSql = true),
     (className = "Installation", uniqueKey = "site-studio-installation", enableSql = true),
