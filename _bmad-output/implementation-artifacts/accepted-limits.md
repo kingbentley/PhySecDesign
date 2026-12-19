@@ -1,6 +1,6 @@
-# Known, accepted limits of the proof of concept (stories 1.1 to 1.10, and story 1.16)
+# Known, accepted limits of the proof of concept (stories 1.1 to 1.10, and stories 1.16 and 1.17)
 
-Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no repository file was changed. Story 1.16's section was added on 2026-12-16 from the evidence record of its spec.
+Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no repository file was changed. Story 1.16's section was added on 2026-12-16 from the evidence record of its spec, and story 1.17's on 2026-12-18 from the limits its spec records.
 
 ## How to read this file
 
@@ -20,6 +20,7 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 | `S9` | `_bmad-output\specs\spec-story-1-9-installation-roles-deactivation-and-the-last-administrator\` |
 | `S10` | `_bmad-output\specs\spec-story-1-10-administration-users\` |
 | `S116` | `_bmad-output\specs\spec-story-1-16-require-two-step-verification-for-everyone\` |
+| `S117` | `_bmad-output\specs\spec-story-1-17-optional-email-and-forgotten-passwords\` |
 | `st\` | the `stories\` folder of the story's own spec folder |
 
 **Who ruled.**
@@ -51,10 +52,11 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 | Story 1.9 | 18 |
 | Story 1.10 | 29 |
 | Story 1.16 | 6 |
+| Story 1.17 | 25 |
 | CI, Codacy and housekeeping | 12 |
 | Prototype documents | 3 grouped rows |
 
-About 296 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07; six more with story 1.16's limits). About 45 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
+About 296 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07; six more with story 1.16's limits; 25 more with story 1.17's, about 321 in all). About 45 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
 
 ---
 
@@ -488,6 +490,38 @@ The limits are at `S116\decisions.md` ("Limits recorded"). Limits 1 to 6 were ac
 | 4 | An open set-up-only dialog stays up after the setting is turned off until its next session read; a set-up started in it and not yet confirmed is then dropped silently | | Limit 5; D-9 | S116 `decisions.md` D-9 and limit 5 | Claude/K | None | DW 1449 | high |
 | 5 | An account that signed in while required has lost its pending set-up offer when the setting is turned off; My account still offers set-up | `takeNotices` clears the offer either way. | Limit 6; D-9 | S116 `decisions.md` D-9 and limit 6 | Claude/K | None | DW 1449 | high |
 | 6 | Two-step set-up that is not owed ends no other session, so an administrator who sets up their own two-step in order to turn the setting on keeps sessions opened earlier with the password alone | Someone already signed in with that password keeps full access until that session ends. "Sign out everywhere else" in My account ends such sessions. | Limit 7; D-5, D-19 | S116 `decisions.md` limit 7; `.memlog.md` 2026-12-16 | Kevin, 2026-12-16 | None | Not tracked | high |
+
+## Story 1.17: Optional email and forgotten passwords
+
+The limits are at `S117\decisions.md` ("Limits recorded"), entered here on 2026-12-18 after pull request 34 was merged. Limits 6 and 10 are left out: later stories fix them (stories 2.21 and 2.22, and story 1.19). Row numbers below are this file's; "Ref" gives the number in `decisions.md`. "Ruled" names Kevin where a decision the limit comes from is his own ruling, and Claude/K otherwise, the limits added by build reviews among them. The limit text is as `decisions.md` words it, so the "What and why" column is empty. The DW column was not checked against `deferred-work.md`.
+
+| # | Limit | What and why | Ref | Source | Ruled | Owner | DW | Conf. |
+|---|---|---|---|---|---|---|---|---|
+| 1 | Only Resend and Postmark; a key of neither cannot be used | | Limit 1; D-1 | S117 `decisions.md` limit 1 | Kevin, 2026-12-17 | Story 1.18 for SMTP; another service is a new adapter | Not checked | high |
+| 2 | "Accepted" is the service's word; a bounce or a spam folder is not seen | | Limit 2; D-3 | S117 `decisions.md` limit 2 | Claude/K | None | Not checked | high |
+| 3 | An unconfirmed message, or one cut off by a restart, is not repeated | | Limit 3; D-4 | S117 `decisions.md` limit 3 | Kevin, 2026-12-17 | None | Not checked | high |
+| 4 | A stranger can cause up to 3 messages an hour to a person, and cancel an administrator's link by it | | Limit 4; D-6, D-7 | S117 `decisions.md` limit 4 | Kevin, 2026-12-17 (D-7) | None | Not checked | high |
+| 5 | A stranger with many emails and addresses can use up the 100 messages for an hour, or send more than 200 requests in 2 seconds, so that a real request made then is dropped without a word. The 100 can also tell whether an email has an account, since only an active account's request uses a place: a person with an account of their own who knows about 33 other accounts' emails can fill the hour but for one place, ask for an email, then ask for their own, whose message comes only if that email has no account (widened 2026-12-18, the product owner; fix round, F1) | | Limit 5; D-5, D-6, D-29 | S117 `decisions.md` limit 5 | Kevin, 2026-12-17 and 2026-12-18 | None | Not checked | high |
+| 6 | An administrator can avoid the owner's notice by turning email off before issuing; Activity shows both | | Limit 7; D-8 | S117 `decisions.md` limit 7 | Claude/K | None | Not checked | high |
+| 7 | Whoever runs the email service can read a reset link while it works | | Limit 8; D-17 | S117 `decisions.md` limit 8 | Claude/K | None | Not checked | high |
+| 8 | A person who reads someone's mailbox can reset that person's password; two-step verification still stands | | Limit 9; D-9 | S117 `decisions.md` limit 9 | Claude/K | None | Not checked | high |
+| 9 | An administrator can send one person many invitations or notices, up to the 100 an hour | | Limit 11; D-10 | S117 `decisions.md` limit 11 | Claude/K | None | Not checked | high |
+| 10 | For some minutes after the deployment key is first set, "on its way" can be said when nothing can be sent | | Limit 12; D-12 | S117 `decisions.md` limit 12 | Claude/K | None | Not checked | high |
+| 11 | A typed email stays in storage past 15 minutes while no run of the job happens | | Limit 13; D-5 | S117 `decisions.md` limit 13 | Claude/K | None | Not checked | high |
+| 12 | A signed-in person who watches how long their own reset message takes may learn whether an email asked for just before it has an account. The number of their own messages can tell too: while a known email's message is being sent the job waits, so two requests of their own, timed around it, bring one message instead of two (read from the code, not measured; widened 2026-12-18, the product owner; fix round, F2). A signed-out person who polls the session read may notice the job's later work for an email that has one, since both use the same object; whether the delay can be measured is not known (widened 2026-12-18, the product owner; whole-story review, finding 8) | | Limit 14; D-4, D-5 | S117 `decisions.md` limit 14 | Kevin, 2026-12-18 | None | Not checked | high |
+| 13 | A stolen administrator session can divert later reset links | | Limit 15; D-24 | S117 `decisions.md` limit 15 | Kevin, 2026-12-17 | None | Not checked | high |
+| 14 | The log names a limit at most once an hour for each key | | Limit 16; D-15 | S117 `decisions.md` limit 16 | Claude/K | None | Not checked | high |
+| 15 | A request dropped because something newer overtook it leaves no trace, and the person is not told | | Limit 17; D-26 | S117 `decisions.md` limit 17 | Kevin, 2026-12-17 | None | Not checked | high |
+| 16 | The first test message after a deployment can say "not known" when nothing was sent, if that call itself makes the object stop; pressing again works | | Limit 18; D-4 (review of build 2) | S117 `decisions.md` limit 18 | Claude/K | None | Not checked | high |
+| 17 | Postmark's 200 whose body cannot be read, or is longer than 8 KB, counts as accepted | | Limit 19; D-3 (review of build 2) | S117 `decisions.md` limit 19 | Claude/K | None | Not checked | high |
+| 18 | Joining characters in names (U+200C, U+200D) become spaces in messages, so Persian and some Indic names and joined emoji look slightly wrong | | Limit 20; D-17 (review of build 2) | S117 `decisions.md` limit 20 | Claude/K | None | Not checked | high |
+| 19 | A send cut off by a stop is recorded as not confirmed at the next run's time, so Settings can show that failure although a later message was accepted in between; the next accepted message clears it | | Limit 21; D-4 (review of build 4) | S117 `decisions.md` limit 21 | Claude/K | None | Not checked | high |
+| 20 | A send whose result cannot be stored (a storage fault) loses its Activity entry, and an accepted one does not cancel an earlier administrator's link; one log line says a row failed | | Limit 22; D-4, D-7 (review of build 4) | S117 `decisions.md` limit 22 | Claude/K | None | Not checked | high |
+| 21 | Behind one shared network address (an office, a mobile carrier), 10 "Forgot password" requests in an hour from anyone there drop everyone else's for that hour; each is still told a message is on its way | | Limit 23; D-6 (review of build 5) | S117 `decisions.md` limit 23 | Claude/K | None | Not checked | high |
+| 22 | While the job cannot send (up to 15 minutes), a request typed for an email with no account can reach an account made for that email in those minutes | | Limit 24; D-5, D-12 (review of build 5) | S117 `decisions.md` limit 24 | Claude/K | None | Not checked | high |
+| 23 | An invitation cancelled, accepted or replaced while its "Email it" send is under way still receives the message; its link refuses on opening | | Limit 25; D-10 (review of build 6) | S117 `decisions.md` limit 25 | Claude/K | None | Not checked | high |
+| 24 | An invitation whose email has since become an account's can still be emailed; its link refuses on acceptance | | Limit 26; D-10 (review of build 6) | S117 `decisions.md` limit 26 | Claude/K | None | Not checked | high |
+| 25 | Self-hosted sending was shown once, on 2026-12-18, and is not checked by CI | | Limit 27; Build 10; whole-story review, placement 2 | S117 `decisions.md` limit 27 | Claude/K | Story 1.18, then story 2.24 | Not checked | high |
 
 ## CI, Codacy and housekeeping (not tied to one story)
 

@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-17-optional-email-and-forgotten-passwords
-status: frozen 2026-12-17 on the rulings of D-1 to D-26 (all option (a), D-9 with one change): D-1, D-4, D-7, D-11, D-14, D-16 (with D-22), D-24, D-25 and D-26 Kevin's (2026-12-17), the rest Claude, accepted on Kevin's instruction, 2026-12-17; spec review and check review applied (review-spec.md); D-27 and D-28 added by the builds' reviews and D-29 to D-34 by the whole-story review; builds 1 to 10, the whole-story review (review-whole-story.md) and its fix round are done (2026-12-18)
+status: done (built in specs 1 to 10, with a whole-story review fix round and fix specs 11 and 12, merged into develop by pull request 34 on 2026-12-18 after two pull request rounds); frozen 2026-12-17 on the rulings of D-1 to D-26 (all option (a), D-9 with one change): D-1, D-4, D-7, D-11, D-14, D-16 (with D-22), D-24, D-25 and D-26 Kevin's (2026-12-17), the rest Claude, accepted on Kevin's instruction, 2026-12-17; spec review and check review applied (review-spec.md); D-27 and D-28 added by the builds' reviews and D-29 to D-34 by the whole-story review; builds 1 to 10, the whole-story review (review-whole-story.md) and its fix round are done (2026-12-18)
 companions:
   - acceptance-trace.md
   - brownfield.md
