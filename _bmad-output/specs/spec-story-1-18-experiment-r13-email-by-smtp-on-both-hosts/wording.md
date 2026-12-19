@@ -18,6 +18,7 @@ Every new line. Lines of story 1.17's `wording.md` not named here are unchanged.
 | Password state (D-7 (a)) | A password is saved, saved by ‹name› on ‹date and time›. |
 | Password hint when one is saved and may be kept | Leave this empty to keep the saved password. |
 | Password not valid | Enter a password of 8 to 256 characters. |
+| Password equal to the user name (the product owner's ruling, 2026-12-19; build 3 refuses it, build 6 shows this) | The password cannot be the same as the user name. |
 | Password needed (first save, or another server, port or user name) | Enter the password for this server and user name. |
 | Sender hint, for SMTP | The address messages come from. Your mail server must allow this user to send from it. |
 | Either deployment key refusal, for SMTP, after "Not saved: " or "Not sent: " | this installation's deployment key is missing or does not match, so the password cannot be protected or read. Ask the person who deployed it. |
@@ -107,3 +108,4 @@ Not shown in the app; written by build 5 and read by the orchestrator. It must s
 |---|---|
 | `settings` (amended) | adds: for an SMTP server its host, port, encryption and user name, never the password; and which kind of host the installation runs on |
 | `settingsEmail` (amended) | adds: or an SMTP server's host, port, encryption, user name and password; a saved password is kept only for the same host, port and user name |
+| both (corrected by build 3; Claude, accepted on the product owner's instruction, 2026-12-19) | a saved key is answered with its last 4 characters; a password with who saved it and when, and none of its characters |

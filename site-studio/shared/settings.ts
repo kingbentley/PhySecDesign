@@ -10,10 +10,13 @@ import {
   emailServiceField,
   emailServiceKeyField,
   SMTP_ENCRYPTION_NAMES,
+  SMTP_LIMITS,
+  SMTP_STEPS,
   smtpDetailsValue,
   smtpEncryptionField,
   smtpHostField,
   smtpPasswordField,
+  smtpPasswordIsUser,
   smtpPortField,
   smtpServerValue,
   smtpUserField,
@@ -483,8 +486,9 @@ export type SettingsMapsReply = z.infer<typeof settingsMapsReply>;
  * The Email save's input (story 1.17, spec 1; D-1, D-2, D-13): the page's account, the version the page
  * read, and off alone, or a service with its sender and, unless the saved key is to be kept, its key. A
  * sender or a key sent with off is refused rather than dropped. For `smtp` (story 1.18): the sender, the
- * four details and, unless the saved password is to be kept, the password. A field of another choice is
- * refused. One object, not a union, so the route's declaration sees the `accountId` it binds.
+ * four details and, unless the saved password is to be kept, the password, which cannot be the user name. A
+ * field of another choice is refused. One object, not a union, so the route's declaration sees the
+ * `accountId` it binds.
  */
 export const settingsEmailInput = z
   .object({
@@ -507,7 +511,7 @@ export const settingsEmailInput = z
     if (off !== (value.sender === undefined)) refuse("sender");
     for (const field of ["host", "port", "encryption", "user"] as const) if (smtp === (value[field] === undefined)) refuse(field);
     if ((off || smtp) && value.key !== undefined) refuse("key");
-    if (!smtp && value.password !== undefined) refuse("password");
+    if (value.password !== undefined && (!smtp || (value.user !== undefined && smtpPasswordIsUser(value.password, value.user)))) refuse("password");
   });
 
 /** The most changes one Email save makes: the five values, and the group's two secrets. */
@@ -527,15 +531,18 @@ export type SettingsEmailReply = z.infer<typeof settingsEmailReply>;
 export const settingsEmailTestInput = z.object({ accountId: accountIdField, version: settingsVersionField }).strict();
 
 /**
- * The test message's reply (story 1.17, spec 2; D-3): the outcome; the service's status, null when none was
- * received; the service's own words, cleaned, for a refusal that had some; the administrator's email it
- * went to; and the group as stored after the outcome was recorded. When the installation object stopped
- * during the send, only the outcome (`unconfirmed`) is known and the rest is null.
+ * The test message's reply (story 1.17, spec 2; D-3; story 1.18, D-9): the outcome; the service's status, null
+ * when none was received; where a mail server refused, or which time limit ran out, null for every other
+ * outcome and for the HTTP services; the service's own words, cleaned, for a refusal that had some, null for a
+ * mail server's that came before encryption; the administrator's email it went to; and the group as stored
+ * after the outcome was recorded. When the installation object stopped during the send, only the outcome
+ * (`unconfirmed`) is known and the rest is null.
  */
 export const settingsEmailTestReply = z
   .object({
     outcome: z.enum(EMAIL_SEND_OUTCOMES),
     status: z.number().int().nullable(),
+    step: z.enum([...SMTP_STEPS, ...SMTP_LIMITS]).nullable(),
     words: z.string().refine((value) => characterCount(value) <= EMAIL_SERVICE_WORDS_MAX).nullable(),
     recipient: z.string().nullable(),
     email: emailGroupReply.nullable(),

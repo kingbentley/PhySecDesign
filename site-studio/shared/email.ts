@@ -3,7 +3,8 @@ import { characterCount, emailField, isLightlyValidEmail } from "./setup";
 
 // The Email group's own rules (story 1.17, spec 1; D-1, D-2, D-3; story 1.18, spec 2), written once for the
 // Settings page and the server (standing rule 6): the services with their names, the sender's rule, the
-// key's rule, the rules of an SMTP server's details and password, and the failures Settings may show. The group's input and replies, built from these, stand beside the
+// key's rule, the rules of an SMTP server's details and password, what a send can end as, and the failures
+// Settings may show (story 1.18, spec 3). The group's input and replies, built from these, stand beside the
 // other groups' in `shared/settings.ts`, which imports this file; this file imports nothing from there,
 // so the two never load in a circle. The table and its one writer are in
 // `server/installation/emailStore.ts`.
@@ -109,27 +110,33 @@ export type SmtpEncryption = (typeof SMTP_ENCRYPTIONS)[number];
 export const SMTP_ENCRYPTION_NAMES: Record<SmtpEncryption, string> = { tls: "From the start", starttls: "STARTTLS" };
 export const smtpEncryptionField = z.enum(SMTP_ENCRYPTIONS);
 
-/** A control character, or half of a character, which would be stored as another one. */
-const NOT_IN_A_USER = /[\p{Cc}\p{Cs}]/u;
-const isSmtpUser = (user: string) => user !== "" && user === user.trim() && characterCount(user) <= SMTP_USER_MAX && !NOT_IN_A_USER.test(user);
+/**
+ * Control, formatting and line-separating characters and unpaired surrogates: what the cleaning of a server's
+ * reply changes (`cleaned`, server/email/messages.ts). A password holding one could slip past the search that
+ * hides it (D-7); in a user name nobody would see it.
+ */
+const NOT_VISIBLE = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
+
+const isSmtpUser = (user: string) => user !== "" && user === user.trim() && characterCount(user) <= SMTP_USER_MAX && !NOT_VISIBLE.test(user);
 export const smtpUserField = z
   .string()
   .transform((text) => text.trim())
   .refine(isSmtpUser);
 export const smtpUserValue = z.string().refine(isSmtpUser);
 
-/**
- * The characters that the cleaning of a server's reply changes (`cleaned`, server/email/messages.ts): a
- * password holding one could slip past the search that hides it (D-7).
- */
-const NOT_IN_A_PASSWORD = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
 export const smtpPasswordField = z
   .string()
   .transform((text) => text.trim())
   .refine((password) => {
     const count = characterCount(password);
-    return count >= SMTP_PASSWORD_MIN && count <= SMTP_PASSWORD_MAX && !NOT_IN_A_PASSWORD.test(password);
+    return count >= SMTP_PASSWORD_MIN && count <= SMTP_PASSWORD_MAX && !NOT_VISIBLE.test(password);
   });
+
+/**
+ * Whether a password is its own user name, which no save takes (the product owner, 2026-12-19): a user name
+ * stands in clear in Settings, the backup and Activity.
+ */
+export const smtpPasswordIsUser = (password: string, user: string): boolean => password.trim() === user.trim();
 
 /** The details as stored and answered: never the password. */
 export const smtpDetailsValue = z.object({ host: smtpHostValue, port: smtpPortField, encryption: smtpEncryptionField, user: smtpUserValue }).strict();
@@ -139,19 +146,51 @@ export type SmtpServerDetails = z.infer<typeof smtpDetailsValue>;
 export const smtpServerValue = z.object({ host: smtpHostValue, port: smtpPortField }).strict();
 
 /**
- * Why a message failed, as stored and shown (D-3): the service refused it, with its status; it did not
- * confirm it; or the message could not be prepared, the saved key being unreadable (D-12). Never the
- * service's words, a recipient or any text of a message.
+ * What became of a message (D-3; story 1.18, D-9), for the HTTP services and a mail server alike. `accepted`:
+ * the service took it. `unconfirmed`: it may have gone. Every other: certainly nothing was sent. Those after
+ * `refused` are a mail server's alone: the HTTP services answer only the first three.
+ */
+export const EMAIL_SEND_OUTCOMES = [
+  "accepted",
+  "unconfirmed",
+  "refused",
+  "not_reached",
+  "secure_failed",
+  "no_secure",
+  "sign_in_not_offered",
+  "not_smtp",
+  "connection_lost",
+  "timed_out",
+] as const;
+export type EmailSendOutcome = (typeof EMAIL_SEND_OUTCOMES)[number];
+
+/** Where in the conversation a mail server refused: `data` is its answer to `DATA`, `message` to the message itself. */
+export const SMTP_STEPS = ["greeting", "hello", "sign_in", "sender", "recipient", "data", "message"] as const;
+export type SmtpStep = (typeof SMTP_STEPS)[number];
+
+/** Which limit of the conversation ran out (story 1.18, D-10). */
+export const SMTP_LIMITS = ["connect", "secure", "reply", "whole"] as const;
+export type SmtpLimit = (typeof SMTP_LIMITS)[number];
+
+/**
+ * Why a message failed, as stored and shown (D-3; story 1.18, D-9): the service refused it, with its status and,
+ * only where a mail server did so at the sign-in, `signIn`; a time limit ran out, with which one; another of
+ * the outcomes; or the message could not be prepared, the saved key or password being unreadable (D-12). Never
+ * the service's words, a recipient or any text of a message. A status of 500 or more with `signIn` is the
+ * refusal that stops email (story 1.18, D-25), but one that comes late, after a newer accepted test, is stored
+ * too while email goes on working: a reader must also see that email is not working before it says that email
+ * stopped.
  */
 export const emailFailure = z.discriminatedUnion("outcome", [
-  z.object({ outcome: z.literal("refused"), status: z.number().int().min(100).max(599) }).strict(),
-  z.object({ outcome: z.literal("unconfirmed") }).strict(),
-  z.object({ outcome: z.literal("not_prepared") }).strict(),
+  z.object({ outcome: z.literal("refused"), status: z.number().int().min(100).max(599), signIn: z.literal(true).optional() }).strict(),
+  z.object({ outcome: z.literal("timed_out"), step: z.enum(SMTP_LIMITS) }).strict(),
+  z
+    .object({
+      outcome: z.enum(["unconfirmed", "not_reached", "secure_failed", "no_secure", "sign_in_not_offered", "not_smtp", "connection_lost", "not_prepared"]),
+    })
+    .strict(),
 ]);
 export type EmailFailure = z.infer<typeof emailFailure>;
-
-/** What became of a message handed to the service (D-3). */
-export const EMAIL_SEND_OUTCOMES = ["accepted", "refused", "unconfirmed"] as const;
 
 /** The most characters of the service's own words the test message's reply shows (D-3). */
 export const EMAIL_SERVICE_WORDS_MAX = 200;

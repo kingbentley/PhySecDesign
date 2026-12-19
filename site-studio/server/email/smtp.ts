@@ -1,5 +1,6 @@
 import { connect } from "cloudflare:sockets";
-import { mimeMessage } from "./mime";
+import type { SmtpEncryption, SmtpLimit, SmtpStep } from "../../shared/email";
+import { mimeMessage, toBase64 } from "./mime";
 import type { EmailMessage, Outside } from "./sender";
 
 // One SMTP conversation: one message to one mail server, signed in, over the runtime's socket (story 1.18,
@@ -19,9 +20,6 @@ import type { EmailMessage, Outside } from "./sender";
 //   error text is not read, since it can name the address.
 // - Nothing is logged here; the caller logs the outcome.
 
-/** `tls`: encryption from the start (usually port 465). `starttls`: asked for with STARTTLS (usually 587). */
-export type SmtpEncryption = "tls" | "starttls";
-
 export interface SmtpDetails {
   host: string;
   port: number;
@@ -29,13 +27,6 @@ export interface SmtpDetails {
   user: string;
   password: string;
 }
-
-/** Where in the conversation a refusal came: `data` is the server's answer to `DATA`, `message` to the message itself. */
-export const SMTP_STEPS = ["greeting", "hello", "sign_in", "sender", "recipient", "data", "message"] as const;
-export type SmtpStep = (typeof SMTP_STEPS)[number];
-
-/** Which limit ran out (D-10). */
-export type SmtpLimit = "connect" | "secure" | "reply" | "whole";
 
 /** `later` says that nothing was sent and that another try may pass (D-11). */
 export type SmtpResult =
@@ -47,7 +38,8 @@ export type SmtpResult =
   | { outcome: "refused"; status: number; step: SmtpStep; words: string | null; later: boolean }
   | { outcome: "timed_out"; step: SmtpLimit; later: boolean }
   | { outcome: "not_reached" | "connection_lost"; later: boolean }
-  | { outcome: "secure_failed" | "no_secure" | "sign_in_not_offered" | "not_smtp" | "unconfirmed"; later: false };
+  | { outcome: "unconfirmed"; later: false }
+  | { outcome: "secure_failed" | "no_secure" | "sign_in_not_offered" | "not_smtp"; later: false };
 
 const CONNECT_LIMIT_MS = 10_000;
 const SECURE_LIMIT_MS = 10_000;
@@ -84,7 +76,10 @@ interface Reply {
   lines: string[];
 }
 
-/** A reply at the start of `held`, with the bytes it takes; "more" while it is not whole, "bad" once it cannot be one. */
+/**
+ * A reply at the start of `held`, with the bytes it takes; "more" while it is not whole, "bad" once it cannot be
+ * one. A line may be its number alone, with no text, and is then the reply's last (RFC 5321, section 4.2).
+ */
 function replyIn(held: Uint8Array): { reply: Reply; length: number } | "more" | "bad" {
   const number = held.subarray(0, 3);
   const lines: string[] = [];
@@ -92,17 +87,19 @@ function replyIn(held: Uint8Array): { reply: Reply; length: number } | "more" | 
     // Judged as soon as it is here, so a server that speaks something else is not waited for.
     const head = held.subarray(start, start + 4);
     const valid = head.every((byte, at) => {
-      if (at === 3) return byte === 0x20 || byte === 0x2d;
+      if (at === 3) return byte === 0x20 || byte === 0x2d || byte === 0x0d;
       return byte === number[at] && byte >= (at === 0 ? 0x32 : 0x30) && byte <= (at === 0 ? 0x35 : 0x39);
     });
     if (!valid) return "bad";
+    const alone = head[3] === 0x0d;
+    if (alone && held.length > start + 4 && held[start + 4] !== 0x0a) return "bad";
     const end = held.indexOf(0x0a, start);
     if ((end < 0 ? held.length : end + 1) > REPLY_BYTES_MAX) return "bad";
     if (end < 0) return "more";
-    if (end < start + 5 || held[end - 1] !== 0x0d) return "bad";
+    if (held[end - 1] !== 0x0d) return "bad";
     // A whole line is decoded at once, so no character is split.
-    lines.push(new TextDecoder().decode(held.subarray(start + 4, end - 1)));
-    if (head[3] === 0x20) return { reply: { status: Number(String.fromCharCode(...number)), lines }, length: end + 1 };
+    lines.push(alone ? "" : new TextDecoder().decode(held.subarray(start + 4, end - 1)));
+    if (head[3] !== 0x2d) return { reply: { status: Number(String.fromCharCode(...number)), lines }, length: end + 1 };
     start = end + 1;
   }
 }
@@ -118,10 +115,6 @@ function offersIn(reply: Reply): Map<string, string[]> {
     offers.set(keyword, [...(offers.get(keyword) ?? []), ...words]);
   }
   return offers;
-}
-
-function toBase64(text: string): string {
-  return btoa(Array.from(ENCODER.encode(text), (byte) => String.fromCharCode(byte)).join(""));
 }
 
 /** Leaves a promise that nobody may be waiting for any more without an unhandled rejection. */
@@ -259,11 +252,11 @@ export async function sendBySmtp(details: SmtpDetails, message: EmailMessage, ou
     if (!plain && !mechanisms.includes("LOGIN")) throw new Ended({ outcome: "sign_in_not_offered", later: false });
     signingIn = true;
     if (plain) {
-      await expect("sign_in", `AUTH PLAIN ${toBase64(`\0${user}\0${password}`)}`, [235]);
+      await expect("sign_in", `AUTH PLAIN ${toBase64(ENCODER.encode(`\0${user}\0${password}`))}`, [235]);
     } else {
       await expect("sign_in", "AUTH LOGIN", [334]);
-      await expect("sign_in", toBase64(user), [334]);
-      await expect("sign_in", toBase64(password), [235]);
+      await expect("sign_in", toBase64(ENCODER.encode(user)), [334]);
+      await expect("sign_in", toBase64(ENCODER.encode(password)), [235]);
     }
     signingIn = false;
   }

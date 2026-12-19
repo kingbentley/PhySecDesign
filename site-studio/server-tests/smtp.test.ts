@@ -3,7 +3,9 @@ import { runInDurableObject } from "cloudflare:test";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { mimeMessage } from "../server/email/mime";
 import { REAL_OUTSIDE, type EmailMessage, type Outside } from "../server/email/sender";
-import { sendBySmtp, socketAddress, type SmtpDetails, type SmtpEncryption, type SmtpResult } from "../server/email/smtp";
+import type { SmtpEncryption } from "../shared/email";
+import { sendBySmtp, socketAddress, type SmtpDetails, type SmtpResult } from "../server/email/smtp";
+import { behaviour, control, listen, receivedBy, release, sessionsOf, until, type Rule, type Rules } from "./smtp-helpers";
 
 // One SMTP conversation (story 1.18, build 1b; D-4 to D-6, D-9 to D-12). Owns criteria 7, 8 and 11. Every
 // conversation is with the throwaway mail server on this machine (smtp-stand-in.mjs), over the runtime's
@@ -23,59 +25,15 @@ const UNCONFIRMED: SmtpResult = { outcome: "unconfirmed", later: false };
 const NOT_SMTP: SmtpResult = { outcome: "not_smtp", later: false };
 const SECURE_FAILED: SmtpResult = { outcome: "secure_failed", later: false };
 
-// The throwaway server's control.
-
-interface Rule {
-  reply?: string;
-  base64?: string;
-  bytewise?: boolean;
-  close?: boolean;
-  reset?: boolean;
-  hang?: boolean;
-  hold?: boolean;
-  more?: string;
-}
-type Rules = Record<string, Rule>;
-interface Session {
-  plain: string;
-  secure: string;
-  waiting: string | null;
-  closed: boolean;
-}
-interface Received {
-  encrypted: boolean;
-  signIn: { mechanism: string; user: string; password: string } | null;
-  from: string;
-  data: string;
-}
-
-async function control<T>(path: string, body?: unknown): Promise<T> {
-  const response = await fetch(`${env.SMTP_STAND_IN.control}/control/${path}`, body === undefined ? {} : { method: "POST", body: JSON.stringify(body) });
-  const text = await response.text();
-  if (response.status !== 200) throw new Error(`The mail server's control answered ${response.status}.`);
-  return JSON.parse(text) as T;
-}
+// The throwaway server's control is in smtp-helpers.ts.
 
 let ports: number[] = [];
 
 /** A listener of this test's own, with what it does at each step. */
 async function listener(form: SmtpEncryption, rules: Rules = {}, certificate = "good"): Promise<number> {
-  const port = await control<number>("listener", { form, rules, certificate });
+  const port = await listen(form, rules, certificate);
   ports.push(port);
   return port;
-}
-
-const behaviour = (recipient: string, rules: Rules) => control("behaviour", { recipient, rules });
-const release = (port: number) => control("release", { port });
-const sessionsOf = (port: number) => control<Session[]>(`sessions?port=${port}`);
-const receivedBy = (recipient: string) => control<Received[]>(`messages?recipient=${encodeURIComponent(recipient)}`);
-
-async function until(what: string, check: () => boolean | Promise<boolean>): Promise<void> {
-  const deadline = Date.now() + 10_000;
-  while (!(await check())) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting until ${what}.`);
-    await new Promise((next) => setTimeout(next, 10));
-  }
 }
 
 const COMMANDS = ["EHLO", "STARTTLS", "AUTH", "MAIL", "RCPT", "DATA", "QUIT"];
@@ -546,6 +504,14 @@ describe("Odd replies", () => {
     expect(result).toMatchObject({ outcome: "refused", words: "é€\n😀" });
   });
 
+  it.each(FORMS)("%s: a number alone is a whole reply with an empty text, also as the last line of several and one byte at a time", async (form) => {
+    const rules: Rules = { mail: { reply: "250\r\n" }, rcpt: { reply: "250-one\r\n250\r\n" }, data: { reply: "354\r\n" }, message: { reply: "250\r\n", bytewise: true } };
+    expect((await sendTo(form, rules)).result).toEqual(ACCEPTED);
+    const refused = (words: string) => ({ outcome: "refused", status: 550, step: "sender", words, later: false });
+    expect((await sendTo(form, { mail: { reply: "550\r\n", bytewise: true } })).result).toEqual(refused(""));
+    expect((await sendTo(form, { mail: { reply: "550-no\r\n550\r\n" } })).result).toEqual(refused("no\n"));
+  });
+
   it("8 KB is read, one byte more is not", async () => {
     expect([replyOf(250, 8192).length, replyOf(250, 8193).length]).toEqual([8192, 8193]);
     expect((await sendTo("tls", { mail: { reply: replyOf(250, 8192) } })).result).toEqual(ACCEPTED);
@@ -561,7 +527,10 @@ describe("Odd replies", () => {
     ["a number over 599", { reply: "600 ok\r\n" }],
     ["another number from 200 to 399", { reply: "252 ok\r\n" }],
     ["lines with different numbers", { reply: "250-ok\r\n550 no\r\n" }],
-    ["a number alone", { reply: "250\r\n" }],
+    ["a number and a CR without its LF", { reply: "250\rok\r\n" }],
+    ["a number and a CR without its LF, judged before a line ends", { reply: "250\ro" }],
+    ["a number and LF alone", { reply: "250\n" }],
+    ["lines with different numbers, the last one alone", { reply: "250-ok\r\n550\r\n" }],
     ["a line ended by LF alone", { reply: "250 ok\n" }],
     ["more than one reply", { reply: "250 ok\r\n250 ok\r\n" }],
     ["the start of another reply", { reply: "250 ok\r\n2" }],

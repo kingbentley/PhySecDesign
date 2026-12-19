@@ -6,7 +6,8 @@
 // - `POST /control/behaviour` `{ recipient, rules }` sets what happens to a message for that recipient, from
 //   `RCPT TO` on. What comes before the recipient is known belongs to a listener: `POST /control/listener`
 //   `{ form, certificate, address, rules }` starts one more and answers its port (null when this machine
-//   does not have that address).
+//   does not have that address). `POST /control/rules` `{ port, rules }` replaces a listener's rules, from its
+//   next step on.
 // - `rules` is by step: greeting, ehlo (before encryption), starttls, secure (encryption), ehloSecure, auth,
 //   user, password (the last two for AUTH LOGIN), mail, rcpt, data, body (the message's first bytes), message.
 //   A rule: `reply` (text) or `base64` in place of the usual answer, `bytewise` to write it one byte at a
@@ -104,6 +105,8 @@ export default async function setup() {
   const behaviours = new Map();
   const messages = new Map();
   const sessions = new Map();
+  /** By port: each listener, for its rules. */
+  const listeners = new Map();
 
   async function serve(listener, raw) {
     const session = { plain: "", secure: "", waiting: null, closed: false, release: () => {} };
@@ -252,6 +255,7 @@ export default async function setup() {
     const server = createServer((raw) => void serve(listener, raw));
     listener.port = await listen(server, port, address);
     sessions.set(listener.port, []);
+    listeners.set(listener.port, listener);
     servers.push(server);
     return listener.port;
   }
@@ -269,7 +273,8 @@ export default async function setup() {
         throw error;
       });
     }
-    if (url.pathname === "/control/behaviour") behaviours.set(body.recipient, body.rules);
+    if (url.pathname === "/control/rules") listeners.get(body.port).rules = body.rules;
+    else if (url.pathname === "/control/behaviour") behaviours.set(body.recipient, body.rules);
     else if (url.pathname === "/control/release") for (const session of sessions.get(body.port) ?? []) session.release();
     else throw new Error("No such control.");
     return {};

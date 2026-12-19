@@ -200,6 +200,12 @@ Each item keeps the kind it was put forward as:
       - Cons: one wrong refusal by the provider stops email until an administrator acts, and nobody is told except on the Settings page.
     - (b) Leave it, as a limit. Pros: 1.17's rule unchanged. Cons: the above.
 
+## Rulings made during the builds
+
+- **2026-12-19, the product owner** (adds to D-6 and D-7; build 3): a password equal to its user name is refused, compared after trimming. Some mail services take one token as both, and a user name stands in clear in Settings, the backup and Activity. The line is in `wording.md`.
+- **2026-12-19, Claude, accepted on the product owner's instruction** (build 3): a user name holding invisible characters (format characters, line and paragraph separators) is refused, as the password's rule does, with the text for a user name that is not valid.
+- **2026-12-19, Claude, accepted on the product owner's instruction** (build 3): the route summaries of `settings` and `settingsEmail` say that a password is answered with who saved it and when and none of its characters (`wording.md`).
+
 ## Limits recorded
 
 | # | Limit | From | Fixed by |

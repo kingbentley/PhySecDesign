@@ -677,7 +677,8 @@ export const HANDLERS: RouteHandlers = {
   // finds the live invitation and puts its link in the message; the Worker's key goes only in the input
   // (story 1.5, D-22). The object counts and sends the message during the call, so the call is never
   // repeated: when the object stops meanwhile the message may have gone, and only that is answered. The
-  // reply is the outcome, the status and the invited email, never the service's words or the link.
+  // reply is the outcome, the status and the invited email, never the service's words, a mail server's step or
+  // the link. Nothing here limits the wait, as for the test message.
   async invitationEmail(input, env, context) {
     if (!isWellFormedInvitationSecret(input.secret)) return refused("invitation_unusable");
     const { namespace, id } = installation(env);
@@ -1444,7 +1445,8 @@ export const HANDLERS: RouteHandlers = {
   // The test message (story 1.17, spec 2; D-3, D-4, D-12): the router has already checked the origin, the
   // app's header and the input, and recorded the use. The Worker's key goes only in the input (story 1.5,
   // D-22). The object counts and sends the message during the call, so the call is never repeated: when
-  // the object stops meanwhile the message may have gone, and only that is answered.
+  // the object stops meanwhile the message may have gone, and only that is answered. Nothing here limits the
+  // wait: a mail server may take 50 seconds (story 1.18, D-10).
   async settingsEmailTest(input, env, context) {
     const { namespace, id } = installation(env);
     const tested = await callObject<SettingsEmailTestReply>(
@@ -1452,11 +1454,11 @@ export const HANDLERS: RouteHandlers = {
       id,
       "settingsEmailTest",
       { gate: context.gate, version: input.version, ...deploymentKeyInput(env) },
-      { stopped: { outcome: "unconfirmed", status: null, words: null, recipient: null, email: null } },
+      { stopped: { outcome: "unconfirmed", status: null, step: null, words: null, recipient: null, email: null } },
     );
     if (!tested.ok) return tested;
-    const { outcome, status, words, recipient, email } = tested.value;
-    return { ok: true, value: { outcome, status, words, recipient, email } };
+    const { outcome, status, step, words, recipient, email } = tested.value;
+    return { ok: true, value: { outcome, status, step, words, recipient, email } };
   },
 
   // The public key-state read (D-18 as ruled): read-only, so retried once after a bare reset.

@@ -692,7 +692,7 @@ test("Refusals answered by the test: either deployment key refusal reads the Ema
   // After a stop the reply holds the outcome alone (build 2's note): the line, and the group read again.
   const stopped = { ...stored, email: { ...stored.email, lastFailure: { at: new Date().toISOString(), failure: { outcome: "unconfirmed" } } } };
   const readsAfterStop = watchRequests(page, SETTINGS_READ, "GET");
-  await page.route(isPath(EMAIL_TEST), (route) => route.fulfill(jsonReply({ outcome: "unconfirmed", status: null, words: null, recipient: null, email: null })));
+  await page.route(isPath(EMAIL_TEST), (route) => route.fulfill(jsonReply({ outcome: "unconfirmed", status: null, step: null, words: null, recipient: null, email: null })));
   await page.route(isPath(SETTINGS_READ), (route) => route.fulfill(jsonReply(stopped)));
   await testButton(page).click();
   await expect(statusOf(page)).toHaveText(UNCONFIRMED);
@@ -799,7 +799,7 @@ const olderThanTheTest = (stored) => ({
 });
 /** A test's accepted reply over `stored`, sent to `recipient`: email is working since. */
 const acceptedReply = (stored, recipient) => ({
-  outcome: "accepted", status: 200, words: null, recipient,
+  outcome: "accepted", status: 200, step: null, words: null, recipient,
   email: { ...stored.email, working: true, lastAcceptedAt: new Date().toISOString(), lastFailure: null },
 });
 
@@ -838,7 +838,7 @@ test("A read older than a later test (pull request 34, round 1), answered by the
   await openSettings(page, testInfo);
   await expect(testButton(page)).toHaveText(TEST);
   let held = await holdSettingsReads(page, olderThanTheTest(stored), replies);
-  const noGroup = jsonReply({ outcome: "unconfirmed", status: null, words: null, recipient: null, email: null });
+  const noGroup = jsonReply({ outcome: "unconfirmed", status: null, step: null, words: null, recipient: null, email: null });
   const refused = (code) => jsonReply({ error: { code, message: REFUSALS[code].message } }, REFUSALS[code].status);
   const answers = [noGroup, jsonReply(acceptedReply(stored, owner.email)), noGroup, refused("deployment_key_mismatch"), noGroup, refused("email_limit")];
   await page.route(isPath(EMAIL_TEST), (route) => route.fulfill(answers.shift()));

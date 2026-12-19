@@ -68,11 +68,11 @@ describe("the mail server's rules (story 1.18, D-3, D-6, D-7)", () => {
     for (const encryption of ["", "none", "TLS", null]) assert.equal(ok(email.smtpEncryptionField, encryption), false);
   });
 
-  it("takes a user name of 1 to 256 characters after trimming, with no control character or lone surrogate", () => {
+  it("takes a user name of 1 to 256 characters after trimming, with no control, invisible or line-separating character or lone surrogate", () => {
     assert.equal(email.smtpUserField.parse("  a b\u00FC "), "a b\u00FC");
     for (const user of ["u", "u".repeat(256), "\u{1F600}".repeat(256)]) assert.equal(ok(email.smtpUserField, user), true);
-    for (const user of ["", "  ", "u".repeat(257), "a\nb", "a\u0000b", "a\u0085b", "a\uD800b"]) assert.equal(ok(email.smtpUserField, user), false, JSON.stringify(user));
-    assert.equal(ok(email.smtpUserValue, " u"), false);
+    for (const user of ["", "  ", "u".repeat(257), "a\nb", "a\u0000b", "a\u0085b", "a\uD800b", "a\u200Db", "a\u00ADb", "a\u202Eb", "a\u2028b", "a\u2029b"]) assert.equal(ok(email.smtpUserField, user), false, JSON.stringify(user));
+    for (const user of [" u", "a\u200Bb"]) assert.equal(ok(email.smtpUserValue, user), false, JSON.stringify(user));
   });
 
   it("takes a password of 8 to 256 characters after trimming, with none a reply's cleaning would change", () => {
@@ -82,6 +82,45 @@ describe("the mail server's rules (story 1.18, D-3, D-6, D-7)", () => {
     for (const password of ["p".repeat(8), "p".repeat(256), "\u{1F600}".repeat(256)]) assert.equal(ok(email.smtpPasswordField, password), true);
     assert.equal(ok(email.smtpPasswordField, "p".repeat(257)), false);
     for (const inside of ["\n", "\u0000", "\u200D", "\u00AD", "\u2028", "\u2029", "\uDC00"]) assert.equal(ok(email.smtpPasswordField, `pppp${inside}pppp`), false, JSON.stringify(inside));
+  });
+});
+
+describe("what a send can end as (story 1.18, spec 3; D-9, D-10)", () => {
+  const { last4: _last4, ...password } = { last4: "", savedAt: "2026-12-17T09:00:00.000Z", savedByName: "Dana Admin" };
+  const group = { version: 2, service: "smtp", sender: "survey@acme.test", key: null, smtp: { host: "mail.example.test", port: 465, encryption: "tls", user: "mailer" }, password, working: false, lastAcceptedAt: null };
+  const NOTHING = ["not_reached", "secure_failed", "no_secure", "sign_in_not_offered", "not_smtp", "connection_lost"];
+
+  it("is one list, and the steps and limits are two", () => {
+    assert.deepEqual([...email.EMAIL_SEND_OUTCOMES].sort(), ["accepted", "refused", "unconfirmed", "timed_out", ...NOTHING].sort());
+    assert.deepEqual([...email.SMTP_STEPS], ["greeting", "hello", "sign_in", "sender", "recipient", "data", "message"]);
+    assert.deepEqual([...email.SMTP_LIMITS], ["connect", "secure", "reply", "whole"]);
+  });
+
+  it("is stored as the outcome, a refusal's number and whether it was the sign-in, or the limit that ran out, and no words", () => {
+    const taken = (failure) => ok(email.emailFailure, failure);
+    for (const outcome of NOTHING) {
+      assert.equal(taken({ outcome }), true, outcome);
+      assert.equal(taken({ outcome, status: 535 }), false, outcome);
+      assert.equal(taken({ outcome, words: "x" }), false, outcome);
+    }
+    for (const step of email.SMTP_LIMITS) assert.equal(taken({ outcome: "timed_out", step }), true, step);
+    assert.deepEqual([taken({ outcome: "timed_out" }), taken({ outcome: "timed_out", step: "sign_in" })], [false, false]);
+    assert.deepEqual([taken({ outcome: "refused", status: 535, signIn: true }), taken({ outcome: "refused", status: 550 })], [true, true]);
+    assert.deepEqual([taken({ outcome: "refused", status: 535, signIn: false }), taken({ outcome: "refused", status: 535, step: "sign_in" })], [false, false]);
+  });
+
+  it("is answered by the test with its step, and by an invitation as the outcome and number alone", async () => {
+    const { invitationEmailReply } = await import("../shared/invitation.ts");
+    const reply = { outcome: "refused", status: 550, step: "recipient", words: "no such person", recipient: "ann@example.test", email: { ...group, lastFailure: null } };
+    const test = (over) => ok(settings.settingsEmailTestReply, { ...reply, ...over });
+    assert.equal(test({}), true);
+    for (const step of [...email.SMTP_STEPS, ...email.SMTP_LIMITS, null]) assert.equal(test({ step }), true, String(step));
+    assert.deepEqual([test({ step: "later" }), test({ step: undefined })], [false, false]);
+    for (const outcome of email.EMAIL_SEND_OUTCOMES) {
+      assert.equal(test({ outcome }), true, outcome);
+      assert.equal(ok(invitationEmailReply, { outcome, status: null, recipient: "ann@example.test" }), true, outcome);
+    }
+    assert.equal(ok(invitationEmailReply, { outcome: "refused", status: 550, step: "recipient", recipient: "ann@example.test" }), false);
   });
 });
 
@@ -144,6 +183,9 @@ describe("the save's input (D-13)", () => {
       const { [name]: _left, ...rest } = smtp;
       assert.equal(field(settings.settingsEmailInput, rest), name);
     }
+    // The password cannot be the user name (the product owner, 2026-12-19), compared after trimming.
+    assert.equal(field(settings.settingsEmailInput, { ...smtp, user: " mailer-one", password: "mailer-one " }), "password");
+    for (const password of ["Mailer-one", "mailer-one1"]) assert.equal(ok(settings.settingsEmailInput, { ...smtp, user: "mailer-one", password }), true);
     for (const [name, value] of [["host", "mail.example.test"], ["port", 465], ["encryption", "tls"], ["user", "mailer"], ["password", shape(8)]]) {
       assert.equal(field(settings.settingsEmailInput, { ...on, [name]: value }), name, `${name} for Resend`);
       assert.equal(field(settings.settingsEmailInput, { ...base, service: "off", [name]: value }), name, `${name} with off`);
@@ -215,7 +257,7 @@ describe("the words and the refusal (wording.md)", () => {
   it("has the route's summary, word for word", () => {
     assert.equal(
       ROUTES.settingsEmail.summary,
-      "Saves the email service, its sender address and key, or an SMTP server's host, port, encryption, user name and password, or turns email off, given the group's version; a saved password is kept only for the same host, port and user name; stores the key encrypted and answers only its last 4 characters and what changed.",
+      "Saves the email service, its sender address and key, or an SMTP server's host, port, encryption, user name and password, or turns email off, given the group's version; a saved password is kept only for the same host, port and user name; stores the key or password encrypted, and answers what changed and, of a saved key, its last 4 characters, or of a saved password who saved it and when and none of its characters.",
     );
   });
 });

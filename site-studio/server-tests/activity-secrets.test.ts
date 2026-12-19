@@ -53,6 +53,7 @@ import {
   turnedOnByRoutes,
   type Installed,
 } from "./signin-helpers";
+import { listen, setRules } from "./smtp-helpers";
 import { wrongCodeLive } from "./totp-codes";
 
 // No entry holds a password, token, code or link (story 1.14, spec 3c; D-1, D-15). Owns criterion 11.
@@ -176,7 +177,7 @@ const NO_SECRET_TABLES: Record<string, string> = {
   // Story 1.17 (spec 1, D-19): the key is a row of `settings_secrets`; the last failure is an outcome and a status (D-3).
   // Story 1.18 (spec 2, D-13): the password is a row of `settings_secrets`.
   [EMAIL_SMTP_TABLE]: "the mail server's host, port, encryption and user name, which entries name by design",
-  [EMAIL_SETTINGS_TABLE]: "the email service, the sender address, the group's version, times, and the last failure's outcome and status",
+  [EMAIL_SETTINGS_TABLE]: "the email service, the sender address, the group's version, times, and the last failure's outcome, status and step",
   // Story 1.17 (spec 2, D-6): what was counted, never a message, a recipient or a key.
   [EMAIL_SENDS_TABLE]: "the time, the kind and the account id of each message counted",
   [EMAIL_LIMIT_NOTES_TABLE]: "which message limit was last logged, and when",
@@ -595,15 +596,19 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
     }
     expect(emailChanges).toEqual(["saved", "replaced", "removed", "saved"]);
 
-    // 8c2. A mail server's password saved, replaced and removed (story 1.18, spec 2), then the service key
+    // 8c2. A mail server's password saved, sent with, replaced and removed (story 1.18, specs 2 and 3), then the service key
     //      saved again for the flows after it.
     const passwordChanges: string[] = [];
     const lastKey = madeMapsKey();
     await search.addWithHash("email service key", lastKey);
     search.add("last 4 characters of email service key", lastKey.slice(-4));
-    const smtp = { service: "smtp", sender: "survey@acme.test", host: "mail.acme.test", port: 465, encryption: "tls", user: "mailer" };
+    const mailPort = await listen("tls");
+    const smtp = { service: "smtp", sender: "survey@acme.test", host: "localhost", port: mailPort, encryption: "tls", user: "mailer" };
     const passwords = [madePassword(), madePassword()];
-    for (const password of passwords) await search.addPassword("mail server password", password);
+    for (const password of passwords) {
+      await search.addPassword("mail server password", password);
+      for (const sentAs of [password, `\0${smtp.user}\0${password}`]) await search.addWithHash("mail server password as sent", btoa(sentAs));
+    }
     for (const values of [...passwords.map((password) => ({ ...smtp, password })), { service: "resend", sender: "survey@acme.test", key: lastKey }]) {
       const smtpSaved = await sent(search, "Mail server save", post(env, ROUTES.settingsEmail.path, { accountId: danaId, version: emailVersion, ...values }, { cookies: dana }));
       const reply = (await smtpSaved.json()) as { email: { version: number }; changes: { setting: string; change?: string }[] };
@@ -614,6 +619,15 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
           state.storage.sql.exec<{ ciphertext: string }>(`SELECT ciphertext FROM ${SETTINGS_SECRETS_TABLE} WHERE name = 'email_smtp_password'`).one().ciphertext,
         );
         search.add("mail server password ciphertext", ciphertext);
+        // A test message refused with the password in the reply, one accepted, then the sign-in refused later,
+        // which stops email (story 1.18, spec 3).
+        const { password } = values as { password: string };
+        const reply = `no ${password}, ${btoa(password)}, ${btoa(`\0${smtp.user}\0${password}`)}`;
+        for (const [rules, outcome] of [[{ auth: { reply: `454 ${reply}\r\n` } }, "refused"], [{}, "accepted"], [{ auth: { reply: `535 ${reply}\r\n` } }, "refused"]] as const) {
+          await setRules(mailPort, rules);
+          const tested = await sent(search, "Test message by SMTP", post(env, ROUTES.settingsEmailTest.path, { accountId: danaId, version: emailVersion }, { cookies: dana }));
+          expect(((await tested.json()) as { outcome: string }).outcome).toBe(outcome);
+        }
       }
     }
     expect(passwordChanges).toEqual(["saved", "replaced", "removed"]);
@@ -761,6 +775,7 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
       "mail server password",
       "first 12 characters of mail server password",
       "mail server password ciphertext",
+      "mail server password as sent",
       "typed email with no account",
       "emailed reset link",
       "emailed reset secret",
