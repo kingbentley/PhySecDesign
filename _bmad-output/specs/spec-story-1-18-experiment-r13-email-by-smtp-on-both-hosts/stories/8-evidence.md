@@ -131,3 +131,16 @@ By `bmad-build` (BMAD 6.12.4), rendered from the main checkout's `_bmad`. Writte
 **Ruled by the product owner, 2026-12-19:** the README paragraph, changed in one place since it was first written into this spec (E7), is approved as written. So it does not say what must be in place first (B5, R21).
 
 **Not shown:** `evidence.md`, "What is not shown".
+
+## Orchestrator's verdicts (2026-12-19; Claude, accepted on the product owner's instruction)
+
+Checked: the session's report, the whole of `evidence.md`, and the README change, whose labels were compared with the page's. The cited tests were not opened again here; a reviewer of the session read each. The session's checks were not run again: the merged tree equals the tree it tested (commit `f067975`), and no code changed.
+
+- **Evidence:** accepted. All 19 criteria have a result; criterion 18 rests on the second server run.
+- **The failed server test** (`email-smtp-send.test.ts`, "tls: Later: …", a lost connection of the test's own control call): not a product fault. `control` in `server-tests/smtp-helpers.ts` gets a second try where repeating is safe, as story 1.17's helper has, with the fixes of the whole-story review and before the pull request.
+- **The README paragraph** "Setting it up on the Settings page" and the question of a sentence on what must be in place first: visible wording, put to the product owner. Row 4 of `evidence.md` calls the paragraph approved; that holds only once the product owner has answered.
+- **CI:** the step "Self-hosted email check" and the browser jobs with `openssl` are unseen until the pull request exists; read then.
+- **Rejected findings** B6, E6 and B13: accepted as rejected.
+- **The closing lines** for `deferred-work.md`, `accepted-limits.md` and the architecture are entered when the story is done, not before.
+- **Fixes after the review had no second review.** Carried to the whole-story review.
+- **Not verified:** Linux and CI; Safari; other mail providers; a private mail server on another machine; the job by SMTP across a real deployment; `style-capture.spec.mjs`.
