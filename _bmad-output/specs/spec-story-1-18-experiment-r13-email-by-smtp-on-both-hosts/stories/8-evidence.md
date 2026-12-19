@@ -74,7 +74,7 @@ Review of 2026-12-19 by the workflow's three layers and, as story 1.17's build 1
 | B4 | The new README paragraph's approval is not recorded | medium | True | patch |
 | E7 | "For any other change, leave it empty" is wrong after a change of service and back, which deletes the password | medium | D-8; `emailStore.ts` | patch: "to change only the encryption or the sender address" |
 | E6 | The paragraph does not say that a refused sign-in stops email | low | The page says so itself | rejected: the paragraph is to be short |
-| B5, R21 | It does not say that the deployment key, and a public https address when email is turned on, are needed | medium | True (`emailStore.ts`, `email_needs_https`); the page refuses with the reason | not added: a question for the product owner |
+| B5, R21 | It does not say that the deployment key, and a public https address when email is turned on, are needed | medium | True (`emailStore.ts`, `email_needs_https`); the page refuses with the reason | not added: the product owner approved the paragraph as written, 2026-12-19 |
 | B6 | It does not tell of Cloudflare's limits | false | The section's last paragraph does | rejected |
 | B7, R14 | Row 8 lacks the page's line and the drop while securing | medium | True | patch |
 | V6, R16 | Row 11 cites the invite panel's 65 seconds, lacks C2, and does not say that one socket is made up | medium | True | patch |
@@ -128,6 +128,6 @@ By `bmad-build` (BMAD 6.12.4), rendered from the main checkout's `_bmad`. Writte
 - **Earlier tests changed:** none. No product code, test or workflow changed.
 - **CI:** nothing in the workflow is plainly wrong, so it is as it was. Every runner image has `openssl`. Neither the step nor the browser jobs have run with this story.
 
-**For the product owner:** the README paragraph, changed in one place since it was written into this spec (E7); and whether it should also say what must be in place first (B5, R21).
+**Ruled by the product owner, 2026-12-19:** the README paragraph, changed in one place since it was first written into this spec (E7), is approved as written. So it does not say what must be in place first (B5, R21).
 
 **Not shown:** `evidence.md`, "What is not shown".
