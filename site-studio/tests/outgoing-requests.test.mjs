@@ -107,16 +107,16 @@ describe("the one outgoing socket (story 1.18, D-24)", () => {
 });
 
 describe("the mail servers the tests name (story 1.18, D-17)", () => {
-  // `cloudflare` and `selfhost` are the settings read's word for the kind of host (D-15), not a mail server.
-  const ONLY_HERE = /^(["'])(?:cloudflare|selfhost|localhost|127\.0\.0\.\d{1,3}|[a-z0-9.:-]+\.(?:invalid|test))\1$/;
+  // `cloudflare`, `selfhost` and null are the settings read's word for the kind of host (D-15), not a mail server.
+  const ONLY_HERE = /^(?:null|(["'])(?:cloudflare|selfhost|localhost|127\.0\.0\.\d{1,3}|[a-z0-9.:-]+\.(?:invalid|test))\1)$/;
   /**
    * Every value given to `host` in the test files that name SMTP, as written: after `host:`, `"host":` or
    * `host =`. A shorthand `{ host }` has no value to read, so it stands as itself.
    */
   const hosts = (sources) => sources.filter(([, text]) => /smtp/i.test(text)).flatMap(([name, text]) => [...text.matchAll(/\bhost["'\]]*\s*(?::|=(?![=>]))\s*([^,;})\r\n]*)|[{,]\s*(host)\s*(?=[,}])/g)].map((use) => [name, (use[1] ?? use[2]).trim()]));
   const elsewhere = (sources) => hosts(sources).filter(([, host]) => !ONLY_HERE.test(host));
-  // This file's own planted values are not read.
-  const TESTS = ["tests", "server-tests", "browser-tests"].flatMap(files).filter(([name]) => name !== "tests/outgoing-requests.test.mjs").map(([name, text]) => [name, code(text)]);
+  // This file's own planted values are not read, nor the state a browser run leaves in the git-ignored browser-tests/.local/.
+  const TESTS = ["tests", "server-tests", "browser-tests"].flatMap(files).filter(([name]) => name !== "tests/outgoing-requests.test.mjs" && !name.startsWith("browser-tests/.local/")).map(([name, text]) => [name, code(text)]);
 
   it("are this machine or a name that cannot exist", () => {
     assert.ok(hosts(TESTS).some(([name]) => name === "server-tests/smtp.test.ts"));

@@ -450,7 +450,7 @@ test("Story 1.21 spec 4, copy: Copy link with a clipboard whose write throws at 
 });
 
 // Story 1.17, spec 9 (D-11; wording.md "Invite panel"; deferred row 1375 for this panel). Email is off on
-// this server here (only email.spec.mjs turns it on, and puts it off after each test): the panel offers no
+// this server here (only email.spec.mjs and email-smtp.spec.mjs turn it on, and put it off after each test): the panel offers no
 // "Email it", and copying is as before. The settings read the panel makes when a link is shown is answered
 // by the test for "on but not working yet" and "the read fails". "Email it" itself is in email.spec.mjs.
 

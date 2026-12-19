@@ -4,11 +4,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
-import { adminRecoveryVarsLine, emailStandInVarsLine, removeQuietly, RUN_ID_PATTERN, varsFile, wranglerEnvironment } from "../browser-tests/serve.mjs";
+import { adminRecoveryVarsLine, emailStandInVarsLine, mailAuthorityEnvironment, removeQuietly, RUN_ID_PATTERN, varsFile, wranglerEnvironment } from "../browser-tests/serve.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -153,6 +154,26 @@ describe("browser-tests/serve.mjs", () => {
     assert.deepEqual(out, { PATH: "/usr/bin", MY_EMAIL_STAND_IN: "kept", WRANGLER_SEND_METRICS: "false" });
   });
 
+  // Story 1.18, spec 6 (D-17): the second sign-in server of each project trusts the authority of this run's
+  // mail server, through NODE_EXTRA_CA_CERTS, which Wrangler's local runtime reads.
+  it("gives Wrangler the mail server's authority only when one is named, and refuses a file that is not there (story 1.18, D-17)", () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "site-studio-serve-"));
+    try {
+      const file = path.join(folder, "authority.crt");
+      writeFileSync(file, "PLACEHOLDER");
+      assert.deepEqual(mailAuthorityEnvironment(file), { NODE_EXTRA_CA_CERTS: file });
+      assert.deepEqual(mailAuthorityEnvironment(""), {});
+      for (const missing of [path.join(folder, "none.crt"), folder]) assert.throws(() => mailAuthorityEnvironment(missing), /MAIL_AUTHORITY_FOR_TESTS/);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("gives Wrangler no name of the test certificates or the test mail server, in any case (story 1.18, D-17)", () => {
+    const env = { PATH: "/usr/bin", SITE_STUDIO_TEST_CERTIFICATES: "a", SITE_STUDIO_TEST_CERTIFICATES_MAKER: "b", site_studio_test_smtp_ports: "c", MAIL_AUTHORITY_FOR_TESTS: "d", MY_SITE_STUDIO_TEST: "kept" };
+    assert.deepEqual(wranglerEnvironment(env), { PATH: "/usr/bin", MY_SITE_STUDIO_TEST: "kept", WRANGLER_SEND_METRICS: "false" });
+  });
+
   it("names a vars file for each server and run inside browser-tests/.local/<server>/ (C8)", () => {
     const file = varsFile(root, "chromium", "0123456789abcdef");
     assert.equal(file, path.join(root, "browser-tests", ".local", "chromium", "run-0123456789abcdef.vars"));
@@ -273,6 +294,52 @@ describe("browser-tests/playwright.config.mjs", () => {
     const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], { cwd: root, env, encoding: "utf8", timeout: 120_000, windowsHide: true });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout, "ok");
+  });
+
+  it("makes this run's certificates only as a server starts, so that reading the configuration needs no openssl, and names them to each project's second sign-in server alone (story 1.18, D-17)", () => {
+    const configUrl = new URL("../browser-tests/playwright.config.mjs", import.meta.url).href;
+    // A folder named as made by another process stands for the certificates: none is made here.
+    const folder = mkdtempSync(path.join(tmpdir(), "site-studio-mail-"));
+    const env = { ...process.env, BROWSER_TESTS_RUN_ID: randomBytes(8).toString("hex") };
+    delete env.TEST_WORKER_INDEX;
+    for (const name of Object.keys(env)) if (/^SITE_STUDIO_TEST_/i.test(name)) delete env[name];
+    const script = `
+      const { default: config } = await import(${JSON.stringify(configUrl)});
+      const problems = [];
+      if (process.env.SITE_STUDIO_TEST_CERTIFICATES !== undefined) problems.push("made as the configuration was read");
+      process.env.SITE_STUDIO_TEST_CERTIFICATES = ${JSON.stringify(folder)};
+      for (const server of config.webServer) {
+        const id = server.command.split(" ")[2];
+        const wanted = id.endsWith("-signin-b") ? ${JSON.stringify(path.join(folder, "authority.crt"))} : "";
+        if ({ ...server.env }.MAIL_AUTHORITY_FOR_TESTS !== wanted) problems.push(id);
+      }
+      process.stdout.write(problems.length ? problems.join("; ") : "ok");
+    `;
+    try {
+      const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], { cwd: root, env, encoding: "utf8", timeout: 120_000, windowsHide: true });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout, "ok");
+      assert.equal(existsSync(folder), true, "a process that did not make the folder leaves it");
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("deletes the certificates only in the process that made them (story 1.18, D-17)", () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "site-studio-mail-"));
+    const moduleUrl = new URL("../server-tests/test-certificates.mjs", import.meta.url).href;
+    const script = `const { deleteCertificates } = await import(${JSON.stringify(moduleUrl)}); deleteCertificates();`;
+    const run = (maker) => spawnSync(process.execPath, ["--input-type=module", "-e", `${maker === "own" ? "process.env.SITE_STUDIO_TEST_CERTIFICATES_MAKER = String(process.pid);" : ""}${script}`], {
+      cwd: root, env: { ...process.env, SITE_STUDIO_TEST_CERTIFICATES: folder, SITE_STUDIO_TEST_CERTIFICATES_MAKER: "1" }, encoding: "utf8", timeout: 120_000, windowsHide: true,
+    });
+    try {
+      assert.equal(run("another").status, 0);
+      assert.equal(existsSync(folder), true);
+      assert.equal(run("own").status, 0);
+      assert.equal(existsSync(folder), false);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   it("replaces an inherited run id that is not one, so it never reaches a path the exit hook removes (review layer, round 1)", () => {

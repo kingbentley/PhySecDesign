@@ -1,6 +1,6 @@
 // The browser tests' stand-in email service (story 1.17, spec 7; D-18): a small HTTP server on 127.0.0.1,
 // on the port playwright.config.mjs fixes for each project's second sign-in server (`emailStandInPort`),
-// started and stopped by email.spec.mjs, the one file that turns email on. That server is given this
+// started and stopped by email.spec.mjs, the one file that uses an HTTP service. That server is given this
 // address as `EMAIL_STAND_IN` (serve.mjs), so it sends every message here and nowhere else. Kept out of
 // any *.spec.mjs file, which Playwright would register as tests.
 //

@@ -1,8 +1,7 @@
 // The Email group's shared rules (story 1.17, spec 1; D-1, D-2, D-3, D-11, D-13, D-14; story 1.18, spec 2):
 // the services and their names, the sender's, the key's and the SMTP server's rules, the save's input, the
-// group as answered, the services the page offers and the new refusal's text. Every address is an example domain's and every key a generated shape.
+// group as answered and the new refusal's text. Every address is an example domain's and every key a generated shape.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { register } from "node:module";
 import { describe, it } from "node:test";
 import { ACCEPTED_SMTP_HOSTS, REFUSED_SMTP_HOSTS } from "./fixtures/smtp-hosts.mjs";
@@ -22,7 +21,6 @@ const settings = await import("../shared/settings.ts");
 const { emailField } = await import("../shared/setup.ts");
 const { REFUSALS } = await import("../shared/refusal.ts");
 const { ROUTES } = await import("../shared/routes.ts");
-const { offeredEmailServices } = await import("../src/admin/settingsClient.js");
 
 const ok = (schema, value) => schema.safeParse(value).success;
 /** The first field a schema refuses, as the router names it. */
@@ -36,13 +34,6 @@ describe("the services (D-1)", () => {
     assert.deepEqual(email.EMAIL_SERVICE_NAMES, { off: "Off", resend: "Resend", postmark: "Postmark", smtp: "SMTP server", unknown: "Unknown service" });
     for (const service of ["off", "resend", "postmark", "smtp"]) assert.equal(ok(email.emailServiceField, service), true, service);
     for (const service of ["", "Resend", "unknown", "https://mail.example.test", null]) assert.equal(ok(email.emailServiceField, service), false, String(service));
-  });
-
-  it("offered by the page leave out the SMTP server until story 1.18's build 6", () => {
-    assert.deepEqual(offeredEmailServices(email.EMAIL_SERVICE_CHOICES), ["off", "resend", "postmark"]);
-    const page = readFileSync(new URL("../src/admin/SettingsPage.jsx", import.meta.url), "utf8");
-    assert.equal(page.match(/EMAIL_SERVICE_CHOICES/g).length, 2, "the import and the one filtered list");
-    assert.match(page, /offeredEmailServices\(EMAIL_SERVICE_CHOICES\)\.map\(/);
   });
 });
 
@@ -107,6 +98,15 @@ describe("what a send can end as (story 1.18, spec 3; D-9, D-10)", () => {
     assert.deepEqual([taken({ outcome: "timed_out" }), taken({ outcome: "timed_out", step: "sign_in" })], [false, false]);
     assert.deepEqual([taken({ outcome: "refused", status: 535, signIn: true }), taken({ outcome: "refused", status: 550 })], [true, true]);
     assert.deepEqual([taken({ outcome: "refused", status: 535, signIn: false }), taken({ outcome: "refused", status: 535, step: "sign_in" })], [false, false]);
+  });
+
+  it("is stored with the step `secure` only for a connection lost while the secure connection was being set up (story 1.18, spec 6)", () => {
+    const taken = (failure) => ok(email.emailFailure, failure);
+    assert.deepEqual(email.emailFailure.parse({ outcome: "connection_lost", step: "secure" }), { outcome: "connection_lost", step: "secure" });
+    // A failure stored before this had no step.
+    assert.deepEqual(email.emailFailure.parse({ outcome: "connection_lost" }), { outcome: "connection_lost" });
+    for (const step of ["connect", "reply", "whole", "sign_in", null]) assert.equal(taken({ outcome: "connection_lost", step }), false, String(step));
+    for (const outcome of NOTHING.filter((one) => one !== "connection_lost")) assert.equal(taken({ outcome, step: "secure" }), false, outcome);
   });
 
   it("is answered by the test with its step, and by an invitation as the outcome and number alone", async () => {

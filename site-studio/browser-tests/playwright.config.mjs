@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
 import { ADMIN_RECOVERY_TEST_LIFE_MS, RUN_ID_PATTERN, removeQuietly, varsFile } from "./serve.mjs";
+import { trustedAuthority } from "../server-tests/test-certificates.mjs";
 import { generateRecoveryCode, recoveryCodeHash, recoverySecretValue } from "../scripts/recover-administrator.mjs";
 
 // Browser tests (story 1.2, K24, standing rule 15): the built app served locally by Cloudflare's
@@ -43,7 +44,8 @@ const PROJECTS = [
 /**
  * Every server: `id` names its state folder and its set-up code's variable. `recovery` names the
  * project whose administrator recovery secret the server gets, and `emailStandIn` the project whose
- * stand-in email service it sends to: the second sign-in server's only (D-13; story 1.17, D-18).
+ * stand-in email service it sends to: the second sign-in server's only (D-13; story 1.17, D-18). The same
+ * server trusts the authority of this run's test mail server (story 1.18, D-17).
  */
 const SERVERS = PROJECTS.flatMap((project) => [
   { id: project.name, port: project.port },
@@ -176,6 +178,12 @@ export default defineConfig({
       ADMIN_RECOVERY_FOR_TESTS: server.recovery ? adminRecoveryForTests(server.recovery).json : "",
       // Story 1.17 (D-18): empty for every other server, so none but this one can send a message.
       EMAIL_STAND_IN_FOR_TESTS: server.emailStandIn ? `http://127.0.0.1:${emailStandInPort(server.emailStandIn)}` : "",
+      // Story 1.18 (D-17): the authority of this run's test certificates. A getter: Playwright reads it in its own
+      // process as it starts that server, which makes the certificates, before any worker, which inherits their
+      // folder's name. Reading this configuration for anything else makes none, and needs no openssl.
+      get MAIL_AUTHORITY_FOR_TESTS() {
+        return server.emailStandIn ? trustedAuthority() : "";
+      },
     },
     stdout: "ignore",
     stderr: "pipe",
