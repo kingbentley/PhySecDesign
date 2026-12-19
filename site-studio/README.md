@@ -63,9 +63,13 @@ Deploy to Cloudflare (Workers Paid plan; sign in once with `npx wrangler login`)
 
     npm run deploy:cloudflare -- --name site-studio-test
 
+An installation made before story 1.17 must be created again, since deploying over it keeps its stored data: its `password_resets` table has no `source` column, so opening a person's details in Users and issuing a reset link fail. Everything in it is lost: accounts, projects, settings and Activity. The stored data is the Worker's two Durable Object classes, `Installation` and `ProjectRoom`, and goes with the Worker: check the name, delete the Worker (`npx wrangler delete --name <worker>`, run from `site-studio/`; this cannot be undone), then run the deploy command again and complete set-up. The deployment key goes with the Worker too, so the deploy is a first deploy again: it makes and prints a new key unless you supply one. This follows Cloudflare's documentation and has not been tried on an installation. One made before story 1.16 cannot be signed in to at all (see **Run locally**); the remedy is the same.
+
 Run self-hosted after a build (Linux in production, inside the Docker image of a later story):
 
     npx workerd serve deploy/selfhost/config.capnp --directory-path do-storage=/var/lib/site-studio/do --directory-path assets=dist/client --socket-addr http=127.0.0.1:8787
+
+An installation made before story 1.17 must be created again here too, for the same reason and with the same loss. Stop `workerd`, delete everything inside the `do-storage` folder (`/var/lib/site-studio/do` above) but keep the folder, start it again and complete set-up. The deployment key can stay the same.
 
 Set the `DEPLOYMENT_KEY` environment variable before `workerd` starts: 32 random bytes as 43 base64url characters, made with the Node command under **Run locally**. Never write it into `config.capnp` or another committed file. Without it, two-step verification and email cannot be turned on. Keep a copy, and give the installation the same key every time it starts: if the key changes, authenticator codes stop working (recovery codes still sign in) and no email can be sent, "Forgot password" included, until the original key is restored. Story 2.23 replaces the variable with a key file kept by the self-hosted server.
 

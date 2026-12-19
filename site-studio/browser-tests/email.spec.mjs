@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { REFUSALS } from "../shared/refusal.ts";
 import { startEmailStandIn } from "./email-stand-in.mjs";
+import { countHandledReplies } from "./handled-replies.mjs";
 import { invitePanel, openInvitePanel } from "./invite-helpers.mjs";
 import { emailStandInPort, signInServers } from "./playwright.config.mjs";
 import { SECOND, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
@@ -744,10 +745,13 @@ test("Held: with unsaved changes the test is held with its reason beside it and 
   await expect(testButton(page)).not.toHaveAttribute("aria-disabled", /.*/);
 });
 
-test("Session lost while testing: a test refused not_signed_in brings the session-ended dialog; signed in again as the same account, the Email group still reads Not sent and the refusal's message, and nothing reached the stand-in", async ({ page, playwright }, testInfo) => {
+/**
+ * Opens Settings, with email on, as an administrator of the test's own, so this file's administrator keeps its
+ * session; then ends every session of that administrator. Answers `{ email, name, password }`.
+ */
+async function openSettingsThenEndSession(page, playwright, testInfo, label) {
   const { origin } = server(testInfo);
-  // An administrator of its own, so this file's administrator keeps its session.
-  const person = { email: emailFor("session-lost", testInfo), name: nameFor("session-lost", testInfo), password: PASSWORD };
+  const person = { email: emailFor(label, testInfo), name: nameFor(label, testInfo), password: PASSWORD };
   const invited = await owner.api.post(`${origin}/api/v1/invitations`, {
     headers: { origin, ...APP }, data: { accountId: owner.accountId, email: person.email, name: person.name, role: "administrator", projects: [] },
   });
@@ -762,17 +766,116 @@ test("Session lost while testing: a test refused not_signed_in brings the sessio
   } finally {
     await accepting.dispose();
   }
-  await turnOn(origin, testInfo, { label: "session-lost" });
+  await turnOn(origin, testInfo, { label });
   await useOwnAddress(page, testInfo);
   await signInThroughApi(page.context(), origin, person);
   await page.goto(`${origin}${SETTINGS_PAGE}`);
   await expect(groupHeading(page)).toBeVisible();
 
-  // Every session of that administrator ends.
   const { accounts } = await (await owner.api.get(`${origin}/api/v1/accounts`, { headers: APP })).json();
   const { id } = accounts.find((account) => account.email === person.email);
   const ended = await owner.api.post(`${origin}/api/v1/accounts/sign-out`, { headers: { origin, ...APP }, data: { accountId: owner.accountId, userId: id } });
   expect(ended.status(), "signing out everywhere through the API").toBe(200);
+  return person;
+}
+
+/** Signs `person` in again in the session-ended dialog. */
+async function signBackIn(page, person) {
+  const dialog = page.getByRole("dialog", { name: "Your session has ended" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel("Email").fill(person.email);
+  await dialog.getByLabel("Password").fill(person.password);
+  await dialog.getByRole("button", { name: "Sign in" }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
+/** The settings in `stored` before a test: its Email group with a failure as its last message. */
+const olderThanTheTest = (stored) => ({
+  ...stored, email: { ...stored.email, working: false, lastAcceptedAt: null, lastFailure: { at: new Date().toISOString(), failure: { outcome: "unconfirmed" } } },
+});
+/** A test's accepted reply over `stored`, sent to `recipient`: email is working since. */
+const acceptedReply = (stored, recipient) => ({
+  outcome: "accepted", status: 200, words: null, recipient,
+  email: { ...stored.email, working: true, lastAcceptedAt: new Date().toISOString(), lastFailure: null },
+});
+
+/**
+ * Holds every settings read of the page from now on, then answers each with `body`; `release()` waits until the
+ * page has acted on them. With `next`, only the first is held, and those after it are answered `next` at once.
+ */
+async function holdSettingsReads(page, body, replies, next = null) {
+  const already = await replies.handled();
+  let open;
+  const held = new Promise((resolve) => { open = resolve; });
+  let waiting = 0;
+  await page.unroute(isPath(SETTINGS_READ));
+  await page.route(isPath(SETTINGS_READ), async (route) => {
+    waiting += 1;
+    if (next !== null && waiting > 1) return route.fulfill(jsonReply(next));
+    await held;
+    return route.fulfill(jsonReply(body));
+  });
+  return {
+    arrived: () => expect.poll(() => waiting, { message: "a settings read is held" }).toBeGreaterThanOrEqual(1),
+    async release() {
+      open();
+      await replies.atLeast(already + waiting);
+      // The state is drawn in the turns after the reply is handled.
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0)))));
+    },
+  };
+}
+
+test("A read older than a later test (pull request 34, round 1), answered by the test: the read after a test with no group is still on its way when a second test is accepted; its older state does not replace Email is working, nor the failure of a second test refused for the key; after a second test refused for the limit it is shown", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  await turnOn(origin, testInfo, { label: "older-read" });
+  const stored = await readSettings(origin);
+  const replies = await countHandledReplies(page, SETTINGS_READ);
+  await openSettings(page, testInfo);
+  await expect(testButton(page)).toHaveText(TEST);
+  let held = await holdSettingsReads(page, olderThanTheTest(stored), replies);
+  const noGroup = jsonReply({ outcome: "unconfirmed", status: null, words: null, recipient: null, email: null });
+  const refused = (code) => jsonReply({ error: { code, message: REFUSALS[code].message } }, REFUSALS[code].status);
+  const answers = [noGroup, jsonReply(acceptedReply(stored, owner.email)), noGroup, refused("deployment_key_mismatch"), noGroup, refused("email_limit")];
+  await page.route(isPath(EMAIL_TEST), (route) => route.fulfill(answers.shift()));
+  await testButton(page).click();
+  await expect(statusOf(page)).toHaveText(UNCONFIRMED);
+  await held.arrived();
+  await testButton(page).click();
+  await expect(statusOf(page)).toHaveText(accepted(owner.email));
+  await expect(group(page).getByText(/^Email is working\./)).toBeVisible();
+  await held.release();
+  await expect(group(page).getByText(/^Email is working\./)).toBeVisible();
+  await expect(group(page).getByText(/^The last message failed/)).toHaveCount(0);
+  await expect(statusOf(page)).toHaveText(accepted(owner.email));
+
+  const unconfirmed = group(page).getByText(/^The last message failed on .*: the service did not confirm it\.$/);
+  const keyUnread = group(page).getByText(/^The last message failed on .*: the service key could not be read\.$/);
+  const keyFailure = { ...stored, email: { ...stored.email, lastFailure: { at: new Date().toISOString(), failure: { outcome: "not_prepared" } } } };
+  held = await holdSettingsReads(page, olderThanTheTest(stored), replies, keyFailure);
+  await testButton(page).click();
+  await expect(statusOf(page)).toHaveText(UNCONFIRMED);
+  await held.arrived();
+  await testButton(page).click();
+  await expect(statusOf(page)).toHaveText(`Not sent: ${KEY_LINE}`);
+  await expect(keyUnread).toBeVisible();
+  await held.release();
+  await expect(keyUnread).toBeVisible();
+  await expect(unconfirmed).toHaveCount(0);
+
+  held = await holdSettingsReads(page, olderThanTheTest(stored), replies);
+  await testButton(page).click();
+  await expect(statusOf(page)).toHaveText(UNCONFIRMED);
+  await held.arrived();
+  await testButton(page).click();
+  await expect(statusOf(page)).toHaveText(`Not sent: ${REFUSALS.email_limit.message}`);
+  await held.release();
+  await expect(unconfirmed).toBeVisible();
+});
+
+test("Session lost while testing: a test refused not_signed_in brings the session-ended dialog; signed in again as the same account, the Email group still reads Not sent and the refusal's message, and nothing reached the stand-in", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const person = await openSettingsThenEndSession(page, playwright, testInfo, "session-lost");
 
   const before = standIn.messagesTo(person.email).length;
   const refused = page.waitForResponse((response) => isPath(EMAIL_TEST)(response.url()));
@@ -780,15 +883,29 @@ test("Session lost while testing: a test refused not_signed_in brings the sessio
   const reply = await refused;
   expect(reply.status()).toBe(401);
   expect((await reply.json()).error.code).toBe("not_signed_in");
-  const dialog = page.getByRole("dialog", { name: "Your session has ended" });
-  await expect(dialog).toBeVisible();
-  await dialog.getByLabel("Email").fill(person.email);
-  await dialog.getByLabel("Password").fill(person.password);
-  await dialog.getByRole("button", { name: "Sign in" }).click();
-  await expect(dialog).toHaveCount(0);
+  await signBackIn(page, person);
   await expect(statusOf(page)).toHaveText(`Not sent: ${REFUSALS.not_signed_in.message}`);
   await expect(testButton(page)).toHaveText(TEST);
   expect(standIn.messagesTo(person.email).length, "nothing sent").toBe(before);
+});
+
+test("The page's read older than a later test (pull request 34, round 1): the read after signing in again is still on its way when a test, answered by the test, is accepted; its older state does not replace Email is working", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const replies = await countHandledReplies(page, SETTINGS_READ);
+  const person = await openSettingsThenEndSession(page, playwright, testInfo, "older-page-read");
+  const stored = await readSettings(origin);
+  await testButton(page).click();
+  const held = await holdSettingsReads(page, olderThanTheTest(stored), replies);
+  await signBackIn(page, person);
+  await held.arrived();
+  await page.route(isPath(EMAIL_TEST), (route) => route.fulfill(jsonReply(acceptedReply(stored, person.email))));
+  await testButton(page).click();
+  await expect(statusOf(page)).toHaveText(accepted(person.email));
+  await expect(group(page).getByText(/^Email is working\./)).toBeVisible();
+  await held.release();
+  await expect(group(page).getByText(/^Email is working\./)).toBeVisible();
+  await expect(group(page).getByText(/^The last message failed/)).toHaveCount(0);
+  await expect(statusOf(page)).toHaveText(accepted(person.email));
 });
 
 // Story 1.17, spec 8 (criteria 5, 9, 16, 17; D-22): "Forgot password" the whole way, with the stand-in service. Each

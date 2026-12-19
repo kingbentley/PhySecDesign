@@ -666,7 +666,7 @@ test("Refused pages (D-22): a used and a cancelled link each show a plain text l
     await expect(goToSignIn).toHaveClass(/\bui-focus-ring\b/);
     await expect(page.getByRole("button", { name: "Go to sign in" })).toHaveCount(0);
     await expectAccessible(page);
+    await goToSignIn.click();
+    await expect(signInHeading(page)).toBeVisible();
   }
-  await page.getByRole("link", { name: "Go to sign in", exact: true }).click();
-  await expect(signInHeading(page)).toBeVisible();
 });

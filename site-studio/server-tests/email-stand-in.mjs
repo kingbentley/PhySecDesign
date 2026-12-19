@@ -24,6 +24,17 @@ async function textOf(request) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+/**
+ * The port in `PORT_VARIABLE`, chosen by the configuration or preset by whoever runs the tests: plain digits,
+ * 1 to 65535, or an error. The server ignores an `EMAIL_STAND_IN` it does not accept and would send to the
+ * real service, so a preset value in any other form must stop the run before a test starts.
+ */
+export function standInPort() {
+  const value = process.env[PORT_VARIABLE] ?? "";
+  if (!/^[1-9]\d{0,4}$/.test(value) || Number(value) > 65_535) throw new Error(`${PORT_VARIABLE} must be a port, 1 to 65535, in plain digits.`);
+  return Number(value);
+}
+
 function listening(server, port) {
   return new Promise((resolve, reject) => {
     server.once("error", reject);
@@ -32,8 +43,7 @@ function listening(server, port) {
 }
 
 export default async function setup() {
-  const port = Number(process.env[PORT_VARIABLE]);
-  if (!Number.isInteger(port) || port <= 0) throw new Error(`${PORT_VARIABLE} holds no port.`);
+  const port = standInPort();
   /** By recipient: the requests received, the answer set, and the replies waiting for a release. */
   const received = new Map();
   const answers = new Map();
@@ -86,7 +96,13 @@ export default async function setup() {
       response.end();
     });
   });
-  await listening(first, port);
+  try {
+    await listening(first, port);
+  } catch (error) {
+    // Setup has no teardown yet: a second stand-in left listening would keep the process alive.
+    await new Promise((resolve) => second.close(resolve));
+    throw error;
+  }
 
   return async () => {
     for (const server of [first, second]) {

@@ -188,21 +188,36 @@ async function recovered(installed: Installed, email: string): Promise<string> {
   return password;
 }
 
-/** Holds both uses until two have arrived, then sends them one after the other: two uses at once. */
-function pairedUses(): Wrap {
-  let arrived = 0;
-  let open!: () => void;
-  const both = new Promise<void>((resolve) => (open = resolve));
-  let chain: Promise<unknown> = Promise.resolve();
-  return async (name, _init, send) => {
-    if (name !== "useResetLink") return send();
-    arrived += 1;
-    if (arrived === 2) open();
-    await both;
-    const sent = chain.then(() => send());
-    chain = sent.catch(() => undefined);
-    return sent;
-  };
+/**
+ * Runs `work` with the store's uses of a link held at their one wait, the email key, until two are there:
+ * both have then found the link unused, and neither has begun its step. Answers what `work` does and how
+ * many uses waited; a use that waits alone goes on after 20 seconds, so the count says why.
+ */
+async function usesOverlapped<T>(installed: Installed, work: () => Promise<T>): Promise<{ answer: T; waited: number }> {
+  let waited = 0;
+  const restore = await runInDurableObject(installed.stub, (instance: Installation) => {
+    const store = instance.signIn;
+    const original = store.emailKey.bind(store);
+    let open!: () => void;
+    const both = new Promise<void>((resolve) => (open = resolve));
+    const alone = setTimeout(open, 20_000);
+    store.emailKey = async (email) => {
+      const key = await original(email);
+      waited += 1;
+      if (waited === 2) open();
+      await both;
+      return key;
+    };
+    return () => {
+      clearTimeout(alone);
+      store.emailKey = original;
+    };
+  });
+  try {
+    return { answer: await work(), waited };
+  } finally {
+    await runInDurableObject(installed.stub, restore);
+  }
 }
 
 function fillHashQueue() {
@@ -354,12 +369,14 @@ describe("reading and using an emailed link (D-9; criteria 9, 17, 18)", { timeou
     await unchanged(installed, before, "the read");
   });
 
-  it("Once: of two uses at once one succeeds and one is refused, with one entry; a later read and use are refused", async () => {
-    const { tess, installed } = await cast("once", pairedUses());
+  it("Once: of two uses that both found the link unused one succeeds and one is refused, with one entry; a later read and use are refused", { timeout: 60_000 }, async () => {
+    const { tess, installed } = await cast("once");
     const link = await emailed(installed, tess.accountId);
     const passwords = [newPassword(), newPassword()];
-    const answers = await Promise.all(passwords.map(async (password) => outcome(await useLink(installed.env, link, password))));
-    expect(installed.calls.get("useResetLink")).toBe(2);
+    const { answer: answers, waited } = await usesOverlapped(installed, () =>
+      Promise.all(passwords.map(async (password) => outcome(await useLink(installed.env, link, password)))),
+    );
+    expect([installed.calls.get("useResetLink"), waited], "two uses, overlapped").toEqual([2, 2]);
     expect([...answers].sort((a, b) => a.status - b.status)).toEqual([OK, UNUSABLE]);
     expect(await entriesOf(installed, "password_reset")).toHaveLength(1);
     const winner = answers.findIndex((answer) => answer.status === 200);

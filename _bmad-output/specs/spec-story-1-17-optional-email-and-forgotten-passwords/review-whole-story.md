@@ -109,3 +109,34 @@ The fix round's commit `cb6cba6` was merged into `story/1.17` as `fc84adc`; the 
 - The self-hosted run was not repeated on this tree: accepted. The round changed no host-specific code.
 - The rest of the browser suite was not run: continuous integration runs it on the pull request, as criterion 14a requires.
 - Later the same day the product owner approved the question's text, confirmed D-29 as built, and accepted the two disclosures as limits 5 and 14 ("Yes, all four" to the orchestrator; the session's commits `65fa017`, `b4f0174` and `37a85d2` record them, documents only, merged here). The four lines above that say "awaits" are settled.
+
+## Pull request 34, round 1 (2026-12-18)
+
+CodeRabbit's ten open threads and Codacy's 19 issues on `f258166`, each checked against the code. All ten held and were fixed in one commit; none was rejected. The story file is `stories/11-pull-request-34-round-1.md`.
+
+| # | Finding | What was done |
+|---|---|---|
+| 1 | README: the note to create an older installation again was only under "Run locally" | Added for Cloudflare and for self-hosting, with the stored data to remove. The Cloudflare step was not tried |
+| 2 | Settings: a read begun before a later test was answered could overwrite its state | Such a read is discarded, in `read` and in `readEmailState`. Two browser tests; each failed without the fix |
+| 3 | A preset stand-in port that is not plain digits could let test messages reach a real service | Set-up fails, in the configuration and in the stand-in. Unit test, and a run with such a port stopped |
+| 4 | The stand-in's second listener stayed open when the first could not start | Closed before the error goes on. Unit test; failed without the fix |
+| 5 | The reset secret was not noted before the send threw | Noted in the injected send. With the message logged on failure the new test failed and the old one passed |
+| 6 | The Settings read could be a refusal and pass | 200 and the declared reply are required. Without a session the new test failed and the old one passed |
+| 7 | "Go to sign in" was clicked on one refused page only | Clicked on both, each reaching the sign-in page |
+| 8 | The late reply could be unread when checked: the flag was set before the reply was sent | The test waits until the page has read it |
+| 9 | The two uses ran one after the other | They can overlap: the store waits once, for the email key, and decides again after it. Both are held there. With the second decision removed the new test failed and the old one passed |
+| 10 | The email job's matrix had one row for two restarts | Split at the started marker's commit |
+
+Codacy: five changed in `emailJob.ts`, behaviour as before (the returned void expressions, the always-truthy condition, the non-null assertion). The other 14 are false:
+
+| Where (at `f258166`) | Why |
+|---|---|
+| `sender.ts:60` | The address is one of two constants, or the checked stand-in on this machine; no request sets it |
+| `sender.ts:80` (two) | The key is the service, one of two values checked when saved |
+| `sender.ts:164` | A number indexing a byte array |
+| `emailJob.ts:206` | A number indexing the run's own links; the line changed with the assertion |
+| `shared/email.ts:33` | The pattern is built from two constants |
+| `SettingsPage.jsx:470`, `481`, `602`, `698`, `873` | Keys written in the page: the group, the field, the service choices |
+| `invitationClient.js:252` | Inside the `case` for two fixed codes |
+| `invitationClient.js:268` | The await is inside a `try` with a `catch` |
+| `resetLinkClient.js:60` | Keys from a fixed list of three |

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { describeEntry, marksOf, type ActivityEntry } from "../shared/activity";
 import type { EmailService } from "../shared/email";
 import { ROUTES } from "../shared/routes";
+import { settingsReadReply } from "../shared/settings";
 import { sha256Hex, toBase64Url } from "../server/auth/session";
 import { resetMessage, resetNoticeMessage } from "../server/email/messages";
 import { EMAIL_LIMIT_NOTES_TABLE, EMAIL_SENDS_TABLE, EMAIL_WAITING_TABLE } from "../server/installation/emailStore";
@@ -173,7 +174,7 @@ async function finished(world: World, what = "finished"): Promise<void> {
 }
 
 /** The link a received message holds. The secret is kept out of every failure and log. */
-function linkIn(message: ReceivedMessage | undefined): { address: string; secret: string } {
+function linkIn(message: Pick<ReceivedMessage, "body"> | undefined): { address: string; secret: string } {
   const found = /^(\S*)\/reset#(\S+)$/m.exec(String(message?.body.text ?? message?.body.TextBody ?? ""));
   if (!found) throw new Error("The message holds no reset link.");
   neverLogged.push(found[2]!);
@@ -587,9 +588,17 @@ describe("what the service answers (D-3, D-4)", { timeout: 120_000 }, () => {
     const world = await worldOf("throws");
     const tess = await personOf(world);
     await ask(world, tess.email);
-    await inObject(world, (instance) => once(instance.email, "deliver", () => broken));
+    // The stand-in never receives it, so its link's secret is noted here, before the throw, for the console check.
+    let noted = false;
+    await inObject(world, (instance) =>
+      once(instance.email, "deliver", () => (_details, message) => {
+        noted = linkIn({ body: { text: message.text } }).secret.length > 0;
+        return broken();
+      }),
+    );
     await next(world);
     await finished(world);
+    expect(noted, "the link's secret is among the values never logged").toBe(true);
     expect([(await links(world)).length, await confirmations(world), (await lastFailure(world))?.failure]).toEqual([1, [false], { outcome: "unconfirmed" }]);
     expect(logged("email_row_failed")).toEqual([ROW_FAILED]);
   });
@@ -1361,6 +1370,9 @@ describe("the rules around the job", { timeout: 120_000 }, () => {
       ...["attempts", "claimed", "started_at", "link_id", "version"],
     ]);
     const response = await get(world.installed.env, ROUTES.settings.path, { cookies: world.admin.cookies });
-    expect((await response.text()).includes(tess.email), "the settings read holds a typed email").toBe(false);
+    const text = await response.text();
+    expect(response.status, "the settings read").toBe(200);
+    expect(settingsReadReply.safeParse(JSON.parse(text)).success, "the settings read answers its declared reply").toBe(true);
+    expect(text.includes(tess.email), "the settings read holds a typed email").toBe(false);
   });
 });

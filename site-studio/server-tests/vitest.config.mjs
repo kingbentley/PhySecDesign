@@ -14,7 +14,7 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
-import { PORT_VARIABLE } from "./email-stand-in.mjs";
+import { PORT_VARIABLE, standInPort } from "./email-stand-in.mjs";
 
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 
@@ -24,7 +24,8 @@ const { version } = JSON.parse(readFileSync(new URL("../package.json", import.me
 const deploymentKey = randomBytes(32).toString("base64url");
 
 // The stand-in's port: a free one, chosen here because the binding is made before `globalSetup` runs. The
-// configuration loads once for each project, so the first load's choice is kept for this process.
+// configuration loads once for each project, so the first load's choice is kept for this process. A preset
+// value that is no port stops the run here (`standInPort`).
 process.env[PORT_VARIABLE] ??= await new Promise((resolve, reject) => {
   const probe = createServer().once("error", reject);
   probe.listen(0, "127.0.0.1", () => {
@@ -32,7 +33,7 @@ process.env[PORT_VARIABLE] ??= await new Promise((resolve, reject) => {
     probe.close(() => resolve(String(port)));
   });
 });
-const emailStandIn = `http://127.0.0.1:${process.env[PORT_VARIABLE]}`;
+const emailStandIn = `http://127.0.0.1:${standInPort()}`;
 
 const EMAIL_STAND_IN_SETUP = fileURLToPath(new URL("./email-stand-in.mjs", import.meta.url));
 
