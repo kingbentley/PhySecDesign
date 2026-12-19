@@ -40,7 +40,8 @@ export function judgeNumber(form, attempt) {
   // With STARTTLS the greeting and the first hello come before encryption, so there they show nothing.
   const early = form.encryption === "tls";
   if (outcome === "refused") return ["greeting", "hello"].includes(step) ? (early ? "taken" : "not shown") : "taken";
-  return outcome === "not_smtp" && early ? "taken" : "not shown";
+  // From the start, a connection lost without the step `secure` was lost after a whole reply over encryption.
+  return ["not_smtp", "connection_lost"].includes(outcome) && early ? "taken" : "not shown";
 }
 
 /**
@@ -60,9 +61,9 @@ export function judgeHost(host) {
     if (!arrived) missing.push(`no message was delivered by ${of(form)}`);
     else if (number === DROPPED) missing.push(`the connection was dropped while securing, with no sign-in sent, on ${of(form)}`);
     else if (number === "not shown") {
-      // For this form these two come only once encryption was reported as ready: worth a closer look.
-      const late = form.encryption === "tls" && (attempt?.outcome === "connection_lost" || (attempt?.outcome === "timed_out" && attempt.step === "reply"));
-      missing.push(`the wrong certificate was not shown to be refused on ${of(form)}${late ? " (the attempt ended after encryption was reported as ready: look closer)" : ""}`);
+      // For this form it comes only once encryption was reported as ready, perhaps before any reply: worth a closer look.
+      const late = form.encryption === "tls" && attempt?.outcome === "timed_out" && attempt.step === "reply";
+      missing.push(`the wrong certificate was not shown to be refused on ${of(form)}${late ? " (a reply over encryption did not come in time: look closer)" : ""}`);
     }
   }
   if (forms.some(({ number }) => number === "taken")) return { result: "not a pass: the wrong certificate was taken", missing, goesBack: false };

@@ -190,3 +190,11 @@ Cases to test: the new answer on both forms; one new and one "refused", in both 
 - **Tests first** (as the implementer reported): the 14 new tests of `smtp-acceptance.test.mjs` all failed before the code: "not shown" for the attempt, "not a pass" or no mention of the drop for the host, and the new words accepted as a user name. No earlier test was changed.
 - **Besides the new case:** the last printed line for a host that goes back now spells out D-1's choices, as the record always did, since both use one function.
 - The third run is not made, and the gate is not ruled.
+
+**Changed later on 2026-12-19**, by the orchestrator's ruling on B1, E1 and V1 (Claude, accepted on the product owner's instruction; on the script's judging, not on the gate). It replaces "`connection_lost` without a step stays 'not shown'" above for port 465:
+
+- `judgeNumber`: on port 465, `connection_lost` without a step is "taken", since it can only come once the greeting was read over encryption. On port 587 it stays "not shown": it may have come before STARTTLS.
+- `timed_out` at `reply` on port 465 stays "not shown". The same reasoning does not hold there: the greeting itself may never have come, so it does not show that anything was read over encryption. It is now the only case marked "look closer", and the words say so: "a reply over encryption did not come in time".
+- B2 and E2 (a drop in the middle of the first secured reply) are accepted as they are.
+- **Tests first:** four tests of `smtp-acceptance.test.mjs` were changed and failed before the code: the attempt's answer (two), the whole run with a lost connection on port 465 (now "taken"), and the "look closer" words. No test was added beside them.
+- **Checks:** `npm run typecheck` clean; `npm test` 1,443 passed. No product code changed. Made by the building session itself (Opus 5.5), with no review round, as the orchestrator said.

@@ -874,8 +874,8 @@ describe("what the record and the last lines say", () => {
     ["no kind of host read", { extra: (kind, _method, pathname) => (kind === "cloudflare" && pathname === "/api/v1/session/sign-in" ? refusal(401, "signin_failed") : undefined) }, /Result[^]*- the kind of host in Settings was not read[^]*- the wrong password was not tried: the run stopped before it[^]*## Cloudflare\n/, 1, /was not read/],
     ["a wrong password that was accepted", wrongPassword({ outcome: "accepted", status: 250 }), /Result[^]*- the wrong password was NOT refused at the sign-in: accepted[^]*## Cloudflare\n/, 0, /NOT refused at the sign-in/],
     ["a wrong password that was not reached", wrongPassword({ outcome: "not_reached" }), /the wrong password was NOT refused at the sign-in: not_reached/, 0, /NOT refused/],
-    ["a connection lost after encryption", byNumber({ outcome: "connection_lost" }), /port 465 \(From the start\) \(the attempt ended after encryption was reported as ready: look closer\)/, 1, /look closer/],
-    ["a reply that ran out after encryption", byNumber({ outcome: "timed_out", step: "reply" }), /look closer/, 1, /look closer/],
+    ["a connection lost after a reply over encryption", byNumber({ outcome: "connection_lost" }), /Cloudflare: not a pass: the wrong certificate was taken\. the wrong certificate was taken on port 465 \(From the start\)\n/, 1, /Cloudflare: not a pass: the wrong certificate was taken/],
+    ["a reply that ran out after encryption", byNumber({ outcome: "timed_out", step: "reply" }), /port 465 \(From the start\) \(a reply over encryption did not come in time: look closer\)/, 1, /look closer/],
     ["workerd's log with both reasons", { reasons: { NotValidForName: true, UnknownIssuer: true } }, /held NotValidForName: yes; UnknownIssuer: yes/, 0],
     ["workerd's log with neither", { reasons: { NotValidForName: false, UnknownIssuer: false } }, /held NotValidForName: no; UnknownIssuer: no/, 0],
     ["how long an attempt took", {}, /Message to the mailbox \| 465 .*\| accepted \| 250 \| – \| 1\.6 \| 1 \|/, 0],
@@ -909,10 +909,10 @@ describe("judging", () => {
       assert.equal(judgeNumber(form, attempt("secure_failed")), "refused");
       for (const outcome of ["accepted", "unconfirmed", "sign_in_not_offered"]) assert.equal(judgeNumber(form, attempt(outcome)), "taken", outcome);
       for (const step of ["sign_in", "sender", "recipient", "data", "message"]) assert.equal(judgeNumber(form, attempt("refused", step)), "taken", step);
-      for (const outcome of ["not_reached", "no_secure", "connection_lost", "timed_out", "no answer", "not sent"]) assert.equal(judgeNumber(form, attempt(outcome)), "not shown", outcome);
+      for (const outcome of ["not_reached", "no_secure", "timed_out", "no answer", "not sent"]) assert.equal(judgeNumber(form, attempt(outcome)), "not shown", outcome);
       assert.equal(judgeNumber(form, null), "not shown");
     }
-    for (const given of [attempt("refused", "greeting"), attempt("refused", "hello"), attempt("not_smtp")]) {
+    for (const given of [attempt("refused", "greeting"), attempt("refused", "hello"), attempt("not_smtp"), attempt("connection_lost")]) {
       assert.equal(judgeNumber(tls, given), "taken");
       assert.equal(judgeNumber(starttls, given), "not shown");
     }
@@ -943,10 +943,10 @@ describe("judging", () => {
   const CONDITIONAL = "pass only if the product owner rules that a connection dropped while securing counts as a refusal (D-1)";
   const droppedOn = (form) => `the connection was dropped while securing, with no sign-in sent, on port ${form.port} (${form.name})`;
 
-  test("a connection dropped while securing is an answer of its own, on both forms; one without a step is not shown", () => {
+  test("a connection dropped while securing is an answer of its own, on both forms; without a step it is taken from the start, and not shown by STARTTLS", () => {
     for (const form of FORMS) {
       assert.equal(judgeNumber(form, lost), DROPPED);
-      assert.equal(judgeNumber(form, attempt("connection_lost")), "not shown");
+      assert.equal(judgeNumber(form, attempt("connection_lost")), form === tls ? "taken" : "not shown");
     }
   });
 
