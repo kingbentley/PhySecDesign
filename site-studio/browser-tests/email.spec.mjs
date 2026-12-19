@@ -771,12 +771,16 @@ async function openSettingsThenEndSession(page, playwright, testInfo, label) {
   await signInThroughApi(page.context(), origin, person);
   await page.goto(`${origin}${SETTINGS_PAGE}`);
   await expect(groupHeading(page)).toBeVisible();
+  await endSessionsOf(origin, person);
+  return person;
+}
 
+/** Ends every session of `person`, as this file's administrator, through the API. */
+async function endSessionsOf(origin, person) {
   const { accounts } = await (await owner.api.get(`${origin}/api/v1/accounts`, { headers: APP })).json();
   const { id } = accounts.find((account) => account.email === person.email);
   const ended = await owner.api.post(`${origin}/api/v1/accounts/sign-out`, { headers: { origin, ...APP }, data: { accountId: owner.accountId, userId: id } });
   expect(ended.status(), "signing out everywhere through the API").toBe(200);
-  return person;
 }
 
 /** Signs `person` in again in the session-ended dialog. */
@@ -906,6 +910,47 @@ test("The page's read older than a later test (pull request 34, round 1): the re
   await expect(group(page).getByText(/^Email is working\./)).toBeVisible();
   await expect(group(page).getByText(/^The last message failed/)).toHaveCount(0);
   await expect(statusOf(page)).toHaveText(accepted(person.email));
+});
+
+test("The page's read older than a test that says nothing of the group (pull request 34, round 2): the read after signing in again is still on its way when a test is refused for the limit, refused as stale, or gets no answer; the test's line stays, beside the read's newer state; a read of a newer version still replaces the group", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const replies = await countHandledReplies(page, SETTINGS_READ);
+  const person = await openSettingsThenEndSession(page, playwright, testInfo, "read-after-refusal");
+  const stored = await readSettings(origin);
+  const read = olderThanTheTest(stored);
+  const unconfirmed = group(page).getByText(/^The last message failed on .*: the service did not confirm it\.$/);
+  const refused = (code) => (route) => route.fulfill(jsonReply({ error: { code, message: REFUSALS[code].message } }, REFUSALS[code].status));
+  const newer = { ...read, email: { ...read.email, version: stored.email.version + 1 } };
+  const cases = [
+    { answer: refused("email_limit"), text: `Not sent: ${REFUSALS.email_limit.message}`, body: read },
+    { answer: refused("settings_changed"), text: TEST_STALE, body: read, reload: 1 },
+    { answer: (route) => route.abort("connectionreset"), text: TEST_NO_ANSWER, body: read },
+    { answer: refused("settings_changed"), text: TEST_STALE, body: newer, after: "" },
+  ];
+  for (const [index, { answer, text, body, after = text, reload = 0 }] of cases.entries()) {
+    if (index > 0) {
+      // Afresh, with no line and the state as stored, and the session ended again.
+      await page.unroute(isPath(SETTINGS_READ));
+      await page.goto(`${origin}${SETTINGS_PAGE}`);
+      await expect(groupHeading(page)).toBeVisible();
+      await expect(unconfirmed).toHaveCount(0);
+      await endSessionsOf(origin, person);
+    }
+    // Refused as not signed in: the session-ended dialog, and the read after it, held.
+    await testButton(page).click();
+    const held = await holdSettingsReads(page, body, replies);
+    await signBackIn(page, person);
+    await held.arrived();
+    await page.route(isPath(EMAIL_TEST), answer);
+    await testButton(page).click();
+    await expect(statusOf(page)).toHaveText(text);
+    await expect(unconfirmed).toHaveCount(0);
+    await held.release();
+    await expect(unconfirmed).toBeVisible();
+    await expect(statusOf(page)).toHaveText(after);
+    await expect(reloadIn(page)).toHaveCount(reload);
+    await page.unroute(isPath(EMAIL_TEST));
+  }
 });
 
 // Story 1.17, spec 8 (criteria 5, 9, 16, 17; D-22): "Forgot password" the whole way, with the stand-in service. Each

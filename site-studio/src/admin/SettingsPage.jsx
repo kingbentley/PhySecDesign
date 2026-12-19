@@ -266,6 +266,9 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
   // The count of test messages whose answer says what became of the Email group: a read that started
   // before one holds the state from before that test, and never replaces the state shown since.
   const testedCount = useRef(0);
+  // The count of every test answer, those too that say nothing of the group (the limit, no answer, a stale
+  // version, a lost session): a read that started before one never removes the line it left.
+  const testAnswerCount = useRef(0);
   const headingId = useId();
   const heading = useRef(null);
   const retryButton = useRef(null);
@@ -298,12 +301,16 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
    * Reads the settings. With `merge`, a group holding anything entered, or being saved, keeps its
    * fields and version; the others take the read's. A group saved since the read started, and the Email
    * group tested since, keeps what that answered, merge or not, unless the read answers a newer version.
+   * A test since whose answer said nothing of the group leaves the read's state the newest: the group
+   * takes that state and keeps the rest, the test's line among it. Kept for what is entered, it keeps its
+   * state too.
    * Answers the outcome, or null when a newer read replaced it.
    */
   const read = useCallback(async ({ merge = false } = {}) => {
     const mine = ++generation.current;
     const savedAtStart = { ...savedCount.current };
     const testedAtStart = testedCount.current;
+    const testAnswersAtStart = testAnswerCount.current;
     const outcome = await readSettings();
     if (!live.current || mine !== generation.current) return null;
     if (outcome.kind === 'settings') {
@@ -316,6 +323,9 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
           const answeredSince = answered && shown?.version >= settings[group].version;
           if (shown && (answeredSince || (merge && (shown.busy || shown.testing || isEntered(group, shown))))) {
             next[group] = shown;
+          } else if (group === 'email' && testAnswerCount.current !== testAnswersAtStart && shown?.version >= settings.email.version) {
+            // A version older than the one shown (a Reload answered since) has an older state too.
+            next.email = shown.version === settings.email.version ? { ...shown, state: storedOf('email', settings.email) } : shown;
           } else {
             // A save's line kept through an ended session (`kept`, below) stays over the values read
             // after the sign-in, once: a later read replaces it as it replaces any other line.
@@ -548,9 +558,11 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
       testing.current = false;
       if (live.current) patchGroup('email', { testing: false });
     }
+    // Every answer leaves a line, which a read still on its way must not remove.
+    testAnswerCount.current += 1;
     // Only an answer that brings the group's state, here or in the read that follows it: after any other, the
-    // state of a read still on its way is no older than what is shown. Should the read that follows fail, the
-    // state shown stays until the next read; the line still says what became of this test.
+    // state of a read still on its way is no older than what is shown (but for a Reload since), and is taken. Should the read that
+    // follows fail, the state shown stays until the next read; the line still says what became of this test.
     if (result.kind === 'tested' || result.kind === 'keyRefused') testedCount.current += 1;
     let lost = null;
     if (result.kind === 'signedOut') lost = await sessionLost(result.message);

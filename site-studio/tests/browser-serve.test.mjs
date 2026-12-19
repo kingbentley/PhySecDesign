@@ -163,6 +163,14 @@ describe("browser-tests/serve.mjs", () => {
 });
 
 describe("browser-tests/playwright.config.mjs", () => {
+  it("Chromium alone takes the local certificate as it connects, so no page request is used up on refused handshakes (story 1.17, pull request 34, round 2)", () => {
+    const configUrl = new URL("../browser-tests/playwright.config.mjs", import.meta.url).href;
+    const script = `const { default: config } = await import(${JSON.stringify(configUrl)}); console.log(JSON.stringify(config.projects.map(({ name, use }) => [name, use.launchOptions?.args ?? []])));`;
+    const result = spawnSync(process.execPath, ["--input-type=module", "-e", script], { cwd: root, encoding: "utf8", timeout: 120_000, windowsHide: true });
+    assert.equal(result.status, 0, "the config loaded");
+    assert.deepEqual(JSON.parse(result.stdout), [["chromium", ["--ignore-certificate-errors"]], ["webkit-iphone", []]]);
+  });
+
   it("a process that loads the config without starting the servers removes only its own run's vars files at exit (C8)", () => {
     // Loading the config in a plain Node process stands for `playwright test --list` or an editor
     // listing the tests: the runner's exit hook is installed, no web server is started. Its run id
