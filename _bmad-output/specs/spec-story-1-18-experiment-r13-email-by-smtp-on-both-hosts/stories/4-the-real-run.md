@@ -151,3 +151,19 @@ By `bmad-build` (BMAD 6.12.4). Implementation and review fixes by one subagent o
 **Readings added while building:** the attempts by number use a made-up user name as well; a failure (not an interrupt) on Cloudflare after the deploy does not cost the self-hosted half its turn; after a failure the questions are still asked; on port 465 a number attempt that ends as `connection_lost`, or waiting for a reply, counts as "not shown", with "look closer" beside it; the exit code is also 1 if a line was withheld.
 
 **Not shown:** anything on Cloudflare or with a real mail server; the real deploy and the probe's build by Wrangler from this script; the lookup of the provider's number; the prompts, Ctrl+C and closing the window in a real Windows terminal (only with stand-in streams).
+
+### Part 2, the real run, made 2026-12-19; the gate not ruled
+
+The product owner ran the script twice in their own terminal, from commit `11a724e`. That they had finished reached this session through the orchestrator. Records, in `site-studio/deploy/acceptance/runs/`: `smtp-2026-12-19-failed-first-run.md` (the account's normal password was typed, refused with 535 on both hosts; renamed, with a note at its top) and `smtp-2026-12-19-2.md` (with an app password, as the script wrote it). Both were searched for addresses and secrets before the commit; they hold none.
+
+| Second run | Cloudflare | Self-hosted |
+|---|---|---|
+| Both forms delivered, subject and text right | yes | yes |
+| Wrong password | refused, 535 at `sign_in` | refused, 535 at `sign_in` |
+| Server by its number, both forms | `connection_lost`, no step: **not shown** (the same in the first run) | `secure_failed`; the log held `NotValidForName` |
+| Result by D-1 | **not a pass**, goes back to the product owner | pass |
+
+- **Cloudflare's log** did not show the reason, so the line in `wording.md` for a failed secure connection on Cloudflare needs a ruling before build 6.
+- **D-21:** on Cloudflare every test route answered "not found". The clock did not move over a password hash inside a Durable Object there (0 ms three times); self-hosted it moved by 205 to 208 ms.
+- **Clean-up** confirmed by the script in both runs; the product owner confirmed that the app password or the mailbox was removed.
+- The status stays `in-progress`: the gate is the product owner's to rule.
