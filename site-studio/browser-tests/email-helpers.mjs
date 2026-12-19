@@ -1,6 +1,7 @@
-// Shared by the two files that turn email on (email.spec.mjs and email-smtp.spec.mjs; story 1.18, spec 6):
-// Settings' Email group on the page, and the look for a typed secret in all the page holds. Kept out of any
-// *.spec.mjs file, which Playwright would register as tests.
+// Shared by the files that turn email on (email.spec.mjs and email-smtp.spec.mjs; story 1.18, spec 6) and by
+// settings.spec.mjs: Settings' Email group on the page, the look for a typed secret in all the page holds, and what
+// a secret's field is (story 1.18, spec 7). Kept out of any *.spec.mjs file, which Playwright would register as tests.
+import { expect } from "@playwright/test";
 
 /** "‹day› ‹month name› ‹year›, ‹HH›:‹mm›", story 1.10's date and time. */
 export const DATE_TIME = String.raw`\d{1,2} [A-Z][a-z]+ \d{4}, \d{2}:\d{2}`;
@@ -69,4 +70,29 @@ export async function pageAndStorage(page) {
     }
     return parts.join("\n");
   });
+}
+
+/** Whether this browser masks a text field (`-webkit-text-security`), the one test the page and its stylesheet make (story 1.18, spec 7). */
+export const masksText = (page) => page.evaluate(() => CSS.supports("-webkit-text-security", "disc"));
+
+/**
+ * A secret's field of Settings (the two keys and the mail server's password; story 1.18, spec 7; D-18): where the
+ * browser masks text, a text field of the class `settings-secret` with no autocomplete, drawn as discs; elsewhere a
+ * password field. Either way spelling help, capitals and corrections are off. Answers whether it was the masked kind.
+ */
+export async function expectSecretField(page, field) {
+  const masked = await masksText(page);
+  await expect(field).toHaveAttribute("type", masked ? "text" : "password");
+  await expect(field).toHaveAttribute("autocomplete", masked ? "off" : "new-password");
+  await expect(field).toHaveAttribute("spellcheck", "false");
+  await expect(field).toHaveAttribute("autocapitalize", "off");
+  await expect(field).toHaveAttribute("autocorrect", "off");
+  if (masked) {
+    await expect(field).toHaveClass(/(^|\s)ui-field-control(\s|$)/);
+    await expect(field).toHaveClass(/(^|\s)settings-secret(\s|$)/);
+    expect(await field.evaluate((element) => getComputedStyle(element).getPropertyValue("-webkit-text-security")), "the field is drawn masked").toBe("disc");
+  } else {
+    await expect(field).not.toHaveClass(/settings-secret/);
+  }
+  return masked;
 }

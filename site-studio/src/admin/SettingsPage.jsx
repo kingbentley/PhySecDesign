@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { Info } from '@phosphor-icons/react';
 import {
   DURATION_UNITS, invitationDaysField, invitationDaysWords, durationWords, isLoopbackHost,
-  isStrictPublicAddress, isValidMapsKey, largestUnit, normaliseMapsKey, normalisePublicAddress, sessionIdleMinutesField, settingValueWords, toMinutes,
+  isStrictPublicAddress, largestUnit, mapsKeyField, normalisePublicAddress, sessionIdleMinutesField, settingValueWords, toMinutes,
 } from '../../shared/settings.ts';
 import { installationNameField } from '../../shared/setup.ts';
 import {
@@ -54,17 +54,16 @@ import './settings.css';
 // when the normalised value differs from the address it read, as the save does; a stored `http:`
 // address on another host shows wording.md's note under the field.
 //
-// The Maps group (D-9, D-10, D-18; CA-37): the lead, the key's state, the key field (`type="password"`,
-// `autocomplete="new-password"`) with the notice beside it (an information icon and its label), Save
-// key or Replace key, and Remove key with its dialog. The key is held only in this component's
+// The Maps group (D-9, D-10, D-18; CA-37): the lead, the key's state, the key field (a secret's input)
+// with the notice beside it (an information icon and its label), Save key or Replace key, and Remove key with its dialog. The key is held only in this component's
 // state: never in pending input or any browser storage. The field is emptied once a save is sent,
 // whatever its answer; a key the page refuses before sending stays in the field.
 //
 // The Email group (story 1.17, spec 7; D-11, D-14, D-16, D-17; criterion 1), between Sign-in and Maps,
 // built as the Maps group is: the lead, the group's state (off, not in use yet, or working) and its last
 // failure, the service (Off, Resend, Postmark or an SMTP server), and, for an HTTP service, the sender, the saved key's
-// state, the key field with the notice beside it. The key field is the map key's: `type="password"`,
-// `autocomplete="new-password"`, held only in this component's state, never in pending input or any
+// state, the key field with the notice beside it. The key field is the map key's: a secret's input
+// (`MASKS_TEXT`), held only in this component's state, never in pending input or any
 // browser storage, emptied once a save is sent, whatever its answer; a key refused before sending stays.
 // The page's checks are shared/email.ts' own; a key is needed on the first save and for another service
 // than the saved one. Either deployment key refusal reads the group's own line. "Send a test message"
@@ -85,6 +84,18 @@ import './settings.css';
 // test's answer of the saved one, a refused save of the one saved to, the fields of the one chosen. A stored
 // service this version does not know has a state of its own; no choice is selected, and Save is held, until
 // one is made.
+
+// A secret's input (story 1.18, spec 7; D-18): the map key, the email service's key and the mail server's password
+// share it. A browser may offer to keep a password field's value, or fill a saved sign-in into it, which beside
+// a user name would replace the administrator's own sign-in; so where the browser can mask a text field
+// (`-webkit-text-security`, the one test settings.css's `@supports` makes too), the field is a text field of the
+// class `settings-secret`, with no autocomplete; elsewhere it stays a password field. Either way spelling help,
+// capitals and corrections are off. Decided once, as the page loads. The accepted cost (D-18): a screen reader may
+// speak what is typed into such a field, and a browser's other protections of a password field, such as refusing
+// to copy it, do not apply.
+const MASKS_TEXT = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('-webkit-text-security', 'disc');
+const SECRET_TYPE = MASKS_TEXT ? 'text' : 'password';
+const SECRET_AUTOCOMPLETE = MASKS_TEXT ? 'off' : 'new-password';
 
 /** A whole number as typed: digits only, spaces around it allowed. */
 const WHOLE = /^\d+$/;
@@ -200,8 +211,8 @@ function check(group, fields, stored) {
       : { values: { sessionIdleMinutes: minutes, invitationDays: Number(days), requireTwoStep: fields.require, standardUsersCreate: fields.creation } };
   }
   if (group === 'email') return checkEmail(fields, stored);
-  const key = normaliseMapsKey(fields.key);
-  return isValidMapsKey(key) ? { values: { googleMapsKey: key } } : { errors: { key: true } };
+  const key = mapsKeyField.safeParse(fields.key);
+  return key.success ? { values: { googleMapsKey: key.data } } : { errors: { key: true } };
 }
 
 /**
@@ -1054,7 +1065,8 @@ function SecretField({ field, shown, fieldRefs, onEdit, label, hint, keepHint, n
         <p id={ids.hint} className="ui-field-hint settings-hint">{hint}</p>
         {keepHint && <p id={ids.keepHint} className="ui-field-hint settings-hint">{keepHint}</p>}
         <input
-          ref={fieldRefs[field]} id={ids.field} className="ui-field-control" type="password" autoComplete="new-password" spellCheck={false} autoCapitalize="off" autoCorrect="off"
+          ref={fieldRefs[field]} id={ids.field} className={MASKS_TEXT ? 'ui-field-control settings-secret' : 'ui-field-control'} type={SECRET_TYPE} autoComplete={SECRET_AUTOCOMPLETE}
+          spellCheck={false} autoCapitalize="off" autoCorrect="off"
           value={shown.fields[field]} aria-invalid={Boolean(shown.errors[field]) || undefined}
           aria-describedby={describedBy(ids.hint, keepHint && ids.keepHint, ids.notice, shown.errors[field] && ids.error)}
           onChange={(event) => onEdit(field, event.target.value)}
@@ -1164,7 +1176,8 @@ function MapsGroup({ shown, headingRef, fieldRefs, removeRef, onEdit, onSave, on
           <label htmlFor={ids.key}>{T.keyLabel}</label>
           <p id={ids.keyHint} className="ui-field-hint settings-hint">{T.keyHint}</p>
           <input
-            ref={fieldRefs.key} id={ids.key} className="ui-field-control" type="password" autoComplete="new-password" spellCheck={false} autoCapitalize="off" autoCorrect="off"
+            ref={fieldRefs.key} id={ids.key} className={MASKS_TEXT ? 'ui-field-control settings-secret' : 'ui-field-control'} type={SECRET_TYPE} autoComplete={SECRET_AUTOCOMPLETE}
+            spellCheck={false} autoCapitalize="off" autoCorrect="off"
             value={shown.fields.key} aria-invalid={shown.errors.key || undefined}
             aria-describedby={describedBy(ids.keyHint, ids.notice, shown.errors.key && ids.keyError)}
             onChange={(event) => onEdit('key', event.target.value)}

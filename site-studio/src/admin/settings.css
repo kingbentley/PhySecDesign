@@ -47,3 +47,9 @@
  .settings-check input[type=checkbox]{width:24px;height:24px}
  .settings-check label{display:inline-flex;align-items:center;min-height:var(--target-field)}
 }
+
+/* A secret's text field, masked (story 1.18, spec 7; D-18): SettingsPage.jsx makes the field text only where the
+   browser passes this same test, so the type and the mask agree. */
+@supports (-webkit-text-security:disc){
+ .settings-secret{-webkit-text-security:disc}
+}

@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { expectSettingsBackdrop } from "./backdrop-helpers.mjs";
+import { expectSecretField } from "./email-helpers.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import { SECOND, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
 import { emailFor as emailForSpec, expectAccessible } from "./two-step-helpers.mjs";
@@ -306,8 +307,7 @@ test("List (criterion 1): the left-hand list holds Users, Projects, Settings, Ac
   await expect(maps.getByText(MAPS_LEAD, { exact: true })).toBeVisible();
   await expect(keyState(page)).toHaveText(NO_KEY);
   await expect(keyField(page)).toHaveValue("");
-  await expect(keyField(page)).toHaveAttribute("type", "password");
-  await expect(keyField(page)).toHaveAttribute("autocomplete", "new-password");
+  await expectSecretField(page, keyField(page));
   await expect(maps.getByRole("button", { name: "Save key", exact: true })).toBeVisible();
   await expect(maps.getByRole("button", { name: "Remove key" })).toHaveCount(0);
   if (testInfo.project.name === "chromium") await expectSharedClasses(page);
@@ -704,11 +704,11 @@ test("Key (supporting 9, 10, 16), Remove: a generated key saved; the field is em
   const shownNow = await pageAndStorage(page);
   expect(holdsKeyPart(shownNow, key) || holdsKeyPart(shownNow, second), "the page or its storage holds a part of a key beyond the last 4 shown").toBe(false);
 
-  // On load the field is empty, and still a password field that is never filled.
+  // On load the field is empty, and still a secret's field that is never filled.
   await page.reload();
   await expect(groupHeading(page, "Maps")).toBeVisible();
   await expect(keyField(page)).toHaveValue("");
-  await expect(keyField(page)).toHaveAttribute("autocomplete", "new-password");
+  await expectSecretField(page, keyField(page));
   expect(new RegExp(`^Saved key ending in ${escaped(secondLast4)}, `).test((await keyState(page).textContent()) ?? ""), "the state after a reload").toBe(true);
   const reloaded = await pageAndStorage(page);
   expect(holdsKeyPart(reloaded, key) || holdsKeyPart(reloaded, second), "after a reload, the page or its storage holds a part of a key beyond the last 4 shown").toBe(false);

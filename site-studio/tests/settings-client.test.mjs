@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import { REFUSALS } from "../shared/refusal.ts";
 import {
-  EMAIL_TEST_TIMEOUT_MS,
+  EMAIL_SEND_TIMEOUT_MS,
   EMAIL_TEST_URL,
   GROUP_FIELDS,
   GROUP_REPLY_KEYS,
@@ -353,7 +353,20 @@ describe("story 1.17: the test message", () => {
 
   test("its route and its deadline, 65 seconds, longer than a mail server's 50 (story 1.18, D-10)", () => {
     assert.equal(EMAIL_TEST_URL, "/api/v1/settings/email/test");
-    assert.equal(EMAIL_TEST_TIMEOUT_MS, 65_000);
+    assert.equal(EMAIL_SEND_TIMEOUT_MS, 65_000);
+  });
+
+  test("with no timeoutMs the test waits 65 seconds: unsettled just before, no answer after", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const never = (url, init) => new Promise((resolve, reject) => init.signal.addEventListener("abort", () => reject(new Error("aborted"))));
+    let settled = false;
+    const result = sendEmailTest({ accountId: "account-1", version: 4 }, { fetcher: never, loadRules: emailRules, loadHeaders }).then((outcome) => { settled = true; return outcome; });
+    await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(64_999);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(settled, false);
+    t.mock.timers.tick(1);
+    assert.deepEqual(await result, { kind: "noAnswer" });
   });
 
   test("a reply of the declared shape is the outcome, as the server answered it; any other 2xx is no answer", () => {
@@ -478,8 +491,10 @@ describe("story 1.18: a mail server's lines", () => {
       [{ outcome: "refused", status: 554, step: "greeting" }, "Not sent: the mail server refused the message (554)."],
       [{ outcome: "refused", status: 535, step: "sign_in", words: "no" }, "Not sent: the mail server refused the user name or password (535). The server said: no"],
       [{ outcome: "refused", status: 535, step: "sign_in" }, "Not sent: the mail server refused the user name or password (535)."],
-      // Only number 535, and only at the sign-in, is about the user name or password.
-      [{ outcome: "refused", status: 534, step: "sign_in" }, "Not sent: the mail server refused the message (534)."],
+      // Only number 535, and only at the sign-in, is about the user name or password; another number there has its
+      // own line (the product owner, 2026-12-19).
+      [{ outcome: "refused", status: 534, step: "sign_in" }, "Not sent: the mail server refused the sign-in (534)."],
+      [{ outcome: "refused", status: 454, step: "sign_in", words: "try later" }, "Not sent: the mail server refused the sign-in (454). The server said: try later"],
       [{ outcome: "refused", status: 535, step: "sender" }, "Not sent: the mail server refused the message (535)."],
       [{ outcome: "sign_in_not_offered" }, "Not sent: the mail server does not accept a user name and password."],
       [{ outcome: "no_secure" }, "Not sent: the mail server does not offer a secure connection."],
@@ -507,7 +522,8 @@ describe("story 1.18: a mail server's lines", () => {
       [{ outcome: "refused", status: 550 }, "the mail server refused it (550)."],
       [{ outcome: "refused", status: 535, signIn: true }, "the mail server refused the user name or password (535)."],
       [{ outcome: "refused", status: 535 }, "the mail server refused it (535)."],
-      [{ outcome: "refused", status: 454, signIn: true }, "the mail server refused it (454)."],
+      [{ outcome: "refused", status: 454, signIn: true }, "the mail server refused the sign-in (454)."],
+      [{ outcome: "refused", status: 534, signIn: true }, "the mail server refused the sign-in (534)."],
       [{ outcome: "sign_in_not_offered" }, "the mail server does not accept a user name and password."],
       [{ outcome: "not_reached" }, "the mail server could not be reached."],
       [{ outcome: "secure_failed" }, "the secure connection to the mail server failed."],

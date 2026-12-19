@@ -44,16 +44,32 @@ export const emailSenderField = emailField;
 /** The sender as stored, answered and logged: not transformed, null while email is off. */
 export const emailSenderValue = z.string().refine(isLightlyValidEmail).nullable();
 
+/**
+ * A secret's field (story 1.18, spec 7): the one rule the two keys and the SMTP password share. Trimmed first,
+ * then `min` to `max` characters (`characterCount`, so a character outside the basic plane counts once), every
+ * one of them allowed by `pattern`. The pattern says which characters may be used and holds no length: the
+ * limits are the helper's, written once for each field by the caller. It must be anchored at both ends, take
+ * any length, and carry no `g` or `y` flag (a flag would make `test` remember where it stopped).
+ */
+export function secretField(min: number, max: number, pattern: RegExp) {
+  return z
+    .string()
+    .transform((text) => text.trim())
+    .refine((trimmed) => {
+      const count = characterCount(trimmed);
+      return count >= min && count <= max && pattern.test(trimmed);
+    });
+}
+
 /** A service key's length after trimming (D-2). */
 export const EMAIL_SERVICE_KEY_MIN = 20;
 export const EMAIL_SERVICE_KEY_MAX = 200;
-const EMAIL_SERVICE_KEY_PATTERN = new RegExp(`^[\\x21-\\x7E]{${EMAIL_SERVICE_KEY_MIN},${EMAIL_SERVICE_KEY_MAX}}$`);
+
+/** Visible ASCII characters only: no space, no control character, nothing outside ASCII. */
+export const VISIBLE_ASCII = /^[\x21-\x7E]*$/;
 
 /** A service's key: trimmed, then 20 to 200 visible ASCII characters, so it can never break a header (D-2). */
-export const emailServiceKeyField = z
-  .string()
-  .transform((text) => text.trim())
-  .refine((trimmed) => EMAIL_SERVICE_KEY_PATTERN.test(trimmed));
+export const emailServiceKeyField = secretField(EMAIL_SERVICE_KEY_MIN, EMAIL_SERVICE_KEY_MAX, VISIBLE_ASCII);
 
 // An SMTP server's details (story 1.18; D-3, D-4, D-6, D-7). Each `…Field` takes what was entered; each
 // `…Value` is the same rule for what is stored, answered and logged, not transformed.
@@ -115,7 +131,8 @@ export const smtpEncryptionField = z.enum(SMTP_ENCRYPTIONS);
  * reply changes (`cleaned`, server/email/messages.ts). A password holding one could slip past the search that
  * hides it (D-7); in a user name nobody would see it.
  */
-const NOT_VISIBLE = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
+const NOT_VISIBLE_CLASSES = String.raw`\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}`;
+const NOT_VISIBLE = new RegExp(`[${NOT_VISIBLE_CLASSES}]`, "u");
 
 const isSmtpUser = (user: string) => user !== "" && user === user.trim() && characterCount(user) <= SMTP_USER_MAX && !NOT_VISIBLE.test(user);
 export const smtpUserField = z
@@ -124,13 +141,10 @@ export const smtpUserField = z
   .refine(isSmtpUser);
 export const smtpUserValue = z.string().refine(isSmtpUser);
 
-export const smtpPasswordField = z
-  .string()
-  .transform((text) => text.trim())
-  .refine((password) => {
-    const count = characterCount(password);
-    return count >= SMTP_PASSWORD_MIN && count <= SMTP_PASSWORD_MAX && !NOT_VISIBLE.test(password);
-  });
+/** Anything but the characters of `NOT_VISIBLE`. */
+const VISIBLE_TEXT = new RegExp(`^[^${NOT_VISIBLE_CLASSES}]*$`, "u");
+
+export const smtpPasswordField = secretField(SMTP_PASSWORD_MIN, SMTP_PASSWORD_MAX, VISIBLE_TEXT);
 
 /**
  * Whether a password is its own user name, which no save takes (the product owner, 2026-12-19): a user name
