@@ -148,3 +148,23 @@ By `bmad-build` (BMAD 6.12.4), rendered from the main checkout's `_bmad`, since 
 - Story 2.21: a new `config.capnp` would drop the setting (B9).
 
 **Not shown:** Linux and CI, the runner's own private address among them; that public addresses work with the block on; a real Ctrl+C at the keyboard.
+
+## Orchestrator's verdicts (2026-12-19; Claude, accepted on Kevin's instruction)
+
+Merged into `story/1.18` from `claude/story-1-18-build-5-c292ac` at `2730bd8`; the merged tree equals the branch's tree, so the session's checks were not rerun (typecheck clean, 1,443 unit, 2,058 server, build, `smoke:selfhost` and `smoke:selfhost-email` passed, on Windows).
+
+**Checked by the orchestrator:** the report; the diff of `config.capnp` (comment lines only, the default network unchanged), `package.json`, `test.yml`, `README.md` and `host-config.test.ts`, read line by line. No product code changed. `selfhost-email.mjs` and `selfhost-network.mjs` were not read line by line.
+
+**Review findings left open, accepted:** B9 (a new release's `config.capnp` drops the setting: note for story 2.21), B10/E9 (macOS lacks `127.0.0.2`), B12 (a start-up failure shows only the exit code, as the spec's "never print" asks), E8, V2's second host, V3, V4.
+
+**Limit accepted (goes into the accepted limits at the whole-story review):** with the block on, no run shows that public addresses are still reached and the usual authorities still trusted; the tests hold those two lines as text only.
+
+**To the product owner (wording):** the README sentences that `wording.md` does not cover word for word, listed in the build's report, and whether the README gains a row for "not allowed" in the log. Not decided here.
+
+**Notes carried on:**
+- Build 6: the README describes SMTP as offered; the page offers it from build 6.
+- Build 8: read the CI step "Self-hosted email check" and its line on the machine's own private address; say if it has not been seen. Linux is unseen until the story's pull request exists.
+- Story 2.21: keep the private mail server's setting when `config.capnp` is replaced by a new release.
+- Build 1b's note (the connection left open after encryption failed): not seen here, on weak evidence; left as it is.
+
+**Not verified:** Linux and CI; a real Ctrl+C; the two fixes the report says were not forced.
