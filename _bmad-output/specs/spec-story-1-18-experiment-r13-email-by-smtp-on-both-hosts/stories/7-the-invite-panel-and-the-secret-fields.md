@@ -142,3 +142,18 @@ By `bmad-build` (BMAD 6.12.4). Implementation and review fixes by one subagent o
 
 - **Checks** in `site-studio/`, run by the building session on the final code: `npm run typecheck` clean; `npm test` 1,484 passed; `npm run test:server` 102 files, 2,058 passed; `npm run build` passed; `settings`, `email`, `email-smtp`, `invitation` and `users-invite`: 108 passed in `chromium`, 107 passed and 1 skipped ("Forgot password by SMTP", chromium only) in `webkit-iphone`.
 - **Not shown:** Linux and CI; a self-hosted or deployed installation; Safari; the 65 seconds by waiting (a mocked clock shows it).
+
+## Orchestrator's verdicts (2026-12-19; Claude, accepted on the product owner's instruction)
+
+Checked: the session's report, and the diff of `shared/`, `src/`, `email-smtp-send.test.ts` and `style-capture.spec.mjs` read line by line against `wording.md`. The test files were not read line by line. The session's checks were not run again: the merged tree equals the tree it tested (commit `303a51f`).
+
+- **Masked fields (D-18):** accepted as built. All four browsers looked at offered to keep a secret, so the condition of D-18 is met. The cost D-18 (a) names (a screen reader may speak what is typed; the typed value can be copied) stands as an accepted limit for the whole-story review.
+- **The panel's lines:** both new lines are `wording.md`'s own, word for word. No separate line for a connection closed while securing: accepted, the invite reply carries no step and `wording.md` gives the seven outcomes one line.
+- **A refused sign-in in the panel** reads the line of any refused message, with no word of Settings. Visible wording, so the question goes to the product owner; nothing is changed until then.
+- **One secret helper:** `secretField` replaces three written-out rules; the patterns were compared with the old ones and take the same values. `normaliseMapsKey` and `isValidMapsKey` are gone and nothing else used them.
+- **The four added items:** 1 (another number than 535) done as ruled; 2 (the race) fixed in the test only; 3 and 4 done.
+- **Open findings:** B3/E2/O1, B6, B13 and B14 rejected by the session: accepted. B4/E4 and B5/E3: the accepted limit above. O3 (the prototype's "Connect Google Maps" dialog takes a key in a password field): outside this story; noted for the story that replaces the prototype's dialog.
+- **The worker error** in one whole server run ("Worker cloudflare-pool emitted error", cause not found; two later whole runs passed): not chased here. If it shows in CI it is looked at then.
+- **The workstation's Firefox** updated itself (155.0.1 to 162.0.1) when the session started it; told to the product owner.
+- **Fixes after the review had no second review.** Carried to the whole-story review.
+- **Not verified:** Safari; password managers installed as extensions; Linux and CI; a self-hosted or deployed installation; `style-capture.spec.mjs` was changed and not run.
