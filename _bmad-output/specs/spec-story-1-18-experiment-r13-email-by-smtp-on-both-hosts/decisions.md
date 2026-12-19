@@ -223,6 +223,7 @@ Each item keeps the kind it was put forward as:
 | 11 | If the connection breaks after the message is handed over, it counts as not confirmed and is not repeated | 1.17's limit 3 | Nothing later, by design |
 | 12 | A signed-in person can tell from the delay of their own reset message whether an email asked for just before has an account; easier by SMTP than by the HTTP services | 1.17's limit 14, D-10 | Nothing later |
 | 13 | A later version's email details that this version cannot name (its secrets excepted) stay in storage after a return to this one | D-14 | Nothing later |
+| 14 | A mail server that refuses the sign-in without a number (it hangs up or stays silent) does not stop email: each "Forgot password" for a real account signs in again with the same password, up to 100 times an hour. A dropped connection does not show that the password is wrong (the product owner, 2026-12-19: D-25 kept as ruled) | D-25; build 3 | Nothing later |
 
 ## Sources (read 2026-12-18)
 
