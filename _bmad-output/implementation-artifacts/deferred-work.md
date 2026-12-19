@@ -1646,3 +1646,13 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The invite panel keeps its own list of send outcomes and its own 25-second limit (`src/admin/invitationClient.js`) beside the shared list and Settings' value, so a new outcome would read "there was no answer" there. Story 1.18 adds the second sender.
   owner: story 1.18.
   Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/11-pull-request-34-round-1.md` (B1, V6)
+  summary: On the Settings page a read that started before a Reload, or before a later read of the same group, can still overwrite what that showed.
+  evidence: `read` in `src/admin/SettingsPage.jsx` compares versions only after a save or a test, and `reload` raises no count. The next save is then refused as changed, and Reload answers it. Found by reading; not reproduced. Older than the round.
+  Status: open, deferred (2026-12-18; Claude).
+
+- source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/11-pull-request-34-round-1.md` (V5)
+  summary: On the Settings page a read still on its way removes the line of a test message refused for the limit, not answered, or sent with an old version.
+  evidence: these answers raise no count, so `read` replaces the Email group and its line. It needs a test sent while the read after signing in again is on its way. Found by reading; not reproduced. Older than the round.
+  Status: open, deferred (2026-12-18; Claude).

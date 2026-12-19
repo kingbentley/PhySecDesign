@@ -70,7 +70,11 @@ function logEvent(event: "email_row_failed" | "email_job_failed"): void {
 /** The first row of each account, in the order given. */
 function oneForEachAccount(due: DueRow[]): DueRow[] {
   const accounts = new Set<string>();
-  return due.filter(({ accountId }) => !accounts.has(accountId) && accounts.add(accountId));
+  return due.filter(({ accountId }) => {
+    if (accounts.has(accountId)) return false;
+    accounts.add(accountId);
+    return true;
+  });
 }
 
 export class EmailJob {
@@ -134,7 +138,10 @@ export class EmailJob {
   private async sendDue(): Promise<void> {
     if (!this.tidy()) return;
     const read = await this.email.readDetails(this.deploymentKey());
-    if (read === null || "refusal" in read.attempt) return this.notPrepared(read);
+    if (read === null || "refusal" in read.attempt) {
+      this.notPrepared(read);
+      return;
+    }
     const details = read.attempt.value;
     const links = await Promise.all(Array.from({ length: ROWS_PER_RUN }, () => prepareResetLink()));
     // Waits for every send and its step, also when one of them fails: nothing of a run outlives it.
@@ -157,7 +164,9 @@ export class EmailJob {
       const now = this.now();
       for (const row of this.email.startedWaiting()) {
         this.alone(
-          () => this.endCutOff(row, now),
+          () => {
+            this.endCutOff(row, now);
+          },
           () => {
             this.email.dropWaiting(row.id);
             if (row.kind === "reset_notice") this.noticeNotSent(row, now);
@@ -203,7 +212,12 @@ export class EmailJob {
       const taken = oneForEachAccount(this.email.dueWaiting(now)).slice(0, ROWS_PER_RUN);
       const sends = taken.map((row, index) =>
         this.alone(
-          () => this.startRow(row, links[index]!, details, now, lastId),
+          () => {
+            const link = links.at(index);
+            // One is prepared for each row a run may take; a row without one is a fault of its own.
+            if (!link) throw new Error("No reset link was prepared for a row.");
+            return this.startRow(row, link, details, now, lastId);
+          },
           () => {
             this.email.dropWaiting(row.id);
             if (row.kind === "reset_notice") this.noticeNotSent(row, now);
@@ -269,7 +283,9 @@ export class EmailJob {
     }
     const now = this.now();
     this.alone(
-      () => this.record(details.version, sending, result, now),
+      () => {
+        this.record(details.version, sending, result, now);
+      },
       () =>
         this.storage.transactionSync(() => {
           if (result.outcome === "refused" && sending.linkId !== null) this.resetLinks.withdraw(sending.linkId);

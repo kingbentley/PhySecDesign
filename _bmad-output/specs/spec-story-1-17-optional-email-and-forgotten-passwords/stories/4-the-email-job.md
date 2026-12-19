@@ -67,7 +67,8 @@ context:
 | Six due rows | six accounts | five, then the sixth in the next run, with no other request | N/A |
 | A new row while another waits 2 minutes for its next try | `wake` | the new row is sent after 2 seconds | N/A |
 | Row written after the last step and before the kind is removed | `wake` called between them | the row is sent | N/A |
-| Restart before a send; during a send | the object stopped | sent by the next run; not repeated and its link works | N/A |
+| Restart before the started marker commits | the object stopped | still waiting: sent by the next run, if still within its 15 minutes | N/A |
+| Restart after the started marker commits, before the outcome is recorded | the object stopped, whether or not the request had left | never sent again: recorded as not confirmed; a reset message's link works | N/A |
 | Service key unreadable | `env` missing, different; a damaged ciphertext | tried every 60 seconds, no attempt counted, dropped at 15 minutes; the last failure says so; no tight loop | N/A |
 | One row of two throws | a fault put in its step | the other is sent and recorded | N/A |
 | Group changed; email off; address changed while waiting | each | reset rows gone; gone; the new address in the link | N/A |

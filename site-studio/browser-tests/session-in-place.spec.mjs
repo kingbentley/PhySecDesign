@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { BACKDROP_COLOUR, expectBackdropColours } from "./backdrop-helpers.mjs";
+import { countHandledReplies } from "./handled-replies.mjs";
 import { signInServers } from "./playwright.config.mjs";
 import { PROTOTYPE_PATH, answerPrototypeProject } from "./project-test-helpers.mjs";
 import { openInvitePanel } from "./invite-helpers.mjs";
@@ -182,37 +183,6 @@ function countGets(page, path) {
     if (request.method() === "GET" && new URL(request.url()).pathname === path) count += 1;
   });
   return () => count;
-}
-
-/**
- * Counts the replies on `path` the page has read and acted on. An init script wraps
- * `Response.prototype.text` (how `postJson` reads a reply) and counts a reply one task after its
- * body is read, so every step the page chains on it without a timer has run by then: for a refusal,
- * up to joining or starting the session read (`onSessionLost`). Call it before the page loads.
- */
-async function countHandledReplies(page, path) {
-  await page.addInitScript((watched) => {
-    window.__handledReplies = 0;
-    const text = Response.prototype.text;
-    Response.prototype.text = function handledText(...args) {
-      const reading = text.apply(this, args);
-      let mine = false;
-      try { mine = new URL(this.url).pathname === watched; } catch { mine = false; }
-      if (mine) {
-        const handled = () => setTimeout(() => { window.__handledReplies += 1; }, 0);
-        reading.then(handled, handled);
-      }
-      return reading;
-    };
-  }, path);
-  return {
-    async atLeast(count) {
-      await page.waitForFunction((n) => window.__handledReplies >= n, count, { timeout: 10_000 }).catch(async (error) => {
-        const seen = await page.evaluate(() => window.__handledReplies).catch(() => "unreadable");
-        throw new Error(`the page handled ${seen} of the ${count} replies on ${path} awaited: ${error.message}`);
-      });
-    },
-  };
 }
 
 /** Holds every request `matches` until `release()`; `arrived` settles at the first. */
@@ -1978,15 +1948,14 @@ test("Forgot password after the dialog's own sign-out: the full sign-in page, th
 test("Late reply after the dialog's sign-out: the request held, Sign out confirmed, then released; no reply line shows and focus does not move", async ({ page, playwright }, testInfo) => {
   const [server] = servers(testInfo);
   const account = await newAccount(playwright, server, testInfo, "forgotlate", "Lata Forgotlate");
+  const forgotReplies = await countHandledReplies(page, FORGOT_ROUTE);
   await signIn(page, server.origin, account);
   await typeNameInMyAccount(page);
   await endedWithFlag(page, true);
   let release;
   const held = new Promise((resolve) => { release = resolve; });
-  let replied = false;
   await page.route(pathIs(FORGOT_ROUTE), async (route) => {
     await held;
-    replied = true;
     return route.fulfill(jsonReply(200, {}));
   });
   const dialog = endedDialog(page);
@@ -2000,7 +1969,7 @@ test("Late reply after the dialog's sign-out: the request held, Sign out confirm
   await expect(signInHeading(page)).toBeVisible();
   const focusedBefore = await page.evaluate(() => `${document.activeElement?.tagName}#${document.activeElement?.id}`);
   release();
-  await expect.poll(() => replied).toBe(true);
+  await forgotReplies.atLeast(1);
   await settlePage(page);
   await expect(page.getByRole("main").getByRole("status")).toHaveCount(0);
   expect(await page.evaluate(() => `${document.activeElement?.tagName}#${document.activeElement?.id}`)).toBe(focusedBefore);
