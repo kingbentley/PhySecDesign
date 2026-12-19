@@ -2,7 +2,7 @@
 title: 'Story 1.18, spec 4: The real run: experiment R13 on both hosts (gate)'
 type: 'chore'
 created: '2026-12-18'
-status: 'in-progress'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '9fff12e'
 story_key: '1-18-experiment-r13-email-by-smtp-on-both-hosts'
@@ -198,3 +198,27 @@ Cases to test: the new answer on both forms; one new and one "refused", in both 
 - B2 and E2 (a drop in the middle of the first secured reply) are accepted as they are.
 - **Tests first:** four tests of `smtp-acceptance.test.mjs` were changed and failed before the code: the attempt's answer (two), the whole run with a lost connection on port 465 (now "taken"), and the "look closer" words. No test was added beside them.
 - **Checks:** `npm run typecheck` clean; `npm test` 1,443 passed. No product code changed. Made by the building session itself (Opus 5.5), with no review round, as the orchestrator said.
+
+## Orchestrator's verdicts (2026-12-19; Claude, accepted on Kevin's instruction)
+
+Merged into `story/1.18` as `9c0a6f6` from `claude/story-1-18-build-4-fix-28e7dd` at `71f64fa` (build 4 `11a724e`, records `4d5e6ba`, the fix `c4f1039`, the script's judging `1390a2d`, the last records `71f64fa`); the merged tree equals the branch's tree.
+
+**Checked by the orchestrator:** the three script files of `11a724e` read line by line; the product-code and script diff of `c4f1039` and of `1390a2d` read line by line; all four run records read. The test files were not read. The sessions' checks were not rerun: the fix's full checks ran on `c4f1039` (typecheck clean, 1,443 unit, 2,050 server, build and `smoke:selfhost` passed), typecheck and the unit tests again on `1390a2d`; `71f64fa` adds records only. Browser tests were not run for the fix (no page, wording or schema changed).
+
+**The gate:** ruled a pass by the product owner on 2026-12-19 ("Yes to both."); the ruling, the line for Cloudflare and limits 15 to 17 are in `decisions.md` and `wording.md`. The status of this spec is done.
+
+**Runs:** four, all by the product owner in their own terminal. 1: the account's normal password, refused (kept as the failed first run). 2: delivered on both hosts; on Cloudflare the attempts by number were a lost connection without a step. 3: by mistake from the old folder, before the fix; the same as 2. 4: on the fix (`1390a2d`); on Cloudflare both attempts by number dropped while securing, no sign-in sent. Clean-up confirmed by the script in each; the orchestrator saw no leftover folder or `workerd` process, and did not look in Cloudflare.
+
+**Readings of build 4 (its report's five):** all accepted. The temporary copy of `config.capnp` with one `SETUP_CODE` binding is the only way to set up under the delivered file and is said in each record.
+
+**Review findings left open, accepted:** build 4's six rejections (its report); the fix's B2/E2 (a drop in the middle of the first secured reply reads as dropped while securing; no sign-in is sent either way), B3 to B6, B8 to B11.
+
+**Notes carried on:**
+- Build 5: the standing check should produce `connection_lost` with the step `secure` against the stand-in under the self-hosted runtime if that is cheap; the README says where the log shows why a secure connection failed (self-hosted only) and that Cloudflare shows none (limit 15).
+- Build 6: the new line of `wording.md` for a connection closed while securing; the stored failure has no step, so `emailFailure` must take it if the last failure is to say so; the comment above `settingsEmailTest` in `server/installation/Installation.ts` does not name the step.
+- Story 1.6 (from D-21): inside a Durable Object on Cloudflare the clock did not move over a password hash (0 ms, three calls, in each run); self-hosted it moved by about 210 ms. Every test route of story 1.8 answered "not found" on the deployed installation.
+- After the story's pass the orchestrator adds outgoing sockets to AD-16 (D-24), through the architecture's own change route.
+- Seen in Cloudflare's log by the product owner: the Durable Object ran another script version id than the stateless Worker in the same second, as R11 found. Same code in both; no effect on the result.
+- Whole-story review: limits 14 to 17 go into the accepted limits.
+
+**Not verified:** that the certificate was the reason for the drop on Cloudflare; another mail provider or Cloudflare location; Linux, Docker and CI; the hidden prompts were used four times in a real Windows terminal and worked, once taking a stray key at the user-name prompt.

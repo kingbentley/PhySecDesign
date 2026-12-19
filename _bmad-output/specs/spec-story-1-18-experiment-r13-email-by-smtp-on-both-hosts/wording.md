@@ -53,7 +53,15 @@ Every new line. Lines of story 1.17's `wording.md` not named here are unchanged.
 
 "The server said" is left out when there is no reply to show, and for a refusal before the secure connection.
 
-If build 4 finds that Cloudflare's log does not hold the reason for a failed secure connection, the text proposed for that host is the first sentence alone: "Not sent: the secure connection to the mail server failed." This one is not ruled: it goes back to the product owner before build 6.
+**Ruled 2026-12-19, the product owner, after build 4's run.** Cloudflare's log does not hold the reason, and there a server whose certificate names another host does not show as "Secure connection failed" at all: the connection is closed once encryption comes up, before any reply (`connection_lost` with the step `secure`). The line for that case:
+
+| Case | Text |
+|---|---|
+| Connection closed while securing | Not sent: the mail server's connection closed while the secure connection was being set up. Check that the server's name matches its certificate. |
+
+It replaces "Connection lost" for that case only; a connection lost at any other point keeps its line. The same line is used on a self-hosted installation for the same case (Claude, accepted on the product owner's instruction). "Secure connection failed" keeps its approved text; should it ever show on Cloudflare, where no server log can be read, the second sentence is left out there (Claude, accepted on the product owner's instruction; the earlier proposal).
+
+For the last failure (below) the case needs the stored failure to carry the step, which it does not yet: build 6 decides with the page. Until then the stored line is "Connection lost".
 
 ## The last failure (Settings, build 6)
 
