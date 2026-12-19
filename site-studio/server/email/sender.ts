@@ -20,7 +20,8 @@ import { openSocket, sendBySmtp, type SmtpDetails } from "./smtp";
 //   - `unconfirmed`: the message may have gone. No reply in time, a 200 not read to its end in time, any
 //     other 2xx, and every 5xx but 503. Never sent again.
 // - Each send that is not accepted writes one log line: the service, the outcome, the status and, for a mail
-//   server, the step, never the words, a recipient, any text, the key, a user name or the mail server.
+//   server, the step (where it refused, which limit ran out, or `secure` for a connection lost while
+//   securing), never the words, a recipient, any text, the key, a user name or the mail server.
 // - `cleanedWords` takes the saved secrets out of what a service said, for the one reply that shows it.
 
 /** One limit over the whole send: connecting, the reply and its body (D-2). */
@@ -100,6 +101,8 @@ export type SendResult =
   | { outcome: "refused"; status: number; step: SmtpStep | null; words: string | null; later: boolean }
   | { outcome: "unconfirmed"; status: number | null; later: false }
   | { outcome: "timed_out"; step: SmtpLimit; later: boolean }
+  /** Lost once encryption was up, before one whole reply over it: no sign-in was sent (smtp.ts). */
+  | { outcome: "connection_lost"; step: "secure"; later: true }
   | { outcome: Exclude<EmailSendOutcome, "accepted" | "refused" | "unconfirmed" | "timed_out">; later: boolean };
 
 /** Whether a message that ended so certainly was not sent. Every other may have arrived, and is never sent again. */

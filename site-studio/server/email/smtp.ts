@@ -15,6 +15,11 @@ import type { EmailMessage, Outside } from "./sender";
 // - The point of no return is the moment before the write that holds the message's closing dot. Until then
 //   every failure means that nothing was sent. From then on only a whole reply counts: 250 is accepted, 400
 //   to 599 refused, and everything else `unconfirmed`.
+// - A connection lost once encryption was up, and before one whole reply was read over it, is
+//   `connection_lost` with the step `secure`: no sign-in was sent, since `AUTH` is written only after the
+//   reply to the `EHLO` sent over encryption. On Cloudflare, sends to a server whose certificate names another
+//   host ended as a lost connection (build 4's run). It is not `secure_failed`: a server that hangs up for
+//   another reason looks the same, so it is tried again, where a `secure_failed` is not.
 // - `sendBySmtp` never throws for anything the server does; it throws, before it connects, on a command or
 //   a header that would hold a line break or a NUL. The step that failed decides the answer: the runtime's
 //   error text is not read, since it can name the address.
@@ -37,6 +42,8 @@ export type SmtpResult =
    */
   | { outcome: "refused"; status: number; step: SmtpStep; words: string | null; later: boolean }
   | { outcome: "timed_out"; step: SmtpLimit; later: boolean }
+  /** Lost while securing: no sign-in was sent. Any other lost connection has no `step`. */
+  | { outcome: "connection_lost"; step: "secure"; later: true }
   | { outcome: "not_reached" | "connection_lost"; later: boolean }
   | { outcome: "unconfirmed"; later: false }
   | { outcome: "secure_failed" | "no_secure" | "sign_in_not_offered" | "not_smtp"; later: false };
@@ -138,12 +145,14 @@ export async function sendBySmtp(details: SmtpDetails, message: EmailMessage, ou
   /** What was read and not yet taken as a reply. */
   let held = new Uint8Array(0);
   let encrypted = false;
+  /** Encryption is up and no whole reply was read over it yet. */
+  let securing = false;
   /** The sign-in was sent and is not answered yet: a lost connection may then be the server's way to refuse it (D-11). */
   let signingIn = false;
   /** The point of no return was passed. */
   let handedOver = false;
 
-  const lost = () => new Ended({ outcome: "connection_lost", later: !signingIn });
+  const lost = () => new Ended(securing ? { outcome: "connection_lost", step: "secure", later: true } : { outcome: "connection_lost", later: !signingIn });
   const timedOut = (step: SmtpLimit) => new Ended({ outcome: "timed_out", step, later: !signingIn });
 
   let stopWhole = () => {};
@@ -177,6 +186,7 @@ export async function sendBySmtp(details: SmtpDetails, message: EmailMessage, ou
       if (found === "bad") throw new Ended({ outcome: "not_smtp", later: false });
       if (found !== "more") {
         held = held.slice(found.length);
+        securing = false;
         return found.reply;
       }
       const { done, value } = await reader!.read().catch(() => {
@@ -244,6 +254,7 @@ export async function sendBySmtp(details: SmtpDetails, message: EmailMessage, ou
       throw failed();
     }));
     encrypted = true;
+    securing = true;
     useStreams(started);
   }
 

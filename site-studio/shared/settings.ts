@@ -531,12 +531,13 @@ export type SettingsEmailReply = z.infer<typeof settingsEmailReply>;
 export const settingsEmailTestInput = z.object({ accountId: accountIdField, version: settingsVersionField }).strict();
 
 /**
- * The test message's reply (story 1.17, spec 2; D-3; story 1.18, D-9): the outcome; the service's status, null
- * when none was received; where a mail server refused, or which time limit ran out, null for every other
- * outcome and for the HTTP services; the service's own words, cleaned, for a refusal that had some, null for a
- * mail server's that came before encryption; the administrator's email it went to; and the group as stored
- * after the outcome was recorded. When the installation object stopped during the send, only the outcome
- * (`unconfirmed`) is known and the rest is null.
+ * The test message's reply (story 1.17, spec 2; D-3; story 1.18, D-9): the outcome; the service's status,
+ * null when none was received; where a mail server refused, which time limit ran out, or `secure` for a
+ * connection lost while securing (no sign-in was sent), null for every other outcome and for the HTTP
+ * services; the service's own words, cleaned, for a refusal that had some, null for a mail server's that came
+ * before encryption; the administrator's email it went to; and the group as stored after the outcome was
+ * recorded. When the installation object stopped during the send, only the outcome (`unconfirmed`) is known
+ * and the rest is null.
  */
 export const settingsEmailTestReply = z
   .object({
