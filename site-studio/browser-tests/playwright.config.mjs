@@ -26,11 +26,17 @@ function generatedCode() {
   return code;
 }
 
+// Chromium accepts the servers' self-signed certificate as it connects. With `ignoreHTTPSErrors` alone it
+// refuses the certificate on each new connection and asks again, about 20 times for one page, and now and
+// then one request runs out of tries (`net::ERR_TOO_MANY_RETRIES`): a stylesheet is missing and the page
+// reads that it could not be loaded (story 1.17, pull request 34, round 2). For this test browser only.
+const CHROMIUM_ARGS = ["--ignore-certificate-errors"];
+
 // `emailStandInPort` (story 1.17, spec 7; D-18): the port of the stand-in email service that
 // email.spec.mjs starts for the project's second sign-in server, the one server given its address. Fixed
 // per project, and no server's port or inspector port (a server's port plus 1000).
 const PROJECTS = [
-  { name: "chromium", port: 8791, signInPorts: [8793, 8794], emailStandInPort: 8797, use: { ...devices["Desktop Chrome"] } },
+  { name: "chromium", port: 8791, signInPorts: [8793, 8794], emailStandInPort: 8797, use: { ...devices["Desktop Chrome"], launchOptions: { args: CHROMIUM_ARGS } } },
   { name: "webkit-iphone", port: 8792, signInPorts: [8795, 8796], emailStandInPort: 8798, use: { ...devices["iPhone 15"] } },
 ];
 

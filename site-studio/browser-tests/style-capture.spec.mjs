@@ -272,7 +272,9 @@ function collectStyles(prototypeVariables) {
 // pool, so the third failure becomes net::ERR_TOO_MANY_RETRIES. A fresh connection that fails would
 // show as ERR_CONNECTION_RESET instead, which story 1.20's runs never reported. It happens on about
 // half the runs because it needs an idle gap of five seconds or more just before a page load. Unproven
-// here: it is the explanation that fits the error and the code, not a measurement.
+// here: it is the explanation that fits the error and the code, not a measurement. Story 1.17 (pull
+// request 34, round 2) counted refused handshakes and points to the certificate instead: see
+// CHROMIUM_ARGS in playwright.config.mjs.
 //
 // So the capture's own assets are not left to Chromium's connection pool: each same-origin /assets/
 // request is answered through `route.fetch()` (Playwright's own client, with a fresh connection when

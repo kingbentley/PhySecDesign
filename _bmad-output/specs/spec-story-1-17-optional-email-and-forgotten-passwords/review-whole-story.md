@@ -140,3 +140,12 @@ Codacy: five changed in `emailJob.ts`, behaviour as before (the returned void ex
 | `invitationClient.js:252` | Inside the `case` for two fixed codes |
 | `invitationClient.js:268` | The await is inside a `try` with a `catch` |
 | `resetLinkClient.js:60` | Keys from a fixed list of three |
+
+## Pull request 34, round 2 (2026-12-18)
+
+CodeRabbit's one new thread and one failed browser test in CI on `b30aaa9`. The story file is `stories/12-pull-request-34-round-2.md`.
+
+| # | Finding | What was done |
+|---|---|---|
+| 1 | Settings: a read begun before a test was refused for the limit, refused as stale, or not answered removed the test's line | Held. Every test answer is counted; such a read now gives the group only its state, which is the newer one, and the line stays. A newer version still replaces the group. CodeRabbit's suggested change (keep the whole group) was not taken as written: the state shown would be out of date, and a read after an earlier test would be thrown away. One browser test; it failed without the fix, and with the whole group kept |
+| 2 | `invitation.spec.mjs` "a link opened at /invite/…" failed in Chromium | Flaky, and very likely a fault of the test set-up, not of the page: Chromium refuses the local certificate on each new connection, and now and then a request runs out of tries. Seen locally in the trace; for CI only the count of refused handshakes matches, as its trace was not read. Chromium now accepts the certificate as it connects. Counts in the story file |
