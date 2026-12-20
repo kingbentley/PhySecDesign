@@ -140,6 +140,7 @@ Change sentences:
 |---|---|---|---|
 | `token_in_address` | 400 | An access token was sent in the address. Send it in the Authorization header only, and revoke this one: addresses may be kept in logs. | 5 |
 | `session_and_token` | 400 | This request carries both a signed-in session and an access token. Send only one of them. | 5 |
+| `agent_access_needs_https` | 409 | Agent access needs a public address that starts with https://. Change the public address first. Nothing was changed. | 5 |
 | `agent_access_off` | 403 | Agent access is off on this installation. An administrator can turn it on in Settings. | 3 |
 | `token_not_accepted` | 401 | This access token is not accepted. | 5 |
 | `needs_a_person` | 403 | This needs a person. The token's owner can do it in Site Survey Design. | 5 |

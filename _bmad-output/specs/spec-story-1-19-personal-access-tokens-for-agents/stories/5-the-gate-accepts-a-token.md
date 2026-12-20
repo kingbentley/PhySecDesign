@@ -91,3 +91,9 @@ context:
 - [ ] Checks: `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`, and `browser-tests/signin.spec.mjs` and `projects.spec.mjs` in both projects.
 
 **Done:** every row passes; every existing gate, session and origin test passes unchanged. Each change to an earlier test is listed in the build record with its reason.
+
+## Added by rulings during the builds (2026-12-19)
+
+From build 2, see `decisions.md`, "Rulings made during the builds". In scope for this build, with tests first:
+
+- The agent-access save (`server/installation/agentAccessStore.ts`, `shared/refusal.ts`) refuses the change from off to on with `agent_access_needs_https` (409, the text in `wording.md`) unless the stored public address passes `isStrictPublicAddress`. Saving the lifetime while already on, and turning off, are not refused. Tests in `server-tests/agent-access-settings.test.ts`.
