@@ -144,3 +144,17 @@ B: Blind Hunter, E: Edge Case Hunter, V: Verification Gap. All 19 findings.
 1. `accountIdField` now has two private copies, in `projects.ts` and `accessTokens.ts`, each to avoid an import cycle. A module without imports for it would end both.
 2. Build 12: the fields are `activeTokens` (each account of the Users read, and the detail), `accessTokens` and `agentAccessEnabled` (the detail); the revoke answers `{ entry }`, the token as it is now. `tests/users-client.test.mjs`'s stand-ins then need the fields.
 3. An administrator who ends their own token here is recorded as "Revoked by an administrator", marked; in My account the same person is recorded as the owner.
+
+## The orchestrator's verdicts (2026-12-20)
+
+Checked: the report; the whole diff of the product files (`tokenStore.ts`, `accountAdminStore.ts`, `Installation.ts`, `handlers.ts`, `shared/accessTokens.ts`, `shared/routes.ts`); `shared/accounts.ts` and the tests by the report. The checks were the building session's, on the tree that was merged; they were not run again. Accepted. The files changed outside the scope are tests only: accepted.
+
+- **Question 1** (the last ways two names can look the same or a name seem to end its quotation): put to the product owner, since it is security; recommended that U+FE0F pass only directly after an emoji or a keycap's character, that a combining mark on a space and the three rare blank characters be refused, and that two or more spaces in a row be made one, not refused, so that the sentence stays true; and that letters of other scripts that look like Latin ones be an accepted limit, which closes the rule.
+- **Question 2** (the summaries of `accounts` and `accountDetail` do not mention tokens): put to the product owner; recommended yes, proposed for approval in build 14 with the other four.
+- The choices the report asks to check: the revoke answers `{ entry }`; a token ended more than 30 days ago and not yet deleted is answered as ended; only the detail says whether agent access is on, as the spec's "Always" section and `wording.md` have it, and the matrix row's "and off" is read so; twelve more marks refused under the ruling's "at least"; an administrator's own token ended by this route is recorded as ended by an administrator. Accepted.
+- Review findings rejected or left (B3, B4, B5, B8, B9): accepted as answered.
+- Note 1 (two private copies of the account identifier's field): entered in `deferred-work.md` when the story is done, with build 1's repeated helpers, for story 2.24.
+- Note 2: for build 12, which reads this file: the fields `activeTokens`, `accessTokens`, `agentAccessEnabled`, the reply `{ entry }`, and the stand-ins of `tests/users-client.test.mjs`.
+- Note 3: accepted; the route is the administrator's, so its entry says so.
+- Tests first: four tests were shown by breaking the finished rule; one break ran no test since the module did not load. Accepted.
+- Not shown, carried to the evidence build: Linux and CI, Cloudflare, a self-hosted server. The browser files show only that the pages still work with the new fields. The fixes after the review had no second review.
