@@ -144,3 +144,17 @@ B: Blind Hunter, E: Edge Case Hunter, V: Verification Gap. All 20 findings.
 1. Should the server log one line when it runs self-hosted without the `TRUSTED_PROXIES` line? It would need a sign of self-hosting other than that line, for example the runtime's `clientIp`.
 2. Should an IPv4 client that arrives in the mapped form be shown as plain IPv4?
 3. D-11 says that the README warns of listing whole networks; this spec leaves the README out. Which build writes it?
+
+## The orchestrator's verdicts (2026-12-19)
+
+Checked: the report, the diff of `clientAddress.ts` and `config.capnp` read in full, the other files by their summary. The checks were the building session's, on the tree that was merged; they were not run again. Accepted.
+
+- **Question 1** (a log line when self-hosted without the `TRUSTED_PROXIES` line): put to the product owner with the recommendation yes; if ruled so, build 7 adds it, since it is the next build that reads addresses.
+- **Question 2** (an IPv4 client in the mapped form shown as plain IPv4): put to the product owner, since it changes what a page shows; recommended yes, also in build 7.
+- **Question 3** (the README's warning): build 14, whose README section `wording.md` already describes with `TRUSTED_PROXIES` and the warning. Claude, accepted on the product owner's instruction.
+- The comment in `config.capnp` on an unlisted proxy and on what a listed proxy must send: read and accepted as written; it states D-11's accepted cost and nothing new. Its sentence "Do not delete this line" stands whatever question 1's answer.
+- `clientAddressKey`'s optional `env`: build 7 makes it required and changes the three lines of the earlier test. Until then the source check guards it.
+- The out-of-date comments in `deploy/selfhost/smoke.mjs` and `server-tests/account-routes.test.ts`: build 14 corrects them.
+- The helpers repeated between `selfhost-address.mjs` and `selfhost-email.mjs` (B11): for story 2.24, which gathers the self-hosted checks; entered in `deferred-work.md` when the story is done.
+- macOS without 127.0.0.2 and 127.0.0.3 (B10): accepted as a limit, as for story 1.18's check.
+- Not shown, carried to the evidence build: Linux and CI (the new step first runs with the pull request), a real web server as the proxy, Docker's network, a Unix socket. The fixes after the review had no second review.
