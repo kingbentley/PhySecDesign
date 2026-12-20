@@ -11,7 +11,8 @@ import type { EmailMessage, Outside } from "./sender";
 //   reached" and "secure connection failed" can be told apart. The runtime checks the certificate against
 //   the host connected to, and nothing here can skip that.
 // - Before encryption only `EHLO client.invalid` and `STARTTLS` are ever written. What the server said
-//   before it is forgotten, and a byte left over from then ends the attempt.
+//   before it is forgotten, and a byte left over from then ends the attempt. A refused `STARTTLS` is
+//   `no_secure`, as one not offered is, but a 4xx reply to it is tried again as any 4xx reply is (D-11).
 // - The point of no return is the moment before the write that holds the message's closing dot. Until then
 //   every failure means that nothing was sent. From then on only a whole reply counts: 250 is accepted, 400
 //   to 599 refused, and everything else `unconfirmed`.
@@ -46,7 +47,9 @@ export type SmtpResult =
   | { outcome: "connection_lost"; step: "secure"; later: true }
   | { outcome: "not_reached" | "connection_lost"; later: boolean }
   | { outcome: "unconfirmed"; later: false }
-  | { outcome: "secure_failed" | "no_secure" | "sign_in_not_offered" | "not_smtp"; later: false };
+  /** STARTTLS not offered, or refused: only a 4xx reply to it is for later. */
+  | { outcome: "no_secure"; later: boolean }
+  | { outcome: "secure_failed" | "sign_in_not_offered" | "not_smtp"; later: false };
 
 const CONNECT_LIMIT_MS = 10_000;
 const SECURE_LIMIT_MS = 10_000;
@@ -282,7 +285,7 @@ export async function sendBySmtp(details: SmtpDetails, message: EmailMessage, ou
       await expect("greeting", null, [220]);
       if (!offersIn(await expect("hello", HELLO, [250])).has("STARTTLS")) throw new Ended({ outcome: "no_secure", later: false });
       const { status } = await ask(ENCODER.encode("STARTTLS\r\n"));
-      if (status >= 400) throw new Ended({ outcome: "no_secure", later: false });
+      if (status >= 400) throw new Ended({ outcome: "no_secure", later: status < 500 });
       if (status !== 220) throw new Ended({ outcome: "not_smtp", later: false });
       // Someone on the way could have slipped it in (D-4).
       if (held.length > 0) throw new Ended({ outcome: "secure_failed", later: false });

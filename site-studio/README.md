@@ -28,7 +28,7 @@ A server you start yourself (`npm run dev`, or `wrangler dev` with `deploy/cloud
 
     node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
 
-Keep the same key for as long as you keep the local state: two-step secrets and the email service's key saved with one key cannot be read with another. The server tests, `npm run smoke:selfhost` and `npm run smoke:selfhost-email` make their own key for each run.
+Keep the same key for as long as you keep the local state: two-step secrets, the email service's key and the mail server's password saved with one key cannot be read with another. The server tests, `npm run smoke:selfhost` and `npm run smoke:selfhost-email` make their own key for each run.
 
 ## Server build and hosts
 
@@ -87,7 +87,7 @@ An installation can send its email through a mail server of your own (SMTP). The
 
 In both forms the mail server's certificate must name the server exactly as you enter it. If you enter a name, the certificate must hold that name; if you enter a number such as 10.1.2.3, it must hold that number. There is no way to accept a certificate that fails this check.
 
-**Setting it up on the Settings page.** An administrator sets the mail server up in **Settings**, in the **Email** group. Choose **SMTP server** as the **Email service**, fill in **Mail server**, **Encryption**, **Port**, **User name**, **Password** and **Sender address**, and press **Save**. The password is stored encrypted and never shown again. When you change the server, the port or the user name later, enter the password again; to change only the encryption or the sender address, leave it empty to keep the saved password. Then press **Send a test message**: email is not in use until the mail server has accepted one, and after each change it needs a new one.
+**Setting it up on the Settings page.** An administrator sets the mail server up in **Settings**, in the **Email** group. The installation needs an https public address and a deployment key first. Choose **SMTP server** as the **Email service**, fill in **Mail server**, **Encryption**, **Port**, **User name**, **Password** and **Sender address**, and press **Save**. The password is stored encrypted and never shown again. When you change the server, the port or the user name later, enter the password again. If the port is the usual one for the encryption you change from (465 or 587), changing the encryption changes the port too, so the password is needed then as well. To change only the sender address, or the encryption on the same port, leave the password empty to keep the saved one. Then press **Send a test message**: email is not in use until the mail server has accepted one, and after each change it needs a new one.
 
 **A server on a private network, or a certificate from your own authority (self-hosted only).** As delivered, a self-hosted installation connects only to public addresses and trusts only the usual certificate authorities. `deploy/selfhost/config.capnp` holds a setting that changes this, as comments in two parts, each between a line with `>>>` and a line with `<<<`:
 
@@ -107,6 +107,7 @@ The setting holds for every connection the installation makes, not only for emai
 | --- | --- |
 | `NotValidForName` | The certificate does not name the server as you entered it. Enter the name the certificate holds. |
 | `UnknownIssuer` | The certificate comes from an authority this server does not trust. If it is your organisation's own, put its certificate file in the setting above. |
+| `InvalidContentType` | The server did not answer with encryption. This happens when **Encryption** is **From the start** and the server expects **STARTTLS**: choose **STARTTLS** and the port the server uses for it, usually 587. |
 
 If the page says that the mail server could not be reached, look in the same log for `not allowed`. It means that the installation may not connect to that address until the setting above is turned on. The log says it once after each start.
 

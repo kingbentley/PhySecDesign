@@ -42,6 +42,7 @@ jobs:
       - name: Self-hosted smoke test
         run: npm run smoke:selfhost
       - name: Self-hosted email check
+        timeout-minutes: 8
         run: npm run smoke:selfhost-email
 
   changes:

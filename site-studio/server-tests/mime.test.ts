@@ -192,6 +192,21 @@ describe("long addresses", () => {
     expect(fields.get("From")).toBe(`"Acme" <${address}>`);
     expect(fields.get("To")).toBe(address);
   });
+
+  it("keeps an address of 254 characters whole on one line of the raw head", () => {
+    const address = `${"l".repeat(64)}@${"d".repeat(63)}.${"d".repeat(63)}.${"d".repeat(56)}.test`;
+    expect(address.length).toBe(254);
+    const raw = mimeMessage(base({ fromAddress: address, to: address }), GIVEN);
+    const { head, fields } = read(raw);
+    const lines = head.split("\r\n");
+    // The raw lines, not only the unfolded field: the address is never split by a fold.
+    expect(lines.filter((line) => line.includes(address)).length).toBe(2);
+    // One for From (after a fold, in angle brackets) and one for To.
+    expect(lines.some((line) => line.trim() === `<${address}>` || line.endsWith(`<${address}>`))).toBe(true);
+    expect(lines.some((line) => line.trim() === address || line === `To: ${address}`)).toBe(true);
+    expect(fields.get("From")).toBe(`"Acme" <${address}>`);
+    expect(fields.get("To")).toBe(address);
+  });
 });
 
 describe("Message-ID", () => {

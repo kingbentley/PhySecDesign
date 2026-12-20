@@ -62,7 +62,7 @@ Every new line. Lines of story 1.17's `wording.md` not named here are unchanged.
 
 It replaces "Connection lost" for that case only; a connection lost at any other point keeps its line. The same line is used on a self-hosted installation for the same case (Claude, accepted on the product owner's instruction). "Secure connection failed" keeps its approved text; should it ever show on Cloudflare, where no server log can be read, the second sentence is left out there (Claude, accepted on the product owner's instruction; the earlier proposal).
 
-For the last failure (below) the case needs the stored failure to carry the step, which it does not yet: build 6 decides with the page. Until then the stored line is "Connection lost".
+Since build 6 the stored failure carries the step (ruled in `decisions.md`, "Rulings made during the builds"), so the last failure (below) has a row of its own for this case.
 
 ## The last failure (Settings, build 6)
 
@@ -79,6 +79,7 @@ For the last failure (below) the case needs the stored failure to carry the step
 | No secure connection | the mail server does not offer a secure connection |
 | Not a mail server | the server did not answer as a mail server |
 | Connection lost | the mail server closed the connection before it took the message |
+| Connection closed while securing (step `secure`; `SMTP_LOST_SECURING` in `src/admin/settingsClient.js`) | the mail server's connection closed while the secure connection was being set up. Check that the server's name matches its certificate |
 | Timed out, any step | the mail server did not reply in time |
 | Not confirmed | the mail server did not confirm it |
 | Password unreadable | the password could not be read |
@@ -90,6 +91,8 @@ For the last failure (below) the case needs the stored failure to carry the step
 | Nothing was sent, for any of the seven new outcomes | Not sent: the mail server could not take the message. Copy the link instead. A test message in Settings shows why. |
 | Either deployment key refusal, whatever the service (replaces 1.17's line here, which speaks of the service key) | Not sent: this installation's deployment key is missing or does not match, so the email settings cannot be read. Ask the person who deployed it. Copy the link instead. |
 | Refused, not confirmed | story 1.17's two lines, unchanged ("the email service" covers both) |
+
+In Activity too, "the email service" covers SMTP: a message sent by SMTP that the server did not confirm is "The email service did not confirm the message." (ruling 4 of the whole-story review, the product owner, 2026-12-19).
 
 ## Change sentences, and Activity (builds 2 and 6)
 

@@ -542,8 +542,9 @@ export class EmailStore {
       const test = kind === "test";
       const working = row.verified_at !== null;
       if (result.outcome === "accepted") {
-        // Always higher than the mark it replaces, whatever the clock did, so that no earlier one comes back and
-        // a send started under one is told apart.
+        // Higher than the mark it replaces, if there is one, whatever the clock did, so that a send started under
+        // that one is told apart. After a stop there is none and the plain time is taken: an earlier mark could
+        // return if the clock showed that very millisecond again (accepted: the whole-story review, finding 11).
         const verified = test ? Math.max(at, (row.verified_at ?? at - 1) + 1) : row.verified_at;
         this.storage.sql.exec(`UPDATE ${EMAIL_SETTINGS_TABLE} SET accepted_at = ?, verified_at = ? WHERE id = 1`, at, verified);
         if (test || working) this.storage.sql.exec(`UPDATE ${EMAIL_SETTINGS_TABLE} SET last_failure_at = NULL, last_failure = NULL WHERE id = 1`);

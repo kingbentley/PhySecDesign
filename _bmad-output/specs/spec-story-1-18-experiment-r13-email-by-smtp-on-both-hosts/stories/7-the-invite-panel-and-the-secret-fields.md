@@ -153,7 +153,7 @@ Checked: the session's report, and the diff of `shared/`, `src/`, `email-smtp-se
 - **One secret helper:** `secretField` replaces three written-out rules; the patterns were compared with the old ones and take the same values. `normaliseMapsKey` and `isValidMapsKey` are gone and nothing else used them.
 - **The four added items:** 1 (another number than 535) done as ruled; 2 (the race) fixed in the test only; 3 and 4 done.
 - **Open findings:** B3/E2/O1, B6, B13 and B14 rejected by the session: accepted. B4/E4 and B5/E3: the accepted limit above. O3 (the prototype's "Connect Google Maps" dialog takes a key in a password field): outside this story; noted for the story that replaces the prototype's dialog.
-- **The worker error** in one whole server run ("Worker cloudflare-pool emitted error", cause not found; two later whole runs passed): not chased here. If it shows in CI it is looked at then.
+- **The worker error** in one whole server run ("Worker cloudflare-pool emitted error", cause not found; two later whole runs passed): not chased here. If it shows in CI it is looked at then. Corrected 2026-12-19: the test runtime itself crashed while running `email-smtp-settings.test.ts`; the cause was not found (that file passed 11 of 11 times alone in the whole-story review).
 - **The workstation's Firefox** updated itself (155.0.1 to 162.0.1) when the session started it; told to the product owner.
 - **Fixes after the review had no second review.** Carried to the whole-story review.
 - **Not verified:** Safari; password managers installed as extensions; Linux and CI; a self-hosted or deployed installation; `style-capture.spec.mjs` was changed and not run.

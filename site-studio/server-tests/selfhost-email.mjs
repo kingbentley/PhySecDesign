@@ -601,9 +601,13 @@ async function withServer(it, text, work) {
     child.once("error", (error) => end(`start error ${error?.code ?? "unknown"}`));
   });
   const server = {
-    /** Waits until the output rests, so that no late line of an earlier attempt counts for the next one. */
+    /** Waits until the output rests, so that no late line of an earlier attempt counts for the next one. It gives up after 10 seconds and names the row. */
     async mark() {
-      for (let last = -1; last !== held.out.length + held.err.length; await pause(250)) last = held.out.length + held.err.length;
+      const deadline = Date.now() + 10_000;
+      for (let last = -1; last !== held.out.length + held.err.length; await pause(250)) {
+        if (Date.now() > deadline) fail(`the output did not rest within 10 seconds at the row "${row}".`);
+        last = held.out.length + held.err.length;
+      }
       return { out: held.out.length, err: held.err.length };
     },
     since: (mark) => `${held.out.slice(mark.out)}\n${held.err.slice(mark.err)}`,

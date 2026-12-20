@@ -288,10 +288,14 @@ describe("No encryption, no sign-in (criterion 7)", () => {
     }
   });
 
-  it.each(["454 not now", "500 what", "421 closing"])("STARTTLS refused: %s", async (reply) => {
+  it.each([
+    ["454 not now", true],
+    ["421 closing", true],
+    ["500 what", false],
+  ])("STARTTLS refused: %s (later: %s)", async (reply, later) => {
     const { result, session } = await sendTo("starttls", { starttls: { reply: `${reply}\r\n` } });
-    expect(result).toEqual({ outcome: "no_secure", later: false });
-    expect(session.plain).toBe("EHLO client.invalid\r\nSTARTTLS\r\n");
+    expect(result).toEqual({ outcome: "no_secure", later });
+    expect([session.plain, session.secure]).toEqual(["EHLO client.invalid\r\nSTARTTLS\r\n", ""]);
   });
 
   it.each(["250 ok", "354 go"])("STARTTLS answered with another number: %s", async (reply) => {
