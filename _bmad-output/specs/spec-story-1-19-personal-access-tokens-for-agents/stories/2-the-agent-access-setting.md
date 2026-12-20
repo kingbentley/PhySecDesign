@@ -140,3 +140,14 @@ B: Blind Hunter, E: Edge Case Hunter, V: Verification Gap. All 14 findings.
 
 1. A Settings or Activity page that was loaded before an update and is still open can say that it could not load, until it is reloaded. Every story that adds to these replies does this. For `accepted-limits.md` or `deferred-work.md`, if wanted.
 2. The Epic 11 story that declares `/mcp` should check the MCP address through `GET /api/v1/settings` in `agent-access-settings.test.ts`. The tests that expect no address there will fail then, if the wiring is right. For `deferred-work.md`.
+
+## The orchestrator's verdicts (2026-12-19)
+
+Checked: the report, and the diff of the product code (`server/`, `shared/`) read in full; the tests by the report's summary. The checks were the building session's, on the tree that was merged; they were not run again. Accepted. The change to `server/installation/settingsStore.ts`, outside the files in scope, is a type and comments that the new part of the read needs: accepted.
+
+- **Question 2** (agent access turned on while the public address begins with `http://`): put to the product owner, since it is a matter of security; recommended that the save refuse it as the Email save does, settled before build 5 accepts any token.
+- **Question 1** (the settings read's summary): left as it is. The Epic 11 story that describes the API words the summaries it publishes. Claude, accepted on the product owner's instruction.
+- **Note 1** (a Settings or Activity page left open across an update cannot read the new reply until it is reloaded): a limit of this story, as of stories 1.17 and 1.18; entered in `accepted-limits.md` when the story is done.
+- **Note 2** (the MCP address through the real settings read): for the Epic 11 story that declares `/mcp`; entered in `deferred-work.md` when the story is done.
+- B1 (the route's summary speaks of shortening before build 4 does it): accepted; build 4 makes it true and no token exists before build 3.
+- Not shown, carried to the evidence build: Linux and CI, Cloudflare. The fixes after the review had no second review. Tests first: the new file failed as a whole, not check by check.
