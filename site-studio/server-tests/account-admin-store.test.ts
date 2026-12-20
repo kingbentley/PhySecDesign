@@ -68,6 +68,8 @@ describe("the account administration operations (story 1.9, D-4)", { timeout: 12
       // Story 1.11, spec 3 (D-13, D-15).
       resetAccountTwoStep: ["accountTwoStepReset"],
       requireAccountTwoStep: ["accountTwoStepRequire"],
+      // Story 1.19, build 4b.
+      revokeAccountToken: ["accountTokenRevoke"],
     });
     const admin = await gateAdministrator("account-admin-store-routes");
     const person = await gateAccountOn(admin.installed, { email: "pat@acme.test", name: "Pat Person" });
@@ -85,6 +87,7 @@ describe("the account administration operations (story 1.9, D-4)", { timeout: 12
       cancelResetLink: { linkId: "A".repeat(22) },
       resetAccountTwoStep: { userId: person.accountId },
       requireAccountTwoStep: { userId: person.accountId, required: true, version: 1 },
+      revokeAccountToken: { userId: person.accountId, tokenId: crypto.randomUUID() },
     };
     const before = await userRows(admin.installed);
     // Each other's route, project-less gated routes of other operations, a route that declares a

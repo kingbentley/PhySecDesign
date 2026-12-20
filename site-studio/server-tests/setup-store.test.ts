@@ -659,6 +659,8 @@ describe("accounts and the installation's name are outside project revisions (CA
       "resetLinkInfo",
       // Story 1.19, build 3: ending an access token.
       "revokeAccessToken",
+      // Story 1.19, build 4b: an administrator ending one.
+      "revokeAccountToken",
       "secondStep",
       "sessionInfo",
       // Story 1.19, build 2: the agent-access save.

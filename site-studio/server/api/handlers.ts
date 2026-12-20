@@ -255,10 +255,11 @@ function usersReadEntryReply(account: UsersReadEntry): UsersReadEntry {
     twoStepRequiredEffective: account.twoStepRequiredEffective,
     lastSignedInAt: account.lastSignedInAt,
     projectCount: account.projectCount,
+    activeTokens: account.activeTokens,
   };
 }
 
-/** The detail entry (story 1.10, D-2; story 1.11, D-19), copied field by field: never a link's secret or hash. */
+/** The detail entry (story 1.10, D-2; story 1.11, D-19), copied field by field: never a link's secret or hash, or a token's hash. */
 function accountDetailValue(read: AccountDetailReply): AccountDetailReply {
   return {
     ...usersReadEntryReply(read),
@@ -269,6 +270,9 @@ function accountDetailValue(read: AccountDetailReply): AccountDetailReply {
       read.resetLink === null ? null : { linkId: read.resetLink.linkId, expiresAt: read.resetLink.expiresAt, issuedBy: read.resetLink.issuedBy },
     // Story 1.16 (D-3, D-10): whether two-step verification is required for everyone.
     requireTwoStepForEveryone: read.requireTwoStepForEveryone,
+    // Story 1.19 (build 4b): the person's access tokens, and whether agent access is on.
+    accessTokens: read.accessTokens.map(accessTokenEntryReply),
+    agentAccessEnabled: read.agentAccessEnabled,
   };
 }
 
@@ -1383,6 +1387,15 @@ export const HANDLERS: RouteHandlers = {
     });
     if (!changed.ok) return changed;
     return { ok: true, value: accountDetailValue(changed.value) };
+  },
+
+  // Ending a person's access token (story 1.19, build 4b), also while agent access is off: a write, never retried
+  // after a bare reset.
+  async accountTokenRevoke(input, env, context) {
+    const { namespace, id } = installation(env);
+    const ended = await callObject<AccessTokenAnswered>(namespace, id, "revokeAccountToken", { gate: context.gate, userId: input.userId, tokenId: input.tokenId });
+    if (!ended.ok) return ended;
+    return { ok: true, value: { entry: accessTokenEntryReply(ended.value.entry) } };
   },
 
   // The activity log's read (story 1.14, D-8): read-only, so retried once after a bare reset; a GET,

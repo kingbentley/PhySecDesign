@@ -614,6 +614,13 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       const saved = await post(admin.installed.env, ROUTES.settingsAgentAccess.path, { accountId: admin.adminId, version: 1, enabled: true, maxDays: 365 }, { cookies: admin.cookies });
       expect(saved.status).toBe(200);
     }
+    /** A token of the administrator's, made through its route with agent access on; answers its id. */
+    async function sweepToken(admin: Admin): Promise<string> {
+      await agentAccessOn(admin);
+      const made = await post(admin.installed.env, ROUTES.accessTokenCreate.path, newToken(admin.adminId), { cookies: admin.cookies });
+      expect(made.status).toBe(200);
+      return ((await made.json()) as { entry: { id: string } }).entry.id;
+    }
     const prepare: Partial<Record<RouteId, (admin: Admin) => Promise<TwoStepPrepared>>> = {
       twoStepConfirm: async (admin) => {
         const started = await startedByRoutes(admin.installed.env, admin.cookies, ADMIN_PASSWORD);
@@ -643,12 +650,9 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
         await agentAccessOn(admin);
         return { setupId: "", code: "", accountId: admin.adminId };
       },
-      accessTokenRevoke: async (admin) => {
-        await agentAccessOn(admin);
-        const made = await post(admin.installed.env, ROUTES.accessTokenCreate.path, newToken(admin.adminId), { cookies: admin.cookies });
-        expect(made.status).toBe(200);
-        return { setupId: "", code: "", accountId: admin.adminId, tokenId: ((await made.json()) as { entry: { id: string } }).entry.id };
-      },
+      accessTokenRevoke: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, tokenId: await sweepToken(admin) }),
+      // Story 1.19, build 4b: an administrator ending one, here of their own.
+      accountTokenRevoke: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId, tokenId: await sweepToken(admin) }),
       // Story 1.7, spec 1.
       projectCreate: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
       project: async (admin) => {
@@ -814,6 +818,7 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       accessTokens: () => ({}),
       accessTokenCreate: (_secret, _installed, two) => newToken(two.accountId),
       accessTokenRevoke: (_secret, _installed, two) => ({ accountId: two.accountId, tokenId: two.tokenId }),
+      accountTokenRevoke: (_secret, _installed, two) => ({ accountId: two.accountId, userId: two.accountId, tokenId: two.tokenId }),
       // Story 1.7, spec 1: the list, the create and the record read (its id in the query string).
       projects: () => ({}),
       projectCreate: (_secret, _installed, two) => ({ accountId: two.accountId, name: "Head office" }),
@@ -970,6 +975,7 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
     expect(reaching("accessTokens")).toEqual(["accessTokens"]);
     expect(reaching("createAccessToken")).toEqual(["accessTokenCreate"]);
     expect(reaching("revokeAccessToken")).toEqual(["accessTokenRevoke"]);
+    expect(reaching("revokeAccountToken")).toEqual(["accountTokenRevoke"]);
     expect(Object.keys(usersAdded).filter((id) => usersAdded[id] !== 0).sort()).toEqual(["acceptInvite", "setup"]);
     expect(Object.keys(reached).sort()).toEqual(Object.keys(ROUTES).sort());
   });

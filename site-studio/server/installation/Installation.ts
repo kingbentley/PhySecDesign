@@ -108,7 +108,7 @@ import {
   smtpPortField,
   smtpUserField,
 } from "../../shared/email";
-import { accessTokenMaxDaysField, type AccessTokensReply } from "../../shared/accessTokens";
+import { accessTokenIdField, accessTokenMaxDaysField, type AccessTokensReply } from "../../shared/accessTokens";
 import {
   agentAccessEnabledField,
   invitationDaysField,
@@ -234,6 +234,8 @@ export const ACCOUNT_ADMIN_ROUTES = {
   // Story 1.11, spec 3 (D-13, D-15): resetting an account's two-step verification and requiring it.
   resetAccountTwoStep: ["accountTwoStepReset"],
   requireAccountTwoStep: ["accountTwoStepRequire"],
+  // Story 1.19, build 4b: ending a person's access token.
+  revokeAccountToken: ["accountTokenRevoke"],
 } as const satisfies Record<string, readonly RouteId[]>;
 
 export const listAccountsInput = z.object({ gate: gateField }).strict();
@@ -262,6 +264,8 @@ export const resetAccountTwoStepInput = z.object({ gate: gateField, userId: acco
 export const requireAccountTwoStepInput = z
   .object({ gate: gateField, userId: accountIdField, required: z.boolean(), version: accountVersionField, deploymentKey: deploymentKeyField })
   .strict();
+/** Ending a person's access token (story 1.19, build 4b): the person and the token's id; no version. */
+export const revokeAccountTokenInput = z.object({ gate: gateField, userId: accountIdField, tokenId: accessTokenIdField }).strict();
 
 export const listProjectsInput = z.object({ gate: gateField }).strict();
 export const createProjectInput = z.object({ gate: gateField, name: projectNameField }).strict();
@@ -598,8 +602,8 @@ export class Installation extends ObjectBase<Env> {
     // invitation stores, whose sessions a deactivation ends and whose invitations it cancels (story 1.9),
     // and the reset link store, whose links it issues and cancels (story 1.11).
     // The two-step store, whose rows a two-step reset deletes (story 1.11, D-13). The token store, whose
-    // tokens a deactivation ends (story 1.19, CG-27).
-    this.accountAdmin = new AccountAdminStore(ctx.storage, this.signIn, this.invitations, this.resetLinks, this.twoStep, this.activityLog, this.settings, this.tokens);
+    // tokens a deactivation ends (story 1.19, CG-27) and the detail lists, with the agent-access setting (build 4b).
+    this.accountAdmin = new AccountAdminStore(ctx.storage, this.signIn, this.invitations, this.resetLinks, this.twoStep, this.activityLog, this.settings, this.tokens, this.agentAccess);
     // The administrator recovery code (story 1.13, spec 2), after every store whose rows a use changes:
     // set-up's counting tables and users, sessions and markers, two-step rows, reset links and access tokens.
     this.adminRecovery = new AdminRecoveryStore(ctx.storage, this.setup, this.signIn, this.twoStep, this.resetLinks, this.activityLog, this.tokens);
@@ -1016,6 +1020,15 @@ export class Installation extends ObjectBase<Env> {
         const change = (admitted: Admitted, decideAt: number, status: KeyStatus) =>
           this.accountAdmin.setTwoStepRequired(input.userId, admitted.actor, input.required, input.version, status, decideAt);
         return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.requireAccountTwoStep, change, keyStatus);
+      },
+    });
+
+    // Story 1.19, build 4b: an administrator ends a person's access token. A write: never retried after a bare reset.
+    this.ops.set("revokeAccountToken", {
+      run: (raw): Promise<AccessTokenAnswered> => {
+        const input = parseOperationInput(revokeAccountTokenInput, raw);
+        const revoke = (admitted: Admitted, decideAt: number) => this.accountAdmin.revokeToken(input.userId, input.tokenId, admitted.actor, decideAt);
+        return this.settingTokenJob(this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.revokeAccountToken, revoke));
       },
     });
 

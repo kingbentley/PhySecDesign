@@ -377,6 +377,7 @@ function minimalInputs(who: GateBrowser): Record<string, Record<string, unknown>
     invitationCancel: { accountId, linkId },
     accountTwoStepReset: { accountId, userId },
     accountTwoStepRequire: { accountId, userId, required: true, version: 1 },
+    accountTokenRevoke: { accountId, userId, tokenId: crypto.randomUUID() },
     activity: {},
     settings: {},
     settingsInstallation: { accountId, version: 1, installationName: "Acme Security", publicAddress: ORIGIN },

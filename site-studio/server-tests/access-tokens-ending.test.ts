@@ -256,7 +256,7 @@ const NOBODY = { id: null, name: null, email: null, via: null };
 const INSTALLATION = { kind: "installation", ...NOBODY };
 const actorOf = (who: GateBrowser) => ({ kind: "account" as const, id: who.accountId, name: who.name, email: who.email, via: null });
 const subjectOf = (who: GateBrowser) => ({ id: who.accountId, name: who.name, email: who.email });
-/** Ends one token as an administrator's revoke will (build 4b). */
+/** Ends one token as an administrator's revoke does (its route: access-tokens-administration.test.ts). */
 const endByAdministrator = (world: World, tokenId: string, at = Date.now()) =>
   inObject(world, (instance, state) => state.storage.transactionSync(() => instance.tokens.end({ tokenId }, "administrator", actorOf(world.admin), at)));
 

@@ -10,6 +10,7 @@ import {
   accountSignOutInput,
   accountsReply,
   accountStateInput,
+  accountTokenRevokeInput,
   accountTwoStepRequireInput,
   accountTwoStepResetInput,
 } from "./accounts";
@@ -1148,6 +1149,20 @@ export const ROUTES = {
     summary:
       "Requires two-step verification for an account, or removes the requirement, given the version the page read, for a signed-in " +
       "administrator and the account the page shows.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  // Story 1.19, build 4b: ending a person's access token, an administrator's own included. Administrator only,
+  // binds the page's account, counts as use, takes no version, is never retried after a bare reset and answers
+  // the token's entry as it is now.
+  accountTokenRevoke: declareRoute({
+    id: "accountTokenRevoke",
+    method: "POST",
+    path: "/api/v1/accounts/tokens/revoke",
+    input: accountTokenRevokeInput,
+    reply: accessTokenRevokeReply,
+    summary: "Revokes an access token of the named account.",
     class: "administratorOnly",
     bindsAccount: true,
     countsAsUse: true,
