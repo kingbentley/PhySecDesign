@@ -64,3 +64,10 @@ New `evidence.md` here; `acceptance-trace.md` (a Result column); `site-studio/RE
 - [ ] Checks: `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`, `npm run smoke:selfhost`, and the browser files of builds 9 to 12 in both projects. The whole browser suite's result is CI's.
 
 **Done:** 57 rows with results; nothing unexplained. Each change to an earlier test is listed in the build record with its reason.
+
+## Added by rulings during the builds (2026-12-19)
+
+From build 1, see decisions.md, "Rulings made during the builds". In scope for this build:
+
+- The README's `TRUSTED_PROXIES` text warns against listing whole networks (D-11).
+- Correct the out-of-date comments on the client's address in `deploy/selfhost/smoke.mjs` and `server-tests/account-routes.test.ts`.

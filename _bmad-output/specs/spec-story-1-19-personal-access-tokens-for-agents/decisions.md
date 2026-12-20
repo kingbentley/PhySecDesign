@@ -230,6 +230,11 @@ Already ruled in the epics and not asked again: CG-01 to CG-07, CG-10, CG-13, CG
     - (b) An email to the owner when a token is made, where email works, after the pattern of story 1.17's notice. Pros: the usual protection for lasting credentials. Cons: another kind of message with its own text, limits and failures: about one more build.
     - (c) A line at the next sign-in, as after an administrator's reset. Pros: works without email. Cons: the intruder may be the next to sign in, and then sees it instead.
 
+## Rulings made during the builds
+
+- **Build 1, question 1 (the product owner, 2026-12-19, "Yes to both", on the orchestrator's recommendation):** a self-hosted server that runs without the `TRUSTED_PROXIES` line logs one line saying so. The rule itself stays: the line's presence decides. Build 7 adds it, knowing a self-hosted runtime by a sign other than that line (the runtime's `clientIp`), and names no address in the log line.
+- **Build 1, question 2 (the product owner, 2026-12-19, the same answer):** an IPv4 client that arrives in the IPv4-mapped form is stored and shown as plain IPv4. Build 7 changes it, with the tests of `canonicalAddress`.
+- **Build 1, the rest (Claude, accepted on the product owner's instruction, 2026-12-19):** build 7 also makes `clientAddressKey`'s `env` required. Build 14 writes the README's warning about listing whole networks and corrects the out-of-date comments in `deploy/selfhost/smoke.mjs` and `server-tests/account-routes.test.ts`. The verdicts are in `stories/1-the-clients-address.md`.
 ## Limits accepted, to be entered in `accepted-limits.md` when the story is done
 
 1. In Epic 1 a token can only list projects and read a project's name. "Read and draft" has no real route to change before story 2.1.

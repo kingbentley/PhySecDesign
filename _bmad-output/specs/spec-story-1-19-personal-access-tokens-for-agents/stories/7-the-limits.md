@@ -76,3 +76,11 @@ New `server/installation/tokenRates.ts`, `server/installation/gate.ts`, `Install
 - [ ] Checks: `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`.
 
 **Done:** every row passes; build 6's walk still passes, with its requests spread over enough tokens and people rather than a raised limit. Each change to an earlier test is listed in the build record with its reason.
+
+## Added by rulings during the builds (2026-12-19)
+
+From build 1, see decisions.md, "Rulings made during the builds". In scope for this build, each with a test first:
+
+- One log line when the server runs self-hosted without the `TRUSTED_PROXIES` line; no address in it. Self-hosting is known there by the runtime's `clientIp`.
+- An IPv4-mapped address is stored and shown as plain IPv4 (`canonicalAddress` in `server/api/clientAddress.ts`).
+- `clientAddressKey`'s `env` becomes required; the earlier test's three lines change with it.
