@@ -1,14 +1,13 @@
 import { runInDurableObject } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { ProjectsReply } from "../shared/projects";
-import { REFUSALS, type RefusalCode } from "../shared/refusal";
-import { APP_HEADER, APP_HEADER_VALUE, ROUTES } from "../shared/routes";
+import { REFUSALS } from "../shared/refusal";
+import { ROUTES } from "../shared/routes";
 import { TEST_ROUTES } from "../shared/testRoutes";
-import { accessTokenHash, newAccessToken } from "../server/auth/accessToken";
+import { newAccessToken } from "../server/auth/accessToken";
 import { markerCookieName } from "../server/auth/marker";
 import { newSessionToken, pendingCookieName, randomHex, sessionCookieName } from "../server/auth/session";
 import { handleRequest } from "../server/index";
-import { AGENT_ACCESS_TABLE } from "../server/installation/agentAccessStore";
 import type { Admitted, GateInput } from "../server/installation/gate";
 import type { Installation } from "../server/installation/Installation";
 import { USERS_TABLE } from "../server/installation/setupStore";
@@ -30,100 +29,19 @@ import {
   type Installed,
   type Wrap,
 } from "./signin-helpers";
+import { bearer, codeOf, DAY, everything, logged, query, send, setAgentAccess, tokenOf, type Sent, type Token } from "./token-helpers";
 
 // The gate accepts an access token (story 1.19, build 5; D-4, D-6 to D-9, D-12): each row of the build's matrix by
 // its name, the order of refusals pair by pair, and what the second decision does with what changed since the first.
 // Owns criteria 5 to 11, 19, 24 to 28, 31 to 34 and 55.
 //
-// Tokens are made here and written straight to their table. No assertion prints a token, a hash or a cookie: a
-// reply is reduced to its status and code, and anything that could hold one is compared as a boolean.
+// Tokens are made here and written straight to their table (token-helpers.ts). No assertion prints a token, a hash
+// or a cookie: a reply is reduced to its status and code, and anything that could hold one is compared as a boolean.
 
-const DAY = 24 * 60 * 60 * 1000;
 const READ = TEST_ROUTES!.testProjectRead;
 const CHANGE = TEST_ROUTES!.testProjectChange;
 const PERSON = TEST_ROUTES!.testPersonOnly;
 const ELSEWHERE = "https://elsewhere.example.test";
-
-interface Token {
-  id: string;
-  token: string;
-  hash: string;
-  name: string;
-}
-interface Seed {
-  kind?: "read" | "draft";
-  /** The chosen projects; every project without it. */
-  projects?: string[];
-  expiresAt?: number;
-  name?: string;
-}
-
-const query = <T extends Record<string, SqlStorageValue>>(installed: Installed, statement: string, ...bindings: SqlStorageValue[]): Promise<T[]> =>
-  runInDurableObject(installed.stub, (_instance, state) => state.storage.sql.exec<T>(statement, ...bindings).toArray());
-
-const setAgentAccess = (installed: Installed, enabled: boolean) =>
-  query(
-    installed,
-    `INSERT INTO ${AGENT_ACCESS_TABLE} (id, version, enabled, max_days) VALUES (1, 2, ?, 365) ON CONFLICT (id) DO UPDATE SET enabled = excluded.enabled`,
-    enabled ? 1 : 0,
-  );
-
-/** Writes a new token of `who` straight to the table. */
-async function tokenOf(who: GateBrowser, { kind = "draft", projects, expiresAt = Date.now() + 90 * DAY, name = "Survey agent" }: Seed = {}): Promise<Token> {
-  const [id, token] = [crypto.randomUUID(), newAccessToken()];
-  const hash = await accessTokenHash(token);
-  await runInDurableObject(who.installed.stub, (_instance, state) => {
-    state.storage.sql.exec(
-      `INSERT INTO ${ACCESS_TOKENS_TABLE} (id, hash, account_id, name, kind, reach, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      id,
-      hash,
-      who.accountId,
-      name,
-      kind,
-      projects ? "chosen" : "all",
-      Date.now() - DAY,
-      expiresAt,
-    );
-    for (const project of projects ?? []) state.storage.sql.exec(`INSERT INTO ${ACCESS_TOKEN_PROJECTS_TABLE} (token_id, project_id) VALUES (?, ?)`, id, project);
-  });
-  return { id, token, hash, name };
-}
-
-interface Sent {
-  /** The whole `Authorization` header, or several. */
-  authorization?: string | string[];
-  cookies?: Record<string, string>;
-  body?: unknown;
-  /** With the app's origin and header, as its own page sends them. */
-  fromApp?: boolean;
-  origin?: string;
-  cf?: Record<string, unknown>;
-  method?: string;
-}
-
-/** A request as an agent sends it: no origin, no app header and no cookie unless given. */
-function send(installed: Installed, path: string, { authorization = [], cookies = {}, body, fromApp, origin, cf, method }: Sent = {}): Promise<Response> {
-  const headers = new Headers();
-  for (const value of [authorization].flat()) headers.append("authorization", value);
-  const cookie = Object.entries(cookies).map(([name, value]) => `${name}=${value}`);
-  if (cookie.length > 0) headers.set("cookie", cookie.join("; "));
-  if (body !== undefined) headers.set("content-type", "application/json");
-  if (fromApp) headers.set(APP_HEADER, APP_HEADER_VALUE);
-  if (origin ?? fromApp) headers.set("origin", origin ?? ORIGIN);
-  const init = { method: method ?? (body === undefined ? "GET" : "POST"), headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }), ...(cf ? { cf } : {}) };
-  return handleRequest(new Request(ORIGIN + path, init as RequestInit), installed.env);
-}
-
-const bearer = ({ token }: Pick<Token, "token">) => `Bearer ${token}`;
-
-/** "ok", or the refusal's code once its status and text are seen to be the declared ones. Prints no other body. */
-async function codeOf(reply: Response | Promise<Response>): Promise<string> {
-  const response = await reply;
-  if (response.status === 200) return "ok";
-  const { error } = (await response.json()) as { error: { code: RefusalCode; message: string } };
-  expect([response.status, error.message], error.code).toEqual([REFUSALS[error.code].status, REFUSALS[error.code].message]);
-  return error.code;
-}
 
 const readPath = (project: string) => `${READ.path}?projectId=${project}`;
 const reads = (who: GateBrowser, token: Pick<Token, "token">, project: string) => codeOf(send(who.installed, readPath(project), { authorization: bearer(token) }));
@@ -169,29 +87,6 @@ const admitted = (installed: Installed, gate: GateInput): Promise<Admitted> =>
 const actors = (installed: Installed) => runInDurableObject(installed.stub, (instance: Installation) => instance.testActors.map((actor) => structuredClone(actor)));
 const lastUse = async (installed: Installed, id: string) =>
   (await query<{ at: number | null }>(installed, `SELECT last_used_at AS at FROM ${ACCESS_TOKENS_TABLE} WHERE id = ?`, id))[0]!.at;
-
-/** Every table's rows as one text, to compare as a boolean: it holds hashes. */
-const everything = (installed: Installed) =>
-  runInDurableObject(installed.stub, (_instance, state) => {
-    const sql = state.storage.sql;
-    const tables = sql
-      .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\' AND name NOT LIKE 'sqlite%' ORDER BY name")
-      .toArray();
-    return JSON.stringify(tables.map(({ name }) => [name, sql.exec(`SELECT * FROM ${name}`).toArray()]));
-  });
-
-/** Runs `work` with every console line kept in `lines`. */
-async function logged<T>(lines: string[], work: () => Promise<T>): Promise<T> {
-  const target = console as unknown as Record<string, unknown>;
-  const methods = ["log", "info", "warn", "error", "debug", "trace"];
-  const saved = methods.map((method) => [method, target[method]] as const);
-  for (const method of methods) target[method] = (...args: unknown[]) => void lines.push(args.map((arg) => (arg instanceof Error ? `${arg.stack}` : String(JSON.stringify(arg)))).join(" "));
-  try {
-    return await work();
-  } finally {
-    for (const [method, value] of saved) target[method] = value;
-  }
-}
 
 const requireTwoStep = (who: GateBrowser) => query(who.installed, `UPDATE ${USERS_TABLE} SET two_step_required = 1 WHERE id = ?`, who.accountId);
 const setUpTwoStep = (who: GateBrowser) =>

@@ -89,8 +89,8 @@ import { wrongCodeLive } from "./totp-codes";
 //   column's new value into a test-only capture table, so rows made and removed inside one request
 //   (tickets, pending rows, two-step set-ups) and values later overwritten or deleted (an old
 //   password hash, a replaced or removed map key's ciphertext and last 4 characters) are in the
-//   set too. Every table the object holds must be classified below, so a new table cannot escape
-//   the search unseen.
+//   set too. Every table the object holds, and every column of each (story 1.19, build 6), must be
+//   classified below, so neither a new table nor a new column can escape the search unseen.
 // Each value is also searched as it reads inside JSON text and in a URL, when those forms differ.
 //
 // It then reads every text column of every row of `activity_log` and `activity_failure_accounts`
@@ -125,7 +125,7 @@ const SIX_DIGITS = /^[0-9]{6}$/;
 /** The test's own capture table (not part of the installation): every secret column's written values. */
 const CAPTURE_TABLE = "test_secret_capture";
 
-/** The two log tables: the search runs over them. */
+/** The two log tables: the search runs over them, so no column of theirs is secret-bearing. */
 const LOG_TABLES = ["activity_log", "activity_failure_accounts"] as const;
 
 /**
@@ -202,6 +202,68 @@ const NO_SECRET_TABLES: Record<string, string> = {
   setup_failures: "times only",
   [META_TABLE]: "the data format and times",
   [ALARM_SCHEDULE_TABLE]: "alarm kinds and due times",
+};
+
+/**
+ * Every other column of every table, the log tables' included: with `SECRET_COLUMNS` exactly what
+ * `PRAGMA table_xinfo` answers (story 1.19, build 6). A new column fails until it is put here or there: here only
+ * when it can hold no password, key, token, code or link, nor anything made from one.
+ */
+const OTHER_COLUMNS: Record<string, string> = {
+  activity_log:
+    "id at last_at kind group_name actor_kind actor_id actor_name actor_email actor_via subject_id subject_name subject_email " +
+    "project_id project_name network_address count failure_key detail",
+  activity_failure_accounts: "entry_id account_id name email count",
+  [META_TABLE]: "id format_version created_at last_stop_at",
+  [ALARM_SCHEDULE_TABLE]: "kind due_at",
+  [DEPLOYMENT_KEY_TABLE]: "id stored_at",
+  [USERS_TABLE]:
+    "id email name role active version last_signed_in_at reset_notice_by reset_notice_at two_step_offer two_step_required " +
+    "password_algorithm password_n password_r password_p password_key_length created_at",
+  [SETTINGS_TABLE]: "id installation_name public_address set_up_at",
+  setup_code: "id",
+  setup_code_replaced: "replaced_at",
+  setup_failures_by_address: "address failures last_failure_at",
+  setup_failures: "id at",
+  setup_tickets: "expires_at",
+  [INSTALLATION_SETTINGS_TABLE]:
+    "id installation_version sign_in_version maps_version session_idle_minutes invitation_days standard_users_create require_two_step",
+  [SETTINGS_SECRETS_TABLE]: "name saved_at saved_by saved_by_name",
+  [EMAIL_SETTINGS_TABLE]: "id version service sender verified_at accepted_at last_failure_at last_failure",
+  [EMAIL_SMTP_TABLE]: "id host port encryption user",
+  [EMAIL_SENDS_TABLE]: "id at kind account_id",
+  [EMAIL_LIMIT_NOTES_TABLE]: "limit_key noted_at",
+  [EMAIL_WAITING_TABLE]: "id kind account_id issuer_id issuer_name address made_at due_at attempts claimed started_at link_id version",
+  [EMAIL_REQUESTS_TABLE]: "id address at",
+  [AGENT_ACCESS_TABLE]: "id version enabled max_days",
+  [IDENTITY_TABLE]: "id installation_id",
+  [SESSIONS_TABLE]: "user_id signed_in_at last_used_at expires_at",
+  [SESSION_ROTATIONS_TABLE]: "until",
+  [SESSIONS_DEACTIVATED_TABLE]: "user_id until",
+  [SESSION_DETAILS_TABLE]: "device address city country",
+  [MARKER_FLOORS_TABLE]: "account_id not_before",
+  [EMAIL_FAILURES_TABLE]: "failures last_failure_at clears_at",
+  [MARKER_FAILURES_TABLE]: "failures last_failure_at clears_at",
+  [ADDRESS_FAILURES_TABLE]: "id address at clears_at",
+  [TICKETS_TABLE]: "user_id address_failure_id expires_at",
+  [PENDING_TABLE]: "user_id address_failure_id expires_at",
+  [PASSWORD_RESETS_TABLE]: "link_id account_id source issuer_id issuer_name issuer_via issued_at expires_at used_at cancelled_at",
+  [PROJECTS_TABLE]: "id name created_by created_by_name created_via created_at",
+  [PROJECT_MEMBERS_TABLE]: "project_id account_id role version added_by added_by_name added_via added_at",
+  [INVITATIONS_TABLE]: "link_id email name role inviter_id inviter_name inviter_via issued_at expires_at cancelled_at",
+  [INVITATION_PROJECTS_TABLE]: "project_id role",
+  [TWO_STEP_TABLE]: "account_id last_step turned_on_at",
+  [TWO_STEP_SETUPS_TABLE]: "account_id setup_id expires_at",
+  [RECOVERY_CODES_TABLE]: "account_id made_at",
+  [ACCOUNT_CHECK_TICKETS_TABLE]: "account_id address_failure_id purpose expires_at",
+  [ACCOUNT_PASSWORD_TICKETS_TABLE]: "account_id address_failure_id expires_at",
+  // The email is the account's own, which entries name.
+  [ACCOUNT_ACCESS_TOKEN_TICKETS_TABLE]: "account_id address_failure_id email expires_at",
+  [ACCESS_TOKENS_TABLE]: "id account_id name kind reach created_at expires_at last_used_at shortened_at ended_at ended_reason",
+  [ACCESS_TOKEN_PROJECTS_TABLE]: "token_id project_id",
+  [ADMIN_RECOVERY_CURRENT_TABLE]: "id email expires_at",
+  [ADMIN_RECOVERY_REPLACED_TABLE]: "replaced_at",
+  [ADMIN_RECOVERY_USED_TABLE]: "account_id used_at",
 };
 
 /** Secret-bearing columns none of the flows writes, each for the reason given. */
@@ -318,41 +380,59 @@ function secretOfLink(link: string): string {
   return link.slice(link.indexOf("#") + 1);
 }
 
+/** The lists above, as the check reads them; the planted test gives it others. */
+const CLASSIFIED = { secret: SECRET_COLUMNS, other: OTHER_COLUMNS, noSecret: Object.keys(NO_SECRET_TABLES) };
+
 /**
- * Before the flows: checks every table the object holds is classified and every listed column
- * exists, then creates the test-only capture table and, on each secret-bearing table, AFTER INSERT
- * and AFTER UPDATE triggers that copy each listed column's new value into it.
+ * What the lists and the stored tables disagree about, each by its table and column: a table or column that is new,
+ * one that is gone, and one that is classified twice. `table_xinfo` also names generated columns.
+ */
+function columnFaults(sql: SqlStorage, { secret, other, noSecret }: typeof CLASSIFIED = CLASSIFIED): string[] {
+  const tables = sql
+    .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
+    .toArray()
+    .map((row) => row.name)
+    .filter((name) => !name.startsWith("sqlite_") && !name.startsWith("_cf_"));
+  const classified = [...Object.keys(secret), ...noSecret, ...LOG_TABLES];
+  const faults: string[] = [];
+  for (const table of new Set([...classified, ...Object.keys(other), ...tables])) {
+    const classes = classified.filter((name) => name === table).length;
+    if (classes === 0) faults.push(`${table}: a table not classified`);
+    if (classes > 1) faults.push(`${table}: a table classified twice`);
+    if (!tables.includes(table)) faults.push(`${table}: no such table`);
+    if (classes === 0 || !tables.includes(table)) continue;
+    const secrets = secret[table] ?? [];
+    const others = other[table]?.split(" ") ?? [];
+    const present = sql.exec<{ name: string }>(`PRAGMA table_xinfo(${table})`).toArray().map((row) => row.name);
+    faults.push(...present.filter((column) => !secrets.includes(column) && !others.includes(column)).map((column) => `${table}.${column}: a column not classified`));
+    faults.push(...[...secrets, ...others].filter((column) => !present.includes(column)).map((column) => `${table}.${column}: no such column`));
+    faults.push(...secrets.filter((column) => others.includes(column)).map((column) => `${table}.${column}: a column classified twice`));
+  }
+  return faults;
+}
+
+/**
+ * Before the flows: checks every table and column the object holds is classified, then creates the test-only
+ * capture table and, on each secret-bearing table, AFTER INSERT and AFTER UPDATE triggers that copy each
+ * listed column's new value into it.
  */
 async function captureSecretColumns(installed: Installed): Promise<void> {
-  const found = await runInDurableObject(installed.stub, (_instance, state) => {
+  const faults = await runInDurableObject(installed.stub, (_instance, state) => {
     const sql = state.storage.sql;
-    const tables = sql
-      .exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")
-      .toArray()
-      .map((row) => row.name)
-      .filter((name) => !name.startsWith("sqlite_") && !name.startsWith("_cf_"));
-    const unclassified = tables.filter((name) => !(name in SECRET_COLUMNS) && !(name in NO_SECRET_TABLES) && !(LOG_TABLES as readonly string[]).includes(name));
-    const missing: string[] = [];
+    const found = columnFaults(sql);
+    if (found.length > 0) return found;
     sql.exec(`CREATE TABLE IF NOT EXISTS ${CAPTURE_TABLE} (kind TEXT NOT NULL, value TEXT NOT NULL)`);
     for (const [table, columns] of Object.entries(SECRET_COLUMNS)) {
-      if (!tables.includes(table)) {
-        missing.push(table);
-        continue;
-      }
-      const present = sql.exec<{ name: string }>(`PRAGMA table_info(${table})`).toArray().map((row) => row.name);
-      missing.push(...columns.filter((column) => !present.includes(column)).map((column) => `${table}.${column}`));
       const copies = columns
-        .filter((column) => present.includes(column))
         .map((column) => `INSERT INTO ${CAPTURE_TABLE} (kind, value) SELECT 'stored ${table}.${column}', NEW.${column} WHERE NEW.${column} IS NOT NULL;`)
         .join(" ");
       for (const event of ["INSERT", "UPDATE"]) {
         sql.exec(`CREATE TRIGGER IF NOT EXISTS test_capture_${table}_${event.toLowerCase()} AFTER ${event} ON ${table} BEGIN ${copies} END`);
       }
     }
-    return { unclassified, missing };
+    return found;
   });
-  expect(found.unclassified, "tables not classified as secret-bearing or not").toEqual([]);
-  expect(found.missing, "secret-bearing tables or columns not found").toEqual([]);
+  expect(faults, "tables and columns, classified as secret-bearing or not").toEqual([]);
 }
 
 /** After the flows: every value the triggers captured, and every value stored now, added to the set. */
@@ -925,5 +1005,39 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
     expect(rows.activity_log).toBe(entries.length);
     expect(rows.activity_failure_accounts).toBeGreaterThan(0);
     expect(findings).toEqual([]);
+  });
+
+  it("Columns (story 1.19, build 6): a table or column that is new, gone or classified twice, a generated column too, each fails the check, by name", async () => {
+    const { stub } = installationFor("activity-secrets:planted");
+    const faults = await runInDurableObject(stub, (_instance, { storage: { sql } }) => {
+      const before = columnFaults(sql);
+      sql.exec(`ALTER TABLE ${ACCESS_TOKENS_TABLE} ADD COLUMN token TEXT`);
+      sql.exec("ALTER TABLE activity_log ADD COLUMN planted TEXT");
+      sql.exec(`ALTER TABLE ${PROJECTS_TABLE} ADD COLUMN made TEXT GENERATED ALWAYS AS (name) VIRTUAL`);
+      sql.exec("CREATE TABLE planted (id INTEGER PRIMARY KEY)");
+      sql.exec(`ALTER TABLE ${AGENT_ACCESS_TABLE} DROP COLUMN max_days`);
+      sql.exec(`DROP TABLE ${EMAIL_SMTP_TABLE}`);
+      const after = columnFaults(sql, {
+        secret: { ...SECRET_COLUMNS, [RECOVERY_CODES_TABLE]: ["code_hash", "made_at"] },
+        other: { ...OTHER_COLUMNS, forgotten: "id" },
+        noSecret: [...CLASSIFIED.noSecret, ACCESS_TOKENS_TABLE],
+      });
+      return { before, after: after.sort() };
+    });
+    expect(faults).toEqual({
+      before: [],
+      after: [
+        `${ACCESS_TOKENS_TABLE}.token: a column not classified`,
+        `${ACCESS_TOKENS_TABLE}: a table classified twice`,
+        "activity_log.planted: a column not classified",
+        `${AGENT_ACCESS_TABLE}.max_days: no such column`,
+        `${EMAIL_SMTP_TABLE}: no such table`,
+        "forgotten: a table not classified",
+        "forgotten: no such table",
+        "planted: a table not classified",
+        `${PROJECTS_TABLE}.made: a column not classified`,
+        `${RECOVERY_CODES_TABLE}.made_at: a column classified twice`,
+      ],
+    });
   });
 });
