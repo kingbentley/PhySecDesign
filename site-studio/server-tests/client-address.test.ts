@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { addressKey, clientAddress, clientAddressKey, ipv6Groups, UNKNOWN_ADDRESS } from "../server/api/clientAddress";
+import { addressKey, canonicalAddress, clientAddress, clientAddressKey, ipv6Groups, resetTrustedProxiesNotice, UNKNOWN_ADDRESS } from "../server/api/clientAddress";
 import { requestPlace, sessionClient } from "../server/api/handlers";
 
 // The address a set-up attempt is counted under (story 1.2, CA-05; deferred item from spec 1):
@@ -48,9 +48,9 @@ describe("counted client address", () => {
 
   it("reads the address from CF-Connecting-IP only", () => {
     const request = (headers: Record<string, string>) => new Request("https://survey.acme.test/", { headers });
-    expect(clientAddressKey(request({ "cf-connecting-ip": "2001:db8:1:2::9" }))).toBe("2001:db8:1:2::/64");
-    expect(clientAddressKey(request({ "x-forwarded-for": "198.51.100.1" }))).toBe(UNKNOWN_ADDRESS);
-    expect(clientAddressKey(request({}))).toBe(UNKNOWN_ADDRESS);
+    expect(clientAddressKey(request({ "cf-connecting-ip": "2001:db8:1:2::9" }), {})).toBe("2001:db8:1:2::/64");
+    expect(clientAddressKey(request({ "x-forwarded-for": "198.51.100.1" }), {})).toBe(UNKNOWN_ADDRESS);
+    expect(clientAddressKey(request({}), {})).toBe(UNKNOWN_ADDRESS);
   });
 });
 
@@ -218,8 +218,70 @@ describe("the list of trusted proxies", () => {
   });
 });
 
-// `clientAddressKey`'s `env` may be left out (the tests above this story's call it so), and without it the
-// header anyone can send self-hosted would be believed. So the product's calls are read as text.
+// Build 7 (the rulings on build 1's questions): a self-hosted server without the `TRUSTED_PROXIES` line says so once,
+// an IPv4-mapped address is stored and shown as plain IPv4, and `clientAddressKey` cannot be called without `env`.
+
+describe("a self-hosted server without the TRUSTED_PROXIES line (build 7)", () => {
+  const notice = JSON.stringify({ event: "trusted_proxies_missing" });
+
+  it("logs one line, once, naming no address; with the line, or without the runtime's own address, none", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    resetTrustedProxiesNotice();
+    expect(clientAddress(arriving("[::1]:4000"), { TRUSTED_PROXIES: "" })).toBe("::1");
+    expect(clientAddress(arriving(undefined), {})).toBe("203.0.113.66");
+    expect(clientAddress(arriving(7), {})).toBe("203.0.113.66");
+    expect(log).not.toHaveBeenCalled();
+    for (const clientIp of ["192.0.2.1:4000", "[2001:db8::5]:4000", "unix:/run/site.sock"]) {
+      expect(clientAddress(arriving(clientIp), {}), "the rule itself stays: the header").toBe("203.0.113.66");
+    }
+    expect(log.mock.calls).toEqual([[notice]]);
+  });
+
+  it("the line says it again in a new isolate, which the reset stands for", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (let time = 0; time < 2; time += 1) {
+      resetTrustedProxiesNotice();
+      clientAddressKey(arriving("192.0.2.1:4000"), {});
+      clientAddressKey(arriving("192.0.2.1:4000"), {});
+    }
+    expect(log.mock.calls).toEqual([[notice], [notice]]);
+  });
+});
+
+describe("an IPv4-mapped address (build 7)", () => {
+  it("is stored and shown as plain IPv4, however it is written", () => {
+    for (const written of ["::ffff:192.0.2.7", "::FFFF:c000:207", "0:0:0:0:0:ffff:c000:207", "0000:0000:0000:0000:0000:ffff:192.0.2.7", "::ffff:c000:207%eth0", " ::ffff:192.0.2.7 "]) {
+      expect(canonicalAddress(written), written).toBe("192.0.2.7");
+    }
+    expect(requestPlace(arriving("[::ffff:192.0.2.1]:4000"), { TRUSTED_PROXIES: "" }).address, "an IPv4 client of a dual-stack socket").toBe("192.0.2.1");
+    expect(requestPlace(arriving(undefined, { "cf-connecting-ip": "::ffff:198.51.100.3" }), {}).address).toBe("198.51.100.3");
+  });
+
+  it("is that only when mapped: other IPv6 addresses that hold an IPv4 one stay IPv6", () => {
+    for (const [written, shown] of [
+      ["::c000:207", "::c000:207"],
+      ["64:ff9b::192.0.2.7", "64:ff9b::c000:207"],
+      ["::fffe:c000:207", "::fffe:c000:207"],
+      ["1::ffff:c000:207", "1::ffff:c000:207"],
+      ["::ffff:0:c000:207", "::ffff:0:c000:207"],
+    ]) {
+      expect(canonicalAddress(written), written).toBe(shown);
+    }
+  });
+});
+
+describe("clientAddressKey's env (build 7)", () => {
+  it("is required", () => {
+    const request = new Request("https://survey.acme.test/", { headers: { "cf-connecting-ip": "192.0.2.1" } });
+    // The type is the rule, so this call is only compiled, never run.
+    // @ts-expect-error: without env Cloudflare's header would be read, which self-hosted anyone can send.
+    const withoutEnv = () => clientAddressKey(request);
+    expect(typeof withoutEnv).toBe("function");
+  });
+});
+
+// `clientAddressKey`'s `env` is required (build 7), and without it the header anyone can send self-hosted would be
+// believed. So the product's calls are read as text too, for one that passes something else.
 describe("the one place that reads an address (source)", () => {
   const sources = Object.entries(
     import.meta.glob<string>(["../server/**/*.{ts,mts,js,mjs}"], { query: "?raw", import: "default", eager: true }),

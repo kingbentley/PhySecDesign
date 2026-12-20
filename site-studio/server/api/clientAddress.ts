@@ -6,7 +6,9 @@
 // never read there: the address is the connection's own, which workerd gives in
 // `request.cf.clientIp` and a client cannot set. Only when that is a proxy listed in
 // `TRUSTED_PROXIES` is `X-Forwarded-For` read. A self-hosted configuration is known by that value
-// being there at all, also empty; stories 2.21 and 2.22 fill the list.
+// being there at all, also empty; stories 2.21 and 2.22 fill the list. A server that runs self-hosted without
+// that line, known by the runtime's own `clientIp`, still believes the header, and says so in one log line
+// (story 1.19, build 7).
 //
 // Under Wrangler's local runtime (Miniflare), a request that arrives without `CF-Connecting-IP` is
 // given the client's address, 127.0.0.1, so it is counted under that known address. Only where no
@@ -92,7 +94,13 @@ export interface AddressEnv {
  * Without it: Cloudflare's header.
  */
 export function clientAddress(request: Request, env: AddressEnv): string | null {
-  if (!("TRUSTED_PROXIES" in env)) return request.headers.get(CLOUDFLARE_ADDRESS_HEADER);
+  if (!("TRUSTED_PROXIES" in env)) {
+    if (!trustedProxiesNoticed && typeof runtimeAddress(request) === "string") {
+      trustedProxiesNoticed = true;
+      console.error(JSON.stringify({ event: "trusted_proxies_missing" }));
+    }
+    return request.headers.get(CLOUDFLARE_ADDRESS_HEADER);
+  }
   const connection = connectionAddress(request);
   if (connection === null) return null;
   const proxies = trustedProxies(env.TRUSTED_PROXIES);
@@ -113,7 +121,7 @@ export function clientAddress(request: Request, env: AddressEnv): string | null 
  * port. Null for anything else, such as a Unix socket.
  */
 function connectionAddress(request: Request): string | null {
-  const value = (request as { cf?: { clientIp?: unknown } | null }).cf?.clientIp;
+  const value = runtimeAddress(request);
   if (typeof value !== "string") return null;
   const v6 = /^\[([^\]]+)\]:\d{1,5}$/.exec(value)?.[1];
   if (v6 !== undefined) return ipv6Groups(v6) ? v6 : null;
@@ -187,11 +195,27 @@ function trustedProxies(value: unknown): ProxyRange[] {
   return ranges;
 }
 
+/** What the self-hosted runtime gives as the connection's address, whatever its form; Cloudflare gives none. */
+function runtimeAddress(request: Request): unknown {
+  return (request as { cf?: { clientIp?: unknown } | null }).cf?.clientIp;
+}
+
 /**
- * The counted address of a request. The product always passes `env`: without it Cloudflare's header is
- * read, which self-hosted anyone can send (client-address.test.ts checks every call).
+ * Whether this isolate has logged that it runs self-hosted without the `TRUSTED_PROXIES` line (story 1.19, build 7;
+ * the product owner's ruling on build 1's question 1). The line names no address and nothing of the request.
  */
-export function clientAddressKey(request: Request, env: AddressEnv = {}): string {
+let trustedProxiesNoticed = false;
+
+/** Lets a test see the line again, as a new isolate would. Used by tests only. */
+export function resetTrustedProxiesNotice(): void {
+  trustedProxiesNoticed = false;
+}
+
+/**
+ * The counted address of a request. `env` is required (story 1.19, build 7): without it Cloudflare's header
+ * would be read, which self-hosted anyone can send (client-address.test.ts also checks every call).
+ */
+export function clientAddressKey(request: Request, env: AddressEnv): string {
   return addressKey(clientAddress(request, env));
 }
 
@@ -209,10 +233,10 @@ const NOT_A_COUNTRY = new Set(["XX", "T1"]);
  * The canonical text of an address, or null when it is not one: IPv4 as four decimal parts; IPv6
  * from its eight groups, the zone dropped, in lower case, without leading zeros, and with the
  * longest run of two or more zero groups (the first, of equal runs) written `::`, as RFC 5952
- * section 4 does. An IPv4-mapped address is written in hex groups (`::ffff:c000:201`), not in the
- * mixed form RFC 5952 section 5 recommends: the spec rebuilds every IPv6 address from its groups.
- * Cloudflare sends an IPv4 client's address as IPv4; self-hosted, workerd gives a mapped one for an
- * IPv4 client of a dual-stack socket, and a session then shows that hex form.
+ * section 4 does. An IPv4-mapped address (`::ffff:192.0.2.1`, in any form `ipv6Groups` reads) is
+ * written as the plain IPv4 address it holds (story 1.19, build 7; the product owner's ruling on
+ * build 1's question 2), as `addressKey` already counts it: self-hosted, workerd gives an IPv4 client
+ * of a dual-stack socket in that form, and Cloudflare sends the client's IPv4 address as it is.
  */
 export function canonicalAddress(raw: string | null | undefined): string | null {
   const text = typeof raw === "string" ? raw.trim() : "";
@@ -220,6 +244,11 @@ export function canonicalAddress(raw: string | null | undefined): string | null 
   if (IPV4.test(text)) return text.split(".").map(Number).join(".");
   const groups = ipv6Groups(text);
   if (!groups) return null;
+  const mapped = mappedGroups(groups);
+  if (mapped) {
+    const [high, low] = mapped;
+    return [high >> 8, high & 0xff, low >> 8, low & 0xff].join(".");
+  }
   let start = -1;
   let length = 0;
   for (let index = 0; index < groups.length; ) {
