@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-18-experiment-r13-email-by-smtp-on-both-hosts
-status: frozen 2026-12-18 on the rulings of D-1 to D-25 (all option (a)); D-1 to D-4, D-6 to D-11, D-15, D-16, D-18, D-19, D-21 and D-23 to D-25 the product owner's, the rest Claude, accepted on Kevin's instruction, 2026-12-18; spec review and check review applied (review-spec.md). The real run of build 4 still needs the product owner's go-ahead on the day
+status: done (built in specs 1a to 8, spec 4b not needed, with a whole-story review fix round, merged into develop by pull request 35 on 2026-12-19 after one pull request round); frozen 2026-12-18 on the rulings of D-1 to D-25 (all option (a)); D-1 to D-4, D-6 to D-11, D-15, D-16, D-18, D-19, D-21 and D-23 to D-25 the product owner's, the rest Claude, accepted on Kevin's instruction, 2026-12-18; spec review and check review applied (review-spec.md). The real run of build 4 still needs the product owner's go-ahead on the day
 companions:
   - acceptance-trace.md
   - brownfield.md

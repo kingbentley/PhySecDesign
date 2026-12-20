@@ -18,6 +18,8 @@ This document decides how Site Survey Design is built, hosted and updated so tha
 
 Versions 1.0 to 2.1 are in the repository history.
 
+**Records of 2026-12-19 (still version 3.4).** AD-16, AD-18 and experiment R13 record the result of story 1.18 (email by SMTP on both hosts). They are records of what was built and shown, not a new decision.
+
 **Version 3.4 (2026-12-11).** Adds shared classes and components (K26): `components.css` and the `ui/` folder in section 10's layout, one rule for implementers, and K26 in section 13. Kevin approved the change through the [sprint change proposal on shared component classes](../../sprint-change-proposal-2026-12-11-shared-component-classes.md).
 
 **Version 3.3 (2026-12-10).** Adds theme tokens (K25): the token file in section 10's layout, one rule for implementers, and K25 in section 13. Kevin approved the change through the [sprint change proposal on theme tokens](../../sprint-change-proposal-2026-12-10-theme-tokens.md).
@@ -146,6 +148,7 @@ Everything else is identical on both hosts because it uses only what ran in expe
 - **Durable Objects with SQLite** for all records.
 - **Durable Object alarms** for the daily backup and for long jobs.
 - **Web-standard interfaces** (Request, Response, streams, Web Crypto).
+- **Outgoing TCP sockets**, used by `server/email/smtp.ts` alone to reach a mail server (added 2026-12-19, story 1.18, its D-24). Experiment R13 showed them working on both hosts.
 
 Deliberately not used, because the open-source runtime offers them only behind an experimental flag or not at all: D1, Workflows, Queues, scheduled triggers and KV. Version 2.1's use of D1 and Workflows is withdrawn.
 
@@ -270,6 +273,8 @@ One Durable Object per installation, addressed by a fixed name, holds: users, pa
 The server has an email interface with two implementations: none, and an HTTP email service. With none, every invitation and reset is a link the administrator copies. No feature requires email.
 
 SMTP, which self-hosting organisations often prefer, depends on the runtime's outbound socket interface. Experiment R13 was run on 2026-11-19: a message was delivered on a server, and from Cloudflare encrypted connections reached the point of signing in. A complete delivery from Cloudflare has not been shown.
+
+On 2026-12-19 story 1.18 added SMTP as a third implementation, after R13 passed on both hosts: a message writer of its own (`server/email/mime.ts`) and the SMTP conversation (`server/email/smtp.ts`), which begins encryption as a second step in both forms (from the start and STARTTLS). Its limits are 10 seconds to connect, 10 to set up encryption, 30 for each reply and 50 for the whole send, and a 4xx reply is tried again later.
 
 ### AD-22 — Agent access: tokens, one declared API and an MCP endpoint (K23, approved 2026-11-19)
 
@@ -575,6 +580,12 @@ The record and the code are in [experiments/README.md](../../../../experiments/R
 | R11 (second part) | Does a rollback accept the `immediate` mode, and what happens to secrets? | Yes: a busy object ran the rolled-back version about 12 s after the command returned; without the mode it stayed on the previous code for the whole 60-second watch. A rollback restores the secrets of the version it returns to. | AD-20 and AD-21 note both; no Worker secret may change during an update. |
 | R2 | The end-to-end time left unmeasured on 2026-11-18. | 148 to 513 ms median in one run, 569 ms slowest. | None. |
 
+### Run on 2026-12-19
+
+| # | Question | Result | Effect on this document |
+| --- | --- | --- | --- |
+| R13 (complete) | SMTP through the runtime's outbound sockets, delivered from both hosts. | Story 1.18's real run delivered to a real mailbox from both hosts in both forms of encryption. The mail server called by its number was refused at the secure step: self-hosted as a failed secure connection, on Cloudflare as a connection dropped while securing, with no reason in its log. Record: `site-studio/deploy/acceptance/runs/smtp-2026-12-19-4.md`. | R13 complete. AD-16 and AD-18 record it. |
+
 ### Still to run, each with the first story that depends on it
 
 | # | Risk | Experiment | Fallback |
@@ -584,7 +595,7 @@ The record and the code are in [experiments/README.md](../../../../experiments/R
 | R5 | Building and validating a 10 GiB ZIP in alarm-driven steps. | Build, validate and restore one on each host. | Numbered parts with a manifest. |
 | R11 | An update that fails half-way must return cleanly on both hosts. | Break an update at each step on a test server and a test Cloudflare account. Confirm Cloudflare's rollback command behaves as documented (it accepts the `immediate` mode, shown in the second part). Measure how long changes stay stopped at the acceptance size. | Block the release of the Update control until it does. |
 | R12 | Durability and locking of the runtime's SQLite files on real server disks, including power loss. | Test on a typical virtual-machine disk and a network disk; document unsupported storage. | Require local disk for records. |
-| R13 | SMTP through the runtime's outbound sockets. | Send a message through a test SMTP server on both hosts. Run on 2026-11-19 on both hosts; a complete delivery from Cloudflare remains. | HTTP email services only. |
+| R13 | SMTP through the runtime's outbound sockets. | Send a message through a test SMTP server on both hosts. Run on 2026-11-19 on both hosts; a complete delivery from Cloudflare remains. Completed on 2026-12-19 by story 1.18 (above). | HTTP email services only. |
 | R14 | The runtime's on-disk storage format across a runtime upgrade. | Start a newer runtime against data written by an older one; repeat in every release. First run passed on 2026-11-19. | Hold the runtime version; move data by portable backup. |
 | R15 | The legibility of smaller package pages. | Print plan and photo pages at JPEG quality 0.94, 0.85 and 0.75; have a person compare them. | Keep higher quality and accept more volumes. |
 | R16 | GitHub token permission for starting an update run. | Try a fine-grained token with only the Actions permission. | Document the classic `repo` scope. |

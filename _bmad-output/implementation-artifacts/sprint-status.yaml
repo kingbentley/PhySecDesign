@@ -29,7 +29,7 @@
 # - Dev moves story to 'review', then runs code-review (fresh context, different LLM recommended)
 # - Retrospective appends its action items to action_items; the status view surfaces open ones
 generated: 11-18-2026 17:30
-last_updated: 12-18-2026 21:58
+last_updated: 12-19-2026 20:30
 project: PhySecDesign
 project_key: NOKEY
 tracking_system: file-system
@@ -53,7 +53,7 @@ development_status:
   1-15-settings-installation-sign-in-and-maps: done
   1-16-require-two-step-verification-for-everyone: done
   1-17-optional-email-and-forgotten-passwords: done
-  1-18-experiment-r13-email-by-smtp-on-both-hosts: backlog
+  1-18-experiment-r13-email-by-smtp-on-both-hosts: done
   1-19-personal-access-tokens-for-agents: backlog
   1-20-theme-tokens-for-the-app-s-styles: done
   1-21-shared-classes-and-components-for-the-app-s-screens: done

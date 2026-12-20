@@ -547,6 +547,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: the story 1.6 orchestrator, for a ruling with Kevin (accept as a stated limit of D-15, or measure it, for example in the optional deployed run of spec 9).
   Status: open, deferred.
   update (2026-11-26, orchestrator ruling, Claude, accepted on Kevin's instruction): no code change. To be measured on the next deployed run on the test account (story 1.6 spec 9 if Kevin approves it, otherwise story 1.18): whether the clock read after scrypt in the installation object differs from the request's time. Until then the deciding clock is at worst equal to the request's time, which is the behaviour before spec 1.
+  update (2026-12-19; Claude, accepted on the product owner's instruction): measured in story 1.18's real run: inside a Durable Object the clock read after a password hash was 0 ms later on Cloudflare (three calls) and 207 to 209 ms later self-hosted. The figures are known; the ruling on story 1.6's D-15 guard stays open (the product owner's).
 
 ## Deferred from: story 1.6 spec 2b review (2026-11-26)
 
@@ -788,6 +789,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.8's criterion 12 ("a deployed installation answers [the test routes] as not found") is proved on the production build run locally by Cloudflare's runtime, with a bundle check, as D-6 ruled; no deployed installation was used. Repeat it on a real deployed installation: every test route under `/api/v1/test/` answers 404 there.
   owner: the next deployed run (story 1.18, or the first Epic 10 run).
   Status: open, deferred.
+  update (2026-12-19; Claude, accepted on the product owner's instruction): on the deployed installation of story 1.18's run, the six test routes of story 1.8 and a made-up path each answered "not found" (run record smtp-2026-12-19-4.md). Status: closed (2026-12-19).
+  update (2026-12-19): D-1's run was made. The clock entry under "Deferred from: story 1.6 spec 1 review" is measured and this entry answered in the run record (see story 1.18's evidence.md); neither goes to the first Epic 10 run.
 
 - source_spec: `_bmad-output/specs/spec-story-1-8-project-membership-and-the-access-gate/decisions.md` (D-12; review finding A12)
   summary: Story 1.8's criterion 18 (a revision restore leaves a project's members and their roles unchanged) is proved by construction only: no revision restore exists yet. The story that builds revision restore gets the test "a restore leaves a project's members and their roles unchanged".
@@ -1261,6 +1264,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.17's Email group joins Settings as a fourth group with its own version and save; an HTTP email service key or SMTP password is a `settings_secrets` row, encrypted and shown by its last 4 characters; emailed links use the public address stored by story 1.15 (normalised origin, `https:` for a changed address), never a request header (CA-57).
   owner: story 1.17.
   update (2026-12-18, story 1.17 whole-story review's fix round; Claude, accepted on Kevin's instruction): met by story 1.17's builds 1, 4 and 6 (`evidence.md`, rows 1, 2, 7 and 22). The SMTP password is story 1.18's, under story 1.17's line on the sender interface.
+  update (2026-12-19; Claude, accepted on the product owner's instruction): the SMTP password is stored encrypted, tied to its host, port and user name, shown without any character of it, and kept only for the same server (story 1.18, build 2; evidence.md rows 1, 16, 17).
   Status: closed (2026-12-18; Claude, accepted on Kevin's instruction).
 
 ## Deferred from: story 1.20 spec, frozen (2026-12-11)
@@ -1504,13 +1508,15 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 
 - source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/decisions.md` (D-1, D-9, D-13; deferred-intake.md, row 1260)
   summary: update to the entry at row 1260 of this file (story 1.15's hand-off of the Email group): taken by story 1.17 builds 1, 4 and 6: a fourth group with its own version and save, its key a `settings_secrets` row (`email_service_key`), and links built on the stored public address. The SMTP password goes to story 1.18.
+  update (2026-12-19; Claude, accepted on the product owner's instruction): the SMTP password is stored encrypted, tied to its host, port and user name, shown without any character of it, and kept only for the same server (story 1.18, build 2; evidence.md rows 1, 16, 17).
   owner: story 1.17.
   Status: closed, met by builds 1, 4 and 6 (2026-12-18; Claude, accepted on Kevin's instruction).
 
 - source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/decisions.md` (D-2, D-3, D-20; limit 1)
   summary: Story 1.17 leaves one sender interface in `server/email/sender.ts` (a message in; accepted, refused with a status, or unconfirmed out) and a service list in `shared/email.ts`. SMTP is a second sender with its own fields, its own 10-second and 30-second limits (CA-42) and a private-network deployment setting, which story 1.17 does not add: its requests reach public addresses only. What an SMTP error may show follows story 1.17's D-3.
+  update (2026-12-19; Claude, accepted on the product owner's instruction): SMTP is the second sender, with its 10, 10, 30 and 50 seconds, a documented private-network setting and errors by D-9 (story 1.18; evidence.md rows 4, 5, 7 to 11, 14, 15, 18).
   owner: story 1.18.
-  Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).
+  Status: closed, met by story 1.18 (2026-12-19; Claude, accepted on the product owner's instruction).
 
 - source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/decisions.md` (D-20; limit 10)
   summary: Story 1.17 adds the administrator-only routes `settingsEmail`, `settingsEmailTest` and `invitationEmail`, untested with tokens (none exists yet): story 1.19 shows each refuses every token. `passwordForgot` is public and ignores one (CG-22). Extends the entries at rows 1000 and 1229 of this file.
@@ -1551,8 +1557,9 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 
 - source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/1-email-settings-in-the-store.md` (review findings B1, E1)
   summary: An installation rolled back from a build with a third email service would hold a service name the older build does not know. The whole settings read would then fail, and so would turning email off. Read an unknown service as a defined state, or state the limit. Not reachable until a third service exists.
+  update (2026-12-19; Claude, accepted on the product owner's instruction): a stored service this version does not know reads as the state "unknown": email is off until changed (story 1.18, D-14; evidence.md). A return to story 1.17's code is not helped (limit 10).
   owner: story 1.18.
-  Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).
+  Status: closed, met by story 1.18 for its version and later ones; a return to story 1.17's code stays a limit (2026-12-19; Claude, accepted on the product owner's instruction).
 
 ## Deferred from: story 1.17 build 2 (2026-12-17)
 
@@ -1586,8 +1593,9 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/7-the-email-group-on-the-settings-page.md` (review finding 9)
   summary: Settings' key fields (the map key and the email service key) are password fields in a submitted form, so a browser may offer to save the key in its password manager; the Email group's sender field gives it a username to pair. A fix (no real form submission, or a text field masked by CSS) changes both groups. Not observed in a real browser.
   update (2026-12-18, story 1.17 whole-story review's fix round; Claude, accepted on Kevin's instruction): placed with story 1.18, which adds an SMTP user name and password to the same group, so that one fix covers all three fields; look at it in real browsers first. The harm is a key kept in the administrator's own password manager.
+  update (2026-12-19; Claude, accepted on the product owner's instruction): looked at in Chrome, Edge, Firefox and Waterfox: all offered to keep a secret, so the three secret fields are masked text fields (story 1.18, build 7); Safari, extension password managers, a page over HTTPS and Android were not looked at.
   owner: story 1.18.
-  Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction).
+  Status: closed, met by story 1.18's build 7; Safari is deferred under "Deferred from: story 1.18 (2026-12-19)" (2026-12-19; Claude, accepted on the product owner's instruction).
 
 - source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/7-the-email-group-on-the-settings-page.md` (review finding 10)
   summary: A failed browser test's Playwright trace and report (kept on failure, uploaded by CI for 14 days) hold the generated test keys typed into Settings' key fields. The keys are made for the run and reach only the stand-in on the same machine; `settings.spec.mjs` does the same with the map key.
@@ -1613,8 +1621,9 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 - source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/10-evidence.md` (decision 1)
   summary: Self-hosted sending has no standing check. `smoke.mjs` cannot name the stand-in (`tests/outgoing-requests.test.mjs`, D-18), so the email job under the self-hosted runtime was shown once by a script outside the repository (`evidence.md`, C7). A standing check would have to live outside `deploy/`.
   update (2026-12-18, story 1.17 whole-story review's fix round; Claude, accepted on Kevin's instruction): placed with story 1.18, which sends under the self-hosted configuration against a test mail server and needs the same harness (a script under `server-tests/` that adds the stand-in binding to a temporary copy of `config.capnp`), then one of story 2.24's named cases. Until then limit 27 of story 1.17's `decisions.md`.
+  update (2026-12-19; Claude, accepted on the product owner's instruction): a standing check exists: npm run smoke:selfhost-email, passed on Windows, and a CI step that has now run and passed on Linux, in pull request 35; then story 2.24.
   owner: story 1.18, then story 2.24.
-  Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction).
+  Status: closed for story 1.18; its place among story 2.24's named cases stays open under "Deferred from: story 1.18 spec (2026-12-18)" (2026-12-19; Claude, accepted on the product owner's instruction).
 
 ## Deferred from: story 1.17 whole-story review (2026-12-18)
 
@@ -1640,13 +1649,15 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 
 - source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/review-whole-story.md` (finding 26)
   summary: The service key's rule (20 to 200 characters, the pattern, the trim) and its sentence repeat the map key's. Story 1.18 adds a third secret to Settings: write the shared part once then.
+  update (2026-12-19; Claude, accepted on the product owner's instruction): the three secret fields' rule is written once as secretField in shared/email.ts (story 1.18, build 7).
   owner: story 1.18.
-  Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction).
+  Status: closed, met by story 1.18's build 7 (2026-12-19; Claude, accepted on the product owner's instruction).
 
 - source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/review-whole-story.md` (finding 27)
   summary: The invite panel keeps its own list of send outcomes and its own 25-second limit (`src/admin/invitationClient.js`) beside the shared list and Settings' value, so a new outcome would read "there was no answer" there. Story 1.18 adds the second sender.
+  update (2026-12-19; Claude, accepted on the product owner's instruction): the invite panel reads the shared list of send outcomes and waits 65 seconds, as Settings does (story 1.18, build 7).
   owner: story 1.18.
-  Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction).
+  Status: closed, met by story 1.18's build 7 (2026-12-19; Claude, accepted on the product owner's instruction).
 
 - source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/stories/11-pull-request-34-round-1.md` (B1, V6)
   summary: On the Settings page a read that started before a Reload, or before a later read of the same group, can still overwrite what that showed.
@@ -1672,8 +1683,9 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
 
 - source_spec: `_bmad-output/specs/spec-story-1-18-experiment-r13-email-by-smtp-on-both-hosts/decisions.md` (D-1, D-24)
   summary: The architecture after story 1.18's real run (build 4). After a pass: AD-16's list gains outgoing TCP sockets, AD-18 the SMTP implementation, and R13's row its result. After a failure: AD-18 and R13's row record it. No build of the story edits it.
+  update (2026-12-19; Claude, accepted on the product owner's instruction): the gate is ruled a pass (decisions.md, rulings made during the builds; run record deploy/acceptance/runs/smtp-2026-12-19-4.md). Add to AD-16 outgoing TCP sockets, for server/email/smtp.ts alone (D-24); to AD-18 the SMTP implementation (the message writer mime.ts, the conversation smtp.ts, encryption begun as a second step in both forms, limits of 10, 10, 30 and 50 seconds); to R13's row the result: delivered to a real mailbox from both hosts in both forms, and the server called by its number refused at the secure step (self-hosted: a failed secure connection; Cloudflare: a connection dropped while securing, the log giving no reason). Limits 15 to 17 of decisions.md go with it. The architecture was updated the same day (`architecture.md`, AD-16, AD-18 and R13's entry).
   owner: the orchestrator, after build 4's result is ruled.
-  Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction; D-1, D-24 the product owner's).
+  Status: closed, done 2026-12-19 (Claude, accepted on the product owner's instruction; D-1, D-24 the product owner's).
 
 - source_spec: `_bmad-output/specs/spec-story-1-18-experiment-r13-email-by-smtp-on-both-hosts/decisions.md` (D-15, D-16; limit 7)
   summary: The image must let an operator fill in story 1.18's commented network block of `config.capnp` (one address, one certificate file) without rebuilding it, and set `HOST_KIND`. A bundled web server must wait at least 60 seconds for a reply. Only if SMTP is offered.
@@ -1699,3 +1711,40 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: A send by SMTP may take 50 seconds, so an update that waits for the `email` job waits longer than story 1.17 assumed. Only if SMTP is offered.
   owner: Epic 9 (story 9.3).
   Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction; D-10 the product owner's).
+
+## Deferred from: story 1.18 (2026-12-19)
+
+- source_spec: `_bmad-output/specs/spec-story-1-18-experiment-r13-email-by-smtp-on-both-hosts/evidence.md` (Accepted limits, build 5, B9)
+  summary: A new release's `config.capnp` replaces the operator's copy, and with it the filled-in private mail server block. The release must keep that setting. Extends the entry on story 1.18's commented network block under "Deferred from: story 1.18 spec (2026-12-18)".
+  owner: story 2.21.
+  Status: open, deferred (2026-12-19; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-18-experiment-r13-email-by-smtp-on-both-hosts/decisions.md` (whole-story review, finding 16)
+  summary: With the `email_smtp` row damaged or missing, Settings can still say that email is working while every send is refused as off.
+  owner: Epic 9, the update stories.
+  Status: open, deferred (2026-12-19; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-18-experiment-r13-email-by-smtp-on-both-hosts/decisions.md` (whole-story review, findings 18 and 19); `evidence.md` (Accepted limits, build 5, B12)
+  summary: The self-hosted email check (`server-tests/selfhost-email.mjs`) uses one port for all its starts and says little when the runtime does not start: a start-up failure shows only the runtime's exit code. No test holds a send open for longer than 10 seconds through the whole request path. Beside the entry that makes the check one of the self-hosted suite's named cases, under "Deferred from: story 1.18 spec (2026-12-18)".
+  owner: story 2.24.
+  Status: open, deferred (2026-12-19; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-18-experiment-r13-email-by-smtp-on-both-hosts/decisions.md` (whole-story review, finding 17)
+  summary: The real run's script, `deploy/acceptance/smtp.mjs`, can leave things behind on rare interrupted paths. Check its clean-up before it is used again.
+  owner: the next story that uses `deploy/acceptance/smtp.mjs`.
+  Status: open, deferred (2026-12-19; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-18-experiment-r13-email-by-smtp-on-both-hosts/evidence.md` (Accepted limits, build 7, O3)
+  summary: The prototype's "Connect Google Maps" dialog takes its key in a password field, so a browser may offer to keep it, as it did for Settings' secret fields (story 1.18, build 7). Story 1.18 left the dialog as it is.
+  owner: the story that replaces the dialog (story 2.7 removes the prototype's per-session key dialog, by the entry under "Deferred from: story 1.15 spec, frozen (2026-12-10)").
+  Status: open, deferred (2026-12-19; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-18-experiment-r13-email-by-smtp-on-both-hosts/evidence.md` (Deferred items taken, DW 543)
+  summary: The clock after a password hash inside a Durable Object is measured (0 ms later on Cloudflare, about 207 ms later self-hosted), but the ruling on story 1.6's D-15 guard stays open. See the entry under "Deferred from: story 1.6 spec 1 review (2026-11-26)".
+  owner: story 1.6's ruling, the product owner's.
+  Status: open, deferred (2026-12-19; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-18-experiment-r13-email-by-smtp-on-both-hosts/evidence.md` (Deferred items taken, DW 1585; What is not shown)
+  summary: Safari was not looked at for what it offers to save in Settings' masked secret fields (story 1.18, build 7, D-18). Look when a Mac or iPhone is at hand.
+  owner: none named; when a Mac or iPhone is at hand.
+  Status: open, deferred (2026-12-19; Claude, accepted on the product owner's instruction).
