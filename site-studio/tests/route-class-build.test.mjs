@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { register } from "node:module";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -60,6 +60,17 @@ describe("the test-only routes' constant", () => {
   it("is defined false in the production build's configuration and true only in the server tests'", () => {
     assert.match(read("vite.config.mjs"), /__SITE_STUDIO_TEST_ROUTES__:\s*JSON\.stringify\(false\)/);
     assert.match(read("server-tests/vitest.config.mjs"), /__SITE_STUDIO_TEST_ROUTES__:\s*JSON\.stringify\(true\)/);
+  });
+
+  it("is false again in the server tests' production-routes project, which runs the walk over the served routes (story 1.19, build 6)", () => {
+    const config = read("server-tests/vitest.config.mjs");
+    const walk = /const ROUTE_WALK_TEST = "([^"]+)";/.exec(config)?.[1];
+    // A name that matches no file would leave the project empty, and the run green.
+    assert.ok(walk && existsSync(path.join(root, walk)), `no such file: ${walk}`);
+    assert.match(
+      config,
+      /define: \{ __SITE_STUDIO_TEST_ROUTES__: JSON\.stringify\(false\) \},\s*test: \{ name: "production-routes", include: \[ROUTE_WALK_TEST\], provide: \{ servedRoutes: "production" \} \}/,
+    );
   });
 
   it("is in no browser-test harness file (deferred-intake row 44)", () => {
