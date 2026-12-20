@@ -1,9 +1,17 @@
 import { z } from "zod";
+import { accountIdField } from "./accounts";
+import { isShowableName, projectIdField } from "./projects";
+import { trimmedText } from "./setup";
+import { signInPasswordField } from "./signin";
 
 // Personal access tokens' values and rules (story 1.19), written once for the pages and the server
 // (standing rule 6). Each build adds what it uses: build 2 the bounds of a token's lifetime and the
-// agent-access setting where nothing is saved. It imports neither `settings.ts` nor `routes.ts`, which
+// agent-access setting where nothing is saved; build 3 a token's form, what Create accepts (D-16), and
+// what the list, Create and Revoke answer. It imports neither `settings.ts` nor `routes.ts`, which
 // may import it.
+//
+// A reply is checked after its work is committed, so no bound in one refuses what the store can answer:
+// a name by the activity log's wider bound, a list by none.
 
 /** The shortest and longest lifetime an installation may allow a token, in whole days (D-17, CG-03). */
 export const ACCESS_TOKEN_DAYS_MIN = 1;
@@ -14,3 +22,124 @@ export const accessTokenMaxDaysField = z.number().int().min(ACCESS_TOKEN_DAYS_MI
 
 /** The agent-access setting with no saved row: off, and the longest lifetime there is (D-15). */
 export const DEFAULT_AGENT_ACCESS = { enabled: false, maxDays: ACCESS_TOKEN_DAYS_MAX } as const;
+
+/** A token's form (CG-06): this prefix and 32 random bytes as base64url without padding, 43 characters. */
+export const ACCESS_TOKEN_PREFIX = "ssat_";
+export const ACCESS_TOKEN_PATTERN = /^ssat_[A-Za-z0-9_-]{43}$/;
+
+/** The lifetime Create starts at, in days, where the installation's maximum allows it (CG-02, D-16). */
+export const ACCESS_TOKEN_DAYS_DEFAULT = 90;
+/** The most active tokens one person may have (CG-13). */
+export const ACCESS_TOKENS_ACTIVE_MAX = 10;
+/** The most projects one token may be limited to (D-16). */
+export const ACCESS_TOKEN_PROJECTS_MAX = 200;
+/** How long a token that has ended stays listed, in days (CG-07). */
+export const ACCESS_TOKEN_LISTED_DAYS = 30;
+
+/** What a token may do (CG-01): read, or also prepare changes. */
+export const ACCESS_TOKEN_KINDS = ["read", "draft"] as const;
+export type AccessTokenKind = (typeof ACCESS_TOKEN_KINDS)[number];
+
+/** Where it may do it: every project of its owner, or the chosen ones. A chosen list that becomes empty means no project, never all (D-15). */
+export const ACCESS_TOKEN_REACHES = ["all", "chosen"] as const;
+export type AccessTokenReach = (typeof ACCESS_TOKEN_REACHES)[number];
+
+export const ACCESS_TOKEN_STATES = ["active", "expired", "revoked"] as const;
+
+/** Why a token was revoked: its owner, an administrator, or what ends all of an account's tokens (D-3). */
+export const ACCESS_TOKEN_REVOKED_REASONS = ["owner", "administrator", "deactivated", "reset_link", "recovery_code"] as const;
+export type AccessTokenRevokedReason = (typeof ACCESS_TOKEN_REVOKED_REASONS)[number];
+
+export const ACCESS_TOKEN_NAME_MAX = 80;
+/** A character that changes the direction of text, with which a name could disguise an entry in Activity (D-16). */
+const DIRECTION_CHARACTER = /\p{Bidi_Control}/u;
+
+/** A token's name (D-16): 1 to 80 characters after trimming, by a project name's rules, with no direction-changing character. */
+export const accessTokenNameField = trimmedText(ACCESS_TOKEN_NAME_MAX).refine((name) => isShowableName(name) && !DIRECTION_CHARACTER.test(name));
+
+/** The greatest length of a token's name in a reply: the activity log's bound (`ACTIVITY_NAME_MAX`), so 80 characters of any kind fit however they are counted. */
+export const ACCESS_TOKEN_NAME_BOUND = 200;
+/** The greatest length of a project's name in a reply and in the log: 120 characters of any kind fit, also counted in UTF-16 units. */
+export const ACCESS_TOKEN_PROJECT_NAME_BOUND = 240;
+
+/** The projects Create takes (D-16): all of the person's, or 1 to 200 different ones. */
+export const accessTokenProjectsField = z.union([
+  z.literal("all"),
+  z
+    .array(projectIdField)
+    .min(1)
+    .max(ACCESS_TOKEN_PROJECTS_MAX)
+    .refine((ids) => new Set(ids).size === ids.length),
+]);
+
+/** The days Create takes: any number, so that 0, 1.5 and too many reach the rule that answers with the maximum (`token_expiry`). */
+export const accessTokenDaysField = z.number();
+
+/** Creating a token (D-2, D-16): the page's account, the name, the kind, the projects, the days until it expires and the current password. */
+export const accessTokenCreateInput = z
+  .object({
+    accountId: accountIdField,
+    name: accessTokenNameField,
+    kind: z.enum(ACCESS_TOKEN_KINDS),
+    projects: accessTokenProjectsField,
+    expiresInDays: accessTokenDaysField,
+    currentPassword: signInPasswordField,
+  })
+  .strict();
+
+/** A token's identifier as a request names it: any short text, since an unknown one is not found. */
+export const accessTokenIdField = z.string().min(1).max(100);
+
+/** Revoking one's own token: the page's account and the token's identifier. */
+export const accessTokenRevokeInput = z.object({ accountId: accountIdField, tokenId: accessTokenIdField }).strict();
+
+/** A project a token may be limited to, or is. */
+export const accessTokenProject = z.object({ id: projectIdField, name: z.string().max(ACCESS_TOKEN_PROJECT_NAME_BOUND) }).strict();
+
+/**
+ * One token as a list shows it, never the token or its hash. `projects` are the chosen ones its owner is
+ * still a member of, none for a token of every project; `expiryLowered` says that a lower maximum moved its
+ * expiry; `reason` is null unless it was revoked. Times are UTC, ISO 8601.
+ */
+export const accessTokenEntry = z
+  .object({
+    id: accessTokenIdField,
+    name: z.string().max(ACCESS_TOKEN_NAME_BOUND),
+    kind: z.enum(ACCESS_TOKEN_KINDS),
+    reach: z.enum(ACCESS_TOKEN_REACHES),
+    projects: z.array(accessTokenProject),
+    createdAt: z.iso.datetime(),
+    expiresAt: z.iso.datetime(),
+    expiryLowered: z.boolean(),
+    lastUsedAt: z.iso.datetime().nullable(),
+    state: z.enum(ACCESS_TOKEN_STATES),
+    reason: z.enum(ACCESS_TOKEN_REVOKED_REASONS).nullable(),
+  })
+  .strict();
+
+/**
+ * The person's tokens, newest first, ended ones for 30 days, with what the Create panel needs: whether agent
+ * access is on, the longest and the starting lifetime, the addresses to give to an agent (D-20) and the
+ * projects the person is a member of.
+ */
+export const accessTokensReply = z
+  .object({
+    enabled: z.boolean(),
+    maxDays: accessTokenMaxDaysField,
+    defaultDays: accessTokenMaxDaysField,
+    apiAddress: z.string(),
+    mcpAddress: z.string().nullable(),
+    projects: z.array(accessTokenProject),
+    tokens: z.array(accessTokenEntry),
+  })
+  .strict();
+
+/** What creating a token confirms: the token, in this reply alone, and its entry in the list. */
+export const accessTokenCreateReply = z.object({ token: z.string().regex(ACCESS_TOKEN_PATTERN), entry: accessTokenEntry }).strict();
+
+/** What revoking a token confirms: its entry as it is now. */
+export const accessTokenRevokeReply = z.object({ entry: accessTokenEntry }).strict();
+
+export type AccessTokenProject = z.infer<typeof accessTokenProject>;
+export type AccessTokenEntry = z.infer<typeof accessTokenEntry>;
+export type AccessTokensReply = z.infer<typeof accessTokensReply>;

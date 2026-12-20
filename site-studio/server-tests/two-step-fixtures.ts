@@ -1,4 +1,4 @@
-import { pendingCookieName } from "../server/auth/session";
+import { pendingCookieName, randomHex } from "../server/auth/session";
 import { stepAt, totpAt } from "../server/auth/totp";
 import type { ObjectCallResult } from "../server/objects/call";
 import { ACCOUNT_CHECK_ROUTE_OF_PURPOSE } from "../server/installation/twoStepStore";
@@ -37,6 +37,32 @@ export function newDeploymentKey(): string {
   let binary = "";
   for (const byte of crypto.getRandomValues(new Uint8Array(32))) binary += String.fromCharCode(byte);
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/**
+ * Fixture inputs for the access-token operations (story 1.19, build 3), for the same sweeps, run while agent access
+ * is on. Each makes what its operation needs first, and throws when that is refused, so each operation succeeds.
+ */
+export function accessTokenFixtures(call: Call, cookies: () => Record<string, string>, accountId: () => string) {
+  const gate = (route: string) => gateInputFor(route, cookies(), { account: accountId() });
+  const required = async (operation: string, input: unknown) => {
+    const result = await call(operation, input);
+    if (!result.ok) throw new Error(`access token fixture: ${operation} refused ${result.body.error.code}`);
+    return result.value;
+  };
+  const completion = async () => {
+    const checked = await required("accountCheck", { gate: gate("accessTokenCreate"), address: "unknown", purpose: "create_access_token", expiresInDays: 1 });
+    const { ticket } = checked as { ticket: string };
+    return { gate: gate("accessTokenCreate"), ticket, outcome: "success", hash: randomHex(32), name: "Sweep", kind: "read", projects: "all", expiresInDays: 1 };
+  };
+  return {
+    accessTokens: async () => ({ gate: gateInputFor("accessTokens", cookies()) }),
+    createAccessToken: completion,
+    revokeAccessToken: async () => {
+      const made = (await required("createAccessToken", await completion())) as { entry: { id: string } };
+      return { gate: gate("accessTokenRevoke"), tokenId: made.entry.id };
+    },
+  };
 }
 
 export function twoStepFixtures(call: Call, cookies: () => Record<string, string>, deploymentKey: string): Record<TwoStepOperation, () => Promise<unknown>> {

@@ -607,6 +607,8 @@ describe("accounts and the installation's name are outside project revisions (CA
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
     expect(operations).toEqual([
       "acceptInvitation",
+      // Story 1.19, build 3: the person's access tokens.
+      "accessTokens",
       "accountCheck",
       "accountDetail",
       "accountProfile",
@@ -628,6 +630,8 @@ describe("accounts and the installation's name are outside project revisions (CA
       "changeProjectMemberRole",
       "completeSignIn",
       "confirmTwoStep",
+      // Story 1.19, build 3: completing a new access token.
+      "createAccessToken",
       "createFirstAdministrator",
       "createInvitation",
       "createProject",
@@ -653,6 +657,8 @@ describe("accounts and the installation's name are outside project revisions (CA
       "requireAccountTwoStep",
       "resetAccountTwoStep",
       "resetLinkInfo",
+      // Story 1.19, build 3: ending an access token.
+      "revokeAccessToken",
       "secondStep",
       "sessionInfo",
       // Story 1.19, build 2: the agent-access save.

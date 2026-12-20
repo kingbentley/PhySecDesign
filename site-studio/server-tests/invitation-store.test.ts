@@ -24,7 +24,7 @@ import { callObject } from "../server/objects/call";
 import { INVITATION_TTL_MS } from "../shared/invitation";
 import { SESSION_MAX_AGE_MS } from "../shared/signin";
 import { tableExists } from "./helpers";
-import { newDeploymentKey, TWO_STEP_OPERATIONS, twoStepFixtures } from "./two-step-fixtures";
+import { accessTokenFixtures, newDeploymentKey, TWO_STEP_OPERATIONS, twoStepFixtures } from "./two-step-fixtures";
 
 // The installation object's invitation storage (story 1.4, spec 1): the I/O matrix's rows for
 // creating, reading and accepting invitations, the 7-day boundary, replacement, single use under
@@ -887,6 +887,8 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
           maxDays: 30,
         }),
       ],
+      // Story 1.19, build 3: the person's access tokens, with agent access on.
+      ...Object.entries(accessTokenFixtures(call, sessionCookies, () => value<SignInCompleted>("completeSignIn").account.id)),
       // Story 1.17, spec 1 (D-13): the Email group's save, a made-up key encrypted under the sweep's deployment key.
       [
         "settingsEmail",

@@ -57,6 +57,10 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   accountName: "personOnly",
   accountPassword: "personOnly",
   signOutOthers: "personOnly",
+  // Story 1.19, build 3: the person's access tokens.
+  accessTokens: "personOnly",
+  accessTokenCreate: "personOnly",
+  accessTokenRevoke: "personOnly",
   twoStepStart: "personOnly",
   twoStepConfirm: "personOnly",
   twoStepTurnOff: "personOnly",
@@ -211,6 +215,9 @@ describe("the route classes (story 1.8, D-3)", () => {
         .map((route) => route.id)
         .sort(),
     ).toEqual([
+      // Story 1.19, build 3: making and ending an access token.
+      "accessTokenCreate",
+      "accessTokenRevoke",
       "accountDeactivate",
       "accountEmail",
       "accountName",

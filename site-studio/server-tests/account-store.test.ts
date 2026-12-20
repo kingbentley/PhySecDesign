@@ -717,6 +717,8 @@ describe("the account check for a password change (D-5, D-8)", () => {
       turn_on: "twoStepStart",
       turn_off: "twoStepTurnOff",
       fresh_codes: "twoStepRecoveryCodes",
+      // Story 1.19, build 3.
+      create_access_token: "accessTokenCreate",
     });
   });
 
@@ -1051,7 +1053,8 @@ describe("the account operations on the gate (story 1.8, spec 5; D-2, D-9)", () 
       changeName: ["accountName"],
       changePassword: ["accountPassword"],
       endOtherSessions: ["signOutOthers"],
-      accountCheck: ["accountPassword", "twoStepStart", "twoStepTurnOff", "twoStepRecoveryCodes"],
+      // Story 1.19, build 3: a new access token's check.
+      accountCheck: ["accountPassword", "twoStepStart", "twoStepTurnOff", "twoStepRecoveryCodes", "accessTokenCreate"],
     });
     const name = "accepted-routes";
     const a = await seedUser(name);
@@ -1231,6 +1234,8 @@ describe("restore (standing rule 9)", () => {
     const operations = await runInDurableObject(stubFor(name), (instance: Installation) => [...instance.ops.keys()].sort());
     expect(operations).toEqual([
       "acceptInvitation",
+      // Story 1.19, build 3: the person's access tokens; installation records off the restore path.
+      "accessTokens",
       "accountCheck",
       "accountDetail",
       "accountProfile",
@@ -1252,6 +1257,8 @@ describe("restore (standing rule 9)", () => {
       "changeProjectMemberRole",
       "completeSignIn",
       "confirmTwoStep",
+      // Story 1.19, build 3: completing a new access token.
+      "createAccessToken",
       "createFirstAdministrator",
       "createInvitation",
       "createProject",
@@ -1277,6 +1284,8 @@ describe("restore (standing rule 9)", () => {
       "requireAccountTwoStep",
       "resetAccountTwoStep",
       "resetLinkInfo",
+      // Story 1.19, build 3: ending an access token.
+      "revokeAccessToken",
       "secondStep",
       "sessionInfo",
       // Story 1.19, build 2: the agent-access save; settings are installation records off the restore path.

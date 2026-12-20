@@ -131,6 +131,14 @@ export const ALLOWED = [
       "Integrity checks after the gate's decision: the password ticket is bound to the session that made it, and the email the Worker checked the new password against is still the account's (story 1.6, finding 6).",
   },
   {
+    file: "server/installation/tokenStore.ts",
+    within: "create",
+    rule: "gate code",
+    count: 2,
+    reason:
+      "Integrity checks after the gate's decision, as changePassword's: a new access token's ticket is bound to the session that made it, and the account's email is still the one the check was counted for (story 1.19, D-2).",
+  },
+  {
     file: "server/installation/twoStepStore.ts",
     within: "accountCheck",
     rule: "gate code",

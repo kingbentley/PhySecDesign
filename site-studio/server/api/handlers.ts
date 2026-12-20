@@ -1,11 +1,13 @@
 import type { z } from "zod";
 import { RELEASE } from "../../shared/release";
-import { refusalBody, type RefusalBody, type RefusalCode, REFUSALS } from "../../shared/refusal";
+import { refusalBody, tokenExpiryMessage, type RefusalBody, type RefusalCode, REFUSALS } from "../../shared/refusal";
 import { ROUTES } from "../../shared/routes";
 import { isWellFormedInvitationSecret, passwordRules, type InvitationEmailReply } from "../../shared/invitation";
 import { isWellFormedResetLinkSecret } from "../../shared/resetLink";
 import { type AdminRecoverySecret, isWellFormedAdminRecoveryCode, parseAdminRecoverySecret } from "../../shared/adminRecovery";
 import { normaliseSetupCode, passwordEqualsEmail, type SetupState } from "../../shared/setup";
+import type { AccessTokenEntry, AccessTokensReply } from "../../shared/accessTokens";
+import { accessTokenHash, newAccessToken } from "../auth/accessToken";
 import { markerCookieLine } from "../auth/marker";
 import {
   hashPassword,
@@ -35,6 +37,7 @@ import type {
   AccountCheckCounted,
   AccountCheckPurpose,
   FreshRecoveryCodesMade,
+  TokenExpiryRefused,
   TwoStepConfirmed,
   TwoStepStarted,
   TwoStepState,
@@ -55,6 +58,7 @@ import type { AdminRecoveryAttemptCounted, AdminRecoveryInfo } from "../installa
 import type { ActivityReadReply } from "../../shared/activity";
 import type { SettingsAgentAccessReply, SettingsEmailReply, SettingsEmailTestReply, SettingsInstallationReply, SettingsMapsReply, SettingsSignInReply } from "../../shared/settings";
 import type { StoredSettings } from "../installation/settingsStore";
+import type { AccessTokenAnswered } from "../installation/tokenStore";
 import type {
   AccountSessionsListed,
   OtherSessionsEnded,
@@ -379,6 +383,17 @@ async function discardPendingLines(env: Env, context: RequestContext): Promise<s
   return pendingClearLines(env, context, discarded.value.identifier);
 }
 
+/** The refusal of days a new access token may not have, stating the maximum the object answered (story 1.19, D-2). */
+function tokenExpiryRefused({ maxDays }: TokenExpiryRefused): Refusal {
+  return { ok: false, status: REFUSALS.token_expiry.status, body: refusalBody("token_expiry", { message: tokenExpiryMessage(maxDays) }) };
+}
+
+/** A token as the list shows it, copied field by field: never its hash. */
+function accessTokenEntryReply(entry: AccessTokenEntry): AccessTokenEntry {
+  const { id, name, kind, reach, projects, createdAt, expiresAt, expiryLowered, lastUsedAt, state, reason } = entry;
+  return { id, name, kind, reach, projects, createdAt, expiresAt, expiryLowered, lastUsedAt, state, reason };
+}
+
 /**
  * The counted password check of a two-step account action (story 1.5, D-5): a full hash queue is
  * refused as busy before anything is counted; the installation object refuses before counting when
@@ -387,23 +402,27 @@ async function discardPendingLines(env: Env, context: RequestContext): Promise<s
  * explicit list as the store's (finding 14; story 1.6, D-5: a password change needs none). The
  * router's gate input is passed unchanged for every caller (story 1.8, D-2, spec 5): the object's
  * gate decides the check for the calling route, and the password change's page binding (D-9) is in
- * that gate input. Never retried after a bare reset.
+ * that gate input. A new access token's check also takes its days, whose rules the object asks before
+ * counting (story 1.19, D-2). Never retried after a bare reset.
  */
 async function checkAccountPassword(
   env: Env,
   context: RequestContext,
   password: string,
   purpose: AccountCheckPurpose,
+  expiresInDays?: number,
 ): Promise<{ ok: true; ticket: string; outcome: "success" | "failure" } | Refusal> {
   if (!hashQueue.hasRoom()) return refused("signin_busy");
   const { namespace, id } = installation(env);
-  const check = await callObject<AccountCheckCounted>(namespace, id, "accountCheck", {
+  const check = await callObject<AccountCheckCounted | TokenExpiryRefused>(namespace, id, "accountCheck", {
     gate: context.gate,
     address: clientAddressKey(context.request, env),
     purpose,
+    ...(expiresInDays === undefined ? {} : { expiresInDays }),
     ...(purpose === "turn_on" || purpose === "fresh_codes" ? deploymentKeyInput(env) : {}),
   });
   if (!check.ok) return check;
+  if ("refused" in check.value) return tokenExpiryRefused(check.value);
   let correct: boolean;
   try {
     // The schema has already normalised the password to NFKC (story 1.2's D-9).
@@ -987,6 +1006,46 @@ export const HANDLERS: RouteHandlers = {
     if (!ended.ok) return ended;
     const done = ended.value;
     return { ok: true, value: { sessionsEnded: done.sessionsEnded }, cookies: [sessionCookieLine(done.identifier, done.sessionToken)] };
+  },
+
+  // The person's access tokens (story 1.19, build 3; D-2, D-5, D-15, D-16). The list: read-only, so retried once
+  // after a bare reset; a GET, so no use is recorded.
+  async accessTokens(_input, env, context) {
+    const { namespace, id } = installation(env);
+    const read = await callObject<AccessTokensReply>(namespace, id, "accessTokens", { gate: context.gate }, { idempotent: true });
+    if (!read.ok) return read;
+    const { enabled, maxDays, defaultDays, apiAddress, mcpAddress, projects, tokens } = read.value;
+    return { ok: true, value: { enabled, maxDays, defaultDays, apiAddress, mcpAddress, projects, tokens: tokens.map(accessTokenEntryReply) } };
+  },
+
+  // Making a token. The router has already checked the origin, the app's header and the input, and recorded the
+  // use. The counted check refuses what cannot be made before it counts; a wrong password completes the ticket as
+  // a failure; a right one is followed by the token, made here, whose hash alone goes to the object, which decides
+  // everything again. The token is in this reply and nowhere else. Never retried.
+  async accessTokenCreate(input, env, context) {
+    const checked = await checkAccountPassword(env, context, input.currentPassword, "create_access_token", input.expiresInDays);
+    if (!checked.ok) return checked;
+    const { namespace, id } = installation(env);
+    const complete = (completion: Record<string, unknown>) =>
+      callObject<AccessTokenAnswered | TokenExpiryRefused>(namespace, id, "createAccessToken", { gate: context.gate, ticket: checked.ticket, ...completion });
+    if (checked.outcome === "failure") {
+      const failed = await complete({ outcome: "failure" });
+      return failed.ok ? refused("account_password_wrong") : failed;
+    }
+    const token = newAccessToken();
+    const { name, kind, projects, expiresInDays } = input;
+    const made = await complete({ outcome: "success", hash: await accessTokenHash(token), name, kind, projects, expiresInDays });
+    if (!made.ok) return made;
+    if ("refused" in made.value) return tokenExpiryRefused(made.value);
+    return { ok: true, value: { token, entry: accessTokenEntryReply(made.value.entry) } };
+  },
+
+  // Ending one of the person's own tokens, also while agent access is off. An account change: never retried.
+  async accessTokenRevoke(input, env, context) {
+    const { namespace, id } = installation(env);
+    const ended = await callObject<AccessTokenAnswered>(namespace, id, "revokeAccessToken", { gate: context.gate, tokenId: input.tokenId });
+    if (!ended.ok) return ended;
+    return { ok: true, value: { entry: accessTokenEntryReply(ended.value.entry) } };
   },
 
   // Two-step verification for the signed-in account (story 1.5, CAP-1, CAP-2, CAP-7, D-12). Each
