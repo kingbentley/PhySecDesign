@@ -82,3 +82,7 @@ New `server/objects/tokenOperations.ts`; `shared/accessTokens.ts`, `shared/route
 - [ ] Checks: `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`.
 
 **Done:** every row passes; build 6's walk sends an identifier where its class needs one; a production build holds no test table. Each change to an earlier test is listed in the build record with its reason.
+
+## Added by rulings during the builds (2026-12-20)
+
+- From build 6: this build adds its new refusals to the flow of `server-tests/token-secrets.test.ts` and the samples of any new route to `server-tests/token-routes.test.ts`, which does not compile without them. If it touches `shared/testRoutes.ts`, its header also mentions the server tests' production-routes project.

@@ -145,3 +145,16 @@ B: Blind Hunter, E: Edge Case Hunter, V: Verification Gap (its gap finding V1, i
 1. Builds 7 and 8 should add their refusals (limits; operation identifiers) to the flow of `token-secrets.test.ts`, and their routes' samples to `token-routes.test.ts`, which will not compile without them.
 2. `shared/testRoutes.ts`'s header could mention the production-routes project when a build next touches it.
 3. `token-routes.test.ts` runs twice, once in each project.
+
+## The orchestrator's verdicts (2026-12-20)
+
+Checked: the report; the diff's summary (tests and the server tests' configuration only, no product file); the changes to `server-tests/env.d.ts` and `tests/route-class-build.test.mjs` read; the three new test files by the report, not line by line. The checks were the building session's, on the tree that was merged; they were not run again. Accepted. No question for the product owner. The two files changed outside the scope are a type declaration and a test: accepted.
+
+- The choices the report asks to check: ten person-only and administrator-only routes whose signed-in control expects the route's own refusal, since no sample holds a real password or key; the third Vitest project "production-routes" for a build without test routes; email counted as working only around `passwordForgot`; `PRAGMA table_xinfo` for the column check. Accepted.
+- Tests first: tests of code that exists; each kind of check was shown to fail by a break or a planted secret, by the implementer's record, which the building session read and did not watch. One planted break was not caught because the server already drops it before the reply. Accepted.
+- Note 1: builds 7 and 8 add their refusals to `server-tests/token-secrets.test.ts` and their routes' samples to `server-tests/token-routes.test.ts`; written into both build specs.
+- Note 2 (the header of `shared/testRoutes.ts` could mention the production-routes project): build 7 or 8 corrects it if it touches the file; else entered in `deferred-work.md` when the story is done.
+- Note 3 (`token-routes.test.ts` runs twice): accepted; it is the point of the second project.
+- Review findings rejected or left (B8 to B10, B12 in part, B13, B14, E7 to E9, V4): accepted as answered.
+- The six skipped tests are the gate-table tests in the production-routes project, which has no test routes; they run in the other project.
+- Not shown, carried to the evidence build: Linux and CI, Cloudflare, a self-hosted server. `npm run build` and the browser files were not run, since no product file changed. The fixes after the review had no second review.
