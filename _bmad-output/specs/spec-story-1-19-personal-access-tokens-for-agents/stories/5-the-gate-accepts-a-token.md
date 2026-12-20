@@ -183,3 +183,18 @@ B: Blind Hunter, E: Edge Case Hunter, V: Verification Gap. All 21 findings.
 4. The address spaces `/api`, `/mcp` and `/.well-known` stand in `server/index.ts` and in `server/httpsRedirect.ts`, which was out of scope.
 5. Build 7: `admitToken` in the object already gets the address key; the gate's method does not take it yet. The limits for a token and a person go between `token_not_accepted` and `two_step_setup_required`, in `admitToken` alone, though both decisions share `tokenDecision`.
 6. Build 9: `Actor.via` is `{ tokenId, tokenName }`, stored as its JSON text.
+
+## The orchestrator's verdicts (2026-12-20)
+
+Checked: the report; the diffs of `server/api/gate.ts`, `server/api/router.ts`, `server/index.ts`, `server/installation/gate.ts`, `agentAccessStore.ts`, `shared/accessTokens.ts` and `deploy/cloudflare/wrangler.jsonc` read in full; the other product files and the tests by the report. The checks were the building session's, on the tree that was merged; they were not run again. Accepted. No question for the product owner.
+
+- The choices the report asks to check: last use is written when `admitToken` admits a request, also one refused later; the check for a token in the address comes before the redirect to HTTPS; "beside a session cookie" goes by the cookie's name; the https rule comes after the version check and refuses the save as a whole; `tests/access-checks.test.mjs` extended for the new codes, which `SPEC.md` names as the guard. Accepted.
+- Tests first, only in part: the first run was against a stand-in with 38 rules off at once; the 69 breaks of the finished code, one at a time, are accepted in its place, and found one missing check (an inactive owner who also owes set-up). Later builds are told again to run the tests before the code.
+- `"redact_query_string": true` in `wrangler.jsonc` was written without a Wrangler call and is not checked against Wrangler's own schema or Cloudflare's log. Build 13, the run on Cloudflare, checks both.
+- Note 1 (of two `Authorization` headers a token of ours that is not first is not seen): left; it opens nothing, as the review found.
+- Note 2 (a pasted `Bearer ssat_…` or a value with a space in front in a query string is not refused as a token in the address): build 7 adds the case (Claude, accepted on the product owner's instruction; in `decisions.md`).
+- Note 3 (no token is sent to the self-hosted server): build 14 adds one step to `deploy/selfhost/smoke.mjs`.
+- Note 4 (the address spaces stand in `server/index.ts` and in `server/httpsRedirect.ts`): entered in `deferred-work.md` when the story is done, for story 2.24.
+- Notes 5 and 6: for builds 7 and 9, which read this file.
+- Review findings rejected or left (B1 to B7, B9, B11, B12, E1, E4, E7): accepted as answered. B2 and B3 fall under the closed name rule.
+- Not shown, carried to the evidence build and build 13: Linux and CI; Cloudflare; a token on a self-hosted server. The fixes after the review had no second review. As D-26 rules, nothing is deployed before build 7 adds the limits.

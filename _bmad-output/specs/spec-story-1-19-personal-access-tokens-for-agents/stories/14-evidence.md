@@ -78,3 +78,4 @@ From build 4, see `decisions.md`, "Rulings made during the builds". In scope for
 
 - The summaries in `shared/routes.ts` of the routes for deactivation, the use of a reset link, the use of a recovery code and removal from a project say what happens to access tokens. Ask First: the four texts are proposed in the report and written only after the product owner approves them.
 - From build 4b, the same for the summaries of `accounts` (each account's number of active tokens) and `accountDetail` (the person's tokens and whether agent access is on): six texts in all, proposed together.
+- From build 5: `deploy/selfhost/smoke.mjs` sends one request with an access token it made itself to the self-hosted server and checks the answer; the token is never printed.

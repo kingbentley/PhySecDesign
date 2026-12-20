@@ -84,3 +84,10 @@ From build 1, see decisions.md, "Rulings made during the builds". In scope for t
 - One log line when the server runs self-hosted without the `TRUSTED_PROXIES` line; no address in it. Self-hosting is known there by the runtime's `clientIp`.
 - An IPv4-mapped address is stored and shown as plain IPv4 (`canonicalAddress` in `server/api/clientAddress.ts`).
 - `clientAddressKey`'s `env` becomes required; the earlier test's three lines change with it.
+
+## Added by rulings during the builds (2026-12-20)
+
+From build 5, see `decisions.md`, "Rulings made during the builds". In scope for this build, with tests first:
+
+- `hasTokenInQuery` in `server/index.ts` (D-12) also refuses `token_in_address` when a query name or value, decoded once, starts as a token after leading white space, or after `Bearer` in any letter case and white space. Tests beside the matrix row's in `server-tests/token-gate.test.ts`.
+- From build 5's note 5: `admitToken` in the object already gets the address key; the gate's method does not take it yet. The limits for a token and a person go between `token_not_accepted` and `two_step_setup_required`, in `admitToken` alone, though both decisions share `tokenDecision`.
