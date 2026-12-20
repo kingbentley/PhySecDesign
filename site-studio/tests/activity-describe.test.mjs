@@ -744,6 +744,22 @@ const CASES = [
     ["administrative"],
   ],
   [
+    "setting_changed, agent access",
+    entry("setting_changed", { setting: "agent_access", from: false, to: true, ...admin }),
+    "Ana Admin",
+    "Setting changed",
+    "Agent access: from Off to On.",
+    ["administrative"],
+  ],
+  [
+    "setting_changed, the longest token lifetime",
+    entry("setting_changed", { setting: "agent_access_max_days", from: 30, to: 1, ...admin }),
+    "Ana Admin",
+    "Setting changed",
+    "Longest token lifetime: from 30 days to 1 day.",
+    ["administrative"],
+  ],
+  [
     "setting_secret_changed, the mail server's password saved",
     entry("setting_secret_changed", { setting: "email_smtp_password", change: "saved", ...admin }),
     "Ana Admin",
@@ -920,6 +936,11 @@ describe("the detail schemas (D-1)", () => {
     assert.equal(changed({ setting: "email_smtp_server", from: null, to: { host: "-mail.acme.test", port: 465 }, viaAdministration: true }), false);
     assert.equal(changed({ setting: "email_smtp_encryption", from: "tls", to: "none", viaAdministration: true }), false);
     assert.equal(changed({ setting: "email_smtp_user", from: null, to: "a\nb", viaAdministration: true }), false);
+    // Story 1.19 (build 2): agent access as a flag, the longest token lifetime from 1 to 365 whole days.
+    assert.equal(changed({ setting: "agent_access", from: false, to: true, viaAdministration: true }), true);
+    assert.equal(changed({ setting: "agent_access", from: 0, to: 1, viaAdministration: true }), false);
+    assert.equal(changed({ setting: "agent_access_max_days", from: 365, to: 1, viaAdministration: true }), true);
+    assert.equal(changed({ setting: "agent_access_max_days", from: 365, to: 366, viaAdministration: true }), false);
     assert.equal(changed({ setting: "email_smtp_password", from: "a", to: "b", viaAdministration: true }), false);
     assert.equal(changed({ setting: "email_sender", from: null, to: "survey@acme.test", viaAdministration: true }), true);
     assert.equal(changed({ setting: "email_sender", from: null, to: "typed text", viaAdministration: true }), false);

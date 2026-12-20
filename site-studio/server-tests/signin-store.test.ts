@@ -885,6 +885,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "resetLinkInfo",
       "secondStep",
       "sessionInfo",
+      // Story 1.19, build 2: the agent-access save.
+      "settingsAgentAccess",
       // Story 1.17, spec 1 (D-13): the Email group's save.
       "settingsEmail",
       // Story 1.17, spec 2: the test message.
@@ -1030,6 +1032,13 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
         version: 1,
         googleMapsKey: `sweep-${crypto.randomUUID()}~ab`,
         deploymentKey: sweepKey,
+      }),
+      // Story 1.19, build 2: the agent-access save, changing both values; it changes no session.
+      settingsAgentAccess: async () => ({
+        gate: gateInputFor("settingsAgentAccess", live.cookies, { account: live.done.account.id }),
+        version: 1,
+        enabled: true,
+        maxDays: 30,
       }),
       // Story 1.17, spec 1 (D-13): the Email group's save, a made-up key encrypted under the sweep's deployment key; it changes no session.
       settingsEmail: async () => ({

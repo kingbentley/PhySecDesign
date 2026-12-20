@@ -91,6 +91,7 @@ import { ActivityLog } from "./activityLog";
 import { SettingsStore, type StoredSettings } from "./settingsStore";
 import { EmailStore, type EmailDetails, type EmailDetailsRead } from "./emailStore";
 import { EMAIL_JOB_KIND, EmailJob } from "./emailJob";
+import { AgentAccessStore } from "./agentAccessStore";
 import { invitationMessage, testMessage } from "../email/messages";
 import { cleanedWords, factsOf, hiddenKey, hiddenPassword, type EmailMessage } from "../email/sender";
 import { isWellFormedInvitationSecret, type InvitationEmailReply } from "../../shared/invitation";
@@ -105,7 +106,9 @@ import {
   smtpPortField,
   smtpUserField,
 } from "../../shared/email";
+import { accessTokenMaxDaysField } from "../../shared/accessTokens";
 import {
+  agentAccessEnabledField,
   invitationDaysField,
   mapsKeyField,
   publicAddressValue,
@@ -114,6 +117,7 @@ import {
   sessionIdleMinutesField,
   settingsVersionField,
   standardUsersCreateField,
+  type SettingsAgentAccessReply,
   type SettingsEmailReply,
   type SettingsEmailTestReply,
   type SettingsInstallationReply,
@@ -156,7 +160,8 @@ import {
 // (activityLog.ts), its one writer and reader, given to every store that records an entry; from
 // story 1.15 the settings an administrator changes and the saved secrets (settingsStore.ts), their
 // one writer and reader; from story 1.17 the Email group and the messages waiting to be sent
-// (emailStore.ts), and the object's first alarm work, the job that sends them (emailJob.ts).
+// (emailStore.ts), and the object's first alarm work, the job that sends them (emailJob.ts); from story
+// 1.19 the agent-access setting (agentAccessStore.ts).
 
 /**
  * The routes `admit` serves (story 1.8, D-2): the gate's test routes (D-6). Story 2.1's project-room
@@ -346,7 +351,7 @@ export const activityReadOperationInput = z
 /**
  * The settings operations and the route each accepts (story 1.15, D-2): administrator only, naming no
  * project. The read writes nothing; the Installation save is spec 2's, the Sign-in save spec 3's, the
- * Maps save is spec 5's. Story 1.17 (spec 1) adds the Email save.
+ * Maps save is spec 5's. Story 1.17 (spec 1) adds the Email save, story 1.19 agent access.
  */
 export const SETTINGS_ROUTES = {
   settingsRead: ["settings"],
@@ -356,6 +361,8 @@ export const SETTINGS_ROUTES = {
   settingsEmail: ["settingsEmail"],
   // Story 1.17, spec 2: the test message.
   settingsEmailTest: ["settingsEmailTest"],
+  // Story 1.19, build 2.
+  settingsAgentAccess: ["settingsAgentAccess"],
 } as const satisfies Record<string, readonly RouteId[]>;
 
 /** The settings read's operation input (D-2): the gate input only. */
@@ -410,6 +417,14 @@ export const settingsEmailOperationInput = z.discriminatedUnion("service", [
  * account), the version the page read and the Worker's key (story 1.5, D-22). No recipient.
  */
 export const settingsEmailTestOperationInput = z.object({ gate: gateField, version: settingsVersionField, deploymentKey: deploymentKeyField }).strict();
+
+/**
+ * The agent-access save's operation input (story 1.19, build 2): the gate input (which carries the page's
+ * account), the version the page read, whether agents may connect and the longest lifetime of a token.
+ */
+export const settingsAgentAccessOperationInput = z
+  .object({ gate: gateField, version: settingsVersionField, enabled: agentAccessEnabledField, maxDays: accessTokenMaxDaysField })
+  .strict();
 
 /**
  * "Forgot password"'s operation input (story 1.17, spec 5; D-5, D-12): the email as the route normalised it,
@@ -482,6 +497,8 @@ export class Installation extends ObjectBase<Env> {
   readonly settings: SettingsStore;
   /** The Email group (story 1.17, D-19): its one writer and reader. */
   readonly email: EmailStore;
+  /** The agent-access setting (story 1.19, D-15): its one writer and reader. */
+  readonly agentAccess: AgentAccessStore;
   /** The job that sends waiting messages (story 1.17, spec 4; D-4). */
   readonly emailJob: EmailJob;
   /**
@@ -504,6 +521,8 @@ export class Installation extends ObjectBase<Env> {
     // The Email group (story 1.17, spec 1) after the settings, which hold its key and the public address,
     // and the key guard, which decrypts that key for a send (spec 2).
     this.email = new EmailStore(ctx.storage, this.settings, this.keyGuard, env.EMAIL_STAND_IN);
+    // Agent access (story 1.19, build 2) after the settings, which hold the public address and write its entries.
+    this.agentAccess = new AgentAccessStore(ctx.storage, this.settings);
     // After the set-up store, whose `users` and `settings` tables the sign-in store reads.
     // The sign-in store reads the session period through the settings (story 1.15, spec 3; D-5).
     // Story 1.17 (spec 5, D-11): the signed-out session read says whether email is working.
@@ -960,7 +979,11 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("settingsRead", {
       run: (raw): Promise<StoredSettings> => {
         const input = parseOperationInput(settingsReadInput, raw);
-        return this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsRead, () => ({ ...this.settings.read(), email: this.email.group() }));
+        return this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsRead, () => ({
+          ...this.settings.read(),
+          email: this.email.group(),
+          agentAccess: this.agentAccess.group(),
+        }));
       },
     });
 
@@ -1082,6 +1105,18 @@ export class Installation extends ObjectBase<Env> {
             decideAt,
           );
         return this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsEmail, save, encrypt);
+      },
+    });
+
+    // Story 1.19, build 2 (D-15, D-17): the agent-access save, decided by the gate for its route
+    // (administrator only, the page's account, no project) in one synchronous step with the version check,
+    // the write and its entries. A write: never retried after a bare reset.
+    this.ops.set("settingsAgentAccess", {
+      run: (raw): Promise<SettingsAgentAccessReply> => {
+        const input = parseOperationInput(settingsAgentAccessOperationInput, raw);
+        return this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsAgentAccess, (admitted, decideAt) =>
+          this.agentAccess.save({ version: input.version, enabled: input.enabled, maxDays: input.maxDays }, admitted.actor, decideAt),
+        );
       },
     });
 

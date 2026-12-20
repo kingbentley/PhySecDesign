@@ -655,6 +655,8 @@ describe("accounts and the installation's name are outside project revisions (CA
       "resetLinkInfo",
       "secondStep",
       "sessionInfo",
+      // Story 1.19, build 2: the agent-access save.
+      "settingsAgentAccess",
       // Story 1.17, spec 1 (D-13): the Email group's save.
       "settingsEmail",
       // Story 1.17, spec 2: the test message.

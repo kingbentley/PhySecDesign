@@ -43,6 +43,8 @@ import {
 } from "./projects";
 import { passwordField, personNameField, SETUP_STATES, setupInput } from "./setup";
 import {
+  settingsAgentAccessInput,
+  settingsAgentAccessReply,
   settingsInstallationInput,
   settingsInstallationReply,
   settingsEmailInput,
@@ -152,6 +154,18 @@ export const APP_HEADER_VALUE = "1";
 /** True when a path lies in one of the address spaces the server answers itself. */
 export function isServerPath(path: string): boolean {
   return path.startsWith(API_PREFIX) || path === MCP_PATH || path.startsWith(WELL_KNOWN_PREFIX);
+}
+
+/**
+ * The addresses to give to an agent (story 1.19, D-20): the API's, and the MCP endpoint's once one of
+ * `routes` is declared at `/mcp`, null until then. `publicAddress` is the stored one, never a request
+ * header's; `routes` is the list the router answers from (`SERVED_ROUTE_LIST`).
+ */
+export function agentAddresses(publicAddress: string, routes: readonly { path: string }[]): { apiAddress: string; mcpAddress: string | null } {
+  return {
+    apiAddress: publicAddress + API_PREFIX,
+    mcpAddress: routes.some((route) => route.path === MCP_PATH) ? publicAddress + MCP_PATH : null,
+  };
 }
 
 /** True for one of the four gated classes (D-3). */
@@ -1215,6 +1229,20 @@ export const ROUTES = {
     summary:
       "Sends a test message to the signed-in administrator's own email with the saved details; answers whether the service " +
       "accepted it.",
+    class: "administratorOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  // The agent-access save (story 1.19, build 2; D-15, D-17): administrator only, binding the page's account
+  // and counting as use; a write, never retried after a bare reset. Build 4 makes the summary's part about
+  // existing tokens true: until then there are none.
+  settingsAgentAccess: declareRoute({
+    id: "settingsAgentAccess",
+    method: "POST",
+    path: "/api/v1/settings/agent-access",
+    input: settingsAgentAccessInput,
+    reply: settingsAgentAccessReply,
+    summary: "Turns agent access on or off and sets the longest lifetime of a token; a lower one shortens existing tokens, counted from creation.",
     class: "administratorOnly",
     bindsAccount: true,
     countsAsUse: true,

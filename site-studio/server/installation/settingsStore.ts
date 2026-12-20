@@ -53,7 +53,7 @@ import { keyRefusal } from "./twoStepStore";
 //   store, which with the gate, the invitation, project and account administration stores and the
 //   installation object's Sign-in save reads values through it (D-2, spec 3).
 // - `read` answers those three groups for the settings read (D-2, D-10), whose operation adds the Email
-//   group from `EmailStore`: each group's values and version, and the map key
+//   group from `EmailStore` and agent access from `AgentAccessStore`: each group's values and version, and the map key
 //   only as null or its last 4 characters, when and by whom it was saved by name; never the key or
 //   its ciphertext. It writes nothing.
 // - The three groups' saves (D-2), each called in its operation's `gatedWithoutProject` step after the gate admitted
@@ -181,11 +181,11 @@ export class SettingsStore {
   }
 
   /**
-   * The settings read's groups this store holds (D-2; all but Email): set-up's name and address, every
+   * The settings read's groups this store holds (D-2; all but Email and agent access): set-up's name and address, every
    * value or its default, the three versions and the map key's state. Writes nothing. An installation with no `settings` row has not
    * been set up, so no administrator can have been admitted: `internal_error`.
    */
-  read(): Omit<StoredSettings, "email"> {
+  read(): Omit<StoredSettings, "email" | "agentAccess"> {
     const installation = this.installationGroup();
     const row = this.row();
     return {
@@ -424,7 +424,7 @@ export class SettingsStore {
    * One `setting_changed` entry per change (D-11), in the save's step at the deciding time, the gate's
    * actor acting with their email as stored, marked `viaAdministration` (Administrative change). The
    * values are those this step stores, never other request text. `EmailStore` calls it too, in the Email
-   * save's step, for the service and the sender (story 1.17, D-15).
+   * save's step, for the service and the sender (story 1.17, D-15), and `AgentAccessStore` in its own (story 1.19).
    */
   recordChanges(changes: readonly SettingChange[], actor: Actor, at: number): void {
     const acting = this.actingAccount(actor);

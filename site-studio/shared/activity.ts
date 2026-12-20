@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { accountIdField, INSTALLATION_ROLES } from "./accounts";
+import { accessTokenMaxDaysField } from "./accessTokens";
 import { MEMBERSHIP_ROLES } from "./projects";
 import {
+  agentAccessEnabledField,
   installationNameValue,
   invitationDaysField,
   publicAddressValue,
@@ -224,7 +226,7 @@ const administrative = z.object({ viaAdministration }).strict();
  * bounds; creation and two-step for everyone (story 1.16, D-11) are flags; the email service is one of
  * its choices and the sender an email address or none (story 1.17, D-15); a mail server's host and port,
  * encryption and user name take their own rules, or none, and only an earlier service may be `unknown`
- * (story 1.18, D-14). No secret is ever a `setting_changed`. Every settings entry is made through an administrator-only route, so
+ * (story 1.18, D-14); agent access is a flag and the longest token lifetime takes its bounds (story 1.19). No secret is ever a `setting_changed`. Every settings entry is made through an administrator-only route, so
  * `viaAdministration` is required (the Administrative change mark).
  */
 const settingChange = <S extends SettingName>(setting: S, value: z.ZodType<SettingValues[S]>, earlier = value) =>
@@ -242,6 +244,8 @@ const settingChanged = z.discriminatedUnion("setting", [
   settingChange("email_smtp_server", smtpServerValue.nullable()),
   settingChange("email_smtp_encryption", smtpEncryptionField.nullable()),
   settingChange("email_smtp_user", smtpUserValue.nullable()),
+  settingChange("agent_access", agentAccessEnabledField),
+  settingChange("agent_access_max_days", accessTokenMaxDaysField),
 ]);
 
 /** A secret's save, replacement or removal (story 1.15, D-11): nothing of the key or password, not a key's last 4 characters. */

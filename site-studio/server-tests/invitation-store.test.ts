@@ -877,6 +877,16 @@ describe("the installation object's operations (criteria 8 and 16, standing rule
           deploymentKey: sweepKey,
         }),
       ],
+      // Story 1.19, build 2: the agent-access save, changing both values.
+      [
+        "settingsAgentAccess",
+        async () => ({
+          gate: gateInputFor("settingsAgentAccess", sessionCookies(), { account: value<SignInCompleted>("completeSignIn").account.id }),
+          version: 1,
+          enabled: true,
+          maxDays: 30,
+        }),
+      ],
       // Story 1.17, spec 1 (D-13): the Email group's save, a made-up key encrypted under the sweep's deployment key.
       [
         "settingsEmail",

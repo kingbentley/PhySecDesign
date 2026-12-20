@@ -781,6 +781,9 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       // a made-up key, never a real one, and no code.
       settingsMaps: () =>
         post(installed.env, ROUTES.settingsMaps.path, { accountId: "another-account", version: 1, googleMapsKey: `sweep-${crypto.randomUUID()}~ab` }, { cookies }),
+      // Story 1.19, build 2: the agent-access save, naming another account, as the others above.
+      settingsAgentAccess: () =>
+        post(installed.env, ROUTES.settingsAgentAccess.path, { accountId: "another-account", version: 1, enabled: true, maxDays: 30 }, { cookies }),
       // Story 1.17, spec 1 (D-13): the Email group's save, naming another account, as the others above.
       settingsEmail: () =>
         post(

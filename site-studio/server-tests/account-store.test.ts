@@ -1279,6 +1279,8 @@ describe("restore (standing rule 9)", () => {
       "resetLinkInfo",
       "secondStep",
       "sessionInfo",
+      // Story 1.19, build 2: the agent-access save; settings are installation records off the restore path.
+      "settingsAgentAccess",
       // Story 1.17, spec 1 (D-13): the Email group's save; settings are installation records off the restore path (D-16).
       "settingsEmail",
       // Story 1.17, spec 2: the test message; its settings are installation records off the restore path (D-16).
