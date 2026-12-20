@@ -49,11 +49,17 @@ describe("host configurations", () => {
     expect(code.match(/className = /g)).toHaveLength(2);
     expect(code).toMatch(/durableObjectStorage = \(localDisk = "do-storage"\)/);
     expect(code).toMatch(/embed "\.\.\/\.\.\/dist\/worker\/index\.js"/);
-    // Story 1.18 (D-15): the host's kind is the one binding with a text in the file.
-    expect(code.match(/\btext = "[^"]*"/g)).toEqual(['text = "selfhost"']);
+    // Story 1.18 (D-15) and story 1.19 (D-11): the host's kind and the trusted proxies, none as delivered,
+    // are the two bindings with a text in the file.
+    expect(code.match(/\btext = "[^"]*"/g)).toEqual(['text = "selfhost"', 'text = ""']);
     expect(code).toContain('(name = "HOST_KIND", text = "selfhost")');
+    expect(code).toContain('(name = "TRUSTED_PROXIES", text = "")');
     // Story 1.18 (D-16): the runtime's default network, public addresses only, stays as delivered.
     expect(code).not.toMatch(/\bnetwork\b|globalOutbound|\ballow\b|\btrustedCertificates\b/i);
+  });
+
+  it("Cloudflare: never names TRUSTED_PROXIES, whose presence alone says self-hosted (story 1.19, D-11)", () => {
+    expect(wranglerText).not.toMatch(/TRUSTED_PROXIES/i);
   });
 
   it("self-hosted: binds DEPLOYMENT_KEY from the environment and never as a value in the file", () => {

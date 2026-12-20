@@ -2,7 +2,7 @@ import { refusalResponse } from "./http";
 
 // HTTPS on Cloudflare (story 1.2, D-1 and D-8). Cloudflare marks a request that reached it over
 // plain HTTP with an empty `request.cf.tlsVersion`, and one that arrived over TLS with the TLS
-// version. Self-hosted, workerd supplies no `request.cf`, so behind the bundled web server the
+// version. Self-hosted, workerd's `request.cf` holds no `tlsVersion`, so behind the bundled web server the
 // Worker neither redirects, refuses nor sends HSTS: the web server does that itself (AD-16). Kevin
 // ruled on 2026-11-20 that this check does not breach standing rule 7. The local runtime marks
 // requests as TLS, so local development is never redirected (its HSTS header arrives over plain

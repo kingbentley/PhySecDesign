@@ -65,7 +65,7 @@ import type {
   SignInCompletion,
 } from "../installation/signInStore";
 import { callObject, type ObjectCallResult } from "../objects/call";
-import { canonicalAddress, CLIENT_ADDRESS_HEADER, clientAddressKey, sessionPlace } from "./clientAddress";
+import { canonicalAddress, clientAddress, clientAddressKey, sessionPlace, type AddressEnv } from "./clientAddress";
 
 // One handler per declared route. The mapped type makes a declared route without a handler, or a
 // handler without a declaration, a type error.
@@ -183,7 +183,7 @@ async function adminRecoveryMatched(code: string, password: string | null, env: 
   const { namespace, id } = installation(env);
   const presented = { fingerprint: secret.codeHash, email: secret.email, expiresAt: secret.expiresAt };
   const attempt = await callObject<AdminRecoveryAttemptCounted>(namespace, id, "adminRecoveryAttempt", {
-    address: clientAddressKey(context.request),
+    address: clientAddressKey(context.request, env),
     ...presented,
     matched,
     // Sent only when true, so the read, a good password and a wrong code send the input an object
@@ -212,22 +212,23 @@ export function deploymentKeyInput(env: Env): { deploymentKey?: string } {
 }
 
 /**
- * The address and place of a request, as a session records them (story 1.6, D-4): the canonical
- * `CF-Connecting-IP`, and the city and country from `request.cf` by the place rule (CA-17), each
- * null when absent or not valid. Self-hosted, workerd supplies no `request.cf`, so no place.
+ * The address and place of a request, as a session records them (story 1.6, D-4): the canonical form
+ * of the address `clientAddress` finds, and the city and country from `request.cf` by the place rule
+ * (CA-17), each null when absent or not valid. Self-hosted, workerd's `request.cf` holds the
+ * connection's address and no city or country, so no place.
  */
-export function requestPlace(request: Request): { address: string | null; city: string | null; country: string | null } {
+export function requestPlace(request: Request, env: AddressEnv): { address: string | null; city: string | null; country: string | null } {
   const cf = (request as { cf?: unknown }).cf;
   const fields = typeof cf === "object" && cf !== null ? (cf as { city?: unknown; country?: unknown }) : {};
-  return { address: canonicalAddress(request.headers.get(CLIENT_ADDRESS_HEADER)), ...sessionPlace(fields.city, fields.country) };
+  return { address: canonicalAddress(clientAddress(request, env)), ...sessionPlace(fields.city, fields.country) };
 }
 
 /**
  * The client of a request that makes a session (story 1.6, D-3, D-4): the device label made from
  * the `User-Agent` (the raw header is never passed on), and the request's address and place.
  */
-export function sessionClient(request: Request): { device: string | null; address: string | null; city: string | null; country: string | null } {
-  return { device: deviceLabel(request.headers.get("user-agent")), ...requestPlace(request) };
+export function sessionClient(request: Request, env: AddressEnv): { device: string | null; address: string | null; city: string | null; country: string | null } {
+  return { device: deviceLabel(request.headers.get("user-agent")), ...requestPlace(request, env) };
 }
 
 /** A member as a membership change answers it (story 1.8, D-10), copied field by field. */
@@ -309,7 +310,7 @@ type UseRecorded = { identifier: string; live: boolean };
  */
 function recordUse(env: Env, context: RequestContext): Promise<ObjectCallResult<UseRecorded>> {
   const { namespace, id } = installation(env);
-  return callObject<UseRecorded>(namespace, id, "recordUse", { cookies: context.cookies, client: requestPlace(context.request) }, { idempotent: true });
+  return callObject<UseRecorded>(namespace, id, "recordUse", { cookies: context.cookies, client: requestPlace(context.request, env) }, { idempotent: true });
 }
 
 /**
@@ -398,7 +399,7 @@ async function checkAccountPassword(
   const { namespace, id } = installation(env);
   const check = await callObject<AccountCheckCounted>(namespace, id, "accountCheck", {
     gate: context.gate,
-    address: clientAddressKey(context.request),
+    address: clientAddressKey(context.request, env),
     purpose,
     ...(purpose === "turn_on" || purpose === "fresh_codes" ? deploymentKeyInput(env) : {}),
   });
@@ -452,7 +453,7 @@ export const HANDLERS: RouteHandlers = {
     const fingerprint = await setupCodeFingerprint(configured);
     // The request's network address key: counted by the attempt, and recorded on set-up's activity
     // entry by the creation (story 1.14, spec 2b, D-5).
-    const address = clientAddressKey(context.request);
+    const address = clientAddressKey(context.request, env);
     const attempt = await callObject<SetupAttemptCounted>(namespace, id, "setupAttempt", {
       address,
       fingerprint,
@@ -537,7 +538,7 @@ export const HANDLERS: RouteHandlers = {
     const { namespace, id } = installation(env);
     // The request's network address key: counted by the attempt, and recorded on the sign-in's
     // activity entry by the completion (story 1.14, D-5).
-    const address = clientAddressKey(context.request);
+    const address = clientAddressKey(context.request, env);
     const attempt = await callObject<SignInAttemptCounted>(namespace, id, "signInAttempt", {
       email: input.email,
       address,
@@ -564,7 +565,7 @@ export const HANDLERS: RouteHandlers = {
       ticket: attempt.value.ticket,
       outcome: correct ? "success" : "failure",
       // The new session's details (story 1.6, D-4), recorded only when a session is written.
-      client: sessionClient(context.request),
+      client: sessionClient(context.request, env),
       address,
     });
     if (!completed.ok) return { ...completed, cookies: await pendingClearLines(env, context, identifier) };
@@ -595,12 +596,12 @@ export const HANDLERS: RouteHandlers = {
     const { namespace, id } = installation(env);
     const result = await callObject<SignInCompleted>(namespace, id, "secondStep", {
       cookies: context.cookies,
-      address: clientAddressKey(context.request),
+      address: clientAddressKey(context.request, env),
       method: input.method,
       code: input.code,
       ...deploymentKeyInput(env),
       // The new session's details (story 1.6, D-4).
-      client: sessionClient(context.request),
+      client: sessionClient(context.request, env),
     });
     if (!result.ok) {
       const code = result.body.error.code;
@@ -739,9 +740,9 @@ export const HANDLERS: RouteHandlers = {
       passwordHash,
       cookies: context.cookies,
       // The new session's details (story 1.6, D-4).
-      client: sessionClient(context.request),
+      client: sessionClient(context.request, env),
       // The request's network address key for the acceptance's activity entry (story 1.14, spec 2b, D-5).
-      address: clientAddressKey(context.request),
+      address: clientAddressKey(context.request, env),
     });
     if (!accepted.ok) return accepted;
     const done = accepted.value;
@@ -794,7 +795,7 @@ export const HANDLERS: RouteHandlers = {
       secretHash,
       passwordHash,
       // The request's network address key for the use's activity entry (story 1.14, spec 3, D-5).
-      address: clientAddressKey(context.request),
+      address: clientAddressKey(context.request, env),
     });
     if (!usedLink.ok) return usedLink;
     return { ok: true, value: {} };
@@ -809,7 +810,7 @@ export const HANDLERS: RouteHandlers = {
     const { namespace, id } = installation(env);
     const asked = await callObject<Record<string, never>>(namespace, id, "askPasswordReset", {
       email: input.email,
-      address: clientAddressKey(context.request),
+      address: clientAddressKey(context.request, env),
       ...deploymentKeyInput(env),
     });
     if (!asked.ok) return asked;
@@ -859,7 +860,7 @@ export const HANDLERS: RouteHandlers = {
       expiresAt: secret.expiresAt,
       passwordHash,
       // The request's network address key for the use's activity entry (story 1.14, spec 2b, D-5).
-      address: clientAddressKey(context.request),
+      address: clientAddressKey(context.request, env),
     });
     if (!used.ok) return used;
     return { ok: true, value: {} };

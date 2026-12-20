@@ -44,6 +44,9 @@ jobs:
       - name: Self-hosted email check
         timeout-minutes: 8
         run: npm run smoke:selfhost-email
+      - name: Self-hosted address check
+        timeout-minutes: 5
+        run: npm run smoke:selfhost-address
 
   changes:
     # Decides whether the browser tests are needed: `code` is `false` only when every changed file is
