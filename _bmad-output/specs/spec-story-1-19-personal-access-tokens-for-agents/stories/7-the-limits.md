@@ -163,3 +163,16 @@ B: Blind Hunter (B1 to B13, in its order), E: Edge Case Hunter (E1 to E5), V: Ve
 1. Build 13's run on Cloudflare is the first to show the limits on the real platform (360 reads at once over six connections: 300 accepted, 60 refused with `Retry-After`).
 2. `shared/testRoutes.ts` was not touched, so build 6's note 2 (its header and the production-routes project) stays open for build 8 or `deferred-work.md`.
 3. If `wrangler dev` gives `cf.clientIp`, the browser tests' server logs `trusted_proxies_missing` once; harmless, but build 14's README might mention the line.
+
+## The orchestrator's verdicts (2026-12-20)
+
+Checked: the report; `server/installation/tokenRates.ts` read in full; the diffs of `server/installation/gate.ts`, `server/api/gate.ts`, `server/api/clientAddress.ts`, `server/index.ts` and `shared/refusal.ts` read in full; `Installation.ts` and the tests by the report. The checks were the building session's, on the tree that was merged; they were not run again. Accepted. The two files changed outside the scope are tests: accepted.
+
+- **Question 1** (a query value with a whole pasted header, a token in quotes, or a token after other text is not refused as a token in the address): put to the product owner, since it is security; recommended no: the start of the value is ruled, Cloudflare's log is set to leave query strings out, and a wider pattern would refuse harmless values.
+- **Question 2** (no ceiling on tokens not accepted across the whole installation): put to the product owner; recommended no for this story, as an accepted limit: a guess cannot succeed against 256 random bits, and the limit for each address is what CG-14 rules.
+- The choices the report asks to check: the limits in `admitToken` alone, between `foundToken` and `tokenAllowed`; a time counts while less than 60 seconds old and times ahead of the clock are dropped; the token's wait is given when both limits would refuse; the log line `trusted_proxies_missing`, once for each isolate, by `console.error`; two exports for tests only. Accepted.
+- The refusal's sentence, "Too many requests with access tokens. Wait before trying again.", was checked against `wording.md` by a test of the build, by the report.
+- Tests first: kept. 28 tests failed for their own rule before any product code; two passed at once, each explained; 26 breaks afterwards were each caught; two tests were written after the code.
+- Note 1: build 13 is the first to show the limits on Cloudflare; its spec already asks for it. Note 2: build 6's note on `shared/testRoutes.ts` stays for build 8 or `deferred-work.md`. Note 3 (the browser tests' server may log `trusted_proxies_missing` once): build 14's README says what the line means and what to add. Note 4: no action; D-10 rules it.
+- Review findings rejected or left (B1, B3, B5, B9, B12, E2 to E5): accepted as answered. B5 (session rows stored before this build keep the mapped form) can only be so on a developer's own self-hosted installation of an unreleased story.
+- Not shown, carried to the evidence build and build 13: Linux and CI; Cloudflare; the new log line in a real self-hosted run; a real restart of the object. The fixes after the review had no second review.
