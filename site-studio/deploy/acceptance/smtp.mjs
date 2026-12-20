@@ -344,6 +344,10 @@ export async function runSmtpAcceptance(effects, { worker, signal } = {}) {
         passwordRefused = result.outcome === "refused" && result.step === "sign_in";
       }
 
+      // A name of their own: should one of these deliver after all, it is not taken for a message asked about below.
+      await step(`${name}: the installation's name for the attempts that should send nothing`, () =>
+        save(it, `${SETTINGS}/installation`, "installation", ({ publicAddress }) => ({ installationName: `${name}, should not arrive, ${letters}`, publicAddress })),
+      );
       if (passwordRefused) notes.wrong.notTried = "the server had refused the sign-in with the typed password";
       else {
         const form = FORMS[Math.max(0, notes.messages.findIndex((message) => message.attempt?.outcome === "accepted"))];
@@ -618,7 +622,14 @@ export async function runSmtpAcceptance(effects, { worker, signal } = {}) {
   }
 
   async function finish() {
-    if (signal?.aborted && !observed.stopped) observed.stopped = { why: "interrupted", where };
+    /** Notes an interrupt not noted yet, and answers whether there was one. */
+    const cutOff = () => {
+      if (!signal?.aborted || observed.stopped) return false;
+      observed.stopped = { why: "interrupted", where };
+      return true;
+    };
+    cutOff();
+    where = "writing the record";
     observed.finishedAt = iso(now());
     let exitCode = 1;
     let recordFile = null;
@@ -632,7 +643,12 @@ export async function runSmtpAcceptance(effects, { worker, signal } = {}) {
         say("The record could not be written.");
       }
     };
+    const complete = async () => {
+      where = "writing the record";
+      if (recordFile) await write((text) => effects.rewriteRecord(recordFile, text));
+    };
     await write((text) => effects.writeRecord(observed.startedAt.slice(0, 10), text));
+    if (cutOff()) await complete();
     if (recordFile) say(`Record written to ${recordFile}.`);
     if (mailbox) {
       say("Now remove the app password, or the whole mailbox, at the provider. That always works, whatever else went wrong.");
@@ -643,7 +659,9 @@ export async function runSmtpAcceptance(effects, { worker, signal } = {}) {
         } catch {
           say("Not answered: the record says that the removal is not confirmed.");
         }
-        if (observed.removed !== null && recordFile) await write((text) => effects.rewriteRecord(recordFile, text));
+        if (cutOff() || observed.removed !== null) await complete();
+        // One that came while the record was completed.
+        if (cutOff()) await complete();
       }
     }
     const hosts = Object.fromEntries(Object.keys(HOSTS).map((kind) => [kind, judgeHost(observed.hosts[kind])]));
@@ -743,16 +761,17 @@ export function clockRuntimeConfig(wranglerText) {
   ].join("\n");
 }
 
-const REASONS = ["NotValidForName", "UnknownIssuer"];
+/** Each reason as workerd's log words it: on Linux it writes the first one out (seen with 1.20261117.1). */
+const REASONS = { NotValidForName: ["NotValidForName", "certificate not valid for name"], UnknownIssuer: ["UnknownIssuer"] };
 
 /** Notes whether a stream ever held one of the two reasons, keeping only its last few characters. */
 function watchReasons(streams) {
-  const held = Object.fromEntries(REASONS.map((reason) => [reason, false]));
+  const held = Object.fromEntries(Object.keys(REASONS).map((reason) => [reason, false]));
   for (const stream of streams) {
     let tail = "";
     stream.setEncoding("utf8").on("data", (chunk) => {
       const text = tail + chunk;
-      for (const reason of REASONS) held[reason] ||= text.includes(reason);
+      for (const [reason, words] of Object.entries(REASONS)) held[reason] ||= words.some((one) => text.includes(one));
       tail = text.slice(-40);
     });
   }

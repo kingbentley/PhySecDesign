@@ -505,7 +505,9 @@ describe("the fields", { timeout: 120_000 }, () => {
       for (const [what, body, field] of cases) {
         const reply = await save(admin, body);
         expect(refusal(reply), what).toEqual(refusedAs("invalid_input", field));
-        const repeated = [body.password, body.key, body.user, body.host].some((value) => typeof value === "string" && value.trim().length > 3 && reply.text.includes(value));
+        // As typed, and as JSON writes it: a line break in a value is escaped in the reply.
+        const repeated = [body.password, body.key, body.user, body.host].some((value) =>
+          typeof value === "string" && value.trim().length > 3 && [value, JSON.stringify(value).slice(1, -1)].some((written) => reply.text.includes(written)));
         expect(repeated, `${what}: the reply repeats a value`).toBe(false);
       }
     });

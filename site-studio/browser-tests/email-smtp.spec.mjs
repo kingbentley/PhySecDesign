@@ -835,14 +835,40 @@ test("Style: the group with every field as saved, in the shared classes, with no
 const mapsKeyField = (page) => page.getByLabel("Google Maps key", { exact: true });
 const madeUpKey = () => randomBytes(24).toString("base64url");
 
+/** How far two pictures of one thing may differ, of 255: Chromium on Linux draws a rounded corner 1 apart now and then, whatever is typed. */
+const DRAWN_ALIKE = 2;
+/** The least by which two texts differ somewhere: dark on white. */
+const DRAWN_APART = 100;
+
+/**
+ * The largest difference between two pictures of a field, of 255, over every point and colour. Pictures of two sizes
+ * differ by 255. The page decodes them.
+ */
+function difference(page, first, second) {
+  return page.evaluate(async (pictures) => {
+    const [one, two] = await Promise.all(pictures.map(async (picture) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${picture}`;
+      await image.decode();
+      const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+      const context = canvas.getContext("2d");
+      context.drawImage(image, 0, 0);
+      return context.getImageData(0, 0, image.width, image.height);
+    }));
+    if (one.width !== two.width || one.height !== two.height) return 255;
+    return one.data.reduce((most, value, at) => Math.max(most, Math.abs(value - two.data[at])), 0);
+  }, [first, second].map((picture) => picture.toString("base64")));
+}
+
 /**
  * Whether the field draws what is typed as discs: two different made-up values of one length give the same picture
- * of the field, and the picture changes with the mask taken off, so the comparison can tell. Booleans only: no
- * value and no picture is printed.
+ * of the field, to the eye, and clearly different ones with the mask taken off, so the comparison can tell. Numbers
+ * only: no value and no picture is printed.
  */
 async function drawsOnlyDiscs(field, one, two) {
   expect(one.length, "the two values have one length").toBe(two.length);
   expect(one === two, "the two values differ").toBe(false);
+  const apart = (a, b) => difference(field.page(), a, b);
   const pictureOf = async (value) => {
     await field.fill(value);
     await field.blur();
@@ -850,12 +876,12 @@ async function drawsOnlyDiscs(field, one, two) {
   };
   const first = await pictureOf(one);
   const second = await pictureOf(two);
-  expect(first.equals(second), "two values of one length are drawn alike").toBe(true);
+  expect(await apart(first, second), "two values of one length are drawn alike").toBeLessThanOrEqual(DRAWN_ALIKE);
   // With the mask off the same two values are drawn differently, which shows that the check could fail.
   await field.evaluate((element) => { element.style.setProperty("-webkit-text-security", "none"); });
   const bareFirst = await pictureOf(one);
   const bareSecond = await pictureOf(two);
-  expect(bareFirst.equals(bareSecond), "without the mask the two values are drawn differently").toBe(false);
+  expect(await apart(bareFirst, bareSecond), "without the mask the two values are drawn differently").toBeGreaterThan(DRAWN_APART);
   await field.evaluate((element) => { element.style.removeProperty("-webkit-text-security"); });
   // The same while focused, the value typed by key presses and no blur.
   const typedPicture = async (value) => {
@@ -867,7 +893,7 @@ async function drawsOnlyDiscs(field, one, two) {
   };
   const typedFirst = await typedPicture(one);
   const typedSecond = await typedPicture(two);
-  expect(typedFirst.equals(typedSecond), "two values typed by key presses, the field focused, are drawn alike").toBe(true);
+  expect(await apart(typedFirst, typedSecond), "two values typed by key presses, the field focused, are drawn alike").toBeLessThanOrEqual(DRAWN_ALIKE);
   await field.fill("");
 }
 

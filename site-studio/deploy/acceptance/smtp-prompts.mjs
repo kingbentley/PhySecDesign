@@ -66,7 +66,10 @@ export function createTerminal({ input, output, onInterrupt, signal, settleMs = 
       let asked = false;
       let answer = null;
       let timer = null;
+      let ended = false;
       const end = (settle, value) => {
+        if (ended) return;
+        ended = true;
         clearTimeout(timer);
         input.off("data", onData);
         input.off("end", onClosed);
@@ -74,8 +77,9 @@ export function createTerminal({ input, output, onInterrupt, signal, settleMs = 
         input.off("error", onClosed);
         signal?.removeEventListener("abort", onAbort);
         try {
-          input.setRawMode(wasRaw);
+          // First: putting the mode back can throw, and an input left flowing would keep the process alive.
           input.pause();
+          input.setRawMode(wasRaw);
           output.write("\n");
         } catch {
           // The terminal is gone.
@@ -109,7 +113,13 @@ export function createTerminal({ input, output, onInterrupt, signal, settleMs = 
       input.on("close", onClosed);
       input.on("error", onClosed);
       signal?.addEventListener("abort", onAbort, { once: true });
-      input.setRawMode(true);
+      // Without raw mode what is typed would be shown, so nothing is asked. Node tells it by an `error` event.
+      try {
+        input.setRawMode(true);
+      } catch {
+        onClosed();
+      }
+      if (ended) return;
       input.resume();
       quiet();
     });

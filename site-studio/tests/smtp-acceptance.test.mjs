@@ -38,6 +38,7 @@ import {
   watchProcess,
   withSetupCodeBinding,
 } from "../deploy/acceptance/smtp.mjs";
+import { AcceptanceError } from "../deploy/acceptance/two-step.mjs";
 import { checkAddress, checkPassword, checkUser, createTerminal, isTerminal } from "../deploy/acceptance/smtp-prompts.mjs";
 import { FORMS, OUTCOMES, STEPS, createSecretGuard, judgeHost, judgeNumber } from "../deploy/acceptance/smtp-record.mjs";
 
@@ -468,6 +469,11 @@ describe("the whole run against stand-ins", () => {
     await world.run();
     const names = [world.cloud, world.local].flatMap((it) => it.sent.slice(0, 2).map(({ name }) => name));
     assert.equal(new Set(names).size, 4);
+    // The attempts that should send nothing have a name of their own: one that delivered is never taken for a message.
+    for (const it of [world.cloud, world.local]) {
+      assert.equal(it.sent.length, 5);
+      assert.equal(it.sent.slice(2).some(({ name }) => names.includes(name)), false);
+    }
     names.forEach((name, index) => {
       assert.ok(name.includes(index < 2 ? "Cloudflare" : "Self-hosted") && name.includes(index % 2 ? "587" : "465"), name);
       assert.ok([...name].length <= 80 && name === name.normalize("NFC") && /[^\0-\x7F]/.test(name), name);
@@ -578,8 +584,6 @@ describe("a failure or an interrupt at each step", () => {
     assert.equal((await clean.run()).exitCode, 0);
     const steps = [...clean.calls];
     for (const needed of ["hidden prompt", "question arrival", "question log", "question removed", `wrangler delete ${WORKER}`, `wrangler delete ${PROBE}`, "stop runtimes", "delete folder", "write record"]) assert.ok(steps.includes(needed), needed);
-    const cleanupFrom = steps.lastIndexOf("cloudflare GET /api/v1/settings");
-    const recordAt = steps.indexOf("write record");
     for (let index = 0; index < steps.length; index += 1) {
       for (const what of ["fail", "interrupt"]) {
         const context = `${what} at call ${index + 1}, ${steps[index]}`;
@@ -594,11 +598,10 @@ describe("a failure or an interrupt at each step", () => {
         if (what === "interrupt") {
           const asksAfter = world.calls.slice(index + 1).filter((label) => /question|prompt/.test(label));
           assert.deepEqual(asksAfter, [], `${context}: nothing is asked afterwards`);
-          if (index <= recordAt - 1) {
-            assert.equal(result.exitCode, 1, context);
-            assert.match(lastRecord(world), /Stopped: interrupted/, context);
-          }
-          if (index < cleanupFrom && index > steps.indexOf("make folder")) assert.match(lastRecord(world), /Stopped: interrupted, at: \S/, context);
+          // Also while the record is written or completed, and at the last question: the record says so.
+          assert.equal(result.exitCode, 1, context);
+          assert.match(lastRecord(world), /Stopped: interrupted, at: \S/, context);
+          if (/ record$/.test(steps[index])) assert.match(lastRecord(world), /Stopped: interrupted, at: writing the record/, context);
         } else if (steps[index] !== "write record") {
           assert.ok(world.written.length > 0, context);
           const count = steps.slice(0, index + 1).filter((label) => label === steps[index]).length;
@@ -670,18 +673,28 @@ describe("a failure or an interrupt at each step", () => {
   });
 
   test("each request has its route's limit, and the short one in the clean-up", async (t) => {
+    // Timers that end only when told, so that each is seen to reach the request's own signal.
     const limits = [];
-    const { timeout } = AbortSignal;
-    t.mock.method(AbortSignal, "timeout", (ms) => (limits.push(ms), timeout.call(AbortSignal, ms)));
+    t.mock.method(AbortSignal, "timeout", (ms) => {
+      const controller = new AbortController();
+      limits.push({ ms, controller });
+      return controller.signal;
+    });
     const world = createWorld();
     const { fetch } = world.effects;
     const seen = [];
-    world.effects.fetch = (url, init) => {
+    world.effects.fetch = async (url, init) => {
       // The browser's own limit, then the route's: the shorter one counts.
-      seen.push({ test: url.endsWith("/email/test"), cleaning: world.calls.includes("question log"), limit: Math.min(...limits.slice(-2)) });
-      return fetch(url, init);
+      const [first, second] = limits.slice(-2);
+      const shorter = first.ms < second.ms ? first : second;
+      const answer = await fetch(url, init);
+      const early = init.signal.aborted;
+      shorter.controller.abort();
+      seen.push({ test: url.endsWith("/email/test"), cleaning: world.calls.includes("question log"), limit: shorter.ms, ends: !early && init.signal.aborted });
+      return answer;
     };
     await world.run();
+    assert.ok(seen.length > 0 && seen.every(({ ends }) => ends), "the limit ends the request it is for");
     const of = (wanted) => [...new Set(seen.filter(wanted).map(({ limit }) => limit))];
     const [tests] = [of(({ test: isTest }) => isTest)];
     assert.ok(tests.length === 1 && tests[0] > 50_000, String(tests));
@@ -1150,6 +1163,12 @@ function fakeTty() {
   return { input, output, shown: () => shown };
 }
 
+/** The listeners a stand-in has before any prompt. */
+function fakeTtyListeners() {
+  const { input } = fakeTty();
+  return ["data", "end", "close", "error"].map((name) => input.listenerCount(name));
+}
+
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe("the terminal", () => {
@@ -1227,6 +1246,19 @@ describe("the terminal", () => {
     await assert.rejects(createTerminal({ input: gone.input, output: gone.output, settleMs: SETTLE, onInterrupt: () => {} }).readHidden("Password: "), /closed/);
   });
 
+  test("raw mode that cannot be had ends the prompt before its question: told by an error event, as Node does, or thrown", async () => {
+    for (const fails of [(input) => input.emit("error", new Error("raw")), () => { throw new Error("raw"); }]) {
+      const tty = fakeTty();
+      tty.input.setRawMode = () => fails(tty.input);
+      const terminal = createTerminal({ input: tty.input, output: tty.output, settleMs: SETTLE, onInterrupt: () => {} });
+      await assert.rejects(terminal.readHidden("Password: "), /closed/);
+      await pause(SETTLE * 6);
+      assert.equal(tty.shown().includes("Password"), false, "the question is not shown, since what is typed would be");
+      assert.equal(tty.input.isPaused(), true, "nothing is read any more, so the process can end");
+      assert.deepEqual(["data", "end", "close", "error"].map((name) => tty.input.listenerCount(name)), fakeTtyListeners());
+    }
+  });
+
   test("a question takes one of its keys alone, in either case, and not one typed before it was asked", async () => {
     const { value, tty } = await typing(["x1\x1b[A", "N"], (terminal) => terminal.readKey("Arrived? ", ["a", "n"]));
     assert.equal(value, "n");
@@ -1272,13 +1304,22 @@ function fakeChild() {
 }
 
 describe("the real effects (fake spawn: nothing is started)", () => {
-  const never = () => assert.fail("something was started");
+  /** Calls `run` with each of `refused`, which must be refused by the runner itself, before it starts anything. */
+  function assertRefused(create, refused) {
+    let starts = 0;
+    const run = create(() => {
+      starts += 1;
+      return fakeChild();
+    });
+    for (const args of refused) {
+      assert.throws(() => run(args), (error) => error instanceof AcceptanceError && /refused|is not used by this run/.test(error.message), args.join(" "));
+      assert.equal(starts, 0, `${args.join(" ")}: something was started`);
+    }
+  }
 
   test("Wrangler: the probe's deploy needs its configuration and its name; the installation's runner never deploys", async () => {
-    const probe = createProbeWrangler({ root, probe: PROBE, spawnImpl: never });
-    for (const args of [["deploy"], ["deploy", "--name", PROBE], ["deploy", "--config", CLOCK_CONFIG], ["deploy", "--config", "wrangler.toml", "--name", PROBE], ["deploy", "--config", CLOCK_CONFIG, "--name", WORKER], ["deploy", "--config", CLOCK_CONFIG, "--name", PROBE, "--name", "site-studio"], ["deploy", "--config", CLOCK_CONFIG, "--name", PROBE, "-n", "site-studio"], ["delete", "--force"], ["delete", "--name", WORKER, "--force"], ["tail", PROBE]]) assert.throws(() => probe(args), undefined, args.join(" "));
-    const installation = createInstallationWrangler({ root, worker: WORKER, spawnImpl: never });
-    for (const args of [["deploy", "--name", WORKER], ["delete", "--force"], ["delete", "--name", PROBE, "--force"]]) assert.throws(() => installation(args), undefined, args.join(" "));
+    assertRefused((spawnImpl) => createProbeWrangler({ root, probe: PROBE, spawnImpl }), [["deploy"], ["deploy", "--name", PROBE], ["deploy", "--config", CLOCK_CONFIG], ["deploy", "--config", "wrangler.toml", "--name", PROBE], ["deploy", "--config", CLOCK_CONFIG, "--name", WORKER], ["deploy", "--config", CLOCK_CONFIG, "--name", PROBE, "--name", "site-studio"], ["deploy", "--config", CLOCK_CONFIG, "--name", PROBE, "-n", "site-studio"], ["delete", "--force"], ["delete", "--name", WORKER, "--force"], ["tail", PROBE]]);
+    assertRefused((spawnImpl) => createInstallationWrangler({ root, worker: WORKER, spawnImpl }), [["deploy", "--name", WORKER], ["delete", "--force"], ["delete", "--name", PROBE, "--force"]]);
     const started = [];
     const starting = createProbeWrangler({ root, probe: PROBE, spawnImpl: (command, args, options) => { const child = fakeChild(); started.push({ args, options }); setImmediate(() => child.emit("close", 0)); return child; } });
     await starting(["deploy", "--config", CLOCK_CONFIG, "--name", PROBE], { accountId: ACCOUNT_ID });
@@ -1351,6 +1392,11 @@ describe("the real effects (fake spawn: nothing is started)", () => {
       child.stderr.write("ForName\n");
       await pause(1);
       assert.deepEqual(started.reasons(), { NotValidForName: true, UnknownIssuer: false });
+      // The same reason in the words of workerd on Linux.
+      const linux = await runtimes.startInstallation({ folder, setupCode, deploymentKey });
+      children.at(-1).child.stderr.write('invalid peer certificate: certificate not valid for name "mail.example.test"; ');
+      await pause(1);
+      assert.deepEqual(linux.reasons(), { NotValidForName: true, UnknownIssuer: false });
       assert.equal(await runtimes.stopRuntimes(), true);
       assert.equal(await folders.deleteFolder(folder), true);
       assert.equal(existsSync(folder), false);

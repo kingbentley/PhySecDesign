@@ -114,10 +114,12 @@ describe("what a send can end as (story 1.18, spec 3; D-9, D-10)", () => {
     const reply = { outcome: "refused", status: 550, step: "recipient", words: "no such person", recipient: "ann@example.test", email: { ...group, lastFailure: null } };
     const test = (over) => ok(settings.settingsEmailTestReply, { ...reply, ...over });
     assert.equal(test({}), true);
-    for (const step of [...email.SMTP_STEPS, ...email.SMTP_LIMITS, null]) assert.equal(test({ step }), true, String(step));
-    assert.deepEqual([test({ step: "later" }), test({ step: undefined })], [false, false]);
+    // Each outcome has its own steps: any other pair would be a line the page cannot write.
+    const steps = { refused: [...email.SMTP_STEPS, null], timed_out: [...email.SMTP_LIMITS], connection_lost: ["secure", null] };
     for (const outcome of email.EMAIL_SEND_OUTCOMES) {
-      assert.equal(test({ outcome }), true, outcome);
+      for (const step of [...email.SMTP_STEPS, ...email.SMTP_LIMITS, null, "later", undefined]) {
+        assert.equal(test({ outcome, step }), (steps[outcome] ?? [null]).includes(step), `${outcome}, ${step}`);
+      }
       assert.equal(ok(invitationEmailReply, { outcome, status: null, recipient: "ann@example.test" }), true, outcome);
     }
     assert.equal(ok(invitationEmailReply, { outcome: "refused", status: 550, step: "recipient", recipient: "ann@example.test" }), false);

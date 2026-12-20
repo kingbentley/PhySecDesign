@@ -69,7 +69,14 @@ const FORMS = [
 ];
 const BY_NUMBER = { host: "127.0.0.1" };
 const OTHER_NUMBER = { host: "127.0.0.2" };
-const REASONS = ["NotValidForName", "UnknownIssuer"];
+/**
+ * Each reason for a refused certificate as workerd's log words it. The first differs by system (seen with
+ * 1.20261117.1): `NotValidForName` on Windows; on Linux `certificate not valid for name "‹host›"; certificate is
+ * only valid for …`.
+ */
+const REASONS = { NotValidForName: ["NotValidForName", "certificate not valid for name"], UnknownIssuer: ["UnknownIssuer"] };
+/** The words of `reason` that a log holds, or undefined. */
+const wordsFor = (reason, log) => REASONS[reason].find((words) => log.includes(words));
 const OUTCOMES = ["accepted", "unconfirmed", "refused", "not_reached", "secure_failed", "no_secure", "sign_in_not_offered", "not_smtp", "connection_lost", "timed_out"];
 const STEPS = ["greeting", "hello", "sign_in", "sender", "recipient", "data", "message", "connect", "secure", "reply", "whole"];
 
@@ -323,7 +330,7 @@ async function observeOwnAddress() {
         const result = await saveAndTest(it, { ...named, port: listener, encryption: form.form });
         await pause(500);
         const log = server.since(mark);
-        const words = [...REASONS.filter((reason) => log.includes(reason)), ...(notAllowed(log, address, listener) ? ["not allowed"] : [])];
+        const words = [...Object.keys(REASONS).flatMap((reason) => wordsFor(reason, log) ?? []), ...(notAllowed(log, address, listener) ? ["not allowed"] : [])];
         seen.push(`${resultWords(result)} (the log: ${words.join(", ") || "no known reason"}; connections: ${(await sessionsOf(listener)).length})`);
       });
     }
@@ -375,12 +382,12 @@ async function expectDelivered(server, it, form) {
 async function expectRefusedCertificate(server, it, form, certificate, reason) {
   const listener = await listen({ form: form.form, certificate });
   const mark = await expectOutcome(server, it, { ...form.named, port: listener, encryption: form.form }, "secure_failed", null);
-  await waitFor(`${reason} in the log`, () => server.since(mark).includes(reason));
-  const other = REASONS.find((one) => one !== reason);
-  if (server.since(mark).includes(other)) fail(`the log holds ${other} too.`);
+  await waitFor(`${reason} in the log`, () => wordsFor(reason, server.since(mark)) !== undefined);
+  const other = Object.keys(REASONS).find((one) => one !== reason);
+  if (wordsFor(other, server.since(mark))) fail(`the log holds ${other} too.`);
   if ((await sessionsOf(listener)).length === 0) fail("the mail server saw no connection.");
   await expectNoSignIn(listener);
-  say(`secure_failed, the log holds ${reason}, no sign-in sent`);
+  say(`secure_failed, the log holds "${wordsFor(reason, server.since(mark))}", no sign-in sent`);
   return listener;
 }
 

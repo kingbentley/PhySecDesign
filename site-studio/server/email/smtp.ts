@@ -57,6 +57,8 @@ const SECURE_LIMIT_MS = 10_000;
 const REPLY_LIMIT_MS = 30_000;
 const WHOLE_LIMIT_MS = 50_000;
 const REPLY_BYTES_MAX = 8 * 1024;
+/** The longest command line, with its line break (RFC 5321, section 4.5.3.1.4). */
+const COMMAND_BYTES_MAX = 512;
 /** The name given in `EHLO`: it says nothing about the installation (D-12). */
 const HELLO = "EHLO client.invalid";
 
@@ -266,7 +268,15 @@ export async function sendBySmtp(details: SmtpDetails, message: EmailMessage, ou
     if (!plain && !mechanisms.includes("LOGIN")) throw new Ended({ outcome: "sign_in_not_offered", later: false });
     signingIn = true;
     if (plain) {
-      await expect("sign_in", `AUTH PLAIN ${toBase64(ENCODER.encode(`\0${user}\0${password}`))}`, [235]);
+      const response = toBase64(ENCODER.encode(`\0${user}\0${password}`));
+      const command = `AUTH PLAIN ${response}`;
+      if (command.length + 2 <= COMMAND_BYTES_MAX) {
+        await expect("sign_in", command, [235]);
+      } else {
+        // A command may not be longer: the answer then goes on a line of its own (RFC 4954, section 4).
+        await expect("sign_in", "AUTH PLAIN", [334]);
+        await expect("sign_in", response, [235]);
+      }
     } else {
       await expect("sign_in", "AUTH LOGIN", [334]);
       await expect("sign_in", toBase64(ENCODER.encode(user)), [334]);
