@@ -66,3 +66,14 @@ context:
 - [ ] Checks: `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`, and `browser-tests/administration.spec.mjs` and `user-detail.spec.mjs` in both projects (their reads gained fields).
 
 **Done:** every row passes; no screen changed. Each change to an earlier test is listed in the build record with its reason.
+
+## Added by rulings during the builds (2026-12-20)
+
+From build 4, see `decisions.md`, "Rulings made during the builds". In scope for this build, with tests first:
+
+- The name rule (`REFUSED_IN_NAME` and `accessTokenNameField` in `shared/accessTokens.ts`) also refuses:
+  - a mark that looks like a double quote, at least: U+201E, U+201F, U+2033, U+2036, U+02BA, U+02DD, U+02EE, U+05F4, U+3003, U+301D, U+301E, U+301F, U+FF02. An apostrophe, straight or curly, and single quotes still pass;
+  - a blank character outside category Cf: every character with Unicode's property `Default_Ignorable_Code_Point` except U+FE0F (U+3164, U+115F, U+1160, U+034F, U+FFA0 and the other variation selectors are among them); U+2800; and any white space other than U+0020 inside the name.
+- Tests, with the name rule's of build 4: each kind refused at the start, in the middle and at the end where trimming does not take it off first; an emoji with U+FE0F, an apostrophe, accents and scripts other than Latin still pass.
+- The sentence in `wording.md` is unchanged. A name already stored is not changed or refused later.
+- If the installed runtime or the browsers' targets do not know a property used in the pattern, write the ranges out, and say so in the build record.

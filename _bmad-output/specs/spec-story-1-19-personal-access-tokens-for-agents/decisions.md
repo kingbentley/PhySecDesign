@@ -240,6 +240,9 @@ Already ruled in the epics and not asked again: CG-01 to CG-07, CG-10, CG-13, CG
 - **Build 3, question 1 (the product owner, 2026-12-20, "Yes", on the orchestrator's recommendation):** a token's name is refused when it holds a double quote or a hidden character, besides what D-16 already refuses, so that a name cannot end its own quotation in Activity or look the same as another. The sentence for a name that is not valid changes to "Enter a name of 1 to 80 characters, without double quotes or hidden characters." (`wording.md`). Build 4 changes the rule in `shared/accessTokens.ts`; the detail is in `stories/4-what-ends-a-token.md`.
 - **Build 3, question 2 (the product owner, 2026-12-20, the same answer):** no limit on how many tokens a person may make over time, the ended ones included. Accepted as limit 15 below.
 - **Build 3, the rest (Claude, accepted on the product owner's instruction, 2026-12-20):** the verdicts are in `stories/3-tokens-in-the-store.md`.
+- **Build 4, question 1 (the product owner, 2026-12-20, "Yes to both", on the orchestrator's recommendation):** a token's name is also refused for a mark that looks like a double quote and for a blank character that Unicode does not class as a format character; the sign U+FE0F that emoji need still passes. The sentence in `wording.md` stays. Build 4b changes the rule; the detail is in `stories/4b-tokens-for-administrators.md`.
+- **Build 4, question 2 (the product owner, 2026-12-20, the same answer):** the summaries of the routes for deactivation, the use of a reset link, the use of a recovery code and removal from a project say what happens to access tokens. Build 14 proposes the text, which the product owner approves before it is written.
+- **Build 4, the rest (Claude, accepted on the product owner's instruction, 2026-12-20):** the verdicts are in `stories/4-what-ends-a-token.md`.
 
 ## Limits accepted, to be entered in `accepted-limits.md` when the story is done
 

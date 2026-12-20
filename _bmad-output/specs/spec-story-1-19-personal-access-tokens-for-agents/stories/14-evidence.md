@@ -71,3 +71,9 @@ From build 1, see decisions.md, "Rulings made during the builds". In scope for t
 
 - The README's `TRUSTED_PROXIES` text warns against listing whole networks (D-11).
 - Correct the out-of-date comments on the client's address in `deploy/selfhost/smoke.mjs` and `server-tests/account-routes.test.ts`.
+
+## Added by rulings during the builds (2026-12-20)
+
+From build 4, see `decisions.md`, "Rulings made during the builds". In scope for this build:
+
+- The summaries in `shared/routes.ts` of the routes for deactivation, the use of a reset link, the use of a recovery code and removal from a project say what happens to access tokens. Ask First: the four texts are proposed in the report and written only after the product owner approves them.
