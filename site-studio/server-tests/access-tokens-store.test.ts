@@ -370,6 +370,23 @@ describe("the shared rules (D-16)", () => {
     expect(accessTokenNameField.parse("  Cafe\u0301 ")).toBe("Caf\u00e9");
   });
 
+  it("A name with a double quote or a hidden character is refused, wherever it stands; ordinary names pass", () => {
+    const ok = (name: string) => accessTokenNameField.safeParse(name).success;
+    const refused = [0x22, 0x201c, 0x201d, 0xad, 0x600, 0x61c, 0x180e, 0x200b, 0x200c, 0x200d, 0x200e, 0x202e, 0x2060, 0x2064, 0x2066, 0x206f, 0xfff9, 0xe0001, 0xe0061];
+    for (const code of refused) {
+      const character = String.fromCodePoint(code);
+      for (const name of [`${character}ab`, `a${character}b`, `ab${character}`]) expect(ok(name), `${code.toString(16)} at ${name.indexOf(character)}`).toBe(false);
+    }
+    // U+FEFF is white space to `trim`, so at either end it is taken off before the rule is asked, and not stored.
+    expect(ok("a\ufeffb")).toBe(false);
+    for (const name of ["\ufeffab", "ab\ufeff"]) expect(accessTokenNameField.parse(name) === "ab").toBe(true);
+    // Build 3's question 1: a name that ends its own quotation and goes on as the entry's sentences do.
+    expect(ok('Claude". Revoked by an administrator. "x')).toBe(false);
+    // The family emoji is joined with U+200D: refused with it, which is accepted.
+    expect(ok("\u{1F468}\u200d\u{1F469}\u200d\u{1F467}")).toBe(false);
+    for (const name of ["Dana's laptop", "Claude-on-site", "Claude (laptop) [2]", "Zo\u00eb \u00c5ngstr\u00f6m", "Robot \u{1F916}", "Heart \u2764\ufe0f", "\u2018Claude\u2019"]) expect(ok(name), name).toBe(true);
+  });
+
   it("The refusals are wording.md's; the expiry's message states the maximum, the table's own the highest there is", () => {
     expect(tokenExpiryMessage(30)).toBe("Enter a whole number of days from 1 to 30. No token was created.");
     expect(REFUSALS.token_expiry).toEqual({ status: 400, message: tokenExpiryMessage(ACCESS_TOKEN_DAYS_MAX) });

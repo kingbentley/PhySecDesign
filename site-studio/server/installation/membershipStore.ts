@@ -8,6 +8,7 @@ import { NAME_ORDER, PROJECTS_TABLE } from "./projectStore";
 import { USERS_TABLE } from "./setupStore";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
 import type { ActivityLog } from "./activityLog";
+import type { TokenStore } from "./tokenStore";
 
 // Project membership in the installation object (story 1.8, D-1; AD-17). The table is created if
 // absent under data format 1, beside the projects table (standing rule 8), so Epic 9's fix for
@@ -45,6 +46,8 @@ import type { ActivityLog } from "./activityLog";
 // - Story 1.15 (spec 4; D-8): a standard account that creates a project becomes its Editor through
 //   `addCreator`, in the creating step, with no entry of its own (the `project_created` entry names
 //   it). Adding, changing and removing members stay administrator-only routes.
+// - Story 1.19 (build 4; CG-28): a removal also takes the project out of the chosen lists of the member's access
+//   tokens (tokenStore.ts), in its step, with no entry beyond `member_removed`; adding them back restores none.
 //
 // No refusal carries a value; nothing here logs.
 
@@ -83,6 +86,8 @@ export class MembershipStore {
   constructor(
     private readonly storage: DurableObjectStorage,
     private readonly activityLog: ActivityLog,
+    /** The token store's, called only when a member is removed, so that store may be built after this one (story 1.19). */
+    private readonly dropTokensProject: TokenStore["dropProject"],
   ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }
@@ -242,7 +247,8 @@ export class MembershipStore {
    * Removes a member, given the version the page read: the row stays with no role and the next
    * version, so versions never repeat (D-1). Refuses `membership_changed` as `changeRole` does.
    * Synchronous, as `addMember`. Appends `member_removed` with the role it held, for `actor`, the
-   * gate's, at `decideAt` (story 1.14, spec 3b).
+   * gate's, at `decideAt` (story 1.14, spec 3b). The member's access tokens lose the project for good
+   * (story 1.19, CG-28).
    */
   removeMember(actor: Actor, projectId: string, memberId: string, baseVersion: number, decideAt: number): void {
     const current = this.currentRow(projectId, memberId, baseVersion);
@@ -255,6 +261,7 @@ export class MembershipStore {
       memberId,
     );
     this.record("member_removed", actor, projectId, { id: memberId, name: account.name, email: account.email }, { role: current.role }, decideAt);
+    this.dropTokensProject(memberId, projectId);
   }
 
   /**

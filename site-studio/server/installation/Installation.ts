@@ -92,6 +92,7 @@ import { SettingsStore, type StoredSettings } from "./settingsStore";
 import { EmailStore, type EmailDetails, type EmailDetailsRead } from "./emailStore";
 import { EMAIL_JOB_KIND, EmailJob } from "./emailJob";
 import { AgentAccessStore } from "./agentAccessStore";
+import { ACCESS_TOKENS_JOB_KIND, TokenJob } from "./tokenJob";
 import { accessTokensInput, createAccessTokenInput, revokeAccessTokenInput, TokenStore, type AccessTokenAnswered } from "./tokenStore";
 import { invitationMessage, testMessage } from "../email/messages";
 import { cleanedWords, factsOf, hiddenKey, hiddenPassword, type EmailMessage } from "../email/sender";
@@ -163,7 +164,8 @@ import {
 // story 1.15 the settings an administrator changes and the saved secrets (settingsStore.ts), their
 // one writer and reader; from story 1.17 the Email group and the messages waiting to be sent
 // (emailStore.ts), and the object's first alarm work, the job that sends them (emailJob.ts); from story
-// 1.19 the agent-access setting (agentAccessStore.ts) and people's access tokens, as hashes (tokenStore.ts).
+// 1.19 the agent-access setting (agentAccessStore.ts), people's access tokens, as hashes (tokenStore.ts), and the
+// alarm work that records their expiries and deletes them 30 days after their end (tokenJob.ts).
 
 /**
  * The routes `admit` serves (story 1.8, D-2): the gate's test routes (D-6). Story 2.1's project-room
@@ -513,6 +515,8 @@ export class Installation extends ObjectBase<Env> {
   readonly agentAccess: AgentAccessStore;
   /** People's access tokens (story 1.19, D-15): hashes only, never a token. */
   readonly tokens: TokenStore;
+  /** The job that records the expiries of access tokens and deletes ended ones (story 1.19, build 4; D-18). */
+  readonly tokenJob: TokenJob;
   /** The job that sends waiting messages (story 1.17, spec 4; D-4). */
   readonly emailJob: EmailJob;
   /**
@@ -536,15 +540,19 @@ export class Installation extends ObjectBase<Env> {
     // and the key guard, which decrypts that key for a send (spec 2).
     this.email = new EmailStore(ctx.storage, this.settings, this.keyGuard, env.EMAIL_STAND_IN);
     // Agent access (story 1.19, build 2) after the settings, which hold the public address and write its entries.
-    this.agentAccess = new AgentAccessStore(ctx.storage, this.settings);
+    // A lower longest lifetime shortens tokens through the token store, built after this one (build 4).
+    this.agentAccess = new AgentAccessStore(ctx.storage, this.settings, (maxDays, actor, at) => this.tokens.lowerMaximum(maxDays, actor, at));
     // After the set-up store, whose `users` and `settings` tables the sign-in store reads.
     // The sign-in store reads the session period through the settings (story 1.15, spec 3; D-5).
     // Story 1.17 (spec 5, D-11): the signed-out session read says whether email is working.
     this.signIn = new SignInStore(ctx.storage, this.activityLog, this.settings, this.email);
     // Password reset links (story 1.11, D-1), after the sign-in store; they read `users` and
     // `settings` only when an operation runs. After the Email group too, whose waiting requests a
-    // cancel drops (story 1.17, D-26).
-    this.resetLinks = new ResetLinkStore(ctx.storage, this.signIn, this.activityLog, this.email);
+    // cancel drops (story 1.17, D-26). A use ends the account's access tokens through the token store,
+    // built after this one (story 1.19, D-3).
+    this.resetLinks = new ResetLinkStore(ctx.storage, this.signIn, this.activityLog, this.email, (which, reason, actor, at) =>
+      this.tokens.end(which, reason, actor, at),
+    );
     // The email job (story 1.17, spec 4) after the reset links it makes. An alarm has no request to bring
     // the deployment key, so the job, and nothing else in the object, reads it from `env` (D-4).
     this.emailJob = new EmailJob(ctx.storage, this.schedule, this.email, this.resetLinks, this.settings, this.activityLog, () => this.env.DEPLOYMENT_KEY);
@@ -552,7 +560,9 @@ export class Installation extends ObjectBase<Env> {
     // Project membership, beside the projects table (story 1.8, D-1), and the access gate after the
     // sign-in store, whose session cookie hash it uses (D-2). The gate reads `users`, `sessions`,
     // `projects` and `project_members` only when an operation decides, after every table exists.
-    this.memberships = new MembershipStore(ctx.storage, this.activityLog);
+    // A removal takes the project out of the member's access tokens, whose store is built after this one
+    // (story 1.19, CG-28).
+    this.memberships = new MembershipStore(ctx.storage, this.activityLog, (accountId, projectId) => this.tokens.dropProject(accountId, projectId));
     // The gate reads the session period through the settings, in its deciding step (story 1.15, D-5).
     this.gate = new Gate(ctx.storage, this.signIn, this.memberships, this.settings);
     // After both: invitations read users, settings and sessions, and start sessions (story 1.4); the
@@ -577,6 +587,9 @@ export class Installation extends ObjectBase<Env> {
     // Access tokens (story 1.19, build 3) after the two-step store, whose counted check making one completes, and
     // agent access. They read `users`, `projects` and `project_members` only when an operation runs.
     this.tokens = new TokenStore(ctx.storage, this.gate, this.signIn, this.twoStep, this.agentAccess, this.activityLog);
+    // The tokens' alarm work (build 4; D-18).
+    this.tokenJob = new TokenJob(ctx.storage, this.schedule, this.tokens);
+    this.alarmHandlers.set(ACCESS_TOKENS_JOB_KIND, () => this.tokenJob.run());
     // After the gate, which decides who may list, create and read (story 1.8, D-2). A standard
     // creator's Editor row is written through the membership store, and the list's `canCreate` reads
     // the setting through the settings (story 1.15, spec 4; D-7, D-8).
@@ -584,11 +597,12 @@ export class Installation extends ObjectBase<Env> {
     // After the set-up store, whose `users` table it reads and writes, and after the sign-in and
     // invitation stores, whose sessions a deactivation ends and whose invitations it cancels (story 1.9),
     // and the reset link store, whose links it issues and cancels (story 1.11).
-    // The two-step store, whose rows a two-step reset deletes (story 1.11, D-13).
-    this.accountAdmin = new AccountAdminStore(ctx.storage, this.signIn, this.invitations, this.resetLinks, this.twoStep, this.activityLog, this.settings);
+    // The two-step store, whose rows a two-step reset deletes (story 1.11, D-13). The token store, whose
+    // tokens a deactivation ends (story 1.19, CG-27).
+    this.accountAdmin = new AccountAdminStore(ctx.storage, this.signIn, this.invitations, this.resetLinks, this.twoStep, this.activityLog, this.settings, this.tokens);
     // The administrator recovery code (story 1.13, spec 2), after every store whose rows a use changes:
-    // set-up's counting tables and users, sessions and markers, two-step rows and reset links.
-    this.adminRecovery = new AdminRecoveryStore(ctx.storage, this.setup, this.signIn, this.twoStep, this.resetLinks, this.activityLog);
+    // set-up's counting tables and users, sessions and markers, two-step rows, reset links and access tokens.
+    this.adminRecovery = new AdminRecoveryStore(ctx.storage, this.setup, this.signIn, this.twoStep, this.resetLinks, this.activityLog, this.tokens);
 
     this.ops.set("status", {
       run: (): InstallationStatus => {
@@ -756,7 +770,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("createAccessToken", {
       run: (raw): Promise<AccessTokenAnswered | TokenExpiryRefused> => {
         const input = parseOperationInput(createAccessTokenInput, raw);
-        return this.tokens.create(input, TOKEN_ROUTES.createAccessToken, Date.now(), () => Date.now());
+        return this.settingTokenJob(this.tokens.create(input, TOKEN_ROUTES.createAccessToken, Date.now(), () => Date.now()), (made) => !("refused" in made));
       },
     });
 
@@ -764,7 +778,8 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("revokeAccessToken", {
       run: (raw): Promise<AccessTokenAnswered> => {
         const input = parseOperationInput(revokeAccessTokenInput, raw);
-        return this.gatedWithoutProject(input.gate, TOKEN_ROUTES.revokeAccessToken, (admitted, decideAt) => this.tokens.revoke(input.tokenId, admitted.actor, decideAt));
+        const revoke = (admitted: Admitted, decideAt: number) => this.tokens.revoke(input.tokenId, admitted.actor, decideAt);
+        return this.settingTokenJob(this.gatedWithoutProject(input.gate, TOKEN_ROUTES.revokeAccessToken, revoke));
       },
     });
 
@@ -891,9 +906,8 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("deactivateAccount", {
       run: (raw): Promise<AccountEntry> => {
         const input = parseOperationInput(accountStateOperationInput, raw);
-        return this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.deactivateAccount, (admitted, decideAt) =>
-          this.accountAdmin.deactivate(input.userId, input.version, admitted.actor, decideAt),
-        );
+        const deactivate = (admitted: Admitted, decideAt: number) => this.accountAdmin.deactivate(input.userId, input.version, admitted.actor, decideAt);
+        return this.settingTokenJob(this.gatedWithoutProject(input.gate, ACCOUNT_ADMIN_ROUTES.deactivateAccount, deactivate));
       },
     });
 
@@ -1156,13 +1170,14 @@ export class Installation extends ObjectBase<Env> {
 
     // Story 1.19, build 2 (D-15, D-17): the agent-access save, decided by the gate for its route
     // (administrator only, the page's account, no project) in one synchronous step with the version check,
-    // the write and its entries. A write: never retried after a bare reset.
+    // the write, its entries and, for a lower maximum, the tokens it shortens or ends (build 4). A write: never
+    // retried after a bare reset.
     this.ops.set("settingsAgentAccess", {
       run: (raw): Promise<SettingsAgentAccessReply> => {
         const input = parseOperationInput(settingsAgentAccessOperationInput, raw);
-        return this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsAgentAccess, (admitted, decideAt) =>
-          this.agentAccess.save({ version: input.version, enabled: input.enabled, maxDays: input.maxDays }, admitted.actor, decideAt),
-        );
+        const save = (admitted: Admitted, decideAt: number) =>
+          this.agentAccess.save({ version: input.version, enabled: input.enabled, maxDays: input.maxDays }, admitted.actor, decideAt);
+        return this.settingTokenJob(this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsAgentAccess, save));
       },
     });
 
@@ -1318,7 +1333,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("useResetLink", {
       run: (raw): Promise<Record<string, never>> => {
         const input = parseOperationInput(useResetLinkInput, raw);
-        return this.resetLinks.use(input, Date.now(), () => Date.now());
+        return this.settingTokenJob(this.resetLinks.use(input, Date.now(), () => Date.now()));
       },
     });
 
@@ -1385,7 +1400,7 @@ export class Installation extends ObjectBase<Env> {
     this.ops.set("adminRecoveryUse", {
       run: (raw): Promise<Record<string, never>> => {
         const input = parseOperationInput(adminRecoveryUseInput, raw);
-        return this.adminRecovery.use(input, Date.now(), () => Date.now());
+        return this.settingTokenJob(this.adminRecovery.use(input, Date.now(), () => Date.now()));
       },
     });
 
@@ -1570,6 +1585,17 @@ export class Installation extends ObjectBase<Env> {
   private async wakingAfter<T>(step: Promise<T>, wrote: () => boolean): Promise<T> {
     const done = await step;
     if (wrote()) await this.emailJob.wake();
+    return done;
+  }
+
+  /**
+   * Story 1.19 (build 4): answers `step`'s result once it has ended, first setting when the access tokens' job
+   * runs next, as `wakingAfter` wakes the email job: in the turn the step ended in. For each operation that may
+   * change when a token ends; not when the step is refused, or `changed` says that its answer is a refusal.
+   */
+  private async settingTokenJob<T>(step: Promise<T>, changed: (done: T) => boolean = () => true): Promise<T> {
+    const done = await step;
+    if (changed(done)) await this.tokenJob.setDue();
     return done;
   }
 
