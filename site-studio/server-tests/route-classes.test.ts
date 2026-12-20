@@ -98,6 +98,8 @@ const EXPECTED_CLASSES: Record<keyof typeof ROUTES, RouteClass> = {
   // Story 1.11, spec 3 (D-13, D-15): the two-step reset and the requirement.
   accountTwoStepReset: "administratorOnly",
   accountTwoStepRequire: "administratorOnly",
+  // Story 1.19, build 4b: ending a person's access token.
+  accountTokenRevoke: "administratorOnly",
   // Story 1.14, spec 1 (D-8): the activity log's read.
   activity: "administratorOnly",
   // Story 1.15, spec 1 (D-2): the settings read.
@@ -228,6 +230,8 @@ describe("the route classes (story 1.8, D-3)", () => {
       "accountResetLinkCancel",
       "accountRole",
       "accountSignOut",
+      // Story 1.19, build 4b: ending a person's access token.
+      "accountTokenRevoke",
       // Story 1.11, spec 3 (D-13, D-15): the two-step reset and the requirement.
       "accountTwoStepRequire",
       "accountTwoStepReset",

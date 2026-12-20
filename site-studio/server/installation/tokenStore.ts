@@ -29,7 +29,7 @@ import { USERS_TABLE } from "./setupStore";
 import { hashIdentity, type SignInStore } from "./signInStore";
 import { ticketField, type TokenExpiryRefused, type TwoStepStore } from "./twoStepStore";
 
-// Personal access tokens in the installation object (story 1.19, builds 3 and 4; D-2, D-3, D-5, D-15 to D-18, D-22). The
+// Personal access tokens in the installation object (story 1.19, builds 3, 4 and 4b; D-2, D-3, D-5, D-15 to D-18, D-22). The
 // two tables are created if absent under data format 1 (standing rule 8), and this class is their one writer.
 //
 // - `access_tokens`: a random id; the SHA-256 of the whole token, unique, deleted when the token ends, so that
@@ -44,9 +44,10 @@ import { ticketField, type TokenExpiryRefused, type TwoStepStore } from "./twoSt
 // - Making one is the password change's way (accountStore.ts): the two-step store's counted `accountCheck`, with a
 //   ticket table of its own, then `create`, which checks the ticket and the rules again in the writing step.
 // - A token ends in the step of what ends it (build 4): `end` is the one function that ends a set of them for a
-//   reason, called by its owner's revoke, a deactivation, a used reset link and a used administrator recovery code
-//   (D-3); `lowerMaximum` shortens or ends what a lower longest lifetime no longer allows; `expire` is the job's, for
-//   the others (tokenJob.ts), which also deletes a row 30 days after its end. Each writes one entry for each token.
+//   reason, called by its owner's or an administrator's revoke, a deactivation, a used reset link and a used
+//   administrator recovery code (D-3); `lowerMaximum` shortens or ends what a lower longest lifetime no longer
+//   allows; `expire` is the job's, for the others (tokenJob.ts), which also deletes a row 30 days after its end.
+//   Each writes one entry for each token.
 // - A project counts as the person's only by a stored membership with a role, for an administrator too (CG-10).
 //   One they are not a member of and one that does not exist get the same refusal.
 // - Restore (standing rule 9): installation records, off the restore path.
@@ -123,6 +124,13 @@ export interface AccessTokenAnswered {
 /** Whose tokens `TokenStore.end` ends: one token, or every one of an account. */
 export type TokensToEnd = { tokenId: string } | { accountId: string };
 
+/**
+ * SQL for an active token, `tokens` being the table's name or alias in the statement: no recorded end, and an
+ * expiry later than the one binding, the deciding time. The one statement of it in SQL: for the limit of ten, the
+ * Users read and the detail. Whether agent access is on is not part of it.
+ */
+export const activeTokenCondition = (tokens: string) => `${tokens}.ended_at IS NULL AND ${tokens}.expires_at > ?`;
+
 /** A token's row, without its hash. */
 type TokenRow = {
   id: string;
@@ -161,19 +169,10 @@ export class TokenStore {
   }
 
   /**
-   * The person's list at `now`, for the Create panel too (D-16): their tokens, newest first, each until 30 days
-   * after its end. Synchronous and read-only.
+   * The person's list at `now`, for the Create panel too (D-16). Synchronous and read-only.
    */
   read(accountId: string, now: number): AccessTokensReply {
     const { enabled, maxDays, apiAddress, mcpAddress } = this.agentAccess.group();
-    const rows = this.sql
-      .exec<TokenRow>(
-        `SELECT ${ROW_COLUMNS} FROM ${ACCESS_TOKENS_TABLE}
-          WHERE account_id = ? AND COALESCE(ended_at, expires_at) > ? ORDER BY created_at DESC, rowid DESC`,
-        accountId,
-        now - LISTED_MS,
-      )
-      .toArray();
     const projects = this.memberProjects(accountId);
     return {
       enabled,
@@ -182,8 +181,25 @@ export class TokenStore {
       apiAddress,
       mcpAddress,
       projects: projects.map(projectOf),
-      tokens: rows.map((row) => this.entryOf(row, projects, now)),
+      tokens: this.listed(accountId, now, projects),
     };
+  }
+
+  /**
+   * The account's tokens as a list shows them at `now`, newest first, each until 30 days after its end: for the
+   * person's own list and for an administrator's detail of them. `mine` are the account's projects. Synchronous
+   * and read-only.
+   */
+  listed(accountId: string, now: number, mine: readonly ProjectRow[] = this.memberProjects(accountId)): AccessTokenEntry[] {
+    return this.sql
+      .exec<TokenRow>(
+        `SELECT ${ROW_COLUMNS} FROM ${ACCESS_TOKENS_TABLE}
+          WHERE account_id = ? AND COALESCE(ended_at, expires_at) > ? ORDER BY created_at DESC, rowid DESC`,
+        accountId,
+        now - LISTED_MS,
+      )
+      .toArray()
+      .map((row) => this.entryOf(row, mine, now));
   }
 
   /**
@@ -195,7 +211,7 @@ export class TokenStore {
     const { enabled, maxDays } = this.agentAccess.group();
     if (!enabled) throw new OperationRefusal("agent_access_off");
     const { active } = this.sql
-      .exec<{ active: number }>(`SELECT COUNT(*) AS active FROM ${ACCESS_TOKENS_TABLE} WHERE account_id = ? AND ended_at IS NULL AND expires_at > ?`, accountId, now)
+      .exec<{ active: number }>(`SELECT COUNT(*) AS active FROM ${ACCESS_TOKENS_TABLE} WHERE account_id = ? AND ${activeTokenCondition(ACCESS_TOKENS_TABLE)}`, accountId, now)
       .one();
     if (active >= ACCESS_TOKENS_ACTIVE_MAX) throw new OperationRefusal("token_limit");
     if (!Number.isInteger(days) || days < ACCESS_TOKEN_DAYS_MIN || days > maxDays) return { refused: "token_expiry", maxDays };
@@ -285,16 +301,31 @@ export class TokenStore {
   }
 
   /**
-   * Ends one of the actor's own tokens at `now`, whether or not agent access is on. Refuses
-   * `access_token_not_found` for an unknown id and another account's alike. One recorded as ended is answered as it
-   * is, writing nothing; any other ends as `end` says. Synchronous: call it in the operation's deciding step, after
-   * the gate admitted `actor`.
+   * Ends one of the actor's own tokens at `now`, as `endOne` says. Synchronous: call it in the operation's deciding
+   * step, after the gate admitted `actor`.
    */
   revoke(tokenId: string, actor: Actor, now: number): AccessTokenAnswered {
+    return this.endOne(tokenId, actor.accountId, "owner", actor, now);
+  }
+
+  /**
+   * Ends one of `accountId`'s tokens at `now` by an administrator, their own included, as `endOne` says (build 4b).
+   * Synchronous: call it in the operation's deciding step, after the gate admitted `actor` and the account was found.
+   */
+  revokeFor(accountId: string, tokenId: string, actor: Actor, now: number): AccessTokenAnswered {
+    return this.endOne(tokenId, accountId, "administrator", actor, now);
+  }
+
+  /**
+   * Finds a token of `accountId`, ends it for `reason` and answers its entry, whether or not agent access is on.
+   * Refuses `access_token_not_found` for an unknown id and another account's alike. One recorded as ended is
+   * answered as it is, writing nothing, also when no list shows it any longer; any other ends as `end` says.
+   */
+  private endOne(tokenId: string, accountId: string, reason: AccessTokenRevokedReason, actor: Actor, now: number): AccessTokenAnswered {
     const find = () =>
-      this.sql.exec<TokenRow>(`SELECT ${ROW_COLUMNS} FROM ${ACCESS_TOKENS_TABLE} WHERE id = ? AND account_id = ?`, tokenId, actor.accountId).toArray()[0];
+      this.sql.exec<TokenRow>(`SELECT ${ROW_COLUMNS} FROM ${ACCESS_TOKENS_TABLE} WHERE id = ? AND account_id = ?`, tokenId, accountId).toArray()[0];
     if (!find()) throw new OperationRefusal("access_token_not_found");
-    this.end({ tokenId }, "owner", this.acting(actor), now);
+    this.end({ tokenId }, reason, this.acting(actor), now);
     const row = find()!;
     return { entry: this.entryOf(row, this.memberProjects(row.account_id), now) };
   }

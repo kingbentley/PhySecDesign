@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { accountIdField } from "./accounts";
 import { isShowableName, projectIdField } from "./projects";
 import { trimmedText } from "./setup";
 import { signInPasswordField } from "./signin";
@@ -7,11 +6,14 @@ import { signInPasswordField } from "./signin";
 // Personal access tokens' values and rules (story 1.19), written once for the pages and the server
 // (standing rule 6). Each build adds what it uses: build 2 the bounds of a token's lifetime and the
 // agent-access setting where nothing is saved; build 3 a token's form, what Create accepts (D-16), and
-// what the list, Create and Revoke answer. It imports neither `settings.ts` nor `routes.ts`, which
-// may import it.
+// what the list, Create and Revoke answer. It imports none of `accounts.ts`, `settings.ts` and `routes.ts`,
+// which may import it.
 //
 // A reply is checked after its work is committed, so no bound in one refuses what the store can answer:
 // a name by the activity log's wider bound, a list by none.
+
+/** An account's identifier, as the session read answers it (story 1.6's `accountIdField`); `accounts.ts` imports this file. */
+const tokenAccountField = z.string().min(1).max(100);
 
 /** The shortest and longest lifetime an installation may allow a token, in whole days (D-17, CG-03). */
 export const ACCESS_TOKEN_DAYS_MIN = 1;
@@ -52,18 +54,24 @@ export type AccessTokenRevokedReason = (typeof ACCESS_TOKEN_REVOKED_REASONS)[num
 
 export const ACCESS_TOKEN_NAME_MAX = 80;
 /**
- * What a token's name may not hold (D-16, and the ruling on build 3's question 1): a double quote, straight or curly,
- * with which a name could end its own quotation in Activity; and a hidden character, any of Unicode's format
- * characters (category Cf), with which two names could look the same or a name disguise an entry. Those that
- * change the direction of text are among them, and so is the joiner inside some emoji.
+ * What a token's name may not hold (D-16, and the rulings on build 3's and build 4's first questions). A double quote,
+ * straight or curly, or a mark drawn like one, with which a name could seem to end its own quotation in Activity.
+ * Single quotes, apostrophes, guillemets and combining marks are not among them.
  */
-const REFUSED_IN_NAME = /["\u201C\u201D\p{Cf}]/u;
+const DOUBLE_QUOTE_LIKE = /["\u201C-\u201F\u2033\u2034\u2036\u2037\u2057\u02BA\u02DD\u02EE\u02F5\u02F6\u05F4\u275D\u275E\u2760\u2E42\u3003\u301D-\u301F\uFF02\u{1F676}-\u{1F678}]/u;
+/**
+ * And a hidden or blank character, with which two names could look the same or a name disguise an entry: any of
+ * Unicode's format characters (category Cf; those that change the direction of text are among them, and so is the
+ * joiner inside some emoji); any other that Unicode says to ignore where it is not supported, but for U+FE0F, which
+ * many emoji need; the blank braille pattern; and any white space but the space.
+ */
+const HIDDEN_OR_BLANK = /[\p{Cf}\u2800]|(?!\uFE0F)\p{Default_Ignorable_Code_Point}|(?! )\p{White_Space}/u;
 
 /**
  * A token's name (D-16): 1 to 80 characters after trimming, by a project name's rules, without double quotes or
- * hidden characters. Asked when a token is made: a name already stored is not asked again.
+ * hidden characters, as above. Asked when a token is made: a name already stored is not asked again.
  */
-export const accessTokenNameField = trimmedText(ACCESS_TOKEN_NAME_MAX).refine((name) => isShowableName(name) && !REFUSED_IN_NAME.test(name));
+export const accessTokenNameField = trimmedText(ACCESS_TOKEN_NAME_MAX).refine((name) => isShowableName(name) && !DOUBLE_QUOTE_LIKE.test(name) && !HIDDEN_OR_BLANK.test(name));
 
 /** The greatest length of a token's name in a reply: the activity log's bound (`ACTIVITY_NAME_MAX`), so 80 characters of any kind fit however they are counted. */
 export const ACCESS_TOKEN_NAME_BOUND = 200;
@@ -86,7 +94,7 @@ export const accessTokenDaysField = z.number();
 /** Creating a token (D-2, D-16): the page's account, the name, the kind, the projects, the days until it expires and the current password. */
 export const accessTokenCreateInput = z
   .object({
-    accountId: accountIdField,
+    accountId: tokenAccountField,
     name: accessTokenNameField,
     kind: z.enum(ACCESS_TOKEN_KINDS),
     projects: accessTokenProjectsField,
@@ -99,7 +107,7 @@ export const accessTokenCreateInput = z
 export const accessTokenIdField = z.string().min(1).max(100);
 
 /** Revoking one's own token: the page's account and the token's identifier. */
-export const accessTokenRevokeInput = z.object({ accountId: accountIdField, tokenId: accessTokenIdField }).strict();
+export const accessTokenRevokeInput = z.object({ accountId: tokenAccountField, tokenId: accessTokenIdField }).strict();
 
 /** A project a token may be limited to, or is. */
 export const accessTokenProject = z.object({ id: projectIdField, name: z.string().max(ACCESS_TOKEN_PROJECT_NAME_BOUND) }).strict();

@@ -157,6 +157,8 @@ describe("the accounts read (story 1.9, D-4)", { timeout: 120_000 }, () => {
       twoStepRequiredEffective: false,
       lastSignedInAt: expect.any(String),
       projectCount: 0,
+      // Story 1.19 (build 4b).
+      activeTokens: 0,
     });
     expect(listed.find((entry) => entry.email === "eve@acme.test")).toMatchObject({ id: made[1]!.accountId, role: "standard", active: false, version: 1 });
     // Zoe's rename raised the version (D-3).
@@ -164,6 +166,8 @@ describe("the accounts read (story 1.9, D-4)", { timeout: 120_000 }, () => {
     for (const entry of listed) {
       expect(Object.keys(entry).sort()).toEqual([
         "active",
+        // Story 1.19 (build 4b).
+        "activeTokens",
         "email",
         "id",
         "lastSignedInAt",

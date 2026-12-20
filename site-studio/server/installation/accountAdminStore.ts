@@ -14,7 +14,8 @@ import type { SettingsStore } from "./settingsStore";
 import { twoStepRequiredSql } from "./twoStepRule";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
 import type { ActivityAppend, ActivityLog } from "./activityLog";
-import type { TokenStore } from "./tokenStore";
+import type { AgentAccessStore } from "./agentAccessStore";
+import { ACCESS_TOKENS_TABLE, activeTokenCondition, type AccessTokenAnswered, type TokenStore } from "./tokenStore";
 
 // Account administration in the installation object (story 1.9, D-3, D-4, D-5, D-6). It reads and
 // writes the `users` table (setupStore.ts) and keeps no table of its own.
@@ -123,7 +124,12 @@ import type { TokenStore } from "./tokenStore";
 //   or active state) returns before any write and writes no entry. `changeRole` checks the same role
 //   explicitly, before any write.
 // - Story 1.19 (build 4; D-3, CG-27): a deactivation also ends every access token of the account, in its step and
-//   after its own entry, the administrator acting. A reactivation brings none back. No other change here ends one.
+//   after its own entry, the administrator acting. A reactivation brings none back.
+// - Story 1.19 (build 4b; D-18): `revokeToken` ends one access token of an account, the administrator's own included,
+//   taking no version: `account_not_found`, then the token store's `access_token_not_found`. No other change here
+//   ends one. The Users read and the detail count each account's active tokens at the deciding time, outside the
+//   limit as the project counts are; the detail also lists them and says whether agent access is on. Unlike the
+//   changes of story 1.14 (above), the entry is the token store's.
 //
 // No refusal carries a value; nothing here logs.
 
@@ -153,6 +159,7 @@ type UsersReadRow = AccountRow & {
   two_step_required_effective: number;
   two_step: number;
   project_count: number;
+  active_tokens: number;
 };
 
 /**
@@ -161,13 +168,16 @@ type UsersReadRow = AccountRow & {
  * Story 1.12 (D-17): only memberships of projects that still exist are counted, as the detail's join does.
  * Story 1.16 (D-1, D-3): whether the account is required in effect, by its flag or the installation's
  * setting, from the rule's fragment.
+ * Story 1.19 (build 4b): the account's active access tokens. Its one binding is the deciding time, and comes before
+ * any of the statement's own.
  */
 const USERS_READ_COLUMNS = `u.id AS id, u.name AS name, u.email AS email, u.role AS role, u.active AS active, u.version AS version,
        u.last_signed_in_at AS last_signed_in_at, u.two_step_required AS two_step_required,
        ${twoStepRequiredSql("u")} AS two_step_required_effective,
        EXISTS (SELECT 1 FROM ${TWO_STEP_TABLE} t WHERE t.account_id = u.id) AS two_step,
        (SELECT COUNT(*) FROM ${PROJECT_MEMBERS_TABLE} m WHERE m.account_id = u.id AND m.role IS NOT NULL
-          AND EXISTS (SELECT 1 FROM ${PROJECTS_TABLE} p WHERE p.id = m.project_id)) AS project_count`;
+          AND EXISTS (SELECT 1 FROM ${PROJECTS_TABLE} p WHERE p.id = m.project_id)) AS project_count,
+       (SELECT COUNT(*) FROM ${ACCESS_TOKENS_TABLE} a WHERE a.account_id = u.id AND ${activeTokenCondition("a")}) AS active_tokens`;
 
 function usersReadEntryOf(row: UsersReadRow): UsersReadEntry {
   return {
@@ -177,6 +187,7 @@ function usersReadEntryOf(row: UsersReadRow): UsersReadEntry {
     twoStepRequiredEffective: row.two_step_required_effective === 1,
     lastSignedInAt: row.last_signed_in_at === null ? null : new Date(row.last_signed_in_at).toISOString(),
     projectCount: row.project_count,
+    activeTokens: row.active_tokens,
   };
 }
 
@@ -191,6 +202,8 @@ export class AccountAdminStore {
     /** The installation's settings (story 1.16, D-3): whether two-step verification is required for everyone, for the reads. */
     private readonly settings: SettingsStore,
     private readonly tokens: TokenStore,
+    /** The agent-access setting (story 1.19, build 4b), for the detail. */
+    private readonly agentAccess: AgentAccessStore,
   ) {}
 
   private get sql(): SqlStorage {
@@ -210,6 +223,7 @@ export class AccountAdminStore {
         `SELECT ${USERS_READ_COLUMNS}
            FROM (SELECT ${ENTRY_COLUMNS}, last_signed_in_at, two_step_required FROM ${USERS_TABLE} ORDER BY name COLLATE NOCASE, email LIMIT ?) u
            ORDER BY u.name COLLATE NOCASE, u.email`,
+        now,
         USERS_READ_LIMIT + 1,
       )
       .toArray();
@@ -238,11 +252,12 @@ export class AccountAdminStore {
 
   /**
    * One account as the Users read gives it, with each project it is a member of with a role and that
-   * role, sorted as the project list is (story 1.10, D-2), and its live reset link at `now`, or null
-   * (story 1.11, D-19). Refuses `account_not_found` for an unknown account. Synchronous and read-only.
+   * role, sorted as the project list is (story 1.10, D-2), its live reset link at `now`, or null
+   * (story 1.11, D-19), its access tokens as its own list has them at `now`, and whether agent access is on
+   * (story 1.19). Refuses `account_not_found` for an unknown account. Synchronous and read-only.
    */
   detail(userId: string, now: number): AccountDetailReply {
-    const row = this.sql.exec<UsersReadRow>(`SELECT ${USERS_READ_COLUMNS} FROM ${USERS_TABLE} u WHERE u.id = ?`, userId).toArray()[0];
+    const row = this.sql.exec<UsersReadRow>(`SELECT ${USERS_READ_COLUMNS} FROM ${USERS_TABLE} u WHERE u.id = ?`, now, userId).toArray()[0];
     if (!row) throw new OperationRefusal("account_not_found");
     const projects = this.sql
       .exec<{ id: string; name: string; created_at: number; role: MembershipRole }>(
@@ -257,6 +272,8 @@ export class AccountAdminStore {
       projects: sortProjects(projects).map((project) => ({ id: project.id, name: project.name, role: project.role })),
       resetLink: this.resetLinks.liveLinkOf(userId, now),
       requireTwoStepForEveryone: this.settings.requireTwoStep(),
+      accessTokens: this.tokens.listed(userId, now),
+      agentAccessEnabled: this.agentAccess.group().enabled,
     };
   }
 
@@ -512,6 +529,17 @@ export class AccountAdminStore {
     this.sql.exec(`UPDATE ${USERS_TABLE} SET two_step_required = ?, version = version + 1 WHERE id = ?`, value, userId);
     this.record({ kind: required ? "two_step_required" : "two_step_not_required", subject: subjectOf(current), detail: {} }, actor, now);
     return this.detail(userId, now);
+  }
+
+  /**
+   * Ends `userId`'s access token `tokenId` for `actor`, the gate's actor, at `now` (story 1.19, build 4b), taking no
+   * version; answers its entry. Refuses, writing nothing, `account_not_found`, then `access_token_not_found` for a
+   * token that is not that person's. One already ended succeeds, writing nothing. The token store ends it and
+   * writes its entry. Synchronous: call it in the operation's deciding step, after the gate admitted it.
+   */
+  revokeToken(userId: string, tokenId: string, actor: Actor, now: number): AccessTokenAnswered {
+    if (!this.row(userId)) throw new OperationRefusal("account_not_found");
+    return this.tokens.revokeFor(userId, tokenId, actor, now);
   }
 
   /**

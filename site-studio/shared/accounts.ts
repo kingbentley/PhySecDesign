@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { accessTokenEntry, accessTokenIdField } from "./accessTokens";
 import { memberRole, projectIdField } from "./projects";
 import { emailField, personNameField } from "./setup";
 
@@ -32,6 +33,10 @@ import { emailField, personNameField } from "./setup";
 // required in effect by the account's flag or the installation's setting "require two-step
 // verification for everyone"; each live invitation adds it (the setting's value); the Users read and
 // the detail add `requireTwoStepForEveryone`. `twoStepRequired` keeps its meaning: the account's own flag.
+//
+// Story 1.19 (build 4b, D-18): each entry of the Users read and the detail adds `activeTokens`; the detail adds
+// the person's access tokens, as their own list shows them, and whether agent access is on; and an administrator
+// may end one of them. Never a token or its hash.
 
 /** An account's identifier, as the session read answers it (story 1.6's field; `shared/routes.ts` re-exports it). */
 export const accountIdField = z.string().min(1).max(100);
@@ -57,8 +62,8 @@ export const USERS_READ_LIMIT = 2000;
 /**
  * One account as the Users read and the detail answer it (story 1.10, D-2): the bare entry, whether
  * two-step verification is on, whether an administrator requires it (story 1.11, D-19), the last
- * sign-in (UTC, ISO 8601; null before the first, D-3) and the number of projects it is a member of
- * with a role.
+ * sign-in (UTC, ISO 8601; null before the first, D-3), the number of projects it is a member of
+ * with a role, and the number of its active access tokens (story 1.19).
  */
 export const usersReadEntry = accountEntry
   .extend({
@@ -68,6 +73,8 @@ export const usersReadEntry = accountEntry
     twoStepRequiredEffective: z.boolean(),
     lastSignedInAt: z.iso.datetime().nullable(),
     projectCount: z.number().int().min(0),
+    // Story 1.19 (build 4b): its access tokens that are neither ended nor past their expiry, whether or not agent access is on.
+    activeTokens: z.number().int().min(0),
   })
   .strict();
 
@@ -146,7 +153,8 @@ export const accountDetailProject = z.object({ id: projectIdField, name: z.strin
 
 /**
  * The detail read's reply: the Users read's entry with each project the account is a member of, sorted
- * by name (story 1.7's collator), and the account's unused reset link, or null (story 1.11, D-19).
+ * by name (story 1.7's collator), the account's unused reset link, or null (story 1.11, D-19), and its
+ * access tokens (story 1.19).
  */
 export const accountDetailReply = usersReadEntry
   .extend({
@@ -154,6 +162,10 @@ export const accountDetailReply = usersReadEntry
     resetLink: accountResetLinkEntry.nullable(),
     // Story 1.16 (D-3, D-10): whether two-step verification is required for everyone, for the detail's Settings note.
     requireTwoStepForEveryone: z.boolean(),
+    // Story 1.19 (build 4b): the person's tokens as their own list has them, newest first, ended ones for 30 days;
+    // and whether agent access is on, since none of them works while it is off.
+    accessTokens: z.array(accessTokenEntry),
+    agentAccessEnabled: z.boolean(),
   })
   .strict();
 
@@ -194,6 +206,9 @@ export const accountTwoStepResetInput = z.object({ accountId: accountIdField, us
 export const accountTwoStepRequireInput = z
   .object({ accountId: accountIdField, userId: accountIdField, required: z.boolean(), version: accountVersionField })
   .strict();
+
+/** Ending one of an account's access tokens (story 1.19, build 4b): the page's account, the person and the token's id; no version. */
+export const accountTokenRevokeInput = z.object({ accountId: accountIdField, userId: accountIdField, tokenId: accessTokenIdField }).strict();
 
 export type AccountEntry = z.infer<typeof accountEntry>;
 export type AccountsReply = z.infer<typeof accountsReply>;

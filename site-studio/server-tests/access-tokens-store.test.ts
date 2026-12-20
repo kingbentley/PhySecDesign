@@ -387,6 +387,44 @@ describe("the shared rules (D-16)", () => {
     for (const name of ["Dana's laptop", "Claude-on-site", "Claude (laptop) [2]", "Zo\u00eb \u00c5ngstr\u00f6m", "Robot \u{1F916}", "Heart \u2764\ufe0f", "\u2018Claude\u2019"]) expect(ok(name), name).toBe(true);
   });
 
+  it("A mark that looks like a double quote, and a blank character that is not a format character, is refused wherever it stands; emoji, accents, other scripts and single quotes pass", () => {
+    const ok = (name: string) => accessTokenNameField.safeParse(name).success;
+    const at = (code: number) => {
+      const character = String.fromCodePoint(code);
+      return [`${character}ab`, `a${character}b`, `ab${character}`].map(ok);
+    };
+    const quotes = [0x201e, 0x201f, 0x2033, 0x2036, 0x02ba, 0x02dd, 0x02ee, 0x05f4, 0x3003, 0x301d, 0x301e, 0x301f, 0xff02];
+    const drawnAlike = [0x02f5, 0x02f6, 0x2034, 0x2037, 0x2057, 0x275d, 0x275e, 0x2760, 0x2e42, 0x1f676, 0x1f677, 0x1f678];
+    // Every one but U+FE0F, here by examples: Hangul fillers, the grapheme joiner, variation selectors, and U+2800.
+    const blanks = [0x034f, 0x115f, 0x1160, 0x17b4, 0x17b5, 0x180b, 0x180f, 0x2065, 0x3164, 0xfe00, 0xfe0e, 0xffa0, 0xe0100, 0xe01ef, 0xe0fff, 0x2800];
+    for (const code of [...quotes, ...drawnAlike, ...blanks]) expect(at(code), code.toString(16)).toEqual([false, false, false]);
+    // White space is taken off at either end, and refused inside unless it is the space itself.
+    for (const code of [0x00a0, 0x1680, 0x2000, 0x2003, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000]) {
+      const character = String.fromCodePoint(code);
+      expect(ok(`a${character}b`), code.toString(16)).toBe(false);
+      for (const name of [`${character}ab`, `ab${character}`]) expect(accessTokenNameField.parse(name) === "ab", code.toString(16)).toBe(true);
+    }
+    const passing = [
+      "Claude on my laptop",
+      "Heart \u2764\ufe0f",
+      "\u2764\ufe0f Heart",
+      "Two \u2764\ufe0f hearts",
+      "Dana's",
+      "Dana\u2019s",
+      "\u201aDana\u2018",
+      "Zo\u00eb",
+      "x\u030b y\u030e",
+      "\u00abClaude\u00bb",
+      "\u041a\u043b\u043e\u0434",
+      "\u30af\u30ed\u30fc\u30c9",
+      "\u05e7\u05dc\u05d5\u05d3",
+      "\u0643\u0644\u0648\u062f",
+      "\ud55c\uad6d\uc5b4",
+      "\u0915\u094d\u0932\u0949\u0921",
+    ];
+    for (const name of passing) expect(ok(name), name).toBe(true);
+  });
+
   it("The refusals are wording.md's; the expiry's message states the maximum, the table's own the highest there is", () => {
     expect(tokenExpiryMessage(30)).toBe("Enter a whole number of days from 1 to 30. No token was created.");
     expect(REFUSALS.token_expiry).toEqual({ status: 400, message: tokenExpiryMessage(ACCESS_TOKEN_DAYS_MAX) });

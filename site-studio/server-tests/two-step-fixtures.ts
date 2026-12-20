@@ -40,8 +40,9 @@ export function newDeploymentKey(): string {
 }
 
 /**
- * Fixture inputs for the access-token operations (story 1.19, build 3), for the same sweeps, run while agent access
- * is on. Each makes what its operation needs first, and throws when that is refused, so each operation succeeds.
+ * Fixture inputs for the access-token operations (story 1.19, builds 3 and 4b), for the same sweeps, run while agent
+ * access is on and the account is an administrator. Each makes what its operation needs first, and throws when that
+ * is refused, so each operation succeeds.
  */
 export function accessTokenFixtures(call: Call, cookies: () => Record<string, string>, accountId: () => string) {
   const gate = (route: string) => gateInputFor(route, cookies(), { account: accountId() });
@@ -55,12 +56,17 @@ export function accessTokenFixtures(call: Call, cookies: () => Record<string, st
     const { ticket } = checked as { ticket: string };
     return { gate: gate("accessTokenCreate"), ticket, outcome: "success", hash: randomHex(32), name: "Sweep", kind: "read", projects: "all", expiresInDays: 1 };
   };
+  const madeToken = async () => ((await required("createAccessToken", await completion())) as { entry: { id: string } }).entry.id;
   return {
     accessTokens: async () => ({ gate: gateInputFor("accessTokens", cookies()) }),
     createAccessToken: completion,
     revokeAccessToken: async () => {
-      const made = (await required("createAccessToken", await completion())) as { entry: { id: string } };
-      return { gate: gate("accessTokenRevoke"), tokenId: made.entry.id };
+      const tokenId = await madeToken();
+      return { gate: gate("accessTokenRevoke"), tokenId };
+    },
+    revokeAccountToken: async () => {
+      const tokenId = await madeToken();
+      return { gate: gate("accountTokenRevoke"), userId: accountId(), tokenId };
     },
   };
 }
