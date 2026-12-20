@@ -230,13 +230,31 @@ export const REFUSALS = {
   // A password change whose current password was wrong, or whose ticket is missing, used, expired,
   // of another purpose or of another account (story 1.6, D-5); the counts are left raised.
   account_password_wrong: { status: 403, message: "That password is not correct." },
-  // Personal access tokens (story 1.19, build 3; its wording.md): making one while agent access is off, with
+  // Personal access tokens (story 1.19; its wording.md). Build 3: making one while agent access is off, with
   // ten active, or for days the installation does not allow, in that order and before the password is counted;
   // and revoking one the account does not have. The text of `token_expiry` here is for the highest maximum.
   agent_access_off: { status: 403, message: "Agent access is off on this installation. An administrator can turn it on in Settings." },
   token_limit: { status: 409, message: "You have 10 active tokens, the most allowed. Revoke one first. No token was created." },
   token_expiry: { status: 400, message: tokenExpiryMessage(365) },
   access_token_not_found: { status: 404, message: "There is no such access token." },
+  // Turning agent access on (build 5): the public address is `http:` on anything but a loopback host. Writes
+  // nothing; turning it off, and the lifetime while it is on, are never refused for this.
+  agent_access_needs_https: {
+    status: 409,
+    message: "Agent access needs a public address that starts with https://. Change the public address first. Nothing was changed.",
+  },
+  // A request with an access token (build 5; D-7 gives their order). In its query string, on any server address;
+  // beside a session cookie; unknown, malformed, expired, revoked or of an account that is not active, all one
+  // refusal; on a route for people; and a read-only one on a change. `agent_access_off` above is asked first of
+  // what a token may do, and `two_step_setup_required`, `project_not_found` and `access_changed` apply to it too.
+  token_in_address: {
+    status: 400,
+    message: "An access token was sent in the address. Send it in the Authorization header only, and revoke this one: addresses may be kept in logs.",
+  },
+  session_and_token: { status: 400, message: "This request carries both a signed-in session and an access token. Send only one of them." },
+  token_not_accepted: { status: 401, message: "This access token is not accepted." },
+  needs_a_person: { status: 403, message: "This needs a person. The token's owner can do it in Site Survey Design." },
+  token_read_only: { status: 403, message: "This access token can only read. Nothing was changed." },
   // The deployment key (story 1.5, D-14, D-15): no key and nothing encrypted, or a key that does
   // not match the fingerprint stored with the first encrypted value (or none once one is stored).
   deployment_key_missing: {

@@ -850,6 +850,8 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       "adminRecoveryInfo",
       "adminRecoveryUse",
       "admit",
+      // Story 1.19, build 5: the first decision on an access token's request, which writes its last use.
+      "admitToken",
       // Story 1.17, spec 5: "Forgot password".
       "askPasswordReset",
       "cancelInvitation",
@@ -1256,7 +1258,7 @@ describe("the sessions table (CAP-3, CAP-11, CA-47)", () => {
       const result = await call(operation, input);
       if ((await members()) !== membersBefore) changedMembers.push(operation);
       if (["resetLinkInfo", "useResetLink", "adminRecoveryAttempt", "adminRecoveryInfo", "adminRecoveryUse"].includes(operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
-      if (operation === "admit" || Object.hasOwn(MEMBERSHIP_ROUTES, operation) || Object.hasOwn(ACCOUNT_ADMIN_ROUTES, operation) || Object.hasOwn(TOKEN_ROUTES, operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
+      if (operation === "admit" || operation === "admitToken" || Object.hasOwn(MEMBERSHIP_ROUTES, operation) || Object.hasOwn(ACCOUNT_ADMIN_ROUTES, operation) || Object.hasOwn(TOKEN_ROUTES, operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       // Each project operation must succeed, so its success is what the tables are compared against.
       if (["createProject", "listProjects", "projectRecord", "listAllProjects"].includes(operation)) expect(result.ok, `${operation}: ${result.ok ? "" : result.body.error.code}`).toBe(true);
       if ((await projects()) !== projectsBefore) changedProjects.push(operation);

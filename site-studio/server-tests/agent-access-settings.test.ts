@@ -167,7 +167,8 @@ describe("the read", { timeout: 120_000 }, () => {
     await exec(admin.installed, `UPDATE ${SETTINGS_TABLE} SET public_address = 'http://intranet.example.test' WHERE id = 1`);
     const addresses = { apiAddress: "http://intranet.example.test/api/v1/", mcpAddress: null };
     expect((await read(admin)).agentAccess).toEqual({ ...NEW, ...addresses });
-    expect((await saveOk(admin, { version: 1, enabled: true, maxDays: 365 })).agentAccess).toEqual({ version: 2, enabled: true, maxDays: 365, ...addresses });
+    // Off, since such an address is refused for turning it on (build 5).
+    expect((await saveOk(admin, { version: 1, enabled: false, maxDays: 30 })).agentAccess).toEqual({ version: 2, enabled: false, maxDays: 30, ...addresses });
   });
 
   it("A new public address saved through its own route is in the next read, in the same object", async () => {
@@ -313,6 +314,40 @@ describe("the save", { timeout: 120_000 }, () => {
     expect(await lastUsedAt(admin)).toBe(earlier);
     await saveOk(admin, { version: 1, enabled: true, maxDays: 365 });
     expect(await lastUsedAt(admin)).toBeGreaterThan(earlier);
+  });
+});
+
+describe("the public address (build 5; the ruling on build 2's question 2)", { timeout: 120_000 }, () => {
+  const address = (installed: Installed, value: string) => exec(installed, `UPDATE ${SETTINGS_TABLE} SET public_address = ? WHERE id = 1`, value);
+
+  it("Turning it on is refused agent_access_needs_https on an http: address, with or without a change of the days, nothing written; after the version check", async () => {
+    const admin = await gateAdministrator("agent-access:http");
+    await address(admin.installed, "http://intranet.example.test");
+    await writesNothing(admin.installed, async () => {
+      expect(await save(admin, { version: 1, enabled: true, maxDays: 365 }), "on").toEqual(refusedAs("agent_access_needs_https"));
+      expect(await save(admin, { version: 1, enabled: true, maxDays: 30 }), "on, and the days").toEqual(refusedAs("agent_access_needs_https"));
+      expect(await save(admin, { version: 2, enabled: true, maxDays: 365 }), "a stale version").toEqual(refusedAs("settings_changed"));
+    });
+    const response = await post(admin.installed.env, PATH, { accountId: admin.accountId, version: 1, enabled: true, maxDays: 365 }, { cookies: admin.cookies });
+    expect((await refusalOf(response, [])).message).toBe("Agent access needs a public address that starts with https://. Change the public address first. Nothing was changed.");
+  });
+
+  it("An https: address, and http: on this machine: turned on", async () => {
+    for (const [index, value] of ["https://survey.example.test", "http://localhost:8787", "http://127.0.0.1:8787", "http://[::1]:8080"].entries()) {
+      const admin = await gateAdministrator(`agent-access:strict-${index}`);
+      await address(admin.installed, value);
+      expect((await saveOk(admin, { version: 1, enabled: true, maxDays: 365 })).agentAccess.enabled, value).toBe(true);
+    }
+  });
+
+  it("On an http: address, the days while it is off, the days while it is on already, and turning it off are not refused", async () => {
+    const admin = await gateAdministrator("agent-access:http-others");
+    await saveOk(admin, { version: 1, enabled: true, maxDays: 365 });
+    await address(admin.installed, "http://intranet.example.test");
+    expect((await saveOk(admin, { version: 2, enabled: true, maxDays: 30 })).agentAccess).toMatchObject({ enabled: true, maxDays: 30 });
+    expect((await saveOk(admin, { version: 3, enabled: false, maxDays: 30 })).agentAccess).toMatchObject({ enabled: false, maxDays: 30 });
+    expect((await saveOk(admin, { version: 4, enabled: false, maxDays: 60 })).agentAccess).toMatchObject({ enabled: false, maxDays: 60 });
+    expect(await save(admin, { version: 5, enabled: true, maxDays: 60 })).toEqual(refusedAs("agent_access_needs_https"));
   });
 });
 

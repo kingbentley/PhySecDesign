@@ -4,11 +4,15 @@ import type { MembershipRole } from "../../shared/projects";
 import { projectIdField } from "../../shared/projects";
 import { isGatedClass, type GatedClass, type RouteId } from "../../shared/routes";
 import { servedRoute } from "../../shared/testRoutes";
+import { accessTokenHashesEqual } from "../auth/accessToken";
+import { TOKEN_HASH_PATTERN } from "../auth/session";
 import { OperationRefusal } from "../objects/ObjectBase";
+import type { AgentAccessStore } from "./agentAccessStore";
 import type { MembershipStore } from "./membershipStore";
 import { PROJECTS_TABLE } from "./projectStore";
 import type { SettingsStore } from "./settingsStore";
 import { USERS_TABLE } from "./setupStore";
+import type { PresentedToken, TokenStore } from "./tokenStore";
 import { TWO_STEP_RULE_TWO_STEP_TABLE, twoStepOwedSql } from "./twoStepRule";
 import {
   accountIdField,
@@ -23,14 +27,16 @@ import {
 
 // The access gate's object half (story 1.8, D-2, D-3, D-7, D-8, D-9). The Worker half
 // (server/api/gate.ts, called by the router) refuses a route without a class and the reviewer-link
-// and update-secret classes, applies the origin rule and puts the gate input in the handler's
+// and update-secret classes, tells a session's request from an access token's (story 1.19), applies the
+// origin rule to a session's and puts the gate input in the handler's
 // context; a handler passes it unchanged to its object call. Here, inside the calling operation:
 //
 // - `identify(gate)` is the gate's only await: the session cookie's hash.
 // - `decide(caller, decideAt, accepts)` is synchronous. The calling operation reads the deciding
 //   clock once, after its last await, and calls it in the same synchronous step as its own read or
 //   write (inside the same `transactionSync` when it writes; `admit` writes nothing), so nothing
-//   another request does can come between the decision and the work it guards. It refuses, in this order:
+//   another request does can come between the decision and the work it guards. For a session it refuses, in
+//   this order (a token's is below):
 //   1. `internal_error` when the gate input is missing, names a route the operation does not accept
 //      (`accepts`, fixed where the operation is registered), a route that is not gated, or a
 //      project or account whose presence disagrees with the route's declaration (never fail open);
@@ -62,12 +68,31 @@ import {
 // - It answers who acted and with what access (`Admitted`): the actor is the session's account and
 //   its name read in the same step, never a body field (D-8).
 //
-// No membership, role or session is held between requests (D-1): every decision reads them.
+// A request with an access token (story 1.19, D-6, D-7, D-9) is decided here twice, and nothing is remembered in
+// between:
+//
+// - `admitToken(route, hash, at)`, the router's first call, before the request's body is read: every refusal
+//   that needs no project. It also records the token's last use, for a request it admits.
+// - `decide`, in the work's own step as for a session, when the gate input holds a token's hash in place of
+//   cookies: the same refusals again, then the project.
+//
+// Both refuse, in this order (`tokenDecision`): `agent_access_off`, before the token is looked up;
+// `token_not_accepted` for a malformed, unknown, expired or ended token and for one whose owner is not active, all
+// alike; `two_step_setup_required` when the owner owes set-up, by the same rule as a session (`twoStepOwedSql`),
+// with no exception for set-up's routes; `needs_a_person` for a route that is neither a read nor a draft change;
+// `token_read_only` for a read-only token on a draft change. `decide` then refuses `project_not_found`, reading
+// and changing alike, unless the project exists, is one of the token's and has a stored membership with a role for
+// the owner; and `access_changed` for a Viewer on a draft change. An administrator's token is decided by the
+// stored membership alone, like anyone's (CG-10). Unlike a session's, a refused change does not show an agent that
+// a project it was not given exists.
+//
+// No membership, role, session or token is held between requests (D-1): every decision reads them.
 
 /**
  * The gate input (D-2), built by the router from the route's declaration and passed unchanged by the
  * handler: the route's id, the request's session-prefixed cookies, and the values of the declared
- * project field and page binding, each null when the route declares none.
+ * project field and page binding, each null when the route declares none. For a request with an access
+ * token (story 1.19, D-6) also the token's hash, never the token, and then no cookies; absent for a session.
  */
 export const gateInput = z
   .object({
@@ -75,6 +100,7 @@ export const gateInput = z
     cookies: cookiesField,
     project: projectIdField.nullable(),
     account: accountIdField.nullable(),
+    token: z.string().regex(TOKEN_HASH_PATTERN).optional(),
   })
   .strict();
 
@@ -83,30 +109,45 @@ export type GateInput = z.output<typeof gateInput>;
 /** A gate input made optional, for an operation's input: a missing one is refused `internal_error`. */
 export const gateField = gateInput.nullable().optional();
 
-/** Who presented the request, as `identify` found it: the gate input and the session cookie's hash. */
+/** Who presented the request, as `identify` found it: the gate input and the session cookie's hash, null for a token's request. */
 export interface Caller {
   gate: GateInput | null;
   identifier: string;
   tokenHash: string | null;
 }
 
-/** What the gate answers for an admitted request (D-2). */
-export interface Admitted {
-  /** The session's account, its name read in the deciding step, and `via: null` for a person (D-8). */
+/** The session a request presented. */
+export interface PresentedSession {
+  tokenHash: string;
+  identifier: string;
+}
+
+/** What the gate answers for an admitted request (D-2), a session's or a token's (story 1.19). */
+export type Admitted = AdmittedRequest &
+  (
+    | { session: PresentedSession; projects?: undefined }
+    /** A token's: no session, and the projects it may reach, which a list is cut to. */
+    | { session: null; projects: "all" | readonly string[] }
+  );
+
+interface AdmittedRequest {
+  /**
+   * The session's account, its name read in the deciding step, and `via: null` for a person (D-8); for a
+   * token its owner, likewise, and `via` the token's id and name.
+   */
   actor: Actor;
   /** The account's installation role. */
   role: AccountRole;
   /**
    * The effective role in the named project: "editor" for an administrator, the row's role for a
-   * member, null otherwise (and null when the route names no project).
+   * member, null otherwise (and null when the route names no project). For a token the row's role, an
+   * administrator's too.
    */
   membership: MembershipRole | null;
   /** The stored row's role in the named project, null without a row or once removed. */
   membershipRow: MembershipRole | null;
-  /** True for an administrator: a store scopes by this, never by testing the role itself. */
+  /** True for an administrator's session, never for a token: a store scopes by this, never by testing the role itself. */
   seesAllProjects: boolean;
-  /** The presented session. */
-  session: { tokenHash: string; identifier: string };
 }
 
 /**
@@ -122,7 +163,8 @@ export const GATE_TWO_STEP_TABLE = TWO_STEP_RULE_TWO_STEP_TABLE;
  * The routes a session of an account required to use two-step verification and without it may still
  * call (story 1.11, D-16): two-step set-up's own (the state read, the start with its turn-on check,
  * the confirm) and the use ping, which keeps such a session alive on purpose. Every other gated route
- * is refused `two_step_setup_required`. Widening this list is an Ask First item of the story.
+ * is refused `two_step_setup_required`, and every one to such an account's access tokens
+ * (story 1.19, D-4). Widening this list is an Ask First item of the story.
  */
 export const SETUP_ONLY_ROUTES = ["twoStepState", "twoStepStart", "twoStepConfirm", "sessionUse"] as const satisfies readonly RouteId[];
 
@@ -135,6 +177,9 @@ interface SessionAccount {
   /** Owes two-step set-up (story 1.11, D-16; story 1.16, D-1: by its flag or the setting, without a `two_step` row). */
   setupRequired: boolean;
 }
+
+/** A token's owner as the gate reads them. */
+type TokenOwner = Omit<SessionAccount, "id">;
 
 /**
  * Whether an account of `role` may create a project (story 1.15, D-7): an administrator always; a
@@ -156,11 +201,18 @@ export class Gate {
      * The session period its session read uses (D-5) comes through `signIn.idleLimitMs()`.
      */
     private readonly settings: SettingsStore,
+    /** Whether agents may connect (story 1.19, D-15). */
+    private readonly agentAccess: AgentAccessStore,
+    /** The access tokens' table, called late, since its store needs this gate and is built after it. */
+    private readonly tokens: () => Pick<TokenStore, "presented" | "chosenProjects" | "recordUse">,
   ) {}
 
-  /** The gate's only await: the presented session cookie's hash (as `presentedSession` makes it). */
+  /**
+   * The gate's only await: the presented session cookie's hash (as `presentedSession` makes it). With a token no
+   * cookie is looked at.
+   */
   async identify(gate: GateInput | null | undefined): Promise<Caller> {
-    const presented = await this.signIn.presentedSession(gate?.cookies ?? {});
+    const presented = await this.signIn.presentedSession(gate?.token === undefined ? (gate?.cookies ?? {}) : {});
     return { gate: gate ?? null, identifier: presented.identifier, tokenHash: presented.tokenHash };
   }
 
@@ -178,6 +230,11 @@ export class Gate {
     const namesProject = typeof route.projectField === "string";
     const bindsAccount = route.bindsAccount === true;
     if (namesProject !== (gate.project !== null) || bindsAccount !== (gate.account !== null)) throw new OperationRefusal("internal_error");
+    if (gate.token !== undefined) {
+      // One request is a session's or a token's, never both.
+      if (Object.keys(gate.cookies).length > 0) throw new OperationRefusal("internal_error");
+      return this.decideToken(gate.token, gate.project, routeClass, decideAt);
+    }
 
     const account = this.sessionAccount(caller.tokenHash, decideAt);
     if (account === null || caller.tokenHash === null) {
@@ -213,6 +270,79 @@ export class Gate {
       seesAllProjects: isAdministrator,
       session: { tokenHash: caller.tokenHash, identifier: caller.identifier },
     };
+  }
+
+  /**
+   * The presented session of an admitted request, for an operation that works on it. Those are on person-only
+   * routes, which no token is admitted to, so a request without one is a wiring fault: `internal_error`.
+   */
+  sessionOf(admitted: Admitted): PresentedSession {
+    if (admitted.session === null) throw new OperationRefusal("internal_error");
+    return admitted.session;
+  }
+
+  /**
+   * The first decision on a request with an access token (story 1.19, D-6), for a gated route and before its input is
+   * known: every refusal that needs no project, in the order at the top of this file. `hash` is null for a
+   * malformed token. Records the token's last use at `at` when it is admitted, also when the request is then refused
+   * for its input, its project or the owner's role; a request refused here is no use. Synchronous.
+   */
+  admitToken(routeId: string, hash: string | null, at: number): void {
+    const route = servedRoute(routeId);
+    if (!route || !isGatedClass(route.class)) throw new OperationRefusal("internal_error");
+    const { token } = this.tokenDecision(hash, route.class, at);
+    this.tokens().recordUse(token.id, at);
+  }
+
+  /** `decide` for a token (D-9): what `admitToken` decided, again, then the project. */
+  private decideToken(hash: string, projectId: string | null, routeClass: GatedClass, decideAt: number): Admitted {
+    const { token, owner } = this.tokenDecision(hash, routeClass, decideAt);
+    const projects = token.reach === "all" ? "all" : this.tokens().chosenProjects(token.id);
+    let membership: MembershipRole | null = null;
+    if (projectId !== null) {
+      const reached = this.projectExists(projectId) && (projects === "all" || projects.includes(projectId));
+      membership = reached ? (this.memberships.membershipRow(projectId, token.accountId)?.role ?? null) : null;
+      if (membership === null) throw new OperationRefusal("project_not_found");
+      if (routeClass === "draftChange" && membership !== "editor") throw new OperationRefusal("access_changed");
+    }
+    return {
+      actor: { accountId: token.accountId, name: owner.name, via: { tokenId: token.id, tokenName: token.name } },
+      role: owner.role,
+      membership,
+      membershipRow: membership,
+      seesAllProjects: false,
+      session: null,
+      projects,
+    };
+  }
+
+  /**
+   * What both decisions on a token share, in the order at the top of this file. The presented and the stored hash
+   * are compared in constant time, though the row was found by it.
+   */
+  private tokenDecision(hash: string | null, routeClass: GatedClass, at: number): { token: PresentedToken; owner: TokenOwner } {
+    if (!this.agentAccess.group().enabled) throw new OperationRefusal("agent_access_off");
+    const token = hash === null ? null : this.tokens().presented(hash, at);
+    const owner = token === null ? null : this.tokenOwner(token.accountId);
+    if (hash === null || token === null || !accessTokenHashesEqual(token.hash, hash) || owner === null || !owner.active) {
+      throw new OperationRefusal("token_not_accepted");
+    }
+    if (owner.setupRequired) throw new OperationRefusal("two_step_setup_required");
+    if (routeClass !== "read" && routeClass !== "draftChange") throw new OperationRefusal("needs_a_person");
+    if (routeClass === "draftChange" && token.kind !== "draft") throw new OperationRefusal("token_read_only");
+    return { token, owner };
+  }
+
+  /** A token's owner, active or not, by the same two-step rule as `sessionAccount`. */
+  private tokenOwner(accountId: string): TokenOwner | null {
+    const found = this.storage.sql
+      .exec<{ name: string; role: string; active: number; setup_required: number }>(
+        `SELECT u.name AS name, u.role AS role, u.active AS active, ${twoStepOwedSql("u")} AS setup_required FROM ${USERS_TABLE} u WHERE u.id = ?`,
+        accountId,
+      )
+      .toArray()[0];
+    if (!found) return null;
+    return { name: found.name, role: found.role as AccountRole, active: found.active === 1, setupRequired: found.setup_required === 1 };
   }
 
   /**

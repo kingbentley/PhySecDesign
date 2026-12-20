@@ -3,9 +3,11 @@
 // Every source file under server/ is read, except the access gate's two halves
 // (server/installation/gate.ts and server/api/gate.ts), and the sweep fails on:
 // - a gate code (`not_signed_in`, `administrator_only`, `account_changed`, `access_changed`, and from
-//   story 1.11's D-16 `two_step_setup_required`) written as a string in code or read as a property
+//   story 1.11's D-16 `two_step_setup_required`, and from story 1.19's D-7 an access token's
+//   `token_not_accepted`, `needs_a_person` and `token_read_only`) written as a string in code or read as a property
 //   (`REFUSALS.not_signed_in`), which covers every way of refusing with one (`new OperationRefusal(…)`,
-//   `refused(…)`, `refusalResponse(…)`, or a code kept in a variable first);
+//   `refused(…)`, `refusalResponse(…)`, or a code kept in a variable first). `agent_access_off` is left
+//   out: server/installation/tokenStore.ts also refuses with it as a rule of making a token;
 // - a test of an installation role (`=== "administrator"`, `!== "standard"`, `case "administrator"`):
 //   stores scope by the gate's `seesAllProjects` (D-2);
 // - a `liveSessionAccount(` call: only the sign-in store's own session functions find a session
@@ -92,7 +94,7 @@ const RULES = [
   {
     rule: "gate code",
     pattern:
-      /["'`](?:not_signed_in|administrator_only|account_changed|access_changed|two_step_setup_required)["'`]|\.(?:not_signed_in|administrator_only|account_changed|access_changed|two_step_setup_required)\b/g,
+      /["'`](?:not_signed_in|administrator_only|account_changed|access_changed|two_step_setup_required|token_not_accepted|needs_a_person|token_read_only)["'`]|\.(?:not_signed_in|administrator_only|account_changed|access_changed|two_step_setup_required|token_not_accepted|needs_a_person|token_read_only)\b/g,
   },
   {
     rule: "role test",
@@ -107,6 +109,13 @@ const RULES = [
  * method or handler the use is written in; `count` the exact number of uses there.
  */
 export const ALLOWED = [
+  {
+    file: "server/http.ts",
+    within: "refusalBodyResponse",
+    rule: "gate code",
+    count: 1,
+    reason: "Adds the WWW-Authenticate header to the gate's own token_not_accepted refusal as it is sent (story 1.19, D-7); it refuses nothing.",
+  },
   {
     file: "server/api/handlers.ts",
     within: "sessionUse",
@@ -518,6 +527,16 @@ describe("no access check outside the gate (story 1.8, D-13; criterion 2; deferr
       const { unlisted } = sweep(planted(sources, "server/installation/twoStepStore.ts", line));
       assert.equal(unlisted.length, 1, describeUnlisted(unlisted));
       assert.equal(unlisted[0].rule, "gate code");
+    }
+  });
+
+  it("catches a planted refusal of an access token outside the gate, written as a string or read as a property (story 1.19, D-7)", () => {
+    for (const code of ["token_not_accepted", "needs_a_person", "token_read_only"]) {
+      for (const line of [`    throw new OperationRefusal("${code}");`, `    return refused(REFUSALS.${code});`]) {
+        const { unlisted } = sweep(planted(sources, "server/installation/projectStore.ts", line));
+        assert.equal(unlisted.length, 1, `${line.trim()} ${describeUnlisted(unlisted)}`);
+        assert.equal(unlisted[0].rule, "gate code");
+      }
     }
   });
 

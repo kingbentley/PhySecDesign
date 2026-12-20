@@ -4,6 +4,7 @@ import type { RouteId } from "../../shared/routes";
 import { ACTIVITY_SEED_MAX, ACTIVITY_SEED_ON, ACTIVITY_SEED_START_MAX } from "../../shared/activitySeed";
 import { TEST_ROUTES_ON, type TestRouteId } from "../../shared/testRoutes";
 import type { Env } from "../env";
+import { TOKEN_HASH_PATTERN } from "../auth/session";
 import { ObjectBase } from "../objects/ObjectBase";
 import { emailField, personNameField, type SetupState } from "../../shared/setup";
 import { signInEmailField } from "../../shared/signin";
@@ -181,6 +182,15 @@ export const ADMIT_PRODUCTION_ROUTES = ["sessionUse"] as const satisfies readonl
 
 /** `admit`'s input: the gate input the router built, passed unchanged by the handler. */
 export const admitInput = z.object({ gate: gateField }).strict();
+
+/**
+ * `admitToken`'s input (story 1.19, D-6): the SHA-256 of the presented access token, null when it is not shaped as
+ * one, never the token; the gated route's id; and the request's address key, which nothing uses before the limits
+ * of build 7.
+ */
+export const admitTokenInput = z
+  .object({ token: z.string().regex(TOKEN_HASH_PATTERN).nullable(), route: z.string().min(1).max(100), address: addressField })
+  .strict();
 
 /**
  * The membership functions' operations and the one route each accepts (story 1.8, D-2, D-10). The
@@ -568,7 +578,8 @@ export class Installation extends ObjectBase<Env> {
     // (story 1.19, CG-28).
     this.memberships = new MembershipStore(ctx.storage, this.activityLog, (accountId, projectId) => this.tokens.dropProject(accountId, projectId));
     // The gate reads the session period through the settings, in its deciding step (story 1.15, D-5).
-    this.gate = new Gate(ctx.storage, this.signIn, this.memberships, this.settings);
+    // Agent access and the access tokens, whose store is built after it, for a token's requests (story 1.19, build 5).
+    this.gate = new Gate(ctx.storage, this.signIn, this.memberships, this.settings, this.agentAccess, () => this.tokens);
     // After both: invitations read users, settings and sessions, and start sessions (story 1.4); the
     // gate decides who may invite (story 1.8); accepting adds the invited projects' memberships
     // (story 1.10, D-6).
@@ -1433,6 +1444,17 @@ export class Installation extends ObjectBase<Env> {
         const admitted = this.gate.decide(caller, decideAt, [...ADMIT_ROUTES, ...ADMIT_PRODUCTION_ROUTES]);
         if (TEST_ROUTES_ON && caller.gate?.route === "testProjectChange") this.testActors.push(admitted.actor);
         return admitted;
+      },
+    });
+
+    // The first decision on a request with an access token (story 1.19, D-6), before its body is read: every
+    // refusal that needs no project. The gate decides again in the step of the work. It writes the token's last
+    // use, so it is never retried after a bare reset.
+    this.ops.set("admitToken", {
+      run: (raw): { admitted: true } => {
+        const { token, route } = parseOperationInput(admitTokenInput, raw);
+        this.gate.admitToken(route, token, Date.now());
+        return { admitted: true };
       },
     });
 

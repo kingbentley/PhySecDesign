@@ -1,12 +1,18 @@
+import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { viaText } from "../shared/actor";
+import { actorSchema, viaText } from "../shared/actor";
 import { ROUTES } from "../shared/routes";
 import { gateFor } from "../server/api/gate";
+import { randomHex } from "../server/auth/session";
+import { gateInput } from "../server/installation/gate";
+import type { Installation } from "../server/installation/Installation";
+import { gateAccountOn, gateAdministrator, projectCreatedBy } from "./signin-helpers";
 
 // Pull request 19, review round 1 (story 1.8): the gate input reads only the checked input's own
 // properties (finding 4), and the stores write a recorded `via` through one helper that keeps a
 // non-null via when story 1.19 widens the actor's type (finding 3). Review round 2: it reads them
 // through their descriptors, so an own getter answers null and is never invoked.
+// Story 1.19 (build 5): the token's hash in the gate input, and a token's `via` written through a store.
 
 describe("gateFor's field values (PR 19 review round 1, finding 4; round 2)", () => {
   const route = ROUTES.projectMemberAdd;
@@ -47,6 +53,50 @@ describe("gateFor's field values (PR 19 review round 1, finding 4; round 2)", ()
     expect(gateFor(route, cookies, { projectId: 7, accountId: null })).toMatchObject({ project: null, account: null });
     expect(gateFor(route, cookies, null)).toMatchObject({ project: null, account: null });
     expect(gateFor(route, cookies, "projectId")).toMatchObject({ project: null, account: null });
+  });
+});
+
+describe("the token's hash in the gate input (story 1.19, D-6)", () => {
+  it("is there for a token request alone, whose cookies are none; a public route has no gate input", () => {
+    const hash = randomHex(32);
+    const gate = gateFor(ROUTES.project, {}, { id: "p1" }, hash);
+    expect({ ...gate, token: gate?.token === hash }).toEqual({ route: "project", cookies: {}, project: "p1", account: null, token: true });
+    expect(Object.hasOwn(gateFor(ROUTES.project, {}, { id: "p1" })!, "token")).toBe(false);
+    expect(gateFor(ROUTES.session, {}, {}, hash)).toBeNull();
+  });
+
+  it("is taken by the object only in the form of a hash", () => {
+    const gate = { route: "projects", cookies: {}, project: null, account: null };
+    const taken = (token: unknown) => gateInput.safeParse({ ...gate, token }).success;
+    expect([taken(randomHex(32)), taken(undefined), gateInput.safeParse(gate).success]).toEqual([true, true, true]);
+    expect([taken(null), taken(""), taken(randomHex(31)), taken(`ssat_${"a".repeat(43)}`), taken(randomHex(32).toUpperCase().replace(/\d/g, "A"))]).toEqual([false, false, false, false, false]);
+  });
+});
+
+describe("a token's via (story 1.19, D-15)", () => {
+  const via = { tokenId: "t1", tokenName: "Survey agent" };
+
+  it("is null or the token's id and name, and nothing else", () => {
+    const taken = (value: unknown) => actorSchema.safeParse({ accountId: "a1", name: "Sam", via: value }).success;
+    expect([null, via].map(taken)).toEqual([true, true]);
+    expect([{ tokenId: "t1" }, { ...via, more: 1 }, "t1", undefined, {}].map(taken)).toEqual([false, false, false, false, false]);
+  });
+
+  it("is written by a store as the same text, in its own row and in the log, beside the owner's name", async () => {
+    const admin = await gateAdministrator("via-store");
+    const sam = await gateAccountOn(admin.installed, { email: "sam@acme.test", name: "Sam Standard" });
+    const projectId = await projectCreatedBy(admin);
+    const [stored, entry] = await runInDurableObject(admin.installed.stub, (instance: Installation, state) => {
+      const actor = { accountId: admin.accountId, name: "Dana Admin", via };
+      state.storage.transactionSync(() => instance.memberships.addMember(actor, projectId, sam.accountId, "viewer", Date.now()));
+      return [
+        state.storage.sql.exec("SELECT added_by, added_by_name, added_via FROM project_members WHERE account_id = ?", sam.accountId).one(),
+        instance.activityLog.read({}, null, 1).entries[0]!,
+      ] as const;
+    });
+    const text = '{"tokenId":"t1","tokenName":"Survey agent"}';
+    expect(stored).toEqual({ added_by: admin.accountId, added_by_name: "Dana Admin", added_via: text });
+    expect(entry).toMatchObject({ kind: "member_added", actor: { kind: "account", id: admin.accountId, name: "Dana Admin", via: text } });
   });
 });
 

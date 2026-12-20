@@ -111,7 +111,9 @@ export class ProjectStore {
    * `seesAllProjects` (an administrator): every project, each `editor`. Otherwise: the projects whose
    * membership row has a role, each with that role. `canCreate` answers the gate's own creation rule
    * (`mayCreateProject`, story 1.15's D-7) with the setting read in this step: true for an
-   * administrator, and for a standard account while standard users may create projects. Writes
+   * administrator, and for a standard account while standard users may create projects. For an access
+   * token (story 1.19; CG-10, CG-24): the projects with a stored role, an administrator's too, cut to the
+   * token's, and `canCreate` false. Writes
    * nothing. The gate decides for `accepts`.
    * `decidingClock` is read once, after the cookie's hash is made (D-15); it defaults to `now`.
    */
@@ -131,9 +133,10 @@ export class ProjectStore {
                WHERE m.account_id = ? AND m.role IS NOT NULL`,
             admitted.actor.accountId,
           )
-          .toArray();
+          .toArray()
+          .filter((row) => admitted.session !== null || admitted.projects === "all" || admitted.projects.includes(row.id));
     return {
-      canCreate: mayCreateProject(admitted.role, this.settings.standardUsersCreate()),
+      canCreate: admitted.session !== null && mayCreateProject(admitted.role, this.settings.standardUsersCreate()),
       projects: sortProjects(rows).map((row) => ({
         id: row.id,
         name: row.name,

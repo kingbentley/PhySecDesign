@@ -2,7 +2,7 @@
 title: 'Story 1.19, spec 5: The gate accepts a token'
 type: 'feature'
 created: '2026-12-19'
-status: 'ready-for-dev'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '2eb16e5'
 story_key: '1-19-personal-access-tokens-for-agents'
@@ -86,9 +86,9 @@ context:
 
 ## Tasks & Acceptance
 
-- [ ] Tests first, from the matrix, run failing.
-- [ ] The work above.
-- [ ] Checks: `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`, and `browser-tests/signin.spec.mjs` and `projects.spec.mjs` in both projects.
+- [x] Tests first, from the matrix, run failing.
+- [x] The work above.
+- [x] Checks: `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`, and `browser-tests/signin.spec.mjs` and `projects.spec.mjs` in both projects.
 
 **Done:** every row passes; every existing gate, session and origin test passes unchanged. Each change to an earlier test is listed in the build record with its reason.
 
@@ -108,3 +108,78 @@ From build 4b, see `decisions.md`, "Rulings made during the builds". In scope fo
 - Two or more spaces in a row are made one, after the trimming and before the length is counted and the name stored; the name is not refused for them. The list, Activity and every reply then carry the name with single spaces.
 - This closes the rule: no further look-alike is added in this story. Letters of other scripts that look like Latin ones pass (accepted limit 16).
 - The sentence in `wording.md` is unchanged. A name already stored is not changed or refused later.
+
+## Build record
+
+Building on branch `claude/story-1-19-build-5-b3551a`, from `story/1.19` at `62e242d` (the diff starts there, not at the frontmatter's `baseline_commit`). `{project-root}` in this file means this worktree's root. Commands run in `site-studio/`, where `npm ci` has been run. Read first the build records and the orchestrator's verdicts at the end of `3-tokens-in-the-store.md`, `4-what-ends-a-token.md` and `4b-tokens-for-administrators.md`, and both `AGENTS.md` files.
+
+How the building session reads the points the spec leaves open:
+
+- **The address check** runs first of all in `handleRequest`, before the redirect to HTTPS, on every path that is or lies under `/api`, `/mcp` or `/.well-known`; the app's pages are not checked. It looks at each name and value as `URLSearchParams` decodes them, once. The reply still passes through the HTTPS header's function like any other.
+- **Recognising a token request** is one function of `server/api/gate.ts`, asked only for a gated route, after the class check. The header's scheme is `Bearer` in any letter case, followed by its end, a space, a tab or a comma, so that two joined headers of which the first is empty are still a token request. The value is what follows, without leading spaces; "starts with `ssat_`" is asked of it exactly. "Beside a session cookie" is asked of the cookies' names in the raw `Cookie` header: the session cookie's form for any installation, whatever the value's length or number of cookies; the marker's and the pending cookie's names do not count.
+- **`admitToken`'s input**: the hash or null, the route's id, the address key (`clientAddressKey`). The address has no use before build 7: it is checked for its form only. It is called before the body is read. Only its admission is followed by anything; every refusal goes out as the object answered it.
+- **One private function of the gate** decides what both calls share, in D-7's order: agent access, the token and its owner, two-step set-up, the class, read-only. `decide` first keeps its wiring checks (`internal_error`), then calls it, then decides the project. A token on a route `decide` would accept but whose class is neither `read` nor `draftChange` is `needs_a_person`, after the steps before it. A gate input with a token and any cookie is `internal_error`. `admitToken` for a route that is unknown or not gated is `internal_error`.
+- **The lookup** is by the unique hash, then the stored and the presented hash are compared with `accessTokenHashesEqual`. A token is live while it has no recorded end and its expiry is later than the deciding time. Nothing is written for one found expired: the job does that.
+- **Last use** is written by `TokenStore`, the table's one writer, only when `admitToken` admits the request, and when there is none yet or the stored one is 60 seconds old or more. A refused request is no use. The gate is built before the token store, so it gets what it needs of it as an argument that is called late, as earlier builds do.
+- **The gate input's `token`** is left out for a session, so that every earlier test's gate input stays as it is; its form is the hash's. So is whatever `Admitted` gains for a token's projects, if an earlier test compares the whole of it; a reader must then take "absent" for a session only. `Admitted.seesAllProjects` false and `membership` equal to `membershipRow` for a token.
+- **The helper for `Admitted.session`** is also used by `TokenStore.create`, the seventh use, which build 3 added after this spec was written.
+- **The list for a token**: the projects with a stored role, cut to the chosen ones in the same read; `canCreate` false, whatever the owner and the setting.
+- **The refusals' texts** are those of `wording.md`. This build adds `token_in_address`, `session_and_token`, `agent_access_needs_https`, `token_not_accepted`, `needs_a_person` and `token_read_only`; not build 7's or 8's.
+- **The https rule**: after the version check and before anything is written; a save that also changes the lifetime is refused as a whole.
+- **The name rule**: a run of U+0020 becomes one before the count. The end of "directly after an emoji" is one look behind. Nothing else is added to the rule.
+- `server/auth/accessToken.ts` is outside the list of files: its comment that two functions have no caller becomes untrue.
+
+Rules for this build: nothing made up as a password, code, key, token, hash or cookie is printed, also not by a failing check: compare with `includes` or a boolean, never with a matcher that prints the value. No Wrangler or Cloudflare call; `wrangler.jsonc` is edited as a file only. Commit and push nothing; in `_bmad-output/` change nothing; do not touch `site-studio/README.md`, `.claude/`, `.enola/` or `Site Studio UX screens.pdf`, nor any file of the main checkout. Start no subagent. Run every command in the foreground; if the tool moves one to the background, wait for it before the next step, and never run two test commands at once. Write the tests first, check by check: add empty or wrong stand-ins where needed so that each new test fails for its own rule and not because something is missing. Where that is not possible, break the finished rule afterwards, one at a time, see the test fail, and restore it. Report for each new test which of these it was, or that it was neither. Each matrix row has a test that names it. The order of refusals is tested pair by pair: a request to which two neighbouring steps of D-7 that this build has both apply gets the earlier one. Every earlier gate, session and origin test must pass unchanged. Correct every comment and file header the change makes untrue. A file outside "Files in scope" is changed only if it must be, and is reported with the reason; so is each change to an earlier test. Report a contradiction or a gap instead of filling it. The implementer runs typecheck, `npm test`, `npm run test:server` and the build; the browser files and `smoke:selfhost` are the building session's.
+
+### Built 2026-12-20
+
+By `bmad-build` (BMAD 6.12.4). Implementation and review fixes by one subagent on `opus`; the three reviewers each started on `opus` at medium effort, as asked. `sprint-status.yaml` and `deferred-work.md` were not changed. No screen changed.
+
+- **Tests first, only in part** (the implementer's report). The new tests were written before the code, but the finished rules were in place before the tests were first run. That first run was against a stand-in with 38 rules switched off at once: 55 of the 158 tests in those files failed, many because the stand-in did not recognise `Bearer` at all and not for their own rule. The finished code was then broken in 69 ways, one at a time: 68 made tests fail. The 69th showed a missing check, an inactive owner who also owes set-up; it was added and then caught. One of the 69 was first written wrongly (the raw query string in place of the decoded one), corrected, and caught. Shown by neither: "The refusals are wording.md's", and the rewritten test from Create to Revoke in `access-tokens-store.test.ts`. No test can tell the constant-time comparison from a plain one, since the row is found by its hash. From the review: the planted refusals failed first; the last use of a request refused later passed at once, since the code did so already; the list's filter by the session has no test of its own, since the type rules out the other case.
+- **Choices not in the spec:** `Admitted` is a union of a session's and a token's, so the type checker refuses a session's use where there may be none. The helper is a method, `gate.sessionOf(admitted)`, since a function would make `signInStore.ts` and `gate.ts` load in a cycle. The router lets a token's request go on only on an explicit `{ admitted: true }`.
+- **The order:** a route has one class, so steps 8 and 9 never both apply; 7 with 8, 7 with 9, 8 with 10 and 9 with 10 are tested in their place.
+- **The use of a session:** no route a token can reach counts as use today, so its test turns `countsAsUse` on for the test route while it runs.
+- **Outside the files in scope:** `server/auth/accessToken.ts` and `server/installation/twoStepRule.ts`, one comment each that had become untrue. `tests/access-checks.test.mjs`, from the review: the sweep knows the three new codes (V1).
+- **Earlier tests changed.** Every earlier gate, session and origin test passes unchanged.
+  - `access-tokens-store.test.ts`: "A request with a token and no session is still answered as signed out" stated what this build ends; it now follows a token made by Create through the list of projects, `needs_a_person` and Revoke. The test of the emoji name gained the single spaces.
+  - `agent-access-settings.test.ts`: the test of the stored address turned agent access on with an `http:` address, which the ruling refuses; it now saves with it off.
+  - `account-store`, `setup-store`, `signin-store` and `two-step-fixtures.ts`: the new operation `admitToken` in their lists and sweeps.
+
+**Checks** in `site-studio/`, run by the building session on the final code (Windows): `npm run typecheck` clean; `npm test` 1,502 passed; `npm run test:server` 107 files, 2,280 passed; `npm run build` passed; `npm run smoke:selfhost` passed; in `chromium` and in `webkit-iphone` each, `signin.spec.mjs` 30 passed, `projects.spec.mjs` 27, `settings.spec.mjs` 22.
+
+**Not shown:** Linux and CI; Cloudflare, so also whether its log leaves query strings out; a token on a self-hosted server (the smoke test sends none). The browser files show that signed-in pages work as before; no page uses a token. The fixes after the review had no second review.
+
+## Review Triage Log
+
+B: Blind Hunter, E: Edge Case Hunter, V: Verification Gap. All 21 findings.
+
+| Finding | Verdict | What was done |
+|---|---|---|
+| V1: the sweep for access decisions outside the gate does not know the new codes | medium | Fixed: `token_not_accepted`, `needs_a_person` and `token_read_only` added, with one allowed use (`server/http.ts`) and a planted-refusal test. `agent_access_off` is left out: making a token refuses with it too |
+| B1, E2: of two `Authorization` headers, a token of ours that is not first is not seen: beside a session cookie the request stays the session's, after `Basic` it is signed out | low | Not changed: D-8 asks what the value starts with, and ignores every other scheme. It opens nothing: the session keeps its own rights and origin rule. Note 1 |
+| B2, E5: a combining mark at the start of a name passes | low | Not changed: the ruling names a mark after a space, and closes the rule |
+| B3, E6: U+FE0F passes after a digit, `#` or `*` with no keycap sign after it | low | Not changed: so the ruling has it, and it closes the rule |
+| B4, E3: a query value `Bearer ssat_…`, or one with a space in front, is not refused as a token in the address | low | Not changed: D-12 and the matrix say "starts with". It is refused as any unknown field, and Cloudflare's log leaves it out all the same. Note 2 |
+| B5: agent access already on with an `http:` address stays on | false | The ruling refuses the change from off to on alone, and a changed address must pass the strict rule. Nothing of the story is released, so only a developer's own installation can be so |
+| B6: no protection of a self-hosted proxy's log | low | Rejected: accepted in D-12; story 2.21 |
+| B7: a reset during `admitToken` is an error, though a repeat would be harmless now | low | Rejected: the spec rules it; from build 7 on the call counts |
+| B8: last use is written also for a request refused later, against a test's title | low | Fixed: the title, a check, and the comment of `admitToken`. Choice to check |
+| B9: no limit on requests before build 7 | false | D-26 accepts it and rules that nothing is deployed in between |
+| B10: the list's filter took a missing limit as none | low | Fixed: only a session's list goes unfiltered |
+| B11: nothing tests a token under the self-hosted runtime | low | Not changed: the smoke test is out of scope. Note 3 |
+| B12: two refusals an agent gets are worded for a signed-in person | low | Rejected: D-4 and `wording.md` approve the first; the second is the existing text of D-7's table |
+| B13: a test restores a fixed value | low | Fixed |
+| E1: behind a proxy that adds its own bearer, an open page does not see that its session ended | low | Rejected: accepted limit 14 |
+| E4: a token in the path is not recognised | low | Rejected: accepted limit 11 |
+| E7: after the clock steps back, last use stays ahead until the clock passes it | low | Rejected: accepted limit 5 |
+
+**Questions for the product owner:** none.
+
+**Notes for the orchestrator:**
+
+1. Two joined headers (B1, E2): the cases tested are two `Bearer` headers and an empty one before ours. If any `ssat_` value in a joined header should count, D-8 needs the change.
+2. A pasted `Bearer ssat_…` in a query string (B4, E3) is a likely slip. Catching it would add one case to D-12.
+3. The evidence build could send one token to the self-hosted server; `smoke.mjs` has no such step.
+4. The address spaces `/api`, `/mcp` and `/.well-known` stand in `server/index.ts` and in `server/httpsRedirect.ts`, which was out of scope.
+5. Build 7: `admitToken` in the object already gets the address key; the gate's method does not take it yet. The limits for a token and a person go between `token_not_accepted` and `two_step_setup_required`, in `admitToken` alone, though both decisions share `tokenDecision`.
+6. Build 9: `Actor.via` is `{ tokenId, tokenName }`, stored as its JSON text.

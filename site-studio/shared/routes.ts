@@ -77,17 +77,19 @@ export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 /**
  * The seven route classes of AD-22 (story 1.8, D-3), declared here. What each requires is enforced
- * by the access gate (story 1.8, spec 2), not yet: today the class only decides which routes get the
- * session cookies and the origin rule (D-4). Once the gate is built, `public` is not consulted by it
+ * by the access gate (server/api/gate.ts and server/installation/gate.ts); the class also decides which
+ * routes get the session cookies and the origin rule (D-4). `public` is not consulted by the gate
  * (the route's own function may read the cookie); `read`, `draftChange`, `personOnly` and
  * `administratorOnly` are decided from the live session's account, its role and the project
  * membership; `reviewerLink` and `updateSecret` are refused until their stories add their checks.
+ * An access token (story 1.19) is accepted on `read` and `draftChange` alone, by its owner's stored
+ * membership; the two others need a person, and a public route reads no token.
  */
 export const ROUTE_CLASSES = ["public", "reviewerLink", "read", "draftChange", "personOnly", "administratorOnly", "updateSecret"] as const;
 
 export type RouteClass = (typeof ROUTE_CLASSES)[number];
 
-/** The classes the gate (spec 2) will decide from the session (D-3); each gets the session cookies today (D-4). */
+/** The classes the gate decides, from the session or an access token (D-3; story 1.19); each gets the session cookies (D-4). */
 export const GATED_CLASSES = ["read", "draftChange", "personOnly", "administratorOnly"] as const;
 
 export type GatedClass = (typeof GATED_CLASSES)[number];
@@ -109,19 +111,19 @@ export interface RouteDeclaration<Input extends z.ZodType = z.ZodType, Reply ext
   reply: Reply;
   summary: string;
   /**
-   * The route's class (story 1.8, D-3): what the access gate will require of the caller. Declared
-   * here; enforced by the gate (spec 2), not yet. Today it decides only the cookies and the origin rule (D-4).
+   * The route's class (story 1.8, D-3): what the access gate requires of the caller. It also decides
+   * the cookies and the origin rule (D-4).
    */
   class: RouteClass;
   /**
    * The input key naming the project the request is about (D-4): only on a gated class, required
-   * on `draftChange`, and a key of the input schema. Declared here; the gate (spec 2) will read it,
-   * and nothing reads it yet.
+   * on `draftChange`, and a key of the input schema. The router puts its value in the gate input, and
+   * the gate decides on it.
    */
   projectField?: string;
   /**
-   * The input carries the account the page shows (`accountId`, D-9), which the gate (spec 2) will
-   * bind to the session's account; until then the stores keep their own comparison. Only on
+   * The input carries the account the page shows (`accountId`, D-9), which the gate
+   * binds to the session's account. Only on
    * `personOnly` and `administratorOnly`, and required on any route whose input has an `accountId`.
    */
   bindsAccount?: true;
@@ -177,7 +179,8 @@ export function isGatedClass(routeClass: unknown): routeClass is GatedClass {
 
 /**
  * Whether the router passes the route the request's session cookies (D-4): every gated route, for
- * the gate, and a public route flagged `readsSessionCookie`. No other route gets them (V-12).
+ * the gate, and a public route flagged `readsSessionCookie`. No other route gets them (V-12), and no
+ * request with an access token (story 1.19).
  */
 export function getsSessionCookie(route: Pick<RouteDeclaration, "class" | "readsSessionCookie">): boolean {
   return route.readsSessionCookie === true || isGatedClass(route.class);
@@ -185,7 +188,8 @@ export function getsSessionCookie(route: Pick<RouteDeclaration, "class" | "reads
 
 /**
  * Whether the router refuses the request unless it comes from the app's own page (D-4, standing
- * rule 13): a public route flagged `appOriginOnly`, and every gated route that is not a GET.
+ * rule 13): a public route flagged `appOriginOnly`, and every gated route that is not a GET, but for a
+ * request with an access token, which no browser sends by itself (story 1.19).
  */
 export function isOriginChecked(route: Pick<RouteDeclaration, "class" | "method" | "appOriginOnly">): boolean {
   return route.appOriginOnly === true || (isGatedClass(route.class) && route.method !== "GET");

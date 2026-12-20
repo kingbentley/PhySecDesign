@@ -4,7 +4,7 @@ import { sha256Hex, toBase64Url } from "./session";
 
 // A personal access token (story 1.19; CG-06, D-15): `ssat_` and 32 random bytes as base64url. The Worker
 // makes it, answers it once and forgets it. Only its SHA-256 is stored and sent to the installation object.
-// `isAccessTokenShaped` and `accessTokenHashesEqual` have no caller in the product until build 5, where the gate accepts a token.
+// A presented one is checked for its shape and hashed in the Worker (api/gate.ts); the object's gate compares the hashes.
 
 const ACCESS_TOKEN_BYTES = 32;
 
