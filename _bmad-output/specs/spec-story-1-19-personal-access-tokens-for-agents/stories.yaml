@@ -1,0 +1,154 @@
+- id: "1"
+  title: "The client's address"
+  description: >-
+    One function finds a request's network address: Cloudflare's header there, the connection or a listed proxy's
+    header self-hosted. Owns criterion 50.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches what the sign-in limits count by, and the self-hosted configuration. Build with an Opus implementer;
+    review subagents on Opus at medium effort (D-1). Draft: not ready before D-11 is ruled. After: none; any time
+    before build 7.
+- id: "2"
+  title: "The agent-access setting"
+  description: >-
+    Agent access on or off and the longest lifetime, stored as a settings group with its own version and log
+    entries. Supports criteria 1, 24 and 42.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches access rules (who may let agents in). Build with an Opus implementer; review subagents on Opus at
+    medium effort (D-1). Draft: not ready before D-15, D-17, D-20, D-25 are ruled. After: none.
+- id: "3"
+  title: "Tokens in the store"
+  description: >-
+    Making, listing and revoking one's own tokens. Owns criteria 4, 37, 42, 43 and 46.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches secrets and access rules. Build with an Opus implementer; review subagents on Opus at medium effort
+    (D-1). Draft: not ready before D-2, D-5, D-15, D-16, D-18, D-25 are ruled. After: build 2.
+- id: "4"
+  title: "What ends a token"
+  description: >-
+    Expiry by the object's alarm, a lower maximum, deactivation, removal from a project, a used reset link or
+    recovery code, and the 30 days afterwards. Owns criteria 22, 29, 30, 38 and 51.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches access rules. Build with an Opus implementer; review subagents on Opus at medium effort (D-1). Draft:
+    not ready before D-3, D-17, D-18, D-22, D-25 are ruled. After: build 3.
+- id: "4b"
+  title: "Tokens for administrators, on the server"
+  description: >-
+    The administrator's half of the store: revoking anyone's token, the count in the Users read and the tokens in
+    a person's detail. Supports criterion 21.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches access rules (an administrator ends another person's token). Build with an Opus implementer; review
+    subagents on Opus at medium effort (D-1). Draft: not ready before D-18, D-25 are ruled. After: build 4.
+- id: "5"
+  title: "The gate accepts a token"
+  description: >-
+    A request with a token is found, checked and decided as its owner, within its kind and projects, in one fixed
+    order. Owns criteria 5 to 11, 19, 24 to 28, 31 to 34 and 55.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches the access gate and secrets: the story's most sensitive build. Build with an Opus implementer; review
+    subagents on Opus at medium effort (D-1). Draft: not ready before D-4, D-6, D-7, D-8, D-9, D-12, D-15, D-25
+    are ruled. After: build 4b.
+- id: "6"
+  title: "Every route, with both kinds of token"
+  description: >-
+    The whole list of routes called with a read-only and a read-and-draft token, and a search for a token in
+    everything stored. Owns criteria 12 to 14, 35, 36, 41 and 53.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches access rules and secrets (tests, and fixes they call for). Build with an Opus implementer; review
+    subagents on Opus at medium effort (D-1). Draft: not ready before D-7, D-23 are ruled. After: build 5.
+- id: "7"
+  title: "The limits"
+  description: >-
+    300 requests a minute for a token, 600 for a person, 20 refused for an address, counted in the object's
+    memory. Owns criteria 44, 45, 47 and 48.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches the gate. Build with an Opus implementer; review subagents on Opus at medium effort (D-1). Draft: not
+    ready before D-7, D-10, D-25 are ruled. After: builds 1 and 6.
+- id: "8"
+  title: "Operation identifiers"
+  description: >-
+    Each change by an agent carries an identifier with its time, and a repeat returns the first result without a
+    second change. Owns criteria 15 to 18.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches what an agent's change does. Build with an Opus implementer; review subagents on Opus at medium effort
+    (D-1). Draft: not ready before D-13, D-14, D-25 are ruled. After: build 5 (7 before it in order).
+- id: "9"
+  title: "Activity shows agents"
+  description: >-
+    An entry made with a token reads "via agent" with the token's name, on the page and in the export, and can be
+    filtered. Owns criterion 23.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches no secret or access rule; the log's reader and a screen. Build with an Opus implementer; review
+    subagents on Opus at medium effort (D-1). Draft: not ready before D-18, D-19, D-25 are ruled. After: build 8.
+- id: "10"
+  title: "Access tokens in My account"
+  description: >-
+    The section with its list, the Create panel, the token shown once, and Revoke. Owns criteria 2, 3, 20, 39 and
+    57.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches a secret in the page: the new token, and the password as it is typed. Build with an Opus implementer;
+    review subagents on Opus at medium effort (D-1). Draft: not ready before D-2, D-3, D-5, D-16, D-20, D-25, D-27
+    are ruled. After: build 9.
+- id: "11"
+  title: "Agent access in Settings"
+  description: >-
+    The group with its switch, the longest lifetime, the addresses and the two questions. Owns criterion 1.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches an access setting; no secret. Build with an Opus implementer; review subagents on Opus at medium
+    effort (D-1). Draft: not ready before D-17, D-20, D-25 are ruled. After: build 10.
+- id: "12"
+  title: "Tokens in Administration"
+  description: >-
+    A person's tokens with Revoke in their detail, a count in the Users table, and the sentences other screens
+    need. Owns criterion 21.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches access (an administrator ends another person's token); no secret. Build with an Opus implementer;
+    review subagents on Opus at medium effort (D-1). Draft: not ready before D-3, D-21, D-25 are ruled. After:
+    build 11.
+- id: "13"
+  title: "The run on Cloudflare"
+  description: >-
+    One short, approved run that shows the limit of 300 a minute on a deployed installation, and that a token in
+    an address is not in Cloudflare's log. Owns criterion 54.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches a deployed installation, a token and an administrator's password, all made up for the run. Build with
+    an Opus implementer; review subagents on Opus at medium effort (D-1). Draft: not ready before D-12, D-24 are
+    ruled. After: builds 1 to 12. The run needs the product owner's go-ahead on the day and their presence; the
+    script and its tests need neither.
+- id: "14"
+  title: "Evidence"
+  description: >-
+    Every criterion with its test or record and its result, the README's section and the lists for later stories.
+    Owns criteria 52 and 56.
+  spec_checkpoint: true
+  done_checkpoint: true
+  invoke_dev_with: >-
+    Touches no product code, secret or access rule. Build with an Opus implementer; review subagents on Opus at
+    medium effort (D-1). Draft: not ready before D-25 is ruled. After: all.
