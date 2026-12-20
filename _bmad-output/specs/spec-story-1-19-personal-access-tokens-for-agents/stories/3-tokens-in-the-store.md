@@ -167,3 +167,17 @@ B: Blind Hunter, E: Edge Case Hunter, V: Verification Gap. All 24 findings.
 3. `token_expiry` names no field in its refusal; build 10 can tell it by its code.
 4. The bound of 240 for a project's name is wider than needed: the installed zod counts characters as the name rules do (the implementer's finding). It does no harm.
 5. A page that was left open across the update cannot read an Activity entry of the new kinds until it is reloaded, as builds 1 and 2 noted for the settings.
+
+## The orchestrator's verdicts (2026-12-20)
+
+Checked: the report, `server/installation/tokenStore.ts` read in full, the other product files by the diff's summary and the report; the tests by the report. The checks were the building session's, on the tree that was merged; they were not run again. Accepted. The files changed outside the scope are tests only: accepted.
+
+- **Question 1** (a double quote or an invisible character in a token's name): put to the product owner, since it is security and visible wording; recommended that both be refused, with a changed sentence, in build 4.
+- **Question 2** (no limit on tokens made, the ended ones included): put to the product owner; recommended as an accepted limit, since each token costs the person's own password check and Activity shows every one.
+- The choices the report asks to check: all twelve direction controls refused in a name (stricter than D-16 names, in its sense); the ticket table holding the account's email for up to 5 minutes, as the password change's does; a right password leaving its count raised when the writing step refuses, as the spec has it. Accepted.
+- Note 1 (project names in Activity can hold a comma or a direction control): for story 1.7's rule on project names, with story 1.14's invitation entries; entered in `deferred-work.md` when the story is done.
+- Note 2 (a reason for an end that a later release writes makes the list fail after a rollback): for story 8.7, which adds the reason; entered in `deferred-work.md` when the story is done.
+- Note 3 (`token_expiry` names no field): build 10 tells it by its code. Note 4 (the bound of 240 for a project's name): harmless, left.
+- Note 5 (a page left open across an update cannot read the new Activity kinds until reloaded): the same limit as build 2's note 1.
+- Tests first: only five of the first 50 tests failed for their own rule; the 24 deliberate breaks afterwards (23 caught, the 24th harmless) are accepted in their place.
+- Not shown, carried to the evidence build: Linux and CI, Cloudflare. The fixes after the review had no second review. The implementer's one Node crash at the end of a build on Windows did not come back and is not explained.
