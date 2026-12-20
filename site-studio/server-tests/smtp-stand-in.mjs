@@ -10,8 +10,8 @@
 //   next step on.
 // - `rules` is by step: greeting, ehlo (before encryption), starttls, secure (encryption), secured
 //   (encryption is up, and nothing was read or written over it yet: for `close` and `reset`), ehloSecure,
-//   auth, user, password (the last two for AUTH LOGIN), mail, rcpt, data, body (the message's first bytes),
-//   message.
+//   auth, user (AUTH LOGIN alone), password (AUTH LOGIN, and AUTH PLAIN with its answer on a line of its own),
+//   mail, rcpt, data, body (the message's first bytes), message. A command line over SMTP's 512 bytes is refused.
 //   A rule: `reply` (text) or `base64` in place of the usual answer, `bytewise` to write it one byte at a
 //   time, `close` or `reset` the connection (after the reply, if one is given), `hang` (never answers; at
 //   `body` it stops reading until the release), `hold` (answers after `POST /control/release` `{ port }`),
@@ -186,7 +186,7 @@ export default async function setup() {
       return answer("secured", "");
     }
 
-    /** One line and, for AUTH LOGIN, its answers in base64. Null when the connection ended. */
+    /** One line of a sign-in's answers, in base64. Null when the connection ended. */
     const asked = async (step, usual) => ((await answer(step, usual)) ? incoming.until("\r\n") : null);
     const decoded = (text) => Buffer.from(text, "base64").toString("utf8");
 
@@ -197,7 +197,9 @@ export default async function setup() {
       if (line === null) return;
       const verb = line.split(" ")[0].toUpperCase();
       let going = true;
-      if (verb === "EHLO") {
+      if (line.length + 2 > 512) {
+        going = await answer("other", "500 line too long\r\n");
+      } else if (verb === "EHLO") {
         const offers = ["250-mail.test", ...(encrypted || listener.form === "tls" ? [] : ["250-STARTTLS"]), "250-SMTPUTF8", "250 AUTH PLAIN LOGIN"];
         going = await answer(encrypted ? "ehloSecure" : "ehlo", offers.map((offer) => `${offer}\r\n`).join(""));
       } else if (verb === "STARTTLS" && !encrypted) {
@@ -208,6 +210,13 @@ export default async function setup() {
         const [, user, password] = decoded(line.slice(11)).split("\0");
         signIn = { mechanism: "PLAIN", user, password };
         going = await answer("auth", "235 signed in\r\n");
+      } else if (verb === "AUTH" && line.toUpperCase() === "AUTH PLAIN") {
+        // The answer on a line of its own (RFC 4954, section 4).
+        const response = await asked("auth", "334 \r\n");
+        if (response === null) return;
+        const [, user, password] = decoded(response).split("\0");
+        signIn = { mechanism: "PLAIN", user, password };
+        going = await answer("password", "235 signed in\r\n");
       } else if (verb === "AUTH") {
         const user = await asked("auth", "334 VXNlcm5hbWU6\r\n");
         const password = user === null ? null : await asked("user", "334 UGFzc3dvcmQ6\r\n");
@@ -293,9 +302,11 @@ export default async function setup() {
   });
 
   async function stop() {
+    // Every listener stops accepting first, so that no connection comes after the sweep and keeps one open.
+    const closing = [controls, ...servers].filter((server) => server.listening).map((server) => new Promise((resolve) => server.close(resolve)));
     for (const connection of connections) connection.destroy();
     controls.closeAllConnections();
-    for (const server of [controls, ...servers]) if (server.listening) await new Promise((resolve) => server.close(resolve));
+    await Promise.all(closing);
     deleteCertificates();
   }
 

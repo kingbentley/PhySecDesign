@@ -227,6 +227,46 @@ describe("Accepted", () => {
     await arrivedWhole(details, message, "PLAIN");
   });
 
+  it("sends the sign-in by PLAIN on a line of its own once the command would pass SMTP's 512 bytes (RFC 4954, section 4)", async () => {
+    // The zero bytes and the user name with the password: 372 bytes make a command of 509, 373 one of 513.
+    for (const [bytes, commands] of [[372, 1], [373, 2], [1_100, 2]] as const) {
+      const port = await listener("tls");
+      const user = "u".repeat(100);
+      const password = `p${crypto.randomUUID()}${"é".repeat(60)}`.padEnd(200, "x");
+      const details = detailsFor("tls", port, { user: user.padEnd(bytes - 2 - new TextEncoder().encode(password).length, "u"), password });
+      const message = messageTo();
+      expect(await send(details, message)).toEqual(ACCEPTED);
+      await arrivedWhole(details, message, "PLAIN");
+      await until("the connection is closed", async () => (await sessionsOf(port))[0]!.closed);
+      const lines = (await sessionsOf(port))[0]!.secure.split("\r\n");
+      const at = lines.findIndex((line) => line.startsWith("AUTH PLAIN"));
+      const response = base64(`\0${details.user}\0${details.password}`);
+      expect(commands === 1 ? lines[at] === `AUTH PLAIN ${response}` : lines[at] === "AUTH PLAIN" && lines[at + 1] === response, `${bytes} bytes`).toBe(true);
+      if (commands === 1) expect(lines[at]!.length + 2).toBeLessThanOrEqual(512);
+    }
+  });
+
+  it("a refusal of either line of a long PLAIN sign-in is one at the sign-in", async () => {
+    for (const rules of [{ auth: { reply: "504 no\r\n" } }, { password: { reply: "504 no\r\n" } }] as Rules[]) {
+      const port = await listener("tls", rules);
+      const details = detailsFor("tls", port, { password: `${crypto.randomUUID()}${"😀".repeat(100)}` });
+      expect(await send(details, messageTo())).toMatchObject({ outcome: "refused", status: 504, step: "sign_in", later: false });
+      expect(await commandsAtEnd(port)).toEqual(["EHLO", "AUTH", "QUIT"]);
+    }
+  });
+
+  it("a long PLAIN sign-in cut off at either line, or accepted before its answer was sent: nothing is tried again", async () => {
+    const rows: [Rules, SmtpResult][] = [
+      [{ auth: { close: true } }, { outcome: "connection_lost", later: false }],
+      [{ password: { close: true } }, { outcome: "connection_lost", later: false }],
+      [{ auth: { reply: "235 signed in\r\n" } }, NOT_SMTP],
+    ];
+    for (const [rules, result] of rows) {
+      const details = detailsFor("tls", await listener("tls", rules), { password: `${crypto.randomUUID()}${"😀".repeat(100)}` });
+      expect(await send(details, messageTo())).toStrictEqual(result);
+    }
+  });
+
   it("says SMTPUTF8 for an address with other than ASCII characters, only where it is offered last", async () => {
     const fromOf = async (message: EmailMessage) => (await receivedBy(message.to))[0]!.from;
     const offered = messageTo(`ü-${crypto.randomUUID()}@client.test`);

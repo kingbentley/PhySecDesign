@@ -293,6 +293,21 @@ describe("Email it (story 1.17, spec 9)", () => {
     assert.deepEqual(await send(200, { outcome: "accepted", status: 200, recipient: RECIPIENT }), { kind: "line", message: NO_ANSWER_LINE });
   });
 
+  test("rules that never load hold up no refusal, and a success no longer than the one wait", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const stalled = () => new Promise(() => {});
+    const send = (status, body) => sendInvitationEmail({ accountId: "a", secret: SECRET }, async () => json(status, body), { loadHeaders: headers, loadRules: stalled });
+    assert.deepEqual(await send(429, refusal("email_limit")), { kind: "line", message: INVITATION_MESSAGES.emailLimit });
+    let settled = false;
+    const result = send(200, { outcome: "accepted", status: 200, recipient: RECIPIENT }).then((outcome) => { settled = true; return outcome; });
+    await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(EMAIL_SEND_TIMEOUT_MS - 1);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(settled, false);
+    t.mock.timers.tick(1);
+    assert.deepEqual(await result, { kind: "line", message: NO_ANSWER_LINE });
+  });
+
   test("with no timeoutMs the request waits 65 seconds: unsettled just before, no answer after", async (t) => {
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const never = (url, init) => new Promise((resolve, reject) => init.signal.addEventListener("abort", () => reject(new Error("aborted"))));

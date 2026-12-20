@@ -24,9 +24,12 @@ import {
   smtpUserField,
   smtpUserValue,
   storedEmailServiceValue,
+  type EmailSendOutcome,
   type HttpEmailService,
   type SmtpEncryption,
+  type SmtpLimit,
   type SmtpServerDetails,
+  type SmtpStep,
   type StoredEmailService,
 } from "./email";
 import { INVITATION_TTL_MS } from "./invitation";
@@ -520,6 +523,13 @@ export type SettingsEmailReply = z.infer<typeof settingsEmailReply>;
 /** The test message's input (story 1.17, spec 2): the page's account and the version the page read. No recipient is ever taken. */
 export const settingsEmailTestInput = z.object({ accountId: accountIdField, version: settingsVersionField }).strict();
 
+/** The steps an outcome can be answered with, where it has any; for every other outcome the step is null. */
+const TEST_REPLY_STEPS: Partial<Record<EmailSendOutcome, readonly (SmtpStep | SmtpLimit | null)[]>> = {
+  refused: [...SMTP_STEPS, null],
+  timed_out: SMTP_LIMITS,
+  connection_lost: ["secure", null],
+};
+
 /**
  * The test message's reply (story 1.17, spec 2; D-3; story 1.18, D-9): the outcome; the service's status,
  * null when none was received; where a mail server refused, which time limit ran out, or `secure` for a
@@ -538,5 +548,6 @@ export const settingsEmailTestReply = z
     recipient: z.string().nullable(),
     email: emailGroupReply.nullable(),
   })
-  .strict();
+  .strict()
+  .refine(({ outcome, step }) => (TEST_REPLY_STEPS[outcome] ?? [null]).includes(step), { path: ["step"] });
 export type SettingsEmailTestReply = z.infer<typeof settingsEmailTestReply>;

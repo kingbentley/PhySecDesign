@@ -316,18 +316,26 @@ export async function submitInvite(input, fetcher = fetch, { timeoutMs = INVITE_
  * Sends "Email it" (`{ accountId, secret }`: the account the page shows and the shown link's secret, in
  * the JSON body only, D-10) under the one wait of every request that sends a message, longer than a mail
  * server's 50 seconds (D-10); never sent again, since the message may have gone. Resolves as `emailOutcome`
- * does; no answer, a body cut off, the deadline, or a success when the shared rules could not be loaded, is not
- * known to have been sent.
+ * does; no answer, a body cut off, the deadline, or a success when the shared rules could not be loaded, or not
+ * within the same wait, is not known to have been sent. A refusal does not wait for the rules.
  */
 export async function sendInvitationEmail(input, fetcher = fetch, {
   timeoutMs = EMAIL_SEND_TIMEOUT_MS, loadHeaders = appHeaders, loadRules = loadEmailRules,
 } = {}) {
+  let timer;
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), timeoutMs);
+  });
   const rules = loadRules().catch(() => null);
-  const reply = await post(fetcher, EMAIL_URL, { accountId: input.accountId, secret: input.secret }, timeoutMs, loadHeaders);
-  if (reply === NO_ANSWER || reply.bodyUnreadable) return { kind: 'line', message: INVITATION_MESSAGES.emailNoAnswer };
-  // Rules that could not be loaded leave no list: only a 2xx then reads as no answer, a definite refusal keeps its own line.
-  const loaded = await rules;
-  return emailOutcome(reply.status, reply.body, loaded?.EMAIL_SEND_OUTCOMES ?? []);
+  try {
+    const reply = await post(fetcher, EMAIL_URL, { accountId: input.accountId, secret: input.secret }, timeoutMs, loadHeaders);
+    if (reply === NO_ANSWER || reply.bodyUnreadable) return { kind: 'line', message: INVITATION_MESSAGES.emailNoAnswer };
+    // Only a 2xx is read by the rules. Without them it reads as no answer.
+    const loaded = reply.status >= 200 && reply.status < 300 ? await Promise.race([rules, late]) : null;
+    return emailOutcome(reply.status, reply.body, loaded?.EMAIL_SEND_OUTCOMES ?? []);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Reads the invitation for `secret`; resolves as `readOutcome` does. */
