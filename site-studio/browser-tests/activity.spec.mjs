@@ -38,7 +38,7 @@ const CAPTION = "Activity on this installation, newest first";
 const COLUMNS = ["Time", "Who", "What", "Detail"];
 const KINDS = [
   "All kinds", "Sign-ins and sign-outs", "Failed sign-ins", "Passwords and two-step verification", "Invitations and reset links",
-  "Accounts and roles", "Projects and members", "Administrator recovery", "Settings",
+  "Accounts and roles", "Projects and members", "Administrator recovery", "Settings", "Access tokens",
 ];
 const DATES_HINT = "Dates are in your time zone.";
 const TO_BEFORE_FROM = "\"To\" must be on or after \"From\".";

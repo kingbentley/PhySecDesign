@@ -32,7 +32,9 @@ import {
   SESSIONS_TABLE,
   TICKETS_TABLE,
 } from "../server/installation/signInStore";
+import { ACCESS_TOKEN_PROJECTS_TABLE, ACCESS_TOKENS_TABLE } from "../server/installation/tokenStore";
 import {
+  ACCOUNT_ACCESS_TOKEN_TICKETS_TABLE,
   ACCOUNT_CHECK_TICKETS_TABLE,
   ACCOUNT_PASSWORD_TICKETS_TABLE,
   RECOVERY_CODES_TABLE,
@@ -68,7 +70,8 @@ import { wrongCodeLive } from "./totp-codes";
 // service key, each saved, replaced, removed and saved again; and (story 1.18, spec 2) a mail server's password
 // saved, replaced and removed; and (story 1.17, spec 2) a test message sent
 // with that key, and one refused over the limit; and (story 1.17, specs 4 and 5) a reset link the email job sends,
-// asked for through "Forgot password" with a known email and with one typed that has no account. It collects the
+// asked for through "Forgot password" with a known email and with one typed that has no account; and (story 1.19,
+// build 3) an access token made, refused for a wrong password, and revoked. It collects the
 // search set (D-15):
 //
 // - every secret entered or answered: passwords (and each one's first 12 characters), the unknown
@@ -147,6 +150,9 @@ const SECRET_COLUMNS: Record<string, readonly string[]> = {
   [RECOVERY_CODES_TABLE]: ["code_hash"],
   [ACCOUNT_CHECK_TICKETS_TABLE]: ["ticket", "session_hash", "email_key", "marker_id", "hash_identity"],
   [ACCOUNT_PASSWORD_TICKETS_TABLE]: ["ticket", "session_hash", "email_key", "marker_id", "hash_identity"],
+  // Story 1.19 (build 3, D-15): a new access token's check, whose email entries name, and a token's hash.
+  [ACCOUNT_ACCESS_TOKEN_TICKETS_TABLE]: ["ticket", "session_hash", "email_key", "marker_id", "hash_identity"],
+  [ACCESS_TOKENS_TABLE]: ["hash"],
   [INVITATIONS_TABLE]: ["secret_hash"],
   [INVITATION_PROJECTS_TABLE]: ["invitation_hash"],
   [PASSWORD_RESETS_TABLE]: ["secret_hash"],
@@ -177,6 +183,8 @@ const NO_SECRET_TABLES: Record<string, string> = {
   [INSTALLATION_SETTINGS_TABLE]: "the session period, the invitation life, the project-creation flag and the groups' versions",
   // Story 1.19 (build 2, D-15).
   [AGENT_ACCESS_TABLE]: "whether agents may connect, the longest token lifetime in days, and the group's version",
+  // Story 1.19 (build 3, D-15).
+  [ACCESS_TOKEN_PROJECTS_TABLE]: "the ids of the projects an access token is limited to",
   // Story 1.17 (spec 1, D-19): the key is a row of `settings_secrets`; the last failure is an outcome and a status (D-3).
   // Story 1.18 (spec 2, D-13): the password is a row of `settings_secrets`.
   [EMAIL_SMTP_TABLE]: "the mail server's host, port, encryption and user name, which entries name by design",
@@ -552,6 +560,23 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
     );
     dana = jarFrom(changed, dana);
 
+    // 8a. An access token made and revoked, after one refused for a wrong password (story 1.19, build 3). The set
+    //     holds the token, its first and last 8 random characters and its hash.
+    await sent(search, "Agent access", post(env, ROUTES.settingsAgentAccess.path, { accountId: danaId, version: 1, enabled: true, maxDays: 365 }, { cookies: dana }));
+    const newToken = { accountId: danaId, name: "Claude on my laptop", kind: "draft", projects: "all", expiresInDays: 90 };
+    const notThePassword = madePassword();
+    await search.addPassword("wrong password for an access token", notThePassword);
+    await sent(search, "Access token, wrong password", post(env, ROUTES.accessTokenCreate.path, { ...newToken, currentPassword: notThePassword }, { cookies: dana }), {
+      status: 403,
+      code: "account_password_wrong",
+    });
+    const tokenMade = await sent(search, "Access token", post(env, ROUTES.accessTokenCreate.path, { ...newToken, currentPassword: changedPassword }, { cookies: dana }));
+    const { token, entry: tokenEntry } = (await tokenMade.json()) as { token: string; entry: { id: string } };
+    await search.addWithHash("access token", token);
+    search.add("first characters of access token", token.slice("ssat_".length).slice(0, 8));
+    search.add("last characters of access token", token.slice(-8));
+    await sent(search, "Access token revoked", post(env, ROUTES.accessTokenRevoke.path, { accountId: danaId, tokenId: tokenEntry.id }, { cookies: dana }));
+
     // 8b. A Google Maps key saved, replaced, removed and saved again (story 1.15, spec 5; D-15): the
     //     Worker passes its deployment key with each key; the removal sends none. Each key, its SHA-256
     //     and its last 4 characters join the set, and each ciphertext as stored after its save (the
@@ -786,6 +811,9 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
       "emailed invitation secret",
       "reset link of a notice",
       "reset secret of a notice",
+      "access token",
+      "first characters of access token",
+      "last characters of access token",
       // Every secret-bearing column the flows write, rows made and removed within a request included.
       ...Object.entries(SECRET_COLUMNS)
         .flatMap(([table, columns]) => columns.map((column) => `${table}.${column}`))
@@ -843,6 +871,7 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
       "emailed invitation secret",
       "reset link of a notice",
       "reset secret of a notice",
+      "access token",
     ].map((kind) => `SHA-256 of ${kind}`);
     expect(digestsWanted.filter((kind) => !search.has(kind)), "SHA-256 forms missing from the search set").toEqual([]);
 
@@ -869,6 +898,8 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
       "email_limit_reached",
       "reset_link_emailed",
       "reset_notice_not_sent",
+      "token_created",
+      "token_revoked",
     ];
     expect(flowKinds.filter((kind) => !kinds.has(kind)), "flow kinds with no entry").toEqual([]);
     const methods = entries.flatMap((entry) => (entry.kind === "signed_in" ? [entry.detail.method] : []));

@@ -588,6 +588,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       projectId?: string;
       /** Another account, for story 1.9's deactivation. */
       userId?: string;
+      /** An access token's id, for story 1.19's revoke. */
+      tokenId?: string;
       /** A link id, for story 1.11's cancels. */
       linkId?: string;
       /** A reset link's secret, for story 1.11's reset read and use (spec 2). Made by the issue route; never written down. */
@@ -605,6 +607,12 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       const codeHash = await sha256Hex(normaliseSetupCode(code));
       (admin.installed.env as { ADMIN_RECOVERY?: string }).ADMIN_RECOVERY = JSON.stringify({ v: 1, email: ADMIN_EMAIL, codeHash, expiresAt: Date.now() + 50 * 60_000 });
       return code;
+    }
+    const newToken = (accountId: string | undefined) => ({ accountId, name: "Sweep", kind: "read", projects: "all", expiresInDays: 1, currentPassword: ADMIN_PASSWORD });
+    /** Turns agent access on through its route (story 1.19), for the access token routes. */
+    async function agentAccessOn(admin: Admin): Promise<void> {
+      const saved = await post(admin.installed.env, ROUTES.settingsAgentAccess.path, { accountId: admin.adminId, version: 1, enabled: true, maxDays: 365 }, { cookies: admin.cookies });
+      expect(saved.status).toBe(200);
     }
     const prepare: Partial<Record<RouteId, (admin: Admin) => Promise<TwoStepPrepared>>> = {
       twoStepConfirm: async (admin) => {
@@ -630,6 +638,17 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       accountName: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
       accountPassword: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
       signOutOthers: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
+      // Story 1.19, build 3: agent access on; for the revoke also a token, made through its route.
+      accessTokenCreate: async (admin) => {
+        await agentAccessOn(admin);
+        return { setupId: "", code: "", accountId: admin.adminId };
+      },
+      accessTokenRevoke: async (admin) => {
+        await agentAccessOn(admin);
+        const made = await post(admin.installed.env, ROUTES.accessTokenCreate.path, newToken(admin.adminId), { cookies: admin.cookies });
+        expect(made.status).toBe(200);
+        return { setupId: "", code: "", accountId: admin.adminId, tokenId: ((await made.json()) as { entry: { id: string } }).entry.id };
+      },
       // Story 1.7, spec 1.
       projectCreate: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
       project: async (admin) => {
@@ -791,6 +810,10 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       accountName: (_secret, _installed, two) => ({ accountId: two.accountId, name: "Dana Renamed" }),
       accountPassword: (_secret, _installed, two) => ({ accountId: two.accountId, currentPassword: ADMIN_PASSWORD, newPassword: NEW_PASSWORD }),
       signOutOthers: (_secret, _installed, two) => ({ accountId: two.accountId }),
+      // Story 1.19, build 3: the person's access tokens, making one and ending one.
+      accessTokens: () => ({}),
+      accessTokenCreate: (_secret, _installed, two) => newToken(two.accountId),
+      accessTokenRevoke: (_secret, _installed, two) => ({ accountId: two.accountId, tokenId: two.tokenId }),
       // Story 1.7, spec 1: the list, the create and the record read (its id in the query string).
       projects: () => ({}),
       projectCreate: (_secret, _installed, two) => ({ accountId: two.accountId, name: "Head office" }),
@@ -943,6 +966,10 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
     expect(reaching("askPasswordReset")).toEqual(["passwordForgot"]);
     // Story 1.17, spec 6: "Email it" reaches its own operation only.
     expect(reaching("emailInvitation")).toEqual(["invitationEmail"]);
+    // Story 1.19, build 3: each access token route reaches its own operation only.
+    expect(reaching("accessTokens")).toEqual(["accessTokens"]);
+    expect(reaching("createAccessToken")).toEqual(["accessTokenCreate"]);
+    expect(reaching("revokeAccessToken")).toEqual(["accessTokenRevoke"]);
     expect(Object.keys(usersAdded).filter((id) => usersAdded[id] !== 0).sort()).toEqual(["acceptInvite", "setup"]);
     expect(Object.keys(reached).sort()).toEqual(Object.keys(ROUTES).sort());
   });

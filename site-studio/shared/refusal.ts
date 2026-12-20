@@ -1,6 +1,11 @@
 // Every refusal the server sends: a reason code, its HTTP status and its wording (AD-22).
 // A refusal never repeats a value the caller entered; at most it names the field.
 
+/** `token_expiry`'s message (story 1.19, its wording.md), with the installation's longest lifetime, which the handler gives it. */
+export function tokenExpiryMessage(maxDays: number): string {
+  return `Enter a whole number of days from 1 to ${maxDays}. No token was created.`;
+}
+
 export const REFUSALS = {
   invalid_input: { status: 400, message: "The request is not valid." },
   not_found: { status: 404, message: "There is nothing at this address." },
@@ -225,6 +230,13 @@ export const REFUSALS = {
   // A password change whose current password was wrong, or whose ticket is missing, used, expired,
   // of another purpose or of another account (story 1.6, D-5); the counts are left raised.
   account_password_wrong: { status: 403, message: "That password is not correct." },
+  // Personal access tokens (story 1.19, build 3; its wording.md): making one while agent access is off, with
+  // ten active, or for days the installation does not allow, in that order and before the password is counted;
+  // and revoking one the account does not have. The text of `token_expiry` here is for the highest maximum.
+  agent_access_off: { status: 403, message: "Agent access is off on this installation. An administrator can turn it on in Settings." },
+  token_limit: { status: 409, message: "You have 10 active tokens, the most allowed. Revoke one first. No token was created." },
+  token_expiry: { status: 400, message: tokenExpiryMessage(365) },
+  access_token_not_found: { status: 404, message: "There is no such access token." },
   // The deployment key (story 1.5, D-14, D-15): no key and nothing encrypted, or a key that does
   // not match the fingerprint stored with the first encrypted value (or none once one is stored).
   deployment_key_missing: {

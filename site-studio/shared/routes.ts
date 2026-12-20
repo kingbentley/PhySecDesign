@@ -13,6 +13,7 @@ import {
   accountTwoStepRequireInput,
   accountTwoStepResetInput,
 } from "./accounts";
+import { accessTokenCreateInput, accessTokenCreateReply, accessTokenRevokeInput, accessTokenRevokeReply, accessTokensReply } from "./accessTokens";
 import { activityReadInput, activityReadReply } from "./activity";
 import { adminRecoveryReadInput, adminRecoveryReadReply, adminRecoveryUseInput, adminRecoveryUseReply } from "./adminRecovery";
 import { acceptInput, INVITATION_ROLES, invitationCancelInput, invitationEmailInput, invitationEmailReply, invitationSecretField, inviteInput } from "./invitation";
@@ -762,6 +763,42 @@ export const ROUTES = {
     input: signOutOthersInput,
     reply: sessionsEndedReply,
     summary: "Ends every other session of the signed-in account and gives this one a new session cookie; answers how many ended.",
+    class: "personOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  // Personal access tokens (story 1.19, build 3; D-2, D-5, D-16): the person's list, a GET, so no use is
+  // recorded; making one after the current password, counted as a sign-in attempt; and ending one. Both
+  // changes are bound to the page's account. There is no rename (D-5).
+  accessTokens: declareRoute({
+    id: "accessTokens",
+    method: "GET",
+    path: "/api/v1/account/access-tokens",
+    input: z.object({}).strict(),
+    reply: accessTokensReply,
+    summary:
+      "The signed-in account's access tokens, whether agent access is on, the longest lifetime, the addresses to give to " +
+      "an agent and the projects a token may be limited to. Never a token.",
+    class: "personOnly",
+  }),
+  accessTokenCreate: declareRoute({
+    id: "accessTokenCreate",
+    method: "POST",
+    path: "/api/v1/account/access-tokens",
+    input: accessTokenCreateInput,
+    reply: accessTokenCreateReply,
+    summary: "Creates an access token for the signed-in account; the only reply that holds it.",
+    class: "personOnly",
+    bindsAccount: true,
+    countsAsUse: true,
+  }),
+  accessTokenRevoke: declareRoute({
+    id: "accessTokenRevoke",
+    method: "POST",
+    path: "/api/v1/account/access-tokens/revoke",
+    input: accessTokenRevokeInput,
+    reply: accessTokenRevokeReply,
+    summary: "Revokes one of the signed-in account's access tokens.",
     class: "personOnly",
     bindsAccount: true,
     countsAsUse: true,

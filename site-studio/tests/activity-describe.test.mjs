@@ -783,6 +783,72 @@ const CASES = [
     "Mail server password removed.",
     ["administrative"],
   ],
+  // Story 1.19 (build 3; D-18, its wording.md, Activity): access tokens.
+  [
+    "token_created, read only, every project",
+    entry("token_created", { name: "Claude on my laptop", tokenKind: "read", projects: "all", expiresAt: EXPIRES }),
+    "Ana Admin",
+    "Access token created",
+    `"Claude on my laptop", Read only. Projects: all of their projects. Expires <${EXPIRES}>.`,
+    [],
+  ],
+  [
+    "token_created, read and draft, chosen projects",
+    entry("token_created", { name: "Claude", tokenKind: "draft", projects: ["Annex", "Harbour depot"], expiresAt: EXPIRES }),
+    "Ana Admin",
+    "Access token created",
+    `"Claude", Read and draft. Projects: Annex, Harbour depot. Expires <${EXPIRES}>.`,
+    [],
+  ],
+  ["token_revoked, by its owner", entry("token_revoked", { name: "Claude", reason: "owner" }, about(ANA)), "Ana Admin", "Access token revoked", 'Account: Ana Admin (ana@acme.test). "Claude".', []],
+  [
+    "token_revoked, by an administrator",
+    entry("token_revoked", { name: "Claude", reason: "administrator", ...admin }, about()),
+    "Ana Admin",
+    "Access token revoked",
+    'Account: Ben Builder (ben@acme.test). "Claude". Revoked by an administrator.',
+    ["administrative"],
+  ],
+  [
+    "token_revoked, deactivation",
+    entry("token_revoked", { name: "Claude", reason: "deactivated", ...admin }, about()),
+    "Ana Admin",
+    "Access token revoked",
+    'Account: Ben Builder (ben@acme.test). "Claude". The account was deactivated.',
+    ["administrative"],
+  ],
+  [
+    "token_revoked, a reset link",
+    entry("token_revoked", { name: "Claude", reason: "reset_link" }, { ...about(), actor: { kind: "link_holder", id: null, name: null, email: null, via: null } }),
+    "Holder of a reset link",
+    "Access token revoked",
+    'Account: Ben Builder (ben@acme.test). "Claude". A password reset link was used.',
+    [],
+  ],
+  [
+    "token_revoked, an administrator recovery code",
+    entry("token_revoked", { name: "Claude", reason: "recovery_code" }, { ...about(), actor: { kind: "code_holder", id: null, name: null, email: null, via: null } }),
+    "Holder of an administrator recovery code",
+    "Access token revoked",
+    'Account: Ben Builder (ben@acme.test). "Claude". An administrator recovery code was used.',
+    [],
+  ],
+  [
+    "token_expired, by this installation",
+    entry("token_expired", { name: "Claude", expiresAt: EXPIRES }, { ...about(), actor: { kind: "installation", id: null, name: null, email: null, via: null } }),
+    "This installation",
+    "Access token expired",
+    `Account: Ben Builder (ben@acme.test). "Claude". It expired on <${EXPIRES}>.`,
+    [],
+  ],
+  [
+    "token_expired, by a lower maximum",
+    entry("token_expired", { name: "Claude", expiresAt: EXPIRES, maximumLowered: true, ...admin }, about()),
+    "Ana Admin",
+    "Access token expired",
+    `Account: Ben Builder (ben@acme.test). "Claude". It expired on <${EXPIRES}>. The longest lifetime was lowered.`,
+    ["administrative"],
+  ],
   // An entry this version does not know (D-8).
   ["unknown", entry("unknown", null), "Ana Admin", "Unknown entry", "Recorded by a later version of the software.", []],
 ];
@@ -796,11 +862,11 @@ describe("describeEntry and marksOf (D-7, D-10): every kind and variant of wordi
     });
   }
 
-  it("cover all 36 kinds", () => {
+  it("cover all 39 kinds", () => {
     const covered = new Set(CASES.map(([, value]) => value.kind));
     for (const kind of ACTIVITY_KINDS) assert.ok(covered.has(kind), kind);
-    // Story 1.15 (D-11): the two settings kinds join story 1.14's 31; story 1.17 (D-15): the message limit, the emailed reset link and the notice not sent.
-    assert.equal(ACTIVITY_KINDS.length, 36);
+    // Story 1.15 (D-11): the two settings kinds join story 1.14's 31; story 1.17 (D-15): the message limit, the emailed reset link and the notice not sent; story 1.19 (D-18): access tokens, its fourth kind with build 4.
+    assert.equal(ACTIVITY_KINDS.length, 39);
   });
 
   it("label the marks as wording.md does", () => {
@@ -809,7 +875,7 @@ describe("describeEntry and marksOf (D-7, D-10): every kind and variant of wordi
 });
 
 describe("the kinds, groups and reasons (D-4, D-7)", () => {
-  it("are the eight groups, in the Kind filter's order, each kind in exactly one", () => {
+  it("are the nine groups, in the Kind filter's order, each kind in exactly one", () => {
     // Each group's kinds, as wording.md's table of entries assigns them (D-7), in that table's order;
     // not only each group's size (pull request 26, review round 1).
     assert.deepEqual(
@@ -828,14 +894,16 @@ describe("the kinds, groups and reasons (D-4, D-7)", () => {
         ["Accounts and roles", ["setup_completed", "name_changed", "email_changed", "role_changed", "account_deactivated", "account_reactivated"]],
         ["Projects and members", ["project_created", "member_added", "member_role_changed", "member_removed"]],
         ["Administrator recovery", ["admin_recovery_failed", "admin_recovery_issued", "admin_recovery_used"]],
-        // Story 1.15 (D-11): the eighth group, the Kind filter's last choice.
+        // Story 1.15 (D-11): the eighth group.
         ["Settings", ["setting_changed", "setting_secret_changed"]],
+        // Story 1.19 (D-18): the ninth, the Kind filter's last choice.
+        ["Access tokens", ["token_created", "token_revoked", "token_expired"]],
       ],
     );
-    assert.equal(ACTIVITY_GROUPS.length, 8);
-    assert.equal(ACTIVITY_GROUPS.at(-1).id, "settings");
-    // The read's group filter accepts the new group.
-    assert.equal(activityReadInput.safeParse({ group: "settings" }).success, true);
+    assert.equal(ACTIVITY_GROUPS.length, 9);
+    assert.equal(ACTIVITY_GROUPS.at(-1).id, "access_tokens");
+    // The read's group filter accepts the newer groups.
+    for (const group of ["settings", "access_tokens"]) assert.equal(activityReadInput.safeParse({ group }).success, true);
     const grouped = ACTIVITY_GROUPS.flatMap((group) => group.kinds);
     assert.deepEqual([...grouped].sort(), [...ACTIVITY_KINDS].sort());
     assert.equal(new Set(grouped).size, grouped.length);
@@ -962,6 +1030,19 @@ describe("the detail schemas (D-1)", () => {
     assert.equal(secret({ setting: "installation_name", change: "saved", viaAdministration: true }), false);
     assert.equal(secret({ setting: "google_maps_key", change: "saved", last4: "Ab3~", viaAdministration: true }), false);
     assert.equal(secret({ setting: "google_maps_key", change: "saved", key: "k".repeat(39), viaAdministration: true }), false);
+  });
+
+  it("give the access token kinds a name, what wording.md says and nothing of the token (story 1.19, D-18)", () => {
+    const created = (changes) => ACTIVITY_DETAILS.token_created.safeParse({ name: "Claude", tokenKind: "read", projects: "all", expiresAt: EXPIRES, ...changes }).success;
+    // 80 characters of any kind as a token's name, and 200 projects with names of 120, fit.
+    assert.equal(created({ name: "\u{1F600}".repeat(80), projects: Array(200).fill("\u{1F600}".repeat(120)) }), true);
+    for (const changes of [{ projects: [] }, { projects: Array(201).fill("P") }, { projects: "none" }, { tokenKind: "write" }, { token: "x" }, { hash: "x" }]) assert.equal(created(changes), false, Object.keys(changes)[0]);
+    const revoked = (detail) => ACTIVITY_DETAILS.token_revoked.safeParse(detail).success;
+    assert.equal(revoked({ name: "Claude", reason: "owner" }), true);
+    for (const detail of [{ name: "Claude" }, { name: "Claude", reason: "expired" }, { name: "Claude", reason: "owner", viaAdministration: false }]) assert.equal(revoked(detail), false, JSON.stringify(detail));
+    const expired = (detail) => ACTIVITY_DETAILS.token_expired.safeParse(detail).success;
+    assert.equal(expired({ name: "Claude", expiresAt: EXPIRES }), true);
+    for (const detail of [{ name: "Claude" }, { name: "Claude", expiresAt: EXPIRES, maximumLowered: false }]) assert.equal(expired(detail), false, JSON.stringify(detail));
   });
 
   it("make the reply refuse a known kind with a detail that does not match it, and an unknown entry with a detail", () => {

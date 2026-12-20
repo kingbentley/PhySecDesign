@@ -714,6 +714,16 @@ describe("the reply sweep (criterion 20)", { timeout: 300_000 }, () => {
       accountPassword: () =>
         post(installed.env, ROUTES.accountPassword.path, { accountId: "another-account", currentPassword: PASSWORD, newPassword: "a brand new long password" }, { cookies }),
       signOutOthers: () => post(installed.env, ROUTES.signOutOthers.path, { accountId: "another-account" }, { cookies }),
+      // Story 1.19, build 3: the access token list, and making and ending one, naming another account, as the others above.
+      accessTokens: () => get(installed.env, ROUTES.accessTokens.path, { cookies }),
+      accessTokenCreate: () =>
+        post(
+          installed.env,
+          ROUTES.accessTokenCreate.path,
+          { accountId: "another-account", name: "Sweep", kind: "read", projects: "all", expiresInDays: 1, currentPassword: PASSWORD },
+          { cookies },
+        ),
+      accessTokenRevoke: () => post(installed.env, ROUTES.accessTokenRevoke.path, { accountId: "another-account", tokenId: crypto.randomUUID() }, { cookies }),
       // Story 1.7, spec 1: the list, a create refused account_changed (nothing written) and a
       // record read of an unknown project; none holds a secret or a code.
       projects: () => get(installed.env, ROUTES.projects.path, { cookies }),

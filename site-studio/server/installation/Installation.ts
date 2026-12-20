@@ -92,6 +92,7 @@ import { SettingsStore, type StoredSettings } from "./settingsStore";
 import { EmailStore, type EmailDetails, type EmailDetailsRead } from "./emailStore";
 import { EMAIL_JOB_KIND, EmailJob } from "./emailJob";
 import { AgentAccessStore } from "./agentAccessStore";
+import { accessTokensInput, createAccessTokenInput, revokeAccessTokenInput, TokenStore, type AccessTokenAnswered } from "./tokenStore";
 import { invitationMessage, testMessage } from "../email/messages";
 import { cleanedWords, factsOf, hiddenKey, hiddenPassword, type EmailMessage } from "../email/sender";
 import { isWellFormedInvitationSecret, type InvitationEmailReply } from "../../shared/invitation";
@@ -106,7 +107,7 @@ import {
   smtpPortField,
   smtpUserField,
 } from "../../shared/email";
-import { accessTokenMaxDaysField } from "../../shared/accessTokens";
+import { accessTokenMaxDaysField, type AccessTokensReply } from "../../shared/accessTokens";
 import {
   agentAccessEnabledField,
   invitationDaysField,
@@ -135,6 +136,7 @@ import {
   TwoStepStore,
   type AccountCheckCounted,
   type RecoveryCodesMade,
+  type TokenExpiryRefused,
   type TwoStepConfirmed,
   type TwoStepStarted,
   type TwoStepState,
@@ -161,7 +163,7 @@ import {
 // story 1.15 the settings an administrator changes and the saved secrets (settingsStore.ts), their
 // one writer and reader; from story 1.17 the Email group and the messages waiting to be sent
 // (emailStore.ts), and the object's first alarm work, the job that sends them (emailJob.ts); from story
-// 1.19 the agent-access setting (agentAccessStore.ts).
+// 1.19 the agent-access setting (agentAccessStore.ts) and people's access tokens, as hashes (tokenStore.ts).
 
 /**
  * The routes `admit` serves (story 1.8, D-2): the gate's test routes (D-6). Story 2.1's project-room
@@ -268,8 +270,8 @@ export const listAllProjectsInput = z.object({ gate: gateField }).strict();
 /**
  * The account and session operations the gate decides and the routes each accepts (story 1.8, D-2,
  * spec 5). The profile serves My account's read and the password change's first read; the account
- * check serves the password change and the three two-step routes that check a password, each purpose
- * only on its own route (`ACCOUNT_CHECK_ROUTE_OF_PURPOSE`). The page binding of the name change,
+ * check serves the password change, the three two-step routes that check a password and, from story
+ * 1.19, making an access token, each purpose only on its own route (`ACCOUNT_CHECK_ROUTE_OF_PURPOSE`). The page binding of the name change,
  * the password change and sign-out-others is the gate input's `accountId` (D-9).
  */
 export const ACCOUNT_ROUTES = {
@@ -278,7 +280,17 @@ export const ACCOUNT_ROUTES = {
   changeName: ["accountName"],
   changePassword: ["accountPassword"],
   endOtherSessions: ["signOutOthers"],
-  accountCheck: ["accountPassword", "twoStepStart", "twoStepTurnOff", "twoStepRecoveryCodes"],
+  accountCheck: ["accountPassword", "twoStepStart", "twoStepTurnOff", "twoStepRecoveryCodes", "accessTokenCreate"],
+} as const satisfies Record<string, readonly RouteId[]>;
+
+/**
+ * The person's access tokens' operations and the one route each accepts (story 1.19, build 3; D-2, D-5): the list,
+ * the completion of a new token's password check (`accountCheck`, above), and ending one. Person only.
+ */
+export const TOKEN_ROUTES = {
+  accessTokens: ["accessTokens"],
+  createAccessToken: ["accessTokenCreate"],
+  revokeAccessToken: ["accessTokenRevoke"],
 } as const satisfies Record<string, readonly RouteId[]>;
 
 /**
@@ -499,6 +511,8 @@ export class Installation extends ObjectBase<Env> {
   readonly email: EmailStore;
   /** The agent-access setting (story 1.19, D-15): its one writer and reader. */
   readonly agentAccess: AgentAccessStore;
+  /** People's access tokens (story 1.19, D-15): hashes only, never a token. */
+  readonly tokens: TokenStore;
   /** The job that sends waiting messages (story 1.17, spec 4; D-4). */
   readonly emailJob: EmailJob;
   /**
@@ -548,7 +562,10 @@ export class Installation extends ObjectBase<Env> {
     this.invitations = new InvitationStore(ctx.storage, this.signIn, this.gate, this.memberships, this.activityLog, this.settings);
     // After the sign-in store, whose sessions and counting it uses, and the key guard.
     // The gate decides its account checks (story 1.8, spec 5).
-    this.twoStep = new TwoStepStore(ctx.storage, this.signIn, this.keyGuard, this.gate, this.activityLog);
+    // A new access token's check asks the token store's rules, built after this one, when it is decided (story 1.19, D-2).
+    this.twoStep = new TwoStepStore(ctx.storage, this.signIn, this.keyGuard, this.gate, this.activityLog, (accountId, expiresInDays, now) =>
+      this.tokens.newTokenRefusal(accountId, expiresInDays, now),
+    );
     // The second sign-in step reads and changes the two-step rows through this (story 1.5, spec 3).
     this.signIn.attachTwoStep(this.twoStep);
     // The session list and sign-out-others decide through the gate, built after this store (story 1.8, spec 5).
@@ -557,6 +574,9 @@ export class Installation extends ObjectBase<Env> {
     // gate decides each account operation (story 1.8, spec 5).
     // The password change cancels the account's reset links (story 1.11, D-22).
     this.account = new AccountStore(ctx.storage, this.signIn, this.twoStep, this.gate, this.resetLinks, this.activityLog);
+    // Access tokens (story 1.19, build 3) after the two-step store, whose counted check making one completes, and
+    // agent access. They read `users`, `projects` and `project_members` only when an operation runs.
+    this.tokens = new TokenStore(ctx.storage, this.gate, this.signIn, this.twoStep, this.agentAccess, this.activityLog);
     // After the gate, which decides who may list, create and read (story 1.8, D-2). A standard
     // creator's Editor row is written through the membership store, and the list's `canCreate` reads
     // the setting through the settings (story 1.15, spec 4; D-7, D-8).
@@ -719,6 +739,32 @@ export class Installation extends ObjectBase<Env> {
       run: (raw): Promise<PasswordChanged> => {
         const input = parseOperationInput(changePasswordInput, raw);
         return this.account.changePassword(input, ACCOUNT_ROUTES.changePassword, Date.now(), () => Date.now());
+      },
+    });
+
+    // The person's access tokens (story 1.19, build 3), each decided by the gate for its own route in the step
+    // of its read or write. The list writes nothing, so it may be retried.
+    this.ops.set("accessTokens", {
+      run: (raw): Promise<AccessTokensReply> => {
+        const input = parseOperationInput(accessTokensInput, raw);
+        return this.gatedWithoutProject(input.gate, TOKEN_ROUTES.accessTokens, (admitted, decideAt) => this.tokens.read(admitted.actor.accountId, decideAt));
+      },
+    });
+
+    // Completes a new token's counted check (D-2) with the Worker's outcome and the token's hash, never the token.
+    // A write: never retried after a bare reset (a retry would find its ticket consumed).
+    this.ops.set("createAccessToken", {
+      run: (raw): Promise<AccessTokenAnswered | TokenExpiryRefused> => {
+        const input = parseOperationInput(createAccessTokenInput, raw);
+        return this.tokens.create(input, TOKEN_ROUTES.createAccessToken, Date.now(), () => Date.now());
+      },
+    });
+
+    // Ends one of the person's own tokens. A write: never retried after a bare reset.
+    this.ops.set("revokeAccessToken", {
+      run: (raw): Promise<AccessTokenAnswered> => {
+        const input = parseOperationInput(revokeAccessTokenInput, raw);
+        return this.gatedWithoutProject(input.gate, TOKEN_ROUTES.revokeAccessToken, (admitted, decideAt) => this.tokens.revoke(input.tokenId, admitted.actor, decideAt));
       },
     });
 
@@ -1420,7 +1466,7 @@ export class Installation extends ObjectBase<Env> {
     // stored hash and a ticket for the completion below. Decided by the gate for its routes (story
     // 1.8, spec 5).
     this.ops.set("accountCheck", {
-      run: (raw): Promise<AccountCheckCounted> => {
+      run: (raw): Promise<AccountCheckCounted | TokenExpiryRefused> => {
         const input = parseOperationInput(accountCheckInput, raw);
         return this.twoStep.accountCheck(input, ACCOUNT_ROUTES.accountCheck, Date.now(), () => Date.now());
       },
