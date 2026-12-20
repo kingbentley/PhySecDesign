@@ -47,6 +47,9 @@ export function captureConsole(): void {
   });
 }
 
+/** The log lines of one event, parsed. */
+export const logged = (event: string) => lines.filter((line) => line.includes(`"event":"${event}"`)).map((line) => JSON.parse(line) as Record<string, unknown>);
+
 /** An installation with email working, and the clock its object reads. */
 export interface World {
   admin: GateBrowser;

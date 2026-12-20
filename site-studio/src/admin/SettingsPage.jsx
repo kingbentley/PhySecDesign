@@ -2,14 +2,17 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { Info } from '@phosphor-icons/react';
 import {
   DURATION_UNITS, invitationDaysField, invitationDaysWords, durationWords, isLoopbackHost,
-  isStrictPublicAddress, isValidMapsKey, largestUnit, normaliseMapsKey, normalisePublicAddress, sessionIdleMinutesField, toMinutes,
+  isStrictPublicAddress, largestUnit, mapsKeyField, normalisePublicAddress, sessionIdleMinutesField, settingValueWords, toMinutes,
 } from '../../shared/settings.ts';
 import { installationNameField } from '../../shared/setup.ts';
-import { EMAIL_SERVICE_CHOICES, EMAIL_SERVICE_NAMES, emailSenderField, emailServiceKeyField } from '../../shared/email.ts';
+import {
+  EMAIL_SERVICE_CHOICES, EMAIL_SERVICE_NAMES, HTTP_EMAIL_SERVICES, SMTP_ENCRYPTIONS, emailSenderField, emailServiceKeyField, normaliseSmtpHost,
+  smtpHostField, smtpPasswordField, smtpPasswordIsUser, smtpPortField, smtpUserField,
+} from '../../shared/email.ts';
 import { REFUSALS } from '../../shared/refusal.ts';
 import {
-  SETTINGS_MESSAGES as TEXT, emailChangeSentence, emailFailureLine, emailStateLine, emailTestLine, notSaved, notSent, readSettings,
-  savedKeyText, sendEmailTest, sendSettingsSave,
+  SETTINGS_MESSAGES as TEXT, emailChangeSentence, emailFailureLine, emailHostNotes, emailStateLine, emailTestLine, notSaved, notSent, readSettings,
+  savedKeyText, savedPasswordText, sendEmailTest, sendSettingsSave,
 } from './settingsClient.js';
 import { linkExpiryText } from './usersClient.js';
 import './settings.css';
@@ -51,17 +54,16 @@ import './settings.css';
 // when the normalised value differs from the address it read, as the save does; a stored `http:`
 // address on another host shows wording.md's note under the field.
 //
-// The Maps group (D-9, D-10, D-18; CA-37): the lead, the key's state, the key field (`type="password"`,
-// `autocomplete="new-password"`) with the notice beside it (an information icon and its label), Save
-// key or Replace key, and Remove key with its dialog. The key is held only in this component's
+// The Maps group (D-9, D-10, D-18; CA-37): the lead, the key's state, the key field (a secret's input)
+// with the notice beside it (an information icon and its label), Save key or Replace key, and Remove key with its dialog. The key is held only in this component's
 // state: never in pending input or any browser storage. The field is emptied once a save is sent,
 // whatever its answer; a key the page refuses before sending stays in the field.
 //
 // The Email group (story 1.17, spec 7; D-11, D-14, D-16, D-17; criterion 1), between Sign-in and Maps,
 // built as the Maps group is: the lead, the group's state (off, not in use yet, or working) and its last
-// failure, the service (Off, Resend or Postmark), and, unless Off is chosen, the sender, the saved key's
-// state, the key field with the notice beside it. The key field is the map key's: `type="password"`,
-// `autocomplete="new-password"`, held only in this component's state, never in pending input or any
+// failure, the service (Off, Resend, Postmark or an SMTP server), and, for an HTTP service, the sender, the saved key's
+// state, the key field with the notice beside it. The key field is the map key's: a secret's input
+// (`MASKS_TEXT`), held only in this component's state, never in pending input or any
 // browser storage, emptied once a save is sent, whatever its answer; a key refused before sending stays.
 // The page's checks are shared/email.ts' own; a key is needed on the first save and for another service
 // than the saved one. Either deployment key refusal reads the group's own line. "Send a test message"
@@ -73,6 +75,27 @@ import './settings.css';
 // words are drawn as text. Choosing another service empties the typed key, so one service's key is never
 // saved as another's, nor kept unseen once Off is chosen (D-13). Saving Off while email is on asks first, in
 // the dialog that asks before the map key's removal (D-34).
+//
+// An SMTP server (story 1.18, spec 6; D-4, D-7, D-8, D-14, D-15): its name with the note for the kind of host the
+// installation runs on (`host` of the newest read used), the encryption, the port, the user name, the password
+// and the sender. The password is held, sent and emptied as the key is, and nothing of a saved one is shown but
+// who saved it and when. It may be left empty only while the server, the port and the user name are the saved
+// ones; the server checks the same. Every line speaks of one service: the state, the last failure and the
+// test's answer of the saved one, a refused save of the one saved to, the fields of the one chosen. A stored
+// service this version does not know has a state of its own; no choice is selected, and Save is held, until
+// one is made.
+
+// A secret's input (story 1.18, spec 7; D-18): the map key, the email service's key and the mail server's password
+// share it. A browser may offer to keep a password field's value, or fill a saved sign-in into it, which beside
+// a user name would replace the administrator's own sign-in; so where the browser can mask a text field
+// (`-webkit-text-security`, the one test settings.css's `@supports` makes too), the field is a text field of the
+// class `settings-secret`, with no autocomplete; elsewhere it stays a password field. Either way spelling help,
+// capitals and corrections are off. Decided once, as the page loads. The accepted cost (D-18): a screen reader may
+// speak what is typed into such a field, and a browser's other protections of a password field, such as refusing
+// to copy it, do not apply.
+const MASKS_TEXT = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('-webkit-text-security', 'disc');
+const SECRET_TYPE = MASKS_TEXT ? 'text' : 'password';
+const SECRET_AUTOCOMPLETE = MASKS_TEXT ? 'off' : 'new-password';
 
 /** A whole number as typed: digits only, spaces around it allowed. */
 const WHOLE = /^\d+$/;
@@ -81,10 +104,10 @@ const WHOLE = /^\d+$/;
 const PAGE_FIELD = {
   installationName: 'name', publicAddress: 'address', sessionIdleMinutes: 'periodN', invitationDays: 'invitation',
   requireTwoStep: 'require', standardUsersCreate: 'creation', googleMapsKey: 'key',
-  service: 'service', sender: 'sender', key: 'serviceKey',
+  service: 'service', host: 'host', encryption: 'encryption', port: 'port', user: 'user', password: 'password', sender: 'sender', key: 'serviceKey',
 };
 
-/** Each field's bounds sentence (wording.md); `require`, `creation` and `service` have none. */
+/** Each field's bounds sentence (wording.md); `require`, `creation`, `service` and `encryption` have none. */
 const BOUNDS = {
   name: TEXT.installation.nameBounds,
   address: TEXT.installation.addressBounds,
@@ -93,11 +116,32 @@ const BOUNDS = {
   key: TEXT.maps.keyBounds,
   sender: TEXT.email.senderBounds,
   serviceKey: TEXT.email.keyBounds,
+  host: TEXT.email.smtp.hostBounds,
+  port: TEXT.email.smtp.portBounds,
+  user: TEXT.email.smtp.userBounds,
+  password: TEXT.email.smtp.passwordBounds,
 };
+
+/** The other sentences of the Email group's two secrets, by the word an error holds in place of `true`. */
+const SECRET_ERRORS = {
+  serviceKey: { needed: TEXT.email.keyNeeded },
+  password: { needed: TEXT.email.smtp.passwordNeeded, isUser: TEXT.email.smtp.passwordIsUser },
+};
+
+/** A mail server's own fields; an HTTP service's are the sender and the key. */
+const SMTP_FIELDS = ['host', 'encryption', 'port', 'user', 'password'];
+/** The fields shown for `service`, the list itself apart. */
+function emailFieldsOf(service) {
+  if (service === 'off' || service === 'unknown') return [];
+  return service === 'smtp' ? [...SMTP_FIELDS, 'sender'] : ['sender', 'serviceKey'];
+}
+
+/** Each form of encryption's usual port (D-4). */
+const USUAL_PORTS = { tls: '465', starttls: '587' };
 
 /** Each group's fields, in its order, for focus on the first field out of bounds. */
 const FIELD_ORDER = {
-  installation: ['name', 'address'], signIn: ['periodN', 'invitation', 'require', 'creation'], email: ['service', 'sender', 'serviceKey'], maps: ['key'],
+  installation: ['name', 'address'], signIn: ['periodN', 'invitation', 'require', 'creation'], email: ['service', ...SMTP_FIELDS, 'sender', 'serviceKey'], maps: ['key'],
 };
 
 /** The groups, in the page's order (UX S-33). */
@@ -110,7 +154,13 @@ function fieldsFrom(group, stored) {
     const { n, unit } = largestUnit(stored.sessionIdleMinutes);
     return { periodN: String(n), periodUnit: unit, invitation: String(stored.invitationDays), require: stored.requireTwoStep, creation: stored.standardUsersCreate };
   }
-  if (group === 'email') return { service: stored.service, sender: stored.sender ?? '', serviceKey: '' };
+  if (group === 'email') {
+    const { smtp } = stored;
+    return {
+      service: stored.service, sender: stored.sender ?? '', serviceKey: '',
+      host: smtp?.host ?? '', encryption: smtp?.encryption ?? 'tls', port: smtp ? String(smtp.port) : USUAL_PORTS.tls, user: smtp?.user ?? '', password: '',
+    };
+  }
   return { key: '' };
 }
 
@@ -129,10 +179,11 @@ function groupFrom(group, reply) {
   return { version: reply.version, stored, state: stored, fields: fieldsFrom(group, stored), errors: {}, status: null, busy: false, testing: false };
 }
 
-/** Whether the fields of `group` hold anything entered: anything other than its values as stored. */
+/** Whether the fields of `group` hold anything entered: anything other than its values as stored. Of the Email group only those shown count. */
 function isEntered(group, shown) {
   const stored = fieldsFrom(group, shown.stored);
-  return Object.keys(stored).some((key) => shown.fields[key] !== stored[key]);
+  const fields = group === 'email' ? ['service', ...emailFieldsOf(shown.fields.service)] : Object.keys(stored);
+  return fields.some((key) => shown.fields[key] !== stored[key]);
 }
 
 /**
@@ -160,8 +211,8 @@ function check(group, fields, stored) {
       : { values: { sessionIdleMinutes: minutes, invitationDays: Number(days), requireTwoStep: fields.require, standardUsersCreate: fields.creation } };
   }
   if (group === 'email') return checkEmail(fields, stored);
-  const key = normaliseMapsKey(fields.key);
-  return isValidMapsKey(key) ? { values: { googleMapsKey: key } } : { errors: { key: true } };
+  const key = mapsKeyField.safeParse(fields.key);
+  return key.success ? { values: { googleMapsKey: key.data } } : { errors: { key: true } };
 }
 
 /**
@@ -172,6 +223,7 @@ function check(group, fields, stored) {
  */
 function checkEmail(fields, stored) {
   if (fields.service === 'off') return { values: { service: 'off' } };
+  if (fields.service === 'smtp') return checkMailServer(fields, stored);
   const errors = {};
   const sender = emailSenderField.safeParse(fields.sender);
   if (!sender.success) errors.sender = true;
@@ -187,8 +239,60 @@ function checkEmail(fields, stored) {
   return { values: { service: fields.service, sender: sender.data, ...(key === undefined ? {} : { key }) } };
 }
 
-/** Whether saving the Email group as shown would turn email off (D-34). */
-const turnsOff = (shown) => shown?.fields.service === 'off' && shown.stored.service !== 'off';
+/** The port as typed, a whole number from 1 to 65535 with spaces around it allowed, or null. */
+function portFrom(text) {
+  const port = text.trim();
+  return WHOLE.test(port) ? (smtpPortField.safeParse(Number(port)).data ?? null) : null;
+}
+
+/** Whether the saved password stays for the mail server as entered: only for the same host, port and user name (story 1.18, D-8). */
+function keepsPassword(fields, stored) {
+  const { service, smtp, password } = stored;
+  if (service !== 'smtp' || fields.service !== 'smtp' || smtp === null || password === null) return false;
+  return normaliseSmtpHost(fields.host) === smtp.host && portFrom(fields.port) === smtp.port && fields.user.trim() === smtp.user;
+}
+
+/**
+ * A mail server's check (story 1.18; shared/email.ts' rules). A password error is `true` out of bounds,
+ * `'needed'` where none is entered and the saved one does not stay, or `'isUser'` for the user name itself.
+ */
+function checkMailServer(fields, stored) {
+  const errors = {};
+  const host = smtpHostField.safeParse(fields.host);
+  if (!host.success) errors.host = true;
+  const port = portFrom(fields.port);
+  if (port === null) errors.port = true;
+  const user = smtpUserField.safeParse(fields.user);
+  if (!user.success) errors.user = true;
+  let password;
+  if (fields.password.trim() === '') {
+    if (!keepsPassword(fields, stored)) errors.password = 'needed';
+  } else if (smtpPasswordIsUser(fields.password, fields.user)) {
+    errors.password = 'isUser';
+  } else {
+    const parsed = smtpPasswordField.safeParse(fields.password);
+    if (parsed.success) password = parsed.data;
+    else errors.password = true;
+  }
+  const sender = emailSenderField.safeParse(fields.sender);
+  if (!sender.success) errors.sender = true;
+  if (Object.keys(errors).length > 0) return { errors };
+  return {
+    values: {
+      service: 'smtp', host: host.data, port, encryption: fields.encryption, user: user.data, sender: sender.data, ...(password === undefined ? {} : { password }),
+    },
+  };
+}
+
+/** The error to show should the server refuse the secret of an Email save's `values`: a word about it, never the secret. */
+function secretErrorOf({ service, key, password, user }) {
+  if (service !== 'smtp') return key === undefined ? 'needed' : true;
+  if (password === undefined) return 'needed';
+  return smtpPasswordIsUser(password, user) ? 'isUser' : true;
+}
+
+/** Whether saving the Email group as shown would turn email off (D-34). From a service this version does not know it is off already (story 1.18, D-14). */
+const turnsOff = (shown) => shown?.fields.service === 'off' && !['off', 'unknown'].includes(shown.stored.service);
 
 /** One change's sentence (wording.md), in the words of its values. */
 function changeSentence(change) {
@@ -196,7 +300,11 @@ function changeSentence(change) {
     case 'email_service':
     case 'email_sender':
     case 'email_service_key':
-      return emailChangeSentence(change, EMAIL_SERVICE_NAMES);
+    case 'email_smtp_server':
+    case 'email_smtp_encryption':
+    case 'email_smtp_user':
+    case 'email_smtp_password':
+      return emailChangeSentence(change, EMAIL_SERVICE_NAMES, settingValueWords);
     case 'installation_name':
       return `Installation name changed from ${change.from} to ${change.to}.`;
     case 'public_address':
@@ -249,6 +357,8 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
   const patchGroup = useCallback((group, patch) => {
     setGroups((current) => (current ? { ...current, [group]: { ...current[group], ...(typeof patch === 'function' ? patch(current[group]) : patch) } } : current));
   }, [setGroups]);
+  // The kind of host the installation runs on, of the newest read used; null until then, and when not known (story 1.18, D-15).
+  const [hostKind, setHostKind] = useState(null);
   const [removing, setRemoving] = useState(false);
   const [turningOff, setTurningOff] = useState(false);
   // The question goes with the groups it is about, when a read replaces them by another text.
@@ -276,6 +386,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
   const fieldRefs = {
     name: useRef(null), address: useRef(null), periodN: useRef(null), invitation: useRef(null), require: useRef(null), creation: useRef(null), key: useRef(null),
     service: useRef(null), sender: useRef(null), serviceKey: useRef(null),
+    host: useRef(null), encryption: useRef(null), port: useRef(null), user: useRef(null), password: useRef(null),
   };
   const removeButton = useRef(null);
   const emailSaveButton = useRef(null);
@@ -335,6 +446,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
         }
         return next;
       });
+      setHostKind(settings.host);
       setLoad({ state: 'loaded' });
       return outcome;
     }
@@ -415,20 +527,34 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
       // The unit belongs to the period: changing it clears the period's bounds sentence.
       delete errors[field === 'periodUnit' ? 'periodN' : field];
       const fields = { ...shown.fields, [field]: value };
-      // A key typed for one service is never another's (D-13): it goes with its service.
+      // A key or password typed for one service is never another's (D-13): it goes with its service, and so
+      // does what was entered for a mail server, so that nothing hidden stays entered (story 1.18).
       if (group === 'email' && field === 'service' && value !== shown.fields.service) {
-        fields.serviceKey = '';
-        delete errors.serviceKey;
+        const stored = fieldsFrom(group, shown.stored);
+        for (const gone of [...SMTP_FIELDS, 'serviceKey']) {
+          fields[gone] = stored[gone];
+          delete errors[gone];
+        }
+        if (!emailFieldsOf(value).includes('sender')) delete errors.sender;
       }
+      // The other form's usual port, or none, becomes this one's (story 1.18, D-4).
+      if (group === 'email' && field === 'encryption' && ['', USUAL_PORTS[shown.fields.encryption]].includes(fields.port.trim())) {
+        fields.port = USUAL_PORTS[value];
+        delete errors.port;
+      }
+      // Whether a password is needed, or is the user name, is about these fields too; not about the encryption,
+      // but for the port it may have changed.
+      const asksAgain = ['host', 'port', 'user'].includes(field) || (field === 'encryption' && fields.port !== shown.fields.port);
+      if (group === 'email' && asksAgain && typeof errors.password === 'string') delete errors.password;
       return { fields, errors };
     });
   }
 
   /**
-   * Shows a save's outcome on `group`. `sent` is the fields as they were when it was sent; `sentKey`
-   * whether an Email save sent a key, so a refusal of the key names the right line.
+   * Shows a save's outcome on `group`. `sent` is the fields as they were when it was sent; `secretError` the
+   * error to show for a refused key or password of the Email group (`secretErrorOf`).
    */
-  async function settle(group, result, sent, { sentKey = true } = {}) {
+  async function settle(group, result, sent, { secretError = true } = {}) {
     let lost = null;
     if (result.kind === 'signedOut') lost = await sessionLost(result.message);
     if (result.kind === 'adminOnly' || result.kind === 'accountChanged') accountChangedNow.current?.();
@@ -458,9 +584,10 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
         return;
       case 'invalid': {
         const field = PAGE_FIELD[result.field];
-        if (BOUNDS[field]) {
-          // The Email group's key refused when none was sent: the service needs one (D-13).
-          const error = field === 'serviceKey' && !sentKey ? 'needed' : true;
+        // A field of a service not chosen has no line to show it under.
+        const shownNow = group !== 'email' || emailFieldsOf(groupsNow.current.email.fields.service).includes(field);
+        if (BOUNDS[field] && shownNow) {
+          const error = SECRET_ERRORS[field] ? secretError : true;
           patchGroup(group, (shown) => ({ errors: { ...shown.errors, [field]: error }, status: null }));
           requestFocus({ field });
         } else {
@@ -482,12 +609,13 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
   async function save(group, { confirmed = false } = {}) {
     const shown = groupsNow.current?.[group];
     // The Email group's Save is held while its test message is on its way.
-    if (!shown || busy.current[group] || (group === 'email' && testing.current)) return;
+    // It is held too until a choice replaces a service this version does not know (story 1.18, D-14).
+    if (!shown || busy.current[group] || (group === 'email' && (testing.current || shown.fields.service === 'unknown'))) return;
     if (group === 'email' && !confirmed && turnsOff(shown)) {
       setTurningOff(true);
       return;
     }
-    // `checked` holds a typed key: it is dropped as soon as the request has taken it, and nothing that
+    // `checked` holds a typed key or password: it is dropped as soon as the request has taken it, and nothing that
     // runs after the request (no closure either) refers to it.
     let checked = check(group, shown.fields, shown.stored);
     if (checked.errors) {
@@ -496,13 +624,13 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
       requestFocus({ field: FIELD_ORDER[group].find((field) => errors[field]) });
       return;
     }
-    const sentKey = checked.values.key !== undefined;
+    const secretError = group === 'email' ? secretErrorOf(checked.values) : true;
     busy.current[group] = true;
-    // A key field (the map key, or the email service's key) is emptied as the save is sent, whatever its
-    // answer (D-14; story 1.17): the key then lives only in the request being sent.
+    // A secret's field (the map key, the email service's key or the mail server's password) is emptied as the
+    // save is sent, whatever its answer (D-14; story 1.17): the secret then lives only in the request being sent.
     let sent = shown.fields;
     if (group === 'maps') sent = { key: '' };
-    if (group === 'email') sent = { ...shown.fields, serviceKey: '' };
+    if (group === 'email') sent = { ...shown.fields, serviceKey: '', password: '' };
     patchGroup(group, { busy: true, errors: {}, status: null, ...(group === 'maps' || group === 'email' ? { fields: sent } : {}) });
     let result;
     try {
@@ -514,7 +642,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
       busy.current[group] = false;
       if (live.current) patchGroup(group, { busy: false });
     }
-    await settle(group, result, sent, { sentKey });
+    await settle(group, result, sent, { secretError });
   }
 
   /** Closes the question before turning email off, with focus back on Save; `confirmed` also sends the save. */
@@ -539,7 +667,9 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
     const outcome = await readSettings();
     if (!live.current || outcome.kind !== 'settings' || testedCount.current !== testedAtStart) return;
     const shownVersion = groupsNow.current?.email?.version ?? 0;
-    if (outcome.settings.email.version >= shownVersion) showEmailState(outcome.settings.email);
+    if (outcome.settings.email.version < shownVersion) return;
+    setHostKind(outcome.settings.host);
+    showEmailState(outcome.settings.email);
   }
 
   /**
@@ -548,12 +678,13 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
    */
   async function sendTest() {
     const shown = groupsNow.current?.email;
-    if (!shown || busy.current.email || testing.current || shown.stored.service === 'off' || isEntered('email', shown)) return;
+    if (!shown || busy.current.email || testing.current || ['off', 'unknown'].includes(shown.stored.service) || isEntered('email', shown)) return;
+    const { service } = shown.stored;
     testing.current = true;
     patchGroup('email', { testing: true, status: null });
     let result;
     try {
-      result = await sendEmailTest({ accountId: account.accountId, version: shown.version });
+      result = await sendEmailTest({ accountId: account.accountId, version: shown.version }, { service });
     } finally {
       testing.current = false;
       if (live.current) patchGroup('email', { testing: false });
@@ -570,7 +701,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
     if (!live.current) return;
     switch (result.kind) {
       case 'tested':
-        patchGroup('email', { status: { message: emailTestLine(result) } });
+        patchGroup('email', { status: { message: emailTestLine(result, { service, hostKind }) } });
         // After a stop the reply holds the outcome alone: the group is read again (build 2's note).
         if (result.email) showEmailState(result.email);
         else await readEmailState();
@@ -639,6 +770,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
       // neither save nor removeKey sends, and the count cannot change unless that rule does.
       const savedSince = savedCount.current[group] !== savedAtStart && groupsNow.current?.[group]?.version >= outcome.settings[group].version;
       if (!savedSince) patchGroup(group, groupFrom(group, outcome.settings[group]));
+      setHostKind(outcome.settings.host);
       requestFocus({ group });
       return;
     }
@@ -682,7 +814,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
         />
         <EmailGroup
           shown={groups.email} headingRef={groupHeadings.email} fieldRefs={fieldRefs}
-          onEdit={(field, value) => edit('email', field, value)} onSave={() => save('email')} onReload={() => reload('email')} onTest={sendTest} saveRef={emailSaveButton}
+          onEdit={(field, value) => edit('email', field, value)} onSave={() => save('email')} onReload={() => reload('email')} onTest={sendTest} saveRef={emailSaveButton} hostKind={hostKind}
         />
         <MapsGroup
           shown={groups.maps} headingRef={groupHeadings.maps} fieldRefs={fieldRefs} removeRef={removeButton}
@@ -706,7 +838,7 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
       )}
       {turningOff && (
         <ConfirmDialog
-          heading={TEXT.email.offHeading} text={TEXT.email.offText} confirmLabel={TEXT.email.offConfirm} keepLabel={TEXT.email.offKeep}
+          heading={TEXT.email.offHeading} text={groups?.email.stored.service === 'smtp' ? TEXT.email.smtp.offText : TEXT.email.offText} confirmLabel={TEXT.email.offConfirm} keepLabel={TEXT.email.offKeep}
           onConfirm={() => closeTurnOff(true)} onKeep={() => closeTurnOff(false)}
         />
       )}
@@ -714,22 +846,24 @@ export function SettingsPage({ account, refresh = 0, standardOnly, onSessionLost
   );
 }
 
-/** A field's line under it: its bounds sentence while it is out of bounds, or, for the email service's key, that one is needed. */
+/** A field's line under it: its bounds sentence while it is out of bounds, or, for a secret of the Email group, what else is wrong with it. */
 function FieldError({ id, field, shown }) {
   if (!shown.errors[field]) return null;
-  const text = field === 'serviceKey' && shown.errors[field] === 'needed' ? TEXT.email.keyNeeded : BOUNDS[field];
-  return <p id={id} className="ui-field-error settings-error">{text}</p>;
+  return <p id={id} className="ui-field-error settings-error">{SECRET_ERRORS[field]?.[shown.errors[field]] ?? BOUNDS[field]}</p>;
 }
 
 /** The ids a field is described by: its hint, its note or notice, and its bounds sentence when shown. */
 const describedBy = (...ids) => ids.filter(Boolean).join(' ') || undefined;
 
-/** A group's Save, status line and Reload. `held` holds Save beside its own busy state (the Email group's test). */
-function GroupFooter({ shown, saveLabel, onReload, extra = null, held = false, saveRef = null }) {
+/**
+ * A group's Save, status line and Reload. `held` holds Save beside its own busy state (the Email group's test, or
+ * no service chosen yet), and `heldBy` is the id of the line that says why, when one does.
+ */
+function GroupFooter({ shown, saveLabel, onReload, extra = null, held = false, heldBy, saveRef = null }) {
   return (
     <>
       <div className="settings-actions">
-        <button ref={saveRef} type="submit" className="ui-button ui-button-primary ui-button-busy-dim users-button" aria-disabled={shown.busy || held || undefined}>{shown.busy ? TEXT.saving : saveLabel}</button>
+        <button ref={saveRef} type="submit" className="ui-button ui-button-primary ui-button-busy-dim users-button" aria-disabled={shown.busy || held || undefined} aria-describedby={heldBy}>{shown.busy ? TEXT.saving : saveLabel}</button>
         {extra}
       </div>
       <div className="settings-status-area">
@@ -853,24 +987,20 @@ function SignInGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload })
 }
 
 /**
- * The Email group (story 1.17, spec 7; UX S-33). Its state lines and its notice reuse the Maps group's
- * classes, the notice its markup without the bold lead (D-17). The key field never shows a saved key.
+ * The Email group (story 1.17, spec 7; story 1.18, spec 6; UX S-33). Its state lines and its notice reuse the
+ * Maps group's classes, the notice its markup without the bold lead (D-17). `hostKind` is the kind of host the
+ * installation runs on, or null.
  */
-function EmailGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload, onTest, saveRef }) {
-  const ids = {
-    heading: useId(), lead: useId(), service: useId(), sender: useId(), senderHint: useId(), senderError: useId(),
-    key: useId(), keyHint: useId(), keepHint: useId(), notice: useId(), keyError: useId(), held: useId(),
-  };
+function EmailGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload, onTest, saveRef, hostKind }) {
+  const ids = { heading: useId(), lead: useId(), state: useId(), service: useId(), held: useId() };
   const T = TEXT.email;
   const { stored, state, fields } = shown;
-  const on = fields.service !== 'off';
-  const saved = stored.key;
-  // The saved key stays only for its own service (D-13), so the hint is offered only for that one.
-  const keeps = saved !== null && fields.service === stored.service;
-  const failure = emailFailureLine(state.lastFailure, linkExpiryText);
+  const failure = emailFailureLine(state.lastFailure, linkExpiryText, state.service);
+  // A stored service this version does not know: no choice is selected until one is made (story 1.18, D-14).
+  const unchosen = fields.service === 'unknown';
   // The test, only while the group is saved as on; held with unsaved changes (its reason beside it), while
   // the group's save is on its way, and while a test is.
-  const offered = stored.service !== 'off';
+  const offered = stored.service !== 'off' && stored.service !== 'unknown';
   const entered = isEntered('email', shown);
   const test = offered ? (
     <>
@@ -883,55 +1013,147 @@ function EmailGroup({ shown, headingRef, fieldRefs, onEdit, onSave, onReload, on
       {entered && <p id={ids.held} className="ui-field-hint settings-hint">{T.testHeld}</p>}
     </>
   ) : null;
+  const parts = { shown, fieldRefs, onEdit };
   return (
     <form className="settings-group" aria-labelledby={ids.heading} aria-describedby={ids.lead} noValidate onSubmit={submitted(onSave)}>
       <h3 id={ids.heading} ref={headingRef} tabIndex={-1} className="ui-focus-target">{TEXT.groups.email}</h3>
       <p id={ids.lead} className="settings-group-lead">{T.lead}</p>
-      <p className="settings-key-state">{emailStateLine(state, linkExpiryText)}</p>
+      <p id={ids.state} className="settings-key-state">{emailStateLine(state, linkExpiryText)}</p>
       {failure && <p className="settings-key-state">{failure}</p>}
       <div className="ui-field settings-field">
         <label htmlFor={ids.service}>{T.serviceLabel}</label>
-        <select ref={fieldRefs.service} id={ids.service} className="ui-field-control" value={fields.service} onChange={(event) => onEdit('service', event.target.value)}>
+        <select
+          ref={fieldRefs.service} id={ids.service} className="ui-field-control" value={fields.service} aria-describedby={unchosen ? ids.state : undefined}
+          onChange={(event) => onEdit('service', event.target.value)}
+        >
+          {unchosen && <option value="unknown" disabled/>}
           {EMAIL_SERVICE_CHOICES.map((choice) => <option key={choice} value={choice}>{EMAIL_SERVICE_NAMES[choice]}</option>)}
         </select>
       </div>
-      {on && (
-        <>
-          <div className="ui-field settings-field">
-            <label htmlFor={ids.sender}>{T.senderLabel}</label>
-            <p id={ids.senderHint} className="ui-field-hint settings-hint">{T.senderHint}</p>
-            <input
-              ref={fieldRefs.sender} id={ids.sender} className="ui-field-control" type="text" inputMode="email" value={fields.sender}
-              autoComplete="off" spellCheck={false} autoCapitalize="off" autoCorrect="off"
-              aria-invalid={shown.errors.sender || undefined} aria-describedby={describedBy(ids.senderHint, shown.errors.sender && ids.senderError)}
-              onChange={(event) => onEdit('sender', event.target.value)}
-            />
-            <FieldError id={ids.senderError} field="sender" shown={shown}/>
-          </div>
-          {keeps && <p className="settings-key-state">{savedKeyText(saved.last4, saved.savedByName, linkExpiryText(saved.savedAt))}</p>}
-          <div className="settings-key">
-            <div className="ui-field settings-field">
-              <label htmlFor={ids.key}>{T.keyLabel}</label>
-              <p id={ids.keyHint} className="ui-field-hint settings-hint">{T.keyHint}</p>
-              {keeps && <p id={ids.keepHint} className="ui-field-hint settings-hint">{T.keyKeepHint}</p>}
-              <input
-                ref={fieldRefs.serviceKey} id={ids.key} className="ui-field-control" type="password" autoComplete="new-password" spellCheck={false} autoCapitalize="off" autoCorrect="off"
-                value={fields.serviceKey} aria-invalid={Boolean(shown.errors.serviceKey) || undefined}
-                aria-describedby={describedBy(ids.keyHint, keeps && ids.keepHint, ids.notice, shown.errors.serviceKey && ids.keyError)}
-                onChange={(event) => onEdit('serviceKey', event.target.value)}
-              />
-              <FieldError id={ids.keyError} field="serviceKey" shown={shown}/>
-            </div>
-            {/* D-17's notice beside the key: the Maps group's markup, an information icon, no bold lead. */}
-            <p id={ids.notice} className="settings-notice">
-              <Info size={20} weight="fill" aria-hidden="true"/>
-              <span>{T.notice}</span>
-            </p>
-          </div>
-        </>
-      )}
-      <GroupFooter shown={shown} saveLabel={TEXT.save} onReload={onReload} extra={test} held={shown.testing} saveRef={saveRef}/>
+      {fields.service === 'smtp' && <MailServerFields {...parts} hostKind={hostKind}/>}
+      {HTTP_EMAIL_SERVICES.includes(fields.service) && <HttpServiceFields {...parts}/>}
+      <GroupFooter shown={shown} saveLabel={TEXT.save} onReload={onReload} extra={test} held={shown.testing || unchosen} heldBy={unchosen ? ids.state : undefined} saveRef={saveRef}/>
     </form>
+  );
+}
+
+/** The address messages come from, with the hint for the chosen service. */
+function SenderField({ shown, fieldRefs, onEdit, hint }) {
+  const ids = { field: useId(), hint: useId(), error: useId() };
+  return (
+    <div className="ui-field settings-field">
+      <label htmlFor={ids.field}>{TEXT.email.senderLabel}</label>
+      <p id={ids.hint} className="ui-field-hint settings-hint">{hint}</p>
+      <input
+        ref={fieldRefs.sender} id={ids.field} className="ui-field-control" type="text" inputMode="email" value={shown.fields.sender}
+        autoComplete="off" spellCheck={false} autoCapitalize="off" autoCorrect="off"
+        aria-invalid={shown.errors.sender || undefined} aria-describedby={describedBy(ids.hint, shown.errors.sender && ids.error)}
+        onChange={(event) => onEdit('sender', event.target.value)}
+      />
+      <FieldError id={ids.error} field="sender" shown={shown}/>
+    </div>
+  );
+}
+
+/** A secret of the Email group (`field`), never shown once saved, with D-17's notice beside it; `keepHint` only while the saved one may be kept. */
+function SecretField({ field, shown, fieldRefs, onEdit, label, hint, keepHint, notice }) {
+  const ids = { field: useId(), hint: useId(), keepHint: useId(), notice: useId(), error: useId() };
+  return (
+    <div className="settings-key">
+      <div className="ui-field settings-field">
+        <label htmlFor={ids.field}>{label}</label>
+        <p id={ids.hint} className="ui-field-hint settings-hint">{hint}</p>
+        {keepHint && <p id={ids.keepHint} className="ui-field-hint settings-hint">{keepHint}</p>}
+        <input
+          ref={fieldRefs[field]} id={ids.field} className={MASKS_TEXT ? 'ui-field-control settings-secret' : 'ui-field-control'} type={SECRET_TYPE} autoComplete={SECRET_AUTOCOMPLETE}
+          spellCheck={false} autoCapitalize="off" autoCorrect="off"
+          value={shown.fields[field]} aria-invalid={Boolean(shown.errors[field]) || undefined}
+          aria-describedby={describedBy(ids.hint, keepHint && ids.keepHint, ids.notice, shown.errors[field] && ids.error)}
+          onChange={(event) => onEdit(field, event.target.value)}
+        />
+        <FieldError id={ids.error} field={field} shown={shown}/>
+      </div>
+      {/* The Maps group's markup: an information icon, no bold lead. */}
+      <p id={ids.notice} className="settings-notice">
+        <Info size={20} weight="fill" aria-hidden="true"/>
+        <span>{notice}</span>
+      </p>
+    </div>
+  );
+}
+
+/** An HTTP service's fields: the sender, the saved key's state and the key. */
+function HttpServiceFields({ shown, fieldRefs, onEdit }) {
+  const T = TEXT.email;
+  const { key: saved, service } = shown.stored;
+  // The saved key stays only for its own service (D-13), so its state and the hint are for that one alone.
+  const keeps = saved !== null && shown.fields.service === service;
+  return (
+    <>
+      <SenderField shown={shown} fieldRefs={fieldRefs} onEdit={onEdit} hint={T.senderHint}/>
+      {keeps && <p className="settings-key-state">{savedKeyText(saved.last4, saved.savedByName, linkExpiryText(saved.savedAt))}</p>}
+      <SecretField field="serviceKey" shown={shown} fieldRefs={fieldRefs} onEdit={onEdit} label={T.keyLabel} hint={T.keyHint} keepHint={keeps && T.keyKeepHint} notice={T.notice}/>
+    </>
+  );
+}
+
+/** A mail server's fields (story 1.18; D-4, D-7, D-8, D-15), in the order of wording.md. */
+function MailServerFields({ shown, fieldRefs, onEdit, hostKind }) {
+  const ids = {
+    host: useId(), hostHint: useId(), hostNotes: useId(), hostError: useId(), encryption: useId(), port: useId(), portError: useId(), user: useId(), userError: useId(),
+  };
+  const T = TEXT.email.smtp;
+  const { stored, fields, errors } = shown;
+  const saved = stored.service === 'smtp' ? stored.password : null;
+  return (
+    <>
+      <div className="ui-field settings-field">
+        <label htmlFor={ids.host}>{T.hostLabel}</label>
+        <p id={ids.hostHint} className="ui-field-hint settings-hint">{T.hostHint}</p>
+        <input
+          ref={fieldRefs.host} id={ids.host} className="ui-field-control" type="text" inputMode="url" value={fields.host}
+          autoComplete="off" spellCheck={false} autoCapitalize="off" autoCorrect="off"
+          aria-invalid={errors.host || undefined} aria-describedby={describedBy(ids.hostHint, ids.hostNotes, errors.host && ids.hostError)}
+          onChange={(event) => onEdit('host', event.target.value)}
+        />
+        <FieldError id={ids.hostError} field="host" shown={shown}/>
+        <div id={ids.hostNotes} className="settings-host-notes">
+          {emailHostNotes(hostKind).map((note) => <p key={note} className="ui-field-hint settings-hint">{note}</p>)}
+        </div>
+      </div>
+      <div className="ui-field settings-field">
+        <label htmlFor={ids.encryption}>{T.encryptionLabel}</label>
+        <select ref={fieldRefs.encryption} id={ids.encryption} className="ui-field-control" value={fields.encryption} onChange={(event) => onEdit('encryption', event.target.value)}>
+          {SMTP_ENCRYPTIONS.map((form) => <option key={form} value={form}>{T.encryptionChoices[form]}</option>)}
+        </select>
+      </div>
+      <div className="ui-field settings-field">
+        <label htmlFor={ids.port}>{T.portLabel}</label>
+        <input
+          ref={fieldRefs.port} id={ids.port} type="text" inputMode="numeric" className="ui-field-control settings-number" value={fields.port} autoComplete="off"
+          aria-invalid={errors.port || undefined} aria-describedby={describedBy(errors.port && ids.portError)}
+          onChange={(event) => onEdit('port', event.target.value)}
+        />
+        <FieldError id={ids.portError} field="port" shown={shown}/>
+      </div>
+      {/* It has no hint to give it its width, as the other text fields have. */}
+      <div className="ui-field settings-field settings-field-wide">
+        <label htmlFor={ids.user}>{T.userLabel}</label>
+        <input
+          ref={fieldRefs.user} id={ids.user} className="ui-field-control" type="text" value={fields.user}
+          autoComplete="off" spellCheck={false} autoCapitalize="off" autoCorrect="off"
+          aria-invalid={errors.user || undefined} aria-describedby={describedBy(errors.user && ids.userError)}
+          onChange={(event) => onEdit('user', event.target.value)}
+        />
+        <FieldError id={ids.userError} field="user" shown={shown}/>
+      </div>
+      {saved && <p className="settings-key-state">{savedPasswordText(saved.savedByName, linkExpiryText(saved.savedAt))}</p>}
+      <SecretField
+        field="password" shown={shown} fieldRefs={fieldRefs} onEdit={onEdit} label={T.passwordLabel} hint={T.passwordHint}
+        keepHint={keepsPassword(fields, stored) && T.passwordKeepHint} notice={T.notice}
+      />
+      <SenderField shown={shown} fieldRefs={fieldRefs} onEdit={onEdit} hint={T.senderHint}/>
+    </>
   );
 }
 
@@ -954,7 +1176,8 @@ function MapsGroup({ shown, headingRef, fieldRefs, removeRef, onEdit, onSave, on
           <label htmlFor={ids.key}>{T.keyLabel}</label>
           <p id={ids.keyHint} className="ui-field-hint settings-hint">{T.keyHint}</p>
           <input
-            ref={fieldRefs.key} id={ids.key} className="ui-field-control" type="password" autoComplete="new-password" spellCheck={false} autoCapitalize="off" autoCorrect="off"
+            ref={fieldRefs.key} id={ids.key} className={MASKS_TEXT ? 'ui-field-control settings-secret' : 'ui-field-control'} type={SECRET_TYPE} autoComplete={SECRET_AUTOCOMPLETE}
+            spellCheck={false} autoCapitalize="off" autoCorrect="off"
             value={shown.fields.key} aria-invalid={shown.errors.key || undefined}
             aria-describedby={describedBy(ids.keyHint, ids.notice, shown.errors.key && ids.keyError)}
             onChange={(event) => onEdit('key', event.target.value)}

@@ -22,6 +22,9 @@
     // redirected to HTTPS too (D-1); the Worker serves the app's files through ASSETS.
     "run_worker_first": true
   },
+  // Which kind of host this is (story 1.18, D-15): a plain word, not a secret. Only texts of the Settings
+  // page's Email group depend on it.
+  "vars": { "HOST_KIND": "cloudflare" },
   "durable_objects": {
     "bindings": [
       { "name": "PROJECT_ROOM", "class_name": "ProjectRoom" },

@@ -9,8 +9,28 @@ import {
   emailSenderValue,
   emailServiceField,
   emailServiceKeyField,
-  type EmailService,
-  type EmailServiceChoice,
+  SMTP_ENCRYPTION_NAMES,
+  SMTP_LIMITS,
+  SMTP_STEPS,
+  VISIBLE_ASCII,
+  secretField,
+  smtpDetailsValue,
+  smtpEncryptionField,
+  smtpHostField,
+  smtpPasswordField,
+  smtpPasswordIsUser,
+  smtpPortField,
+  smtpServerValue,
+  smtpUserField,
+  smtpUserValue,
+  storedEmailServiceValue,
+  type EmailSendOutcome,
+  type HttpEmailService,
+  type SmtpEncryption,
+  type SmtpLimit,
+  type SmtpServerDetails,
+  type SmtpStep,
+  type StoredEmailService,
 } from "./email";
 import { INVITATION_TTL_MS } from "./invitation";
 import { characterCount, INSTALLATION_NAME_MAX, installationNameField } from "./setup";
@@ -34,7 +54,7 @@ import { IDLE_LIMIT_MS } from "./signin";
 //   back; the strict rule (`https:`, or `http:` on a loopback host) applies to a changed address, in
 //   the save's step (spec 2) and on the page (spec 6).
 
-/** The settings an administrator changes, as the log's `setting_changed` names them (D-11; story 1.16's D-11 adds `require_two_step`, story 1.17's D-15 the last two). */
+/** The settings an administrator changes, as the log's `setting_changed` names them (D-11; story 1.16's D-11 adds `require_two_step`, story 1.17's D-15 the email service and sender, story 1.18 the mail server's three). */
 export const SETTING_NAMES = [
   "installation_name",
   "public_address",
@@ -44,12 +64,20 @@ export const SETTING_NAMES = [
   "require_two_step",
   "email_service",
   "email_sender",
+  "email_smtp_server",
+  "email_smtp_encryption",
+  "email_smtp_user",
 ] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
-/** The secrets saved in settings: the Google Maps key (D-9) and the email service's key (story 1.17). A story that adds a keyed provider adds its own. */
-export const SECRET_SETTING_NAMES = ["google_maps_key", "email_service_key"] as const;
+/**
+ * The secrets saved in settings: the Google Maps key (D-9), the email service's key (story 1.17) and the mail
+ * server's password (story 1.18). A story that adds a keyed provider adds its own.
+ */
+export const SECRET_SETTING_NAMES = ["google_maps_key", "email_service_key", "email_smtp_password"] as const;
 export type SecretSettingName = (typeof SECRET_SETTING_NAMES)[number];
+/** The secrets that are keys, whose last 4 characters are stored and shown. Nothing of a password is (story 1.18, D-7). */
+export type KeySettingName = Exclude<SecretSettingName, "email_smtp_password">;
 
 /** Each setting's name in the log's Detail (`wording.md`, Activity). */
 export const SETTING_LABELS: Record<SettingName, string> = {
@@ -61,12 +89,16 @@ export const SETTING_LABELS: Record<SettingName, string> = {
   require_two_step: "Two-step verification for everyone",
   email_service: "Email service",
   email_sender: "Sender address",
+  email_smtp_server: "Mail server",
+  email_smtp_encryption: "Mail server encryption",
+  email_smtp_user: "Mail server user name",
 };
 
 /** Each secret's name in the log's Detail (`wording.md`, Activity). */
 export const SECRET_SETTING_LABELS: Record<SecretSettingName, string> = {
   google_maps_key: "Google Maps key",
   email_service_key: "Email service key",
+  email_smtp_password: "Mail server password",
 };
 
 /** The session period with no saved setting: `IDLE_LIMIT_MS` in minutes, 1,440 (D-1). */
@@ -89,7 +121,7 @@ export const MAPS_KEY_MIN = 20;
 export const MAPS_KEY_MAX = 200;
 /** The most characters a public address may have (set-up's rule, CA-57). */
 export const PUBLIC_ADDRESS_MAX = 2048;
-/** How many of a saved secret's last characters are stored and shown (D-10, CA-35). */
+/** How many of a saved key's last characters are stored and shown (D-10, CA-35). */
 export const SECRET_LAST_CHARACTERS = 4;
 
 /** The units a period is entered in (D-5), smallest first, with their length in minutes. */
@@ -147,20 +179,8 @@ export const standardUsersCreateField = z.boolean();
 /** Whether two-step verification is required for everyone (story 1.16, D-2). */
 export const requireTwoStepField = z.boolean();
 
-const MAPS_KEY_PATTERN = new RegExp(`^[\\x21-\\x7E]{${MAPS_KEY_MIN},${MAPS_KEY_MAX}}$`);
-
-/** A map key as checked and stored: trimmed on both sides first (D-9). */
-export function normaliseMapsKey(text: string): string {
-  return text.trim();
-}
-
-/** True for a trimmed key of 20 to 200 visible ASCII characters with no spaces (D-9). */
-export function isValidMapsKey(trimmed: string): boolean {
-  return MAPS_KEY_PATTERN.test(trimmed);
-}
-
-/** A map key: trimmed, then 20 to 200 visible ASCII characters with no spaces (D-9). */
-export const mapsKeyField = z.string().transform(normaliseMapsKey).refine(isValidMapsKey);
+/** A map key: trimmed, then 20 to 200 visible ASCII characters with no spaces (D-9), made by the one secret helper. */
+export const mapsKeyField = secretField(MAPS_KEY_MIN, MAPS_KEY_MAX, VISIBLE_ASCII);
 
 /** An installation's name as stored and logged: 1 to 80 characters (CA-04), not transformed. */
 export const installationNameValue = z.string().refine((value) => {
@@ -229,7 +249,11 @@ export const publicAddressInputField = z
 /** A group's version (D-12): 1 with no saved row, raised by 1 by every save that changes the group. */
 export const settingsVersionField = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 
-/** A saved secret as the read answers it (D-10): only its last 4 characters, who saved it and when. */
+/** A saved password as the read answers it (story 1.18, D-7): who saved it and when, and no character of it. */
+export const savedPasswordState = z.object({ savedAt: z.iso.datetime(), savedByName: z.string().max(200) }).strict();
+export type SavedPasswordState = z.infer<typeof savedPasswordState>;
+
+/** A saved key as the read answers it (D-10): only its last 4 characters, who saved it and when. */
 export const savedSecretState = z
   .object({
     last4: z.string().refine((value) => characterCount(value) === SECRET_LAST_CHARACTERS),
@@ -269,13 +293,17 @@ export type MapsGroup = z.infer<typeof mapsGroupReply>;
  * The Email group as stored (story 1.17; D-3, D-11): its version, the service or off, the sender, the
  * key's state, whether email is working (a test message accepted since the group last changed), when a
  * message was last accepted, and the last failure. Never the key, its ciphertext or the service's words.
+ * Story 1.18 adds the mail server's details, null unless the service is `smtp` and they can be read; its
+ * password's state; and the service `unknown`, for a stored one this version does not know (D-14).
  */
 export const emailGroupReply = z
   .object({
     version: settingsVersionField,
-    service: emailServiceField,
+    service: storedEmailServiceValue,
     sender: emailSenderValue,
     key: savedSecretState.nullable(),
+    smtp: smtpDetailsValue.nullable(),
+    password: savedPasswordState.nullable(),
     working: z.boolean(),
     lastAcceptedAt: z.iso.datetime().nullable(),
     lastFailure: z.object({ at: z.iso.datetime(), failure: emailFailure }).strict().nullable(),
@@ -283,9 +311,14 @@ export const emailGroupReply = z
   .strict();
 export type EmailGroup = z.infer<typeof emailGroupReply>;
 
+/** The kinds of host an installation runs on (story 1.18, D-15), as each host's configuration names its own. */
+export const HOST_KINDS = ["cloudflare", "selfhost"] as const;
+export type HostKind = (typeof HOST_KINDS)[number];
+
 /**
  * The settings read's reply (D-2, D-10): each group's values and version; each secret null or its
- * state, never the key or its ciphertext.
+ * state, never the key or its ciphertext; and the host's kind, null when it is not known, on which only
+ * the Email group's texts depend (story 1.18, D-15).
  */
 export const settingsReadReply = z
   .object({
@@ -293,6 +326,7 @@ export const settingsReadReply = z
     signIn: signInGroupReply,
     maps: mapsGroupReply,
     email: emailGroupReply,
+    host: z.enum(HOST_KINDS).nullable(),
   })
   .strict();
 export type SettingsReadReply = z.infer<typeof settingsReadReply>;
@@ -305,11 +339,15 @@ export interface SettingValues {
   invitation_days: number;
   standard_users_create: boolean;
   require_two_step: boolean;
-  email_service: EmailServiceChoice;
+  /** `unknown` only as a change's earlier value (story 1.18, D-14). */
+  email_service: StoredEmailService;
   email_sender: string | null;
+  email_smtp_server: Pick<SmtpServerDetails, "host" | "port"> | null;
+  email_smtp_encryption: SmtpEncryption | null;
+  email_smtp_user: string | null;
 }
 
-/** A setting's value in `wording.md`'s words: a name or address as it is, a ‹duration›, "‹n› days", Allowed or Not allowed, Required or Not required, a service's name or Off, None for no sender. */
+/** A setting's value in `wording.md`'s words: a name or address as it is, a ‹duration›, "‹n› days", Allowed or Not allowed, Required or Not required, a service's name or Off, "‹host›, port ‹port›", a form of encryption's name, None where there is none. */
 export function settingValueWords<S extends SettingName>(setting: S, value: SettingValues[S]): string {
   switch (setting) {
     case "session_idle_minutes":
@@ -321,17 +359,24 @@ export function settingValueWords<S extends SettingName>(setting: S, value: Sett
     case "require_two_step":
       return value ? "Required" : "Not required";
     case "email_service":
-      return EMAIL_SERVICE_NAMES[value as EmailServiceChoice];
+      return EMAIL_SERVICE_NAMES[value as StoredEmailService];
     case "email_sender":
+    case "email_smtp_user":
       return (value as string | null) ?? "None";
+    case "email_smtp_server": {
+      const server = value as SettingValues["email_smtp_server"];
+      return server ? `${server.host}, port ${server.port}` : "None";
+    }
+    case "email_smtp_encryption":
+      return value === null ? "None" : SMTP_ENCRYPTION_NAMES[value as SmtpEncryption];
     default:
       return value as string;
   }
 }
 
-/** One changed setting as a save answers it (D-2, D-14): the setting, its earlier and its new value. */
-const settingChangeOf = <S extends SettingName>(setting: S, value: z.ZodType<SettingValues[S]>) =>
-  z.object({ setting: z.literal(setting), from: value, to: value }).strict();
+/** One changed setting as a save answers it (D-2, D-14): the setting, its earlier value, by a rule of its own when one is given, and its new value. */
+const settingChangeOf = <S extends SettingName>(setting: S, value: z.ZodType<SettingValues[S]>, earlier = value) =>
+  z.object({ setting: z.literal(setting), from: earlier, to: value }).strict();
 
 /** A save's change, typed by its setting (the page's status line names each, `wording.md`). */
 export const settingChangeReply = z.discriminatedUnion("setting", [
@@ -341,8 +386,11 @@ export const settingChangeReply = z.discriminatedUnion("setting", [
   settingChangeOf("invitation_days", invitationDaysField),
   settingChangeOf("standard_users_create", standardUsersCreateField),
   settingChangeOf("require_two_step", requireTwoStepField),
-  settingChangeOf("email_service", emailServiceField),
+  settingChangeOf("email_service", emailServiceField, storedEmailServiceValue),
   settingChangeOf("email_sender", emailSenderValue),
+  settingChangeOf("email_smtp_server", smtpServerValue.nullable()),
+  settingChangeOf("email_smtp_encryption", smtpEncryptionField.nullable()),
+  settingChangeOf("email_smtp_user", smtpUserValue.nullable()),
 ]);
 export type SettingChange = z.infer<typeof settingChangeReply>;
 
@@ -388,16 +436,23 @@ export type SettingsSignInReply = z.infer<typeof settingsSignInReply>;
 export const SECRET_CHANGES = ["saved", "replaced", "removed"] as const;
 export type SecretChange = (typeof SECRET_CHANGES)[number];
 
+/** What a saved mail server password is tied to (story 1.18, D-8). */
+type SmtpPasswordOwner = Pick<SmtpServerDetails, "host" | "port" | "user">;
+
 /**
  * The associated data a saved secret is encrypted with (D-9): the setting's own name, so a ciphertext
  * cannot stand in for another value. The email key's also names its service (story 1.17, spec 1), so one
  * service's key never decrypts as the other's; it cannot be made without one. The service is the checked
- * input's when a key is saved and the stored group's when it is read.
+ * input's when a key is saved and the stored group's when it is read. The mail server's password names its
+ * host, port and user name in the same way (story 1.18, D-8), as JSON, so that no two different servers or
+ * users give the same text.
  */
 export function secretAssociatedData(name: "google_maps_key"): string;
-export function secretAssociatedData(name: "email_service_key", service: EmailService): string;
-export function secretAssociatedData(name: SecretSettingName, service?: EmailService): string {
-  return name === "email_service_key" ? `settings:${name}:${service}` : `settings:${name}`;
+export function secretAssociatedData(name: "email_service_key", service: HttpEmailService): string;
+export function secretAssociatedData(name: "email_smtp_password", server: SmtpPasswordOwner): string;
+export function secretAssociatedData(name: SecretSettingName, owner?: HttpEmailService | SmtpPasswordOwner): string {
+  if (owner === undefined) return `settings:${name}`;
+  return `settings:${name}:${typeof owner === "string" ? owner : JSON.stringify([owner.host, owner.port, owner.user])}`;
 }
 
 /** A secret's change as a save answers it (D-2, D-14): the secret and what was done, nothing of the key. */
@@ -423,8 +478,10 @@ export type SettingsMapsReply = z.infer<typeof settingsMapsReply>;
 /**
  * The Email save's input (story 1.17, spec 1; D-1, D-2, D-13): the page's account, the version the page
  * read, and off alone, or a service with its sender and, unless the saved key is to be kept, its key. A
- * sender or a key sent with off is refused rather than dropped. One object, not a union, so the route's
- * declaration sees the `accountId` it binds.
+ * sender or a key sent with off is refused rather than dropped. For `smtp` (story 1.18): the sender, the
+ * four details and, unless the saved password is to be kept, the password, which cannot be the user name. A
+ * field of another choice is refused. One object, not a union, so the route's declaration sees the
+ * `accountId` it binds.
  */
 export const settingsEmailInput = z
   .object({
@@ -433,36 +490,64 @@ export const settingsEmailInput = z
     service: emailServiceField,
     sender: emailSenderField.optional(),
     key: emailServiceKeyField.optional(),
+    host: smtpHostField.optional(),
+    port: smtpPortField.optional(),
+    encryption: smtpEncryptionField.optional(),
+    user: smtpUserField.optional(),
+    password: smtpPasswordField.optional(),
   })
   .strict()
   .superRefine((value, context) => {
     const off = value.service === "off";
-    if (off !== (value.sender === undefined)) context.addIssue({ code: "custom", path: ["sender"] });
-    if (off && value.key !== undefined) context.addIssue({ code: "custom", path: ["key"] });
+    const smtp = value.service === "smtp";
+    const refuse = (field: string) => context.addIssue({ code: "custom", path: [field] });
+    if (off !== (value.sender === undefined)) refuse("sender");
+    for (const field of ["host", "port", "encryption", "user"] as const) if (smtp === (value[field] === undefined)) refuse(field);
+    if ((off || smtp) && value.key !== undefined) refuse("key");
+    if (value.password !== undefined && (!smtp || (value.user !== undefined && smtpPasswordIsUser(value.password, value.user)))) refuse("password");
   });
 
-/** The Email save's reply (story 1.17, spec 1): the group as stored and what changed: the service, the sender, then the key. */
+/** The most changes one Email save makes: the five values, and the group's two secrets. */
+const EMAIL_CHANGES_MAX = 7;
+
+/**
+ * The Email save's reply (story 1.17, spec 1; story 1.18): the group as stored and what changed, in this
+ * order: the service, the sender, the server, the encryption, the user name, a secret removed, the one
+ * saved. The router checks it after the save is committed, so it must take every save's changes.
+ */
 export const settingsEmailReply = z
-  .object({ email: emailGroupReply, changes: z.array(z.union([settingChangeReply, secretChangeReply])).max(3) })
+  .object({ email: emailGroupReply, changes: z.array(z.union([settingChangeReply, secretChangeReply])).max(EMAIL_CHANGES_MAX) })
   .strict();
 export type SettingsEmailReply = z.infer<typeof settingsEmailReply>;
 
 /** The test message's input (story 1.17, spec 2): the page's account and the version the page read. No recipient is ever taken. */
 export const settingsEmailTestInput = z.object({ accountId: accountIdField, version: settingsVersionField }).strict();
 
+/** The steps an outcome can be answered with, where it has any; for every other outcome the step is null. */
+const TEST_REPLY_STEPS: Partial<Record<EmailSendOutcome, readonly (SmtpStep | SmtpLimit | null)[]>> = {
+  refused: [...SMTP_STEPS, null],
+  timed_out: SMTP_LIMITS,
+  connection_lost: ["secure", null],
+};
+
 /**
- * The test message's reply (story 1.17, spec 2; D-3): the outcome; the service's status, null when none was
- * received; the service's own words, cleaned, for a refusal that had some; the administrator's email it
- * went to; and the group as stored after the outcome was recorded. When the installation object stopped
- * during the send, only the outcome (`unconfirmed`) is known and the rest is null.
+ * The test message's reply (story 1.17, spec 2; D-3; story 1.18, D-9): the outcome; the service's status,
+ * null when none was received; where a mail server refused, which time limit ran out, or `secure` for a
+ * connection lost while securing (no sign-in was sent), null for every other outcome and for the HTTP
+ * services; the service's own words, cleaned, for a refusal that had some, null for a mail server's that came
+ * before encryption; the administrator's email it went to; and the group as stored after the outcome was
+ * recorded. When the installation object stopped during the send, only the outcome (`unconfirmed`) is known
+ * and the rest is null.
  */
 export const settingsEmailTestReply = z
   .object({
     outcome: z.enum(EMAIL_SEND_OUTCOMES),
     status: z.number().int().nullable(),
+    step: z.enum([...SMTP_STEPS, ...SMTP_LIMITS]).nullable(),
     words: z.string().refine((value) => characterCount(value) <= EMAIL_SERVICE_WORDS_MAX).nullable(),
     recipient: z.string().nullable(),
     email: emailGroupReply.nullable(),
   })
-  .strict();
+  .strict()
+  .refine(({ outcome, step }) => (TEST_REPLY_STEPS[outcome] ?? [null]).includes(step), { path: ["step"] });
 export type SettingsEmailTestReply = z.infer<typeof settingsEmailTestReply>;

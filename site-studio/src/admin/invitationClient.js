@@ -8,10 +8,12 @@
 // header comes from shared/routes.ts when a request is sent (`postJson.js`).
 //
 // Story 1.17, spec 9: "Email it" reads the settings through settingsClient.js, which keeps the same rule
-// (only refusal.ts from shared/ at its start), and takes the Email group's deployment key line from it.
+// (only refusal.ts from shared/ at its start), and takes the one wait for a message that is sent from it.
+// Story 1.18, spec 7: the list of outcomes a send can end as is shared/email.ts' own, loaded with a dynamic
+// import beside the request, as settingsClient.js loads its rules; this module keeps no list of its own.
 import { REFUSALS } from '../../shared/refusal.ts';
 import { NO_ANSWER, appHeaders, postJson } from './postJson.js';
-import { SETTINGS_MESSAGES, readSettings } from './settingsClient.js';
+import { EMAIL_SEND_TIMEOUT_MS, readSettings } from './settingsClient.js';
 
 const INVITE_URL = '/api/v1/invitations';
 const READ_URL = '/api/v1/invitations/read';
@@ -22,11 +24,6 @@ const EMAIL_URL = '/api/v1/invitations/email';
 export const INVITE_TIMEOUT_MS = 15000;
 export const READ_TIMEOUT_MS = 10000;
 export const ACCEPT_TIMEOUT_MS = 30000;
-/**
- * "Email it" (story 1.17, spec 9): the server gives the service 10 seconds (D-2), so this is well past
- * that, as Settings' test message; a service that never answers is the server's "not confirmed".
- */
-export const EMAIL_TIMEOUT_MS = 25000;
 
 /** The invite panel's fields, in page order. */
 export const INVITE_FIELDS = ['email', 'name', 'role'];
@@ -58,8 +55,9 @@ export const INVITATION_MESSAGES = {
   projectsNotLoaded: 'Projects could not be loaded. You can invite without them, or close and try again.',
   // Story 1.17, spec 9 (D-10; wording.md "Invite panel"): "Email it" beside Copy link and its own status
   // line. The accepted line names the invited email (`emailSentLine`). Limit, email off and either
-  // deployment key refusal read "Not sent: ", their line and "Copy the link instead."; the key's line is
-  // the Email group's own, in place of the refusals' text, which speaks of two-step verification.
+  // deployment key refusal read "Not sent: ", their line and "Copy the link instead."; the key's line is the
+  // panel's own (story 1.18, spec 7), whatever the service, in place of the refusals' text, which speaks of
+  // two-step verification. A mail server's seven outcomes that sent nothing share `emailNotSent`.
   emailIt: 'Email it',
   emailAgain: 'Email it again',
   emailSending: 'Sending…',
@@ -69,7 +67,8 @@ export const INVITATION_MESSAGES = {
   emailUpdating: `Not sent: ${REFUSALS.updating.message}`,
   emailLimit: `Not sent: ${REFUSALS.email_limit.message} Copy the link instead.`,
   emailOff: `Not sent: ${REFUSALS.email_off.message} Copy the link instead.`,
-  emailKey: `Not sent: ${SETTINGS_MESSAGES.email.deploymentKey} Copy the link instead.`,
+  emailKey: "Not sent: this installation's deployment key is missing or does not match, so the email settings cannot be read. Ask the person who deployed it. Copy the link instead.",
+  emailNotSent: 'Not sent: the mail server could not take the message. Copy the link instead. A test message in Settings shows why.',
   // The invite's two refusals that read the session again, which here are of a message, not a save (D-32).
   emailAccessChanged: 'Not sent: access changed.',
   emailAccountChanged: `Not sent: ${REFUSALS.account_changed.message}`,
@@ -77,6 +76,24 @@ export const INVITATION_MESSAGES = {
 
 /** "Email it" accepted (wording.md): "Sent to ‹email›. You can still copy the link.", the invited email as the server answered it. */
 export const emailSentLine = (recipient) => `Sent to ${recipient}. You can still copy the link.`;
+
+/**
+ * What the panel says of each outcome of shared/email.ts' `EMAIL_SEND_OUTCOMES` (story 1.18, spec 7): a line, or for
+ * `accepted` the function of the recipient that makes it. Every outcome of the list has one; a test fails for one
+ * that has none, and for a line of none.
+ */
+export const INVITATION_EMAIL_LINES = {
+  accepted: emailSentLine,
+  unconfirmed: INVITATION_MESSAGES.emailUnconfirmed,
+  refused: INVITATION_MESSAGES.emailRefused,
+  not_reached: INVITATION_MESSAGES.emailNotSent,
+  secure_failed: INVITATION_MESSAGES.emailNotSent,
+  no_secure: INVITATION_MESSAGES.emailNotSent,
+  sign_in_not_offered: INVITATION_MESSAGES.emailNotSent,
+  not_smtp: INVITATION_MESSAGES.emailNotSent,
+  connection_lost: INVITATION_MESSAGES.emailNotSent,
+  timed_out: INVITATION_MESSAGES.emailNotSent,
+};
 
 /** Each project's choices in the panel, in order: its value and its label (D-6). Not added is the default. */
 export const INVITATION_PROJECT_ROLES = [['none', 'Not added'], ['editor', 'Editor'], ['viewer', 'Viewer']];
@@ -204,28 +221,32 @@ export function acceptOutcome(status, body) {
   }
 }
 
-const EMAIL_OUTCOMES = new Set(['accepted', 'refused', 'unconfirmed']);
+/** The shared rules "Email it" needs, loaded when a request is sent (`EMAIL_SEND_OUTCOMES`). */
+const loadEmailRules = () => import('../../shared/email.ts');
+
 const isWholeNumberOrNull = (value) => value === null || Number.isInteger(value);
 
 /**
  * Maps an "Email it" reply (story 1.17, spec 6's `invitationEmail`: `{ outcome, status, recipient }`) to
- * what the panel shows. Returns one of
+ * what the panel shows, `outcomes` being shared/email.ts' `EMAIL_SEND_OUTCOMES` (none given: none is known).
+ * Returns one of
  * - `{ kind: 'sent', message }`: the service accepted it; the line names the invited email;
  * - `{ kind: 'line', message }`: any other answer, shown in the button's own status line: the service
  *   refused it or did not confirm it (the latter also when the object stopped and the recipient is null,
- *   worded without an address); the limit, email off, the deployment key, an update; the invitation
+ *   worded without an address); a mail server could not take it (one line for its seven outcomes that sent
+ *   nothing); the limit, email off, the deployment key, an update; the invitation
  *   cancelled or no longer usable (the refusal's text); anything else, a success that is not the declared
  *   reply included, is not known to have been sent;
  * - `{ kind: 'signedOut' | 'adminOnly' | 'accountChanged', message }`: the kinds `inviteOutcome` answers, so
  *   the panel behaves as the invite does; the last two read "Not sent: " (D-32).
  */
-export function emailOutcome(status, body) {
+export function emailOutcome(status, body, outcomes = []) {
   if (status >= 200 && status < 300) {
-    if (isObject(body) && EMAIL_OUTCOMES.has(body.outcome) && isWholeNumberOrNull(body.status)
-      && (body.recipient === null || typeof body.recipient === 'string')) {
-      if (body.outcome === 'refused') return { kind: 'line', message: INVITATION_MESSAGES.emailRefused };
-      if (body.outcome === 'unconfirmed') return { kind: 'line', message: INVITATION_MESSAGES.emailUnconfirmed };
-      if (typeof body.recipient === 'string' && body.recipient.length > 0) return { kind: 'sent', message: emailSentLine(body.recipient) };
+    const known = isObject(body) && Array.from(outcomes).includes(body.outcome) && Object.prototype.hasOwnProperty.call(INVITATION_EMAIL_LINES, body.outcome);
+    if (known && isWholeNumberOrNull(body.status) && (body.recipient === null || typeof body.recipient === 'string')) {
+      const line = INVITATION_EMAIL_LINES[body.outcome];
+      if (typeof line === 'string' && line.length > 0) return { kind: 'line', message: line };
+      if (typeof line === 'function' && typeof body.recipient === 'string' && body.recipient.length > 0) return { kind: 'sent', message: line(body.recipient) };
     }
     return { kind: 'line', message: INVITATION_MESSAGES.emailNoAnswer };
   }
@@ -293,14 +314,28 @@ export async function submitInvite(input, fetcher = fetch, { timeoutMs = INVITE_
 
 /**
  * Sends "Email it" (`{ accountId, secret }`: the account the page shows and the shown link's secret, in
- * the JSON body only, D-10) under one deadline longer than the server's 10 seconds; never sent again,
- * since the message may have gone. Resolves as `emailOutcome` does; no answer, a body cut off or the
- * deadline is not known to have been sent.
+ * the JSON body only, D-10) under the one wait of every request that sends a message, longer than a mail
+ * server's 50 seconds (D-10); never sent again, since the message may have gone. Resolves as `emailOutcome`
+ * does; no answer, a body cut off, the deadline, or a success when the shared rules could not be loaded, or not
+ * within the same wait, is not known to have been sent. A refusal does not wait for the rules.
  */
-export async function sendInvitationEmail(input, fetcher = fetch, { timeoutMs = EMAIL_TIMEOUT_MS, loadHeaders = appHeaders } = {}) {
-  const reply = await post(fetcher, EMAIL_URL, { accountId: input.accountId, secret: input.secret }, timeoutMs, loadHeaders);
-  if (reply === NO_ANSWER || reply.bodyUnreadable) return { kind: 'line', message: INVITATION_MESSAGES.emailNoAnswer };
-  return emailOutcome(reply.status, reply.body);
+export async function sendInvitationEmail(input, fetcher = fetch, {
+  timeoutMs = EMAIL_SEND_TIMEOUT_MS, loadHeaders = appHeaders, loadRules = loadEmailRules,
+} = {}) {
+  let timer;
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(null), timeoutMs);
+  });
+  const rules = loadRules().catch(() => null);
+  try {
+    const reply = await post(fetcher, EMAIL_URL, { accountId: input.accountId, secret: input.secret }, timeoutMs, loadHeaders);
+    if (reply === NO_ANSWER || reply.bodyUnreadable) return { kind: 'line', message: INVITATION_MESSAGES.emailNoAnswer };
+    // Only a 2xx is read by the rules. Without them it reads as no answer.
+    const loaded = reply.status >= 200 && reply.status < 300 ? await Promise.race([rules, late]) : null;
+    return emailOutcome(reply.status, reply.body, loaded?.EMAIL_SEND_OUTCOMES ?? []);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Reads the invitation for `secret`; resolves as `readOutcome` does. */

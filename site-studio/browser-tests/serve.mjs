@@ -2,8 +2,9 @@
 // project): `wrangler dev` on the build's own configuration (dist/worker/wrangler.json), on
 // https://127.0.0.1, with a fresh, empty state folder, that server's set-up code and its test
 // deployment key (story 1.5), and, on the second sign-in server of each project, this run's
-// administrator recovery secret (story 1.13, D-13) and the address of email.spec.mjs's stand-in email
-// service, EMAIL_STAND_IN (story 1.17, D-18).
+// administrator recovery secret (story 1.13, D-13), the address of email.spec.mjs's stand-in email
+// service, EMAIL_STAND_IN (story 1.17, D-18), and the certificate authority of email-smtp.spec.mjs's mail
+// server, which Wrangler's local runtime then trusts (story 1.18, D-17).
 // Usage: node browser-tests/serve.mjs <server> <port> <run>
 //
 // The code and the key (and, on a second sign-in server, ADMIN_RECOVERY_FOR_TESTS: the secret's
@@ -19,7 +20,7 @@
 //
 // Importing this file starts nothing: the exported helpers are tested in tests/browser-serve.test.mjs.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -62,19 +63,36 @@ const ADMIN_RECOVERY_NAME = /^ADMIN_RECOVERY/i;
  * through the second sign-in server's vars file.
  */
 const EMAIL_STAND_IN_NAME = /^EMAIL_STAND_IN/i;
+/**
+ * The names of this run's test certificates and test mail server (server-tests/test-certificates.mjs and
+ * smtp-stand-in.mjs; story 1.18, D-17). Wrangler is told only the authority to trust, as NODE_EXTRA_CA_CERTS.
+ */
+const MAIL_SERVER_NAME = /^(SITE_STUDIO_TEST_|MAIL_AUTHORITY_FOR_TESTS$)/i;
 
 /**
  * Wrangler's environment: the caller's without any test set-up code or test deployment key, exact
  * or suffixed, in any case, and without any ADMIN_RECOVERY* or EMAIL_STAND_IN* name (the selected
- * server's values reach Wrangler only in its vars file), and with Wrangler's metrics off.
+ * server's values reach Wrangler only in its vars file) or name of the test mail server, and with Wrangler's
+ * metrics off.
  */
 export function wranglerEnvironment(env) {
   const out = {};
   for (const [name, value] of Object.entries(env)) {
-    if (!TEST_VALUE_NAME.test(name) && !ADMIN_RECOVERY_NAME.test(name) && !EMAIL_STAND_IN_NAME.test(name)) out[name] = value;
+    if (![TEST_VALUE_NAME, ADMIN_RECOVERY_NAME, EMAIL_STAND_IN_NAME, MAIL_SERVER_NAME].some((names) => names.test(name))) out[name] = value;
   }
   out.WRANGLER_SEND_METRICS = "false";
   return out;
+}
+
+/**
+ * What tells Wrangler's local runtime to trust the authority in `file` beside the usual ones (story 1.18,
+ * D-17): `NODE_EXTRA_CA_CERTS`, which it reads as it starts. Nothing for an empty name. Throws for a file
+ * that is not there, which the runtime would report only as a failed secure connection.
+ */
+export function mailAuthorityEnvironment(file) {
+  if (file === "") return {};
+  if (!statSync(file, { throwIfNoEntry: false })?.isFile()) throw new Error("MAIL_AUTHORITY_FOR_TESTS must name the certificate file of this run's test authority (story 1.18, D-17).");
+  return { NODE_EXTRA_CA_CERTS: file };
 }
 
 /**
@@ -179,6 +197,14 @@ function main() {
       process.exit(2);
     }
   }
+  // Story 1.18, D-17: only the second sign-in server of each project trusts the test mail server's authority.
+  let mailAuthority;
+  try {
+    mailAuthority = mailAuthorityEnvironment(process.env.MAIL_AUTHORITY_FOR_TESTS ?? "");
+  } catch (error) {
+    console.error(error.message);
+    process.exit(2);
+  }
   writeFileSync(vars, `SETUP_CODE=${code}\nDEPLOYMENT_KEY=${deploymentKey}\n${recoveryLine}${standInLine}`, { mode: 0o600 });
   /** Removes the file holding the set-up code, the test key and any recovery secret; best effort, safe to call more than once. */
   const removeVars = () => removeQuietly(vars);
@@ -209,7 +235,7 @@ function main() {
     {
       cwd: root,
       stdio: "inherit",
-      env: wranglerEnvironment(process.env),
+      env: { ...wranglerEnvironment(process.env), ...mailAuthority },
     },
   );
   // Exit 0 only when Wrangler ended on the signal this script sent it on being asked to stop. Any

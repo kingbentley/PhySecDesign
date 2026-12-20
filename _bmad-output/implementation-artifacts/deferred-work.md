@@ -1667,3 +1667,35 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: On the Settings page a read still on its way can remove the line of a save that was refused, stale or not answered, with its Reload: the fault round 2 fixed for tests.
   evidence: `savedCount` is raised only by a save answered `saved`. It needs a save of a key alone (its field is emptied on sending, so nothing counts as entered) while the read after signing in again is on its way. Found by reading; not reproduced. Older than the round.
   Status: open, deferred (2026-12-18; Claude).
+
+## Deferred from: story 1.18 spec (2026-12-18)
+
+- source_spec: `_bmad-output/specs/spec-story-1-18-experiment-r13-email-by-smtp-on-both-hosts/decisions.md` (D-1, D-24)
+  summary: The architecture after story 1.18's real run (build 4). After a pass: AD-16's list gains outgoing TCP sockets, AD-18 the SMTP implementation, and R13's row its result. After a failure: AD-18 and R13's row record it. No build of the story edits it.
+  owner: the orchestrator, after build 4's result is ruled.
+  Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction; D-1, D-24 the product owner's).
+
+- source_spec: `_bmad-output/specs/spec-story-1-18-experiment-r13-email-by-smtp-on-both-hosts/decisions.md` (D-15, D-16; limit 7)
+  summary: The image must let an operator fill in story 1.18's commented network block of `config.capnp` (one address, one certificate file) without rebuilding it, and set `HOST_KIND`. A bundled web server must wait at least 60 seconds for a reply. Only if SMTP is offered.
+  owner: story 2.21.
+  Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction; D-15, D-16 the product owner's).
+
+- source_spec: `_bmad-output/specs/spec-story-1-18-experiment-r13-email-by-smtp-on-both-hosts/decisions.md` (D-20)
+  summary: `server-tests/selfhost-email.mjs` (story 1.18, build 5) becomes one of the self-hosted suite's named cases.
+  owner: story 2.24.
+  Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-18-experiment-r13-email-by-smtp-on-both-hosts/decisions.md` (D-13)
+  summary: Story 1.18 adds no route; `settingsEmail` now also carries an SMTP password and stays refused to every token. Extends story 1.17's line on the same routes. Only if SMTP is offered.
+  owner: story 1.19.
+  Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-18-experiment-r13-email-by-smtp-on-both-hosts/decisions.md` (D-13; SPEC.md, Access and restore)
+  summary: `email_smtp` and the SMTP password's ciphertext are part of the installation's backup. Only if SMTP is offered.
+  owner: story 8.1.
+  Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-18-experiment-r13-email-by-smtp-on-both-hosts/decisions.md` (D-10; limit 6)
+  summary: A send by SMTP may take 50 seconds, so an update that waits for the `email` job waits longer than story 1.17 assumed. Only if SMTP is offered.
+  owner: Epic 9 (story 9.3).
+  Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction; D-10 the product owner's).

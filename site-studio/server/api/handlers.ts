@@ -26,7 +26,7 @@ import {
 } from "../auth/session";
 import { deviceLabel } from "../auth/device";
 import { adminRecoveryCodeMatches, setupCodeFingerprint, setupCodesMatch } from "../auth/setupCode";
-import { INSTALLATION_NAME, type Env } from "../env";
+import { hostKind, INSTALLATION_NAME, type Env } from "../env";
 import type { InstallationStatus } from "../installation/Installation";
 import type { Admitted, GateInput } from "../installation/gate";
 import type { AccountProfile, NameChanged, PasswordChanged } from "../installation/accountStore";
@@ -53,7 +53,8 @@ import type { AccountDetailReply, AccountEntry, AccountsReply, UsersReadEntry, U
 import type { ResetLinkInfo, ResetLinkIssued } from "../installation/resetLinkStore";
 import type { AdminRecoveryAttemptCounted, AdminRecoveryInfo } from "../installation/adminRecoveryStore";
 import type { ActivityReadReply } from "../../shared/activity";
-import type { SettingsEmailReply, SettingsEmailTestReply, SettingsInstallationReply, SettingsMapsReply, SettingsReadReply, SettingsSignInReply } from "../../shared/settings";
+import type { SettingsEmailReply, SettingsEmailTestReply, SettingsInstallationReply, SettingsMapsReply, SettingsSignInReply } from "../../shared/settings";
+import type { StoredSettings } from "../installation/settingsStore";
 import type {
   AccountSessionsListed,
   OtherSessionsEnded,
@@ -676,7 +677,8 @@ export const HANDLERS: RouteHandlers = {
   // finds the live invitation and puts its link in the message; the Worker's key goes only in the input
   // (story 1.5, D-22). The object counts and sends the message during the call, so the call is never
   // repeated: when the object stops meanwhile the message may have gone, and only that is answered. The
-  // reply is the outcome, the status and the invited email, never the service's words or the link.
+  // reply is the outcome, the status and the invited email, never the service's words, a mail server's step or
+  // the link. Nothing here limits the wait, as for the test message.
   async invitationEmail(input, env, context) {
     if (!isWellFormedInvitationSecret(input.secret)) return refused("invitation_unusable");
     const { namespace, id } = installation(env);
@@ -1348,12 +1350,13 @@ export const HANDLERS: RouteHandlers = {
   },
 
   // The settings read (story 1.15, D-2, D-10): read-only, so retried once after a bare reset; a GET,
-  // so no use is recorded. The object answers each group and each secret's state only.
+  // so no use is recorded. The object answers each group and each secret's state only; the host's kind is
+  // read here, from the Worker's `env` (story 1.18, D-15).
   async settings(_input, env, context) {
     const { namespace, id } = installation(env);
-    const read = await callObject<SettingsReadReply>(namespace, id, "settingsRead", { gate: context.gate }, { idempotent: true });
+    const read = await callObject<StoredSettings>(namespace, id, "settingsRead", { gate: context.gate }, { idempotent: true });
     if (!read.ok) return read;
-    return { ok: true, value: { installation: read.value.installation, signIn: read.value.signIn, maps: read.value.maps, email: read.value.email } };
+    return { ok: true, value: { installation: read.value.installation, signIn: read.value.signIn, maps: read.value.maps, email: read.value.email, host: hostKind(env) } };
   },
 
   // The Installation group's save (story 1.15, spec 2; D-2, D-3, D-4): the router has already checked
@@ -1419,9 +1422,10 @@ export const HANDLERS: RouteHandlers = {
 
   // The Email group's save (story 1.17, spec 1; D-12, D-13, D-14): the router has already checked the
   // origin and the app's header, then the input (off alone, or a service, its sender and an optional
-  // key), and recorded the use. The Worker's key goes only in the input (story 1.5, D-22), and only when
-  // a service key is sent: turning email off and keeping the saved key never need it. The object's gate
-  // and the save's step decide the rest. The reply holds only the key's last 4 characters. A write:
+  // key, or an SMTP server's details and an optional password: story 1.18), and recorded the use. The
+  // Worker's key goes only in the input (story 1.5, D-22), and only when a service key or a password is
+  // sent: turning email off and keeping the saved one never need it. The object's gate and the save's step
+  // decide the rest. The reply holds only a key's last 4 characters and nothing of a password. A write:
   // never retried after a bare reset.
   async settingsEmail(input, env, context) {
     const { namespace, id } = installation(env);
@@ -1430,7 +1434,9 @@ export const HANDLERS: RouteHandlers = {
       version: input.version,
       service: input.service,
       ...(input.service === "off" ? {} : { sender: input.sender }),
+      ...(input.service === "smtp" ? { host: input.host, port: input.port, encryption: input.encryption, user: input.user } : {}),
       ...(input.key === undefined ? {} : { key: input.key, ...deploymentKeyInput(env) }),
+      ...(input.password === undefined ? {} : { password: input.password, ...deploymentKeyInput(env) }),
     });
     if (!saved.ok) return saved;
     return { ok: true, value: { email: saved.value.email, changes: saved.value.changes } };
@@ -1439,7 +1445,8 @@ export const HANDLERS: RouteHandlers = {
   // The test message (story 1.17, spec 2; D-3, D-4, D-12): the router has already checked the origin, the
   // app's header and the input, and recorded the use. The Worker's key goes only in the input (story 1.5,
   // D-22). The object counts and sends the message during the call, so the call is never repeated: when
-  // the object stops meanwhile the message may have gone, and only that is answered.
+  // the object stops meanwhile the message may have gone, and only that is answered. Nothing here limits the
+  // wait: a mail server may take 50 seconds (story 1.18, D-10).
   async settingsEmailTest(input, env, context) {
     const { namespace, id } = installation(env);
     const tested = await callObject<SettingsEmailTestReply>(
@@ -1447,11 +1454,11 @@ export const HANDLERS: RouteHandlers = {
       id,
       "settingsEmailTest",
       { gate: context.gate, version: input.version, ...deploymentKeyInput(env) },
-      { stopped: { outcome: "unconfirmed", status: null, words: null, recipient: null, email: null } },
+      { stopped: { outcome: "unconfirmed", status: null, step: null, words: null, recipient: null, email: null } },
     );
     if (!tested.ok) return tested;
-    const { outcome, status, words, recipient, email } = tested.value;
-    return { ok: true, value: { outcome, status, words, recipient, email } };
+    const { outcome, status, step, words, recipient, email } = tested.value;
+    return { ok: true, value: { outcome, status, step, words, recipient, email } };
   },
 
   // The public key-state read (D-18 as ruled): read-only, so retried once after a bare reset.

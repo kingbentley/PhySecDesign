@@ -88,13 +88,23 @@ import {
 import { OperationRefusal } from "../objects/ObjectBase";
 import { ACTIVITY_GROUP_IDS, activityCursorField, ACTIVITY_READ_MAX, parseActivityCursor, type ActivityReadReply } from "../../shared/activity";
 import { ActivityLog } from "./activityLog";
-import { SettingsStore } from "./settingsStore";
+import { SettingsStore, type StoredSettings } from "./settingsStore";
 import { EmailStore, type EmailDetails, type EmailDetailsRead } from "./emailStore";
 import { EMAIL_JOB_KIND, EmailJob } from "./emailJob";
 import { invitationMessage, testMessage } from "../email/messages";
-import { cleanedWords, type EmailMessage } from "../email/sender";
+import { cleanedWords, factsOf, hiddenKey, hiddenPassword, type EmailMessage } from "../email/sender";
 import { isWellFormedInvitationSecret, type InvitationEmailReply } from "../../shared/invitation";
-import { EMAIL_SERVICES, emailSenderField, emailServiceKeyField } from "../../shared/email";
+import {
+  emailSenderField,
+  emailServiceKeyField,
+  HTTP_EMAIL_SERVICES,
+  smtpEncryptionField,
+  smtpHostField,
+  smtpPasswordField,
+  smtpPasswordIsUser,
+  smtpPortField,
+  smtpUserField,
+} from "../../shared/email";
 import {
   invitationDaysField,
   mapsKeyField,
@@ -108,7 +118,6 @@ import {
   type SettingsEmailTestReply,
   type SettingsInstallationReply,
   type SettingsMapsReply,
-  type SettingsReadReply,
   type SettingsSignInReply,
 } from "../../shared/settings";
 import { installationNameField } from "../../shared/setup";
@@ -364,7 +373,8 @@ export const settingsInstallationOperationInput = z
 /**
  * The Email save's operation input (story 1.17, spec 1; D-1, D-12, D-13): the gate input (which carries
  * the page's account), the version the page read, and off alone, or a service with its sender and, when
- * one was sent, its key with the Worker's key (story 1.5, D-22).
+ * one was sent, its key with the Worker's key (story 1.5, D-22), or an SMTP server's details with its
+ * password, likewise (story 1.18, spec 2), which is not its user name.
  */
 export const settingsEmailOperationInput = z.discriminatedUnion("service", [
   z.object({ gate: gateField, version: settingsVersionField, service: z.literal("off") }).strict(),
@@ -372,12 +382,27 @@ export const settingsEmailOperationInput = z.discriminatedUnion("service", [
     .object({
       gate: gateField,
       version: settingsVersionField,
-      service: z.enum(EMAIL_SERVICES),
+      service: z.enum(HTTP_EMAIL_SERVICES),
       sender: emailSenderField,
       key: emailServiceKeyField.optional(),
       deploymentKey: deploymentKeyField,
     })
     .strict(),
+  z
+    .object({
+      gate: gateField,
+      version: settingsVersionField,
+      service: z.literal("smtp"),
+      sender: emailSenderField,
+      host: smtpHostField,
+      port: smtpPortField,
+      encryption: smtpEncryptionField,
+      user: smtpUserField,
+      password: smtpPasswordField.optional(),
+      deploymentKey: deploymentKeyField,
+    })
+    .strict()
+    .refine(({ user, password }) => password === undefined || !smtpPasswordIsUser(password, user), { path: ["password"] }),
 ]);
 
 /**
@@ -933,7 +958,7 @@ export class Installation extends ObjectBase<Env> {
     // no project) in one synchronous step with the read, after the cookie's hash
     // (`gatedWithoutProject`). Writes nothing, so it may be retried once after a bare reset.
     this.ops.set("settingsRead", {
-      run: (raw): Promise<SettingsReadReply> => {
+      run: (raw): Promise<StoredSettings> => {
         const input = parseOperationInput(settingsReadInput, raw);
         return this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsRead, () => ({ ...this.settings.read(), email: this.email.group() }));
       },
@@ -1030,22 +1055,24 @@ export class Installation extends ObjectBase<Env> {
     // for its route (administrator only, the page's account, no project). A key is encrypted in the
     // gate's one await and its refusal captured there, as the Maps save's, so it surfaces only after the
     // gate, the version, the address rule and a missing key. The ciphertext names the service sent with
-    // the key, the one the step stores. Without a key nothing is encrypted and no
-    // deployment key is needed. Sends nothing. A write: never retried after a bare reset.
+    // the key, the one the step stores. A mail server's password is encrypted in the same way (story 1.18,
+    // D-8), its ciphertext naming the host, port and user name sent with it. Without either nothing is
+    // encrypted and no deployment key is needed. Sends nothing. A write: never retried after a bare reset.
     this.ops.set("settingsEmail", {
       run: (raw): Promise<SettingsEmailReply> => {
         const input = parseOperationInput(settingsEmailOperationInput, raw);
-        const sent = input.service !== "off" && input.key !== undefined ? { key: input.key, service: input.service, deploymentKey: input.deploymentKey } : null;
-        const encrypt = async () =>
-          sent &&
-          keyAttempt(() =>
-            this.keyGuard.encrypt(sent.deploymentKey, new TextEncoder().encode(sent.key), secretAssociatedData("email_service_key", sent.service)),
-          );
+        const encrypted = (secret: string | undefined, associatedData: string, deploymentKey: string | null | undefined) =>
+          secret === undefined ? null : keyAttempt(() => this.keyGuard.encrypt(deploymentKey, new TextEncoder().encode(secret), associatedData));
+        const encrypt = async () => {
+          if (input.service === "off") return null;
+          if (input.service === "smtp") return encrypted(input.password, secretAssociatedData("email_smtp_password", input), input.deploymentKey);
+          return encrypted(input.key, secretAssociatedData("email_service_key", input.service), input.deploymentKey);
+        };
         const save = (admitted: Admitted, decideAt: number, attempt: Awaited<ReturnType<typeof encrypt>>) =>
           this.email.save(
             input,
             () => {
-              // Asked for only when a key was sent, which is when there is an attempt.
+              // Asked for only when a key or a password was sent, which is when there is an attempt.
               if (!attempt) throw new OperationRefusal("internal_error");
               if ("refusal" in attempt) throw attempt.refusal;
               attempt.value.commit();
@@ -1059,21 +1086,23 @@ export class Installation extends ObjectBase<Env> {
     });
 
     // Story 1.17, spec 2 (D-3, D-6, D-11, D-12): the test message, decided by the gate for its route
-    // (administrator only, the page's account, no project). The service's key is decrypted in the gate's
-    // one await, its refusal captured there. The one synchronous step then checks the version, that email
-    // is on and the key, reads the recipient (the administrator's stored email) and the names, and counts
-    // the message. A key that cannot be read is recorded as the last failure, and the limit by its entry:
-    // the step commits either, and the refusal is thrown after it. The send
-    // is outside every step, so other requests run meanwhile, and what came of it is recorded by the
-    // group's version. The service's words are cleaned here and answered by this operation alone. Never
-    // run twice: the caller gives `stopped` (server/objects/call.ts).
+    // (administrator only, the page's account, no project). The service's key, or the mail server's
+    // password (story 1.18, spec 3), is decrypted in the gate's one await, its refusal captured there. The
+    // one synchronous step then checks the version, that email is on and the key, reads the recipient (the
+    // administrator's stored email) and the names, and counts the message. A key that cannot be read is
+    // recorded as the last failure, and the limit by its entry: the step commits either, and the refusal is
+    // thrown after it. The send is outside every step, so other requests run meanwhile, and what came of it
+    // is recorded by the group's version. The service's words are cleaned here and answered by this
+    // operation alone, with the step at which a mail server refused, which limit ran out, or that the
+    // connection was lost while the secure connection was being set up (story 1.18, D-9). Never run twice: the
+    // caller gives `stopped` (server/objects/call.ts).
     this.ops.set("settingsEmailTest", {
       run: async (raw): Promise<SettingsEmailTestReply> => {
         const input = parseOperationInput(settingsEmailTestOperationInput, raw);
         const begin = (admitted: Admitted, decideAt: number, read: EmailDetailsRead | null) => {
           const attempt = this.email.detailsAt(input.version, read);
           if ("refusal" in attempt) {
-            this.email.recordOutcome(input.version, "test", { outcome: "not_prepared" }, decideAt);
+            this.email.recordOutcome(input.version, "test", { outcome: "not_prepared" }, decideAt, null);
             return attempt;
           }
           const details = attempt.value;
@@ -1081,29 +1110,31 @@ export class Installation extends ObjectBase<Env> {
           const limit = this.claimOrRefusal("test", admitted, decideAt);
           if (limit) return limit;
           const { installationName } = this.settings.read().installation;
-          return { details, recipient, message: testMessage({ installation: installationName, sender: details.sender, administrator: name, recipient }) };
+          const message = testMessage({ installation: installationName, sender: details.sender, administrator: name, recipient });
+          return { details, recipient, message, mark: this.email.workingMark() };
         };
         const begun = await this.gatedWithoutProject(input.gate, SETTINGS_ROUTES.settingsEmailTest, begin, () => this.email.readDetails(input.deploymentKey));
         if ("refusal" in begun) throw begun.refusal;
-        const { details, recipient, message } = begun;
+        const { details, recipient, message, mark } = begun;
         const result = await this.email.deliver(details, message);
-        this.email.recordOutcome(details.version, "test", result, this.email.outside.clock.now());
-        const words = result.outcome === "refused" ? cleanedWords(result.words, details.key) : null;
-        return { outcome: result.outcome, status: result.status, words, recipient, email: this.email.group() };
+        this.email.recordOutcome(details.version, "test", result, this.email.outside.clock.now(), mark);
+        const said = result.outcome === "refused" ? result.words : null;
+        const words = said === null ? null : cleanedWords(said, details.service === "smtp" ? hiddenPassword(details.smtp) : hiddenKey(details.key));
+        return { ...factsOf(result), words, recipient, email: this.email.group() };
       },
     });
 
     // Story 1.17, spec 6 (D-3, D-6, D-10, D-11, D-12): "Email it", decided by the gate for its route
     // (administrator only, the page's account, no project). The secret's hash is made and the service's key
-    // decrypted in the gate's one await, the key's refusal captured there. The one synchronous step then
-    // refuses in SPEC.md's order: email not working (`email_off`); the invitation, by `liveInvitation`'s
-    // refusals; the key, recorded as the last failure (`not_prepared`), the step committed and the refusal
-    // thrown after it; the hour's 100 (`email_limit`), with its entry at most once an hour, committed the
-    // same way. Nothing is counted before the limit. Then the message, made from the stored invitation and
-    // the stored public address, never from the request, is counted, sent outside every step, and recorded
-    // by the group's version. The secret is held in this call's memory and in the message alone: never
-    // stored, logged or answered. Never run twice: the caller gives `stopped` (server/objects/call.ts).
-    // No activity entry (D-15).
+    // or the mail server's password decrypted in the gate's one await, the key's refusal captured there. The
+    // one synchronous step then refuses in SPEC.md's order: email not working (`email_off`); the invitation,
+    // by `liveInvitation`'s refusals; the key, recorded as the last failure (`not_prepared`), the step
+    // committed and the refusal thrown after it; the hour's 100 (`email_limit`), with its entry at most once
+    // an hour, committed the same way. Nothing is counted before the limit. Then the message, made from the
+    // stored invitation and the stored public address, never from the request, is counted, sent outside
+    // every step, and recorded by the group's version. The secret is held in this call's
+    // memory and in the message alone: never stored, logged or answered. Never run twice: the caller gives
+    // `stopped` (server/objects/call.ts). No activity entry (D-15).
     this.ops.set("emailInvitation", {
       run: async (raw): Promise<InvitationEmailReply> => {
         const input = parseOperationInput(emailInvitationInput, raw);
@@ -1111,7 +1142,7 @@ export class Installation extends ObjectBase<Env> {
           const [secretHash, read] = await Promise.all([invitationSecretHash(input.secret), this.email.readDetails(input.deploymentKey)]);
           return { secretHash, read };
         };
-        type Begun = { refusal: OperationRefusal } | { details: EmailDetails; recipient: string; message: EmailMessage };
+        type Begun = { refusal: OperationRefusal } | { details: EmailDetails; recipient: string; message: EmailMessage; mark: number | null };
         const begin = (admitted: Admitted, decideAt: number, { secretHash, read }: Awaited<ReturnType<typeof prepare>>): Begun => {
           if (!this.email.workingAt()) throw new OperationRefusal("email_off");
           const invitation = this.invitations.invitationToEmail(secretHash, decideAt);
@@ -1120,7 +1151,7 @@ export class Installation extends ObjectBase<Env> {
           const version = this.email.group().version;
           if (read === null || read.version !== version) throw new OperationRefusal("email_off");
           if ("refusal" in read.attempt) {
-            this.email.recordOutcome(version, "invitation", { outcome: "not_prepared" }, decideAt);
+            this.email.recordOutcome(version, "invitation", { outcome: "not_prepared" }, decideAt, null);
             return read.attempt;
           }
           const details = read.attempt.value;
@@ -1137,15 +1168,16 @@ export class Installation extends ObjectBase<Env> {
             link: `${publicAddress.replace(/\/+$/, "")}/invite#${input.secret}`,
             expiresAt: invitation.expiresAt,
           });
-          return { details, recipient: invitation.email, message };
+          return { details, recipient: invitation.email, message, mark: this.email.workingMark() };
         };
         const begun = await this.gatedWithoutProject(input.gate, INVITATION_EMAIL_ROUTES.emailInvitation, begin, prepare);
         if ("refusal" in begun) throw begun.refusal;
-        const { details, recipient, message } = begun;
+        const { details, recipient, message, mark } = begun;
         const result = await this.email.deliver(details, message);
-        this.email.recordOutcome(details.version, "invitation", result, this.email.outside.clock.now());
-        // Never the service's words, which may repeat the recipient or the link (D-3).
-        return { outcome: result.outcome, status: result.status, recipient };
+        this.email.recordOutcome(details.version, "invitation", result, this.email.outside.clock.now(), mark);
+        // Never the service's words, which may repeat the recipient or the link (D-3), nor a mail server's step.
+        const { outcome, status } = factsOf(result);
+        return { outcome, status, recipient };
       },
     });
 
@@ -1229,7 +1261,7 @@ export class Installation extends ObjectBase<Env> {
           if (read === null || !this.email.workingAt(read.version)) throw new OperationRefusal("password_reset_email_off");
           if ("refusal" in read.attempt) {
             // Once, not at each request: anyone can send one.
-            if (this.email.group().lastFailure?.failure.outcome !== "not_prepared") this.email.recordOutcome(read.version, "reset", { outcome: "not_prepared" }, at);
+            if (this.email.group().lastFailure?.failure.outcome !== "not_prepared") this.email.recordOutcome(read.version, "reset", { outcome: "not_prepared" }, at, null);
             return null;
           }
           if (!this.email.countRequest(input.address, at)) {

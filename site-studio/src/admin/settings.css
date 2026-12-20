@@ -19,6 +19,8 @@
 .settings-field select{padding:0 10px}
 .settings-field input[aria-invalid=true]{border-color:var(--color-danger-text);border-width:2px}
 .settings-inline{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.settings-field-wide{align-self:stretch}
+.settings-host-notes{display:flex;flex-direction:column;gap:6px}
 .settings-unit{color:var(--color-text-lead);font-weight:600}
 .settings-check input[type=checkbox]{width:20px;height:20px}
 .settings-error{color:var(--color-danger-text);max-width:640px}
@@ -44,4 +46,10 @@
  .settings-field input[type=text],.settings-field input[type=url],.settings-field input[type=password],.settings-field select{min-height:var(--target-field)}
  .settings-check input[type=checkbox]{width:24px;height:24px}
  .settings-check label{display:inline-flex;align-items:center;min-height:var(--target-field)}
+}
+
+/* A secret's text field, masked (story 1.18, spec 7; D-18): SettingsPage.jsx makes the field text only where the
+   browser passes this same test, so the type and the mask agree. */
+@supports (-webkit-text-security:disc){
+ .settings-secret{-webkit-text-security:disc}
 }

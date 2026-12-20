@@ -1117,7 +1117,8 @@ export const ROUTES = {
   }),
   // The settings read (story 1.15, D-2, D-10): administrator only, naming no project, a GET, so it
   // records no use and takes no page binding; it writes nothing and is retried once after a bare
-  // reset. A saved secret is answered only as its last 4 characters, who saved it and when.
+  // reset. A saved key is answered only as its last 4 characters, who saved it and when; a mail server's
+  // password as who saved it and when, with none of its characters (story 1.18, D-7).
   settings: declareRoute({
     id: "settings",
     method: "GET",
@@ -1126,8 +1127,9 @@ export const ROUTES = {
     reply: settingsReadReply,
     summary:
       "The installation's settings, for a signed-in administrator: each group's values and version, the email service, sender, " +
-      "whether email is working, and the last failure, and for each secret only whether one is saved, its last 4 characters, " +
-      "who saved it and when. Changes nothing.",
+      "for an SMTP server its host, port, encryption and user name, never the password, " +
+      "whether email is working, and the last failure, and for each secret only whether one is saved, who saved it and when, " +
+      "and of a key its last 4 characters, of a password none of its characters; and which kind of host the installation runs on. Changes nothing.",
     class: "administratorOnly",
   }),
   // The Installation group's save (story 1.15, spec 2; D-2, D-3, D-4, D-12): administrator only,
@@ -1183,7 +1185,9 @@ export const ROUTES = {
   // The Email group's save (story 1.17, spec 1; D-1, D-12, D-13, D-14): administrator only, binding the
   // page's account and counting as use; a write, never retried after a bare reset. Off, or a service
   // with its sender and a key (absent: the saved one is kept). The key is trimmed and checked here,
-  // encrypted with the deployment key and never answered. No address is ever entered.
+  // encrypted with the deployment key and never answered. A service's address is never entered. An SMTP
+  // server's is (story 1.18, D-3), with its password, kept only for the same host, port and user name (D-8) and
+  // never the user name itself. The reply holds a key's last 4 characters and none of a password's (D-7).
   settingsEmail: declareRoute({
     id: "settingsEmail",
     method: "POST",
@@ -1191,8 +1195,10 @@ export const ROUTES = {
     input: settingsEmailInput,
     reply: settingsEmailReply,
     summary:
-      "Saves the email service, its sender address and key, or turns email off, given the group's version; stores the key " +
-      "encrypted and answers only its last 4 characters and what changed.",
+      "Saves the email service, its sender address and key, or an SMTP server's host, port, encryption, user name and password, " +
+      "or turns email off, given the group's version; a saved password is kept only for the same host, port and user name; " +
+      "stores the key or password encrypted, and answers what changed and, of a saved key, its last 4 characters, " +
+      "or of a saved password who saved it and when and none of its characters.",
     class: "administratorOnly",
     bindsAccount: true,
     countsAsUse: true,

@@ -2,13 +2,13 @@ import { env as testEnv } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { describeEntry, marksOf, type ActivityEntry } from "../shared/activity";
-import type { EmailService } from "../shared/email";
+import type { HttpEmailService } from "../shared/email";
 import { REFUSALS, type RefusalCode } from "../shared/refusal";
 import { ROUTE_LIST, ROUTES } from "../shared/routes";
 import { settingsEmailTestReply, type EmailGroup, type SettingsEmailTestReply } from "../shared/settings";
 import { toBase64Url } from "../server/auth/session";
 import { invitationMessage, resetMessage, resetNoticeMessage, testMessage } from "../server/email/messages";
-import { cleanedWords, REPLY_BYTES_MAX, send, SEND_LIMIT_MS, type EmailMessage, type Outside, type SendResult } from "../server/email/sender";
+import { cleanedWords, hiddenKey, REAL_OUTSIDE, REPLY_BYTES_MAX, send, SEND_LIMIT_MS, type EmailMessage, type Outside, type SendResult } from "../server/email/sender";
 import { emailStandIn, type Env } from "../server/env";
 import { EMAIL_LIMIT_NOTES_TABLE, EMAIL_SENDS_TABLE, EMAIL_SETTINGS_TABLE, EMAILS_PER_HOUR } from "../server/installation/emailStore";
 import type { Installation } from "../server/installation/Installation";
@@ -30,7 +30,7 @@ import { newDeploymentKey } from "./two-step-fixtures";
 const PATH = ROUTES.settingsEmailTest.path;
 const SENDER = "survey@acme.test";
 const HOUR = 3_600_000;
-const ADDRESSES: Record<EmailService, string> = { resend: "https://api.resend.com/emails", postmark: "https://api.postmarkapp.com/email" };
+const ADDRESSES: Record<HttpEmailService, string> = { resend: "https://api.resend.com/emails", postmark: "https://api.postmarkapp.com/email" };
 const SERVICES = ["resend", "postmark"] as const;
 
 const keys: string[] = [];
@@ -110,7 +110,7 @@ function administrator(name: string, personName?: string): Promise<GateBrowser> 
 }
 
 /** The same, with email on at version 2. */
-async function withEmailOn(name: string, service: EmailService = "resend", personName?: string): Promise<{ admin: GateBrowser; key: string }> {
+async function withEmailOn(name: string, service: HttpEmailService = "resend", personName?: string): Promise<{ admin: GateBrowser; key: string }> {
   const admin = await administrator(name, personName);
   const key = madeKey();
   await save(admin, { version: 1, service, sender: SENDER, key });
@@ -140,18 +140,18 @@ const limitEntries = async (installed: Installed): Promise<ActivityEntry[]> => {
   return entries.filter((entry) => entry.kind === "email_limit_reached");
 };
 
-const MESSAGE: EmailMessage = { from: '"Acme" <survey@acme.test>', to: "dana@acme.test", subject: "S", text: "T" };
-const clock = { now: () => Date.now(), after: (ms: number) => AbortSignal.timeout(ms) };
+const MESSAGE: EmailMessage = { from: '"Acme" <survey@acme.test>', fromName: "Acme", fromAddress: "survey@acme.test", to: "dana@acme.test", subject: "S", text: "T" };
+const { clock, connect } = REAL_OUTSIDE;
 type Seen = { url: string; init: RequestInit };
 
 /** Sends with a `fetch` that answers `reply` and keeps what it was asked. */
-async function sendSeen(service: EmailService, key: string, reply: () => Response | Promise<Response>, standIn: string | null = null): Promise<{ result: SendResult; seen: Seen[] }> {
+async function sendSeen(service: HttpEmailService, key: string, reply: () => Response | Promise<Response>, standIn: string | null = null): Promise<{ result: SendResult; seen: Seen[] }> {
   const seen: Seen[] = [];
   const fetch: Outside["fetch"] = async (url, init) => {
     seen.push({ url, init });
     return reply();
   };
-  return { result: await send(service, key, MESSAGE, { fetch, clock, standIn }), seen };
+  return { result: await send(service, key, MESSAGE, { fetch, connect, clock, standIn }), seen };
 }
 
 describe("the route", () => {
@@ -273,8 +273,8 @@ describe("Test message outcomes (criterion 3)", { timeout: 120_000 }, () => {
   it("recordOutcome: an unreadable key is stored as not prepared, and nothing is stored for another version", async () => {
     const { admin } = await withEmailOn("record");
     const record = (version: number, result: SendResult | { outcome: "not_prepared" }) =>
-      runInDurableObject(admin.installed.stub, (instance: Installation) => instance.email.recordOutcome(version, "test", result, 1_000));
-    await record(1, { outcome: "accepted", status: 200 });
+      runInDurableObject(admin.installed.stub, (instance: Installation) => instance.email.recordOutcome(version, "test", result, 1_000, null));
+    await record(1, { outcome: "accepted", status: 200, later: false });
     await record(3, { outcome: "not_prepared" });
     expect([(await group(admin)).working, (await group(admin)).lastFailure]).toEqual([false, null]);
     await record(2, { outcome: "not_prepared" });
@@ -308,6 +308,7 @@ describe("Address, redirect, time and size (criterion 23)", { timeout: 120_000 }
           seen.push({ url, init });
           return new Response("{}");
         },
+        connect,
         clock: { ...clock, after: (ms) => (limits.push(ms), AbortSignal.timeout(ms)) },
         standIn: null,
       });
@@ -466,8 +467,12 @@ describe("Key echoed back (D-3)", { timeout: 120_000 }, () => {
 
   it("cleanedWords: none for empty or blank words, and a whole character at the cut", () => {
     const key = madeKey();
-    expect([cleanedWords("", key), cleanedWords(" \n\u0000 ", key)]).toEqual([null, null]);
-    expect([...cleanedWords("\u{1F4E7}".repeat(300), key)!]).toHaveLength(200);
+    const clean = (words: string) => cleanedWords(words, hiddenKey(key));
+    expect([clean(""), clean(" \n\u0000 ")]).toEqual([null, null]);
+    expect([...clean("\u{1F4E7}".repeat(300))!]).toHaveLength(200);
+    // White space is no part of the search for a key, which holds none (story 1.18 ignores it for SMTP alone).
+    const spaced = `${key.slice(0, 7)} ${key.slice(7, 14)}`;
+    expect(clean(spaced) === spaced, "a key with a space inside is shown as it came").toBe(true);
   });
 });
 
@@ -537,7 +542,7 @@ describe("Another release calls during the send", { timeout: 120_000 }, () => {
     await messageArrived(admin.email);
     await expect(rawObjectCall(admin.installed.stub, "setupState", "0.0.0-another-release")).rejects.toThrow();
     const reply = await waiting;
-    expect(reply).toEqual({ outcome: "unconfirmed", status: null, words: null, recipient: null, email: null });
+    expect(reply).toEqual({ outcome: "unconfirmed", status: null, step: null, words: null, recipient: null, email: null });
     await releaseHeld(admin.email);
     expect(admin.installed.calls.get("settingsEmailTest")).toBe(1);
     expect(await messagesTo(admin.email)).toHaveLength(1);
@@ -588,9 +593,11 @@ describe("Names (D-17)", { timeout: 120_000 }, () => {
     const common = { installation: "Acme\nSecurity", sender: SENDER, recipient: "robin@acme.test", name: "Robin\u2029New" };
     const link = "https://survey.acme.test/reset#made-up";
     const from = `"Acme Security" <${SENDER}>`;
+    const parts = { fromName: "Acme Security", fromAddress: SENDER };
     const end = "\n\nSent by Site Survey Design for Acme Security.";
     expect(resetMessage({ ...common, link })).toEqual({
       from,
+      ...parts,
       to: "robin@acme.test",
       subject: "Reset your password for Acme Security",
       text:
@@ -599,6 +606,7 @@ describe("Names (D-17)", { timeout: 120_000 }, () => {
     });
     expect(invitationMessage({ ...common, link, inviter: "Dana\tAdmin", expiresAt: Date.UTC(2026, 11, 7, 9, 5) })).toEqual({
       from,
+      ...parts,
       to: "robin@acme.test",
       subject: "Dana Admin invited you to Acme Security",
       text:
@@ -607,6 +615,7 @@ describe("Names (D-17)", { timeout: 120_000 }, () => {
     });
     expect(resetNoticeMessage({ ...common, administrator: "Dana Admin" })).toEqual({
       from,
+      ...parts,
       to: "robin@acme.test",
       subject: "A password reset was issued for your account on Acme Security",
       text:
@@ -642,6 +651,15 @@ describe("Refused before anything is counted or sent", { timeout: 120_000 }, () 
     }
     expect((await snapshot(admin.installed)) === stored, "stale: nothing written").toBe(true);
     expect(await messagesTo(admin.email)).toEqual([]);
+  });
+
+  it("The saved key's row missing: settings_changed for an old version, email_off for the current one, nothing counted or written", async () => {
+    const { admin } = await withEmailOn("key-row-missing");
+    await exec(admin.installed, `DELETE FROM ${SETTINGS_SECRETS_TABLE}`);
+    const before = await snapshot(admin.installed);
+    expect([refusal(await test(admin, 1)), refusal(await test(admin, 2))]).toEqual([refusedAs("settings_changed"), refusedAs("email_off")]);
+    expect((await snapshot(admin.installed)) === before, "nothing written").toBe(true);
+    expect(await sends(admin.installed)).toEqual([]);
   });
 
   it("Not signed in, standard, another account's page, owing set-up, wrong origin: the gate's refusals, the recipient never taken from the input", async () => {

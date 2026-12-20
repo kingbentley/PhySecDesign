@@ -96,8 +96,9 @@ export const invitationSecretField = z.string().min(1).max(INVITATION_SECRET_INP
 export const invitationEmailInput = z.object({ accountId: accountIdField, secret: invitationSecretField }).strict();
 
 /**
- * What "Email it" answers (D-3, D-10): what became of the message, the service's status (null when none was
- * received) and the invited email it went to. Never the service's words or the link. When the installation
+ * What "Email it" answers (D-3, D-10; story 1.18, D-9): what became of the message, the service's status (null
+ * when none was received) and the invited email it went to. Never the service's words, the step at which a
+ * mail server refused, or the link. When the installation
  * object stopped during the send, only the outcome (`unconfirmed`) is known and the rest is null.
  */
 export const invitationEmailReply = z

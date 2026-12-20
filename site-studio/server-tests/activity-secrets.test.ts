@@ -9,7 +9,7 @@ import { toBase64 } from "../server/auth/password";
 import { COOKIE_PREFIX, sha256Hex, toBase64Url, toHex } from "../server/auth/session";
 import type { Env } from "../server/env";
 import { ADMIN_RECOVERY_CURRENT_TABLE, ADMIN_RECOVERY_REPLACED_TABLE, ADMIN_RECOVERY_USED_TABLE } from "../server/installation/adminRecoveryStore";
-import { EMAIL_LIMIT_NOTES_TABLE, EMAIL_REQUESTS_TABLE, EMAIL_SENDS_TABLE, EMAIL_SETTINGS_TABLE, EMAIL_WAITING_TABLE } from "../server/installation/emailStore";
+import { EMAIL_LIMIT_NOTES_TABLE, EMAIL_REQUESTS_TABLE, EMAIL_SENDS_TABLE, EMAIL_SETTINGS_TABLE, EMAIL_SMTP_TABLE, EMAIL_WAITING_TABLE } from "../server/installation/emailStore";
 import type { Installation } from "../server/installation/Installation";
 import { INVITATION_PROJECTS_TABLE, INVITATIONS_TABLE } from "../server/installation/invitationStore";
 import { DEPLOYMENT_KEY_TABLE } from "../server/installation/keyGuard";
@@ -53,6 +53,7 @@ import {
   turnedOnByRoutes,
   type Installed,
 } from "./signin-helpers";
+import { listen, setRules } from "./smtp-helpers";
 import { wrongCodeLive } from "./totp-codes";
 
 // No entry holds a password, token, code or link (story 1.14, spec 3c; D-1, D-15). Owns criterion 11.
@@ -63,7 +64,8 @@ import { wrongCodeLive } from "./totp-codes";
 // second step, a sign-in with a code and one with a recovery code, renewing codes; an invitation
 // issued and accepted; a reset link issued and used; a password change; a wrong administrator
 // recovery code and a use; and (story 1.15, spec 5; story 1.17, spec 1) a Google Maps key and an email
-// service key, each saved, replaced, removed and saved again; and (story 1.17, spec 2) a test message sent
+// service key, each saved, replaced, removed and saved again; and (story 1.18, spec 2) a mail server's password
+// saved, replaced and removed; and (story 1.17, spec 2) a test message sent
 // with that key, and one refused over the limit; and (story 1.17, specs 4 and 5) a reset link the email job sends,
 // asked for through "Forgot password" with a known email and with one typed that has no account. It collects the
 // search set (D-15):
@@ -173,7 +175,9 @@ const NO_SECRET_TABLES: Record<string, string> = {
   // Story 1.15 (D-15): whole numbers, a flag and the groups' versions.
   [INSTALLATION_SETTINGS_TABLE]: "the session period, the invitation life, the project-creation flag and the groups' versions",
   // Story 1.17 (spec 1, D-19): the key is a row of `settings_secrets`; the last failure is an outcome and a status (D-3).
-  [EMAIL_SETTINGS_TABLE]: "the email service, the sender address, the group's version, times, and the last failure's outcome and status",
+  // Story 1.18 (spec 2, D-13): the password is a row of `settings_secrets`.
+  [EMAIL_SMTP_TABLE]: "the mail server's host, port, encryption and user name, which entries name by design",
+  [EMAIL_SETTINGS_TABLE]: "the email service, the sender address, the group's version, times, and the last failure's outcome, status and step",
   // Story 1.17 (spec 2, D-6): what was counted, never a message, a recipient or a key.
   [EMAIL_SENDS_TABLE]: "the time, the kind and the account id of each message counted",
   [EMAIL_LIMIT_NOTES_TABLE]: "which message limit was last logged, and when",
@@ -217,7 +221,9 @@ class SearchSet {
 
   add(kind: string, value: string): void {
     // An empty value would match everything; a value shorter than a six-digit code could match by chance,
-    // except a test map key's last 4 characters, which hold a `~` no other log text has (D-15).
+    // except a test map key's last 4 characters, which hold a `~` no other log text has (D-15). Nothing is
+    // stored of the last characters of a mail server's password (story 1.18, D-7): an empty text, left out.
+    if (value === "" && kind === `stored ${SETTINGS_SECRETS_TABLE}.last4`) return;
     const mapKeyLast4 = MAP_KEY_LAST4_KINDS.includes(kind) && value.length === 4 && value.includes("~");
     if (value.length < 6 && !mapKeyLast4) throw new Error(`The search set was given a value of ${value.length} characters for ${kind}.`);
     this.offered.add(kind);
@@ -590,6 +596,42 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
     }
     expect(emailChanges).toEqual(["saved", "replaced", "removed", "saved"]);
 
+    // 8c2. A mail server's password saved, sent with, replaced and removed (story 1.18, specs 2 and 3), then the service key
+    //      saved again for the flows after it.
+    const passwordChanges: string[] = [];
+    const lastKey = madeMapsKey();
+    await search.addWithHash("email service key", lastKey);
+    search.add("last 4 characters of email service key", lastKey.slice(-4));
+    const mailPort = await listen("tls");
+    const smtp = { service: "smtp", sender: "survey@acme.test", host: "localhost", port: mailPort, encryption: "tls", user: "mailer" };
+    const passwords = [madePassword(), madePassword()];
+    for (const password of passwords) {
+      await search.addPassword("mail server password", password);
+      for (const sentAs of [password, `\0${smtp.user}\0${password}`]) await search.addWithHash("mail server password as sent", btoa(sentAs));
+    }
+    for (const values of [...passwords.map((password) => ({ ...smtp, password })), { service: "resend", sender: "survey@acme.test", key: lastKey }]) {
+      const smtpSaved = await sent(search, "Mail server save", post(env, ROUTES.settingsEmail.path, { accountId: danaId, version: emailVersion, ...values }, { cookies: dana }));
+      const reply = (await smtpSaved.json()) as { email: { version: number }; changes: { setting: string; change?: string }[] };
+      emailVersion = reply.email.version;
+      passwordChanges.push(...reply.changes.flatMap(({ setting, change }) => (setting === "email_smtp_password" && change ? [change] : [])));
+      if (values.service === "smtp") {
+        const ciphertext = await runInDurableObject(installed.stub, (_instance, state) =>
+          state.storage.sql.exec<{ ciphertext: string }>(`SELECT ciphertext FROM ${SETTINGS_SECRETS_TABLE} WHERE name = 'email_smtp_password'`).one().ciphertext,
+        );
+        search.add("mail server password ciphertext", ciphertext);
+        // A test message refused with the password in the reply, one accepted, then the sign-in refused later,
+        // which stops email (story 1.18, spec 3).
+        const { password } = values as { password: string };
+        const reply = `no ${password}, ${btoa(password)}, ${btoa(`\0${smtp.user}\0${password}`)}`;
+        for (const [rules, outcome] of [[{ auth: { reply: `454 ${reply}\r\n` } }, "refused"], [{}, "accepted"], [{ auth: { reply: `535 ${reply}\r\n` } }, "refused"]] as const) {
+          await setRules(mailPort, rules);
+          const tested = await sent(search, "Test message by SMTP", post(env, ROUTES.settingsEmailTest.path, { accountId: danaId, version: emailVersion }, { cookies: dana }));
+          expect(((await tested.json()) as { outcome: string }).outcome).toBe(outcome);
+        }
+      }
+    }
+    expect(passwordChanges).toEqual(["saved", "replaced", "removed"]);
+
     // 8d. A reset link sent by the email job, asked for through "Forgot password" with a known email and
     //     with one typed that has no account (story 1.17, specs 4 and 5). The object's email clock is set
     //     two hours ahead first, so the request's wake-up lies hours away and the test runs the job itself,
@@ -730,6 +772,10 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
       "SHA-256 of email service key",
       "last 4 characters of email service key",
       "email service key ciphertext",
+      "mail server password",
+      "first 12 characters of mail server password",
+      "mail server password ciphertext",
+      "mail server password as sent",
       "typed email with no account",
       "emailed reset link",
       "emailed reset secret",
@@ -786,6 +832,7 @@ describe("no secret in the log (D-1, D-15; criterion 11)", () => {
       "password set with the administrator recovery code",
       "map key",
       "email service key",
+      "mail server password",
       "typed email with no account",
       "emailed reset link",
       "emailed reset secret",

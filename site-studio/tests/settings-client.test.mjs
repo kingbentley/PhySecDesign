@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import { REFUSALS } from "../shared/refusal.ts";
 import {
-  EMAIL_TEST_TIMEOUT_MS,
+  EMAIL_SEND_TIMEOUT_MS,
   EMAIL_TEST_URL,
   GROUP_FIELDS,
   GROUP_REPLY_KEYS,
@@ -19,12 +19,14 @@ import {
   SETTINGS_URL,
   emailChangeSentence,
   emailFailureLine,
+  emailHostNotes,
   emailStateLine,
   emailTestLine,
   emailTestOutcome,
   readOutcome,
   readSettings,
   saveOutcome,
+  savedPasswordText,
   sendEmailTest,
   sendSettingsSave,
 } from "../src/admin/settingsClient.js";
@@ -278,7 +280,7 @@ const KEY_LINE = "this installation's deployment key is missing or does not matc
 describe("story 1.17: the Email group's save", () => {
   test("its route, its fields as the save names them, and its key in the read's and the save's reply", () => {
     assert.equal(SAVE_URLS.email, "/api/v1/settings/email");
-    assert.deepEqual(GROUP_FIELDS.email, ["service", "sender", "key"]);
+    assert.deepEqual(GROUP_FIELDS.email, ["service", "host", "encryption", "port", "user", "password", "sender", "key"]);
     assert.equal(GROUP_REPLY_KEYS.email, "email");
   });
 
@@ -289,8 +291,8 @@ describe("story 1.17: the Email group's save", () => {
     assert.deepEqual(saveOutcome("email", 500, refusal("internal_error"), EMAIL_SCHEMA), { kind: "noAnswer" });
   });
 
-  test("invalid_input on the sender, the key or the service names that field; on another field it is refused", () => {
-    for (const field of ["service", "sender", "key"]) {
+  test("invalid_input on one of the group's fields names that field; on another field it is refused", () => {
+    for (const field of ["service", "host", "encryption", "port", "user", "password", "sender", "key"]) {
       assert.deepEqual(saveOutcome("email", 400, refusal("invalid_input", { field }), EMAIL_SCHEMA), { kind: "invalid", field }, field);
     }
     assert.deepEqual(
@@ -347,16 +349,29 @@ describe("story 1.17: the Email group's save", () => {
 });
 
 describe("story 1.17: the test message", () => {
-  const TESTED = { outcome: "accepted", status: 200, words: null, recipient: "dana@harbourside.example", email: { ...EMAIL_ON, version: 4, working: true, lastAcceptedAt: "2026-12-17T10:05:00.000Z" } };
+  const TESTED = { outcome: "accepted", status: 200, step: null, words: null, recipient: "dana@harbourside.example", email: { ...EMAIL_ON, version: 4, working: true, lastAcceptedAt: "2026-12-17T10:05:00.000Z" } };
 
-  test("its route and its deadline, longer than the server's 10 seconds", () => {
+  test("its route and its deadline, 65 seconds, longer than a mail server's 50 (story 1.18, D-10)", () => {
     assert.equal(EMAIL_TEST_URL, "/api/v1/settings/email/test");
-    assert.ok(EMAIL_TEST_TIMEOUT_MS > 10_000 + 5_000);
+    assert.equal(EMAIL_SEND_TIMEOUT_MS, 65_000);
+  });
+
+  test("with no timeoutMs the test waits 65 seconds: unsettled just before, no answer after", async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const never = (url, init) => new Promise((resolve, reject) => init.signal.addEventListener("abort", () => reject(new Error("aborted"))));
+    let settled = false;
+    const result = sendEmailTest({ accountId: "account-1", version: 4 }, { fetcher: never, loadRules: emailRules, loadHeaders }).then((outcome) => { settled = true; return outcome; });
+    await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(64_999);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(settled, false);
+    t.mock.timers.tick(1);
+    assert.deepEqual(await result, { kind: "noAnswer" });
   });
 
   test("a reply of the declared shape is the outcome, as the server answered it; any other 2xx is no answer", () => {
     assert.deepEqual(emailTestOutcome(200, TESTED, TEST_SCHEMA), { kind: "tested", ...TESTED });
-    const stopped = { outcome: "unconfirmed", status: null, words: null, recipient: null, email: null };
+    const stopped = { outcome: "unconfirmed", status: null, step: null, words: null, recipient: null, email: null };
     assert.deepEqual(emailTestOutcome(200, stopped, TEST_SCHEMA), { kind: "tested", ...stopped });
     assert.deepEqual(emailTestOutcome(200, { outcome: 1 }, TEST_SCHEMA), { kind: "noAnswer" });
   });
@@ -450,7 +465,7 @@ describe("story 1.17: the Email group's wording (wording.md, Settings, Email gro
   test("the change sentences: the service and the sender in their words, the key saved, replaced or removed", () => {
     // shared/email.ts' EMAIL_SERVICE_NAMES, which the page passes (its text is read here, as it cannot be loaded under `node --test`).
     const source = readFileSync(new URL("../shared/email.ts", import.meta.url), "utf8");
-    assert.match(source, /EMAIL_SERVICE_NAMES: Record<EmailServiceChoice, string> = \{ off: "Off", resend: "Resend", postmark: "Postmark" \}/);
+    for (const name of ['off: "Off"', 'resend: "Resend"', 'postmark: "Postmark"']) assert.ok(source.slice(source.indexOf("EMAIL_SERVICE_NAMES:")).split("};")[0].includes(name), name);
     const names = { off: "Off", resend: "Resend", postmark: "Postmark" };
     assert.equal(emailChangeSentence({ setting: "email_service", from: "off", to: "resend" }, names), "Email service changed from Off to Resend.");
     assert.equal(emailChangeSentence({ setting: "email_service", from: "resend", to: "postmark" }, names), "Email service changed from Resend to Postmark.");
@@ -458,5 +473,145 @@ describe("story 1.17: the Email group's wording (wording.md, Settings, Email gro
     assert.equal(emailChangeSentence({ setting: "email_sender", from: "survey@harbourside.example", to: null }, names), "Sender address changed from survey@harbourside.example to None.");
     for (const change of ["saved", "replaced", "removed"]) assert.equal(emailChangeSentence({ setting: "email_service_key", change }, names), `Service key ${change}.`);
     assert.equal(emailChangeSentence({ setting: "installation_name", from: "a", to: "b" }, names), null);
+  });
+});
+
+// Story 1.18, spec 6 (D-7, D-8, D-9, D-14, D-15, D-19, D-25; story 1.18's wording.md): the mail server's lines.
+// No user name or password appears here but one made up at run time.
+describe("story 1.18: a mail server's lines", () => {
+  const when = (iso) => `when ${iso}`;
+  const PASSWORD_LINE = "this installation's deployment key is missing or does not match, so the password cannot be protected or read. Ask the person who deployed it.";
+  const HOSTS = ["selfhost", "cloudflare", null];
+
+  test("the test message: each outcome's line, word for word, on every host but where wording.md tells them apart", () => {
+    const said = (result, hostKind) => emailTestLine({ status: null, step: null, words: null, recipient: "dana@harbourside.example", ...result }, { service: "smtp", hostKind });
+    for (const [result, text] of [
+      [{ outcome: "accepted", status: 250 }, "The mail server accepted a test message to dana@harbourside.example. Check that it arrived."],
+      [{ outcome: "refused", status: 550, step: "recipient", words: "no such <b>person</b>" }, "Not sent: the mail server refused the message (550). The server said: no such <b>person</b>"],
+      [{ outcome: "refused", status: 554, step: "greeting" }, "Not sent: the mail server refused the message (554)."],
+      [{ outcome: "refused", status: 535, step: "sign_in", words: "no" }, "Not sent: the mail server refused the user name or password (535). The server said: no"],
+      [{ outcome: "refused", status: 535, step: "sign_in" }, "Not sent: the mail server refused the user name or password (535)."],
+      // Only number 535, and only at the sign-in, is about the user name or password; another number there has its
+      // own line (the product owner, 2026-12-19).
+      [{ outcome: "refused", status: 534, step: "sign_in" }, "Not sent: the mail server refused the sign-in (534)."],
+      [{ outcome: "refused", status: 454, step: "sign_in", words: "try later" }, "Not sent: the mail server refused the sign-in (454). The server said: try later"],
+      [{ outcome: "refused", status: 535, step: "sender" }, "Not sent: the mail server refused the message (535)."],
+      [{ outcome: "sign_in_not_offered" }, "Not sent: the mail server does not accept a user name and password."],
+      [{ outcome: "no_secure" }, "Not sent: the mail server does not offer a secure connection."],
+      [{ outcome: "not_smtp" }, "Not sent: the server did not answer as a mail server."],
+      [{ outcome: "connection_lost" }, "Not sent: the mail server closed the connection before it took the message."],
+      [{ outcome: "connection_lost", step: "secure" }, "Not sent: the mail server's connection closed while the secure connection was being set up. Check that the server's name matches its certificate."],
+      [{ outcome: "timed_out", step: "connect" }, "Not sent: the mail server could not be reached within 10 seconds."],
+      [{ outcome: "timed_out", step: "secure" }, "Not sent: the secure connection to the mail server was not ready within 10 seconds."],
+      [{ outcome: "timed_out", step: "reply" }, "Not sent: the mail server did not reply within 30 seconds."],
+      [{ outcome: "timed_out", step: "whole" }, "Not sent: the mail server took longer than 50 seconds."],
+      [{ outcome: "unconfirmed" }, "Not known whether the message was sent: the mail server did not confirm it."],
+    ]) for (const hostKind of HOSTS) assert.equal(said(result, hostKind), text);
+
+    const notReached = "Not sent: the mail server could not be reached. Check its name and port.";
+    assert.equal(said({ outcome: "not_reached" }, "selfhost"), `${notReached} If it is on a private network, it needs a deployment setting.`);
+    for (const hostKind of ["cloudflare", null]) assert.equal(said({ outcome: "not_reached" }, hostKind), notReached);
+    const secureFailed = "Not sent: the secure connection to the mail server failed.";
+    for (const hostKind of ["selfhost", null]) assert.equal(said({ outcome: "secure_failed" }, hostKind), `${secureFailed} Look for the reason in the server log.`);
+    assert.equal(said({ outcome: "secure_failed" }, "cloudflare"), secureFailed);
+  });
+
+  test("the last failure: each reason, word for word", () => {
+    const said = (failure) => emailFailureLine({ at: "T2", failure }, when, "smtp");
+    for (const [failure, reason] of [
+      [{ outcome: "refused", status: 550 }, "the mail server refused it (550)."],
+      [{ outcome: "refused", status: 535, signIn: true }, "the mail server refused the user name or password (535)."],
+      [{ outcome: "refused", status: 535 }, "the mail server refused it (535)."],
+      [{ outcome: "refused", status: 454, signIn: true }, "the mail server refused the sign-in (454)."],
+      [{ outcome: "refused", status: 534, signIn: true }, "the mail server refused the sign-in (534)."],
+      [{ outcome: "sign_in_not_offered" }, "the mail server does not accept a user name and password."],
+      [{ outcome: "not_reached" }, "the mail server could not be reached."],
+      [{ outcome: "secure_failed" }, "the secure connection to the mail server failed."],
+      [{ outcome: "no_secure" }, "the mail server does not offer a secure connection."],
+      [{ outcome: "not_smtp" }, "the server did not answer as a mail server."],
+      [{ outcome: "connection_lost" }, "the mail server closed the connection before it took the message."],
+      [{ outcome: "connection_lost", step: "secure" }, "the mail server's connection closed while the secure connection was being set up. Check that the server's name matches its certificate."],
+      ...["connect", "secure", "reply", "whole"].map((step) => [{ outcome: "timed_out", step }, "the mail server did not reply in time."]),
+      [{ outcome: "unconfirmed" }, "the mail server did not confirm it."],
+      [{ outcome: "not_prepared" }, "the password could not be read."],
+    ]) assert.equal(said(failure), `The last message failed on when T2: ${reason}`);
+    assert.equal(emailFailureLine(null, when, "smtp"), null);
+    // An unknown service has its state line alone (D-14).
+    assert.equal(emailFailureLine({ at: "T2", failure: { outcome: "unconfirmed" } }, when, "unknown"), null);
+  });
+
+  test("the state: working, stopped by a refused sign-in, not in use, and a service this version does not know", () => {
+    const NOT_IN_USE = "Email is not in use yet. Send a test message to start using it.";
+    const refused = (failure) => ({ at: "T2", failure: { outcome: "refused", ...failure } });
+    const said = (state) => emailStateLine({ service: "smtp", working: false, lastAcceptedAt: null, lastFailure: null, ...state }, when);
+    assert.equal(said({ working: true, lastAcceptedAt: "T1" }), "Email is working. The mail server last accepted a message on when T1.");
+    for (const status of [500, 535]) assert.equal(said({ lastFailure: refused({ status, signIn: true }) }), "Email has stopped: the mail server refused the sign-in. Send a test message to start using it again.");
+    assert.equal(said({}), NOT_IN_USE);
+    assert.equal(said({ lastFailure: refused({ status: 454, signIn: true }) }), NOT_IN_USE);
+    assert.equal(said({ lastFailure: refused({ status: 535 }) }), NOT_IN_USE);
+    assert.equal(said({ service: "resend", lastFailure: refused({ status: 535, signIn: true }) }), NOT_IN_USE);
+    assert.equal(said({ working: true, lastAcceptedAt: "T1", lastFailure: refused({ status: 535, signIn: true }) }), "Email is working. The mail server last accepted a message on when T1.");
+    assert.equal(said({ service: "unknown", lastFailure: refused({ status: 535, signIn: true }) }), "Email is off. It was set up with a service this version does not know. Choose a service, or save Off to remove it.");
+  });
+
+  test("the note for each host, and both when it is not known (D-15)", () => {
+    const self = "A mail server on a private network, or with a certificate from your organisation's own authority, needs a deployment setting. It cannot be turned on here. Ask the person who runs this server.";
+    const cloudflare = "This installation runs on Cloudflare, so it cannot reach a mail server on a private network or use port 25.";
+    assert.deepEqual(HOSTS.map(emailHostNotes), [[self], [cloudflare], [self, cloudflare]]);
+  });
+
+  test("the fields' labels, hints and lines, the notice and the question before Off", () => {
+    const T = SETTINGS_MESSAGES.email.smtp;
+    assert.equal(T.hostLabel, "Mail server");
+    assert.equal(T.hostHint, "The server's name as its certificate gives it, such as mail.example.com.");
+    assert.equal(T.hostBounds, "Enter the mail server's name or address, with no port or path.");
+    assert.equal(T.encryptionLabel, "Encryption");
+    assert.deepEqual(T.encryptionChoices, { tls: "From the start (usually port 465)", starttls: "STARTTLS (usually port 587)" });
+    assert.equal(T.portLabel, "Port");
+    assert.equal(T.portBounds, "Enter a port from 1 to 65535.");
+    assert.equal(T.userLabel, "User name");
+    assert.equal(T.userBounds, "Enter the user name for the mail server, of at most 256 characters.");
+    assert.equal(T.passwordLabel, "Password");
+    assert.equal(T.passwordHint, "It is stored encrypted and never shown again.");
+    assert.equal(T.passwordKeepHint, "Leave this empty to keep the saved password.");
+    assert.equal(T.passwordBounds, "Enter a password of 8 to 256 characters.");
+    assert.equal(T.passwordIsUser, "The password cannot be the same as the user name.");
+    assert.equal(T.passwordNeeded, "Enter the password for this server and user name.");
+    assert.equal(savedPasswordText("Robin Example", "18 December 2026, 10:00"), "A password is saved, saved by Robin Example on 18 December 2026, 10:00.");
+    assert.equal(T.senderHint, "The address messages come from. Your mail server must allow this user to send from it.");
+    assert.equal(T.notice, "Whoever runs this mail server can read the messages it carries, reset links included. Use one your organisation trusts.");
+    assert.equal(T.offText, "The mail server's details, the password and the sender address will be deleted, and \"Forgot password\" will tell people to ask an administrator. You can set up email again later.");
+  });
+
+  test("the change sentences, each value in the words the page passes", () => {
+    const names = { off: "Off", smtp: "SMTP server", unknown: "Unknown service" };
+    const words = (setting, value) => `[${setting} ${JSON.stringify(value)}]`;
+    const said = (change) => emailChangeSentence(change, names, words);
+    assert.equal(said({ setting: "email_service", from: "unknown", to: "smtp" }), "Email service changed from Unknown service to SMTP server.");
+    assert.equal(said({ setting: "email_smtp_server", from: null, to: { port: 465 } }), 'Mail server changed from [email_smtp_server null] to [email_smtp_server {"port":465}].');
+    assert.equal(said({ setting: "email_smtp_encryption", from: "tls", to: "starttls" }), 'Encryption changed from [email_smtp_encryption "tls"] to [email_smtp_encryption "starttls"].');
+    assert.equal(said({ setting: "email_smtp_user", from: "a", to: null }), 'User name changed from [email_smtp_user "a"] to [email_smtp_user null].');
+    for (const change of ["saved", "replaced", "removed"]) assert.equal(said({ setting: "email_smtp_password", change }), `Password ${change}.`);
+  });
+
+  test("either deployment key refusal speaks of the password for the service saved to, and for the saved service at a test", async () => {
+    for (const code of ["deployment_key_missing", "deployment_key_mismatch"]) {
+      const fetcher = async () => reply(503, refusal(code));
+      const save = (service) => sendSettingsSave("email", { accountId: "account-1", version: 1, service }, { fetcher, loadRules: emailRules, loadHeaders });
+      assert.deepEqual(await save("smtp"), { kind: "refused", message: `Not saved: ${PASSWORD_LINE}` }, code);
+      assert.deepEqual(await save("resend"), { kind: "refused", message: `Not saved: ${KEY_LINE}` }, code);
+      const sent = (service) => sendEmailTest({ accountId: "account-1", version: 1 }, { service, fetcher, loadRules: emailRules, loadHeaders });
+      assert.deepEqual(await sent("smtp"), { kind: "keyRefused", message: `Not sent: ${PASSWORD_LINE}` }, code);
+      assert.deepEqual(await sent("postmark"), { kind: "keyRefused", message: `Not sent: ${KEY_LINE}` }, code);
+    }
+  });
+
+  test("a made-up password is sent in the body once and answered nowhere", async () => {
+    const password = `fake${randomBytes(18).toString("hex")}`;
+    const calls = [];
+    const fetcher = async (url, init) => { calls.push(init); return reply(400, refusal("invalid_input", { field: "password" })); };
+    const outcome = await sendSettingsSave("email", { accountId: "account-1", version: 1, service: "smtp", password }, { fetcher, loadRules: emailRules, loadHeaders });
+    assert.deepEqual(outcome, { kind: "invalid", field: "password" });
+    assert.equal(calls.length === 1 && JSON.parse(calls[0].body).password === password, true);
   });
 });
