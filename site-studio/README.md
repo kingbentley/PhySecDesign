@@ -105,7 +105,7 @@ The setting holds for every connection the installation makes, not only for emai
 
 | The log says | Meaning |
 | --- | --- |
-| `NotValidForName` | The certificate does not name the server as you entered it. Enter the name the certificate holds. |
+| `certificate not valid for name` (on Windows: `NotValidForName`) | The certificate does not name the server as you entered it. Enter the name the certificate holds. |
 | `UnknownIssuer` | The certificate comes from an authority this server does not trust. If it is your organisation's own, put its certificate file in the setting above. |
 | `InvalidContentType` | The server did not answer with encryption. This happens when **Encryption** is **From the start** and the server expects **STARTTLS**: choose **STARTTLS** and the port the server uses for it, usually 587. |
 
