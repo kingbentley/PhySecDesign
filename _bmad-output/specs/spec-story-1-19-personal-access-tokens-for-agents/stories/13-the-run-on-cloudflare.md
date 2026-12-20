@@ -70,3 +70,9 @@ New `deploy/acceptance/tokens.mjs`, new `deploy/acceptance/tokens-record.mjs`, t
 - [ ] Checks: `npm run typecheck`, `npm test`.
 
 **Done:** the script passes against fakes; after the go-ahead, the run's record is committed and its result ruled. Without a go-ahead the build stops there and says so. Each change to an earlier test is listed in the build record with its reason.
+
+## Added by rulings during the builds (2026-12-20)
+
+From build 5, see `decisions.md`, "Rulings made during the builds". In scope for this build:
+
+- Check that Wrangler accepts `"redact_query_string": true` under `observability` in `deploy/cloudflare/wrangler.jsonc` (build 5 wrote it without a Wrangler call), and that Cloudflare's log of a request with a query string shows none. If the setting is not known or does not do this, say so in the report and propose the right one; do not guess.
