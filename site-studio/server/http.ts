@@ -47,7 +47,8 @@ function fixedWait(code: RefusalCode): number | undefined {
 /**
  * A refusal body as an HTTP response. A refusal that imposes a wait also carries it as
  * `Retry-After`: the body's `retryAfterSeconds`, or the fixed wait of an `updating` or
- * `signin_busy` refusal (D-5 amended).
+ * `signin_busy` refusal (D-5 amended). An access token that is not accepted names the scheme to use
+ * (`WWW-Authenticate`; story 1.19, D-7).
  */
 export function refusalBodyResponse(
   body: RefusalBody,
@@ -55,6 +56,10 @@ export function refusalBodyResponse(
   cookies: readonly string[] = [],
 ): Response {
   const wait = body.error.retryAfterSeconds ?? fixedWait(body.error.code);
-  const extra = wait === undefined ? headers : { "retry-after": String(wait), ...headers };
+  const extra = {
+    ...(wait === undefined ? {} : { "retry-after": String(wait) }),
+    ...(body.error.code === "token_not_accepted" ? { "www-authenticate": "Bearer" } : {}),
+    ...headers,
+  };
   return jsonResponse(body, REFUSALS[body.error.code].status, extra, cookies);
 }

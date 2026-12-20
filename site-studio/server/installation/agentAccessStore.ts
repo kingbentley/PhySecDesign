@@ -1,7 +1,7 @@
 import { ACCESS_TOKEN_DAYS_MAX, ACCESS_TOKEN_DAYS_MIN, DEFAULT_AGENT_ACCESS } from "../../shared/accessTokens";
 import type { Actor } from "../../shared/actor";
 import { agentAddresses } from "../../shared/routes";
-import type { AgentAccessGroup, SettingChange, SettingsAgentAccessReply } from "../../shared/settings";
+import { isStrictPublicAddress, type AgentAccessGroup, type SettingChange, type SettingsAgentAccessReply } from "../../shared/settings";
 import { SERVED_ROUTE_LIST } from "../../shared/testRoutes";
 import { OperationRefusal } from "../objects/ObjectBase";
 import type { SettingsStore } from "./settingsStore";
@@ -15,7 +15,8 @@ import type { TokenStore } from "./tokenStore";
 // - Nothing is kept in memory: each call reads the row, so a change holds from the next request.
 // - The addresses to give to an agent are made from the stored public address (`SettingsStore`) and the
 //   routes served (`agentAddresses`), never from a request.
-// - A save checks the version, then whether anything changed. A lower longest lifetime also shortens the tokens
+// - A save checks the version, then, when it turns agent access on, that the stored public address is `https:` or on
+//   this machine (build 5), then whether anything changed. A lower longest lifetime also shortens the tokens
 //   that would last longer, or ends them, in the same step and after the save's own entries, whether agent access
 //   is on or off, and the reply counts them (build 4; D-17, CG-20). A higher one changes no token.
 
@@ -48,7 +49,9 @@ export class AgentAccessStore {
   }
 
   /**
-   * Saves the group. Refuses `settings_changed`, writing nothing, for a version other than the stored one.
+   * Saves the group. Refuses `settings_changed`, writing nothing, for a version other than the stored one, and
+   * `agent_access_needs_https`, likewise, for a change from off to on while the public address does not pass the
+   * strict rule (`isStrictPublicAddress`), whatever else the save changes.
    * With nothing changed it answers the group and `changes: []`, raising no version and writing no entry.
    * Otherwise writes the values, raises the version by one and appends one `setting_changed` entry for
    * each change at `decideAt`, the switch first; then a lower maximum is applied to the tokens there are, and the
@@ -58,6 +61,8 @@ export class AgentAccessStore {
   save(input: { version: number; enabled: boolean; maxDays: number }, actor: Actor, decideAt: number): SettingsAgentAccessReply {
     const current = this.group();
     if (input.version !== current.version) throw new OperationRefusal("settings_changed");
+    const turnsOn = input.enabled && !current.enabled;
+    if (turnsOn && !isStrictPublicAddress(this.settings.publicAddress())) throw new OperationRefusal("agent_access_needs_https");
     const changes: SettingChange[] = [];
     let lowered = { shortened: 0, expired: 0 };
     if (input.enabled !== current.enabled) changes.push({ setting: "agent_access", from: current.enabled, to: input.enabled });

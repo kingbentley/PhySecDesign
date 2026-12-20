@@ -29,7 +29,7 @@ import { USERS_TABLE } from "./setupStore";
 import { hashIdentity, type SignInStore } from "./signInStore";
 import { ticketField, type TokenExpiryRefused, type TwoStepStore } from "./twoStepStore";
 
-// Personal access tokens in the installation object (story 1.19, builds 3, 4 and 4b; D-2, D-3, D-5, D-15 to D-18, D-22). The
+// Personal access tokens in the installation object (story 1.19, builds 3, 4, 4b and 5; D-2, D-3, D-5, D-15 to D-18, D-22). The
 // two tables are created if absent under data format 1 (standing rule 8), and this class is their one writer.
 //
 // - `access_tokens`: a random id; the SHA-256 of the whole token, unique, deleted when the token ends, so that
@@ -48,6 +48,8 @@ import { ticketField, type TokenExpiryRefused, type TwoStepStore } from "./twoSt
 //   administrator recovery code (D-3); `lowerMaximum` shortens or ends what a lower longest lifetime no longer
 //   allows; `expire` is the job's, for the others (tokenJob.ts), which also deletes a row 30 days after its end.
 //   Each writes one entry for each token.
+// - The gate (gate.ts) accepts a token, and decides alone what it may do (build 5): this store finds it by its hash,
+//   names its chosen projects and writes its last use, at most once a minute.
 // - A project counts as the person's only by a stored membership with a role, for an administrator too (CG-10).
 //   One they are not a member of and one that does not exist get the same refusal.
 // - Restore (standing rule 9): installation records, off the restore path.
@@ -60,6 +62,8 @@ export const ACCESS_TOKEN_PROJECTS_TABLE = "access_token_projects";
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** How long after its end a token is listed, and then deleted. */
 const LISTED_MS = ACCESS_TOKEN_LISTED_DAYS * DAY_MS;
+/** How old a written last use must be before another is written (CA-43). */
+const LAST_USE_EVERY_MS = 60_000;
 /** `ended_reason` of a token that was not revoked. */
 const EXPIRED = "expired";
 /** The reasons that are an administrator's doing, whose entries are marked as administrative changes (D-18). */
@@ -126,8 +130,8 @@ export type TokensToEnd = { tokenId: string } | { accountId: string };
 
 /**
  * SQL for an active token, `tokens` being the table's name or alias in the statement: no recorded end, and an
- * expiry later than the one binding, the deciding time. The one statement of it in SQL: for the limit of ten, the
- * Users read and the detail. Whether agent access is on is not part of it.
+ * expiry later than the one binding, the deciding time. The one statement of it in SQL: for the gate, the limit of
+ * ten, the Users read and the detail. Whether agent access is on is not part of it.
  */
 export const activeTokenCondition = (tokens: string) => `${tokens}.ended_at IS NULL AND ${tokens}.expires_at > ?`;
 
@@ -145,6 +149,16 @@ type TokenRow = {
   ended_at: number | null;
   ended_reason: string | null;
 };
+
+/** A token the gate found by its hash: what it needs to decide. */
+export interface PresentedToken {
+  id: string;
+  hash: string;
+  accountId: string;
+  name: string;
+  kind: AccessTokenKind;
+  reach: AccessTokenReach;
+}
 
 const ROW_COLUMNS = "id, account_id, name, kind, reach, created_at, expires_at, last_used_at, shortened_at, ended_at, ended_reason";
 
@@ -166,6 +180,31 @@ export class TokenStore {
 
   private get sql(): SqlStorage {
     return this.storage.sql;
+  }
+
+  /**
+   * The active token stored under this hash at `at`, for the gate, which decides what it may do; null when there is
+   * none. One past its expiry is left for the job to record. Synchronous and read-only.
+   */
+  presented(hash: string, at: number): PresentedToken | null {
+    const row = this.sql
+      .exec<TokenRow & { hash: string }>(`SELECT hash, ${ROW_COLUMNS} FROM ${ACCESS_TOKENS_TABLE} WHERE hash = ? AND ${activeTokenCondition(ACCESS_TOKENS_TABLE)}`, hash, at)
+      .toArray()[0];
+    if (!row) return null;
+    return { id: row.id, hash: row.hash, accountId: row.account_id, name: row.name, kind: row.kind as AccessTokenKind, reach: row.reach as AccessTokenReach };
+  }
+
+  /** Writes a token's last use at `at`, at most once a minute (D-10). Synchronous: the gate calls it for a request it admits. */
+  recordUse(tokenId: string, at: number): void {
+    this.sql.exec(`UPDATE ${ACCESS_TOKENS_TABLE} SET last_used_at = ? WHERE id = ? AND (last_used_at IS NULL OR last_used_at <= ?)`, at, tokenId, at - LAST_USE_EVERY_MS);
+  }
+
+  /** The ids of a token's chosen projects, its owner a member or not; none for a token of every project. */
+  chosenProjects(tokenId: string): string[] {
+    return this.sql
+      .exec<{ project_id: string }>(`SELECT project_id FROM ${ACCESS_TOKEN_PROJECTS_TABLE} WHERE token_id = ?`, tokenId)
+      .toArray()
+      .map((row) => row.project_id);
   }
 
   /**
@@ -240,12 +279,13 @@ export class TokenStore {
     const decideAt = Math.max(now, decidingClock());
     const ticket = this.twoStep.consumeAccessTokenTicket(input.ticket, decideAt);
     return this.storage.transactionSync(() => {
-      const { actor, session } = this.gate.decide(caller, decideAt, accepts);
+      const admitted = this.gate.decide(caller, decideAt, accepts);
+      const { actor } = admitted;
       const accountId = actor.accountId;
       if (!ticket || input.outcome !== "success" || ticket.account_id !== accountId) throw new OperationRefusal("account_password_wrong");
       // Integrity checks, not access: the ticket is bound to its session, the email its counts are kept for
       // and the password hash that was checked.
-      if (ticket.session_hash !== session.tokenHash) throw new OperationRefusal("not_signed_in");
+      if (ticket.session_hash !== this.gate.sessionOf(admitted).tokenHash) throw new OperationRefusal("not_signed_in");
       const account = this.account(accountId);
       if (account.email !== ticket.email) throw new OperationRefusal("not_signed_in");
       if (ticket.hash_identity !== hashIdentity(account)) throw new OperationRefusal("account_password_wrong");
@@ -497,12 +537,7 @@ export class TokenStore {
   }
 
   private chosenOf(tokenId: string, mine: readonly ProjectRow[]): AccessTokenProject[] {
-    const chosen = new Set(
-      this.sql
-        .exec<{ project_id: string }>(`SELECT project_id FROM ${ACCESS_TOKEN_PROJECTS_TABLE} WHERE token_id = ?`, tokenId)
-        .toArray()
-        .map((row) => row.project_id),
-    );
+    const chosen = new Set(this.chosenProjects(tokenId));
     return mine.filter((project) => chosen.has(project.id)).map(projectOf);
   }
 }

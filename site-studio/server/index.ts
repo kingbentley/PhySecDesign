@@ -1,3 +1,4 @@
+import { ACCESS_TOKEN_PREFIX } from "../shared/accessTokens";
 import { isServerPath } from "../shared/routes";
 import { handleApi } from "./api/router";
 import { serveAsset } from "./assets";
@@ -18,6 +19,15 @@ function isUnknownServerPath(path: string): boolean {
 }
 
 /**
+ * Whether the query string of a server address, known or not, holds something like an access token (story 1.19,
+ * D-12): a name or a value, decoded once, that starts as ours do. The app's pages read no token and are not checked.
+ */
+function hasTokenInQuery({ pathname, searchParams }: URL): boolean {
+  if (!["/api", "/mcp", "/.well-known"].some((space) => pathname === space || pathname.startsWith(space + "/"))) return false;
+  return [...searchParams].flat().some((text) => text.startsWith(ACCESS_TOKEN_PREFIX));
+}
+
+/**
  * The link pages' paths, which carry `Referrer-Policy: no-referrer` (standing rule 14): the
  * invitation page (story 1.4, D-2), the password reset page (story 1.11, D-7) and the administrator
  * recovery page (story 1.13, D-11).
@@ -25,9 +35,12 @@ function isUnknownServerPath(path: string): boolean {
 const LINK_PAGE_PATHS: ReadonlySet<string> = new Set(["/invite", "/invite/", "/reset", "/reset/", "/recover", "/recover/"]);
 
 export async function handleRequest(request: Request, env: Env): Promise<Response> {
-  const path = new URL(request.url).pathname;
+  const url = new URL(request.url);
+  const path = url.pathname;
+  // An access token sent in the address, before anything else is asked or answered: addresses are kept in logs.
+  if (hasTokenInQuery(url)) return withHsts(request, refusalResponse("token_in_address"));
   // Plain HTTP that reached Cloudflare: pages go to HTTPS (D-1), server addresses are refused
-  // (D-8), before anything else.
+  // (D-8), before anything below.
   const redirect = httpsRedirect(request);
   if (redirect) return withLinkPagePolicy(path, redirect);
   // Every answer to a request Cloudflare marks as HTTPS carries HSTS (D-8).

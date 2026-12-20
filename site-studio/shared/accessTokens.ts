@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isShowableName, projectIdField } from "./projects";
-import { trimmedText } from "./setup";
+import { normaliseName, trimmedText } from "./setup";
 import { signInPasswordField } from "./signin";
 
 // Personal access tokens' values and rules (story 1.19), written once for the pages and the server
@@ -54,24 +54,35 @@ export type AccessTokenRevokedReason = (typeof ACCESS_TOKEN_REVOKED_REASONS)[num
 
 export const ACCESS_TOKEN_NAME_MAX = 80;
 /**
- * What a token's name may not hold (D-16, and the rulings on build 3's and build 4's first questions). A double quote,
+ * What a token's name may not hold (D-16, and the rulings on the first questions of builds 3, 4 and 4b, the last of
+ * which closes the rule). A double quote,
  * straight or curly, or a mark drawn like one, with which a name could seem to end its own quotation in Activity.
- * Single quotes, apostrophes, guillemets and combining marks are not among them.
+ * Single quotes, apostrophes and guillemets are not among them; nor are combining marks, but for one on a space, below.
  */
 const DOUBLE_QUOTE_LIKE = /["\u201C-\u201F\u2033\u2034\u2036\u2037\u2057\u02BA\u02DD\u02EE\u02F5\u02F6\u05F4\u275D\u275E\u2760\u2E42\u3003\u301D-\u301F\uFF02\u{1F676}-\u{1F678}]/u;
 /**
  * And a hidden or blank character, with which two names could look the same or a name disguise an entry: any of
  * Unicode's format characters (category Cf; those that change the direction of text are among them, and so is the
- * joiner inside some emoji); any other that Unicode says to ignore where it is not supported, but for U+FE0F, which
- * many emoji need; the blank braille pattern; and any white space but the space.
+ * joiner inside some emoji); any other that Unicode says to ignore where it is not supported, but for U+FE0F, below;
+ * the blank braille pattern, the null notehead and two blank hieroglyphs; and any white space but the space.
  */
-const HIDDEN_OR_BLANK = /[\p{Cf}\u2800]|(?!\uFE0F)\p{Default_Ignorable_Code_Point}|(?! )\p{White_Space}/u;
+const HIDDEN_OR_BLANK = /[\p{Cf}\u2800\u{1D159}\u{13441}\u{13442}]|(?!\uFE0F)\p{Default_Ignorable_Code_Point}|(?! )\p{White_Space}/u;
+/** U+FE0F, which many emoji need and which shows nothing itself, anywhere but directly after an emoji or a keycap's character. */
+const STRAY_EMOJI_SIGN = /(?<![\p{Extended_Pictographic}\p{Emoji_Presentation}0-9#*])\uFE0F/u;
+/** A combining mark on a space, where it stands alone and may be drawn like a quote. */
+const MARK_ON_SPACE = / \p{M}/u;
+const REFUSED_IN_NAME = [DOUBLE_QUOTE_LIKE, HIDDEN_OR_BLANK, STRAY_EMOJI_SIGN, MARK_ON_SPACE];
 
 /**
  * A token's name (D-16): 1 to 80 characters after trimming, by a project name's rules, without double quotes or
- * hidden characters, as above. Asked when a token is made: a name already stored is not asked again.
+ * hidden characters, as above. Spaces in a row, which a page shows as one, are made one after the trimming and
+ * before the count. Asked when a token is made: a name already stored is not asked again.
  */
-export const accessTokenNameField = trimmedText(ACCESS_TOKEN_NAME_MAX).refine((name) => isShowableName(name) && !DOUBLE_QUOTE_LIKE.test(name) && !HIDDEN_OR_BLANK.test(name));
+export const accessTokenNameField = z
+  .string()
+  .transform((name) => normaliseName(name).replace(/ {2,}/g, " "))
+  .pipe(trimmedText(ACCESS_TOKEN_NAME_MAX))
+  .refine((name) => isShowableName(name) && !REFUSED_IN_NAME.some((refused) => refused.test(name)));
 
 /** The greatest length of a token's name in a reply: the activity log's bound (`ACTIVITY_NAME_MAX`), so 80 characters of any kind fit however they are counted. */
 export const ACCESS_TOKEN_NAME_BOUND = 200;

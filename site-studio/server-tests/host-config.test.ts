@@ -34,6 +34,10 @@ describe("host configurations", () => {
     expect(config.vars).toEqual({ HOST_KIND: "cloudflare" });
   });
 
+  it("Cloudflare: its log is on and leaves query strings out, where a token may have been sent (story 1.19, D-12)", () => {
+    expect(parseJsonc(wranglerText).observability).toEqual({ enabled: true, redact_query_string: true });
+  });
+
   it("self-hosted: declares only the two SQLite object classes and no banned binding", () => {
     const code = selfhostText
       .split(/\r?\n/)

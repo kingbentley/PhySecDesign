@@ -197,7 +197,7 @@ export const ACTIVITY_PROJECT_NAME_MAX = 120;
 export const ACTIVITY_PROJECTS_MAX = 200;
 /** A network address key (D-5): an IPv4 address, an IPv6 /64 prefix or `unknown`. */
 export const ACTIVITY_NETWORK_ADDRESS_MAX = 64;
-/** A stored `via` (story 1.19 fills it). */
+/** A stored `via`: a token's id and name as JSON text (`viaText`), answered as that text. */
 export const ACTIVITY_VIA_MAX = 1000;
 
 /** The network address key of a request with no readable client address (`server/api/clientAddress.ts`). */

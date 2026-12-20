@@ -619,6 +619,8 @@ describe("accounts and the installation's name are outside project revisions (CA
       "adminRecoveryInfo",
       "adminRecoveryUse",
       "admit",
+      // Story 1.19, build 5: the first decision on an access token's request, which writes its last use.
+      "admitToken",
       // Story 1.17, spec 5: "Forgot password".
       "askPasswordReset",
       "cancelInvitation",

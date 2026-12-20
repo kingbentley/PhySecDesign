@@ -425,6 +425,39 @@ describe("the shared rules (D-16)", () => {
     for (const name of passing) expect(ok(name), name).toBe(true);
   });
 
+  // The ruling on build 4b's first question, which closes the rule.
+  it("U+FE0F passes only directly after an emoji or a keycap's character, once", () => {
+    const ok = (name: string) => accessTokenNameField.safeParse(name).success;
+    const passing = ["\u2764\ufe0f", "a\u2764\ufe0fb", "\u{1F916}\ufe0f", "\u{1F44D}\u{1F3FD}\ufe0f", "\u00a9\ufe0f", ...[..."0123456789#*"].map((key) => `Key ${key}\ufe0f\u20e3`)];
+    for (const name of passing) expect(ok(name), JSON.stringify(name)).toBe(true);
+    const refused = ["Claude\ufe0f", "\ufe0fClaude", "a\ufe0fb", "a \ufe0fb", "-\ufe0f", "\u0661\ufe0f", "\u2764\ufe0f\ufe0f", "1\ufe0f\ufe0f\u20e3", "\u2764 \ufe0f"];
+    for (const name of refused) expect(ok(name), JSON.stringify(name)).toBe(false);
+  });
+
+  it("A combining mark directly after a space is refused; one on a letter or another mark passes", () => {
+    const ok = (name: string) => accessTokenNameField.safeParse(name).success;
+    // U+030B on a space is drawn as a double quote. Also a spacing and an enclosing mark.
+    for (const mark of ["\u030b", "\u0301", "\u0903", "\u20dd"]) for (const name of [`a ${mark}b`, `a  ${mark}`]) expect(ok(name), JSON.stringify(name)).toBe(false);
+    for (const name of ["x\u030b b", "x\u030b\u0301", "a\u20dd b", "\u0915\u094d \u0932"]) expect(ok(name), JSON.stringify(name)).toBe(true);
+  });
+
+  it("Three more blank characters are refused, wherever they stand: U+1D159, U+13441, U+13442; their neighbours pass", () => {
+    const at = (code: number) => {
+      const character = String.fromCodePoint(code);
+      return [`${character}ab`, `a${character}b`, `ab${character}`].map((name) => accessTokenNameField.safeParse(name).success);
+    };
+    for (const code of [0x1d159, 0x13441, 0x13442]) expect(at(code), code.toString(16)).toEqual([false, false, false]);
+    for (const code of [0x1d158, 0x1d15a, 0x13443]) expect(at(code), code.toString(16)).toEqual([true, true, true]);
+  });
+
+  it("Two or more spaces in a row are made one, after the trimming and before the count; not refused", () => {
+    const parsed = (name: string) => accessTokenNameField.safeParse(name).data;
+    expect(parsed("  Claude   on  my laptop ")).toBe("Claude on my laptop");
+    expect(parsed(`${"a".repeat(40)}${" ".repeat(30)}${"b".repeat(39)}`)).toBe(`${"a".repeat(40)} ${"b".repeat(39)}`);
+    expect(parsed(`${"a".repeat(40)}  ${"b".repeat(40)}`)).toBeUndefined();
+    expect(parsed("a b c")).toBe("a b c");
+  });
+
   it("The refusals are wording.md's; the expiry's message states the maximum, the table's own the highest there is", () => {
     expect(tokenExpiryMessage(30)).toBe("Enter a whole number of days from 1 to 30. No token was created.");
     expect(REFUSALS.token_expiry).toEqual({ status: 400, message: tokenExpiryMessage(ACCESS_TOKEN_DAYS_MAX) });
@@ -786,6 +819,10 @@ describe("making a token", { timeout: 120_000 }, () => {
     const second = (await list(sam)).tokens[1]!;
     expect((await revoke(sam, second.id)).entry.name).toBe(emoji);
     expect((await entries(installed)).at(-1)!.kind).toBe("token_revoked");
+    // Build 5: spaces in a row made one in the reply, the list and the log.
+    expect((await createOk(sam, { name: "Claude   at  work" })).entry.name).toBe("Claude at work");
+    expect((await list(sam)).tokens[0]!.name).toBe("Claude at work");
+    expect(((await entries(installed)).at(-1)!.detail as { name: string }).name).toBe("Claude at work");
   });
 
   it("Another kind, no password, an unknown key: invalid_input", async () => {
@@ -1063,13 +1100,18 @@ describe("the list", { timeout: 120_000 }, () => {
     expect(await shown()).toEqual([[], "chosen", []]);
   });
 
-  it("A request with a token and no session is still answered as signed out, here and on the projects", async () => {
-    const { sam, installed } = await people("signed-out");
-    const { token } = await createOk(sam);
-    for (const path of [PATH, ROUTES.projects.path]) {
+  it("A request with a token that was made here: the projects are answered, this list needs a person; after Revoke, not accepted (build 5)", async () => {
+    const { sam, installed } = await people("used");
+    const { token, entry } = await createOk(sam);
+    const asked = async (path: string) => {
       const response = await handleRequest(new Request(ORIGIN + path, { headers: { authorization: `Bearer ${token}` } }), installed.env);
-      expect(outcome((await answerOf(response)).answer), path).toEqual(refusedAs("not_signed_in"));
-    }
+      return outcome((await answerOf(response)).answer);
+    };
+    expect(await asked(ROUTES.projects.path)).toEqual(OK);
+    expect(await asked(PATH)).toEqual(refusedAs("needs_a_person"));
+    expect((await list(sam)).tokens[0]!.lastUsedAt).not.toBeNull();
+    expect(outcome(await revoke(sam, entry.id))).toEqual(OK);
+    expect(await asked(ROUTES.projects.path)).toEqual(refusedAs("token_not_accepted"));
   });
 });
 

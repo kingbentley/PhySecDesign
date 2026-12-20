@@ -594,7 +594,7 @@ export class TwoStepStore implements TwoStepAccess {
    * `two_step_password_wrong` (integrity checks of the ticket, not access checks).
    */
   private checkedAccount(row: TicketRow | null, purpose: AccountCheckPurpose, outcome: "success" | "failure", admitted: Admitted): SessionAccountRow {
-    const tokenHash = admitted.session.tokenHash;
+    const tokenHash = this.gate.sessionOf(admitted).tokenHash;
     // The gate read the session's account in this step; a missing row is a fault, never a refusal.
     const account = this.accountRow(admitted.actor.accountId);
     if (!account) throw new OperationRefusal("internal_error");
@@ -699,7 +699,7 @@ export class TwoStepStore implements TwoStepAccess {
     const gate = caller.gate;
     if (gate === null || ACCOUNT_CHECK_ROUTE_OF_PURPOSE[input.purpose] !== gate.route) throw new OperationRefusal("internal_error");
     const early = this.gate.decide(caller, now, accepts);
-    const tokenHash = early.session.tokenHash;
+    const tokenHash = this.gate.sessionOf(early).tokenHash;
     const before = this.accountRow(early.actor.accountId);
     if (!before) throw new OperationRefusal("internal_error");
     // The key's status only for the actions that use the key (an explicit list, story 1.6, D-5).
@@ -895,7 +895,8 @@ export class TwoStepStore implements TwoStepAccess {
     const decided = this.storage.transactionSync(() => {
       this.prune(decideAt);
       // The gate's decision that binds: a session ended during the cryptography is refused here.
-      const { actor, session } = this.gate.decide(caller, decideAt, accepts);
+      const admitted = this.gate.decide(caller, decideAt, accepts);
+      const { actor } = admitted;
       const account = this.accountRow(actor.accountId);
       // An integrity check: the account is the one whose set-up was decrypted.
       if (!account || account.id !== before.id) throw new OperationRefusal("not_signed_in");
@@ -928,7 +929,7 @@ export class TwoStepStore implements TwoStepAccess {
       if (!owed) return { accountId: account.id, floor, sessionToken: null };
       // Story 1.16 (D-19): completing owed set-up ends every other session of the account and gives this
       // one a new token: each was opened with a password alone, and so was any copy of this one's cookie.
-      const ended = this.signIn.endOthersAndRotate(account.id, session.tokenHash, fresh.tokenHash, decideAt);
+      const ended = this.signIn.endOthersAndRotate(account.id, this.gate.sessionOf(admitted).tokenHash, fresh.tokenHash, decideAt);
       // Logged only when a live session ended: the person did not ask to sign out elsewhere (D-19, 2026-12-16).
       if (ended > 0) {
         this.activityLog.append(

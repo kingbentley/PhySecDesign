@@ -40,7 +40,7 @@ export function newDeploymentKey(): string {
 }
 
 /**
- * Fixture inputs for the access-token operations (story 1.19, builds 3 and 4b), for the same sweeps, run while agent
+ * Fixture inputs for the access-token operations (story 1.19, builds 3, 4b and 5), for the same sweeps, run while agent
  * access is on and the account is an administrator. Each makes what its operation needs first, and throws when that
  * is refused, so each operation succeeds.
  */
@@ -60,6 +60,11 @@ export function accessTokenFixtures(call: Call, cookies: () => Record<string, st
   return {
     accessTokens: async () => ({ gate: gateInputFor("accessTokens", cookies()) }),
     createAccessToken: completion,
+    admitToken: async () => {
+      const made = await completion();
+      await required("createAccessToken", made);
+      return { token: made.hash, route: "projects", address: "unknown" };
+    },
     revokeAccessToken: async () => {
       const tokenId = await madeToken();
       return { gate: gate("accessTokenRevoke"), tokenId };

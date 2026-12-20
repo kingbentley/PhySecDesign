@@ -88,7 +88,8 @@ export interface RequestContext {
   url: URL;
   /**
    * The request's cookies whose names have the session prefix, by name; empty unless the route gets
-   * the session cookie (`getsSessionCookie` in shared/routes.ts). The installation object uses the ones named with its identifier.
+   * the session cookie (`getsSessionCookie` in shared/routes.ts), and for a request with an access token
+   * (story 1.19). The installation object uses the ones named with its identifier.
    */
   cookies: Record<string, string>;
   /**
