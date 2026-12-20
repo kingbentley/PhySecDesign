@@ -1271,8 +1271,7 @@ export const ROUTES = {
     countsAsUse: true,
   }),
   // The agent-access save (story 1.19, build 2; D-15, D-17): administrator only, binding the page's account
-  // and counting as use; a write, never retried after a bare reset. Build 4 makes the summary's part about
-  // existing tokens true: until then there are none.
+  // and counting as use; a write, never retried after a bare reset.
   settingsAgentAccess: declareRoute({
     id: "settingsAgentAccess",
     method: "POST",

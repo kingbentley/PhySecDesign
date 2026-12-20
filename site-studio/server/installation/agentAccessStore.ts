@@ -5,6 +5,7 @@ import type { AgentAccessGroup, SettingChange, SettingsAgentAccessReply } from "
 import { SERVED_ROUTE_LIST } from "../../shared/testRoutes";
 import { OperationRefusal } from "../objects/ObjectBase";
 import type { SettingsStore } from "./settingsStore";
+import type { TokenStore } from "./tokenStore";
 
 // The agent-access setting (story 1.19, build 2; D-15, D-17, D-20): whether agents may connect and the
 // longest lifetime of a token, in whole days. The one writer and reader of `agent_access`.
@@ -14,8 +15,9 @@ import type { SettingsStore } from "./settingsStore";
 // - Nothing is kept in memory: each call reads the row, so a change holds from the next request.
 // - The addresses to give to an agent are made from the stored public address (`SettingsStore`) and the
 //   routes served (`agentAddresses`), never from a request.
-// - A save checks the version, then whether anything changed. It ends and shortens no token yet:
-//   build 4 does, in the same step, and counts them in the reply.
+// - A save checks the version, then whether anything changed. A lower longest lifetime also shortens the tokens
+//   that would last longer, or ends them, in the same step and after the save's own entries, whether agent access
+//   is on or off, and the reply counts them (build 4; D-17, CG-20). A higher one changes no token.
 
 export const AGENT_ACCESS_TABLE = "agent_access";
 
@@ -30,6 +32,8 @@ export class AgentAccessStore {
   constructor(
     private readonly storage: DurableObjectStorage,
     private readonly settings: SettingsStore,
+    /** The token store's, called only when a save lowers the longest lifetime, so that store, which needs this one, may be built after it. */
+    private readonly lowerMaximum: TokenStore["lowerMaximum"],
   ) {
     storage.sql.exec(SCHEMA);
   }
@@ -47,13 +51,15 @@ export class AgentAccessStore {
    * Saves the group. Refuses `settings_changed`, writing nothing, for a version other than the stored one.
    * With nothing changed it answers the group and `changes: []`, raising no version and writing no entry.
    * Otherwise writes the values, raises the version by one and appends one `setting_changed` entry for
-   * each change at `decideAt`, the switch first. Synchronous: call it in the operation's deciding step,
+   * each change at `decideAt`, the switch first; then a lower maximum is applied to the tokens there are, and the
+   * reply counts those that now expire sooner and those that expired. Synchronous: call it in the operation's deciding step,
    * after the gate admitted `actor`.
    */
   save(input: { version: number; enabled: boolean; maxDays: number }, actor: Actor, decideAt: number): SettingsAgentAccessReply {
     const current = this.group();
     if (input.version !== current.version) throw new OperationRefusal("settings_changed");
     const changes: SettingChange[] = [];
+    let lowered = { shortened: 0, expired: 0 };
     if (input.enabled !== current.enabled) changes.push({ setting: "agent_access", from: current.enabled, to: input.enabled });
     if (input.maxDays !== current.maxDays) changes.push({ setting: "agent_access_max_days", from: current.maxDays, to: input.maxDays });
     if (changes.length > 0) {
@@ -65,7 +71,8 @@ export class AgentAccessStore {
         input.maxDays,
       );
       this.settings.recordChanges(changes, actor, decideAt);
+      if (input.maxDays < current.maxDays) lowered = this.lowerMaximum(input.maxDays, actor, decideAt);
     }
-    return { agentAccess: this.group(), changes, shortened: 0, expired: 0 };
+    return { agentAccess: this.group(), changes, ...lowered };
   }
 }

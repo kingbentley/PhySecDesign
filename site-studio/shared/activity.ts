@@ -37,7 +37,7 @@ import { emailSenderValue, emailServiceField, smtpEncryptionField, smtpServerVal
 //   text cannot reach the log: only names, emails, roles, project names, counts, times, fixed
 //   choices and flags, and a setting's value as the save stored it (story 1.15's D-11).
 // - ACTIVITY_GROUPS: D-7's seven groups the Kind filter offers, each with its kinds, and story 1.15's
-//   eighth, Settings (D-11); story 1.19's ninth, Access tokens (D-18), with its three kinds so far.
+//   eighth, Settings (D-11); story 1.19's ninth, Access tokens (D-18), with its four kinds.
 // - FAILURE_REASONS: the reasons a failure entry counts (D-3, D-12), by event.
 // - `marksOf`: D-7's two marks. Failed by kind; Administrative change by the detail flag
 //   `viaAdministration` (every entry made through an administrator-only route, and, since story
@@ -91,10 +91,12 @@ export const ACTIVITY_KINDS = [
   // Story 1.15 (D-11): one entry per changed setting, and a secret's save, replacement or removal.
   "setting_changed",
   "setting_secret_changed",
-  // Story 1.19 (D-18): one entry for each token made, revoked or expired, with no part of the token.
+  // Story 1.19 (D-18): one entry for each token made, revoked, expired, or expiring sooner after a lower
+  // longest lifetime, with no part of the token.
   "token_created",
   "token_revoked",
   "token_expired",
+  "token_shortened",
 ] as const;
 
 export type ActivityKind = (typeof ACTIVITY_KINDS)[number];
@@ -145,7 +147,7 @@ export const ACTIVITY_GROUPS = [
   { id: "projects", label: "Projects and members", kinds: ["project_created", "member_added", "member_role_changed", "member_removed"] },
   { id: "admin_recovery", label: "Administrator recovery", kinds: ["admin_recovery_failed", "admin_recovery_issued", "admin_recovery_used"] },
   { id: "settings", label: "Settings", kinds: ["setting_changed", "setting_secret_changed"] },
-  { id: "access_tokens", label: "Access tokens", kinds: ["token_created", "token_revoked", "token_expired"] },
+  { id: "access_tokens", label: "Access tokens", kinds: ["token_created", "token_revoked", "token_expired", "token_shortened"] },
 ] as const satisfies readonly { id: string; label: string; kinds: readonly ActivityKind[] }[];
 
 export type ActivityGroupId = (typeof ACTIVITY_GROUPS)[number]["id"];
@@ -355,6 +357,7 @@ export const ACTIVITY_DETAILS = {
     .strict(),
   token_revoked: z.object({ name: nameText, reason: z.enum(ACCESS_TOKEN_REVOKED_REASONS), viaAdministration }).strict(),
   token_expired: z.object({ name: nameText, expiresAt: time, maximumLowered: z.literal(true).optional(), viaAdministration }).strict(),
+  token_shortened: z.object({ name: nameText, from: time, to: time, viaAdministration }).strict(),
 } as const satisfies Record<ActivityKind, z.ZodType>;
 
 export type ActivityDetails = { [K in ActivityKind]: z.infer<(typeof ACTIVITY_DETAILS)[K]> };
@@ -554,6 +557,7 @@ export const ACTIVITY_WHAT: Record<ActivityKind | typeof UNKNOWN_KIND, string> =
   token_created: "Access token created",
   token_revoked: "Access token revoked",
   token_expired: "Access token expired",
+  token_shortened: "Access token expires sooner",
   unknown: "Unknown entry",
 };
 
@@ -789,6 +793,10 @@ function detailSentences(entry: KnownActivityEntry, formatTime: (iso: string) =>
         `It expired on ${formatTime(entry.detail.expiresAt)}.`,
         ...(entry.detail.maximumLowered ? ["The longest lifetime was lowered."] : []),
       ];
+    case "token_shortened": {
+      const { name, from, to } = entry.detail;
+      return [`Account: ${account}.`, `"${name}".`, `From ${formatTime(from)} to ${formatTime(to)}.`, "The longest lifetime was lowered."];
+    }
   }
 }
 

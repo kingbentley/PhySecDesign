@@ -601,8 +601,8 @@ export const settingsAgentAccessInput = z
 
 /**
  * The agent-access save's reply: the group as stored; what changed, the switch first; and how many tokens a
- * lower lifetime made expire sooner and at once, both 0 until build 4. The counts have no upper bound, since
- * a reply is checked after its work is committed.
+ * lower lifetime made expire sooner and at once. The counts have no upper bound, since a reply is checked after
+ * its work is committed.
  */
 export const settingsAgentAccessReply = z
   .object({

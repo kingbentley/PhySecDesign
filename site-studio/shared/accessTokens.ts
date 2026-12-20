@@ -51,11 +51,19 @@ export const ACCESS_TOKEN_REVOKED_REASONS = ["owner", "administrator", "deactiva
 export type AccessTokenRevokedReason = (typeof ACCESS_TOKEN_REVOKED_REASONS)[number];
 
 export const ACCESS_TOKEN_NAME_MAX = 80;
-/** A character that changes the direction of text, with which a name could disguise an entry in Activity (D-16). */
-const DIRECTION_CHARACTER = /\p{Bidi_Control}/u;
+/**
+ * What a token's name may not hold (D-16, and the ruling on build 3's question 1): a double quote, straight or curly,
+ * with which a name could end its own quotation in Activity; and a hidden character, any of Unicode's format
+ * characters (category Cf), with which two names could look the same or a name disguise an entry. Those that
+ * change the direction of text are among them, and so is the joiner inside some emoji.
+ */
+const REFUSED_IN_NAME = /["\u201C\u201D\p{Cf}]/u;
 
-/** A token's name (D-16): 1 to 80 characters after trimming, by a project name's rules, with no direction-changing character. */
-export const accessTokenNameField = trimmedText(ACCESS_TOKEN_NAME_MAX).refine((name) => isShowableName(name) && !DIRECTION_CHARACTER.test(name));
+/**
+ * A token's name (D-16): 1 to 80 characters after trimming, by a project name's rules, without double quotes or
+ * hidden characters. Asked when a token is made: a name already stored is not asked again.
+ */
+export const accessTokenNameField = trimmedText(ACCESS_TOKEN_NAME_MAX).refine((name) => isShowableName(name) && !REFUSED_IN_NAME.test(name));
 
 /** The greatest length of a token's name in a reply: the activity log's bound (`ACTIVITY_NAME_MAX`), so 80 characters of any kind fit however they are counted. */
 export const ACCESS_TOKEN_NAME_BOUND = 200;

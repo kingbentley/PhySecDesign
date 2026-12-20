@@ -849,6 +849,14 @@ const CASES = [
     `Account: Ben Builder (ben@acme.test). "Claude". It expired on <${EXPIRES}>. The longest lifetime was lowered.`,
     ["administrative"],
   ],
+  [
+    "token_shortened",
+    entry("token_shortened", { name: "Claude", from: "2026-12-30T10:00:00.000Z", to: EXPIRES, ...admin }, about()),
+    "Ana Admin",
+    "Access token expires sooner",
+    `Account: Ben Builder (ben@acme.test). "Claude". From <2026-12-30T10:00:00.000Z> to <${EXPIRES}>. The longest lifetime was lowered.`,
+    ["administrative"],
+  ],
   // An entry this version does not know (D-8).
   ["unknown", entry("unknown", null), "Ana Admin", "Unknown entry", "Recorded by a later version of the software.", []],
 ];
@@ -862,11 +870,11 @@ describe("describeEntry and marksOf (D-7, D-10): every kind and variant of wordi
     });
   }
 
-  it("cover all 39 kinds", () => {
+  it("cover all 40 kinds", () => {
     const covered = new Set(CASES.map(([, value]) => value.kind));
     for (const kind of ACTIVITY_KINDS) assert.ok(covered.has(kind), kind);
-    // Story 1.15 (D-11): the two settings kinds join story 1.14's 31; story 1.17 (D-15): the message limit, the emailed reset link and the notice not sent; story 1.19 (D-18): access tokens, its fourth kind with build 4.
-    assert.equal(ACTIVITY_KINDS.length, 39);
+    // Story 1.15 (D-11): the two settings kinds join story 1.14's 31; story 1.17 (D-15): the message limit, the emailed reset link and the notice not sent; story 1.19 (D-18): access tokens, four kinds.
+    assert.equal(ACTIVITY_KINDS.length, 40);
   });
 
   it("label the marks as wording.md does", () => {
@@ -897,7 +905,7 @@ describe("the kinds, groups and reasons (D-4, D-7)", () => {
         // Story 1.15 (D-11): the eighth group.
         ["Settings", ["setting_changed", "setting_secret_changed"]],
         // Story 1.19 (D-18): the ninth, the Kind filter's last choice.
-        ["Access tokens", ["token_created", "token_revoked", "token_expired"]],
+        ["Access tokens", ["token_created", "token_revoked", "token_expired", "token_shortened"]],
       ],
     );
     assert.equal(ACTIVITY_GROUPS.length, 9);
@@ -1043,6 +1051,9 @@ describe("the detail schemas (D-1)", () => {
     const expired = (detail) => ACTIVITY_DETAILS.token_expired.safeParse(detail).success;
     assert.equal(expired({ name: "Claude", expiresAt: EXPIRES }), true);
     for (const detail of [{ name: "Claude" }, { name: "Claude", expiresAt: EXPIRES, maximumLowered: false }]) assert.equal(expired(detail), false, JSON.stringify(detail));
+    const shortened = (detail) => ACTIVITY_DETAILS.token_shortened.safeParse(detail).success;
+    assert.equal(shortened({ name: "Claude", from: EXPIRES, to: EXPIRES }), true);
+    for (const detail of [{ name: "Claude", from: EXPIRES }, { name: "Claude", from: EXPIRES, to: "soon" }, { name: "Claude", from: EXPIRES, to: EXPIRES, hash: "x" }]) assert.equal(shortened(detail), false, JSON.stringify(detail));
   });
 
   it("make the reply refuse a known kind with a detail that does not match it, and an unknown entry with a detail", () => {

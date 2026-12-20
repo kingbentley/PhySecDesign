@@ -20,7 +20,7 @@ import {
 import type { Actor } from "../../shared/actor";
 import { TOKEN_HASH_PATTERN } from "../auth/session";
 import { OperationRefusal } from "../objects/ObjectBase";
-import type { ActivityLog } from "./activityLog";
+import type { ActivityAppend, ActivityLog } from "./activityLog";
 import type { AgentAccessStore } from "./agentAccessStore";
 import { gateField, type Gate } from "./gate";
 import { PROJECT_MEMBERS_TABLE } from "./membershipStore";
@@ -29,7 +29,7 @@ import { USERS_TABLE } from "./setupStore";
 import { hashIdentity, type SignInStore } from "./signInStore";
 import { ticketField, type TokenExpiryRefused, type TwoStepStore } from "./twoStepStore";
 
-// Personal access tokens in the installation object (story 1.19, build 3; D-2, D-5, D-15, D-16, D-18). The
+// Personal access tokens in the installation object (story 1.19, builds 3 and 4; D-2, D-3, D-5, D-15 to D-18, D-22). The
 // two tables are created if absent under data format 1 (standing rule 8), and this class is their one writer.
 //
 // - `access_tokens`: a random id; the SHA-256 of the whole token, unique, deleted when the token ends, so that
@@ -43,6 +43,10 @@ import { ticketField, type TokenExpiryRefused, type TwoStepStore } from "./twoSt
 //   ends at its expiry, whenever that is recorded; every other end is at the deciding time.
 // - Making one is the password change's way (accountStore.ts): the two-step store's counted `accountCheck`, with a
 //   ticket table of its own, then `create`, which checks the ticket and the rules again in the writing step.
+// - A token ends in the step of what ends it (build 4): `end` is the one function that ends a set of them for a
+//   reason, called by its owner's revoke, a deactivation, a used reset link and a used administrator recovery code
+//   (D-3); `lowerMaximum` shortens or ends what a lower longest lifetime no longer allows; `expire` is the job's, for
+//   the others (tokenJob.ts), which also deletes a row 30 days after its end. Each writes one entry for each token.
 // - A project counts as the person's only by a stored membership with a role, for an administrator too (CG-10).
 //   One they are not a member of and one that does not exist get the same refusal.
 // - Restore (standing rule 9): installation records, off the restore path.
@@ -53,8 +57,12 @@ export const ACCESS_TOKENS_TABLE = "access_tokens";
 export const ACCESS_TOKEN_PROJECTS_TABLE = "access_token_projects";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** How long after its end a token is listed, and then deleted. */
+const LISTED_MS = ACCESS_TOKEN_LISTED_DAYS * DAY_MS;
 /** `ended_reason` of a token that was not revoked. */
 const EXPIRED = "expired";
+/** The reasons that are an administrator's doing, whose entries are marked as administrative changes (D-18). */
+const ADMINISTRATORS_REASONS: readonly AccessTokenRevokedReason[] = ["administrator", "deactivated"];
 
 const oneOf = (values: readonly string[]) => values.map((value) => `'${value}'`).join(", ");
 
@@ -112,6 +120,9 @@ export interface AccessTokenAnswered {
   entry: AccessTokenEntry;
 }
 
+/** Whose tokens `TokenStore.end` ends: one token, or every one of an account. */
+export type TokensToEnd = { tokenId: string } | { accountId: string };
+
 /** A token's row, without its hash. */
 type TokenRow = {
   id: string;
@@ -160,7 +171,7 @@ export class TokenStore {
         `SELECT ${ROW_COLUMNS} FROM ${ACCESS_TOKENS_TABLE}
           WHERE account_id = ? AND COALESCE(ended_at, expires_at) > ? ORDER BY created_at DESC, rowid DESC`,
         accountId,
-        now - ACCESS_TOKEN_LISTED_DAYS * DAY_MS,
+        now - LISTED_MS,
       )
       .toArray();
     const projects = this.memberProjects(accountId);
@@ -276,39 +287,140 @@ export class TokenStore {
   /**
    * Ends one of the actor's own tokens at `now`, whether or not agent access is on. Refuses
    * `access_token_not_found` for an unknown id and another account's alike. One recorded as ended is answered as it
-   * is, writing nothing. One past its expiry is recorded as expired, so that its hash goes too. Synchronous: call it
-   * in the operation's deciding step, after the gate admitted `actor`.
+   * is, writing nothing; any other ends as `end` says. Synchronous: call it in the operation's deciding step, after
+   * the gate admitted `actor`.
    */
   revoke(tokenId: string, actor: Actor, now: number): AccessTokenAnswered {
     const find = () =>
       this.sql.exec<TokenRow>(`SELECT ${ROW_COLUMNS} FROM ${ACCESS_TOKENS_TABLE} WHERE id = ? AND account_id = ?`, tokenId, actor.accountId).toArray()[0];
-    const row = find();
-    if (!row) throw new OperationRefusal("access_token_not_found");
-    if (row.ended_at === null) {
-      const { name, email } = this.account(row.account_id);
-      const subject = { id: row.account_id, name, email };
-      if (row.expires_at <= now) {
-        this.end(row.id, row.expires_at, EXPIRED);
-        this.activityLog.append({ kind: "token_expired", actor: { kind: "installation" }, subject, detail: { name: row.name, expiresAt: isoTime(row.expires_at) } }, now);
+    if (!find()) throw new OperationRefusal("access_token_not_found");
+    this.end({ tokenId }, "owner", this.acting(actor), now);
+    const row = find()!;
+    return { entry: this.entryOf(row, this.memberProjects(row.account_id), now) };
+  }
+
+  /**
+   * Ends one token, or every token of an account, for `reason` at `at` (D-3, D-22): for each with no recorded end,
+   * oldest first, writes when and why, deletes its hash and appends one `token_revoked` entry by `actor`, marked as an
+   * administrative change where the reason is an administrator's doing. One already past its own expiry is
+   * recorded as expired instead, whatever the reason. An unknown id and an account with no live token write
+   * nothing. It checks neither who acts nor whose token it is: the caller has decided that. Synchronous: call it in
+   * the step of the change that ends them, after that change's own entry.
+   */
+  end(which: TokensToEnd, reason: AccessTokenRevokedReason, actor: ActivityAppend["actor"], at: number): void {
+    const rows = "tokenId" in which ? this.unended("id = ?", which.tokenId) : this.unended("account_id = ?", which.accountId);
+    for (const row of rows) {
+      if (this.recordExpired(row, at)) continue;
+      this.writeEnd(row.id, at, reason);
+      const detail = { name: row.name, reason, ...(ADMINISTRATORS_REASONS.includes(reason) ? { viaAdministration: true as const } : {}) };
+      this.activityLog.append({ kind: "token_revoked", actor, subject: this.subjectOf(row), detail }, at);
+    }
+  }
+
+  /**
+   * Applies a lower longest lifetime to every token with no recorded end, oldest first, at `at` (D-17, CG-20): one
+   * that would last longer than `maxDays` from its creation gets that expiry, or ends now as expired when that is not
+   * later than `at`, its expiry then being `at`. Each gets one entry, `actor` acting, marked. One already past its own
+   * expiry is recorded first, as in `end`, and is in neither count. Synchronous: call it in the save's step.
+   */
+  lowerMaximum(maxDays: number, actor: Actor, at: number): { shortened: number; expired: number } {
+    const acting = this.acting(actor);
+    const counts = { shortened: 0, expired: 0 };
+    for (const row of this.unended("TRUE")) {
+      if (this.recordExpired(row, at)) continue;
+      const lowered = row.created_at + maxDays * DAY_MS;
+      if (row.expires_at <= lowered) continue;
+      const expiresAt = Math.max(lowered, at);
+      this.sql.exec(`UPDATE ${ACCESS_TOKENS_TABLE} SET expires_at = ?, shortened_at = ? WHERE id = ?`, expiresAt, at, row.id);
+      const entry = { actor: acting, subject: this.subjectOf(row) };
+      if (lowered <= at) {
+        this.writeEnd(row.id, at, EXPIRED);
+        const detail = { name: row.name, expiresAt: isoTime(at), maximumLowered: true, viaAdministration: true };
+        this.activityLog.append({ ...entry, kind: "token_expired", detail }, at);
+        counts.expired += 1;
       } else {
-        this.end(row.id, now, "owner");
-        this.activityLog.append(
-          {
-            kind: "token_revoked",
-            actor: { kind: "account", id: actor.accountId, name: actor.name, email, via: actor.via },
-            subject,
-            detail: { name: row.name, reason: "owner" },
-          },
-          now,
-        );
+        const detail = { name: row.name, from: isoTime(row.expires_at), to: isoTime(expiresAt), viaAdministration: true };
+        this.activityLog.append({ ...entry, kind: "token_shortened", detail }, at);
+        counts.shortened += 1;
       }
     }
-    return { entry: this.entryOf(find()!, this.memberProjects(row.account_id), now) };
+    return counts;
+  }
+
+  /**
+   * Takes a project out of every chosen list of the account's tokens, ended ones too (CG-28). A list that becomes
+   * empty means no project. No entry. Synchronous: call it in the step that removes the membership.
+   */
+  dropProject(accountId: string, projectId: string): void {
+    this.sql.exec(
+      `DELETE FROM ${ACCESS_TOKEN_PROJECTS_TABLE} WHERE project_id = ? AND token_id IN (SELECT id FROM ${ACCESS_TOKENS_TABLE} WHERE account_id = ?)`,
+      projectId,
+      accountId,
+    );
+  }
+
+  /** The tokens past their expiry at `now` with no recorded end, oldest first: the job's work (tokenJob.ts). */
+  pastExpiry(now: number): string[] {
+    return this.unended("expires_at <= ?", now).map((row) => row.id);
+  }
+
+  /** Records that a token is past its own expiry at `now`, if it is and has no recorded end. Synchronous: in a step of its own. */
+  expire(tokenId: string, now: number): void {
+    for (const row of this.unended("id = ?", tokenId)) this.recordExpired(row, now);
+  }
+
+  /** The tokens whose recorded end is 30 days ago or more at `now`, which no list shows any longer, oldest end first. */
+  longEnded(now: number): string[] {
+    return this.sql
+      .exec<{ id: string }>(`SELECT id FROM ${ACCESS_TOKENS_TABLE} WHERE ended_at <= ? ORDER BY ended_at, rowid`, now - LISTED_MS)
+      .toArray()
+      .map((row) => row.id);
+  }
+
+  /** Deletes a token's row and its chosen projects. Its entries stay. Synchronous: in a step of its own. */
+  remove(tokenId: string): void {
+    this.sql.exec(`DELETE FROM ${ACCESS_TOKEN_PROJECTS_TABLE} WHERE token_id = ?`, tokenId);
+    this.sql.exec(`DELETE FROM ${ACCESS_TOKENS_TABLE} WHERE id = ?`, tokenId);
+  }
+
+  /** When the job is next needed: the earliest of every unrecorded expiry and every end plus 30 days; null with no token. */
+  nextDue(): number | null {
+    return this.sql.exec<{ due: number | null }>(`SELECT MIN(COALESCE(ended_at + ?, expires_at)) AS due FROM ${ACCESS_TOKENS_TABLE}`, LISTED_MS).one().due;
+  }
+
+  /** The tokens with no recorded end that meet `condition`, oldest first. */
+  private unended(condition: string, ...bindings: SqlStorageValue[]): TokenRow[] {
+    return this.sql
+      .exec<TokenRow>(`SELECT ${ROW_COLUMNS} FROM ${ACCESS_TOKENS_TABLE} WHERE ended_at IS NULL AND ${condition} ORDER BY created_at, rowid`, ...bindings)
+      .toArray();
+  }
+
+  /**
+   * Whether `row` is past its own expiry at `at`; if so, records its end at that expiry with an entry by the
+   * installation itself, whatever brought it to light (D-18).
+   */
+  private recordExpired(row: TokenRow, at: number): boolean {
+    if (row.expires_at > at) return false;
+    this.writeEnd(row.id, row.expires_at, EXPIRED);
+    const detail = { name: row.name, expiresAt: isoTime(row.expires_at) };
+    this.activityLog.append({ kind: "token_expired", actor: { kind: "installation" }, subject: this.subjectOf(row), detail }, at);
+    return true;
   }
 
   /** Writes a token's end and deletes its hash. */
-  private end(tokenId: string, endedAt: number, reason: typeof EXPIRED | AccessTokenRevokedReason): void {
+  private writeEnd(tokenId: string, endedAt: number, reason: typeof EXPIRED | AccessTokenRevokedReason): void {
     this.sql.exec(`UPDATE ${ACCESS_TOKENS_TABLE} SET hash = NULL, ended_at = ?, ended_reason = ? WHERE id = ? AND ended_at IS NULL`, endedAt, reason, tokenId);
+  }
+
+  /** A token's owner as an entry's subject, by their name and email now. */
+  private subjectOf(row: TokenRow): { id: string; name: string; email: string } {
+    const { name, email } = this.account(row.account_id);
+    return { id: row.account_id, name, email };
+  }
+
+  /** The account the gate admitted as an entry's actor, with its stored email. */
+  private acting(actor: Actor): ActivityAppend["actor"] {
+    return { kind: "account", id: actor.accountId, name: actor.name, email: this.account(actor.accountId).email, via: actor.via };
   }
 
   /** The account's name, email and stored hash. The gate read it in this step, so a missing one is a fault. */

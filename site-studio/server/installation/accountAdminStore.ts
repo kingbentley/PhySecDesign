@@ -14,6 +14,7 @@ import type { SettingsStore } from "./settingsStore";
 import { twoStepRequiredSql } from "./twoStepRule";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
 import type { ActivityAppend, ActivityLog } from "./activityLog";
+import type { TokenStore } from "./tokenStore";
 
 // Account administration in the installation object (story 1.9, D-3, D-4, D-5, D-6). It reads and
 // writes the `users` table (setupStore.ts) and keeps no table of its own.
@@ -121,6 +122,8 @@ import type { ActivityAppend, ActivityLog } from "./activityLog";
 //   sent invitations cancelled. A refusal throws before the entry; a no-op (the same role, name, email
 //   or active state) returns before any write and writes no entry. `changeRole` checks the same role
 //   explicitly, before any write.
+// - Story 1.19 (build 4; D-3, CG-27): a deactivation also ends every access token of the account, in its step and
+//   after its own entry, the administrator acting. A reactivation brings none back. No other change here ends one.
 //
 // No refusal carries a value; nothing here logs.
 
@@ -187,6 +190,7 @@ export class AccountAdminStore {
     private readonly activityLog: ActivityLog,
     /** The installation's settings (story 1.16, D-3): whether two-step verification is required for everyone, for the reads. */
     private readonly settings: SettingsStore,
+    private readonly tokens: TokenStore,
   ) {}
 
   private get sql(): SqlStorage {
@@ -325,8 +329,8 @@ export class AccountAdminStore {
    * `last_administrator` when it is the only active administrator (D-5). Ends its sessions and
    * everything in flight, keeping the live cookies' hashes (D-1), cancels its live reset links and
    * the invitations it sent that have not been accepted (D-8) and the reset links it issued that are
-   * live (story 1.11, D-22). An account already inactive, at the current version, writes nothing. Synchronous: call it
-   * in the operation's deciding step, after the gate admitted it.
+   * live (story 1.11, D-22), and ends its access tokens (story 1.19, CG-27). An account already inactive, at the
+   * current version, writes nothing. Synchronous: call it in the operation's deciding step, after the gate admitted it.
    */
   deactivate(userId: string, baseVersion: number, actor: Actor, now: number): AccountEntry {
     const current = this.checked(userId, baseVersion);
@@ -350,7 +354,7 @@ export class AccountAdminStore {
     // sent invitations are cancelled, the reset links it issued.
     const resetLinksCancelled = this.resetLinks.cancelForAccount(userId, now);
     const sentLinksCancelled = this.invitations.cancelSentBy(userId, now) + this.resetLinks.cancelIssuedBy(userId, now);
-    this.record(
+    const acting = this.record(
       {
         kind: "account_deactivated",
         subject: subjectOf(current),
@@ -359,6 +363,7 @@ export class AccountAdminStore {
       actor,
       now,
     );
+    this.tokens.end({ accountId: userId }, "deactivated", acting, now);
     return this.stored(userId);
   }
 
@@ -512,22 +517,18 @@ export class AccountAdminStore {
   /**
    * Appends an administrator's change (story 1.14, spec 3b; D-6, D-7) at `at`, in the caller's step,
    * after the change's checks and writes: `actor` is the gate's, with the name the gate read and its
-   * row's email, and the detail is flagged `viaAdministration`.
+   * row's email, and the detail is flagged `viaAdministration`. Answers the entry's actor, for a further entry
+   * of the same step.
    */
-  private record(entry: Omit<ActivityAppend, "actor" | "detail"> & { detail: Record<string, unknown> }, actor: Actor, at: number): void {
+  private record(entry: Omit<ActivityAppend, "actor" | "detail"> & { detail: Record<string, unknown> }, actor: Actor, at: number): ActivityAppend["actor"] {
     // On one's own account the row may already hold the new email: take it from the subject, read
     // before the change.
     const email = entry.subject && entry.subject.id === actor.accountId ? entry.subject.email : this.row(actor.accountId)?.email;
     // The gate admitted the actor in this step, and accounts are never deleted.
     if (email === undefined) throw new OperationRefusal("internal_error");
-    this.activityLog.append(
-      {
-        ...entry,
-        actor: { kind: "account", id: actor.accountId, name: actor.name, email, via: actor.via },
-        detail: { ...entry.detail, viaAdministration: true },
-      },
-      at,
-    );
+    const acting = { kind: "account" as const, id: actor.accountId, name: actor.name, email, via: actor.via };
+    this.activityLog.append({ ...entry, actor: acting, detail: { ...entry.detail, viaAdministration: true } }, at);
+    return acting;
   }
 
   /**

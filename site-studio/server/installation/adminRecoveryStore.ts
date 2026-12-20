@@ -27,6 +27,7 @@ import type { TwoStepStore } from "./twoStepStore";
 import { twoStepRequiredSql } from "./twoStepRule";
 // The activity log (story 1.14, spec 1): this store records its entries through it (specs 2 to 3b).
 import { writeWaitEntry, type ActivityLog } from "./activityLog";
+import type { TokenStore } from "./tokenStore";
 
 // The administrator recovery code in the installation object (story 1.13, spec 2; D-3, D-4, D-5, D-6,
 // D-7, D-16, D-19). The object never receives or stores a code: the Worker compares the entered code
@@ -82,7 +83,8 @@ import { writeWaitEntry, type ActivityLog } from "./activityLog";
 // cleared, two-step reset as an administrator's reset does it, every session, pending step and
 // ticket ended, the email's count cleared, the marker floor set, the account's live reset links
 // cancelled, the offer set unless two-step is required, the used row, and every count and ticket
-// cleared. A refusal there rolls back everything. It creates no session. Other administrators, the
+// cleared; and, from story 1.19 (build 4; D-3), every access token of the account ended, after the use's own
+// entry, the code's holder acting. A refusal there rolls back everything. It creates no session. Other administrators, the
 // role, memberships, version, the requirement and the sign-in address counts are untouched.
 //
 // The activity log (story 1.14, spec 2b; D-4, D-12), through `activityLog.ts`, never with a code or
@@ -190,6 +192,7 @@ export class AdminRecoveryStore {
     private readonly twoStep: TwoStepStore,
     private readonly resetLinks: ResetLinkStore,
     private readonly activityLog: ActivityLog,
+    private readonly tokens: TokenStore,
   ) {
     for (const statement of SCHEMA) storage.sql.exec(statement);
   }
@@ -382,16 +385,18 @@ export class AdminRecoveryStore {
       // only when it was on; `resetLinkCancelled` only when a live reset link was cancelled above (the
       // whole-story review's #5), so an entry without it reads as before. An append that throws rolls
       // the whole use back.
+      const actor = { kind: "code_holder" } as const;
       this.activityLog.append(
         {
           kind: "admin_recovery_used",
-          actor: { kind: "code_holder" },
+          actor,
           subject: account,
           networkAddress: input.address ?? UNKNOWN_ADDRESS,
           detail: { twoStepReset: twoStepWasOn, ...(resetLinkCancelled ? { resetLinkCancelled: true as const } : {}) },
         },
         decideAt,
       );
+      this.tokens.end({ accountId: account.id }, "recovery_code", actor, decideAt);
       clearCounts(this.sql);
       clearTickets(this.sql);
       return {};
