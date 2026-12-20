@@ -91,3 +91,14 @@ context:
 - [ ] Checks: `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`.
 
 **Done:** every row passes; the existing tests of each changed store pass unchanged. Each change to an earlier test is listed in the build record with its reason.
+
+## Added by rulings during the builds (2026-12-20)
+
+From build 3, see `decisions.md`, "Rulings made during the builds". In scope for this build, with tests first:
+
+- A token's name (`accessTokenNameField` in `shared/accessTokens.ts`) is also refused when it holds a double quote or a hidden character:
+  - a double quote: U+0022, and any other quotation mark that the Activity sentences put around a token's name (read `shared/activity.ts`; if they use only U+0022, the curly double quotes U+201C and U+201D are refused with it all the same, since they read as one);
+  - a hidden character: any character of Unicode's general category Cf (format characters, the zero-width ones among them), anywhere in the name. An emoji joined with U+200D is refused with them; that is accepted.
+- The rule is one shared definition, used by the server's input and, in build 10, by the Create panel. Tests in `server-tests/access-tokens-store.test.ts` or the shared unit tests: each refused character at the start, in the middle and at the end; ordinary names with an apostrophe, a hyphen, brackets, accents and an emoji without a joiner still pass; the example of build 3's question 1 is refused.
+- The sentence for a name that is not valid is the one now in `wording.md`. This build writes no screen; if a constant or a comment carries the old sentence, it is corrected.
+- A name already stored is not changed or refused later: the rule applies when a token is made.

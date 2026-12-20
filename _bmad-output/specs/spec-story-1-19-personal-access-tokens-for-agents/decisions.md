@@ -237,6 +237,9 @@ Already ruled in the epics and not asked again: CG-01 to CG-07, CG-10, CG-13, CG
 - **Build 1, the rest (Claude, accepted on the product owner's instruction, 2026-12-19):** build 7 also makes `clientAddressKey`'s `env` required. Build 14 writes the README's warning about listing whole networks and corrects the out-of-date comments in `deploy/selfhost/smoke.mjs` and `server-tests/account-routes.test.ts`. The verdicts are in `stories/1-the-clients-address.md`.
 - **Build 2, question 2 (the product owner, 2026-12-19, "Yes to both", on the orchestrator's recommendation):** turning agent access on is refused unless the stored public address passes the strict rule (`isStrictPublicAddress`: `https:`, or `http:` on a loopback host), as the Email save refuses. New refusal `agent_access_needs_https`, status 409, approved wording: "Agent access needs a public address that starts with https://. Change the public address first. Nothing was changed." Only the change from off to on is refused; saving the lifetime while it is already on, and turning it off, are not. Build 5 adds it, before any token is accepted, with tests first. A public address changed to `http://` afterwards is not possible: the strict rule already governs a changed address.
 - **Build 2, the rest (Claude, accepted on the product owner's instruction, 2026-12-19):** the verdicts are in `stories/2-the-agent-access-setting.md`.
+- **Build 3, question 1 (the product owner, 2026-12-20, "Yes", on the orchestrator's recommendation):** a token's name is refused when it holds a double quote or a hidden character, besides what D-16 already refuses, so that a name cannot end its own quotation in Activity or look the same as another. The sentence for a name that is not valid changes to "Enter a name of 1 to 80 characters, without double quotes or hidden characters." (`wording.md`). Build 4 changes the rule in `shared/accessTokens.ts`; the detail is in `stories/4-what-ends-a-token.md`.
+- **Build 3, question 2 (the product owner, 2026-12-20, the same answer):** no limit on how many tokens a person may make over time, the ended ones included. Accepted as limit 15 below.
+- **Build 3, the rest (Claude, accepted on the product owner's instruction, 2026-12-20):** the verdicts are in `stories/3-tokens-in-the-store.md`.
 
 ## Limits accepted, to be entered in `accepted-limits.md` when the story is done
 
@@ -254,6 +257,7 @@ Already ruled in the epics and not asked again: CG-01 to CG-07, CG-10, CG-13, CG
 12. While agent access is off, requests with tokens are refused without being counted.
 13. A person is not told when a token is made in their name (D-27 (a)).
 14. Behind a sign-in proxy that adds its own bearer header, an open page does not notice that its session ended until it is reloaded (D-8).
+15. A person may make any number of tokens over time; only ten may be active at once. Each costs that person's own password check, and Activity shows every one (build 3, question 2).
 
 ## Sources (read 2026-12-19)
 
