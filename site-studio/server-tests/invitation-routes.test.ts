@@ -652,6 +652,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       settingsSignIn: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
       // Story 1.15, spec 5: the Maps group's save, bound to the administrator's page.
       settingsMaps: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
+      // Story 1.19, build 2: the agent-access save, bound to the administrator's page.
+      settingsAgentAccess: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
       // Story 1.17, spec 1 (D-13): the Email group's save, bound to the administrator's page.
       settingsEmail: async (admin) => ({ setupId: "", code: "", accountId: admin.adminId }),
       // Story 1.17, spec 2: the test message, with email turned on first (sent to the stand-in service).
@@ -845,6 +847,8 @@ describe("the route sweep (criterion 8)", { timeout: 300_000 }, () => {
       }),
       // Story 1.15, spec 5: the Maps group's save, a made-up key, bound to the administrator.
       settingsMaps: (_secret, _installed, two) => ({ accountId: two.accountId, version: 1, googleMapsKey: `sweep-${crypto.randomUUID()}~ab` }),
+      // Story 1.19, build 2: the agent-access save, changing both values, bound to the administrator.
+      settingsAgentAccess: (_secret, _installed, two) => ({ accountId: two.accountId, version: 1, enabled: true, maxDays: 30 }),
       // Story 1.17, spec 1 (D-13): the Email group's save, a made-up key, bound to the administrator.
       settingsEmail: (_secret, _installed, two) => ({ accountId: two.accountId, version: 1, service: "resend", sender: "survey@acme.test", key: `sweep-${crypto.randomUUID()}~ab` }),
       // Story 1.17, spec 2: the test message, at the version the preparing save made.

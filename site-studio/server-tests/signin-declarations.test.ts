@@ -101,6 +101,8 @@ describe("the route declarations", () => {
       ["sessionUse", "POST"],
       // Story 1.15, spec 1 (D-2): the settings read.
       ["settings", "GET"],
+      // Story 1.19, build 2: the agent-access save.
+      ["settingsAgentAccess", "POST"],
       // Story 1.17, spec 1 (D-13): the Email group's save.
       ["settingsEmail", "POST"],
       // Story 1.17, spec 2: the test message.
@@ -192,6 +194,8 @@ describe("the route declarations", () => {
       "resetLinkUse",
       "secondStep",
       "sessionUse",
+      // Story 1.19, build 2: the agent-access save.
+      "settingsAgentAccess",
       // Story 1.17, spec 1 (D-13): the Email group's save.
       "settingsEmail",
       // Story 1.17, spec 2: the test message.
@@ -239,6 +243,8 @@ describe("the route declarations", () => {
       "projectMemberAdd",
       "projectMemberRemove",
       "projectMemberRole",
+      // Story 1.19, build 2: the agent-access save.
+      "settingsAgentAccess",
       // Story 1.17, spec 1 (D-13): the Email group's save.
       "settingsEmail",
       // Story 1.17, spec 2: the test message.

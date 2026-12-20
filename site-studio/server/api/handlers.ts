@@ -53,7 +53,7 @@ import type { AccountDetailReply, AccountEntry, AccountsReply, UsersReadEntry, U
 import type { ResetLinkInfo, ResetLinkIssued } from "../installation/resetLinkStore";
 import type { AdminRecoveryAttemptCounted, AdminRecoveryInfo } from "../installation/adminRecoveryStore";
 import type { ActivityReadReply } from "../../shared/activity";
-import type { SettingsEmailReply, SettingsEmailTestReply, SettingsInstallationReply, SettingsMapsReply, SettingsSignInReply } from "../../shared/settings";
+import type { SettingsAgentAccessReply, SettingsEmailReply, SettingsEmailTestReply, SettingsInstallationReply, SettingsMapsReply, SettingsSignInReply } from "../../shared/settings";
 import type { StoredSettings } from "../installation/settingsStore";
 import type {
   AccountSessionsListed,
@@ -1357,7 +1357,8 @@ export const HANDLERS: RouteHandlers = {
     const { namespace, id } = installation(env);
     const read = await callObject<StoredSettings>(namespace, id, "settingsRead", { gate: context.gate }, { idempotent: true });
     if (!read.ok) return read;
-    return { ok: true, value: { installation: read.value.installation, signIn: read.value.signIn, maps: read.value.maps, email: read.value.email, host: hostKind(env) } };
+    const { installation: installationGroup, signIn, maps, email, agentAccess } = read.value;
+    return { ok: true, value: { installation: installationGroup, signIn, maps, email, agentAccess, host: hostKind(env) } };
   },
 
   // The Installation group's save (story 1.15, spec 2; D-2, D-3, D-4): the router has already checked
@@ -1460,6 +1461,22 @@ export const HANDLERS: RouteHandlers = {
     if (!tested.ok) return tested;
     const { outcome, status, step, words, recipient, email } = tested.value;
     return { ok: true, value: { outcome, status, step, words, recipient, email } };
+  },
+
+  // The agent-access save (story 1.19, build 2; D-15, D-17): the router has already checked the origin, the
+  // app's header and the input, and recorded the use. The object's gate and the save's step decide the rest.
+  // A write: never retried after a bare reset.
+  async settingsAgentAccess(input, env, context) {
+    const { namespace, id } = installation(env);
+    const saved = await callObject<SettingsAgentAccessReply>(namespace, id, "settingsAgentAccess", {
+      gate: context.gate,
+      version: input.version,
+      enabled: input.enabled,
+      maxDays: input.maxDays,
+    });
+    if (!saved.ok) return saved;
+    const { agentAccess, changes, shortened, expired } = saved.value;
+    return { ok: true, value: { agentAccess, changes, shortened, expired } };
   },
 
   // The public key-state read (D-18 as ruled): read-only, so retried once after a bare reset.

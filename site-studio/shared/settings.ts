@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { accessTokenMaxDaysField } from "./accessTokens";
 import { accountIdField } from "./accounts";
 import {
   EMAIL_SEND_OUTCOMES,
@@ -54,7 +55,7 @@ import { IDLE_LIMIT_MS } from "./signin";
 //   back; the strict rule (`https:`, or `http:` on a loopback host) applies to a changed address, in
 //   the save's step (spec 2) and on the page (spec 6).
 
-/** The settings an administrator changes, as the log's `setting_changed` names them (D-11; story 1.16's D-11 adds `require_two_step`, story 1.17's D-15 the email service and sender, story 1.18 the mail server's three). */
+/** The settings an administrator changes, as the log's `setting_changed` names them (D-11; story 1.16's D-11 adds `require_two_step`, story 1.17's D-15 the email service and sender, story 1.18 the mail server's three, story 1.19 agent access and the longest token lifetime). */
 export const SETTING_NAMES = [
   "installation_name",
   "public_address",
@@ -67,6 +68,8 @@ export const SETTING_NAMES = [
   "email_smtp_server",
   "email_smtp_encryption",
   "email_smtp_user",
+  "agent_access",
+  "agent_access_max_days",
 ] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
@@ -92,6 +95,8 @@ export const SETTING_LABELS: Record<SettingName, string> = {
   email_smtp_server: "Mail server",
   email_smtp_encryption: "Mail server encryption",
   email_smtp_user: "Mail server user name",
+  agent_access: "Agent access",
+  agent_access_max_days: "Longest token lifetime",
 };
 
 /** Each secret's name in the log's Detail (`wording.md`, Activity). */
@@ -165,7 +170,7 @@ export function durationWords(minutes: number): string {
   return countWords(n, unit);
 }
 
-/** An invitation life in days: "1 day", "7 days". */
+/** An invitation life, or a token's longest lifetime, in days: "1 day", "7 days". */
 export function invitationDaysWords(days: number): string {
   return countWords(days, "days");
 }
@@ -311,6 +316,32 @@ export const emailGroupReply = z
   .strict();
 export type EmailGroup = z.infer<typeof emailGroupReply>;
 
+/** An address the server answers, made from a stored public address: that address, so one the loose rule takes, and a path. */
+const serverAddressValue = z.string().refine((value) => {
+  if (!URL.canParse(value)) return false;
+  const { origin } = new URL(value);
+  return isLoosePublicAddress(origin) && value.startsWith(`${origin}/`);
+});
+
+/** Whether agents may connect (story 1.19, D-15). */
+export const agentAccessEnabledField = z.boolean();
+
+/**
+ * The agent-access group as stored (story 1.19; D-15, D-17, D-20): its version, whether agents may connect
+ * and the longest lifetime of a token in whole days; with the addresses to give to an agent, made from the
+ * stored public address (`agentAddresses` in routes.ts). The MCP endpoint's is null until there is one.
+ */
+export const agentAccessGroupReply = z
+  .object({
+    version: settingsVersionField,
+    enabled: agentAccessEnabledField,
+    maxDays: accessTokenMaxDaysField,
+    apiAddress: serverAddressValue,
+    mcpAddress: serverAddressValue.nullable(),
+  })
+  .strict();
+export type AgentAccessGroup = z.infer<typeof agentAccessGroupReply>;
+
 /** The kinds of host an installation runs on (story 1.18, D-15), as each host's configuration names its own. */
 export const HOST_KINDS = ["cloudflare", "selfhost"] as const;
 export type HostKind = (typeof HOST_KINDS)[number];
@@ -326,6 +357,7 @@ export const settingsReadReply = z
     signIn: signInGroupReply,
     maps: mapsGroupReply,
     email: emailGroupReply,
+    agentAccess: agentAccessGroupReply,
     host: z.enum(HOST_KINDS).nullable(),
   })
   .strict();
@@ -345,19 +377,24 @@ export interface SettingValues {
   email_smtp_server: Pick<SmtpServerDetails, "host" | "port"> | null;
   email_smtp_encryption: SmtpEncryption | null;
   email_smtp_user: string | null;
+  agent_access: boolean;
+  agent_access_max_days: number;
 }
 
-/** A setting's value in `wording.md`'s words: a name or address as it is, a ‹duration›, "‹n› days", Allowed or Not allowed, Required or Not required, a service's name or Off, "‹host›, port ‹port›", a form of encryption's name, None where there is none. */
+/** A setting's value in `wording.md`'s words: a name or address as it is, a ‹duration›, "‹n› days", Allowed or Not allowed, Required or Not required, a service's name or Off, "‹host›, port ‹port›", a form of encryption's name, None where there is none; agent access On or Off. */
 export function settingValueWords<S extends SettingName>(setting: S, value: SettingValues[S]): string {
   switch (setting) {
     case "session_idle_minutes":
       return durationWords(value as number);
     case "invitation_days":
+    case "agent_access_max_days":
       return invitationDaysWords(value as number);
     case "standard_users_create":
       return value ? "Allowed" : "Not allowed";
     case "require_two_step":
       return value ? "Required" : "Not required";
+    case "agent_access":
+      return value ? "On" : "Off";
     case "email_service":
       return EMAIL_SERVICE_NAMES[value as StoredEmailService];
     case "email_sender":
@@ -391,6 +428,8 @@ export const settingChangeReply = z.discriminatedUnion("setting", [
   settingChangeOf("email_smtp_server", smtpServerValue.nullable()),
   settingChangeOf("email_smtp_encryption", smtpEncryptionField.nullable()),
   settingChangeOf("email_smtp_user", smtpUserValue.nullable()),
+  settingChangeOf("agent_access", agentAccessEnabledField),
+  settingChangeOf("agent_access_max_days", accessTokenMaxDaysField),
 ]);
 export type SettingChange = z.infer<typeof settingChangeReply>;
 
@@ -551,3 +590,26 @@ export const settingsEmailTestReply = z
   .strict()
   .refine(({ outcome, step }) => (TEST_REPLY_STEPS[outcome] ?? [null]).includes(step), { path: ["step"] });
 export type SettingsEmailTestReply = z.infer<typeof settingsEmailTestReply>;
+
+/**
+ * The agent-access save's input (story 1.19, build 2; D-15, D-17): the page's account, the version the
+ * page read, whether agents may connect and the longest lifetime of a token in whole days (1 to 365).
+ */
+export const settingsAgentAccessInput = z
+  .object({ accountId: accountIdField, version: settingsVersionField, enabled: agentAccessEnabledField, maxDays: accessTokenMaxDaysField })
+  .strict();
+
+/**
+ * The agent-access save's reply: the group as stored; what changed, the switch first; and how many tokens a
+ * lower lifetime made expire sooner and at once, both 0 until build 4. The counts have no upper bound, since
+ * a reply is checked after its work is committed.
+ */
+export const settingsAgentAccessReply = z
+  .object({
+    agentAccess: agentAccessGroupReply,
+    changes: z.array(settingChangeReply).max(2),
+    shortened: z.number().int().min(0),
+    expired: z.number().int().min(0),
+  })
+  .strict();
+export type SettingsAgentAccessReply = z.infer<typeof settingsAgentAccessReply>;

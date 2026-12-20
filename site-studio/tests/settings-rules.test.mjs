@@ -54,8 +54,8 @@ const {
 const SOURCE = readFileSync(new URL("../shared/settings.ts", import.meta.url), "utf8");
 
 describe("the setting names (D-1, D-9)", () => {
-  it("are the eleven values (story 1.16's D-11 adds require_two_step, story 1.17's D-15 the email service and sender, story 1.18 the mail server's) and the three secrets", () => {
-    assert.deepEqual([...SETTING_NAMES], ["installation_name", "public_address", "session_idle_minutes", "invitation_days", "standard_users_create", "require_two_step", "email_service", "email_sender", "email_smtp_server", "email_smtp_encryption", "email_smtp_user"]);
+  it("are the thirteen values (story 1.16's D-11 adds require_two_step, story 1.17's D-15 the email service and sender, story 1.18 the mail server's, story 1.19 agent access and the longest token lifetime) and the three secrets", () => {
+    assert.deepEqual([...SETTING_NAMES], ["installation_name", "public_address", "session_idle_minutes", "invitation_days", "standard_users_create", "require_two_step", "email_service", "email_sender", "email_smtp_server", "email_smtp_encryption", "email_smtp_user", "agent_access", "agent_access_max_days"]);
     assert.deepEqual([...SECRET_SETTING_NAMES], ["google_maps_key", "email_service_key", "email_smtp_password"]);
     assert.deepEqual(SECRET_SETTING_LABELS, { google_maps_key: "Google Maps key", email_service_key: "Email service key", email_smtp_password: "Mail server password" });
     assert.equal(secretAssociatedData("google_maps_key"), "settings:google_maps_key");
@@ -76,6 +76,8 @@ describe("the setting names (D-1, D-9)", () => {
       email_smtp_server: "Mail server",
       email_smtp_encryption: "Mail server encryption",
       email_smtp_user: "Mail server user name",
+      agent_access: "Agent access",
+      agent_access_max_days: "Longest token lifetime",
     });
   });
 });
@@ -164,6 +166,11 @@ describe("the words for values (wording.md ‹duration›)", () => {
     assert.equal(settingValueWords("email_smtp_encryption", "starttls"), "STARTTLS");
     assert.equal(settingValueWords("email_smtp_user", "mailer"), "mailer");
     for (const setting of ["email_smtp_server", "email_smtp_encryption", "email_smtp_user"]) assert.equal(settingValueWords(setting, null), "None");
+    // Story 1.19 (its wording.md, Change sentences).
+    assert.equal(settingValueWords("agent_access", true), "On");
+    assert.equal(settingValueWords("agent_access", false), "Off");
+    assert.equal(settingValueWords("agent_access_max_days", 1), "1 day");
+    assert.equal(settingValueWords("agent_access_max_days", 365), "365 days");
   });
 });
 
@@ -262,6 +269,8 @@ describe("the read's reply schema (D-2, D-10)", () => {
     maps: { version: 1, googleMapsKey: null },
     // Story 1.17 (spec 1, D-11): the read's fourth group.
     email: { version: 1, service: "off", sender: null, key: null, smtp: null, password: null, working: false, lastAcceptedAt: null, lastFailure: null },
+    // Story 1.19 (build 2, D-20): agent access, with the addresses to give to an agent.
+    agentAccess: { version: 1, enabled: false, maxDays: 365, apiAddress: "https://survey.example.test/api/v1/", mcpAddress: null },
     // Story 1.18 (D-15): the host's kind.
     host: "cloudflare",
   };

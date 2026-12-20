@@ -9,6 +9,7 @@ import { toBase64 } from "../server/auth/password";
 import { COOKIE_PREFIX, sha256Hex, toBase64Url, toHex } from "../server/auth/session";
 import type { Env } from "../server/env";
 import { ADMIN_RECOVERY_CURRENT_TABLE, ADMIN_RECOVERY_REPLACED_TABLE, ADMIN_RECOVERY_USED_TABLE } from "../server/installation/adminRecoveryStore";
+import { AGENT_ACCESS_TABLE } from "../server/installation/agentAccessStore";
 import { EMAIL_LIMIT_NOTES_TABLE, EMAIL_REQUESTS_TABLE, EMAIL_SENDS_TABLE, EMAIL_SETTINGS_TABLE, EMAIL_SMTP_TABLE, EMAIL_WAITING_TABLE } from "../server/installation/emailStore";
 import type { Installation } from "../server/installation/Installation";
 import { INVITATION_PROJECTS_TABLE, INVITATIONS_TABLE } from "../server/installation/invitationStore";
@@ -174,6 +175,8 @@ const NO_SECRET_TABLES: Record<string, string> = {
   [SETTINGS_TABLE]: "the installation's name, public address and set-up time",
   // Story 1.15 (D-15): whole numbers, a flag and the groups' versions.
   [INSTALLATION_SETTINGS_TABLE]: "the session period, the invitation life, the project-creation flag and the groups' versions",
+  // Story 1.19 (build 2, D-15).
+  [AGENT_ACCESS_TABLE]: "whether agents may connect, the longest token lifetime in days, and the group's version",
   // Story 1.17 (spec 1, D-19): the key is a row of `settings_secrets`; the last failure is an outcome and a status (D-3).
   // Story 1.18 (spec 2, D-13): the password is a row of `settings_secrets`.
   [EMAIL_SMTP_TABLE]: "the mail server's host, port, encryption and user name, which entries name by design",
