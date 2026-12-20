@@ -168,3 +168,16 @@ B: Blind Hunter, E: Edge Case Hunter, V: Verification Gap. All 19 findings.
 2. Build 4b calls `tokens.end({ tokenId }, "administrator", actor, at)` in its step after its own checks, wrapped in `settingTokenJob`. `end` answers nothing for an unknown or ended token, so 4b decides `access_token_not_found` first.
 3. Story 8.7 adds the form of `end` for every token and its own reason; none is built here, since nothing would call it.
 4. U+FEFF at either end of a name is taken off by the trimming, not refused; the stored name does not hold it.
+
+## The orchestrator's verdicts (2026-12-20)
+
+Checked: the report; `server/installation/tokenJob.ts` read in full; the changes to `tokenStore.ts`, `shared/accessTokens.ts` and the five stores that call the token store read in the diff; `Installation.ts` and the tests by the report. The checks were the building session's, on the tree that was merged; they were not run again. Accepted. The files changed outside the scope are two comments and one test file: accepted.
+
+- **Question 1** (marks that look like a double quote, and blank characters outside category Cf, still pass in a name): put to the product owner, since it is security; recommended that both be refused, keeping the emoji sign U+FE0F, the approved sentence unchanged, in build 4b.
+- **Question 2** (the summaries of four routes do not say what happens to access tokens): put to the product owner, since it is wording; recommended that they say so, with the text proposed for approval in the evidence build.
+- The choices the report asks to check: a token that a lower maximum makes expire gets the save's time as its expiry; one found past its own expiry during such a save is in neither count; the change's own entry comes first, then the tokens', oldest first; no form of `end` for every token until story 8.7 needs it. Accepted.
+- Review findings rejected or left (B1 to B6, B10): accepted as answered. B2 (a token made by build 3 has no due time until the next operation that sets one) can only be so on a developer's machine, since nothing of the story is released.
+- Note 1 (the rule "never set again the time that fired" stands in two jobs): entered in `deferred-work.md` when the story is done, for the story that adds a third kind of alarm work.
+- Note 2: for build 4b, which reads this file. Note 3: for story 8.7, with build 3's note 2. Note 4 (U+FEFF at an end of a name is trimmed, not refused): accepted.
+- Tests first: one test ("An inactive account gets no live token") never failed, since earlier builds already give it; accepted as a check that stays.
+- Not shown, carried to the evidence build: Linux and CI; Cloudflare, its alarms among them; a self-hosted server. The fixes after the review had no second review.
