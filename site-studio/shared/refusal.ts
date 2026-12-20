@@ -255,6 +255,9 @@ export const REFUSALS = {
   token_not_accepted: { status: 401, message: "This access token is not accepted." },
   needs_a_person: { status: 403, message: "This needs a person. The token's owner can do it in Site Survey Design." },
   token_read_only: { status: 403, message: "This access token can only read. Nothing was changed." },
+  // The limits (build 7; D-7 steps 5 and 6, D-10): more than 300 requests a minute with one token, 600 with one person's
+  // tokens together, or a 21st token not accepted within a minute from one address. Carries its wait as `Retry-After`.
+  too_many_requests: { status: 429, message: "Too many requests with access tokens. Wait before trying again." },
   // The deployment key (story 1.5, D-14, D-15): no key and nothing encrypted, or a key that does
   // not match the fingerprint stored with the first encrypted value (or none once one is stored).
   deployment_key_missing: {

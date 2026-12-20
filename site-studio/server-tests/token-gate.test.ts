@@ -65,9 +65,12 @@ function codeIn(work: () => unknown): string {
   }
 }
 
-/** The first decision alone, at `at`. */
+/**
+ * The first decision alone, at `at`, from a made-up address (build 7 gave it the address). Every call shares that
+ * address, so more than 20 tokens not accepted within a minute in one world would turn into too_many_requests.
+ */
 const admits = (installed: Installed, route: string, hash: string | null, at = Date.now()) =>
-  runInDurableObject(installed.stub, (instance: Installation) => codeIn(() => instance.gate.admitToken(route, hash, at)));
+  runInDurableObject(installed.stub, (instance: Installation) => codeIn(() => instance.gate.admitToken(route, hash, "192.0.2.1", at)));
 
 const tokenGate = (route: string, hash: string, values: { project?: string; account?: string; cookies?: Record<string, string> } = {}): GateInput => ({
   ...gateInputFor(route, values.cookies ?? {}, values),
@@ -527,6 +530,25 @@ describe("Query string", { timeout: 120_000 }, () => {
     expect([overTls.status, overTls.headers.has("strict-transport-security")]).toEqual([400, true]);
   });
 
+  it("A value or a name that starts as a token after white space, or after Bearer in any letter case and white space (build 7): token_in_address", async () => {
+    const { installed } = await worldOf("query-bearer");
+    const before = [...installed.calls];
+    const spaced = [" ssat_x", "\tssat_x", "\n ssat_x", "\u00a0ssat_x", "\u3000ssat_x", "\ufeffssat_x", "Bearer ssat_x", "bearer\tssat_x", "BEARER  ssat_x", "bEaReR\u2003ssat_x", " Bearer ssat_x", "Bearer \n ssat_"];
+    const searches = [...spaced.flatMap((text) => [`x=${encodeURIComponent(text)}`, `${encodeURIComponent(text)}=1`]), "x=+ssat_x", "x=Bearer+ssat_x", "Bearer+ssat_x=1"];
+    for (const search of searches) {
+      for (const path of [ROUTES.session.path, "/mcp/x", "/.well-known/x"]) expect(await codeOf(send(installed, `${path}?${search}`)), `${path}?${search}`).toBe("token_in_address");
+    }
+    expect([...installed.calls], "the object was not asked").toEqual(before);
+  });
+
+  it("Bearer with no white space before ssat_, another word before it, ssat_ in capitals after Bearer, Bearer encoded twice: not one (build 7)", async () => {
+    const { installed } = await worldOf("query-bearer-others");
+    for (const text of ["Bearerssat_x", "Bearer:ssat_x", "Bearer: ssat_x", "Basic ssat_x", "x Bearer ssat_x", "Bearer SSAT_x", "Bearer Bearer ssat_x", "Bearer%20ssat_x", "Bearer\u200bssat_x"]) {
+      expect(await codeOf(send(installed, `${ROUTES.session.path}?x=${encodeURIComponent(text)}`)), JSON.stringify(text)).toBe("invalid_input");
+      expect(await codeOf(send(installed, `/mcp/x?x=${encodeURIComponent(text)}`)), JSON.stringify(text)).toBe("not_found");
+    }
+  });
+
   it("?x=my-ssat_, another letter case, a value encoded twice: not one; a page of the app is not checked", async () => {
     const { installed } = await worldOf("query-others");
     for (const search of ["x=my-ssat_", "my-ssat_=1", "x=SSAT_x", "x=%2573sat_x"]) {
@@ -609,8 +631,9 @@ describe("Actor and last use", { timeout: 120_000 }, () => {
 });
 
 describe("The order of refusals (D-7), pair by pair", { timeout: 120_000 }, () => {
-  // Steps 6 (the limits), 11 and 14 (operation identifiers) are builds 7 and 8. A route is of one class, so steps 8
-  // and 9 never both apply: 7 and 9, and 8 and 10, are asked as neighbours. Steps 1 and 2 are in "Query string".
+  // Step 6 (the limits) is in token-rates.test.ts; 11 and 14 (operation identifiers) are build 8's. A route is of one
+  // class, so steps 8 and 9 never both apply: 7 and 9, and 8 and 10, are asked as neighbours. Steps 1 and 2 are in
+  // "Query string".
   it("2 before 3, 3 before 4, 4 before 5, 5 before 7, 7 before 8 and 9, 8 and 9 before 10, 9 and 10 before 12, 12 before 13", async () => {
     const { installed, sam, p, q } = await worldOf("order");
     const live = await tokenOf(sam);

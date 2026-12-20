@@ -2,14 +2,15 @@ import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { ROUTES } from "../shared/routes";
 import { TEST_ROUTES } from "../shared/testRoutes";
-import { accessTokenHash } from "../server/auth/accessToken";
+import { accessTokenHash, newAccessToken } from "../server/auth/accessToken";
 import { toBase64 } from "../server/auth/password";
 import { toBase64Url } from "../server/auth/session";
+import { handleRequest } from "../server/index";
 import type { Installation } from "../server/installation/Installation";
 import { ACCESS_TOKENS_TABLE } from "../server/installation/tokenStore";
 import { readActivity } from "../src/admin/activityClient.js";
 import { exportActivity } from "../src/admin/activityExport.js";
-import { GATE_PASSWORD, gateAccountOn, gateAdministrator, get, insertMembership, post, projectCreatedBy, type GateBrowser, type Installed } from "./signin-helpers";
+import { GATE_PASSWORD, gateAccountOn, gateAdministrator, get, insertMembership, ORIGIN, post, projectCreatedBy, type GateBrowser, type Installed } from "./signin-helpers";
 import { bearer, codeOf, logged, query, send } from "./token-helpers";
 
 // No access token reaches a stored column, a log line, a reply or an export (story 1.19, build 6). Owns criterion 41.
@@ -151,7 +152,7 @@ describe("No token in a stored column, a log line, a reply or the export (criter
       const expiring = await created(sam, "Expiring");
       const lee = await gateAccountOn(installed, { email: "lee@acme.test", name: "Lee Left" });
       const leaving = await created(lee, "Leaving");
-      const tokens = { main: main.token, "read only": readOnly.token, chosen: chosen.token, expiring: expiring.token, leaving: leaving.token };
+      const tokens: Record<string, string> = { main: main.token, "read only": readOnly.token, chosen: chosen.token, expiring: expiring.token, leaving: leaving.token };
 
       const [list, record] = [ROUTES.projects.path, `${ROUTES.project.path}?id=${p}`];
       const readOf = (project: string) => `${READ.path}?projectId=${project}`;
@@ -166,7 +167,7 @@ describe("No token in a stored column, a log line, a reply or the export (criter
       expect(await asked("a draft change", CHANGE.path, change(p))).toBe("ok");
       for (const [name, token] of Object.entries(tokens)) expect(await asked(`the list, ${name}`, list, { authorization: bearer({ token }) })).toBe("ok");
 
-      // Refused, in D-7's order; 6, 11 and 14 are builds 7 and 8.
+      // Refused, in D-7's order; 11 and 14 are build 8's.
       for (const path of [`${list}?token=${main.token}`, `${list}?${main.token}=1`, `${ROUTES.session.path}?x=${main.token}`, `/mcp?x=${main.token}`]) {
         expect(await asked("1: in the address", path)).toBe("token_in_address");
       }
@@ -183,6 +184,27 @@ describe("No token in a stored column, a log line, a reply or the export (criter
       expect(await asked("5: expired", list, { authorization: bearer(expiring) })).toBe("token_not_accepted");
       await byAdmin(ROUTES.accountDeactivate.path, { userId: lee.accountId, version: 1 });
       expect(await asked("5: the owner deactivated", list, { authorization: bearer(leaving) })).toBe("token_not_accepted");
+      // 5 and 6, the limits (build 7), each with tokens or an address of its own, so that the rest of this flow is not
+      // held up: a 21st token not accepted within a minute from one address, a token's 301st request, a person's 601st.
+      tokens.unknown = newAccessToken();
+      const fromElsewhere = (token: string) =>
+        handleRequest(new Request(ORIGIN + list, { headers: { authorization: bearer({ token }), "cf-connecting-ip": "203.0.113.30" } }), installed.env);
+      for (let sent = 0; sent < 20; sent += 1) expect(await code("5: not accepted, from one address", fromElsewhere(tokens.unknown))).toBe("token_not_accepted");
+      expect(await code("5: the 21st not accepted from that address", fromElsewhere(tokens.unknown))).toBe("too_many_requests");
+      const busy = await created(sam, "Busy");
+      const pia = await gateAccountOn(installed, { email: "pia@acme.test", name: "Pia Plenty" });
+      const pias = [await created(pia, "Pia one"), await created(pia, "Pia two"), await created(pia, "Pia three")];
+      Object.assign(tokens, { busy: busy.token, "pia one": pias[0]!.token, "pia two": pias[1]!.token, "pia three": pias[2]!.token });
+      /** How many of `count` requests with `token` are answered 200; their replies are those of the list. */
+      const filled = async (token: string, count: number) => {
+        let answered = 0;
+        for (let sent = 0; sent < count; sent += 1) if ((await send(installed, list, { authorization: bearer({ token }) })).status === 200) answered += 1;
+        return answered;
+      };
+      expect(await filled(busy.token, 300)).toBe(300);
+      expect(await asked("6: a token's 301st", list, { authorization: bearer(busy) })).toBe("too_many_requests");
+      for (const made of pias) expect(await filled(made.token, 200)).toBe(200);
+      for (const made of pias) expect(await asked("6: a person's 601st", list, { authorization: bearer(made) })).toBe("too_many_requests");
       await byAdmin(ROUTES.accountTwoStepRequire.path, { userId: sam.accountId, required: true, version: 1 });
       expect(await asked("7: set-up owed", list)).toBe("two_step_setup_required");
       await byAdmin(ROUTES.accountTwoStepRequire.path, { userId: sam.accountId, required: false, version: 2 });
@@ -200,17 +222,19 @@ describe("No token in a stored column, a log line, a reply or the export (criter
       expect(await code("the owner's own list of tokens", get(installed.env, ROUTES.accessTokens.path, { cookies: sam.cookies }))).toBe("ok");
 
       const everywhere = async () => [...(await stored(installed)), ...linesOf(lines), ...replies, await exported(admin)];
-      const live = ["main", "read only", "chosen"];
+      const live = ["main", "read only", "chosen", "busy", "pia one", "pia two", "pia three"];
       // The expired one keeps its hash until its end is recorded: below, unless the object's own job was faster.
       expect(await findings(tokens, await everywhere(), [...live, "expiring"])).toEqual([]);
       const { expiring: _expiring, ...others } = tokens;
       expect((await findings(others, await stored(installed))).sort(), "live hashes are found where they may stand, so that column is searched").toEqual(
-        ["chosen", "main", "read only"].map((name) => `${HASH_COLUMN}: its hash, ${name}`),
+        live.map((name) => `${HASH_COLUMN}: its hash, ${name}`).sort(),
       );
 
       // Ended: by the owner, by an administrator, and the expired one by the job.
-      for (const { id } of [main, chosen]) {
-        expect(await code("revoked", post(installed.env, ROUTES.accessTokenRevoke.path, { accountId: sam.accountId, tokenId: id }, { cookies: sam.cookies }))).toBe("ok");
+      for (const [who, ended] of [[sam, [main, chosen, busy]], [pia, pias]] as const) {
+        for (const { id } of ended) {
+          expect(await code("revoked", post(installed.env, ROUTES.accessTokenRevoke.path, { accountId: who.accountId, tokenId: id }, { cookies: who.cookies }))).toBe("ok");
+        }
       }
       await byAdmin(ROUTES.accountTokenRevoke.path, { userId: sam.accountId, tokenId: readOnly.id });
       await runInDurableObject(installed.stub, (instance: Installation) => instance.tokens.expire(expiring.id, Date.now()));

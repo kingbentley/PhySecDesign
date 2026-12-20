@@ -63,9 +63,10 @@ export function presentedToken(request: Request): string | Response | null {
 }
 
 /**
- * Asks the object's first decision on a token's request to a gated route (D-6). Answers the token's hash once it is
- * admitted, else the refusal to send, as the object gave it. The call writes the last use, so it is never sent
- * again after a bare reset.
+ * Asks the object's first decision on a token's request to a gated route (D-6), with the request's address key, under
+ * which a token not accepted is counted (build 7). Answers the token's hash once it is admitted, else the refusal to
+ * send, as the object gave it, a limit's with its wait. The call counts the request and writes the last use, so it is
+ * never sent again after a bare reset.
  */
 export async function admitToken(env: Env, request: Request, routeId: string, value: string): Promise<string | Response> {
   const hash = isAccessTokenShaped(value) ? await accessTokenHash(value) : null;

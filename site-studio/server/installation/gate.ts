@@ -11,6 +11,7 @@ import type { AgentAccessStore } from "./agentAccessStore";
 import type { MembershipStore } from "./membershipStore";
 import { PROJECTS_TABLE } from "./projectStore";
 import type { SettingsStore } from "./settingsStore";
+import type { TokenRates } from "./tokenRates";
 import { USERS_TABLE } from "./setupStore";
 import type { PresentedToken, TokenStore } from "./tokenStore";
 import { TWO_STEP_RULE_TWO_STEP_TABLE, twoStepOwedSql } from "./twoStepRule";
@@ -71,15 +72,20 @@ import {
 // A request with an access token (story 1.19, D-6, D-7, D-9) is decided here twice, and nothing is remembered in
 // between:
 //
-// - `admitToken(route, hash, at)`, the router's first call, before the request's body is read: every refusal
-//   that needs no project. It also records the token's last use, for a request it admits.
+// - `admitToken(route, hash, address, at)`, the router's first call, before the request's body is read: every
+//   refusal that needs no project, and the limits (build 7). It is the one place a request is counted, once. It also
+//   records the token's last use, for a request it admits.
 // - `decide`, in the work's own step as for a session, when the gate input holds a token's hash in place of
-//   cookies: the same refusals again, then the project.
+//   cookies: the same refusals again but the limits, then the project. It counts nothing.
 //
-// Both refuse, in this order (`tokenDecision`): `agent_access_off`, before the token is looked up;
-// `token_not_accepted` for a malformed, unknown, expired or ended token and for one whose owner is not active, all
-// alike; `two_step_setup_required` when the owner owes set-up, by the same rule as a session (`twoStepOwedSql`),
-// with no exception for set-up's routes; `needs_a_person` for a route that is neither a read nor a draft change;
+// Both refuse, in this order: `agent_access_off`, before the token is looked up; `token_not_accepted` for a
+// malformed, unknown, expired or ended token and for one whose owner is not active, all alike (`foundToken`). In
+// `admitToken` alone come next the limits of `TokenRates` (D-10), as `too_many_requests` with the wait: a token not
+// accepted is counted for its address, and from the 21st within a minute is refused so in place of
+// `token_not_accepted`; a valid token never looks at its address, and is refused over 300 requests a minute for the
+// token or 600 for its owner's tokens together, else counted. Then both again (`tokenAllowed`):
+// `two_step_setup_required` when the owner owes set-up, by the same rule as a session (`twoStepOwedSql`), with no
+// exception for set-up's routes; `needs_a_person` for a route that is neither a read nor a draft change;
 // `token_read_only` for a read-only token on a draft change. `decide` then refuses `project_not_found`, reading
 // and changing alike, unless the project exists, is one of the token's and has a stored membership with a role for
 // the owner; and `access_changed` for a Viewer on a draft change. An administrator's token is decided by the
@@ -181,6 +187,12 @@ interface SessionAccount {
 /** A token's owner as the gate reads them. */
 type TokenOwner = Omit<SessionAccount, "id">;
 
+/** A live token and its active owner, as both decisions find them. */
+interface FoundToken {
+  token: PresentedToken;
+  owner: TokenOwner;
+}
+
 /**
  * Whether an account of `role` may create a project (story 1.15, D-7): an administrator always; a
  * standard account only while `standardUsersCreate` (the installation's setting) is on. The gate's
@@ -205,6 +217,8 @@ export class Gate {
     private readonly agentAccess: AgentAccessStore,
     /** The access tokens' table, called late, since its store needs this gate and is built after it. */
     private readonly tokens: () => Pick<TokenStore, "presented" | "chosenProjects" | "recordUse">,
+    /** The counts of the limits (story 1.19, build 7), in the object's memory: asked by `admitToken` alone. */
+    private readonly rates: TokenRates,
   ) {}
 
   /**
@@ -283,20 +297,31 @@ export class Gate {
 
   /**
    * The first decision on a request with an access token (story 1.19, D-6), for a gated route and before its input is
-   * known: every refusal that needs no project, in the order at the top of this file. `hash` is null for a
-   * malformed token. Records the token's last use at `at` when it is admitted, also when the request is then refused
-   * for its input, its project or the owner's role; a request refused here is no use. Synchronous.
+   * known: every refusal that needs no project, and the limits, in the order at the top of this file. `hash` is null
+   * for a malformed token; `address` is the request's address key (`clientAddressKey`). A request that gets past the
+   * limits is counted once, at `at`, whatever is answered after: here two-step set-up owed, a person needed or a
+   * read-only token; later its input, its project or the owner's role. One refused before the limits or by them is not
+   * counted for its token. The token's last use is written only when the request is admitted here. Synchronous.
    */
-  admitToken(routeId: string, hash: string | null, at: number): void {
+  admitToken(routeId: string, hash: string | null, address: string, at: number): void {
     const route = servedRoute(routeId);
     if (!route || !isGatedClass(route.class)) throw new OperationRefusal("internal_error");
-    const { token } = this.tokenDecision(hash, route.class, at);
-    this.tokens().recordUse(token.id, at);
+    const found = this.foundToken(hash, at);
+    if (found === null) {
+      const wait = this.rates.notAccepted(address, at);
+      throw wait === null ? new OperationRefusal("token_not_accepted") : new OperationRefusal("too_many_requests", undefined, wait);
+    }
+    const wait = this.rates.admit(found.token.id, found.token.accountId, at);
+    if (wait !== null) throw new OperationRefusal("too_many_requests", undefined, wait);
+    this.tokenAllowed(found, route.class);
+    this.tokens().recordUse(found.token.id, at);
   }
 
-  /** `decide` for a token (D-9): what `admitToken` decided, again, then the project. */
+  /** `decide` for a token (D-9): what `admitToken` decided, again but for the limits, then the project. */
   private decideToken(hash: string, projectId: string | null, routeClass: GatedClass, decideAt: number): Admitted {
-    const { token, owner } = this.tokenDecision(hash, routeClass, decideAt);
+    const found = this.foundToken(hash, decideAt);
+    if (found === null) throw new OperationRefusal("token_not_accepted");
+    const { token, owner } = this.tokenAllowed(found, routeClass);
     const projects = token.reach === "all" ? "all" : this.tokens().chosenProjects(token.id);
     let membership: MembershipRole | null = null;
     if (projectId !== null) {
@@ -317,20 +342,25 @@ export class Gate {
   }
 
   /**
-   * What both decisions on a token share, in the order at the top of this file. The presented and the stored hash
-   * are compared in constant time, though the row was found by it.
+   * The first part both decisions on a token share, up to `token_not_accepted` (the order at the top of this file):
+   * refuses `agent_access_off`, and answers the live token with its active owner, or null for a token not accepted,
+   * which each decision refuses in its own way. The presented and the stored hash are compared in constant time,
+   * though the row was found by it.
    */
-  private tokenDecision(hash: string | null, routeClass: GatedClass, at: number): { token: PresentedToken; owner: TokenOwner } {
+  private foundToken(hash: string | null, at: number): FoundToken | null {
     if (!this.agentAccess.group().enabled) throw new OperationRefusal("agent_access_off");
     const token = hash === null ? null : this.tokens().presented(hash, at);
     const owner = token === null ? null : this.tokenOwner(token.accountId);
-    if (hash === null || token === null || !accessTokenHashesEqual(token.hash, hash) || owner === null || !owner.active) {
-      throw new OperationRefusal("token_not_accepted");
-    }
-    if (owner.setupRequired) throw new OperationRefusal("two_step_setup_required");
-    if (routeClass !== "read" && routeClass !== "draftChange") throw new OperationRefusal("needs_a_person");
-    if (routeClass === "draftChange" && token.kind !== "draft") throw new OperationRefusal("token_read_only");
+    if (hash === null || token === null || !accessTokenHashesEqual(token.hash, hash) || owner === null || !owner.active) return null;
     return { token, owner };
+  }
+
+  /** The part both decisions share after the limits (the order at the top of this file). Answers what it was given. */
+  private tokenAllowed(found: FoundToken, routeClass: GatedClass): FoundToken {
+    if (found.owner.setupRequired) throw new OperationRefusal("two_step_setup_required");
+    if (routeClass !== "read" && routeClass !== "draftChange") throw new OperationRefusal("needs_a_person");
+    if (routeClass === "draftChange" && found.token.kind !== "draft") throw new OperationRefusal("token_read_only");
+    return found;
   }
 
   /** A token's owner, active or not, by the same two-step rule as `sessionAccount`. */
