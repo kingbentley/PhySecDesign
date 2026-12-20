@@ -97,3 +97,14 @@ context:
 From build 2, see `decisions.md`, "Rulings made during the builds". In scope for this build, with tests first:
 
 - The agent-access save (`server/installation/agentAccessStore.ts`, `shared/refusal.ts`) refuses the change from off to on with `agent_access_needs_https` (409, the text in `wording.md`) unless the stored public address passes `isStrictPublicAddress`. Saving the lifetime while already on, and turning off, are not refused. Tests in `server-tests/agent-access-settings.test.ts`.
+
+## Added by rulings during the builds (2026-12-20)
+
+From build 4b, see `decisions.md`, "Rulings made during the builds". In scope for this build, with tests first; the file is `shared/accessTokens.ts` (`accessTokenNameField` and its patterns), the tests beside the name rule's in `server-tests/access-tokens-store.test.ts` or the shared unit tests:
+
+- U+FE0F passes only directly after an emoji (`\p{Extended_Pictographic}` or `\p{Emoji_Presentation}`) or after a keycap's character (a digit, `#` or `*`); anywhere else, and a second one in a row, it is refused.
+- A combining mark (`\p{M}`) directly after a space is refused. Combining marks on letters still pass.
+- U+1D159, U+13441 and U+13442 are refused.
+- Two or more spaces in a row are made one, after the trimming and before the length is counted and the name stored; the name is not refused for them. The list, Activity and every reply then carry the name with single spaces.
+- This closes the rule: no further look-alike is added in this story. Letters of other scripts that look like Latin ones pass (accepted limit 16).
+- The sentence in `wording.md` is unchanged. A name already stored is not changed or refused later.

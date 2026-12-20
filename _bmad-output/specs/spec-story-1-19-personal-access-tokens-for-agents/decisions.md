@@ -243,6 +243,9 @@ Already ruled in the epics and not asked again: CG-01 to CG-07, CG-10, CG-13, CG
 - **Build 4, question 1 (the product owner, 2026-12-20, "Yes to both", on the orchestrator's recommendation):** a token's name is also refused for a mark that looks like a double quote and for a blank character that Unicode does not class as a format character; the sign U+FE0F that emoji need still passes. The sentence in `wording.md` stays. Build 4b changes the rule; the detail is in `stories/4b-tokens-for-administrators.md`.
 - **Build 4, question 2 (the product owner, 2026-12-20, the same answer):** the summaries of the routes for deactivation, the use of a reset link, the use of a recovery code and removal from a project say what happens to access tokens. Build 14 proposes the text, which the product owner approves before it is written.
 - **Build 4, the rest (Claude, accepted on the product owner's instruction, 2026-12-20):** the verdicts are in `stories/4-what-ends-a-token.md`.
+- **Build 4b, question 1 (the product owner, 2026-12-20, "Yes to all", on the orchestrator's recommendation):** the name rule is closed with four more points: U+FE0F passes only directly after an emoji or a keycap's character; a combining mark placed on a space is refused; three more blank characters are refused (U+1D159, U+13441, U+13442); two or more spaces in a row are made one, not refused. Letters of other scripts that look like Latin ones stay allowed: accepted limit 16 below. No further look-alike is added to the rule in this story. Build 5 changes the rule; the detail is in `stories/5-the-gate-accepts-a-token.md`.
+- **Build 4b, question 2 (the product owner, 2026-12-20, the same answer):** the summaries of the routes `accounts` and `accountDetail` say that they answer access tokens. Build 14 proposes the text with the other four, which the product owner approves before it is written.
+- **Build 4b, the rest (Claude, accepted on the product owner's instruction, 2026-12-20):** the verdicts are in `stories/4b-tokens-for-administrators.md`.
 
 ## Limits accepted, to be entered in `accepted-limits.md` when the story is done
 
@@ -261,6 +264,7 @@ Already ruled in the epics and not asked again: CG-01 to CG-07, CG-10, CG-13, CG
 13. A person is not told when a token is made in their name (D-27 (a)).
 14. Behind a sign-in proxy that adds its own bearer header, an open page does not notice that its session ended until it is reloaded (D-8).
 15. A person may make any number of tokens over time; only ten may be active at once. Each costs that person's own password check, and Activity shows every one (build 3, question 2).
+16. A token's name may hold letters of other scripts that look like Latin ones, so two names can still look the same. Refusing them would refuse real names in those languages (build 4b, question 1).
 
 ## Sources (read 2026-12-19)
 
