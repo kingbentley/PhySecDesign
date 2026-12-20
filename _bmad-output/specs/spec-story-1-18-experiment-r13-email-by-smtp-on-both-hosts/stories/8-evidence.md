@@ -74,7 +74,7 @@ Review of 2026-12-19 by the workflow's three layers and, as story 1.17's build 1
 | B4 | The new README paragraph's approval is not recorded | medium | True | patch |
 | E7 | "For any other change, leave it empty" is wrong after a change of service and back, which deletes the password | medium | D-8; `emailStore.ts` | patch: "to change only the encryption or the sender address" |
 | E6 | The paragraph does not say that a refused sign-in stops email | low | The page says so itself | rejected: the paragraph is to be short |
-| B5, R21 | It does not say that the deployment key, and a public https address when email is turned on, are needed | medium | True (`emailStore.ts`, `email_needs_https`); the page refuses with the reason | not added: the product owner approved the paragraph as written, 2026-12-19 |
+| B5, R21 | It does not say that the deployment key, and a public https address when email is turned on, are needed | medium | True (`emailStore.ts`, `email_needs_https`); the page refuses with the reason | not added: the product owner approved the paragraph as written, 2026-12-19 (correction, 2026-12-19: asked again, the product owner ruled that the sentence is added; see the correction below) |
 | B6 | It does not tell of Cloudflare's limits | false | The section's last paragraph does | rejected |
 | B7, R14 | Row 8 lacks the page's line and the drop while securing | medium | True | patch |
 | V6, R16 | Row 11 cites the invite panel's 65 seconds, lacks C2, and does not say that one socket is made up | medium | True | patch |
@@ -130,6 +130,8 @@ By `bmad-build` (BMAD 6.12.4), rendered from the main checkout's `_bmad`. Writte
 
 **Ruled by the product owner, 2026-12-19:** the README paragraph, changed in one place since it was first written into this spec (E7), is approved as written. So it does not say what must be in place first (B5, R21).
 
+**Correction, 2026-12-19:** this ruling was overtaken. Asked again because the product owner's two answers differed, the product owner ruled: "Add the sentence on the https address and deployment key to the README." The paragraph now says "The installation needs an https public address and a deployment key first." (`decisions.md`, build 8's ruling). The two statements above and the one in the orchestrator's verdicts that the paragraph names no prerequisites are the history as it stood.
+
 **Not shown:** `evidence.md`, "What is not shown".
 
 ## Orchestrator's verdicts (2026-12-19; Claude, accepted on the product owner's instruction)
@@ -138,7 +140,7 @@ Checked: the session's report, the whole of `evidence.md`, and the README change
 
 - **Evidence:** accepted. All 19 criteria have a result; criterion 18 rests on the second server run.
 - **The failed server test** (`email-smtp-send.test.ts`, "tls: Later: …", a lost connection of the test's own control call): not a product fault. `control` in `server-tests/smtp-helpers.ts` gets a second try where repeating is safe, as story 1.17's helper has, with the fixes of the whole-story review and before the pull request.
-- **The README paragraph** "Setting it up on the Settings page" and the question of a sentence on what must be in place first: visible wording, put to the product owner. Row 4 of `evidence.md` calls the paragraph approved; that holds only once the product owner has answered.
+- **The README paragraph** "Setting it up on the Settings page" and the question of a sentence on what must be in place first: visible wording, put to the product owner. Row 4 of `evidence.md` calls the paragraph approved; that holds only once the product owner has answered. (Answered 2026-12-19: add the sentence; see the correction under "Ruled by the product owner" above.)
 - **CI:** the step "Self-hosted email check" and the browser jobs with `openssl` are unseen until the pull request exists; read then.
 - **Rejected findings** B6, E6 and B13: accepted as rejected.
 - **The closing lines** for `deferred-work.md`, `accepted-limits.md` and the architecture are entered when the story is done, not before.

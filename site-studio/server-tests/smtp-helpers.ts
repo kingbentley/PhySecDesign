@@ -28,10 +28,18 @@ export interface Received {
   data: string;
 }
 
+/**
+ * Every call but `release` is safe to repeat, so a lost connection, also one lost while the reply is read, is
+ * tried once more. A second `release` is not: after a `more` rule it writes the text twice, and where the next
+ * step is held too it could let that step go early. A second `listener` may leave a spare one, stopped at the end.
+ */
 export async function control<T>(path: string, body?: unknown): Promise<T> {
-  const response = await fetch(`${env.SMTP_STAND_IN.control}/control/${path}`, body === undefined ? {} : { method: "POST", body: JSON.stringify(body) });
-  const text = await response.text();
-  if (response.status !== 200) throw new Error(`The mail server's control answered ${response.status}.`);
+  const ask = async () => {
+    const response = await fetch(`${env.SMTP_STAND_IN.control}/control/${path}`, body === undefined ? {} : { method: "POST", body: JSON.stringify(body) });
+    return { status: response.status, text: await response.text() };
+  };
+  const { status, text } = await (path === "release" ? ask() : ask().catch(ask));
+  if (status !== 200) throw new Error(`The mail server's control answered ${status}.`);
   return JSON.parse(text) as T;
 }
 

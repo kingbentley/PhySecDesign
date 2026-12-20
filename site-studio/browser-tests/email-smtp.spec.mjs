@@ -435,6 +435,38 @@ test("Another host with a saved password (D-8): another server, port or user nam
   await expect(passwordState(page)).toBeVisible();
 });
 
+test("Another encryption on the usual port (D-8): choosing STARTTLS moves port 465 to 587 and asks for the password; choosing From the start again brings 465 and the saved password back; on port 465 typed back, STARTTLS is saved without the password", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  // Saved through the API, which connects to nothing; no test message is sent, since nothing may connect to port 465.
+  const saved = await turnOn(origin, testInfo, { port: 465, encryption: "tls", label: "usual" });
+  await openSettings(page, testInfo);
+  const saves = watchPosts(page, EMAIL_SAVE);
+  await expect(portField(page)).toHaveValue("465");
+  await expect(line(page, KEEP_HINT)).toBeVisible();
+
+  await encryptionField(page).selectOption("starttls");
+  await expect(portField(page)).toHaveValue("587");
+  await expect(line(page, KEEP_HINT)).toHaveCount(0);
+  await saveButton(page).click();
+  await showsError(page, passwordField(page), PASSWORD_NEEDED);
+  expect(saves, "nothing sent").toEqual([]);
+
+  await encryptionField(page).selectOption("tls");
+  await expect(portField(page)).toHaveValue("465");
+  await expect(line(page, KEEP_HINT)).toBeVisible();
+  await expect(line(page, PASSWORD_NEEDED)).toHaveCount(0);
+
+  await encryptionField(page).selectOption("starttls");
+  await portField(page).fill(String(saved.port));
+  await expect(line(page, KEEP_HINT)).toBeVisible();
+  expect(saves, "nothing sent").toEqual([]);
+  await saveButton(page).click();
+  await expect(statusOf(page)).toHaveText("Saved. Encryption changed from From the start to STARTTLS.");
+  expect(saves).toHaveLength(1);
+  expect("password" in saves[0], "a password was sent").toBe(false);
+  await expect(passwordState(page)).toBeVisible();
+});
+
 test("Fields out of bounds: each shows its line, focus goes to the first and nothing is sent; a password that is the user name, too short or missing has its own line; a refusal by the server names the same lines", async ({ page }, testInfo) => {
   await openSettings(page, testInfo);
   const saves = watchPosts(page, EMAIL_SAVE);

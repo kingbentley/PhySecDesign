@@ -1,6 +1,6 @@
 // Certificates for the throwaway mail server of the server and browser tests (story 1.18, builds 1b and 6;
-// D-17), made with `openssl` for one run only, in a temporary folder that is deleted afterwards. Nothing here is
-// kept in the repository.
+// D-17), made with `openssl` for one run only, in a temporary folder that is deleted afterwards, unless the
+// process is killed by a signal, which leaves it behind. Nothing here is kept in the repository.
 //
 // - "good" names `localhost`, `127.0.0.1` and `::1`; "other" names another host. Both come from the authority
 //   the runtime is told to trust (`NODE_EXTRA_CA_CERTS`, vitest.config.mjs and browser-tests/serve.mjs). "untrusted" names the same as

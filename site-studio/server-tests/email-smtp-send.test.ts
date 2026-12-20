@@ -238,7 +238,14 @@ const never = new Promise<never>(() => {});
 const nothingSent = (form: Form): Case[] => [
   { what: "nothing listening", make: (world) => through(world, 1), outcome: "not_reached", later: true },
   { what: "an untrusted certificate", make: async (world) => through(world, await listen(form, {}, "untrusted")), outcome: "secure_failed", later: false },
-  ...(form === "starttls" ? [{ what: "no STARTTLS", make: onRules({ ehlo: { reply: "250 mail.test\r\n" } }), outcome: "no_secure", later: false }] : []),
+  ...(form === "starttls"
+    ? [
+        { what: "no STARTTLS", make: onRules({ ehlo: { reply: "250 mail.test\r\n" } }), outcome: "no_secure", later: false },
+        { what: "454 to STARTTLS", make: onRules({ starttls: { reply: "454 later\r\n" } }), outcome: "no_secure", later: true },
+        { what: "421 to STARTTLS", make: onRules({ starttls: { reply: "421 closing\r\n" } }), outcome: "no_secure", later: true },
+        { what: "554 to STARTTLS", make: onRules({ starttls: { reply: "554 no\r\n" } }), outcome: "no_secure", later: false },
+      ]
+    : []),
   { what: "no sign-in offered", make: onRules({ ehloSecure: { reply: "250 mail.test\r\n" } }), outcome: "sign_in_not_offered", later: false },
   { what: "no SMTP", make: onRules({ mail: { reply: "hello\r\n" } }), outcome: "not_smtp", later: false },
   { what: "dropped while securing", make: onRules({ secured: { close: true } }), outcome: "connection_lost", step: "secure", later: true },
@@ -510,7 +517,7 @@ describe("Later and never (criterion 18)", LIMIT, () => {
     return made;
   }
 
-  it.each(FORMS)("%s: Later: 421, 451, nothing listening, silent before the message: three tries, each with a new secret, counted once", async (form) => {
+  it.each(FORMS)("%s: Later: 421, 451, nothing listening, silent before the message, with STARTTLS also a 4xx to it: three tries, each with a new secret, counted once", async (form) => {
     const world = await smtpWorld("later", form);
     const made = await linksMade(world);
     const cases: [string, (world: SmtpWorld) => Promise<unknown>][] = [
@@ -519,6 +526,7 @@ describe("Later and never (criterion 18)", LIMIT, () => {
       ["nothing listening", (one) => through(one, 1)],
       ["silent", async (one) => (await shortened(one, 30_000, 1_500), await setRules(one.port, { data: { hang: true } }))],
     ];
+    if (form === "starttls") cases.push(["454 to STARTTLS", onRules({ starttls: { reply: "454 later\r\n" } })], ["421 to STARTTLS", onRules({ starttls: { reply: "421 closing\r\n" } })]);
     for (const [what, make] of cases) {
       const person = await personOf(world);
       const counted = await resetsCounted(world);
@@ -582,13 +590,39 @@ describe("Later and never (criterion 18)", LIMIT, () => {
     await finished(world);
   });
 
-  it.each(FORMS)("%s: Never: 503, 550, a bad certificate: one try", async (form) => {
+  it("starttls: 454, then 421 to STARTTLS: nothing but EHLO and STARTTLS is sent and email stays working; then the message arrives and its link works", async () => {
+    const world = await smtpWorld("starttls-later", "starttls");
+    const made = await linksMade(world);
+    const tess = await personOf(world);
+    const before = (await sessionsOf(world.port)).length;
+    await asked(world, tess.email);
+    for (const [tries, reply, wait] of [[1, "454 later", 30 * SECOND], [2, "421 closing", 2 * MINUTE]] as const) {
+      await setRules(world.port, { starttls: { reply: `${reply}\r\n` } });
+      await next(world);
+      expect([await dueIn(world), made.length, await links(world)], reply).toEqual([wait, tries, []]);
+      expect([(await group(world)).working, await failureOf(world)], reply).toEqual([true, { outcome: "no_secure" }]);
+      const refused = (await sessionsOf(world.port)).slice(before);
+      expect(refused.length, reply).toBe(tries);
+      expect(refused.every(({ plain, secure }) => plain === "EHLO client.invalid\r\nSTARTTLS\r\n" && secure === ""), `${reply}: nothing else was sent`).toBe(true);
+    }
+    expect(await receivedBy(tess.email)).toHaveLength(0);
+
+    await setRules(world.port, {});
+    await next(world);
+    const secrets = await secretsTo(tess);
+    expect([secrets.length, new Set(made).size, await useLink(world, secrets[0]!)]).toEqual([1, 3, "works"]);
+    expect([await confirmations(world), await failureOf(world)]).toEqual([[true], null]);
+    await finished(world);
+  });
+
+  it.each(FORMS)("%s: Never: 503, 550, a bad certificate, with STARTTLS also a 5xx to it: one try", async (form) => {
     const world = await smtpWorld("never", form);
     const made = await linksMade(world);
     for (const [what, make] of [
       ["503", onRules({ mail: { reply: "503 no\r\n" } })],
       ["550", onRules({ rcpt: { reply: "550 no\r\n" } })],
       ["another name's certificate", async (one: SmtpWorld) => through(one, await listen(form, {}, "other"))],
+      ...(form === "starttls" ? ([["554 to STARTTLS", onRules({ starttls: { reply: "554 no\r\n" } })]] as const) : []),
     ] as const) {
       const person = await personOf(world);
       made.length = 0;

@@ -19,7 +19,6 @@ export type EmailService = (typeof EMAIL_SERVICES)[number];
 
 /** What an administrator chooses: no email, or a service. */
 export const EMAIL_SERVICE_CHOICES = ["off", ...EMAIL_SERVICES] as const;
-export type EmailServiceChoice = (typeof EMAIL_SERVICE_CHOICES)[number];
 
 /** A service as stored: a choice, or `unknown` for one this version does not know (story 1.18, D-14), which nobody can choose. */
 export const STORED_EMAIL_SERVICES = [...EMAIL_SERVICE_CHOICES, "unknown"] as const;
