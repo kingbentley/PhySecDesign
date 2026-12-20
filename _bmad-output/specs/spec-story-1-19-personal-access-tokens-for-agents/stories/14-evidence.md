@@ -1,0 +1,66 @@
+---
+title: 'Story 1.19, spec 14: Evidence'
+type: 'feature'
+created: '2026-12-19'
+status: 'draft'
+route: 'dispatch'
+baseline_commit: '2eb16e5'
+story_key: '1-19-personal-access-tokens-for-agents'
+context:
+  - '{project-root}/_bmad-output/specs/spec-story-1-19-personal-access-tokens-for-agents/SPEC.md'
+  - '{project-root}/_bmad-output/specs/spec-story-1-19-personal-access-tokens-for-agents/decisions.md'
+  - '{project-root}/_bmad-output/specs/spec-story-1-19-personal-access-tokens-for-agents/acceptance-trace.md'
+  - '{project-root}/_bmad-output/specs/spec-story-1-19-personal-access-tokens-for-agents/brownfield.md'
+  - '{project-root}/_bmad-output/specs/spec-story-1-19-personal-access-tokens-for-agents/wording.md'
+---
+
+> **Touches no product code, secret or access rule. Build with an Opus implementer (D-1). Owns criteria 52, 56.**
+> **Draft: not ready for `bmad-build` until D-25 is ruled.** After: all.
+
+## Intent
+
+**Problem:** The story's proof is spread over fourteen builds.
+
+**Approach:** `evidence.md` in this folder, as story 1.18's, and the documents. Reads and runs; changes no code.
+
+## Boundaries & Constraints
+
+**Rules of the story (every build):**
+- No token, token secret, password, key or cookie value in any file, log, test name, failure output, commit or message. Tests generate their values and compare them with `includes`, never with a matcher that prints them.
+- A token is stored only as its SHA-256 hash, never in clear, and never sent to the installation object.
+- Any screen: theme tokens and shared classes and components (standing rules 16 and 17, `site-studio/AGENTS.md`). Shared components carry generic mechanics only and hold no business state; the page owns content, values, errors, busy and focus.
+- No Wrangler or Cloudflare call without the product owner's go-ahead.
+- Targeted local checks only, never the whole browser suite.
+- An `opus` implementer; review subagents on `opus` at medium effort (the product owner's explicit instruction, D-1). The report says which model and effort each review ran on.
+- Commit hooks are never skipped. In repository files write "the product owner", never a name.
+
+**Always:**
+- One row for each of the 57 criteria: the test as it is named today, the command, the result; criteria 40 and 49 say why they have none here. What is not shown is said.
+- Each row marked Taken in `deferred-intake.md`, with its test. Each "dated line", as it was written to `deferred-work.md` at the freeze, checked against what was built.
+- The README's section (`wording.md`).
+- The proposed text for `accepted-limits.md`, in `evidence.md`, for the orchestrator.
+
+**Ask First:** anything `SPEC.md` lists under Ask First, and:
+- A missing test: it goes back to its build's owner, not into this one.
+
+**Never:**
+- Mark a criterion shown by a test that was not run on this commit or the one named.
+
+## I/O & Edge-Case Matrix
+
+| Scenario | Input / State | Expected |
+|---|---|---|
+| Each criterion | its test or record | named, run, result |
+| Criterion 52 | the object's operations | none is on a restore path, as 1.15's D-16 |
+
+## Files in scope
+
+New `evidence.md` here; `acceptance-trace.md` (a Result column); `site-studio/README.md`.
+
+## Tasks & Acceptance
+
+- [ ] Tests first, from the matrix, run failing.
+- [ ] The work above.
+- [ ] Checks: `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`, `npm run smoke:selfhost`, and the browser files of builds 9 to 12 in both projects. The whole browser suite's result is CI's.
+
+**Done:** 57 rows with results; nothing unexplained. Each change to an earlier test is listed in the build record with its reason.

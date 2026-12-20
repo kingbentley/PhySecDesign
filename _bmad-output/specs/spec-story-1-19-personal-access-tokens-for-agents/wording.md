@@ -1,0 +1,168 @@
+# Story 1.19: wording (draft for approval, D-25)
+
+Every new or changed visible line. ‹…› is a filled-in value. Dates are written as the page already writes them ("6 December 2026, 14:05"). A builder adds no other text; anything missing is raised.
+
+## My account, Access tokens (build 10)
+
+| Where | Text |
+|---|---|
+| Heading | Access tokens |
+| Lead | A token lets an AI agent or another program act for you. It can never do more than you can, and you can revoke it at any time. |
+| Agent access off | Agent access is turned off for this installation. |
+| No tokens | You have no access tokens. |
+| Button | Create token |
+| Ten active | You have 10 active tokens, the most allowed. Revoke one to create another. |
+| Could not be read | Access tokens could not be loaded. Check the connection and try again. (with "Try again") |
+| List, name for assistive technology | Your access tokens |
+| Columns | Name, Kind, Projects, Expires, Created, Last used, State |
+| Kind | Read only; Read and draft |
+| Projects | All of my projects; the chosen projects' names; None left |
+| Last used, never | Never |
+| State chips | Active; Expires soon; Expired; Revoked |
+| Under Revoked, unless the owner did it | Activity's ‹reason› (below), so the owner sees why an agent stopped |
+| Under Expired, or an expiry that was moved, after a lower maximum | The longest lifetime was lowered. |
+| Button in a row | Revoke (read as "Revoke ‹name›") |
+| Revoke, question | Revoke "‹name›"? |
+| Revoke, text | It stops working at once and cannot be turned on again. What it has done stays. |
+| Revoke, buttons | Revoke token; Keep it |
+| Done | "‹name›" was revoked. |
+| Not known | Not known whether the token was revoked: there was no answer. The list was read again. |
+| Beside "Sign out everywhere else", and beside the password change | Your access tokens keep working. Revoke any you do not recognise under Access tokens. |
+
+"Expires soon" is shown in the last 7 days.
+
+## Create token (build 10)
+
+| Where | Text |
+|---|---|
+| Heading | Create token |
+| Name label; hint | Name; For example "Claude on my laptop". It is shown beside everything the token does. |
+| Name not valid | Enter a name of 1 to 80 characters. |
+| Kind label | What it may do |
+| Read only | Read only. It can look at your projects and change nothing. |
+| Read and draft | Read and draft. It can also prepare changes in projects where you are an Editor. |
+| Under both | Approving, issuing, closing out and recording results always need a person. |
+| Projects label | Projects |
+| Choices | All of my projects; Chosen projects |
+| Hint for all | Includes projects you join later, and leaves out those you leave. |
+| Hint for chosen | If you are removed from a project, the token loses it for good. |
+| For an administrator | Tokens reach only projects you are a member of, even though you are an administrator. |
+| Member of none | You are not a member of any project yet. |
+| None chosen | Choose at least one project. |
+| More than 200 chosen | Choose at most 200 projects. |
+| Expires label; hint | Expires after this many days; At most ‹max› days. It would expire on ‹date and time›. |
+| Days not valid (page and server) | Enter a whole number of days from 1 to ‹max›. |
+| Password label; hint (D-2 (a)) | Your current password; A token keeps working after you sign out, so we check that it is you. |
+| Buttons | Create token; Cancel. While sending: Creating… |
+| No answer | Not known whether the token was created: there was no answer. Look in the list. If it is there, revoke it and create another. |
+
+## The new token (build 10)
+
+| Where | Text |
+|---|---|
+| Heading | "‹name›" is ready |
+| Token label | Access token |
+| Notice | You will not see this token again. Copy it now and give it only to the agent it is for. Anyone who has it can use it. |
+| Copy; copied; could not copy | Copy token; Copied.; Could not copy. Select the token and copy it yourself. |
+| Address label | API address |
+| Second address label, once `/mcp` exists (D-20) | MCP endpoint address |
+| Copy beside an address | Copy address |
+| Button | Done |
+| Closing before it was copied, question | Close without copying the token? |
+| Text | You will not see it again. You would have to revoke it and create another. |
+| Buttons | Go back; Close anyway |
+
+## Settings, Agent access (build 11)
+
+| Where | Text |
+|---|---|
+| Group heading | Agent access |
+| Switch label | Let people create access tokens for AI agents |
+| Choices | On; Off |
+| Line under it | Agents act for the person who made the token and can never do more than that person. On a private network, only agents running inside it can connect. |
+| Lifetime label; hint | Longest lifetime of a token, in days; From 1 to 365. |
+| Lifetime not valid | Enter a whole number of days from 1 to 365. |
+| Address labels | API address; MCP endpoint address (as above) |
+| Turn off, question; text | Turn off agent access?; Every token stops working at once. Tokens are kept: turning it on again brings back those that have not expired or been revoked. |
+| Turn off, buttons | Turn off agent access; Keep it on |
+| Lower, question; text | Shorten the longest lifetime to ‹n days›?; Tokens that would last longer are shortened, counted from the day they were made. Those already older stop working now. Raising it again does not bring back the time. |
+| Lower, buttons | Shorten it; Keep ‹n days› |
+| Added to the saved line | ‹n› tokens now expire sooner. / 1 token now expires sooner. ‹n› tokens expired. / 1 token expired. |
+
+Change sentences:
+
+| Setting | Page | Activity, Detail |
+|---|---|---|
+| On or off | Agent access changed from ‹On/Off› to ‹On/Off›. | Agent access: from ‹On/Off› to ‹On/Off›. |
+| Lifetime | Longest lifetime changed from ‹n days› to ‹n days›. | Longest token lifetime: from ‹n days› to ‹n days›. |
+
+## Administration (build 12)
+
+| Where | Text |
+|---|---|
+| Users table, new column | Active tokens |
+| A user's detail, section heading | Access tokens |
+| No tokens | They have no access tokens. |
+| Line while agent access is off | Agent access is off, so none of these work now. |
+| Columns, chips, Revoke | as in My account; "All of their projects" in place of "All of my projects" |
+| Revoke, question; buttons | Revoke "‹name›"?; Revoke token, Keep it |
+| Revoke, text | It stops working at once and cannot be turned on again. They are not told. |
+| Done | "‹name›" was revoked. |
+| Not known | the detail's existing line and "Read again" |
+| Deactivate, text (a sentence is added after "…every session they have ends now,") | They can no longer sign in, every session they have ends now, their access tokens are revoked for good, and invitations they sent stop working. Their name stays on everything they did. You can reactivate them later. |
+| "Sign out everywhere", text (added at the end) | Their access tokens keep working; revoke them under Access tokens. |
+| Reset page, after a reset (replaces) | Your password was changed, every session of this account has ended and its access tokens were revoked. Sign in with your new password. |
+| Recovery page, after a recovery (replaces) | Your password was changed, two-step verification was turned off, every session of this account has ended and its access tokens were revoked. Sign in with your new password. |
+| Members page, line about administrators (replaces) | Administrators open every project as an Editor, member or not. A role given to an administrator here decides what their access tokens may do in this project, and applies to them if they become a standard user. |
+
+## Activity (build 9)
+
+| Where | Text |
+|---|---|
+| Kind group | Access tokens |
+| Filter | Agent actions only |
+| Who, for an agent's action | ‹name› via agent ‹token's name› |
+| Who, for an expiry | This installation |
+| Created: What; Detail | Access token created; "‹token›", ‹Read only/Read and draft›. Projects: ‹all of their projects/names›. Expires ‹date and time›. |
+| Revoked: What; Detail | Access token revoked; Account: ‹name (email)›. "‹token›". ‹reason› |
+| ‹reason›, by the owner | (nothing) |
+| ‹reason›, by an administrator | Revoked by an administrator. |
+| ‹reason›, deactivation | The account was deactivated. |
+| ‹reason›, reset link | A password reset link was used. |
+| ‹reason›, recovery code | An administrator recovery code was used. |
+| Expired: What; Detail | Access token expired; Account: ‹name (email)›. "‹token›". It expired on ‹date and time›. |
+| Expired by a lower maximum | the same, then: The longest lifetime was lowered. |
+| Expires sooner: What; Detail | Access token expires sooner; Account: ‹name (email)›. "‹token›". From ‹date and time› to ‹date and time›. The longest lifetime was lowered. |
+
+## Refusals an agent or a page receives (`shared/refusal.ts`)
+
+| Code | Status | Message | Build |
+|---|---|---|---|
+| `token_in_address` | 400 | An access token was sent in the address. Send it in the Authorization header only, and revoke this one: addresses may be kept in logs. | 5 |
+| `session_and_token` | 400 | This request carries both a signed-in session and an access token. Send only one of them. | 5 |
+| `agent_access_off` | 403 | Agent access is off on this installation. An administrator can turn it on in Settings. | 3 |
+| `token_not_accepted` | 401 | This access token is not accepted. | 5 |
+| `needs_a_person` | 403 | This needs a person. The token's owner can do it in Site Survey Design. | 5 |
+| `token_read_only` | 403 | This access token can only read. Nothing was changed. | 5 |
+| `too_many_requests` | 429 | Too many requests with access tokens. Wait before trying again. | 7 |
+| `operation_from_future` | 400 | Operation identifier from the future: the time in operationId is more than 5 minutes ahead of this server's clock. Nothing was changed. | 8 |
+| `operation_expired` | 400 | Operation identifier expired: the time in operationId is more than 24 hours old. Nothing was changed. | 8 |
+| `operation_reused` | 409 | Operation identifier reused: this operationId was already used for a different request. Nothing was changed. | 8 |
+| `two_step_setup_required` (exists, unchanged; D-4) | 403 | Set up two-step verification to continue. An administrator requires it for your account. | 5 |
+| `token_limit` | 409 | You have 10 active tokens, the most allowed. Revoke one first. No token was created. | 3 |
+| `token_expiry` | 400 | Enter a whole number of days from 1 to ‹max›. No token was created. | 3 |
+| `access_token_not_found` | 404 | There is no such access token. | 3 |
+
+## Route summaries (`shared/routes.ts`)
+
+| Route | Summary | Build |
+|---|---|---|
+| `settingsAgentAccess` | Turns agent access on or off and sets the longest lifetime of a token; a lower one shortens existing tokens, counted from creation. | 2, 4 |
+| `accessTokens` | The signed-in account's access tokens, whether agent access is on, the longest lifetime, the addresses to give to an agent and the projects a token may be limited to. Never a token. | 3 |
+| `accessTokenCreate` | Creates an access token for the signed-in account; the only reply that holds it. | 3 |
+| `accessTokenRevoke` | Revokes one of the signed-in account's access tokens. | 3 |
+| `accountTokenRevoke` | Revokes an access token of the named account. | 4b |
+
+## README (build 14)
+
+Not shown in the app. A short section, "Access tokens", says: how to turn agent access on, that a token goes in the `Authorization: Bearer` header only, that a sign-in proxy must not send its own bearer header on, the form of `operationId`, the limits, the refusal codes, and the `TRUSTED_PROXIES` value for a self-hosted server, with the warning that it must name proxies only.
