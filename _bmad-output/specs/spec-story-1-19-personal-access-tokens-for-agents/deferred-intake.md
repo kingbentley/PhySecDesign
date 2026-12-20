@@ -1,6 +1,6 @@
-# Story 1.19: deferred intake (draft, 2026-12-19)
+# Story 1.19: deferred intake (frozen 2026-12-19)
 
-`deferred-work.md` (DW) and `accepted-limits.md` (AL) at `2eb16e5` were searched for "1.19", "1-19" and "token". Line numbers are those files' today; some entries name older row numbers of each other. The lines under "Dated lines" are written to `deferred-work.md` when the decisions are ruled, not before.
+`deferred-work.md` (DW) and `accepted-limits.md` (AL) at `2eb16e5` were searched for "1.19", "1-19" and "token". Line numbers are those files' today; some entries name older row numbers of each other. At the freeze, lines 1 to 7 and 9 below were written to `deferred-work.md` under "Deferred from: story 1.19 spec (2026-12-19)", and an update under each entry that names this story; line numbers here are from before that. Line 8 waits until the story is done.
 
 ## Rows that name story 1.19
 
@@ -20,7 +20,7 @@
 | DW 1522; AL 498 (1.17's limit 10) | `settingsEmail`, `settingsEmailTest`, `invitationEmail` refuse every token; `passwordForgot` ignores one | **Taken**: build 6 |
 | DW 1587 | Keep the agent's mark on emailed notices when a token can issue a reset link | **Nothing to take** (D-23): `accountResetLink` is administrator only and refuses every token. Close it |
 | DW 1701 (1.18's intake line 4) | `settingsEmail` also carries an SMTP password and stays refused | **Taken**: build 6; the test sends no password |
-| DW 181–186; AL 151 | The client's address self-hosted | **Taken in part**: build 1 (D-11), if ruled (a). Stories 2.21 and 2.22 fill the list |
+| DW 181–186; AL 151 | The client's address self-hosted | **Taken in part**: build 1 (D-11). Stories 2.21 and 2.22 fill the list |
 | AL 411 | The shape of `via` | **Taken**: build 5 (D-15) |
 | AL 437 | 1.9's hardening | As DW 903 |
 
@@ -35,7 +35,7 @@
 ## Dated lines
 
 1. Story 2.1: "Uses story 1.19's `TokenOperations` in the project's store, in the same step as each change; rules whether a session must send `operationId`; deletes nothing of tokens. Its first draft-change routes are the first an agent can use."
-2. Epic 11 (stories 11.2, 11.3): "`/mcp` calls `admitToken` once for each API call inside a tool call, so the limits and the two-step rule hold; once a route is declared at `/mcp`, My account and Settings show its address by themselves (story 1.19, D-20). CORS for token requests (AD-22) is not built."
+2. Epic 11 (stories 11.2, 11.3): "`/mcp` calls `admitToken` once for each API call inside a tool call, so the limits and the two-step rule hold; once a route is declared at `/mcp`, My account and Settings show its address by themselves (story 1.19, D-20). CORS for token requests (AD-22) is not built. A connector's token (story 11.7) is made without story 1.19's password question, on which the ruling not to tell the owner rests (D-2, D-27): story 11.7's spec puts that to the product owner again."
 3. Stories 4.10, 4.11 and 9.3: "The router refuses every reviewer-link and update-secret request today, so a token is refused too. The story that opens the class must refuse a token first and test it (CG-22)."
 4. Story 8.7: "Recovering the whole installation calls story 1.19's function that ends tokens, for all of them, and they stay listed as revoked (CG-25, criterion 40 of story 1.19)."
 5. Epic 8: "`access_tokens`, `access_token_projects` and `agent_access` are part of the installation's backup; hashes only."

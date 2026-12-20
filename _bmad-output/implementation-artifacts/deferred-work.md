@@ -184,6 +184,7 @@ Three independent reviews of the story 1.3 spec (`review-adversarial.md` finding
   update (2026-11-26, story 1.6 spec, split of specs 2 and 4, deferred-intake.md row 3): spec 2 is now spec 2a (session limits, use and details): the canonical address is stored there.
   update (2026-12-09, story 1.14 spec, frozen, deferred-intake.md row I13): taken in part by spec 2, D-4 and D-5 ruled (a) by Kevin, 2026-12-09: the unknown network address groups failed sign-ins like any other key and shows as "Network address not known", and D-4's installation cap bounds a client that changes its header; a trustworthy client address self-hosted stays with stories 2.21 and 2.22. Owners 1.17 and 1.19 keep theirs.
   update (2026-12-10, story 1.14 built; story 1.14 whole-story review #6, Claude, accepted on Kevin's instruction): built as taken by spec 2 (`0651db5`): a failure without a readable client address is grouped under `unknown`, its Who reads "Network address not known", and D-4's installation cap bounds a client that changes its header; tested by `server-tests/activity-signin.test.ts` "Unknown network address (I13)". Story 1.14's part is closed; stories 2.21, 2.22, 1.17 and 1.19 keep theirs, so the entry stays open.
+  update (2026-12-19, story 1.19 spec, frozen; D-11, the product owner's): story 1.19's part is taken by its build 1: self-hosted, the address comes from the connection, and from `X-Forwarded-For` only behind a proxy listed in `TRUSTED_PROXIES`; `CF-Connecting-IP` is no longer believed there. Stories 2.21 and 2.22 fill the list. The entry stays open for them.
 
 - source_spec: `_bmad-output/specs/spec-story-1-3-sign-in-and-sign-out/SPEC.md` (CAP-3, CAP-10, D-1)
   summary: Installations on one host name with different ports are not cookie-isolated (E-3): browsers send every cookie for the host to every port, so one installation (or any service on another port) receives, and can set, another's `__Host-` session cookie, a login CSRF that the origin rule does not see. D-1's identifier separates cookie names only. Proposal: state in CAP-3 and CAP-10 that isolation needs separate host names, rename the two-port test to what it proves, and put the rule in the self-hosting notes.
@@ -851,6 +852,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: story 1.19.
   update (2026-12-02, pull request 19 review round 1, Codacy's "unnecessary conditional" on the three expressions): the helper now exists. `viaText` in `shared/actor.ts` answers null for a person and the JSON text otherwise, with a parameter typed wider than today's `via`, and all three stores write through it; `server-tests/gate-input-and-via.test.ts` passes it a non-null via directly. What remains for story 1.19: widen `via` in `actorSchema`, and test a non-null `via` written through a store.
   Status: open, narrowed; owner story 1.19.
+  update (2026-12-19, story 1.19 spec, frozen; Claude, accepted on the product owner's instruction): taken by story 1.19 build 5: `via` becomes null or the token's id and name, with a test through a store.
 
 ## Deferred from: story 1.8 spec 5 (2026-12-02)
 
@@ -867,6 +869,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   evidence: `server/api/router.ts` `requestContext` gives cookies to every route that gets the session cookie, gated classes included; in `server/api/handlers.ts` `context.cookies` is read by `recordUse` (through `recordRouteUse` and `sessionUse`), the pending-cookie helpers and the public handlers (`session`, `signIn`, `secondStep`, `signOut`, `acceptInvite`). Spec 6's note said no gated handler reads it; `sessionUse` does, through `recordUse`, for the use it records. Spec 7 changes no server rule, so nothing is removed here.
   owner: story 1.19 (tokens add a caller kind to the gate's input and the handler context), or sooner any story that changes `requestContext`.
   Status: open, deferred.
+  update (2026-12-19, story 1.19 spec, frozen; Claude, accepted on the product owner's instruction): taken by story 1.19 build 5: a token request passes no cookies on.
 
 ## Deferred from: story 1.9 spec rulings (2026-12-02)
 
@@ -905,6 +908,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   Status: open, deferred (2026-12-03).
   update (2026-12-03, story 1.10 spec, rulings applied, deferred-intake.md rows A3 and A9; D-4, Claude, accepted on Kevin's instruction): (b) taken by story 1.10 spec 1: the accounts read and its live invitations are each capped at 2,000 rows in a stable SQL order, each list saying when more exist (`accountsTruncated`, `invitationsTruncated`), and a new `accountDetail` read opens any account by id. (a), (c) and (d) unchanged with their owners: the new invitations list reads by expiry and cancellation, not by inviter.
   update (2026-12-04, story 1.10 spec 1, built; recorded by the whole-story review, finding 5): (b) built and closed: each list is capped at 2,000 rows in SQL order and says when more exist; `server-tests/account-users-read.test.ts` "keeps the first 2,000 accounts by name and email …" and "keeps the first 2,000 live invitations by email …"; on the page, `browser-tests/administration.spec.mjs` "Columns, edge: … each list cut at the cap says so". (a), (c) and (d) stay open with their owners.
+  update (2026-12-19, story 1.19 spec, frozen; Claude, accepted on the product owner's instruction): (d) has nothing to take: creating a token needs a session and deactivation revokes them all, so an inactive account holds no live token; story 1.19 build 4 tests it. (a) and (c) are not taken: tokens do not make them matter. Their owner is Epic 8.
 
 - source_spec: `_bmad-output/implementation-artifacts/spec-1-9-demotion-cancels-invitations.md` (review finding 1; Kevin approved the proposal on 2026-12-03, merged into `story/1.9`)
   summary: With a demotion cancelling the invitations the account sent, D-10's invite panel that stays open after a demotion to show a just-made link (review finding E12, "the invitation is live") now shows a link that answers `invitation_unusable`; the panel should close, or say the link was cancelled, and `browser-tests/account-state.spec.mjs` "Demoted with link shown" (which still passes, as it never follows the link) should pin the new behaviour. Needs a page change and possibly wording, both outside the proposal.
@@ -933,6 +937,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: story 1.19.
   Status: open, deferred (2026-12-03).
   update (2026-12-04, story 1.11 spec, frozen, deferred-intake.md row R23; D-26): story 1.11 adds five more administrator-only routes for story 1.19 to test with tokens: `accountResetLink`, `accountResetLinkCancel`, `invitationCancel`, `accountTwoStepReset`, `accountTwoStepRequire` (see the story 1.11 entry below). Owner: story 1.19.
+  update (2026-12-19, story 1.19 spec, frozen; Claude, accepted on the product owner's instruction): taken by story 1.19 build 6, which calls every gated route with both kinds of token, an administrator's on their own account included.
 
 ## Deferred from: story 1.10 whole-story review, 2026-12-04
 
@@ -1005,6 +1010,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.11's new administrator-only routes `accountResetLink`, `accountResetLinkCancel`, `invitationCancel`, `accountTwoStepReset` and `accountTwoStepRequire` are untested with tokens (none exists yet). Story 1.19 tests each refusing an administrator's token as standing rule 2 and its class require, and decides whether a token of an account that is required to set up two-step and has not (story 1.11's set-up-only state, D-16, decided in the gate for sessions) is refused too.
   owner: story 1.19.
   Status: open, deferred (2026-12-04; D-26 ruled Claude, accepted on Kevin's instruction).
+  update (2026-12-19, story 1.19 spec, frozen; Claude, accepted on the product owner's instruction): taken by story 1.19 builds 5 and 6; a token of an account owing two-step set-up is refused `two_step_setup_required` (D-4).
 
 - source_spec: `_bmad-output/specs/spec-story-1-11-administration-reset-links-and-two-step-control/decisions.md` (D-28; limit 13)
   summary: Story 1.11 refuses an administrator's reset link and two-step reset on their own account (`account_is_yours`). An administrator who has lost their authenticator and recovery codes while still signed in therefore needs another administrator; the only administrator needs story 1.13's recovery command, which resets the account's two-step verification (CA-29). Story 1.13 confirms its recovery covers this case.
@@ -1075,6 +1081,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.12 adds the administrator-only read `allProjects` (GET `/api/v1/projects/all`), untested with tokens. Story 1.19 shows it refuses every token, an administrator's included (standing rule 2). Story 1.19 also rewords the members page's line about administrators ("Administrators open every project as an Editor, member or not. A role given to an administrator here applies if they become a standard user."), since an administrator's stored role then decides what their read-and-draft token may change in that project (CG-10), and reconsiders the default role (Viewer for everyone, D-6, as Kevin accepted with D-9 on 2026-12-06) for an administrator added in Add a member.
   owner: story 1.19.
   Status: open, deferred (2026-12-06; D-16 ruled Claude, accepted on Kevin's instruction; D-9 ruled by Kevin).
+  update (2026-12-19, story 1.19 spec, frozen; D-21, the product owner's): `allProjects` is taken by story 1.19 build 6; the members page's line is reworded by build 12 and Viewer stays the starting role for everyone.
 
 - source_spec: `_bmad-output/specs/spec-story-1-12-administration-projects-and-members/deferred-intake.md` (rows I4, I8, I9)
   summary: `accepted-limits.md` rows with no entry here that story 1.12 takes: story 1.8 row 15 (the members read shows an administrator's stored role; the removal reply has no version) by spec 3a (D-9: shown with an Administrator chip and an explaining line; D-11: the page reads again, so no version is needed); story 1.8 row 23 (a role change on the list is not browser-tested) by spec 3a (the member's list then shows the new role); story 1.8 row 10 (a retried change answers "already a member" or "changed") in part by specs 3a and 3b (shown as stale with Read again; no answer checked by reading again), the server's answer staying as accepted.
@@ -1116,6 +1123,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.13's use of an administrator recovery code leaves the account's access tokens and any refresh grants (none exist yet). Story 1.19 decides whether a recovery revokes them (AD-22: "Recovery also ends refresh grants") and shows that the two public routes `adminRecoveryRead` and `adminRecoveryUse` ignore a bearer token, as every public route does.
   owner: story 1.19.
   Status: open, deferred (2026-12-07; D-17 ruled Claude, accepted on Kevin's instruction).
+  update (2026-12-19, story 1.19 spec, frozen; D-3, the product owner's): decided: using an administrator recovery code, or a reset link, revokes all of the account's tokens (build 4); build 6 shows that the two public routes ignore a token.
 
 - source_spec: `_bmad-output/specs/spec-story-1-13-recovery-when-the-only-administrator-is-locked-out/decisions.md` (D-17; limit 8)
   summary: The recovery command of story 1.13 is for Cloudflare only: it puts the Worker secret `ADMIN_RECOVERY`. A self-hosted installation has no such secret until story 2.23, so every recovery request there answers `admin_recovery_not_issued`. Story 2.23 adds the self-hosted form of the command, keeping the same secret content, counting and use.
@@ -1167,6 +1175,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: story 1.19.
   Status: open, deferred (2026-12-09; D-20 ruled (a), Claude, accepted on Kevin's instruction).
   update (2026-12-10, story 1.15 spec, frozen, deferred-intake.md row I19): the same holds for story 1.15's four administrator-only settings routes; see the story 1.19 line under "Deferred from: story 1.15 spec, frozen (2026-12-10)" below.
+  update (2026-12-19, story 1.19 spec, frozen; D-18 and D-19, the product owner's): taken by story 1.19 build 6 (the refusal) and build 9 ("via agent" and the filter).
 
 - source_spec: `_bmad-output/specs/spec-story-1-14-activity-log/deferred-intake.md` (rows I5 and I15; story 1.13's limit 10 and review A4)
   summary: Story 1.13's limit 10 (whoever controls the Cloudflare account can take over any administrator with no trace in the app) and its review's A4 (no notice to other administrators) have no entries of their own. Story 1.14's spec 2b logs every use of an administrator recovery code with its network address (I5, taken, D-12 ruled (a) by Kevin); a notice to other administrators is not in story 1.14's criteria and none is added (I15, closed).
@@ -1207,6 +1216,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   owner: story 1.19: classify columns, comparing each table's `PRAGMA table_info` against an expected column list, so a new column fails the test until it is classified.
   Status: open, deferred (2026-12-10; ruling on the whole-story review's #10, Kevin's).
   update (2026-12-10, story 1.15 spec, frozen, deferred-intake.md row I18): taken in part by spec 5, D-1 and D-15 ruled (a), Claude, accepted on Kevin's instruction, 2026-12-10: the map key is kept out of `settings` in its own table `settings_secrets`, classified secret-bearing (`ciphertext`, `last4`), and `installation_settings` secret-free, so the search covers them; classifying columns stays story 1.19's.
+  update (2026-12-19, story 1.19 spec, frozen; Claude, accepted on the product owner's instruction): taken by story 1.19 build 6: columns are classified against each table's `PRAGMA table_info`.
 
 ## Deferred from: story 1.14 pull request 26 review (2026-12-10)
 
@@ -1234,6 +1244,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.15 adds four administrator-only routes, the read `settings` (GET `/api/v1/settings`) and the saves `settingsInstallation`, `settingsSignIn` and `settingsMaps` (POST `/api/v1/settings/...`), untested with tokens (none exists yet). Story 1.19 shows each refuses every token, an administrator's included (standing rule 2). `projectCreate` becomes person only (D-7), so story 1.19 shows it refuses tokens as a person-only route.
   owner: story 1.19.
   Status: open, deferred (2026-12-10; D-2 and D-17 ruled (a), D-2 by Kevin, D-17 Claude, accepted on Kevin's instruction).
+  update (2026-12-19, story 1.19 spec, frozen; Claude, accepted on the product owner's instruction): taken by story 1.19 build 6, `projectCreate` as a person-only route.
 
 - source_spec: `_bmad-output/specs/spec-story-1-15-settings-installation-sign-in-and-maps/decisions.md` (D-9, D-10, D-17, D-18; limit 7)
   summary: Story 1.15 stores the Google Maps key encrypted in `settings_secrets` (`KeyGuard`, associated data `settings:google_maps_key`) and uses it nowhere. Story 2.7 delivers it to members' browsers by decrypting it through `SettingsStore` with the deployment key, removes the prototype's per-session key dialog, and makes the Maps notice's present tense true (CA-37). No route answers the key before then.
@@ -1451,6 +1462,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: update to the entry at row 1000 of this file (story 1.11's routes untested with tokens): the two-step requirement now also comes from the installation's setting `require_two_step` (story 1.16). Story 1.19 refuses a token of an account owing set-up by either source, on every route and on the MCP endpoint (Epic 11), using the SQL fragment story 1.16 spec 1 exports.
   owner: story 1.19.
   Status: open, deferred (2026-12-14; D-7 Kevin's, "A").
+  update (2026-12-19, story 1.19 spec, frozen; Claude, accepted on the product owner's instruction): taken by story 1.19 build 5 for every route, with the exported rule. The MCP endpoint is Epic 11's.
 
 - source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/decisions.md` (limits 1, 2, 3, 5 and 6)
   summary: Story 1.16's post-proof-of-concept limits, for `accepted-limits.md` once the story is done: (1) a deployment key lost or replaced after the setting is turned on confines every account without two-step until the operator restores it; (2) an open page that only pings keeps showing until its next gated request or session read; (3) a password holder can set up two-step first on an account owing set-up, an administrator takeover for an administrator without two-step; (5) an open set-up-only dialog stays up after the setting is turned off until its next session read, dropping a set-up not yet confirmed; (6) an account that signed in while required has lost its pending set-up offer when the setting is turned off.
@@ -1473,6 +1485,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: update to the entry at row 1000 of this file (story 1.11's routes untested with tokens): nothing about tokens was built by story 1.16. The fragment is exported by site-studio/server/installation/twoStepRule.ts (`twoStepRequiredSql`, `twoStepOwedSql`) and the gate decides every session request with it; story 1.19 uses it to refuse a token of an account owing set-up by either source, on every route and on the MCP endpoint (Epic 11).
   owner: story 1.19.
   Status: open, deferred (2026-12-16).
+  update (2026-12-19, story 1.19 spec, frozen; Claude, accepted on the product owner's instruction): as the entry above on the same rule: taken by story 1.19 build 5.
 
 - source_spec: `_bmad-output/specs/spec-story-1-16-require-two-step-verification-for-everyone/evidence.md` ("Commands run"; story 1.16 build 4's triage)
   summary: Timing-sensitive server tests fail now and then, also at d1c6f21: the default 5-second timeouts of the table sweeps in `server-tests/two-step-store.test.ts`, `signin-store.test.ts` and `invitation-store.test.ts`, and the 100 ms limit of `signin-timing.test.ts` (see also the entry at row 265). None failed in this build's one run (`npm run test:server`: 90 files, 1,501 passed, 145.85 s). Give the three table sweeps an explicit timeout and review the timing limit.
@@ -1522,6 +1535,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.17 adds the administrator-only routes `settingsEmail`, `settingsEmailTest` and `invitationEmail`, untested with tokens (none exists yet): story 1.19 shows each refuses every token. `passwordForgot` is public and ignores one (CG-22). Extends the entries at rows 1000 and 1229 of this file.
   owner: story 1.19.
   Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).
+  update (2026-12-19, story 1.19 spec, frozen; Claude, accepted on the product owner's instruction): taken by story 1.19 build 6.
 
 - source_spec: `_bmad-output/specs/spec-story-1-17-optional-email-and-forgotten-passwords/decisions.md` (D-4)
   summary: The installation object's email job reads the deployment key from its own `env` (D-4 amends story 1.5's D-22 for that job alone). Story 2.23's self-hosted key file must reach the object as well as the Worker.
@@ -1587,6 +1601,8 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: The owner's notice and its Activity entries (`reset_notice_not_sent`, a notice's `email_limit_reached`) record the issuer with `via: null`. When a token can issue a reset link, store the issuer's `via` on the waiting row so these entries keep the agent's mark (FR-74).
   owner: story 1.19.
   Status: open, deferred (2026-12-17; Claude, accepted on Kevin's instruction).
+  update (2026-12-19, story 1.19 spec, frozen; Claude, accepted on the product owner's instruction): nothing to build: `accountResetLink` is administrator only and refuses every token (D-23).
+  Status: closed (2026-12-19; Claude, accepted on the product owner's instruction).
 
 ## Deferred from: story 1.17 build 7 (2026-12-18)
 
@@ -1701,6 +1717,7 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Story 1.18 adds no route; `settingsEmail` now also carries an SMTP password and stays refused to every token. Extends story 1.17's line on the same routes. Only if SMTP is offered.
   owner: story 1.19.
   Status: open, deferred (2026-12-18; Claude, accepted on Kevin's instruction).
+  update (2026-12-19, story 1.19 spec, frozen; Claude, accepted on the product owner's instruction): taken by story 1.19 build 6; its test sends no password.
 
 - source_spec: `_bmad-output/specs/spec-story-1-18-experiment-r13-email-by-smtp-on-both-hosts/decisions.md` (D-13; SPEC.md, Access and restore)
   summary: `email_smtp` and the SMTP password's ciphertext are part of the installation's backup. Only if SMTP is offered.
@@ -1748,3 +1765,45 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Safari was not looked at for what it offers to save in Settings' masked secret fields (story 1.18, build 7, D-18). Look when a Mac or iPhone is at hand.
   owner: none named; when a Mac or iPhone is at hand.
   Status: open, deferred (2026-12-19; Claude, accepted on the product owner's instruction).
+
+## Deferred from: story 1.19 spec (2026-12-19)
+
+- source_spec: `_bmad-output/specs/spec-story-1-19-personal-access-tokens-for-agents/decisions.md` (D-13, D-14)
+  summary: Story 2.1's changes use story 1.19's `TokenOperations` in the project's store, in the same step as each change, so a repeated identifier is applied once within that project. Story 2.1 rules whether a session may or must send `operationId` (refused until then). Its first draft-change routes are the first an agent can use.
+  owner: story 2.1.
+  Status: open, deferred (2026-12-19; D-14 the product owner's; D-13 Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-19-personal-access-tokens-for-agents/decisions.md` (D-2, D-7, D-20, D-27)
+  summary: `/mcp` calls `admitToken` once for each API call inside a tool call, so the limits and the two-step rule hold. Once a route is declared at `/mcp`, My account and Settings show its address by themselves. CORS for token requests (AD-22) is not built. A connector's token (story 11.7) is made without story 1.19's password question, on which the ruling not to tell the owner rests: story 11.7's spec puts that to the product owner again.
+  owner: Epic 11 (stories 11.2, 11.3 and 11.7).
+  Status: open, deferred (2026-12-19; D-2, D-7, D-20 and D-27 the product owner's).
+
+- source_spec: `_bmad-output/specs/spec-story-1-19-personal-access-tokens-for-agents/decisions.md` (CG-22)
+  summary: The router refuses every reviewer-link and update-secret request today, so a token is refused with the rest. The story that opens the class must refuse a token first and test it.
+  owner: stories 4.10, 4.11 and 9.3.
+  Status: open, deferred (2026-12-19; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-19-personal-access-tokens-for-agents/decisions.md` (D-22; criterion 40, CG-25)
+  summary: Recovering the whole installation calls story 1.19's function that ends tokens, for all of them; they stay listed as revoked.
+  owner: story 8.7.
+  Status: open, deferred (2026-12-19; D-22 the product owner's).
+
+- source_spec: `_bmad-output/specs/spec-story-1-19-personal-access-tokens-for-agents/decisions.md` (D-15)
+  summary: `access_tokens`, `access_token_projects` and `agent_access` are part of the installation's backup. They hold hashes only, never a token.
+  owner: Epic 8.
+  Status: open, deferred (2026-12-19; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-19-personal-access-tokens-for-agents/decisions.md` (D-11, D-12)
+  summary: `TRUSTED_PROXIES` exists, empty as delivered. Fill it with the bundled web server, single addresses or ranges that hold proxies only; its name must stay in the configuration, since its being there is what says "self-hosted". Keep query strings out of that server's log.
+  owner: stories 2.21 and 2.22.
+  Status: open, deferred (2026-12-19; D-11 and D-12 the product owner's).
+
+- source_spec: `_bmad-output/specs/spec-story-1-19-personal-access-tokens-for-agents/decisions.md` (D-15)
+  summary: Permanently deleting a project also deletes its rows in `access_token_projects`. A chosen list that becomes empty means no project, never all.
+  owner: the story that deletes projects for good.
+  Status: open, deferred (2026-12-19; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/specs/spec-story-1-19-personal-access-tokens-for-agents/decisions.md` (D-3, D-10, D-14)
+  summary: Architecture, AD-22: add what ends a person's tokens (D-3) and that an operation's result is kept with the change, within one project (D-14); make its two lines on a check in the Worker's memory, one "may" and one "runs", one (D-10). No build edits it.
+  owner: the orchestrator.
+  Status: open, deferred (2026-12-19; D-3, D-10 and D-14 the product owner's).

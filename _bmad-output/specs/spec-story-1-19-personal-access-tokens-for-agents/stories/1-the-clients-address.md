@@ -2,7 +2,7 @@
 title: 'Story 1.19, spec 1: The client''s address'
 type: 'feature'
 created: '2026-12-19'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '2eb16e5'
 story_key: '1-19-personal-access-tokens-for-agents'
@@ -15,7 +15,7 @@ context:
 ---
 
 > **Touches what the sign-in limits count by, and the self-hosted configuration. Build with an Opus implementer (D-1). Owns criteria 50.**
-> **Draft: not ready for `bmad-build` until D-11 is ruled.** After: none; any time before build 7.
+> **Frozen 2026-12-19 on the rulings (all option (a)); ready for `bmad-build`.** After: none; any time before build 7.
 
 ## Intent
 

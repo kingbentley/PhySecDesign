@@ -2,7 +2,7 @@
 title: 'Story 1.19, spec 13: The run on Cloudflare'
 type: 'feature'
 created: '2026-12-19'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '2eb16e5'
 story_key: '1-19-personal-access-tokens-for-agents'
@@ -15,7 +15,7 @@ context:
 ---
 
 > **Touches a deployed installation, a token and an administrator's password, all made up for the run. Build with an Opus implementer (D-1). Owns criteria 54; supports 32.**
-> **Draft: not ready for `bmad-build` until D-12, D-24 are ruled.** After: builds 1 to 12.
+> **Frozen 2026-12-19 on the rulings (all option (a)); ready for `bmad-build`. The run needs the product owner's go-ahead on the day.** After: builds 1 to 12.
 
 ## Intent
 

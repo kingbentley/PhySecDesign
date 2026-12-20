@@ -1,4 +1,4 @@
-# Story 1.19: acceptance trace (draft, 2026-12-19)
+# Story 1.19: acceptance trace (frozen 2026-12-19)
 
 Criteria 1–54 are the story's lines in order; 55–57 follow from the standing rules, deferred items and this spec's decisions. One build owns each. "both" means `chromium` and `webkit-iphone`. Server tests are in `server-tests/`, browser tests in `browser-tests/`; the names are proposals.
 
@@ -64,4 +64,4 @@ Criteria 1–54 are the story's lines in order; 55–57 follow from the standing
 
 Standing rules 15 to 17 apply to builds 9 to 12: browser tests in both projects, the style and class tests green, `expectSharedClasses` and axe on each new or changed screen.
 
-If one of these is ruled otherwise, its rows and builds change first: D-2 (57), D-3 (builds 4, 10, 12), D-5 (36), D-8 (34), D-11 (50), D-20 (3), D-22 (40), D-27 (a new row and build).
+Every decision is ruled as its option (a), so no row changes. Rows that a ruling shaped: 3 (D-20), 18 (D-14), 34 (D-8), 36 (D-5), 40 (D-22), 49 (D-10), 50 (D-11) and 57 (D-2). Row 54 waits for the go-ahead on the day.

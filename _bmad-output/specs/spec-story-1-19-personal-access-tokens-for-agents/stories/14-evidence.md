@@ -2,7 +2,7 @@
 title: 'Story 1.19, spec 14: Evidence'
 type: 'feature'
 created: '2026-12-19'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '2eb16e5'
 story_key: '1-19-personal-access-tokens-for-agents'
@@ -15,7 +15,7 @@ context:
 ---
 
 > **Touches no product code, secret or access rule. Build with an Opus implementer (D-1). Owns criteria 52, 56.**
-> **Draft: not ready for `bmad-build` until D-25 is ruled.** After: all.
+> **Frozen 2026-12-19 on the rulings (all option (a)); ready for `bmad-build`.** After: all.
 
 ## Intent
 

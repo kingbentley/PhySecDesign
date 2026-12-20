@@ -2,7 +2,7 @@
 title: 'Story 1.19, spec 9: Activity shows agents'
 type: 'feature'
 created: '2026-12-19'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '2eb16e5'
 story_key: '1-19-personal-access-tokens-for-agents'
@@ -15,7 +15,7 @@ context:
 ---
 
 > **Touches no secret or access rule; the log's reader and a screen. Build with an Opus implementer (D-1). Owns criteria 23; supports 19, 22.**
-> **Draft: not ready for `bmad-build` until D-18, D-19, D-25 are ruled.** After: build 8.
+> **Frozen 2026-12-19 on the rulings (all option (a)); ready for `bmad-build`.** After: build 8.
 
 ## Intent
 

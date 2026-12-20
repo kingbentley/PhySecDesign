@@ -1,6 +1,6 @@
 ---
 id: SPEC-story-1-19-personal-access-tokens-for-agents
-status: draft 2026-12-19, awaiting rulings. Only D-1 is ruled. No build may start before the decisions it builds to are ruled
+status: frozen 2026-12-19 on the rulings of D-1 to D-27 (all option (a)); D-4, D-6, D-13, D-15, D-23 and D-26 Claude, accepted on the product owner's instruction, 2026-12-19, the rest the product owner's; spec review and check review applied, the last nine corrections not reviewed again (review-spec.md). The run of build 13 still needs the product owner's go-ahead on the day
 companions:
   - acceptance-trace.md
   - brownfield.md
@@ -23,6 +23,8 @@ sources: []
 # Story 1.19: Personal access tokens for agents
 
 The acceptance contract is story 1.19 of epics draft 0.7 (`epics.md`, "### Story 1.19"), read with standing rules 1–17, the definition of done, FR-73 to FR-76, NFR-5, AD-5, AD-12, AD-17, AD-22, UX section 18 and the CG choices with their rulings. Where this spec summarises a criterion, the story's wording governs, except where a ruled decision says otherwise. `acceptance-trace.md` numbers the criteria. Jira: SCRUM-170 (label `1-19-personal-access-tokens-for-agents`).
+
+**Status: frozen 2026-12-19.** Every decision, D-1 to D-27, is ruled as its option (a); `decisions.md` says whose each ruling is, what they amend, and what stays the product owner's: the go-ahead for the run on Cloudflare, and its result. The last nine corrections of the spec review were not reviewed again. The dated lines of `deferred-intake.md` are in `deferred-work.md`.
 
 Code references are to `site-studio/` at `2eb16e5`. Experiments R17 and R18 belong to Epic 11, not to this story.
 

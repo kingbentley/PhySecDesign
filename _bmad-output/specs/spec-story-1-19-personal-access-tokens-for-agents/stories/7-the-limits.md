@@ -2,7 +2,7 @@
 title: 'Story 1.19, spec 7: The limits'
 type: 'feature'
 created: '2026-12-19'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '2eb16e5'
 story_key: '1-19-personal-access-tokens-for-agents'
@@ -15,7 +15,7 @@ context:
 ---
 
 > **Touches the gate. Build with an Opus implementer (D-1). Owns criteria 44, 45, 47, 48.**
-> **Draft: not ready for `bmad-build` until D-7, D-10, D-25 are ruled.** After: builds 1 and 6.
+> **Frozen 2026-12-19 on the rulings (all option (a)); ready for `bmad-build`.** After: builds 1 and 6.
 
 ## Intent
 

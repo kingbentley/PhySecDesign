@@ -2,7 +2,7 @@
 title: 'Story 1.19, spec 3: Tokens in the store'
 type: 'feature'
 created: '2026-12-19'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '2eb16e5'
 story_key: '1-19-personal-access-tokens-for-agents'
@@ -15,7 +15,7 @@ context:
 ---
 
 > **Touches secrets and access rules. Build with an Opus implementer (D-1). Owns criteria 4, 37, 42, 43, 46.**
-> **Draft: not ready for `bmad-build` until D-2, D-5, D-15, D-16, D-18, D-25 are ruled.** After: build 2.
+> **Frozen 2026-12-19 on the rulings (all option (a)); ready for `bmad-build`.** After: build 2.
 
 ## Intent
 

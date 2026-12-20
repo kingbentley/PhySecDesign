@@ -2,7 +2,7 @@
 title: 'Story 1.19, spec 12: Tokens in Administration'
 type: 'feature'
 created: '2026-12-19'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '2eb16e5'
 story_key: '1-19-personal-access-tokens-for-agents'
@@ -15,7 +15,7 @@ context:
 ---
 
 > **Touches access (an administrator ends another person's token); no secret. Build with an Opus implementer (D-1). Owns criteria 21; supports 8, 29.**
-> **Draft: not ready for `bmad-build` until D-3, D-21, D-25 are ruled.** After: build 11.
+> **Frozen 2026-12-19 on the rulings (all option (a)); ready for `bmad-build`.** After: build 11.
 
 ## Intent
 

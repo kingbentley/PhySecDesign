@@ -1,4 +1,4 @@
-# Story 1.19: wording (draft for approval, D-25)
+# Story 1.19: wording (approved by the product owner, 2026-12-19, D-25)
 
 Every new or changed visible line. ‹…› is a filled-in value. Dates are written as the page already writes them ("6 December 2026, 14:05"). A builder adds no other text; anything missing is raised.
 
@@ -52,7 +52,7 @@ Every new or changed visible line. ‹…› is a filled-in value. Dates are wri
 | More than 200 chosen | Choose at most 200 projects. |
 | Expires label; hint | Expires after this many days; At most ‹max› days. It would expire on ‹date and time›. |
 | Days not valid (page and server) | Enter a whole number of days from 1 to ‹max›. |
-| Password label; hint (D-2 (a)) | Your current password; A token keeps working after you sign out, so we check that it is you. |
+| Password label; hint (D-2) | Your current password; A token keeps working after you sign out, so we check that it is you. |
 | Buttons | Create token; Cancel. While sending: Creating… |
 | No answer | Not known whether the token was created: there was no answer. Look in the list. If it is there, revoke it and create another. |
 

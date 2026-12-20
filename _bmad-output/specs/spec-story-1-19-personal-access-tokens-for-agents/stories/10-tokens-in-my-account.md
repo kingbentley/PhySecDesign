@@ -2,7 +2,7 @@
 title: 'Story 1.19, spec 10: Access tokens in My account'
 type: 'feature'
 created: '2026-12-19'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '2eb16e5'
 story_key: '1-19-personal-access-tokens-for-agents'
@@ -15,7 +15,7 @@ context:
 ---
 
 > **Touches a secret in the page: the new token, and the password as it is typed. Build with an Opus implementer (D-1). Owns criteria 2, 3, 20, 39, 57.**
-> **Draft: not ready for `bmad-build` until D-2, D-3, D-5, D-16, D-20, D-25, D-27 are ruled.** After: build 9.
+> **Frozen 2026-12-19 on the rulings (all option (a)); ready for `bmad-build`.** After: build 9.
 
 ## Intent
 

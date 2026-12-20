@@ -2,7 +2,7 @@
 title: 'Story 1.19, spec 5: The gate accepts a token'
 type: 'feature'
 created: '2026-12-19'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '2eb16e5'
 story_key: '1-19-personal-access-tokens-for-agents'
@@ -15,7 +15,7 @@ context:
 ---
 
 > **Touches the access gate and secrets: the story's most sensitive build. Build with an Opus implementer (D-1). Owns criteria 5, 6, 7, 8, 9, 10, 11, 19, 24, 25, 26, 27, 28, 31, 32, 33, 34, 55.**
-> **Draft: not ready for `bmad-build` until D-4, D-6, D-7, D-8, D-9, D-12, D-15, D-25 are ruled.** After: build 4b.
+> **Frozen 2026-12-19 on the rulings (all option (a)); ready for `bmad-build`.** After: build 4b.
 
 ## Intent
 

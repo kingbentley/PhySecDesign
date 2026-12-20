@@ -2,7 +2,7 @@
 title: 'Story 1.19, spec 4: What ends a token'
 type: 'feature'
 created: '2026-12-19'
-status: 'draft'
+status: 'ready-for-dev'
 route: 'dispatch'
 baseline_commit: '2eb16e5'
 story_key: '1-19-personal-access-tokens-for-agents'
@@ -15,7 +15,7 @@ context:
 ---
 
 > **Touches access rules. Build with an Opus implementer (D-1). Owns criteria 22, 29, 30, 38, 51; supports 40.**
-> **Draft: not ready for `bmad-build` until D-3, D-17, D-18, D-22, D-25 are ruled.** After: build 3.
+> **Frozen 2026-12-19 on the rulings (all option (a)); ready for `bmad-build`.** After: build 3.
 
 ## Intent
 
