@@ -247,6 +247,9 @@ Already ruled in the epics and not asked again: CG-01 to CG-07, CG-10, CG-13, CG
 - **Build 4b, question 2 (the product owner, 2026-12-20, the same answer):** the summaries of the routes `accounts` and `accountDetail` say that they answer access tokens. Build 14 proposes the text with the other four, which the product owner approves before it is written.
 - **Build 4b, the rest (Claude, accepted on the product owner's instruction, 2026-12-20):** the verdicts are in `stories/4b-tokens-for-administrators.md`.
 - **Build 5 (Claude, accepted on the product owner's instruction, 2026-12-20):** no question came from the build. A query value that starts as a token after white space or after `Bearer` is also refused as a token in the address (D-12), in build 7. Build 14's smoke test sends one token to the self-hosted server. Build 13 checks the log setting `redact_query_string` against Wrangler and Cloudflare's log. The other verdicts are in `stories/5-the-gate-accepts-a-token.md`.
+- **Build 7, question 1 (the product owner, 2026-12-20, "Yes", on the orchestrator's recommendation):** a token in the address is refused when a query name or value starts as one, at once, after white space or after `Bearer`; no wider pattern (a whole pasted header, quotes, a token after other text) is added.
+- **Build 7, question 2 (the product owner, 2026-12-20, the same answer):** no ceiling on tokens not accepted across the whole installation. Accepted as limit 17 below.
+- **Build 7, the rest (Claude, accepted on the product owner's instruction, 2026-12-20):** build 14's README explains the log line `trusted_proxies_missing`. The other verdicts are in `stories/7-the-limits.md`.
 
 ## Limits accepted, to be entered in `accepted-limits.md` when the story is done
 
@@ -266,6 +269,7 @@ Already ruled in the epics and not asked again: CG-01 to CG-07, CG-10, CG-13, CG
 14. Behind a sign-in proxy that adds its own bearer header, an open page does not notice that its session ended until it is reloaded (D-8).
 15. A person may make any number of tokens over time; only ten may be active at once. Each costs that person's own password check, and Activity shows every one (build 3, question 2).
 16. A token's name may hold letters of other scripts that look like Latin ones, so two names can still look the same. Refusing them would refuse real names in those languages (build 4b, question 1).
+17. Tokens not accepted are limited for each address only, with no ceiling for the installation: someone with very many addresses can keep guessing and can push a blocked address out of the 10,000 kept. A guess cannot succeed against 256 random bits, and a ceiling would let an attacker lock real agents out (build 7, question 2).
 
 ## Sources (read 2026-12-19)
 
