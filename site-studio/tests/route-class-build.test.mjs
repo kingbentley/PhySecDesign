@@ -1,5 +1,6 @@
-// The build fails when a route declares no class (story 1.8, D-5, criterion 11), and the test-only
-// routes' constant is off in the production build and without a define (D-6).
+// The build fails when a route declares no class (story 1.8, D-5, criterion 11), or when a draft change's input does
+// not carry the operation identifier (story 1.19, build 8; D-13), and the test-only routes' constant is off in the
+// production build and without a define (D-6).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { register } from "node:module";
@@ -37,6 +38,20 @@ describe("a route declared without a class", () => {
       const { include } = JSON.parse(read(config));
       for (const pattern of include) assert.ok(!pattern.startsWith("tests"), `${config}: ${pattern}`);
     }
+  });
+});
+
+describe("a draft change declared without the operation identifier (story 1.19, build 8)", () => {
+  it("fails the typecheck on that declaration alone, naming the field", () => {
+    const fixture = readFileSync(path.join(fixtures, "draft-change-route.ts"), "utf8");
+    const line = fixture.split("\n").findIndex((text) => text.includes("// NO OPERATION ID")) + 1;
+    assert.ok(line > 0);
+    const { status, output } = tsc("-p", path.join(fixtures, "tsconfig.draft-change-route.json"));
+    assert.notEqual(status, 0, output);
+    const errors = output.split(/\r?\n/).filter((text) => /error TS\d+/.test(text));
+    assert.ok(errors.length > 0, output);
+    for (const error of errors) assert.match(error, new RegExp(`draft-change-route\\.ts\\(${line},`), error);
+    assert.match(output, /operationId/);
   });
 });
 

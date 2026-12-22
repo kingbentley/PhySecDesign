@@ -2,10 +2,11 @@ import { z } from "zod";
 import type { Actor } from "../../shared/actor";
 import type { RouteId } from "../../shared/routes";
 import { ACTIVITY_SEED_MAX, ACTIVITY_SEED_ON, ACTIVITY_SEED_START_MAX } from "../../shared/activitySeed";
-import { TEST_ROUTES_ON, type TestRouteId } from "../../shared/testRoutes";
+import { TEST_ROUTES, TEST_ROUTES_ON, type TestRouteId } from "../../shared/testRoutes";
 import type { Env } from "../env";
 import { TOKEN_HASH_PATTERN } from "../auth/session";
 import { ObjectBase } from "../objects/ObjectBase";
+import { operationRequestHash, TokenOperations } from "../objects/tokenOperations";
 import { emailField, personNameField, type SetupState } from "../../shared/setup";
 import { signInEmailField } from "../../shared/signin";
 import {
@@ -166,20 +167,26 @@ import {
 // story 1.15 the settings an administrator changes and the saved secrets (settingsStore.ts), their
 // one writer and reader; from story 1.17 the Email group and the messages waiting to be sent
 // (emailStore.ts), and the object's first alarm work, the job that sends them (emailJob.ts); from story
-// 1.19 the agent-access setting (agentAccessStore.ts), people's access tokens, as hashes (tokenStore.ts), and the
-// alarm work that records their expiries and deletes them 30 days after their end (tokenJob.ts).
+// 1.19 the agent-access setting (agentAccessStore.ts), people's access tokens, as hashes (tokenStore.ts), the
+// alarm work that records their expiries and deletes them 30 days after their end (tokenJob.ts), and the results of
+// the changes agents made here (../objects/tokenOperations.ts), which today only the test build's change route makes.
 
 /**
- * The routes `admit` serves (story 1.8, D-2): the gate's test routes (D-6). Story 2.1's project-room
- * routes will add theirs, deciding here and passing `Admitted` to the room in the same request.
+ * The routes `admit` serves (story 1.8, D-2): the gate's test routes (D-6) but the draft change, which has an
+ * operation of its own (`TEST_CHANGE_ROUTES`). Story 2.1's project-room routes will add theirs, deciding here and
+ * passing `Admitted` to the room in the same request.
  */
-export const ADMIT_ROUTES = ["testProjectRead", "testProjectChange", "testPersonOnly"] as const satisfies readonly TestRouteId[];
+export const ADMIT_ROUTES = ["testProjectRead", "testPersonOnly"] as const satisfies readonly TestRouteId[];
 
 /**
  * The production routes `admit` also serves (story 1.8, spec 5): the use ping, which is decided by
  * the gate (person only) and then records its use through the ungated `recordUse` (D-7).
  */
 export const ADMIT_PRODUCTION_ROUTES = ["sessionUse"] as const satisfies readonly RouteId[];
+
+/** The one route `testChange` serves, and the table it writes its changes to: both in the test build alone (story 1.19, build 8). */
+export const TEST_CHANGE_ROUTES = ["testProjectChange"] as const satisfies readonly TestRouteId[];
+export const TEST_CHANGES_TABLE = "test_changes";
 
 /** `admit`'s input: the gate input the router built, passed unchanged by the handler. */
 export const admitInput = z.object({ gate: gateField }).strict();
@@ -535,11 +542,15 @@ export class Installation extends ObjectBase<Env> {
   /** The job that sends waiting messages (story 1.17, spec 4; D-4). */
   readonly emailJob: EmailJob;
   /**
-   * Test build only (story 1.8, D-6): the actors `admit` recorded for the `testProjectChange` route,
-   * in order, in memory, so a test reads back what was stored (criterion 17). Always empty in a
-   * production build.
+   * The results of the changes made here with access tokens, each kept at least until 24 hours after its
+   * identifier's time and deleted later (story 1.19, build 8; D-14).
    */
-  readonly testActors: Actor[] = [];
+  readonly tokenOperations: TokenOperations;
+  /**
+   * The deciding clock of `testChange`, which a test replaces (story 1.19, build 8). The field is in every build;
+   * only `testChange`, which the test build alone has, reads it.
+   */
+  testChangeClock: { now(): number } = { now: () => Date.now() };
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -604,8 +615,9 @@ export class Installation extends ObjectBase<Env> {
     // Access tokens (story 1.19, build 3) after the two-step store, whose counted check making one completes, and
     // agent access. They read `users`, `projects` and `project_members` only when an operation runs.
     this.tokens = new TokenStore(ctx.storage, this.gate, this.signIn, this.twoStep, this.agentAccess, this.activityLog);
-    // The tokens' alarm work (build 4; D-18).
-    this.tokenJob = new TokenJob(ctx.storage, this.schedule, this.tokens);
+    this.tokenOperations = new TokenOperations(ctx.storage);
+    // The tokens' alarm work (build 4; D-18), which also deletes the results of `tokenOperations` past their day.
+    this.tokenJob = new TokenJob(ctx.storage, this.schedule, this.tokens, this.tokenOperations);
     this.alarmHandlers.set(ACCESS_TOKENS_JOB_KIND, () => this.tokenJob.run());
     // After the gate, which decides who may list, create and read (story 1.8, D-2). A standard
     // creator's Editor row is written through the membership store, and the list's `canCreate` reads
@@ -1430,22 +1442,49 @@ export class Installation extends ObjectBase<Env> {
       },
     });
 
-    // The access gate on its own (story 1.8, D-2): decides a request for one of `ADMIT_ROUTES` (the
-    // test routes) or `ADMIT_PRODUCTION_ROUTES` (the use ping, spec 5) and answers `Admitted`. Writes nothing, so it may be retried once after a bare reset (deferred
-    // intake rows 1 and 11). The deciding clock is read once, after the cookie's hash (story 1.6's
-    // D-15), and the decision follows in the same synchronous step. In the test build, a decision on
-    // `testProjectChange` records its actor in memory (`testActors`), as a real change records it; a
-    // real bare reset loses that list, so the retry records once (a test's simulated reset, which
-    // keeps the object, would record twice).
+    // Test build only (story 1.19, build 8; D-14): the change of `testProjectChange`, one row that holds its actor, so
+    // that a test counts the changes and reads who made them (criterion 17). It is the shape a real draft change will
+    // have: one await, one reading of the deciding clock, then one step that judges the identifier's age, lets the
+    // gate decide, and makes the change with its result kept beside it, or answers the result of the same request
+    // before. A signed-in person's change carries no identifier and keeps no result. Never retried after a bare reset.
+    if (TEST_ROUTES_ON && TEST_ROUTES) {
+      ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS ${TEST_CHANGES_TABLE} (id INTEGER PRIMARY KEY, actor TEXT NOT NULL)`);
+      const route = TEST_ROUTES.testProjectChange;
+      const testChangeInput = z.object({ gate: gateField, input: route.input }).strict();
+      this.ops.set("testChange", {
+        run: async (raw): Promise<{ actor: Actor }> => {
+          const { gate, input } = parseOperationInput(testChangeInput, raw);
+          const [caller, requestHash] = await Promise.all([this.gate.identify(gate), operationRequestHash(route.id, input)]);
+          const now = this.testChangeClock.now();
+          return ctx.storage.transactionSync(() => {
+            const { operationId } = input;
+            if (operationId !== undefined) this.tokenOperations.checkAge(operationId, now);
+            const { actor } = this.gate.decide(caller, now, TEST_CHANGE_ROUTES);
+            const change = () => {
+              ctx.storage.sql.exec(`INSERT INTO ${TEST_CHANGES_TABLE} (actor) VALUES (?)`, JSON.stringify(actor));
+              return { actor };
+            };
+            if (operationId === undefined && actor.via === null) return change();
+            // The router has refused a token's request without an identifier, and a session's with one.
+            if (operationId === undefined || actor.via === null) throw new OperationRefusal("internal_error");
+            return this.tokenOperations.run(actor.via.tokenId, operationId, requestHash, now, change);
+          });
+        },
+      });
+    }
+
+    // The access gate on its own (story 1.8, D-2): decides a request for one of `ADMIT_ROUTES` (the gate's
+    // test routes but the draft change) or `ADMIT_PRODUCTION_ROUTES` (the use ping, spec 5) and answers `Admitted`.
+    // Writes nothing, so it may be retried once after a bare reset (deferred intake rows 1 and 11). The deciding
+    // clock is read once, after the cookie's hash (story 1.6's D-15), and the decision follows in the same
+    // synchronous step.
     this.ops.set("admit", {
       run: async (raw): Promise<Admitted> => {
         const input = parseOperationInput(admitInput, raw);
         const caller = await this.gate.identify(input.gate);
         // From here to the return there is no await: the decision is one step.
         const decideAt = Date.now();
-        const admitted = this.gate.decide(caller, decideAt, [...ADMIT_ROUTES, ...ADMIT_PRODUCTION_ROUTES]);
-        if (TEST_ROUTES_ON && caller.gate?.route === "testProjectChange") this.testActors.push(admitted.actor);
-        return admitted;
+        return this.gate.decide(caller, decideAt, [...ADMIT_ROUTES, ...ADMIT_PRODUCTION_ROUTES]);
       },
     });
 
@@ -1558,6 +1597,17 @@ export class Installation extends ObjectBase<Env> {
         return this.twoStep.renewRecoveryCodes(input, TWO_STEP_ROUTES.renewRecoveryCodes, Date.now(), () => Date.now());
       },
     });
+  }
+
+  /**
+   * Test build only (story 1.8, D-6): the actors of the changes `testChange` has made, in order, read from its
+   * table, so a test reads back what was stored (criterion 17). Always empty in a production build, which has no
+   * such table.
+   */
+  get testActors(): Actor[] {
+    if (!TEST_ROUTES_ON) return [];
+    const rows = this.ctx.storage.sql.exec<{ actor: string }>(`SELECT actor FROM ${TEST_CHANGES_TABLE} ORDER BY id`).toArray();
+    return rows.map(({ actor }) => JSON.parse(actor) as Actor);
   }
 
   /** The administrator the gate admitted, as an entry's actor, with their stored email. Synchronous: in the deciding step. */

@@ -1312,6 +1312,8 @@ describe("restore (standing rule 9)", () => {
       "signInAttempt",
       "startTwoStep",
       "status",
+      // Story 1.19, build 8: the draft-change test route's own operation, which only the test build has.
+      "testChange",
       "turnOffTwoStep",
       "twoStepState",
       "useResetLink",

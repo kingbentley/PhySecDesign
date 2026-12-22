@@ -14,7 +14,15 @@ import {
   accountTwoStepRequireInput,
   accountTwoStepResetInput,
 } from "./accounts";
-import { accessTokenCreateInput, accessTokenCreateReply, accessTokenRevokeInput, accessTokenRevokeReply, accessTokensReply } from "./accessTokens";
+import {
+  accessTokenCreateInput,
+  accessTokenCreateReply,
+  accessTokenRevokeInput,
+  accessTokenRevokeReply,
+  accessTokensReply,
+  OPERATION_ID_FIELD,
+  operationIdField,
+} from "./accessTokens";
 import { activityReadInput, activityReadReply } from "./activity";
 import { adminRecoveryReadInput, adminRecoveryReadReply, adminRecoveryUseInput, adminRecoveryUseReply } from "./adminRecovery";
 import { acceptInput, INVITATION_ROLES, invitationCancelInput, invitationEmailInput, invitationEmailReply, invitationSecretField, inviteInput } from "./invitation";
@@ -203,18 +211,27 @@ export function inputKeys(input: z.ZodType): string[] {
 /** The top-level keys of an input schema, for typing `projectField`. */
 type InputKey<Input extends z.ZodType> = Extract<keyof z.input<Input>, string>;
 
+/**
+ * Nothing more, where a draft change's input has the operation identifier (story 1.19, build 8; D-13); else a field no
+ * declaration can state, so that the type checker refuses it with these words.
+ */
+type CarriesOperationId<Input extends z.ZodType> = typeof OPERATION_ID_FIELD extends InputKey<Input>
+  ? unknown
+  : { "a draft change's input carries operationId, the shared operationIdField": never };
+
 /** The explicit flags, which only a public route states (D-4). */
 type NoFlags = { appOriginOnly?: never; readsSessionCookie?: never };
 
 /**
  * What each class allows beside it (D-4), checked by the type checker as well as by `declareRoute`
  * when the module loads: the explicit flags only on public routes; a project field only on a gated
- * class, required on `draftChange`; a page binding only on `personOnly` and `administratorOnly`.
+ * class, required on `draftChange`; a page binding only on `personOnly` and `administratorOnly`; the
+ * operation identifier in the input of every `draftChange` (story 1.19, build 8).
  */
 type ClassFields<Class extends RouteClass, Input extends z.ZodType> = Class extends "public"
   ? { projectField?: never; bindsAccount?: never }
   : Class extends "draftChange"
-    ? NoFlags & { projectField: InputKey<Input>; bindsAccount?: never }
+    ? NoFlags & CarriesOperationId<Input> & { projectField: InputKey<Input>; bindsAccount?: never }
     : Class extends "read"
       ? NoFlags & { projectField?: InputKey<Input>; bindsAccount?: never }
       : Class extends "personOnly" | "administratorOnly"
@@ -237,8 +254,9 @@ type UseFlag<Method, Class, ReadsCookie> = Method extends "GET"
 /**
  * Declares a route (AD-22). `class` is required by the type; the declaration is also checked when
  * the module loads, so the Worker cannot start with a path outside the allowed address spaces, a
- * missing or unknown class, an explicit flag on a route that is not public, or a project field or
- * page binding that is misplaced, missing or not in the input (story 1.8, D-4, D-5).
+ * missing or unknown class, an explicit flag on a route that is not public, a project field or
+ * page binding that is misplaced, missing or not in the input (story 1.8, D-4, D-5), or a draft change
+ * whose input does not carry the shared operation identifier (story 1.19, build 8; D-13).
  */
 export function declareRoute<
   Input extends z.ZodType,
@@ -280,6 +298,13 @@ function checkDeclaration(route: RouteDeclaration): void {
     if (!keys.includes(PAGE_BINDING_FIELD)) throw new Error(`${where} declares a page binding its input does not carry.`);
   } else if (keys.includes(PAGE_BINDING_FIELD)) {
     throw new Error(`${where} takes ${PAGE_BINDING_FIELD} without declaring the page binding.`);
+  }
+  if (route.class === "draftChange") {
+    if (!keys.includes(OPERATION_ID_FIELD)) throw new Error(`${where} is a draft change without ${OPERATION_ID_FIELD} in its input.`);
+    // The very schema, so that its form cannot differ between routes.
+    if ((route.input as z.ZodObject).shape[OPERATION_ID_FIELD] !== operationIdField) {
+      throw new Error(`${where} declares ${OPERATION_ID_FIELD} other than the shared field.`);
+    }
   }
 }
 

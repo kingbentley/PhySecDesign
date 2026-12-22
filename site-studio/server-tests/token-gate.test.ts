@@ -29,7 +29,7 @@ import {
   type Installed,
   type Wrap,
 } from "./signin-helpers";
-import { bearer, codeOf, DAY, everything, logged, query, send, setAgentAccess, tokenOf, type Sent, type Token } from "./token-helpers";
+import { bearer, codeOf, DAY, everything, logged, operationIdAt, query, send, setAgentAccess, tokenOf, type Sent, type Token } from "./token-helpers";
 
 // The gate accepts an access token (story 1.19, build 5; D-4, D-6 to D-9, D-12): each row of the build's matrix by
 // its name, the order of refusals pair by pair, and what the second decision does with what changed since the first.
@@ -45,8 +45,9 @@ const ELSEWHERE = "https://elsewhere.example.test";
 
 const readPath = (project: string) => `${READ.path}?projectId=${project}`;
 const reads = (who: GateBrowser, token: Pick<Token, "token">, project: string) => codeOf(send(who.installed, readPath(project), { authorization: bearer(token) }));
+/** A draft change with an operation identifier of its own, as a token's must have (build 8). */
 const changes = (who: GateBrowser, token: Pick<Token, "token">, project: string) =>
-  codeOf(send(who.installed, CHANGE.path, { authorization: bearer(token), body: { projectId: project } }));
+  codeOf(send(who.installed, CHANGE.path, { authorization: bearer(token), body: { projectId: project, operationId: operationIdAt() } }));
 const lists = (who: GateBrowser, token: Pick<Token, "token">) => codeOf(send(who.installed, ROUTES.projects.path, { authorization: bearer(token) }));
 
 async function listOf(who: GateBrowser, token: Pick<Token, "token">): Promise<ProjectsReply> {
@@ -177,7 +178,7 @@ describe("Kind x owner x class", { timeout: 120_000 }, () => {
 
   it("A person-only or administrator-only route never reaches its operation", async () => {
     const { installed, p, admin } = world;
-    const asked = () => ["admit", "projectMembers", "createProject"].map((name) => installed.calls.get(name) ?? 0);
+    const asked = () => ["admit", "testChange", "projectMembers", "createProject"].map((name) => installed.calls.get(name) ?? 0);
     const before = asked();
     const authorization = bearer(await tokenOf(admin));
     for (const [path, body] of [
@@ -304,7 +305,7 @@ describe("Changed between admitToken and the work", { timeout: 120_000 }, () => 
   it("revoked, expired, dropped from the list, removed, made a Viewer, turned off, owner inactive or owing set-up: refused by the second decision; nothing written", async () => {
     let between: (() => Promise<unknown>) | null = null;
     const { installed, sam, p } = await worldOf("between", async (name, _init, forward) => {
-      if (name === "admit" && between) await between();
+      if (name === "testChange" && between) await between();
       return forward();
     });
     const cases: [string, string, (made: Token) => Promise<unknown>][] = [
@@ -320,7 +321,7 @@ describe("Changed between admitToken and the work", { timeout: 120_000 }, () => 
     for (const [what, code, change] of cases) {
       const made = await tokenOf(sam, { projects: [p] });
       expect(await changes(sam, made, p), `${what}: before`).toBe("ok");
-      const calls = installed.calls.get("admit") ?? 0;
+      const calls = installed.calls.get("testChange") ?? 0;
       const recorded = (await actors(installed)).length;
       let rows = "";
       between = async () => {
@@ -329,7 +330,7 @@ describe("Changed between admitToken and the work", { timeout: 120_000 }, () => 
       };
       expect(await changes(sam, made, p), what).toBe(code);
       between = null;
-      expect(installed.calls.get("admit"), `${what}: the work was asked`).toBe(calls + 1);
+      expect(installed.calls.get("testChange"), `${what}: the work was asked`).toBe(calls + 1);
       expect((await everything(installed)) === rows, `${what}: nothing written`).toBe(true);
       expect((await actors(installed)).length, what).toBe(recorded);
       await setAgentAccess(installed, true);
@@ -459,7 +460,7 @@ describe("What counts as carrying a token", { timeout: 120_000 }, () => {
   it("Origin: a token request with another Origin and no app header works; a session request the same is origin_refused", async () => {
     const { installed, sam, p } = await worldOf("origin");
     const body = { projectId: p };
-    expect(await codeOf(send(installed, CHANGE.path, { authorization: bearer(await tokenOf(sam)), body, origin: ELSEWHERE }))).toBe("ok");
+    expect(await codeOf(send(installed, CHANGE.path, { authorization: bearer(await tokenOf(sam)), body: { ...body, operationId: operationIdAt() }, origin: ELSEWHERE }))).toBe("ok");
     expect(await codeOf(send(installed, CHANGE.path, { cookies: sam.cookies, body, origin: ELSEWHERE }))).toBe("origin_refused");
   });
 
@@ -503,6 +504,10 @@ describe("What counts as carrying a token", { timeout: 120_000 }, () => {
       expect(await changes(sam, await tokenOf(sam), p)).toBe("ok");
       expect(uses()).toBe(before);
       expect(await codeOf(send(installed, CHANGE.path, { cookies: sam.cookies, body: { projectId: p }, fromApp: true }))).toBe("ok");
+      expect(uses()).toBe(before + 1);
+      // One refused for carrying an operation identifier (build 8) is refused before its use would be recorded.
+      const carrying = { projectId: p, operationId: operationIdAt() };
+      expect(await codeOf(send(installed, CHANGE.path, { cookies: sam.cookies, body: carrying, fromApp: true }))).toBe("invalid_input");
       expect(uses()).toBe(before + 1);
     } finally {
       route.countsAsUse = declared;
@@ -596,7 +601,7 @@ describe("Actor and last use", { timeout: 120_000 }, () => {
     const { installed, sam, p } = await worldOf("actor");
     const made = await tokenOf(sam, { name: "Claude on my laptop" });
     const via = { tokenId: made.id, tokenName: "Claude on my laptop" };
-    const response = await send(installed, CHANGE.path, { authorization: bearer(made), body: { projectId: p, actor: { accountId: "someone", name: "Someone" } } });
+    const response = await send(installed, CHANGE.path, { authorization: bearer(made), body: { projectId: p, operationId: operationIdAt(), actor: { accountId: "someone", name: "Someone" } } });
     expect([response.status, await response.json()]).toEqual([200, { actor: { accountId: sam.accountId, name: "Sam Standard", via } }]);
     expect((await post(installed.env, ROUTES.accountName.path, { accountId: sam.accountId, name: "Sam Renamed" }, { cookies: sam.cookies })).status).toBe(200);
     expect(await changes(sam, made, p)).toBe("ok");
@@ -631,9 +636,9 @@ describe("Actor and last use", { timeout: 120_000 }, () => {
 });
 
 describe("The order of refusals (D-7), pair by pair", { timeout: 120_000 }, () => {
-  // Step 6 (the limits) is in token-rates.test.ts; 11 and 14 (operation identifiers) are build 8's. A route is of one
-  // class, so steps 8 and 9 never both apply: 7 and 9, and 8 and 10, are asked as neighbours. Steps 1 and 2 are in
-  // "Query string".
+  // Step 6 (the limits) is in token-rates.test.ts; 11 and 14 (operation identifiers) in token-operations.test.ts. A
+  // route is of one class, so steps 8 and 9 never both apply: 7 and 9, and 8 and 10, are asked as neighbours. Steps
+  // 1 and 2 are in "Query string".
   it("2 before 3, 3 before 4, 4 before 5, 5 before 7, 7 before 8 and 9, 8 and 9 before 10, 9 and 10 before 12, 12 before 13", async () => {
     const { installed, sam, p, q } = await worldOf("order");
     const live = await tokenOf(sam);

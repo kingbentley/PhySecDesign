@@ -11,7 +11,7 @@ import type { Env } from "../server/env";
 import { ADMIN_RECOVERY_CURRENT_TABLE, ADMIN_RECOVERY_REPLACED_TABLE, ADMIN_RECOVERY_USED_TABLE } from "../server/installation/adminRecoveryStore";
 import { AGENT_ACCESS_TABLE } from "../server/installation/agentAccessStore";
 import { EMAIL_LIMIT_NOTES_TABLE, EMAIL_REQUESTS_TABLE, EMAIL_SENDS_TABLE, EMAIL_SETTINGS_TABLE, EMAIL_SMTP_TABLE, EMAIL_WAITING_TABLE } from "../server/installation/emailStore";
-import type { Installation } from "../server/installation/Installation";
+import { TEST_CHANGES_TABLE, type Installation } from "../server/installation/Installation";
 import { INVITATION_PROJECTS_TABLE, INVITATIONS_TABLE } from "../server/installation/invitationStore";
 import { DEPLOYMENT_KEY_TABLE } from "../server/installation/keyGuard";
 import { PROJECT_MEMBERS_TABLE } from "../server/installation/membershipStore";
@@ -43,6 +43,7 @@ import {
 } from "../server/installation/twoStepStore";
 import { ALARM_SCHEDULE_TABLE } from "../server/objects/alarmSchedule";
 import { META_TABLE } from "../server/objects/ObjectBase";
+import { ACCESS_TOKEN_OPERATIONS_TABLE } from "../server/objects/tokenOperations";
 import { messagesTo, testMessageAccepted } from "./email-helpers";
 import {
   installationFor,
@@ -185,6 +186,11 @@ const NO_SECRET_TABLES: Record<string, string> = {
   [AGENT_ACCESS_TABLE]: "whether agents may connect, the longest token lifetime in days, and the group's version",
   // Story 1.19 (build 3, D-15).
   [ACCESS_TOKEN_PROJECTS_TABLE]: "the ids of the projects an access token is limited to",
+  // Story 1.19 (build 8, D-15): the server writes no token here; the hash is of the request's route and input, never
+  // of a token. The identifier is the caller's own, checked for its form alone, so a caller could write its own token
+  // into it: that case is open with the product owner.
+  [ACCESS_TOKEN_OPERATIONS_TABLE]: "an access token's id, its operation identifiers, a hash of each request, and the change's own reply",
+  [TEST_CHANGES_TABLE]: "the actors of the test route's changes, in the test build only",
   // Story 1.17 (spec 1, D-19): the key is a row of `settings_secrets`; the last failure is an outcome and a status (D-3).
   // Story 1.18 (spec 2, D-13): the password is a row of `settings_secrets`.
   [EMAIL_SMTP_TABLE]: "the mail server's host, port, encryption and user name, which entries name by design",
@@ -261,6 +267,8 @@ const OTHER_COLUMNS: Record<string, string> = {
   [ACCOUNT_ACCESS_TOKEN_TICKETS_TABLE]: "account_id address_failure_id email expires_at",
   [ACCESS_TOKENS_TABLE]: "id account_id name kind reach created_at expires_at last_used_at shortened_at ended_at ended_reason",
   [ACCESS_TOKEN_PROJECTS_TABLE]: "token_id project_id",
+  [ACCESS_TOKEN_OPERATIONS_TABLE]: "token_id operation_id request_hash result until",
+  [TEST_CHANGES_TABLE]: "id actor",
   [ADMIN_RECOVERY_CURRENT_TABLE]: "id email expires_at",
   [ADMIN_RECOVERY_REPLACED_TABLE]: "replaced_at",
   [ADMIN_RECOVERY_USED_TABLE]: "account_id used_at",

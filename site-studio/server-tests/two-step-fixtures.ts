@@ -40,7 +40,7 @@ export function newDeploymentKey(): string {
 }
 
 /**
- * Fixture inputs for the access-token operations (story 1.19, builds 3, 4b and 5), for the same sweeps, run while agent
+ * Fixture inputs for the access-token operations (story 1.19, builds 3, 4b, 5 and 8), for the same sweeps, run while agent
  * access is on and the account is an administrator. Each makes what its operation needs first, and throws when that
  * is refused, so each operation succeeds.
  */
@@ -72,6 +72,11 @@ export function accessTokenFixtures(call: Call, cookies: () => Record<string, st
     revokeAccountToken: async () => {
       const tokenId = await madeToken();
       return { gate: gate("accountTokenRevoke"), userId: accountId(), tokenId };
+    },
+    // The draft-change test route's operation, as a session asks it, on a project of its own.
+    testChange: async () => {
+      const { id } = (await required("createProject", { gate: gate("projectCreate"), name: "Change fixture" })) as { id: string };
+      return { gate: gateInputFor("testProjectChange", cookies(), { project: id }), input: { projectId: id } };
     },
   };
 }

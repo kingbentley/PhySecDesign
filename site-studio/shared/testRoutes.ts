@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { operationIdField } from "./accessTokens";
 import { actorSchema } from "./actor";
 import { INVITATION_ROLES } from "./invitation";
 import { MEMBERSHIP_ROLES, projectIdField } from "./projects";
@@ -8,7 +9,9 @@ import { accountIdField, declareRoute, ROUTE_LIST, type RouteDeclaration } from 
 // The access gate's test-only routes (story 1.8, D-6). They exist only in the server tests' build:
 // `__SITE_STUDIO_TEST_ROUTES__` is `true` in server-tests/vitest.config.mjs's `define` and `false`
 // in vite.config.mjs's, so the production build drops everything behind `TEST_ROUTES_ON` and answers
-// every test path not found. The constant is read nowhere else (declared in shared/release.ts).
+// every test path not found. The constant is read nowhere else (declared in shared/release.ts). It is
+// `false` again in "production-routes", the project of server-tests/vitest.config.mjs that walks the
+// served routes as a production build has them (story 1.19, build 6).
 //
 // The declarations are made inside functions called only when `TEST_ROUTES_ON` is true, so a build
 // with the constant `false` has no call to them and drops them with their paths. The router
@@ -52,8 +55,9 @@ function declareTestRoutes() {
       class: "read",
       projectField: "projectId",
     }),
-    // `actor` is accepted and ignored: the actor is the session's account (criterion 17). The test
-    // routes' own sweep excepts this key by name (server-tests/route-classes.test.ts).
+    // `actor` is accepted and ignored: the actor is the session's account (criterion 17), or a token's owner. The
+    // test routes' own sweep excepts this key by name (server-tests/route-classes.test.ts). The only draft change
+    // there is yet, so the only route with an operation identifier (story 1.19, build 8).
     testProjectChange: declareRoute({
       id: "testProjectChange",
       method: "POST",
@@ -62,6 +66,7 @@ function declareTestRoutes() {
         .object({
           projectId: projectIdField,
           actor: z.object({ accountId: z.string().max(100), name: z.string().max(200) }).strict().optional(),
+          operationId: operationIdField,
         })
         .strict(),
       reply: testActorReply,
