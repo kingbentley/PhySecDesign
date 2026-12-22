@@ -253,7 +253,7 @@ Already ruled in the epics and not asked again: CG-01 to CG-07, CG-10, CG-13, CG
 - **Build 8, question 1 (the product owner, 2026-12-21, "Yes, to both", on the orchestrator's recommendation):** an operation identifier whose part after the dot contains `ssat_` is refused as `invalid_input` with the field `operationId`, so that a token an agent wrote into it is never stored. The check is in the shared field, so it holds for every draft change. No new text. Build 9 adds it, tests first.
 - **Build 8, question 2 (the product owner, 2026-12-21, the same answer):** the sentence of `operation_expired` becomes "Operation identifier expired: the time in operationId is more than 24 hours old. This request changed nothing, but an earlier one with the same operationId may have been applied." (`wording.md`). The other two sentences stay. Build 9 changes it.
 - **Build 8, the rest (Claude, accepted on the product owner's instruction, 2026-12-21):** the verdicts are in `stories/8-operation-identifiers.md`.
-- **Models (the product owner, 2026-12-21):** from build 9, the implementer and the review subagents both run on Opus 5.6 at extra high effort. This replaces what D-1 and each build spec say of models and effort.
+- **Models (the product owner, 2026-12-21):** from build 9, the implementer and the review subagents both run on Opus 5.6 at high effort (first given as extra high, corrected to high the same day; where build 9's spec says extra high, read high). This replaces what D-1 and each build spec say of models and effort.
 ## Limits accepted, to be entered in `accepted-limits.md` when the story is done
 
 1. In Epic 1 a token can only list projects and read a project's name. "Read and draft" has no real route to change before story 2.1.
