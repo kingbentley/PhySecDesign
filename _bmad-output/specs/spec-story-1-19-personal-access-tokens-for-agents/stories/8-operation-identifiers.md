@@ -174,3 +174,19 @@ B: Blind Hunter (B1 to B14), E: Edge Case Hunter (E1 to E7), V: Verification Gap
 1. Story 2.1, with its line in `deferred-intake.md`: a project's store has no tokens' job, so its last results stay until the next change with a token; a release that changes a draft route's input or reply schema breaks repeats across it; inputs and results must be values JSON carries; results have no size limit and old ones are deleted in one statement.
 2. The email tests' stand-in does not answer in time on this machine under the default number of workers. It is not this build's, but later builds will meet it.
 3. If question 1 is answered yes, `token-secrets.test.ts` needs the case of a time followed by a token, and the two comments that call it open change (`tokenOperations.ts`, `activity-secrets.test.ts`).
+
+## The orchestrator's verdicts (2026-12-21)
+
+Merged into `story/1.19` from `cdf78cd`; the merged tree equals the session's. Read: the report, `tokenOperations.ts` in full, and the changes to `Installation.ts`, `tokenJob.ts`, `router.ts`, `testHandlers.ts` and the four shared files. The tests were taken from the report, not read line by line.
+
+- **Models.** The first tests were written on Opus 5.5 at medium effort and the product code on Opus 5.6 at extra high, not on Sonnet 5.6: the product owner's change of models arrived while the build ran. Accepted. The review fixes (Sonnet 5.6) had no second review; the whole-story review reads them.
+- **Tests first.** Kept, by the implementers' records. Accepted.
+- **Choices to check.** All accepted: the age judged before the step's decision (a token revoked between the router's decision and the step, with an identifier also too old, gets `operation_expired`: both refuse and neither tells more than the token's holder knows); the index on `until`; the three codes outside the sweep of gate codes; the first answer in the stored form; a failed deletion of results logged as the job's existing event.
+- **Question 1 (a token written into the identifier).** Open with the product owner: security.
+- **Question 2 (the last sentence of `operation_expired`).** Open with the product owner: approved wording.
+- **Note 1.** For story 2.1, to be entered in `deferred-work.md` when story 1.19 is done: a project's store has no tokens' job, so its last results wait for the next change with a token; a release that changes a draft route's input or reply schema breaks a repeat across it; inputs and results must be values JSON carries; results have no size limit.
+- **Note 2 (the email tests under the default number of workers).** See the line added below.
+- **Note 3.** Follows question 1.
+- **Notes 4 and 5.** Accepted. Jira is the orchestrator's.
+- **Findings rejected or not changed (B5, B7, B12, B13, E1, E2).** Accepted as the session answered them.
+- **Note 2, checked by the orchestrator (2026-12-21).** One whole run of `npm run test:server` on `cdf78cd` with the default number of workers, while other sessions' processes were running on the machine: 2,419 passed, 5 failed, 6 skipped. The five were time-outs and one refused test message, in `email-forgot`, `email-job`, `invitation-page-text` and `two-step-page-text`, none of them changed by this build. Those four files then passed on their own (126 tests). Taken as the machine's load, not shown to be: the whole suite at the default number has not passed locally on this build's code. CI's run on the pull request decides it. Later builds run the whole server tests at the default number first and say which number passed.
