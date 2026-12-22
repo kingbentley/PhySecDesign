@@ -160,3 +160,17 @@ Round 1, 2026-12-22, on the diff from `e53477f` without this file. B: Blind Hunt
 | E1 | As B5 | low | rejected | With B5. |
 | E2 | As B3 | medium | patch | With B3. |
 | V1 | As B2; also the header comment of `scripts/recover-administrator.mjs` | low | deferred to build 14 | With B2. The comment has the same gap. |
+
+## The orchestrator's verdicts (2026-12-22)
+
+Read: the report and the whole product diff (`src/`, the style included). Not read: the tests line by line. Merged with one conflict, in this file's item 4, where both sides had written the same approved texts; the build's version was taken.
+
+- **Models:** the implementer and the three reviewers on Opus 5.6 at high effort, as instructed. Accepted.
+- **Review:** 14 findings; 3 fixed (two problems), 8 rejected, 3 passed on. The rejections are accepted. The fixes were read by the building session only.
+- **The shared list's `labelledBy` prop removed,** as nothing uses it: accepted.
+- **The old flake of build 10** ("Response has been disposed") fixed in a test's stand-in, outside this build's items: accepted.
+- **One earlier `webkit-iphone` failure** (the list did not scroll when Revoke took focus) with a likely cause that is gone, not proven: noted for the whole-story review and CI.
+- **Two tokens of one name made in the same minute** have one Created line: a known limit, to `accepted-limits.md`.
+- **Passed on to build 14:** the README's recovery section and the header comment of `scripts/recover-administrator.mjs` say nothing of access tokens.
+- **Not shown:** the whole browser suite (CI); server tests (no server code changed); a real screen reader; a real phone; the line beside Name looked at by a person. The tree of builds 12b and 13 together was tested by neither session.
+- **Put to the product owner:** whether the reset page says beforehand that using the link revokes the account's access tokens.

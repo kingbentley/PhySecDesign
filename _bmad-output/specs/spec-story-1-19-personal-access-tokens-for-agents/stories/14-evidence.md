@@ -94,3 +94,7 @@ From build 4, see `decisions.md`, "Rulings made during the builds". In scope for
 
 - `tests/outgoing-requests.test.mjs` reads every file under `browser-tests/`, `.local/` included, while `tests/browser-serve.test.mjs` makes and removes `browser-tests/.local/chromium/.dev.vars`; `npm test` can stop with ENOENT (seen once by build 12 on the untouched tree). Leave `.local/` out of the reading, with a test.
 - Run `browser-tests/style-capture.spec.mjs` once: build 12 changed a sentence it waits for and did not run it.
+
+## Added after build 12b (2026-12-22)
+
+- The README's recovery section and the header comment of `scripts/recover-administrator.mjs` do not say that using a recovery code revokes the account's access tokens. Correct the comment; propose the README's sentence in the report (Ask First: the product owner approves it before it is written).
