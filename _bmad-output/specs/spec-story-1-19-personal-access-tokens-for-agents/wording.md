@@ -170,6 +170,13 @@ Change sentences:
 | `accessTokenCreate` | Creates an access token for the signed-in account; the only reply that holds it. | 3 |
 | `accessTokenRevoke` | Revokes one of the signed-in account's access tokens. | 3 |
 | `accountTokenRevoke` | Revokes an access token of the named account. | 4b |
+| `accountDeactivate` (approved 2026-12-22) | Deactivates an account, given the version the page read, for a signed-in administrator and the account the page shows: it cannot sign in, every session it had ends, its access tokens are revoked for good, and the invitations it sent that have not been accepted are cancelled; refuses the last active administrator. | 14 |
+| `resetLinkUse` (approved 2026-12-22) | Sets a new password with a password reset link, once: ends every session of the account, revokes its access tokens, clears its sign-in wait and leaves two-step verification as it was. Signs nobody in. | 14 |
+| `adminRecoveryUse` (approved 2026-12-22) | Sets a new password with an administrator recovery code, once: resets the account's two-step verification, ends every session of the account, revokes its access tokens and clears its sign-in wait. Signs nobody in. | 14 |
+| `projectMemberRemove` (approved 2026-12-22) | Removes a member from a project, given the version the page read, for a signed-in administrator and the account the page shows. An access token of that account that names the project loses it for good. | 14 |
+| `accounts` (approved 2026-12-22) | as now, with "number of active access tokens" after "number of projects" among each account's fields | 14 |
+| `accountDetail` (approved 2026-12-22) | One account, for a signed-in administrator: as in the accounts read, with each project it is a member of and its role there, the two-step requirement, whether it is required for everyone, the account's unused password reset link, and its access tokens (name, kind, projects, dates and state, never the token itself) with whether agent access is on. | 14 |
+| `activity` (approved 2026-12-21) | as now, with "filtered by person, kind, agent actions and time" | 14 |
 
 ## README (build 14)
 

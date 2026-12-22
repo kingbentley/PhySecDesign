@@ -85,3 +85,7 @@ From build 4, see `decisions.md`, "Rulings made during the builds". In scope for
 ## Added after build 11 (2026-12-22)
 
 - `site-studio/AGENTS.md`, "Known exceptions": the Settings confirmation dialog is named there only for removing the key and turning email off. It now also asks before turning agent access off and before shortening the longest lifetime. Correct the line.
+
+## Added by the ruling on the route summaries (2026-12-22)
+
+- The six texts are approved and stand in `wording.md`, "Route summaries", with the seventh (`activity`). They replace "proposed in the report" above: write them, with the tests that pin them. They were drafted from the spec, so check each against what its route does first; one that is not true is raised in the report, not reworded.

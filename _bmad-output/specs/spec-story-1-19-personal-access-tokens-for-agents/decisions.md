@@ -269,6 +269,7 @@ Already ruled in the epics and not asked again: CG-01 to CG-07, CG-10, CG-13, CG
 - **Build 10, question 5 (the product owner, 2026-12-22, the same answer):** with a longest lifetime of 1 day the hint reads "At most 1 day." Build 12 changes it.
 - **Build 10, the review's E6 (the product owner, 2026-12-22, the same answer):** the reply that lists a person's own tokens says whose they are (the account's id), and the page shows a list only when it belongs to the account signed in on that page. Build 12 adds it, tests first.
 - **Builds 10 and 11, the rest (Claude, accepted on the product owner's instruction, 2026-12-22):** the verdicts are in `stories/10-tokens-in-my-account.md` and `stories/11-agent-access-in-settings.md`.
+- **The six route summaries (the product owner, 2026-12-22, "Yes to all", on the orchestrator's drafts):** the texts for `accountDeactivate`, `resetLinkUse`, `adminRecoveryUse`, `projectMemberRemove`, `accounts` and `accountDetail` are approved as `wording.md` ("Route summaries") now has them. They were drafted from the spec, not from each route's code: build 14 checks each against what the route does, writes it if it is true, and raises any that is not instead of changing the words.
 ## Limits accepted, to be entered in `accepted-limits.md` when the story is done
 
 1. In Epic 1 a token can only list projects and read a project's name. "Read and draft" has no real route to change before story 2.1.
