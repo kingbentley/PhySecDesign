@@ -23,7 +23,7 @@ This chapter is for everybody. It works the same on a computer and on a phone.
 | --- | --- |
 | "This invitation link no longer works." | It was used, replaced by a newer one, or has expired. If you used it yourself, sign in as usual. Otherwise ask an administrator for a new one. |
 | "This invitation was cancelled and is no longer valid. Ask an administrator for a new one." | Ask an administrator. |
-| "Use 12 to 128 characters." | Choose a longer password. |
+| "Use 12 to 128 characters." | The password is too short or too long. Choose one of 12 to 128 characters. |
 | "The two passwords do not match." | Type both again. |
 
 ## Sign in

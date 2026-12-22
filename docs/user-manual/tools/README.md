@@ -26,7 +26,7 @@ It reads the numbered chapters and writes `../Site-Survey-Design-User-Manual.pdf
    node take-screenshots.mjs
    ```
 
-   This takes about ten minutes. The scripts whose names start with a number do the steps, and write what each screen says to `<run file>.<script>.log`. Give one or more script names to run only those.
+   This takes about ten minutes. The scripts whose names start with a number do the steps, and write what each screen says to `<run file>.<script>.log`. To run only some of them, give their names without `.mjs`, for example `node take-screenshots.mjs 1-set-up`.
 
 3. Delete the pictures no chapter shows, and make the others smaller:
 

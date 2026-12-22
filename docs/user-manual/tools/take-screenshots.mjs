@@ -9,6 +9,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ONE_AFTER_ANOTHER = ["1-set-up", "2-sign-in", "3-people-and-projects", "4-accept-invitations", "5-project-members", "6-user-details", "8-reset-link", "7-settings-and-email", "8-forgot-password", "8-my-account", "14-activity-and-recovery"];
 const TWO_AT_A_TIME = [["9-workspace", "10-workspace-tasks"], ["11-survey-and-revisions", "12-align-and-search"], ["13-workspace-phone", "15-floors-and-backup"], ["16-shared-browser"]];
 const only = process.argv.slice(2);
+const unknown = only.filter((name) => ![...ONE_AFTER_ANOTHER, ...TWO_AT_A_TIME.flat()].includes(name));
+if (unknown.length) throw new Error(`There is no script called ${unknown.join(", ")}. Give names without .mjs, for example 1-set-up.`);
 const walk = (name) => new Promise((done) => {
   const started = Date.now();
   let output = "";

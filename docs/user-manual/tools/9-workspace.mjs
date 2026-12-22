@@ -12,5 +12,5 @@ await walk(async (browser) => {
   }
   await button(page, "Export").click(); await page.waitForTimeout(400); await button(page, "Preview PDF").click(); await button(page, "Download PDF").waitFor({ timeout: 25000 }); await page.waitForTimeout(400); await shot(page, "workspace-export");
   await page.keyboard.press("Escape"); await page.waitForTimeout(300);
-  await button(page, "Import site plan").click(); await shot(page, "import-plan"); await button(page, "Try a sample PDF drawing set").click(); await button(page, "Use page", false).waitFor({ timeout: 20000 }).catch(() => {}); await page.waitForTimeout(1500); await shot(page, "import-pdf-page");
+  await button(page, "Import site plan").click(); await shot(page, "import-plan"); await button(page, "Try a sample PDF drawing set").click(); await button(page, "Use page", false).waitFor({ timeout: 20000 }); await page.waitForTimeout(1500); await shot(page, "import-pdf-page");
 });

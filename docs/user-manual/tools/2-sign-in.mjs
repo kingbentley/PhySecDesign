@@ -18,7 +18,7 @@ await walk(async (browser) => {
   await part.getByLabel("Password", { exact: true }).fill("wrong password here"); await button(part, "Continue").click(); await page.waitForTimeout(600); await say(page, "two-step-password-wrong");
   await part.getByLabel("Password", { exact: true }).fill(PASSWORD); await button(part, "Continue").click();
   await page.getByRole("heading", { name: /Scan this code/ }).waitFor();
-  const key = (await part.innerText()).match(/(?:[A-Z2-7]{4}[ \n]?){8}/)[0];
+  const key = await part.getByTestId("two-step-key").innerText();
   await shot(page, "two-step-scan", { of: part });
   await part.getByLabel("Code from the app").fill("000000"); await button(part, "Turn on").click(); await page.waitForTimeout(600); await say(page, "two-step-code-wrong");
   const now = currentCode(key); await part.getByLabel("Code from the app").fill(now.code);

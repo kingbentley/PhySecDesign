@@ -6,7 +6,7 @@ await walk(async (browser) => {
   const NEW = "another long lantern phrase";
   if (!run.joReset2) {
   await page.goto(run.joReset); await page.getByLabel("New password", { exact: true }).waitFor(); await shot(page, "reset-link-phone");
-  await page.getByLabel("New password", { exact: true }).fill(NEW); await page.getByLabel("New password again").fill(NEW); await button(page, "Set password").click(); await page.waitForTimeout(900); await say(page, "reset-done");
+  await page.getByLabel("New password", { exact: true }).fill(NEW); await page.getByLabel("New password again").fill(NEW); await button(page, "Set password").click(); await page.getByTestId("reset-done").waitFor({ timeout: 35000 }); await say(page, "reset-done");
   save({ joReset2: "used" });
   }
   page = await open(browser, "none5", { fresh: true, phone: true });

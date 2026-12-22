@@ -10,8 +10,8 @@ The chapters explain the messages of each task: [installing and recovery](02-ins
 | --- | --- | --- |
 | "The server could not be reached. Check the connection and try again." | Your device has no connection to the installation. | Check your internet connection. If other sites work, tell an administrator. |
 | "… could not be loaded. Check the connection and try again." | Part of the page did not arrive. | Select **Try again**. |
-| "Site Survey Design is busy. Try again in a moment." | Many people are signing in at once. | Wait a few seconds. |
-| "Site Survey Design is updating. Try again in a moment." | A new version is being put in place. | Wait a minute. |
+| "Site Survey Design is busy. Try again in a moment." or "… Try again shortly." | Many people are signing in at once. | Wait a few seconds. |
+| "Site Survey Design is updating. Try again in a moment." or "Site Survey Design is updating, try again shortly." | A new version is being put in place. | Wait a minute. |
 | "Something went wrong on the server. Try again." | An unexpected fault. | Try again. If it stays, tell an administrator what you were doing and when. |
 | "Your session has ended" | You were signed out, by time or by an administrator. | Sign in again on the same page. |
 | "Not saved: access changed." or "Your access does not allow this, or it has changed. Nothing was changed." | An administrator changed what you may do. | Ask an administrator. |
@@ -70,4 +70,9 @@ In a project, select **Project & layers** or **Properties** above the map to sho
 2. Check that the address is right. The page gives the same answer whether or not the address has an account.
 3. Ask an administrator for a link. An administrator can check the **Email** group in **Settings**, and send a test message.
 
-A person is sent at most three password emails an hour.
+Two limits can also stop an email:
+
+- An account is sent at most three password emails an hour.
+- At most 10 **Forgot password** requests an hour count from one network address, whoever they are for. People in one office often share an address, so this limit can be reached first. An administrator can see it in **Activity**.
+
+In both cases, wait an hour, or ask an administrator for a link.

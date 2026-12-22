@@ -3,14 +3,14 @@
 import { createRequire } from "node:module";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SITE = join(HERE, "..", "..", "..", "site-studio");
 export const IMAGES = join(HERE, "..", "images");
 const require = createRequire(join(SITE, "package.json"));
 export const { chromium, devices } = require("@playwright/test");
-export const { currentCode, nextCode } = await import(pathToFileURL(join(SITE, "browser-tests", "two-step-helpers.mjs")).href);
+export { currentCode, nextCode } from "../../../site-studio/browser-tests/two-step-helpers.mjs";
 
 // The run file is written by whoever starts the local server; it holds only throwaway values.
 export const RUN_FILE = process.env.MANUAL_RUN_FILE;
@@ -60,14 +60,21 @@ async function hideSecrets(page) {
       while (walker.nextNode()) walker.currentNode.textContent = walker.currentNode.textContent.replace(/[a-z0-9]/gi, "•");
     });
     for (const qr of document.querySelectorAll('svg[role="img"][aria-label^="QR code"]')) {
-      qr.innerHTML = `<rect width="100%" height="100%" fill="#e6ecea"/><text x="50%" y="50%" text-anchor="middle" font-size="${qr.viewBox.baseVal.width / 11}" fill="#17231f">QR code hidden</text>`;
+      const part = (name, attributes) => {
+        const element = document.createElementNS("http://www.w3.org/2000/svg", name);
+        for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+        return element;
+      };
+      const words = part("text", { x: "50%", y: "50%", "text-anchor": "middle", "font-size": qr.viewBox.baseVal.width / 11, fill: "#17231f" });
+      words.textContent = "QR code hidden";
+      qr.replaceChildren(part("rect", { width: "100%", height: "100%", fill: "#e6ecea" }), words);
     }
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     while (walker.nextNode()) {
       // The local runtime reports this machine's own address and rough location: show examples instead.
       const node = walker.currentNode;
-      if (/127\.0\.0\.1/.test(node.textContent)) node.textContent = node.textContent.replace(/https?:\/\/127\.0\.0\.1(:\d+)?/g, "https://survey.example.com").replace(/127\.0\.0\.1 · [^\n]+/g, "203.0.113.24 · Exampleton, Exampleland").replace(/127\.0\.0\.1/g, "203.0.113.24");
-      if (/^(?:[A-Z2-7]{4}\s?){6,}$/.test(walker.currentNode.textContent.trim())) walker.currentNode.textContent = "•••• •••• •••• •••• •••• •••• •••• ••••";
+      if (/127\.0\.0\.1/.test(node.textContent)) node.textContent = node.textContent.replace(/https?:\/\/127\.0\.0\.1[:\d]*/g, "https://survey.example.com").replace(/127\.0\.0\.1 · [^\n]+/g, "203.0.113.24 · Exampleton, Exampleland").replace(/127\.0\.0\.1/g, "203.0.113.24");
+      if (/^[A-Z2-7]{24,}$/.test(node.textContent.replace(/\s/g, ""))) node.textContent = "•••• •••• •••• •••• •••• •••• •••• ••••";
     }
   });
   // The last check before a picture is taken: no link token and no local address may be on the screen.

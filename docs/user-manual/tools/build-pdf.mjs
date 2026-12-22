@@ -5,19 +5,19 @@ import { createRequire } from "node:module";
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import * as pdfjs from "../../../site-studio/node_modules/pdfjs-dist/legacy/build/pdf.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MANUAL = join(HERE, "..");
 const require = createRequire(join(MANUAL, "..", "..", "site-studio", "package.json"));
 const { chromium } = require("@playwright/test");
-const pdfjs = await import(pathToFileURL(require.resolve("pdfjs-dist/legacy/build/pdf.mjs")).href);
 
 const OUTPUT = join(MANUAL, "Site-Survey-Design-User-Manual.pdf");
 const EDITION = readFileSync(join(MANUAL, "README.md"), "utf8").match(/^Edition: (.+)$/m)?.[1];
 if (!EDITION) throw new Error("README.md has no line that starts with \"Edition: \".");
 const CHAPTERS = readdirSync(MANUAL).filter((name) => /^\d\d-.+\.md$/.test(name)).sort();
 
-const escape = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const escape = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 // The heading ids GitHub makes, so that the same links work in both places.
 const slug = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, "").trim().replace(/\s/g, "-");
 const idOf = (file, anchor) => `${file.slice(0, 2)}-${anchor}`;
@@ -27,7 +27,8 @@ const links = [];
 
 function inline(text, file) {
   const kept = [];
-  const keep = (html) => `\u0000${kept.push(html) - 1}\u0000`;
+  // Private-use characters mark where a piece of code goes back in; no chapter contains them.
+  const keep = (html) => `\uE000${kept.push(html) - 1}\uE001`;
   let html = text.replace(/`([^`]+)`/g, (_, code) => keep(`<code>${escape(code)}</code>`));
   html = escape(html);
   html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, target) => {
@@ -40,7 +41,7 @@ function inline(text, file) {
     return `<a href="#${id}">${label}</a>`;
   });
   html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*])\*([^*]+)\*/g, "$1<em>$2</em>");
-  return html.replace(/\u0000(\d+)\u0000/g, (_, index) => kept[Number(index)]);
+  return html.replace(/\uE000(\d+)\uE001/g, (_, index) => kept[Number(index)]);
 }
 
 /** The part of Markdown the chapters use: headings, paragraphs, lists, tables, quotes, code and pictures. */
