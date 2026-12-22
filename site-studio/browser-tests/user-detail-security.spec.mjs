@@ -706,6 +706,8 @@ test("The panel goes with its link: after Issue, deactivating the person (which 
   await step(page, "Deactivate Pip Target?").getByRole("button", { name: "Deactivate", exact: true }).click();
   await expect(statusLine(page)).toHaveText("Deactivated.");
   await expect(passwordSection(page)).toContainText(REACTIVATE_FIRST);
+  // The person is read again after Deactivate; a press meanwhile is held back.
+  await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
   await reactivateButton(page).click();
   await expect(statusLine(page)).toHaveText("Reactivated. They can sign in with their password.");
   await expect(issueButton(page)).toBeVisible();

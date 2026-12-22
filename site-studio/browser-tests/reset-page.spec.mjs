@@ -31,7 +31,7 @@ const READ_PATH = "/api/v1/reset-links/read";
 
 const TITLE = "Reset your password · Site Survey Design";
 const HEADING = "Set a new password";
-const SUCCESS = "Your password was changed and every session of this account has ended. Sign in with your new password.";
+const SUCCESS = "Your password was changed, every session of this account has ended and its access tokens were revoked. Sign in with your new password.";
 const NO_ANSWER = "The password may have been changed. Try signing in with the new one; if it does not work, ask an administrator for a new link.";
 const BUSY = "Site Survey Design is busy. Try again shortly.";
 const REOPEN = "Open the reset link again to continue.";

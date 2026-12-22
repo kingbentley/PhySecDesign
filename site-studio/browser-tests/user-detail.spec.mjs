@@ -475,7 +475,7 @@ test("Deactivate: the step says their records keep their name; confirming shows 
   await deactivateButton(page).click();
   const confirm = step(page, question);
   await expect(confirm).toContainText(
-    "They can no longer sign in, every session they have ends now, and invitations they sent stop working. Their name stays on everything they did. You can reactivate them later.",
+    "They can no longer sign in, every session they have ends now, their access tokens are revoked for good, and invitations they sent stop working. Their name stays on everything they did. You can reactivate them later.",
   );
   await expect(confirm).toContainText(RECORDS_KEEP_NAME);
   expect(await focusedOnAppear(page, question), "focus on the step's heading as it appears").toBe(true);
@@ -609,7 +609,8 @@ test("Last administrator, after a change: when the Users read that follows a dea
   await expect(statusLine(page)).toHaveText("Deactivated.");
   await expect.poll(() => reads, { message: "the Users read again" }).toBe(2);
   // Oto is now deactivated, so not the last administrator; reactivated, Oto is an active
-  // administrator and the count of 1 disables both controls.
+  // administrator and the count of 1 disables both controls. Pressed once the read after Deactivate has finished.
+  await expect(detail(page)).not.toHaveAttribute("aria-busy", "true");
   await reactivateButton(page).click();
   await expect(statusLine(page)).toHaveText("Reactivated. They can sign in with their password.");
   await expect(changeRole(page)).toHaveAttribute("aria-disabled", "true");
@@ -1062,7 +1063,7 @@ test("Sign out: with the person signed in elsewhere, Sign out everywhere asks fi
     await watchFocusOnAppear(page, "heading", question);
     await signOutButton(page).click();
     const confirm = step(page, question);
-    await expect(confirm).toContainText("Every session they have ends now. Their password and two-step verification are unchanged.");
+    await expect(confirm).toContainText("Every session they have ends now. Their password and two-step verification are unchanged. Their access tokens keep working; revoke them under Access tokens.");
     await expect(confirm).not.toContainText(SELF_SIGNED_OUT);
     expect(await focusedOnAppear(page, question), "focus on the step's heading as it appears").toBe(true);
     await expectAccessible(page);

@@ -57,7 +57,7 @@ describe("the wording", () => {
     assert.equal(text.loadingMembers, "Loading members…");
     assert.equal(text.loadingPeople, "Loading people…");
     assert.equal(text.openProject, "Open project");
-    assert.equal(text.administratorsLine, "Administrators open every project as an Editor, member or not. A role given to an administrator here applies if they become a standard user.");
+    assert.equal(text.administratorsLine, "Administrators open every project as an Editor, member or not. A role given to an administrator here decides what their access tokens may do in this project, and applies to them if they become a standard user.");
     assert.equal(text.projectFailed, "This project could not be loaded. Check the connection and try again.");
     assert.equal(text.notFoundHeading, "Project not found");
     assert.equal(text.notFound, REFUSALS.project_not_found.message);

@@ -25,7 +25,7 @@ const USERS_PATH = "/administration/users";
 const ENDED_HEADING = "Your session has ended";
 const STANDARD_ONLY = "Only an administrator can open Administration.";
 const LOAD_FAILED = "Users could not be loaded. Check the connection and try again.";
-const COLUMNS = ["Name", "Email", "Role", "State", "Two-step verification", "Projects", "Last sign-in"];
+const COLUMNS = ["Name", "Email", "Role", "State", "Two-step verification", "Projects", "Active tokens", "Last sign-in"];
 const DATE_TIME = /^\d{1,2} [A-Z][a-z]+ \d{4}, \d{2}:\d{2}$/;
 const INVITED = /^Invited, expires \d{1,2} [A-Z][a-z]+ \d{4}$/;
 
@@ -262,8 +262,10 @@ test("Columns: each account's and each live invitation's cells as wording.md giv
     await expect(cells.nth(3)).toHaveText(state);
     await expect(cells.nth(4)).toHaveText(twoStepValue);
     await expect(cells.nth(5)).toHaveText(projects);
+    // A plain number, 0 included (story 1.19, build 12); user-tokens.spec.mjs has a person with some.
+    await expect(cells.nth(6)).toHaveText("0");
     // Every one of these signed in when accepting their invitation.
-    await expect(cells.nth(6)).toHaveText(DATE_TIME);
+    await expect(cells.nth(7)).toHaveText(DATE_TIME);
   }
   await expectAccount(twoStep, { role: "Standard user", state: "Active", twoStepValue: "On", projects: "None" });
   await expectAccount(gone, { role: "Standard user", state: "Deactivated", twoStepValue: "Off", projects: "None" });
@@ -282,7 +284,10 @@ test("Columns: each account's and each live invitation's cells as wording.md giv
     await expect(cells.nth(3)).toHaveText(INVITED);
     await expect(cells.nth(4)).toHaveText("Off");
     await expect(cells.nth(5)).toHaveText(projects);
-    await expect(cells.nth(6)).toHaveText("Never");
+    // Active tokens: a dash to the eye, "None" to a screen reader (story 1.19, build 12).
+    await expect(cells.nth(6).locator("[aria-hidden=true]")).toHaveText("\u2014");
+    await expect(cells.nth(6).locator(".sr-only")).toHaveText("None");
+    await expect(cells.nth(7)).toHaveText("Never");
   }
   await expectInvited(invitedStandard, { role: "Standard user", projects: "1 project" });
   await expectInvited(invitedAdmin, { role: "Administrator", projects: "All projects" });
@@ -307,7 +312,7 @@ test("Columns, edge: an account that has never signed in shows Never, and each l
     await route.fulfill({ response, json: { ...body, accountsTruncated: true, invitationsTruncated: true } });
   });
   await openAt(page, origin, admin);
-  await expect(cellsOf(rowFor(page, admin.email)).nth(6)).toHaveText("Never");
+  await expect(cellsOf(rowFor(page, admin.email)).nth(7)).toHaveText("Never");
   await expect(page.getByText("Only the first 2,000 people, by name, are shown.", { exact: true })).toBeVisible();
   // Under the people table; story 1.11's Unused links (spec 6, D-11) repeats the line under its own section.
   await expect(peopleCapped(page, "Only the first 2,000 invitations, by email, are shown.")).toBeVisible();

@@ -49,7 +49,7 @@ test("the page's texts are wording.md's, word for word", () => {
   assert.equal(m.checking, "Checking…");
   assert.equal(m.back, "Use a different code");
   assert.equal(m.doneHeading, "Password changed");
-  assert.equal(m.done, "Your password was changed, two-step verification was turned off and every session of this account has ended. Sign in with your new password.");
+  assert.equal(m.done, "Your password was changed, two-step verification was turned off, every session of this account has ended and its access tokens were revoked. Sign in with your new password.");
   assert.equal(m.signIn, "Sign in");
   assert.equal(m.noAnswerRead, "The installation did not answer. Check your connection and try again.");
   assert.equal(m.noAnswerUse, "The installation did not answer, so your password may or may not have been changed. Try signing in with the new password; if that fails, run the recovery command again for a new code.");

@@ -38,7 +38,7 @@ export const ADMIN_RECOVERY_MESSAGES = Object.freeze({
     `This code resets the password and two-step verification of ${name} (${email}) on ${installationName}. It works until ${until}.`,
   back: 'Use a different code',
   doneHeading: 'Password changed',
-  done: 'Your password was changed, two-step verification was turned off and every session of this account has ended. Sign in with your new password.',
+  done: 'Your password was changed, two-step verification was turned off, every session of this account has ended and its access tokens were revoked. Sign in with your new password.',
   signIn: 'Sign in',
   noAnswerRead: 'The installation did not answer. Check your connection and try again.',
   noAnswerUse: 'The installation did not answer, so your password may or may not have been changed. Try signing in with the new password; if that fails, run the recovery command again for a new code.',

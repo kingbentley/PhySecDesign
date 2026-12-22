@@ -214,6 +214,7 @@ export class TokenStore {
     const { enabled, maxDays, apiAddress, mcpAddress } = this.agentAccess.group();
     const projects = this.memberProjects(accountId);
     return {
+      accountId,
       enabled,
       maxDays,
       defaultDays: Math.min(ACCESS_TOKEN_DAYS_DEFAULT, maxDays),

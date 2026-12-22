@@ -34,8 +34,9 @@ body.administration-open{min-width:0;background:var(--color-page)}
 .users-failure{display:flex;flex-direction:column;align-items:flex-start;gap:10px}
 .users-failure p{color:var(--color-danger-text);font-weight:600}
 
-/* The table (D-2, D-20), in a region that scrolls sideways on its own. */
-.users-scroll{align-self:stretch;max-width:100%;overflow-x:auto;border:1px solid var(--color-border);border-radius:var(--radius-md);background:var(--color-surface)}
+/* The table (D-2, D-20), in a region that scrolls sideways on its own. The region holds the text that only a screen
+   reader reads, which is placed absolutely and would otherwise make the page wider. */
+.users-scroll{position:relative;align-self:stretch;max-width:100%;overflow-x:auto;border:1px solid var(--color-border);border-radius:var(--radius-md);background:var(--color-surface)}
 .users-table{width:100%;border-collapse:collapse;font-size:var(--text-base)}
 .users-table caption{padding:12px 16px 4px;text-align:left;font-weight:700;color:var(--color-text)}
 .users-table th,.users-table td{padding:10px 16px;border-top:1px solid var(--color-border-subtle);text-align:left;vertical-align:middle}

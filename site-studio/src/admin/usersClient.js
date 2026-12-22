@@ -25,7 +25,7 @@ export const USERS_MESSAGES = {
   loadFailed: 'Users could not be loaded. Check the connection and try again.',
   tryAgain: 'Try again',
   caption: 'People on this installation',
-  columns: ['Name', 'Email', 'Role', 'State', 'Two-step verification', 'Projects', 'Last sign-in'],
+  columns: ['Name', 'Email', 'Role', 'State', 'Two-step verification', 'Projects', 'Active tokens', 'Last sign-in'],
   roles: { administrator: 'Administrator', standard: 'Standard user' },
   active: 'Active',
   deactivated: 'Deactivated',
@@ -33,6 +33,8 @@ export const USERS_MESSAGES = {
   twoStep: { on: 'On', off: 'Off', required: 'Required but not set up' },
   allProjects: 'All projects',
   noProjects: 'None',
+  // Story 1.19, build 12: read, and not shown, for an Invited row's dash under Active tokens.
+  noTokens: 'None',
   never: 'Never',
   accountsCapped: 'Only the first 2,000 people, by name, are shown.',
   invitationsCapped: 'Only the first 2,000 invitations, by email, are shown.',
@@ -323,7 +325,7 @@ export const DETAIL_MESSAGES = {
     }),
   confirmDeactivate: (name) => ({
     question: `Deactivate ${name}?`,
-    detail: 'They can no longer sign in, every session they have ends now, and invitations they sent stop working. Their name stays on everything they did. You can reactivate them later.',
+    detail: 'They can no longer sign in, every session they have ends now, their access tokens are revoked for good, and invitations they sent stop working. Their name stays on everything they did. You can reactivate them later.',
     confirm: 'Deactivate',
   }),
   /** The email step; an account that is not active is told nothing about sessions (D-15). */
@@ -336,7 +338,7 @@ export const DETAIL_MESSAGES = {
   }),
   confirmSignOut: (name) => ({
     question: `Sign ${name} out everywhere?`,
-    detail: 'Every session they have ends now. Their password and two-step verification are unchanged.',
+    detail: 'Every session they have ends now. Their password and two-step verification are unchanged. Their access tokens keep working; revoke them under Access tokens.',
     confirm: 'Sign out everywhere',
   }),
   selfDemotion: 'This is your account: you lose Administration as soon as you confirm.',
@@ -443,17 +445,19 @@ export async function sendAccountChange(change, input, {
 }
 
 // Story 1.11, spec 5 (D-2, D-3, D-10, D-13, D-15, D-19, D-20, D-28; wording.md "A user's detail"):
-// the detail's Password and Two-step verification sections, and spec 6's Unused links. Five changes,
+// the detail's Password and Two-step verification sections, and spec 6's Unused links; since story
+// 1.19, build 12 (D-3, D-21), its Access tokens section too. Six changes,
 // each sent once and never again, with story 1.10's outcomes (D-17, D-18): issuing a reset link
 // (answers the link once, its expiry, its link id and whether an earlier link was replaced),
 // cancelling a reset link by its link id (`link_gone` its own outcome, so the detail reads the person
 // and Users again), resetting two-step verification, requiring it or removing the requirement (the
-// only one with the version read, D-3), and cancelling an invitation by its link id (spec 6). The
-// two-step changes answer the detail entry. The link is never logged.
+// only one with the version read, D-3), cancelling an invitation by its link id (spec 6), and
+// revoking an access token by its id (`access_token_not_found` as `link_gone`). The two-step changes
+// answer the detail entry, Revoke the token's. The link is never logged.
 
 /**
  * Each change's route (shared/routes.ts: accountResetLink, accountResetLinkCancel,
- * accountTwoStepReset, accountTwoStepRequire; spec 6's Unused links adds invitationCancel).
+ * accountTwoStepReset, accountTwoStepRequire, accountTokenRevoke; spec 6's Unused links adds invitationCancel).
  */
 export const SECURITY_CHANGE_URLS = {
   resetLink: '/api/v1/accounts/reset-link',
@@ -461,39 +465,56 @@ export const SECURITY_CHANGE_URLS = {
   twoStepReset: '/api/v1/accounts/two-step/reset',
   twoStepRequire: '/api/v1/accounts/two-step/require',
   invitationCancel: '/api/v1/invitations/cancel',
+  tokenRevoke: '/api/v1/accounts/tokens/revoke',
 };
 
-/** Each change's reply schema, by name in shared/accounts.ts and shared/resetLink.ts. */
+/** Each change's reply schema, by name in shared/accounts.ts, shared/resetLink.ts and shared/accessTokens.ts. */
 const SECURITY_REPLIES = {
   resetLink: 'accountResetLinkReply',
   resetLinkCancel: 'linkCancelReply',
   invitationCancel: 'linkCancelReply',
   twoStepReset: 'accountDetailReply',
   twoStepRequire: 'accountDetailReply',
+  tokenRevoke: 'accessTokenRevokeReply',
 };
 
-/** The rules the five changes' replies are checked against, loaded when a request is sent. */
+/** The rules the six changes' replies are checked against, loaded when a request is sent. */
 const loadSecurityRules = async () => {
-  const [accounts, resetLink] = await Promise.all([import('../../shared/accounts.ts'), import('../../shared/resetLink.ts')]);
-  return { ...accounts, ...resetLink };
+  const [accounts, resetLink, accessTokens] = await Promise.all([
+    import('../../shared/accounts.ts'), import('../../shared/resetLink.ts'), import('../../shared/accessTokens.ts'),
+  ]);
+  return { ...accounts, ...resetLink, ...accessTokens };
 };
 
 /**
- * What `change` sends of `input` (`{ accountId, userId, version, linkId, required }`), each input
+ * What `change` sends of `input` (`{ accountId, userId, version, linkId, required, tokenId }`), each input
  * being strict: issuing and the two-step reset the page's account and the person; a cancel (of either
  * kind) the page's account and the link id, never an email (D-10); the requirement the person, the
- * value and the version read (D-3).
+ * value and the version read (D-3); Revoke the person and the token's id.
  */
 export function securityChangeInput(change, input) {
-  const { accountId, userId, version, linkId, required } = input;
+  const { accountId, userId, version, linkId, required, tokenId } = input;
   if (change === 'resetLinkCancel' || change === 'invitationCancel') return { accountId, linkId };
   if (change === 'twoStepRequire') return { accountId, userId, required, version };
+  if (change === 'tokenRevoke') return { accountId, userId, tokenId };
   return { accountId, userId };
 }
 
-/** The Password and Two-step verification sections' wording (story 1.11's wording.md), word for word. */
+/**
+ * The Password and Two-step verification sections' wording (story 1.11's wording.md) and the Access tokens section's
+ * (story 1.19's), word for word.
+ */
 export const SECURITY_MESSAGES = {
-  sections: { password: 'Password', twoStep: 'Two-step verification' },
+  sections: { password: 'Password', twoStep: 'Two-step verification', tokens: 'Access tokens' },
+  // Revoke's question is written where it is drawn, since the token's name in it is set apart from the text around it.
+  tokens: {
+    none: 'They have no access tokens.',
+    off: 'Agent access is off, so none of these work now.',
+    allProjects: 'All of their projects',
+    revokeDetail: 'It stops working at once and cannot be turned on again. They are not told.',
+    revoke: 'Revoke token',
+    keep: 'Keep it',
+  },
   issue: 'Issue a reset link',
   issueHint: 'The current password keeps working until the link is used. The link works once, for 24 hours.',
   waiting: (date) => `A reset link is waiting, expires ${date}.`,
@@ -540,12 +561,14 @@ export const SECURITY_MESSAGES = {
  * Maps a link or two-step change's reply, checked against `schema`, as `changeOutcome` maps a change
  * (D-17, D-18), without its Name and Email fields: `{ kind: 'issued', link, expiresAt, linkId,
  * replaced }` (resetLink); `{ kind: 'cancelled', cancelledAt }` (resetLinkCancel and invitationCancel); `{ kind:
- * 'changed', entry }` (the detail entry, for the two-step changes); `{ kind: 'gone', message }`
- * (`link_gone`: "Not saved: " and its message); otherwise `changeOutcome`'s refusals.
+ * 'changed', entry }` (the detail entry, for the two-step changes); `{ kind: 'tokenRevoked', entry }` (the token's
+ * entry as it is now); `{ kind: 'gone', message }` (`link_gone` and `access_token_not_found`:
+ * "Not saved: " and its message); otherwise `changeOutcome`'s refusals.
  */
 export function securityOutcome(change, status, body, schema) {
-  if (!(status >= 200 && status < 300) && errorOf(body).code === 'link_gone') {
-    return { kind: 'gone', message: `${NOT_SAVED}${REFUSALS.link_gone.message}` };
+  const { code } = errorOf(body);
+  if (!(status >= 200 && status < 300) && (code === 'link_gone' || code === 'access_token_not_found')) {
+    return { kind: 'gone', message: `${NOT_SAVED}${REFUSALS[code].message}` };
   }
   const outcome = changeOutcome(status, body, schema);
   if (outcome.kind === 'changed') {
@@ -554,6 +577,7 @@ export function securityOutcome(change, status, body, schema) {
       return { kind: 'issued', link, expiresAt, linkId, replaced };
     }
     if (change === 'resetLinkCancel' || change === 'invitationCancel') return { kind: 'cancelled', cancelledAt: outcome.entry.cancelledAt };
+    if (change === 'tokenRevoke') return { kind: 'tokenRevoked', entry: outcome.entry.entry };
     return outcome;
   }
   if (outcome.field) {
@@ -565,7 +589,7 @@ export function securityOutcome(change, status, body, schema) {
 }
 
 /**
- * Sends one link or two-step change (`change` a key of SECURITY_CHANGE_URLS) as JSON with the app's
+ * Sends one link, two-step or token change (`change` a key of SECURITY_CHANGE_URLS) as JSON with the app's
  * header, under `postJson`'s one deadline; never sent again. Resolves as `securityOutcome` does, or
  * `{ kind: 'noAnswer', message }` as `sendAccountChange` does.
  */

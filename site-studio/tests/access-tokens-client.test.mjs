@@ -1,5 +1,5 @@
-// My account's access tokens client (story 1.19, build 10; D-2, D-16, D-20; wording.md): a token's state, the days
-// typed, the Create panel's checks, and each reply mapped to what the page shows, "no answer" among them. Every
+// My account's access tokens client (story 1.19, build 10; D-2, D-16, D-20; wording.md) and the rules its list shares
+// with a user's detail (accessTokenRules.js, build 12): a token's state, the days typed, the Create panel's checks, and each reply mapped to what the page shows, "no answer" among them. Every
 // token and password here is made at run time, and is compared with `===` or `includes`, never by a matcher that
 // would print it.
 import assert from "node:assert/strict";
@@ -18,6 +18,7 @@ const hook = `export async function resolve(specifier, context, nextResolve) {
 }`;
 register(`data:text/javascript,${encodeURIComponent(hook)}`);
 const client = await import("../src/account/accessTokensClient.js");
+const rules = await import("../src/account/accessTokenRules.js");
 const { ACCESS_TOKEN_REVOKED_REASONS } = await import("../shared/accessTokens.ts");
 const { describeEntry } = await import("../shared/activity.ts");
 const { REFUSALS, tokenExpiryMessage } = await import("../shared/refusal.ts");
@@ -31,7 +32,7 @@ const entry = (over = {}) => ({
   expiryLowered: false, lastUsedAt: null, state: "active", reason: null, ...over,
 });
 const list = (over = {}) => ({
-  enabled: true, maxDays: 365, defaultDays: 90, apiAddress: "https://survey.example.com/api/v1/", mcpAddress: null,
+  accountId: "account-1", enabled: true, maxDays: 365, defaultDays: 90, apiAddress: "https://survey.example.com/api/v1/", mcpAddress: null,
   projects: [{ id: uuid(1), name: "Harbour" }, { id: uuid(2), name: "Quay" }], tokens: [entry()], ...over,
 });
 const refusal = (code, extra = {}) => ({ error: { code, message: REFUSALS[code]?.message ?? "Unknown.", ...extra } });
@@ -41,20 +42,20 @@ const headers = async () => ({ "content-type": "application/json", "x-site-surve
 
 describe("a token's state (row: expiring in 8 and 6 days; expired; revoked)", () => {
   it("is Expires soon at exactly 7 days left and less, Active a moment above it", () => {
-    assert.equal(client.tokenState(entry({ expiresAt: at(8 * DAY) }), NOW), "active");
-    assert.equal(client.tokenState(entry({ expiresAt: at(7 * DAY + 1) }), NOW), "active");
-    assert.equal(client.tokenState(entry({ expiresAt: at(7 * DAY) }), NOW), "expiresSoon");
-    assert.equal(client.tokenState(entry({ expiresAt: at(6 * DAY) }), NOW), "expiresSoon");
-    assert.equal(client.tokenState(entry({ expiresAt: at(1) }), NOW), "expiresSoon");
+    assert.equal(rules.tokenState(entry({ expiresAt: at(8 * DAY) }), NOW), "active");
+    assert.equal(rules.tokenState(entry({ expiresAt: at(7 * DAY + 1) }), NOW), "active");
+    assert.equal(rules.tokenState(entry({ expiresAt: at(7 * DAY) }), NOW), "expiresSoon");
+    assert.equal(rules.tokenState(entry({ expiresAt: at(6 * DAY) }), NOW), "expiresSoon");
+    assert.equal(rules.tokenState(entry({ expiresAt: at(1) }), NOW), "expiresSoon");
   });
 
   it("is Expired from its expiry on, also where the list was read as active before", () => {
-    assert.equal(client.tokenState(entry({ expiresAt: at(0) }), NOW), "expired");
-    assert.equal(client.tokenState(entry({ expiresAt: at(9 * DAY), state: "expired" }), NOW), "expired");
+    assert.equal(rules.tokenState(entry({ expiresAt: at(0) }), NOW), "expired");
+    assert.equal(rules.tokenState(entry({ expiresAt: at(9 * DAY), state: "expired" }), NOW), "expired");
   });
 
   it("is Revoked whatever its expiry", () => {
-    assert.equal(client.tokenState(entry({ expiresAt: at(-DAY), state: "revoked", reason: "owner" }), NOW), "revoked");
+    assert.equal(rules.tokenState(entry({ expiresAt: at(-DAY), state: "revoked", reason: "owner" }), NOW), "revoked");
   });
 
   it("counts as active only what is active now", () => {
@@ -73,7 +74,7 @@ describe("why a token was revoked", () => {
       const start = 'Account: Ana (ana@acme.test). "T".';
       assert.ok(detail.startsWith(start));
       const words = detail.slice(start.length).trim();
-      assert.equal(client.revokedReasonLine(reason), words === "" ? null : words);
+      assert.equal(rules.revokedReasonLine(reason), words === "" ? null : words);
       assert.equal(words === "", reason === "owner");
     });
   }
@@ -91,6 +92,11 @@ describe("the days typed (row: the maximum at 30)", () => {
     for (const typed of ["31", "", "x"]) assert.equal(client.daysHint(typed, 30, NOW, "UTC"), "At most 30 days.");
     assert.equal(client.daysMessage(30), "Enter a whole number of days from 1 to 30.");
   });
+
+  it("a longest lifetime of 1 day reads At most 1 day.", () => {
+    assert.equal(client.daysHint("2", 1, NOW, "UTC"), "At most 1 day.");
+    assert.equal(client.daysHint("1", 1, NOW, "UTC"), "At most 1 day. It would expire on 22 December 2026, 12:00.");
+  });
 });
 
 describe("the Create panel's checks", () => {
@@ -98,11 +104,18 @@ describe("the Create panel's checks", () => {
   it("every field at fault is named with its own line", () => {
     const { errors } = client.checkTokenFields(values({ name: 'a "quoted" name', reach: "chosen", days: "366", password: "" }), offered, 365);
     assert.deepEqual(errors, {
-      name: "Enter a name of 1 to 80 characters, without double quotes or hidden characters.",
+      name: "Enter a name of 1 to 80 characters, without double quotes, hidden characters or an access token.",
       projects: "Choose at least one project.",
       days: "Enter a whole number of days from 1 to 365.",
       password: "Enter your current password.",
     });
+  });
+
+  it("a name that holds a token's prefix is refused, wherever it stands", () => {
+    for (const name of [`${madeToken().slice(0, 40)}`, "Claude ssat_", "a ssat_ b"]) {
+      assert.ok(client.checkTokenFields(values({ name }), offered, 365).errors.name?.endsWith("hidden characters or an access token."), "the name's line");
+    }
+    assert.deepEqual(client.checkTokenFields(values({ name: "SSAT_ or ssat" }), offered, 365).errors, {});
   });
 
   it("sends the four fields and the password as typed", () => {
@@ -128,24 +141,29 @@ describe("the Create panel's checks", () => {
 
 describe("the list's read", () => {
   it("answers the declared reply, and fails for any other", () => {
-    assert.deepEqual(client.tokensOutcome(200, list()), { kind: "tokens", data: list() });
-    for (const body of [null, {}, { ...list(), maxDays: 0 }, { ...list(), tokens: [{}] }]) assert.deepEqual(client.tokensOutcome(200, body), { kind: "failed" });
-    assert.deepEqual(client.tokensOutcome(500, refusal("internal_error")), { kind: "failed" });
+    assert.deepEqual(client.tokensOutcome(200, list(), "account-1"), { kind: "tokens", data: list() });
+    const { accountId: _accountId, ...nobodys } = list();
+    for (const body of [null, {}, { ...list(), maxDays: 0 }, { ...list(), tokens: [{}] }, nobodys]) assert.deepEqual(client.tokensOutcome(200, body, "account-1"), { kind: "failed" });
+    assert.deepEqual(client.tokensOutcome(500, refusal("internal_error"), "account-1"), { kind: "failed" });
+  });
+
+  it("another account's list is told apart, and nothing of it is passed on", () => {
+    assert.deepEqual(client.tokensOutcome(200, list({ accountId: "account-2" }), "account-1"), { kind: "otherAccount" });
   });
 
   it("a lost session is told apart", () => {
     for (const code of ["not_signed_in", "access_changed"]) {
-      assert.deepEqual(client.tokensOutcome(401, refusal(code)), { kind: "signedOut", message: REFUSALS[code].message });
+      assert.deepEqual(client.tokensOutcome(401, refusal(code), "account-1"), { kind: "signedOut", message: REFUSALS[code].message });
     }
   });
 
   it("is one GET, and fails when there is no answer in time", async () => {
     const calls = [];
-    const outcome = await client.readAccessTokens(async (url, init) => { calls.push([url, init.method ?? "GET"]); return Response.json(list()); });
+    const outcome = await client.readAccessTokens("account-1", async (url, init) => { calls.push([url, init.method ?? "GET"]); return Response.json(list()); });
     assert.equal(outcome.kind, "tokens");
     assert.deepEqual(calls, [["/api/v1/account/access-tokens", "GET"]]);
-    assert.deepEqual(await client.readAccessTokens(() => new Promise(() => {}), { timeoutMs: 5 }), { kind: "failed" });
-    assert.deepEqual(await client.readAccessTokens(async () => { throw new TypeError("network"); }), { kind: "failed" });
+    assert.deepEqual(await client.readAccessTokens("account-1", () => new Promise(() => {}), { timeoutMs: 5 }), { kind: "failed" });
+    assert.deepEqual(await client.readAccessTokens("account-1", async () => { throw new TypeError("network"); }), { kind: "failed" });
   });
 
   it("a changed entry takes its row's place at once, and a new one comes first", () => {

@@ -89,6 +89,7 @@ export function UsersTable({ users, onRetry, retryRef }) {
                 </td>
                 <td><TwoStepChip state={twoStepState(account)}/></td>
                 <td>{projectsText(account.role, account.projectCount)}</td>
+                <td>{account.activeTokens}</td>
                 <td>{lastSignInText(account.lastSignedInAt)}</td>
               </tr>
             ))}
@@ -100,6 +101,8 @@ export function UsersTable({ users, onRetry, retryRef }) {
                 <td><StateChip kind="invited">{invitedText(invitation.expiresAt)}</StateChip></td>
                 <td><TwoStepChip state={twoStepState(invitation)}/></td>
                 <td>{projectsText(invitation.role, invitation.projectCount)}</td>
+                {/* No account yet, so no count: a dash, read as "None" (story 1.19, build 12). */}
+                <td><span aria-hidden="true">—</span><span className="sr-only">{TEXT.noTokens}</span></td>
                 <td>{lastSignInText(null)}</td>
               </tr>
             ))}

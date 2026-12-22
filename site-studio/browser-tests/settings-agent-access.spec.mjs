@@ -390,6 +390,31 @@ test("Turn off: it asks first; Keep it on and Escape send nothing and keep Off e
   expect(await askWithToken(playwright, origin, token)).toEqual({ status: 200, code: null });
 });
 
+test("Settings, then My account (criteria 1 and 20): once agent access is turned on here, My account offers Create token; once it is turned off, it does not and says so", async ({ page }, testInfo) => {
+  const { origin } = server(testInfo);
+  const tokens = page.getByTestId("access-tokens");
+  const create = tokens.getByRole("button", { name: "Create token", exact: true });
+  const showMyAccount = async () => {
+    await page.locator(".account-trigger").click();
+    await page.getByRole("button", { name: "My account" }).click();
+    await expect(tokens.getByRole("heading", { name: "Access tokens" })).toBeVisible();
+    await expect(tokens).not.toHaveAttribute("aria-busy", "true");
+  };
+  await openSettings(page, origin);
+  await choice(page, "On").check();
+  await savedBy(page, saveButton(page));
+  await showMyAccount();
+  await expect(create).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(tokens).toHaveCount(0);
+  await choice(page, "Off").check();
+  await saveButton(page).click();
+  await savedBy(page, dialog(page, OFF_HEADING).getByRole("button", { name: "Turn off agent access", exact: true }));
+  await showMyAccount();
+  await expect(tokens.getByText("Agent access is turned off for this installation.")).toBeVisible();
+  await expect(create).toHaveCount(0);
+});
+
 test("365 to 30 with tokens (supporting 38): it asks first; Keep 365 days and Escape send nothing; confirmed, the line counts what the save answered, and the longer tokens alone are shortened; 30 to 365 asks nothing and lengthens none", async ({ page }, testInfo) => {
   const { origin } = server(testInfo);
   await saveAgentAccess(origin, { enabled: true, maxDays: 365 });

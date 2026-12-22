@@ -108,6 +108,7 @@ export const REQUIRED = {
   "pending-notice-discard": [...SECONDARY, COMPACT],
   "signout-warning-confirm": [...BUTTON, "ui-button-danger", COMPACT],
   "signout-warning-cancel": [...QUIET, COMPACT],
+  "access-token-revoke": [...SECONDARY, "ui-button-busy-dim"],
   "account-trigger": BUTTON,
   "account-item": BUTTON,
   "account-signout": BUTTON,
