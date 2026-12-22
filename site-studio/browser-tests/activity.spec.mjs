@@ -606,6 +606,8 @@ test("Refused date, nothing applied (pull request 26, review round 2): with no f
   await toField(page).fill(today);
   await applyAndWait(page);
   await expect(exportButton(page)).toBeEnabled();
+  // The page moves focus to the table once it is read: a date filled before that can be lost with the field's focus.
+  await expect(tableRegion(page)).toBeFocused();
   // Only To applied: a From after it is refused, and an export would ignore that From.
   await fromField(page).fill(tomorrow);
   await applyButton(page).click();

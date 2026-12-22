@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Shield, Warning } from '@phosphor-icons/react';
+import { Robot, Shield, Warning } from '@phosphor-icons/react';
 import { ACTIVITY_GROUPS, ACTIVITY_MARK_LABELS, describeEntry, marksOf } from '../../shared/activity.ts';
 import { activityTimeText, appliedFilters } from './activityRules.js';
 import {
@@ -17,18 +17,20 @@ import './activity.css';
 // The words of an entry are never written here: each row's Who, What and Detail come from
 // `describeEntry`, and its marks from `marksOf` and `ACTIVITY_MARK_LABELS`, in shared/activity.ts
 // (D-10); the Kind choices are its `ACTIVITY_GROUPS`. Times are D-19's, in the viewer's time zone
-// (activityRules.js), the same function formatting the times inside a Detail.
+// (activityRules.js), the same function formatting the times inside a Detail. An entry made by an agent
+// (story 1.19, D-19) has a robot icon beside its Who, whose words name the agent already.
 //
 // The filters (D-9) apply on Apply filters: Person (the Users read's accounts, read here through
 // `readUsers`; if that read fails or is refused, only Everyone, with its line, and the table still
-// loads), Kind (D-7's groups), From and To (date fields: From the start of its day, To the start of
-// the day after, by calendar arithmetic in the viewer's time zone, activityRules.js). "To" before
-// "From" is stopped on the page, with its line, and nothing is read; so is a date field holding a
-// value the page cannot read as a day (a five-digit year), or only part of a date (the field then
-// answers an empty value and `validity.badInput`), with the refused-filter line on that field (pull
-// request 26, review round 1), so it is never read, or exported, as no date. Clear filters empties the
-// form, the date fields themselves included (a half-typed one too; review round 2), and reads again.
-// Apply and Clear reset the rows and the cursor.
+// loads), Kind (D-7's groups), Agent actions only (story 1.19, D-19: the server answers agents'
+// entries alone, and the page filters nothing itself), From and To (date fields: From the start of
+// its day, To the start of the day after, by calendar arithmetic in the viewer's time zone,
+// activityRules.js). "To" before "From" is stopped on the page, with its line, and nothing is read;
+// so is a date field holding a value the page cannot read as a day (a five-digit year), or only part
+// of a date (the field then answers an empty value and `validity.badInput`), with the refused-filter
+// line on that field (pull request 26, review round 1), so it is never read, or exported, as no date.
+// Clear filters empties the form, the date fields themselves included (a half-typed one too; review
+// round 2), and reads again. Apply and Clear reset the rows and the cursor.
 //
 // The reads (D-8, D-9): 100 entries, then Show older entries reads the next 100 with the cursor. Every
 // read takes the next sequence number, and an answer that is not the latest is dropped, so a stale
@@ -63,7 +65,7 @@ import './activity.css';
 // export answered `administrator_only` drops every pending table read as it replaces the section, so
 // none puts rows back (pull request 26, review round 1).
 
-const EMPTY_FORM = { person: '', group: '', from: '', to: '' };
+const EMPTY_FORM = { person: '', group: '', agents: false, from: '', to: '' };
 
 const MARK_ICONS = { failed: Warning, administrative: Shield };
 
@@ -117,7 +119,7 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
   const live = useRef(true);
   const headingId = useId();
   const fieldIds = {
-    person: useId(), group: useId(), from: useId(), to: useId(), hint: useId(), error: useId(), people: useId(), capped: useId(),
+    person: useId(), group: useId(), agents: useId(), from: useId(), to: useId(), hint: useId(), error: useId(), people: useId(), capped: useId(),
   };
   const statusLine = useRef(null);
   const tableRegion = useRef(null);
@@ -400,6 +402,11 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
     setForm((current) => ({ ...current, [field]: value }));
   };
 
+  const setAgents = (event) => {
+    const { checked } = event.target;
+    setForm((current) => ({ ...current, agents: checked }));
+  };
+
   if (table.state === 'adminOnly') {
     return (
       <section className="administration-section activity" aria-labelledby={headingId}>
@@ -446,6 +453,12 @@ export function ActivityPage({ account, refresh = 0, standardOnly, onSessionLost
                 <option value="">{TEXT.allKinds}</option>
                 {ACTIVITY_GROUPS.map((group) => <option key={group.id} value={group.id}>{group.label}</option>)}
               </select>
+            </div>
+            <div className="ui-field activity-field activity-check">
+              <div className="activity-inline">
+                <input id={fieldIds.agents} className="ui-choice ui-focus-ring" type="checkbox" checked={form.agents} onChange={setAgents}/>
+                <label htmlFor={fieldIds.agents}>{TEXT.agentsLabel}</label>
+              </div>
             </div>
             <div className="ui-field activity-field">
               <label htmlFor={fieldIds.from}>{TEXT.fromLabel}</label>
@@ -556,7 +569,10 @@ function ActivityRow({ entry }) {
   return (
     <tr>
       <td className="activity-time"><time dateTime={entry.at}>{activityTimeText(entry.at)}</time></td>
-      <td className="activity-who">{who}</td>
+      <td className="activity-who">
+        {entry.actor.via && <Robot size={16} weight="bold" aria-hidden="true"/>}
+        {who}
+      </td>
       <td className="activity-what-cell">
         <span className="activity-what">{what}</span>
         {marks.map((mark) => {

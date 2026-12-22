@@ -217,6 +217,8 @@ describe("No token in a stored column, a log line, a reply or the export (criter
       expect(await asked("9: read only", CHANGE.path, { ...change(p), authorization: bearer(readOnly) })).toBe("token_read_only");
       expect(await asked("10: the input, with the token in it", CHANGE.path, change(p, { [main.token]: main.token }))).toBe("invalid_input");
       expect(await asked("10: the token for an operation identifier", CHANGE.path, change(p, { operationId: main.token }))).toBe("invalid_input");
+      const withToken = `${operationIdAt().split(".")[0]}.${main.token}`;
+      expect(await asked("10: a time followed by the token for an operation identifier", CHANGE.path, change(p, { operationId: withToken }))).toBe("invalid_input");
       expect(await asked("11: an identifier from the future", CHANGE.path, change(p, { operationId: operationIdAt(Date.now() + 2 * DAY) }))).toBe("operation_from_future");
       expect(await asked("11: an expired identifier", CHANGE.path, change(p, { operationId: operationIdAt(Date.now() - 2 * DAY) }))).toBe("operation_expired");
       expect(await asked("12: outside its projects", readOf(p), { authorization: bearer(chosen) })).toBe("project_not_found");

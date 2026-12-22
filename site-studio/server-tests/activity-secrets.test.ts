@@ -187,8 +187,8 @@ const NO_SECRET_TABLES: Record<string, string> = {
   // Story 1.19 (build 3, D-15).
   [ACCESS_TOKEN_PROJECTS_TABLE]: "the ids of the projects an access token is limited to",
   // Story 1.19 (build 8, D-15): the server writes no token here; the hash is of the request's route and input, never
-  // of a token. The identifier is the caller's own, checked for its form alone, so a caller could write its own token
-  // into it: that case is open with the product owner.
+  // of a token. The identifier is the caller's own, and its field refuses a token with its prefix (build 9;
+  // token-operations.test.ts, token-secrets.test.ts); one written without it is not recognised.
   [ACCESS_TOKEN_OPERATIONS_TABLE]: "an access token's id, its operation identifiers, a hash of each request, and the change's own reply",
   [TEST_CHANGES_TABLE]: "the actors of the test route's changes, in the test build only",
   // Story 1.17 (spec 1, D-19): the key is a row of `settings_secrets`; the last failure is an outcome and a status (D-3).

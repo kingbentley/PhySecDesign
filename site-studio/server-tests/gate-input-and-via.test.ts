@@ -82,21 +82,23 @@ describe("a token's via (story 1.19, D-15)", () => {
     expect([{ tokenId: "t1" }, { ...via, more: 1 }, "t1", undefined, {}].map(taken)).toEqual([false, false, false, false, false]);
   });
 
-  it("is written by a store as the same text, in its own row and in the log, beside the owner's name", async () => {
+  it("is written by a store as the same text, in its own row and in the log, beside the owner's name, and read from the log as it was", async () => {
     const admin = await gateAdministrator("via-store");
     const sam = await gateAccountOn(admin.installed, { email: "sam@acme.test", name: "Sam Standard" });
     const projectId = await projectCreatedBy(admin);
-    const [stored, entry] = await runInDurableObject(admin.installed.stub, (instance: Installation, state) => {
+    const [stored, logged, entry] = await runInDurableObject(admin.installed.stub, (instance: Installation, state) => {
       const actor = { accountId: admin.accountId, name: "Dana Admin", via };
       state.storage.transactionSync(() => instance.memberships.addMember(actor, projectId, sam.accountId, "viewer", Date.now()));
       return [
         state.storage.sql.exec("SELECT added_by, added_by_name, added_via FROM project_members WHERE account_id = ?", sam.accountId).one(),
+        state.storage.sql.exec<{ actor_via: string }>("SELECT actor_via FROM activity_log ORDER BY id DESC LIMIT 1").one().actor_via,
         instance.activityLog.read({}, null, 1).entries[0]!,
       ] as const;
     });
     const text = '{"tokenId":"t1","tokenName":"Survey agent"}';
     expect(stored).toEqual({ added_by: admin.accountId, added_by_name: "Dana Admin", added_via: text });
-    expect(entry).toMatchObject({ kind: "member_added", actor: { kind: "account", id: admin.accountId, name: "Dana Admin", via: text } });
+    expect(logged).toBe(text);
+    expect(entry).toMatchObject({ kind: "member_added", actor: { kind: "account", id: admin.accountId, name: "Dana Admin", via } });
   });
 });
 

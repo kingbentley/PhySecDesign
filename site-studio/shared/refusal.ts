@@ -267,7 +267,7 @@ export const REFUSALS = {
   },
   operation_expired: {
     status: 400,
-    message: "Operation identifier expired: the time in operationId is more than 24 hours old. Nothing was changed.",
+    message: "Operation identifier expired: the time in operationId is more than 24 hours old. This request changed nothing, but an earlier one with the same operationId may have been applied.",
   },
   operation_reused: {
     status: 409,

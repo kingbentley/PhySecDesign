@@ -30,6 +30,8 @@ export const ACTIVITY_MESSAGES = {
   peopleFailed: 'People could not be loaded, so only Everyone can be chosen.',
   kindLabel: 'Kind',
   allKinds: 'All kinds',
+  // Story 1.19's wording.md, Activity (D-19).
+  agentsLabel: 'Agent actions only',
   fromLabel: 'From',
   toLabel: 'To',
   datesHint: 'Dates are in your time zone.',
@@ -97,8 +99,8 @@ export function personChoice(account) {
 /** The read's query string (D-8): each applied filter that is set, the cursor when there is one, and the page size. */
 export function activityQuery(filters, before, limit = ACTIVITY_PAGE_SIZE) {
   const query = new URLSearchParams();
-  for (const key of ['person', 'group', 'from', 'to']) {
-    if (filters[key]) query.set(key, filters[key]);
+  for (const key of ['person', 'group', 'agents', 'from', 'to']) {
+    if (filters[key]) query.set(key, String(filters[key]));
   }
   if (before) query.set('before', before);
   query.set('limit', String(limit));
@@ -199,7 +201,7 @@ async function getJson(url, map, { fetcher, timeoutMs, loadRules, signal }) {
 }
 
 /**
- * One read of the log with the applied `filters` (`{ person?, group?, from?, to? }`, as
+ * One read of the log with the applied `filters` (`{ person?, group?, agents?, from?, to? }`, as
  * activityRules.js's `appliedFilters` gives them) and the cursor `before` (null for the newest
  * entries), `limit` entries (the page's 100, the export's 500); resolves as `activityOutcome` does,
  * or `{ kind: 'noAnswer' }`, which is also the answer, at once, when `signal` fires (the request is
