@@ -19,8 +19,9 @@ import { OperationRefusal } from "./ObjectBase";
 //   an object with no such job (a project's store, from story 2.1) keeps its last results until its next change with
 //   a token.
 // - The server writes the token's id, a hash of the request's route and input, the change's reply and a time, none of
-//   them a token or made from one. The identifier is the caller's own text, checked for its form alone, so a caller
-//   that wrote its own token into it would have it stored here. That one case is open with the product owner.
+//   them a token or made from one. The identifier is the caller's own text: its field
+//   (`operationIdField`) refuses one that holds a token with its prefix. A token written without its prefix is not
+//   recognised, and is stored here as part of the identifier.
 // - The request's input and the result must be values JSON carries: a Date or a Map in the input would hash as an
 //   empty object. A release that changes a route's input or reply schema may make a repeat across it fail. Both are
 //   for story 2.1 to consider.

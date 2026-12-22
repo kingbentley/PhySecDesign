@@ -560,7 +560,7 @@ const FORCE_FOCUS = "button, a[href], input, select, textarea, [tabindex]";
  */
 const FORCED_ATTRIBUTES = {
   "aria-disabled": [
-    ["admin/ActivityPage.jsx", 497, ".activity-more button.users-button"],
+    ["admin/ActivityPage.jsx", 510, ".activity-more button.users-button"],
     ["admin/InvitationPage.jsx", 99, ".invitation-card button.invitation-button[type=\"button\"]"],
     ["admin/InvitationPage.jsx", 215, "button.invitation-retry"],
     ["admin/InvitationPage.jsx", 245, "form.invitation-form button.invitation-button[type=\"submit\"]"],
@@ -606,12 +606,12 @@ const FORCED_ATTRIBUTES = {
     ["projects/CreateProjectForm.jsx", 131, ".projects-form button.projects-button[type=\"submit\"]"],
     ["projects/CreateProjectForm.jsx", 132, ".projects-form button.projects-button.secondary[type=\"button\"]"],
     // The export button is the first of the two in the export row's `.activity-buttons` (the second is Cancel, which has no `disabled`).
-    // The selector also reaches the first button of the filter row's `.activity-buttons` (ActivityPage.jsx 467), which never sets `disabled`.
-    ["admin/ActivityPage.jsx", 522, ".activity-buttons > button.users-button:first-child"],
+    // The selector also reaches the first button of the filter row's `.activity-buttons` (ActivityPage.jsx 480), which never sets `disabled`.
+    ["admin/ActivityPage.jsx", 535, ".activity-buttons > button.users-button:first-child"],
   ],
   "aria-invalid": [
-    ["admin/ActivityPage.jsx", 454, "input[type=\"date\"]"],
-    ["admin/ActivityPage.jsx", 461, "input[type=\"date\"]"],
+    ["admin/ActivityPage.jsx", 467, "input[type=\"date\"]"],
+    ["admin/ActivityPage.jsx", 474, "input[type=\"date\"]"],
     ["admin/InvitationPage.jsx", 112, ".invitation-field input"],
     ["admin/InvitationPage.jsx", 228, "#invitation-password"],
     ["admin/InvitePanel.jsx", 55, "fieldset.invite-project"],

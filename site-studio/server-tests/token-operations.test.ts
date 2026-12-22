@@ -4,6 +4,7 @@ import { OPERATION_ID_AHEAD_MS, OPERATION_ID_KEPT_MS, operationIdAge, operationI
 import { REFUSALS } from "../shared/refusal";
 import { ROUTES } from "../shared/routes";
 import { TEST_ROUTES } from "../shared/testRoutes";
+import { newAccessToken } from "../server/auth/accessToken";
 import { INSTALLATION_NAME } from "../server/env";
 import type { GateInput } from "../server/installation/gate";
 import { TEST_CHANGES_TABLE, type Installation } from "../server/installation/Installation";
@@ -132,6 +133,15 @@ describe("The shared rule (shared/accessTokens.ts)", () => {
     ] as const) {
       expect(field(value), what).toBe(false);
     }
+  });
+
+  it("A token in an operation identifier: refused wherever ssat_ stands after the dot, and in that case alone", () => {
+    const at = (after: string) => field(`2026-12-19T14:05:00Z.${after}`);
+    // Made here; a boolean is all an assertion is given.
+    expect(at(newAccessToken()), "a whole token").toBe(false);
+    expect(at(`my-${newAccessToken()}`), "a token after other characters").toBe(false);
+    expect([at("ssat_abc"), at("abcssat_"), at("ab-ssat_-cd")], "the prefix at the start, the end, inside").toEqual([false, false, false]);
+    expect([at("SSAT_abc"), at("ssat-abcd"), at("ssatabcd"), at("s-sat_abc")], "not the prefix").toEqual([true, true, true, true]);
   });
 
   it("Its time is the identifier's second", () => {
@@ -315,6 +325,23 @@ describe("The matrix", { timeout: 120_000 }, () => {
     expect(calls(), "the operation was not asked").toBe(0);
     expect((await bySession({ projectId: p })).status).toBe(200);
     expect([await changes(installed), (await storedRows(installed)).length]).toEqual([1, 0]);
+  });
+
+  it("A token in an operation identifier: invalid_input naming operationId, nothing changed and nothing stored", async () => {
+    const world = await worldOf("token-in-identifier");
+    const made = await tokenOf(world.sam);
+    const time = operationIdAt().split(".")[0]!;
+    for (const [what, identifier] of [
+      ["its own token", `${time}.${made.token}`],
+      ["the prefix alone, at the end", `${time}.abcdssat_`],
+    ] as const) {
+      const reply = await changed(world, made, world.p, identifier);
+      const text = await reply.text();
+      const { error } = JSON.parse(text) as { error?: { code: string; field?: string } };
+      expect([reply.status, error?.code, error?.field], what).toEqual([400, "invalid_input", "operationId"]);
+      expect(text.includes(identifier) || text.includes("ssat_"), "the reply holds nothing of it").toBe(false);
+    }
+    expect([world.installed.calls.get("testChange") ?? 0, await changes(world.installed), (await storedRows(world.installed)).length]).toEqual([0, 0, 0]);
   });
 
   it("A session whose call is cut off by a restart: not repeated by the server", async () => {
@@ -550,7 +577,10 @@ describe("The refusals", () => {
         status: 400,
         message: "Operation identifier from the future: the time in operationId is more than 5 minutes ahead of this server's clock. Nothing was changed.",
       },
-      operation_expired: { status: 400, message: "Operation identifier expired: the time in operationId is more than 24 hours old. Nothing was changed." },
+      operation_expired: {
+        status: 400,
+        message: "Operation identifier expired: the time in operationId is more than 24 hours old. This request changed nothing, but an earlier one with the same operationId may have been applied.",
+      },
       operation_reused: { status: 409, message: "Operation identifier reused: this operationId was already used for a different request. Nothing was changed." },
     });
   });

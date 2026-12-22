@@ -101,6 +101,24 @@ describe("To before From (unit)", () => {
   });
 });
 
+describe("Agent actions only (unit; story 1.19, D-19)", () => {
+  const form = { person: "", group: "", agents: false, from: "", to: "" };
+
+  test("applied only when ticked, beside the other filters; not ticked, it is no filter", () => {
+    inZone("America/New_York");
+    assert.deepEqual(appliedFilters(form), { ok: true, filters: {} });
+    assert.deepEqual(appliedFilters({ ...form, agents: true }), { ok: true, filters: { agents: true } });
+    assert.deepEqual(appliedFilters({ person: "acct-1", group: "projects", agents: true, from: "2026-12-09", to: "" }), {
+      ok: true, filters: { person: "acct-1", group: "projects", agents: true, from: "2026-12-09T05:00:00.000Z" },
+    });
+  });
+
+  test("sent as agents=true, with the cursor too, and not at all without it", () => {
+    assert.equal(activityQuery({ agents: true }, "1765288800000.42"), "agents=true&before=1765288800000.42&limit=100");
+    assert.equal(new URLSearchParams(activityQuery({ group: "projects" }, null)).has("agents"), false);
+  });
+});
+
 /** `formatToParts` output for 9 December 2026, 14:03:22, with the literals each engine uses. */
 function partsWith(dateTimeLiteral, extra = []) {
   return [

@@ -50,13 +50,13 @@ const failureRow = "2026-12-09T14:03:22Z,2026-12-09T14:03:50Z,Network address no
   + "\"3 failed: wrong password ×2, unknown address ×1. Accounts tried: Ann Able (ann@harbourside.example) ×1, =Bob (bob@harbourside.example) ×1. 3 attempts, the last at 2026-12-09T14:03:50Z.\","
   + "Ann Able; =Bob,ann@harbourside.example; bob@harbourside.example,,Network address not known,3,Failed";
 
-/** A reset link issued through Administration by an account whose name begins with `@`, with a project and a via. */
+/** A reset link issued through Administration by an agent of an account whose name begins with `@`, with a project. */
 const resetLink = {
   id: 1,
   at: "2026-12-09T14:00:00.000Z",
   lastAt: "2026-12-09T14:00:00.000Z",
   kind: "reset_link_issued",
-  actor: { kind: "account", id: "acct-dana", name: "@Dana Admin", email: "dana@harbourside.example", via: "survey bot" },
+  actor: { kind: "account", id: "acct-dana", name: "@Dana Admin", email: "dana@harbourside.example", via: { tokenId: "token-1", tokenName: "survey bot" } },
   subject: { id: "acct-sam", name: "Sam \"Ace\" Smith", email: "sam@harbourside.example" },
   project: { id: "proj-1", name: "Harbour, North" },
   networkAddress: null,
@@ -64,7 +64,7 @@ const resetLink = {
   detail: { expiresAt: "2026-12-16T14:00:00.000Z", viaAdministration: true },
   accounts: [],
 };
-const resetLinkRow = "2026-12-09T14:00:00Z,2026-12-09T14:00:00Z,'@Dana Admin,survey bot,Reset link issued,"
+const resetLinkRow = "2026-12-09T14:00:00Z,2026-12-09T14:00:00Z,'@Dana Admin via agent survey bot,survey bot,Reset link issued,"
   + "\"Account: Sam \"\"Ace\"\" Smith (sam@harbourside.example). Expires 2026-12-16T14:00:00Z.\","
   + "\"Sam \"\"Ace\"\" Smith\",sam@harbourside.example,\"Harbour, North\",,1,Administrative change";
 
@@ -169,6 +169,16 @@ describe("File: a byte-order mark, wording.md's header row, a row an entry, CRLF
     assert.equal(b, "2026-12-09T14:03:20Z,2026-12-09T14:03:20Z,Mocked Actor,,Unknown entry,Recorded by a later version of the software.,,,,,1,");
   });
 
+  test("A token's name with =, a quote, a comma and right-to-left text (story 1.19, D-19): Who has the words, Via the name, both safe in the file", () => {
+    const via = (tokenName) => csvFile([{ ...resetLink, actor: { ...resetLink.actor, name: "Dana", via: { tokenId: "token-1", tokenName } } }]);
+    assert.equal(lines(via("=SUM(A1:A2)"))[1].startsWith("2026-12-09T14:00:00Z,2026-12-09T14:00:00Z,Dana via agent =SUM(A1:A2),'=SUM(A1:A2),"), true);
+    const name = '=1, "\u05E9\u05DC\u05D5\u05DD"';
+    const doubled = name.replaceAll('"', '""');
+    assert.equal(lines(via(name))[1].startsWith(`2026-12-09T14:00:00Z,2026-12-09T14:00:00Z,"Dana via agent ${doubled}","'${doubled}",`), true);
+    // A person's own action leaves Via empty.
+    assert.equal(lines(csvFile(entries(1, 1)))[1].split(",").slice(2, 4).join("|"), "Mocked Actor|");
+  });
+
   test("the whole-story review's new sentences reach the Detail cell from shared/activity.ts (#4, #5), and the export's shared values are shared/activity.ts's (#14)", () => {
     const many = { ...failure, networkAddress: "192.0.2.7", detail: { ...failure.detail, otherAccounts: 4 } };
     const one = { ...failure, networkAddress: "192.0.2.7", detail: { ...failure.detail, otherAccounts: 1 } };
@@ -255,6 +265,19 @@ describe("Filters (criterion 10): every read carries the filters applied when th
     ]);
     await exportActivity(applied, read, () => {});
     assert.deepEqual(calls.map((call) => call.filters), [applied, applied]);
+  });
+
+  test("Agent actions only is on every read, the second page's too (story 1.19, D-19)", async () => {
+    const sent = [];
+    const fetcher = async (url) => {
+      const query = new URL(url, "https://example.invalid").searchParams;
+      sent.push([query.get("agents"), query.get("before")]);
+      const id = sent.length;
+      return Response.json({ entries: entries(id, id), next: id === 1 ? "1765289002000.1" : null });
+    };
+    const result = await exportActivity({ agents: true }, (filters, before, options) => readActivity(filters, before, { ...options, fetcher }), () => {});
+    assert.equal(result.kind, "done");
+    assert.deepEqual(sent, [["true", null], ["true", "1765289002000.1"]]);
   });
 });
 

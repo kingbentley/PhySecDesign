@@ -47,8 +47,9 @@ export function dayAfter(value) {
 }
 
 /**
- * The filters the read is sent with, from the form `{ person, group, from, to }` (the select values,
- * empty for Everyone and All kinds, and the date fields' values): `{ ok: true, filters }`, holding
+ * The filters the read is sent with, from the form `{ person, group, agents, from, to }` (the select
+ * values, empty for Everyone and All kinds, whether Agent actions only is ticked (story 1.19, D-19),
+ * and the date fields' values): `{ ok: true, filters }`, holding
  * only what is set, with `from` and `to` as ISO 8601 instants; `{ ok: false, reason: 'badDate',
  * fields }` when a date field holds a value that is not a day this page reads (a year of five digits,
  * which a date field can hold; pull request 26, review round 1), naming the fields, `from` before
@@ -60,6 +61,7 @@ export function appliedFilters(form) {
   const filters = {};
   if (form.person) filters.person = form.person;
   if (form.group) filters.group = form.group;
+  if (form.agents) filters.agents = true;
   const unusable = ['from', 'to'].filter((field) => typeof form[field] === 'string' && form[field] !== '' && fieldDate(form[field]) === null);
   if (unusable.length > 0) return { ok: false, reason: 'badDate', fields: unusable };
   const from = dayStart(form.from);

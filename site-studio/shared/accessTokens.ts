@@ -174,6 +174,8 @@ export type AccessTokensReply = z.infer<typeof accessTokensReply>;
 // An operation identifier (build 8; D-13): with it, a change an agent asks for twice is made once. The agent makes a
 // new one for each change and sends the same one again when it got no answer. It is the UTC time at which it was made,
 // to the second, a dot, and 8 to 64 letters, digits, `-` or `_` of the agent's own: `2026-12-19T14:05:00Z.4fQ9c1xT`.
+// It is stored, so the agent's own part may not hold `ssat_` anywhere: a token with its prefix is refused. One
+// written without it is not recognised.
 
 /** The field of every draft change's input that carries it. */
 export const OPERATION_ID_FIELD = "operationId";
@@ -196,11 +198,12 @@ export function operationIdTime(identifier: string): number | null {
 /**
  * The one schema of that field: a draft change declared without it, or with another, is refused when `routes.ts`
  * loads. Optional, because a signed-in person's request carries none: that a token's has it and a session's has not
- * is the router's check.
+ * is the router's check. An identifier that holds a token's prefix is refused here alone: the two functions beside it read
+ * only its time.
  */
 export const operationIdField = z
   .string()
-  .refine((identifier) => operationIdTime(identifier) !== null)
+  .refine((identifier) => operationIdTime(identifier) !== null && !identifier.includes(ACCESS_TOKEN_PREFIX))
   .optional();
 
 export type OperationIdAge = "ok" | "operation_from_future" | "operation_expired";

@@ -1412,6 +1412,7 @@ export const HANDLERS: RouteHandlers = {
         gate: context.gate,
         person: input.person,
         group: input.group,
+        agents: input.agents,
         from: input.from === undefined ? undefined : Date.parse(input.from),
         to: input.to === undefined ? undefined : Date.parse(input.to),
         before: input.before,

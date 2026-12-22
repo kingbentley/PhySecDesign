@@ -369,14 +369,16 @@ export const ACTIVITY_ROUTES = {
 
 /**
  * The read's operation input (D-8): the gate input, the filters (the person's account id, the group,
- * the first time's range in milliseconds, `from` inclusive and `to` exclusive), the cursor and the
- * number of entries. The route has checked the query string; the times arrive as milliseconds.
+ * `true` for agents' entries alone (story 1.19, D-19), the first time's range in milliseconds, `from`
+ * inclusive and `to` exclusive), the cursor and the number of entries. The route has checked the query
+ * string; the times arrive as milliseconds.
  */
 export const activityReadOperationInput = z
   .object({
     gate: gateField,
     person: accountIdField.optional(),
     group: z.enum(ACTIVITY_GROUP_IDS).optional(),
+    agents: z.literal(true).optional(),
     from: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
     to: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
     before: activityCursorField.optional(),
@@ -1066,7 +1068,7 @@ export class Installation extends ObjectBase<Env> {
         const input = parseOperationInput(activityReadOperationInput, raw);
         const cursor = input.before === undefined ? null : parseActivityCursor(input.before);
         if (input.before !== undefined && cursor === null) throw new OperationRefusal("invalid_input", "before");
-        const filters = { person: input.person, group: input.group, from: input.from, to: input.to };
+        const filters = { person: input.person, group: input.group, agents: input.agents, from: input.from, to: input.to };
         return this.gatedWithoutProject(input.gate, ACTIVITY_ROUTES.activityRead, () => this.activityLog.read(filters, cursor, input.limit));
       },
     });

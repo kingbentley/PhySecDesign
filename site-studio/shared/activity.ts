@@ -2,6 +2,7 @@ import { z } from "zod";
 import { accountIdField, INSTALLATION_ROLES } from "./accounts";
 import {
   ACCESS_TOKEN_KINDS,
+  ACCESS_TOKEN_NAME_BOUND,
   ACCESS_TOKEN_PROJECT_NAME_BOUND,
   ACCESS_TOKEN_PROJECTS_MAX,
   ACCESS_TOKEN_REVOKED_REASONS,
@@ -45,6 +46,7 @@ import { emailSenderValue, emailServiceField, smtpEncryptionField, smtpServerVal
 //   recovery code's issue and use.
 // - `activityEntry`: an entry as the read answers it, with a failure entry's account rows; an entry
 //   whose kind or detail this version does not know is answered as kind `unknown` with no detail (D-8).
+// - `activityVia`: the token an agent acted with (story 1.19, D-19): its id and name, in an entry's actor.
 // - `activityReadInput` and `activityReadReply`: the read route's query string and reply (D-8).
 // - `describeEntry`: an entry's Who, What and Detail cells in `wording.md`'s exact text (D-10).
 //
@@ -197,8 +199,6 @@ export const ACTIVITY_PROJECT_NAME_MAX = 120;
 export const ACTIVITY_PROJECTS_MAX = 200;
 /** A network address key (D-5): an IPv4 address, an IPv6 /64 prefix or `unknown`. */
 export const ACTIVITY_NETWORK_ADDRESS_MAX = 64;
-/** A stored `via`: a token's id and name as JSON text (`viaText`), answered as that text. */
-export const ACTIVITY_VIA_MAX = 1000;
 
 /** The network address key of a request with no readable client address (`server/api/clientAddress.ts`). */
 export const UNKNOWN_NETWORK_ADDRESS = "unknown";
@@ -372,13 +372,19 @@ export type ActorKind = (typeof ACTOR_KINDS)[number];
 /** An actor kind a later version writes and this one does not know: its entry is answered as kind `unknown` (D-8). */
 export const UNKNOWN_ACTOR_KIND = "unknown";
 
+/**
+ * The access token an agent's entry was made with (story 1.19, D-19): its id and its name at the time. The log
+ * parses its stored text (`viaText` in actor.ts) with it, and answers null for a text it refuses.
+ */
+export const activityVia = z.object({ tokenId: z.string().max(100), tokenName: z.string().max(ACCESS_TOKEN_NAME_BOUND) }).strict();
+
 export const activityActor = z
   .object({
     kind: z.union([z.enum(ACTOR_KINDS), z.literal(UNKNOWN_ACTOR_KIND)]),
     id: z.string().max(100).nullable(),
     name: nameText.nullable(),
     email: emailText.nullable(),
-    via: z.string().max(ACTIVITY_VIA_MAX).nullable(),
+    via: activityVia.nullable(),
   })
   .strict();
 
@@ -461,14 +467,18 @@ const limitField = z
 
 /**
  * The read's query string (D-8): the person (an account id: the actor, the subject or an account a
- * failure entry names), the group, the first time's range (`from` inclusive, `to` exclusive, ISO
- * 8601), the cursor and the number of entries, 1 to 500 (100 when absent). `from` not before `to` is
- * refused, naming `to`.
+ * failure entry names), the group, agents' entries alone (`true`, or absent for all; story 1.19,
+ * D-19), the first time's range (`from` inclusive, `to` exclusive, ISO 8601), the cursor and the
+ * number of entries, 1 to 500 (100 when absent). `from` not before `to` is refused, naming `to`.
  */
 export const activityReadInput = z
   .object({
     person: accountIdField.optional(),
     group: z.enum(ACTIVITY_GROUP_IDS).optional(),
+    agents: z
+      .literal("true")
+      .transform(() => true as const)
+      .optional(),
     from: filterTime.optional(),
     to: filterTime.optional(),
     before: activityCursorField.optional(),
@@ -603,8 +613,8 @@ function failedSentence(event: FailureEvent, total: number, reasons: Record<stri
   return `${total} failed: ${parts.join(", ")}.`;
 }
 
-/** The Who cell (D-6, D-12, D-4). */
-function whoOf(entry: ActivityEntry): string {
+/** Who acted (D-6, D-12, D-4), without the agent. */
+function actorWords(entry: ActivityEntry): string {
   switch (entry.actor.kind) {
     case "account":
       return entry.actor.name ?? "";
@@ -798,6 +808,12 @@ function detailSentences(entry: KnownActivityEntry, formatTime: (iso: string) =>
       return [`Account: ${account}.`, `"${name}".`, `From ${formatTime(from)} to ${formatTime(to)}.`, "The longest lifetime was lowered."];
     }
   }
+}
+
+/** The Who cell: who acted, and the name of the access token when an agent did (story 1.19, D-19). */
+function whoOf(entry: ActivityEntry): string {
+  const { via } = entry.actor;
+  return via === null ? actorWords(entry) : `${actorWords(entry)} via agent ${via.tokenName}`;
 }
 
 /**
