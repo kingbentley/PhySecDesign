@@ -35,7 +35,7 @@ export const ADMIN_RECOVERY_MESSAGES = Object.freeze({
    * 1.10's wording file).
    */
   stepTwoLead: ({ name, email, installationName }, until) =>
-    `This code resets the password and two-step verification of ${name} (${email}) on ${installationName}. It works until ${until}.`,
+    `This code resets the password and two-step verification of ${name} (${email}) on ${installationName}, and revokes the account's access tokens. It works until ${until}.`,
   back: 'Use a different code',
   doneHeading: 'Password changed',
   done: 'Your password was changed, two-step verification was turned off, every session of this account has ended and its access tokens were revoked. Sign in with your new password.',

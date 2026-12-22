@@ -47,6 +47,7 @@ const EMAIL_TAKEN = "Not saved: Another account already uses that email. Nothing
 const EMAIL_INVITED = "Not saved: An invitation is waiting for that email. Cancel it in Users first. Nothing was changed.";
 const SIGNED_OUT = "Signed out everywhere.";
 const SELF_SIGNED_OUT = "This is your account: this browser is signed out too.";
+const EMAIL_STEP = "Every session they have ends now, and from now on they sign in with the new email. Their access tokens keep working; revoke them under Access tokens.";
 const ADMIN_PROJECTS = "Projects: All projects, as an administrator.";
 const MEMBER_OF_NONE = "Member of: no project.";
 
@@ -933,7 +934,7 @@ test("Email: with the person signed in elsewhere, Change email asks first (focus
     await watchFocusOnAppear(page, "heading", question);
     await changeEmail(page).click();
     const confirm = step(page, question);
-    await expect(confirm).toContainText("Every session they have ends now, and from now on they sign in with the new email.");
+    await expect(confirm).toContainText(EMAIL_STEP);
     await expect(confirm).not.toContainText(SELF_SIGNED_OUT);
     expect(await focusedOnAppear(page, question), "focus on the step's heading as it appears").toBe(true);
     await expectAccessible(page);
@@ -1044,6 +1045,7 @@ test("Deactivated email: a deactivated person's detail has Email and no Sessions
   const confirm = step(page, question);
   await expect(confirm).toContainText("When they are reactivated they sign in with the new email.");
   await expect(confirm).not.toContainText("Every session");
+  await expect(confirm, "nor of tokens").not.toContainText("access tokens");
   await expectAccessible(page);
   await confirm.getByRole("button", { name: "Change email", exact: true }).click();
   await expect(statusLine(page)).toHaveText("Email changed.");
@@ -1100,6 +1102,7 @@ test("Self: on one's own detail both steps add the self sentence; confirming Sig
   await emailField(page).fill(newEmail);
   await changeEmail(page).click();
   const emailStep = step(page, "Change Sel Self's email?");
+  await expect(emailStep).toContainText(EMAIL_STEP);
   await expect(emailStep).toContainText(SELF_SIGNED_OUT);
   await expectAccessible(page);
   await emailStep.getByRole("button", { name: "Cancel", exact: true }).click();

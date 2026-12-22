@@ -23,6 +23,7 @@ Every new or changed visible line. ‹…› is a filled-in value. Dates are wri
 | Under Expired, or an expiry that was moved, after a lower maximum | The longest lifetime was lowered. |
 | Button in a row | Revoke (read as "Revoke ‹name›") |
 | Revoke, question | Revoke "‹name›"? |
+| Revoke, line under the question, before the text (approved 2026-12-22; build 12b) | Created ‹date and time›. |
 | Revoke, text | It stops working at once and cannot be turned on again. What it has done stays. |
 | Revoke, buttons | Revoke token; Keep it |
 | Done | "‹name›" was revoked. |
@@ -110,14 +111,22 @@ Change sentences:
 | Users table, new column | Active tokens |
 | A user's detail, section heading | Access tokens |
 | No tokens | They have no access tokens. |
+| No tokens, on one's own detail (approved 2026-12-22; build 12b) | You have no access tokens. |
+| List, name for assistive technology (approved 2026-12-22; build 12b) | Their access tokens |
+| List, the same, on one's own detail (approved 2026-12-22; build 12b) | Your access tokens |
 | Line while agent access is off | Agent access is off, so none of these work now. |
 | Columns, chips, Revoke | as in My account; "All of their projects" in place of "All of my projects" |
 | Revoke, question; buttons | Revoke "‹name›"?; Revoke token, Keep it |
+| Revoke, line under the question, before the text (approved 2026-12-22; build 12b) | Created ‹date and time›. |
 | Revoke, text | It stops working at once and cannot be turned on again. They are not told. |
+| Revoke, text, on one's own detail (approved 2026-12-22; build 12b) | It stops working at once and cannot be turned on again. |
 | Done | "‹name›" was revoked. |
 | Not known | the detail's existing line and "Read again" |
 | Deactivate, text (a sentence is added after "…every session they have ends now,") | They can no longer sign in, every session they have ends now, their access tokens are revoked for good, and invitations they sent stop working. Their name stays on everything they did. You can reactivate them later. |
 | "Sign out everywhere", text (added at the end) | Their access tokens keep working; revoke them under Access tokens. |
+| Email change, text, where it says that every session ends (added at the end; approved 2026-12-22; build 12b) | Their access tokens keep working; revoke them under Access tokens. |
+| Hint under "Issue a reset link" (replaces; approved 2026-12-22; build 12b) | The current password keeps working until the link is used. The link works once, for 24 hours. Using it revokes their access tokens. |
+| Recovery page, introduction of its second step (replaces; approved 2026-12-22; build 12b) | This code resets the password and two-step verification of ‹name› (‹email›) on ‹installation›, and revokes the account's access tokens. It works until ‹time›. |
 | Reset page, after a reset (replaces) | Your password was changed, every session of this account has ended and its access tokens were revoked. Sign in with your new password. |
 | Recovery page, after a recovery (replaces) | Your password was changed, two-step verification was turned off, every session of this account has ended and its access tokens were revoked. Sign in with your new password. |
 | Members page, line about administrators (replaces) | Administrators open every project as an Editor, member or not. A role given to an administrator here decides what their access tokens may do in this project, and applies to them if they become a standard user. |

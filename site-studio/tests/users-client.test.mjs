@@ -261,7 +261,7 @@ describe("the detail's wording", () => {
     assert.equal(DETAIL_MESSAGES.signOutEverywhere, "Sign out everywhere");
     assert.equal(DETAIL_MESSAGES.emailUnchanged, "That is already their email. Nothing was sent.");
     const email = DETAIL_MESSAGES.confirmEmail("Bo", true);
-    assert.equal(`${email.question} ${email.detail}`, "Change Bo's email? Every session they have ends now, and from now on they sign in with the new email.");
+    assert.equal(`${email.question} ${email.detail}`, "Change Bo's email? Every session they have ends now, and from now on they sign in with the new email. Their access tokens keep working; revoke them under Access tokens.");
     assert.equal(email.confirm, "Change email");
     const deactivatedEmail = DETAIL_MESSAGES.confirmEmail("Bo", false);
     assert.equal(`${deactivatedEmail.question} ${deactivatedEmail.detail}`, "Change Bo's email? When they are reactivated they sign in with the new email.");
@@ -531,7 +531,7 @@ describe("spec 5: the detail's Password and Two-step verification wording", () =
     const T = SECURITY_MESSAGES;
     assert.deepEqual(T.sections, { password: "Password", twoStep: "Two-step verification", tokens: "Access tokens" });
     assert.equal(T.issue, "Issue a reset link");
-    assert.equal(T.issueHint, "The current password keeps working until the link is used. The link works once, for 24 hours.");
+    assert.equal(T.issueHint, "The current password keeps working until the link is used. The link works once, for 24 hours. Using it revokes their access tokens.");
     assert.equal(T.waiting("6 December 2026, 14:05"), "A reset link is waiting, expires 6 December 2026, 14:05.");
     assert.equal(T.cancelLink, "Cancel");
     assert.equal(T.reactivateFirst, "Reactivate this person to issue a reset link.");
@@ -692,13 +692,17 @@ describe("spec 5: the detail's link and two-step changes", () => {
     assert.deepEqual(outcome, { kind: "gone", message: "Not saved: There is no such access token." });
   });
 
-  test("Story 1.19, build 12: the Access tokens section's text is wording.md's", () => {
+  test("Story 1.19, builds 12 and 12b: the Access tokens section's text is wording.md's, for another person and for one's own detail", () => {
     const text = SECURITY_MESSAGES.tokens;
     assert.equal(SECURITY_MESSAGES.sections.tokens, "Access tokens");
     assert.equal(text.none, "They have no access tokens.");
     assert.equal(text.off, "Agent access is off, so none of these work now.");
     assert.equal(text.allProjects, "All of their projects");
     assert.equal(text.revokeDetail, "It stops working at once and cannot be turned on again. They are not told.");
+    assert.equal(text.list, "Their access tokens");
+    assert.equal(text.ownNone, "You have no access tokens.");
+    assert.equal(text.ownRevokeDetail, "It stops working at once and cannot be turned on again.");
+    assert.equal(text.ownList, "Your access tokens");
     assert.equal(text.revoke, "Revoke token");
     assert.equal(text.keep, "Keep it");
   });

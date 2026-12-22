@@ -328,11 +328,11 @@ export const DETAIL_MESSAGES = {
     detail: 'They can no longer sign in, every session they have ends now, their access tokens are revoked for good, and invitations they sent stop working. Their name stays on everything they did. You can reactivate them later.',
     confirm: 'Deactivate',
   }),
-  /** The email step; an account that is not active is told nothing about sessions (D-15). */
+  /** The email step; an account that is not active is told nothing about sessions (D-15), nor about tokens (story 1.19, build 12b). */
   confirmEmail: (name, active) => ({
     question: `Change ${name}'s email?`,
     detail: active
-      ? 'Every session they have ends now, and from now on they sign in with the new email.'
+      ? 'Every session they have ends now, and from now on they sign in with the new email. Their access tokens keep working; revoke them under Access tokens.'
       : 'When they are reactivated they sign in with the new email.',
     confirm: 'Change email',
   }),
@@ -507,16 +507,21 @@ export function securityChangeInput(change, input) {
 export const SECURITY_MESSAGES = {
   sections: { password: 'Password', twoStep: 'Two-step verification', tokens: 'Access tokens' },
   // Revoke's question is written where it is drawn, since the token's name in it is set apart from the text around it.
+  // `own…` is said on the administrator's own detail (build 12b); `list` names the list for assistive technology.
   tokens: {
     none: 'They have no access tokens.',
+    ownNone: 'You have no access tokens.',
+    list: 'Their access tokens',
+    ownList: 'Your access tokens',
     off: 'Agent access is off, so none of these work now.',
     allProjects: 'All of their projects',
     revokeDetail: 'It stops working at once and cannot be turned on again. They are not told.',
+    ownRevokeDetail: 'It stops working at once and cannot be turned on again.',
     revoke: 'Revoke token',
     keep: 'Keep it',
   },
   issue: 'Issue a reset link',
-  issueHint: 'The current password keeps working until the link is used. The link works once, for 24 hours.',
+  issueHint: 'The current password keeps working until the link is used. The link works once, for 24 hours. Using it revokes their access tokens.',
   waiting: (date) => `A reset link is waiting, expires ${date}.`,
   cancelLink: 'Cancel',
   reactivateFirst: 'Reactivate this person to issue a reset link.',

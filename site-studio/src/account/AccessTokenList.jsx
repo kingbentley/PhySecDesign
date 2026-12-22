@@ -59,14 +59,14 @@ function TokenRow({ token, allProjects, held, onRevoke, buttonRef }) {
 }
 
 /**
- * The table, in a region that scrolls sideways on its own. `tokens` are entries as the server lists them; `label` or
- * `labelledBy` names the region; `allProjects` is the text for a token of every project; `held` marks each Revoke as
+ * The table, in a region that scrolls sideways on its own. `tokens` are entries as the server lists them; `label`
+ * names the region; `allProjects` is the text for a token of every project; `held` marks each Revoke as
  * held back; `onRevoke` is given the token of the row pressed; `buttonRef` is given a token's id with its Revoke, or
  * with null as that button goes.
  */
-export function AccessTokenList({ tokens, label, labelledBy, allProjects, held, onRevoke, buttonRef }) {
+export function AccessTokenList({ tokens, label, allProjects, held, onRevoke, buttonRef }) {
   return (
-    <div className="ui-focus-ring access-tokens-scroll" role="region" aria-label={label} aria-labelledby={labelledBy} tabIndex={0}>
+    <div className="ui-focus-ring access-tokens-scroll" role="region" aria-label={label} tabIndex={0}>
       <table className="access-tokens-table">
         <thead>
           <tr>
@@ -85,6 +85,11 @@ export function AccessTokenList({ tokens, label, labelledBy, allProjects, held, 
       </table>
     </div>
   );
+}
+
+/** When a token was made, under Revoke's question: two tokens may have one name. The date is written as in the list. */
+export function CreatedText({ createdAt }) {
+  return <>Created {expiryWording(createdAt)}.</>;
 }
 
 /** What a revoke did, from the entry its reply gave: one that had expired before it came stays expired. */

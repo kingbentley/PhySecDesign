@@ -7,7 +7,7 @@ import {
 } from './usersClient.js';
 import { RoleChip, StateChip, TwoStepChip } from './UsersTable.jsx';
 import { ResetLinkPanel } from './ResetLinkPanel.jsx';
-import { AccessTokenList, RevokedText } from '../account/AccessTokenList.jsx';
+import { AccessTokenList, CreatedText, RevokedText } from '../account/AccessTokenList.jsx';
 
 // A user's detail (S-30; story 1.10, spec 6; CAP-4, CAP-6; D-1, D-5, D-10, D-15, D-17 to D-20), at
 // /administration/users/<id>, drawn by AdministrationPage in place of the table. It reads the person
@@ -71,7 +71,8 @@ import { AccessTokenList, RevokedText } from '../account/AccessTokenList.jsx';
 // each active one with Revoke, which asks in a step and is sent as the two-step changes are. Its reply's entry is shown
 // at once; `access_token_not_found` is handled as `link_gone`; the line after no answer has Read again beside it. The
 // step closes once a read shows its token gone or ended. There is no way here to make a token for someone else. After
-// Deactivate the person is read again, as their tokens were revoked with it.
+// Deactivate the person is read again, as their tokens were revoked with it. On one's own detail the empty list, the
+// list's name and Revoke's text speak to the person themselves (build 12b).
 //
 // Deferred row R14: when a read installs a person whose role or active state differs from the Users
 // read's entry for them (`usersEntry`), Users is read again, and until the two agree the last
@@ -127,12 +128,14 @@ function Line({ line, lineRef, id, onReadAgain }) {
   );
 }
 
-/** An inline confirmation step (D-15), a group named by its question, which is its heading; `text.cancel` words its second button, "Cancel" unless given. */
+/** An inline confirmation step (D-15), a group named by its question, which is its heading; `text.created`, if given, stands before the detail and describes the heading; `text.cancel` words its second button, "Cancel" unless given. */
 function Step({ text, self, headingRef, onConfirm, onCancel }) {
   const headingId = useId();
+  const createdId = useId();
   return (
     <div role="group" aria-labelledby={headingId} className="user-detail-step">
-      <h4 id={headingId} ref={headingRef} tabIndex={-1} className="ui-focus-target">{text.question}</h4>
+      <h4 id={headingId} ref={headingRef} tabIndex={-1} aria-describedby={text.created ? createdId : undefined} className="ui-focus-target">{text.question}</h4>
+      {text.created && <p id={createdId}>{text.created}</p>}
       <p>{text.detail}</p>
       {text.kept && <p className="user-detail-kept">{text.kept}</p>}
       {self && <p className="user-detail-self">{self}</p>}
@@ -207,7 +210,7 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
   const [status, setStatus] = useState('');
   const [lines, setLines] = useState(NO_LINES);
   const [confirm, setConfirm] = useState(null); // null | 'role' | 'deactivate' | 'email' | 'signOut' | 'twoStepReset' | 'require' | 'tokenRevoke'
-  // The token Revoke's step asks about, `{ id, name }` as listed when it was pressed; the ref for a read to compare with.
+  // The token Revoke's step asks about, `{ id, name, createdAt }` as listed when it was pressed; the ref for a read to compare with.
   const [askedToken, setAskedToken] = useState(null);
   const askedTokenNow = useRef(null);
   const [sending, setSending] = useState(false);
@@ -751,9 +754,9 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
     }
   }
 
-  function askRevoke({ id, name }) {
+  function askRevoke({ id, name, createdAt }) {
     if (sending) return;
-    askedTokenNow.current = { id, name };
+    askedTokenNow.current = { id, name, createdAt };
     setAskedToken(askedTokenNow.current);
     openStep('tokenRevoke');
   }
@@ -871,17 +874,20 @@ export function UserDetail({ userId, account, activeAdministrators, usersEntry =
   const tokensSection = (
     <section className="user-detail-section" aria-labelledby={tokensHeadingId}>
       <h3 id={tokensHeadingId} ref={tokensHeadingRef} tabIndex={-1} className="ui-focus-target">{SEC.sections.tokens}</h3>
-      {person.accessTokens.length === 0 && <p className="user-detail-note">{SEC.tokens.none}</p>}
+      {person.accessTokens.length === 0 && <p className="user-detail-note">{isSelf ? SEC.tokens.ownNone : SEC.tokens.none}</p>}
       {person.accessTokens.length > 0 && !person.agentAccessEnabled && <p className="user-detail-note">{SEC.tokens.off}</p>}
       {person.accessTokens.length > 0 && (
         <AccessTokenList
-          tokens={person.accessTokens} labelledBy={tokensHeadingId} allProjects={SEC.tokens.allProjects} held={sending} onRevoke={askRevoke}
+          tokens={person.accessTokens} label={isSelf ? SEC.tokens.ownList : SEC.tokens.list} allProjects={SEC.tokens.allProjects} held={sending} onRevoke={askRevoke}
           buttonRef={(id, button) => { if (button) revokeButtons.current.set(id, button); else revokeButtons.current.delete(id); }}
         />
       )}
       {confirm === 'tokenRevoke' && (
         <Step
-          text={{ question: <>Revoke &quot;<bdi>{askedToken.name}</bdi>&quot;?</>, detail: SEC.tokens.revokeDetail, confirm: SEC.tokens.revoke, cancel: SEC.tokens.keep }}
+          text={{
+            question: <>Revoke &quot;<bdi>{askedToken.name}</bdi>&quot;?</>, created: <CreatedText createdAt={askedToken.createdAt}/>,
+            detail: isSelf ? SEC.tokens.ownRevokeDetail : SEC.tokens.revokeDetail, confirm: SEC.tokens.revoke, cancel: SEC.tokens.keep,
+          }}
           headingRef={stepHeadingRef} onConfirm={confirmStep}
           onCancel={() => cancelStep({ current: revokeButtons.current.get(askedToken.id) ?? tokensHeadingRef.current })}
         />

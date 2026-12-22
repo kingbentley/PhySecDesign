@@ -131,7 +131,7 @@ async function leadFor(page, account, expiresAt) {
     return `${part("day")} ${part("month")} ${part("year")}, ${part("hour")}:${part("minute")}`;
   }, expiresAt);
   expect(until).toMatch(/^([1-9]|[12][0-9]|3[01]) [A-Z][a-z]+ 20[0-9]{2}, [0-2][0-9]:[0-5][0-9]$/);
-  return `This code resets the password and two-step verification of ${account.name} (${account.email}) on ${account.installationName}. It works until ${until}.`;
+  return `This code resets the password and two-step verification of ${account.name} (${account.email}) on ${account.installationName}, and revokes the account's access tokens. It works until ${until}.`;
 }
 
 /**
