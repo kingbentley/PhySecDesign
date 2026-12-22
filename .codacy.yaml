@@ -14,3 +14,4 @@ exclude_paths:
   - "site-studio/tests/**"                 # unit tests (node --test)
   - "site-studio/deploy/selfhost/smoke.mjs" # self-hosting smoke test, run in CI
   - "site-studio/deploy/acceptance/**"     # hand-run acceptance runs against a throwaway test Worker
+  - "docs/user-manual/tools/**"          # scripts that take the user manual's pictures and build its PDF

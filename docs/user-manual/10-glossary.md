@@ -1,0 +1,50 @@
+# 10. Glossary
+
+| Word | Meaning |
+| --- | --- |
+| **Activity** | The list of sign-ins and changes on an installation. Administrators can read it. Nobody can change it. |
+| **Administrator** | A person who can open every project, manage people, and change settings. |
+| **Administrator recovery code** | A code made by a command on the server side, which lets a locked-out administrator set a new password. |
+| **Alignment** | Lining up a floor drawing with the map, so that its position and size are right. |
+| **Authenticator app** | An app on your phone that shows a new 6-digit code every 30 seconds. |
+| **Bearing** | The direction a camera points, in degrees. North is 0, east is 90. |
+| **Bitrate** | How much data a camera's video uses each second. |
+| **Blind spot** | A place that no camera sees. |
+| **Cloudflare** | A company whose computers can run Site Survey Design for you. |
+| **Coverage** | The area that cameras can see. |
+| **Deactivate** | To stop an account from being used, without deleting it. |
+| **Deploy** | To put a version of the program on a server. |
+| **Deployment key** | A secret, made when the program is installed, that protects other secrets stored in the installation. |
+| **Device** | A piece of equipment on the plan, such as a camera, card reader or light. |
+| **DORI** | Detect, Observe, Recognize, Identify: four levels of how much detail a camera picture shows. |
+| **Editor** | A project role that is meant for people who change the design. |
+| **Field of view (FOV)** | How wide a camera sees, in degrees. |
+| **Installation** | One organisation's own copy of Site Survey Design, with its own people and projects. |
+| **Installation role** | Administrator or standard user. |
+| **Invitation** | A link that lets one person create an account. |
+| **Member** | A person who has been added to a project. |
+| **PoE** | Power over Ethernet: a network cable that also carries power. |
+| **Project** | A place for one property's design. In this test version, all projects show the same design. |
+| **Public address** | The web address of an installation, used at the start of the links it makes. |
+| **Recovery code** | One of 10 codes that sign you in once if you do not have your phone. |
+| **Reset link** | A link that lets one person set a new password. |
+| **Revision** | A saved version of a design that you can compare with, or go back to. |
+| **Session** | One sign-in on one device, until you sign out or it ends. |
+| **Set-up code** | A code, shown at the end of a deployment, that proves you may create the first administrator. |
+| **SMTP** | The usual way for programs to hand messages to a mail server. |
+| **Standard user** | A person who can open only the projects they are a member of. |
+| **Switch** | A box that connects network cables. |
+| **Two-step verification** | Signing in with your password and also a code from your phone. |
+| **Viewer** | A project role that is meant for people who only look. It does not limit anything yet. |
+| **Worker** | Cloudflare's word for a program it runs. |
+| **Zone** | An area on a floor that you name, and can give a coverage target. |
+
+## Coming later
+
+These are planned. They are not in the version this manual describes:
+
+- Project data kept on the server, shared between people and devices
+- Links for people outside your organisation to review a design
+- A ready-made package, set-up and recovery for your own server
+- Updates and backups managed from Administration
+- Access tokens and connections for AI assistants
