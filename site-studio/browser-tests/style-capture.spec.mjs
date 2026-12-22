@@ -2024,7 +2024,7 @@ test("47 reset-password done", async ({ page, playwright }, testInfo) => {
   await page.getByLabel("New password", { exact: true }).fill(NEW_PASSWORD);
   await page.getByLabel("New password again", { exact: true }).fill(NEW_PASSWORD);
   await page.getByRole("button", { name: "Set password" }).click();
-  const done = page.getByText("Your password was changed and every session of this account has ended. Sign in with your new password.");
+  const done = page.getByText("Your password was changed, every session of this account has ended and its access tokens were revoked. Sign in with your new password.");
   await expect(done).toBeVisible();
   await capture.state("47-reset-done", {
     ready: async () => {

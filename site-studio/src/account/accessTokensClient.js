@@ -1,7 +1,8 @@
 // My account's talk with the server about access tokens (story 1.19, build 10; D-2, D-5, D-16, D-20): the list's read,
-// Create and Revoke, each reply mapped to what the page shows by a pure function, as accountClient.js does; and a
-// token's state, the days typed, the Create panel's checks and the wording (`wording.md`). A new token is only passed
-// from the reply to its caller, and the password only to the request: neither is kept, logged or put in a message.
+// Create and Revoke, each reply mapped to what the page shows by a pure function, as accountClient.js does; and the
+// days typed, the Create panel's checks and the wording (`wording.md`). A token's state is accessTokenRules.js's. A new
+// token is only passed from the reply to its caller, and the password only to the request: neither is kept, logged or
+// put in a message.
 //
 // Imported only by the lazily loaded My account dialog. It imports shared/, so its test loads it through a hook.
 import {
@@ -16,6 +17,7 @@ import {
 import { REFUSALS } from '../../shared/refusal.ts';
 import { NO_ANSWER, appHeaders, postJson } from '../admin/postJson.js';
 import { expiryWording } from '../admin/invitationRules.js';
+import { DAY_MS, tokenState } from './accessTokenRules.js';
 import { ACCOUNT_MESSAGES, changeRefusal, getJson } from './accountClient.js';
 
 export const ACCESS_TOKENS_URL = '/api/v1/account/access-tokens';
@@ -26,41 +28,15 @@ export const TOKENS_READ_TIMEOUT_MS = 10000;
 export const CREATE_TIMEOUT_MS = 30000;
 export const REVOKE_TIMEOUT_MS = 15000;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-/** A token with this long left, or less, expires soon. */
-const EXPIRES_SOON_MS = 7 * DAY_MS;
-
 /** The lines more than one part shows, or that a test compares (`wording.md`); the others stand where they are shown. */
 export const TOKEN_MESSAGES = {
   loadFailed: 'Access tokens could not be loaded. Check the connection and try again.',
-  lowered: 'The longest lifetime was lowered.',
-  nameField: `Enter a name of 1 to ${ACCESS_TOKEN_NAME_MAX} characters, without double quotes or hidden characters.`,
+  nameField: `Enter a name of 1 to ${ACCESS_TOKEN_NAME_MAX} characters, without double quotes, hidden characters or an access token.`,
   projectsNone: 'Choose at least one project.',
   projectsMany: `Choose at most ${ACCESS_TOKEN_PROJECTS_MAX} projects.`,
   createUnknown: 'Not known whether the token was created: there was no answer. Look in the list. If it is there, revoke it and create another.',
   revokeUnknown: 'Not known whether the token was revoked: there was no answer. The list was read again.',
 };
-
-/** Why a token was revoked, in Activity's words (shared/activity.ts keeps its own; a test compares the two). */
-const REVOKED_LINES = {
-  administrator: 'Revoked by an administrator.',
-  deactivated: 'The account was deactivated.',
-  reset_link: 'A password reset link was used.',
-  recovery_code: 'An administrator recovery code was used.',
-};
-
-/** The line under Revoked, or null for a token its owner revoked. */
-export function revokedReasonLine(reason) {
-  return Object.hasOwn(REVOKED_LINES, reason) ? REVOKED_LINES[reason] : null;
-}
-
-/** A token's state now: `active`, `expiresSoon` (7 days left or less), `expired` (also when its time passed since the read) or `revoked`. */
-export function tokenState({ state, expiresAt }, now = Date.now()) {
-  if (state !== 'active') return state;
-  const left = Date.parse(expiresAt) - now;
-  if (left <= 0) return 'expired';
-  return left <= EXPIRES_SOON_MS ? 'expiresSoon' : 'active';
-}
 
 /** How many tokens count towards the most allowed. */
 export function activeCount(tokens, now = Date.now()) {
@@ -80,7 +56,7 @@ export function daysMessage(maxDays) {
 
 /** The hint under the days: the most allowed, and when a token made now would expire, while the days typed are valid. `timeZone` is for tests. */
 export function daysHint(text, maxDays, now = Date.now(), timeZone) {
-  const most = `At most ${maxDays} days.`;
+  const most = maxDays === 1 ? 'At most 1 day.' : `At most ${maxDays} days.`;
   const days = parseDays(text, maxDays);
   if (days === null) return most;
   return `${most} It would expire on ${expiryWording(new Date(now + days * DAY_MS).toISOString(), timeZone)}.`;
@@ -112,11 +88,15 @@ export function withEntry(list, entry) {
 const succeeded = (status) => status >= 200 && status < 300;
 const codeOf = (body) => (typeof body?.error?.code === 'string' ? body.error.code : null);
 
-/** Maps the list's reply: `{ kind: 'tokens', data }`, `{ kind: 'signedOut', message }` or `{ kind: 'failed' }`. */
-export function tokensOutcome(status, body) {
+/**
+ * Maps the list's reply: `{ kind: 'tokens', data }`, `{ kind: 'otherAccount' }`, `{ kind: 'signedOut', message }` or
+ * `{ kind: 'failed' }`. A list that is not of `accountId`, the account the page shows, is never passed on.
+ */
+export function tokensOutcome(status, body, accountId) {
   if (succeeded(status)) {
     const read = accessTokensReply.safeParse(body);
-    return read.success ? { kind: 'tokens', data: read.data } : { kind: 'failed' };
+    if (!read.success) return { kind: 'failed' };
+    return read.data.accountId === accountId ? { kind: 'tokens', data: read.data } : { kind: 'otherAccount' };
   }
   const refusal = changeRefusal(status, body);
   return refusal.kind === 'signedOut' ? refusal : { kind: 'failed' };
@@ -171,10 +151,10 @@ export function revokeOutcome(status, body, retryAfter = null) {
   return refusalOutcome(status, body, retryAfter);
 }
 
-/** One GET of the person's tokens; resolves as `tokensOutcome` does, `failed` on no answer. */
-export async function readAccessTokens(fetcher = fetch, { timeoutMs = TOKENS_READ_TIMEOUT_MS } = {}) {
+/** One GET of the person's tokens, for a page that shows `accountId`; resolves as `tokensOutcome` does, `failed` on no answer. */
+export async function readAccessTokens(accountId, fetcher = fetch, { timeoutMs = TOKENS_READ_TIMEOUT_MS } = {}) {
   const reply = await getJson(fetcher, ACCESS_TOKENS_URL, timeoutMs);
-  return reply === NO_ANSWER ? { kind: 'failed' } : tokensOutcome(reply.status, reply.body);
+  return reply === NO_ANSWER ? { kind: 'failed' } : tokensOutcome(reply.status, reply.body, accountId);
 }
 
 /** Creates a token with `{ accountId, name, kind, projects, expiresInDays, currentPassword }`; sent once, resolves as `createOutcome` does. */

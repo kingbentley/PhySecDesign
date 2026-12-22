@@ -27,7 +27,7 @@ export const RESET_MESSAGES = {
   cannotCheckHeading: 'Reset link',
   cannotCheck: 'We could not check this reset link. Check the connection and try again.',
   updating: 'Site Survey Design is updating. Try this reset link again in a moment.',
-  success: 'Your password was changed and every session of this account has ended. Sign in with your new password.',
+  success: 'Your password was changed, every session of this account has ended and its access tokens were revoked. Sign in with your new password.',
 };
 
 const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);

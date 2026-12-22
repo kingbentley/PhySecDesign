@@ -30,7 +30,7 @@ test("the page's texts are wording.md's", () => {
   assert.equal(RESET_MESSAGES.updating, "Site Survey Design is updating. Try this reset link again in a moment.");
   assert.equal(RESET_MESSAGES.cannotCheckHeading, "Reset link");
   assert.equal(RESET_MESSAGES.cannotCheck, "We could not check this reset link. Check the connection and try again.");
-  assert.equal(RESET_MESSAGES.success, "Your password was changed and every session of this account has ended. Sign in with your new password.");
+  assert.equal(RESET_MESSAGES.success, "Your password was changed, every session of this account has ended and its access tokens were revoked. Sign in with your new password.");
   assert.equal(RESET_READ_TIMEOUT_MS, 10000);
   assert.equal(RESET_USE_TIMEOUT_MS, 30000);
 });

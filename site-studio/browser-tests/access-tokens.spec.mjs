@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { useOwnAddress } from "./test-addresses.mjs";
+import { expectNameStaysInPlace } from "./token-list-helpers.mjs";
 import { SIGN_IN_ADMIN, accountThroughApi, completeSetupThroughApi, emailFor, expectAccessible, signInWithPassword } from "./two-step-helpers.mjs";
 
 // My account's Access tokens and the Create token panel (story 1.19, build 10; criteria 2, 3, 20, 39 and 57; D-2, D-5,
@@ -30,7 +31,7 @@ const READY = `"${NAME}" is ready`;
 const LOAD_FAILED = "Access tokens could not be loaded. Check the connection and try again.";
 const CREATE_UNKNOWN = "Not known whether the token was created: there was no answer. Look in the list. If it is there, revoke it and create another.";
 const REVOKE_UNKNOWN = "Not known whether the token was revoked: there was no answer. The list was read again.";
-const NAME_LINE = "Enter a name of 1 to 80 characters, without double quotes or hidden characters.";
+const NAME_LINE = "Enter a name of 1 to 80 characters, without double quotes, hidden characters or an access token.";
 const RENEWED = "That did not go through because your session was renewed meanwhile. Try again.";
 const KEEP_WORKING = "Your access tokens keep working. Revoke any you do not recognise under Access tokens.";
 const CLOSE_QUESTION = "Close without copying the token?";
@@ -134,7 +135,8 @@ const refusal = (code, extra = {}) => ({ error: { code, message: "The page has i
 const PROJECTS = [{ id: uuid(1), name: "Harbour offices" }, { id: uuid(2), name: "Quay warehouse" }, { id: uuid(3), name: "Lock house" }];
 
 /**
- * Answers the three token routes in the page: `list` is what the read answers now, `reads` counts the reads, `created` and
+ * Answers the three token routes in the page: `list` is what the read answers now, with the account that the server's own
+ * answer names unless `list` has one, `reads` counts the reads, `created` and
  * `revoked` hold what was sent (the password only as `passwordSent`). `onCreate` and `onRevoke` answer `[status, body]`, or
  * "abort"; by default they do what the server does. `failReads` makes the read answer 500. `hold` holds a change until its
  * promise settles.
@@ -159,10 +161,13 @@ async function answerTokens(page, over = {}) {
     if (result === "abort") return route.abort("connectionreset").catch(() => {});
     return route.fulfill({ status: result[0], json: result[1] }).catch(() => {});
   };
-  await page.route((url) => url.pathname === TOKENS_PATH, (route) => {
+  await page.route((url) => url.pathname === TOKENS_PATH, async (route) => {
     if (route.request().method() === "GET") {
       stub.reads += 1;
-      return route.fulfill(stub.failReads ? { status: 500, json: refusal("internal_error") } : { status: 200, json: stub.list });
+      if (stub.failReads) return route.fulfill({ status: 500, json: refusal("internal_error") });
+      const { list } = stub;
+      const real = await route.fetch().then((reply) => reply.json(), () => ({}));
+      return route.fulfill({ status: 200, json: { accountId: real.accountId, ...list } }).catch(() => {});
     }
     const { currentPassword, ...input } = route.request().postDataJSON();
     stub.created.push({ ...input, passwordSent: currentPassword === PASSWORD });
@@ -367,7 +372,7 @@ tokenTest("Row 'Chosen projects; none chosen; an administrator' (criterion 2): c
   expect(sent).toEqual({ name: NAME, kind: "draft", projects: [uuid(1), uuid(3)], expiresInDays: 90, passwordSent: true });
 });
 
-tokenTest("Row 'Chosen projects', a member of none, and a name that is not valid: each has its line, and many projects scroll in their own list", async ({ page, origin }) => {
+tokenTest("Row 'Chosen projects', a member of none, a name that is not valid, and one that holds a token's prefix: each has its line, and many projects scroll in their own list", async ({ page, origin }) => {
   const stub = await answerTokens(page, { projects: [] });
   await openMyAccount(page, origin);
   await openPanel(page);
@@ -382,6 +387,10 @@ tokenTest("Row 'Chosen projects', a member of none, and a name that is not valid
   const name = panel(page).getByLabel("Name", { exact: true });
   await expect(name).toHaveAccessibleDescription('For example "Claude on my laptop". It is shown beside everything the token does.');
   await name.fill('a "quoted" name');
+  await submit(page);
+  await expect(name).toBeFocused();
+  await expect(name).toHaveAccessibleDescription(new RegExp(NAME_LINE.replace(/\./g, "\\.")));
+  await name.fill("my ssat_ name");
   await panel(page).getByRole("radio", { name: "Chosen projects" }).check();
   const list = panel(page).getByRole("group", { name: "Chosen projects" });
   expect(await list.evaluate((element) => element.scrollHeight > element.clientHeight && element.clientHeight <= 300), "the list scrolls by itself").toBe(true);
@@ -533,7 +542,7 @@ tokenTest("Row 'Close before copying; after copying' (criterion 3): Escape, Clos
   await expect(panel(page)).toHaveCount(0);
 });
 
-tokenTest("Row 'Copy refused by the browser': the token is selected and the line says to copy it; an address is selected; neither counts as copied; a late answer is dropped", async ({ page, origin }) => {
+tokenTest("Row 'Copy refused by the browser': the token is selected and the line says to copy it; an address is too, with its own line; neither counts as copied; a late answer is dropped", async ({ page, origin }) => {
   await answerTokens(page);
   await openMyAccount(page, origin);
   await createToken(page);
@@ -544,7 +553,10 @@ tokenTest("Row 'Copy refused by the browser': the token is selected and the line
   expect(await wholeSelected(page, "Access token"), "the whole token is selected").toBe(true);
   await panel(page).getByRole("button", { name: "Copy address" }).click();
   await expect.poll(() => wholeSelected(page, "API address"), "the whole address is selected").toBe(true);
-  await expect(panel(page).getByTestId("api-address-copy-status")).toHaveText("");
+  const addressStatus = panel(page).getByTestId("api-address-copy-status");
+  await expect(addressStatus).toHaveText("Could not copy. Select the address and copy it yourself.");
+  await expect(addressStatus).toHaveAttribute("role", "status");
+  expect(await addressStatus.evaluate((element, other) => getComputedStyle(element).color === getComputedStyle(document.querySelector(other)).color, '[data-testid="access-token-copy-status"]'), "in the colour of the token's own line").toBe(true);
   await page.keyboard.press("Escape");
   await expect(panel(page).getByRole("heading", { name: CLOSE_QUESTION })).toBeFocused();
   await page.keyboard.press("Escape");
@@ -623,7 +635,8 @@ tokenTest("Row 'Expiring in 8 and 6 days; expired; revoked by each reason' (crit
   await openMyAccount(page, origin);
   const region = section(page).getByRole("region", { name: "Your access tokens" });
   await expect(region).toHaveAttribute("tabindex", "0");
-  await expect(region.getByRole("columnheader")).toHaveText(["Name", "Kind", "Projects", "Expires", "Created", "Last used", "State"]);
+  await expect(region.getByRole("columnheader")).toHaveText(["Name", "Kind", "Projects", "Expires", "Created", "Last used", "State", "Revoke"]);
+  await expect(region.getByRole("columnheader", { name: "Revoke", exact: true }).locator(".sr-only"), "read, and not seen").toHaveText("Revoke");
   for (const [{ name }, chip, line] of rows) {
     const shown = row(page, name);
     const state = shown.getByTestId("access-token-state");
@@ -683,7 +696,7 @@ tokenTest("Row 'Revoke, Keep it; twice in two tabs': the question takes focus, K
   await openPanel(page, { fill: false });
   await expect(section(page).getByText('"Two tabs" was revoked.')).toHaveCount(0);
   await page.keyboard.press("Escape");
-  // One that had expired when the request came stays expired: nothing says that it was revoked.
+  // One that had expired when the request came stays expired, and the line says so.
   stub.list = { ...stub.list, tokens: [entry({ name: "Ran out" })] };
   await page.reload();
   await showMyAccount(page);
@@ -691,8 +704,35 @@ tokenTest("Row 'Revoke, Keep it; twice in two tabs': the question takes focus, K
   await row(page, "Ran out").getByRole("button").click();
   await section(page).getByRole("button", { name: "Revoke token" }).click();
   await expect(row(page, "Ran out").getByTestId("access-token-state")).toHaveText("Expired");
-  await expect(section(page).getByRole("heading", { name: "Access tokens" })).toBeFocused();
-  await expect(section(page).getByRole("status")).toHaveText("");
+  await expect(status).toHaveText('"Ran out" had already expired.');
+  await expect(status.locator("bdi")).toHaveText("Ran out");
+  await expect(status).toBeFocused();
+});
+
+tokenTest("Whose list it is: another account's list is never shown; the page reads the session, as when the account changed, and the section says that it could not be loaded, with Try again", async ({ page, origin }) => {
+  const stub = await answerTokens(page, { accountId: "somebody-else", tokens: [entry({ name: "Not yours" })] });
+  let sessionReads = 0;
+  page.on("request", (request) => { if (new URL(request.url()).pathname === "/api/v1/session" && stub.reads > 0) sessionReads += 1; });
+  await openMyAccount(page, origin);
+  await expect(section(page).getByText(LOAD_FAILED)).toBeVisible();
+  await expect.poll(() => sessionReads, "the session is read").toBeGreaterThan(0);
+  await expect(section(page).getByText("Not yours")).toHaveCount(0);
+  await expect(createButton(page)).toHaveCount(0);
+  const { accountId: _other, ...list } = stub.list;
+  stub.list = { ...list, tokens: [entry({ name: "Yours" })] };
+  await section(page).getByRole("button", { name: "Try again" }).click();
+  await expect(row(page, "Yours")).toBeVisible();
+  await expect(section(page).getByText(LOAD_FAILED)).toHaveCount(0);
+});
+
+tokenTest("A longest lifetime of 1 day: the hint reads At most 1 day.", async ({ page, origin }) => {
+  await answerTokens(page, { maxDays: 1, defaultDays: 1 });
+  await openMyAccount(page, origin);
+  await openPanel(page, { fill: false });
+  const days = panel(page).getByLabel("Expires after this many days");
+  await expect(days).toHaveAccessibleDescription(/^At most 1 day\. It would expire on /);
+  await days.fill("2");
+  await expect(days).toHaveAccessibleDescription("At most 1 day.");
 });
 
 tokenTest("Row 'Revoke, no answer': the list is read again and the line says so; while that read fails its own line stands, and Try again brings the other", async ({ page, origin }) => {
@@ -986,7 +1026,7 @@ tokenTest("Refused as another account, or as signed out while still signed in: t
   await expect(section(page).getByText(RENEWED)).toHaveCount(0);
 });
 
-tokenTest("Row 'A phone; keyboard only': on a phone's width nothing is wider than the screen and targets are 44 px; every control is reached by keyboard, and a token is made and revoked with it alone", async ({ page, origin }) => {
+tokenTest("Row 'A phone; keyboard only': on a phone's width nothing is wider than the screen, targets are 44 px and the name stays in place while the list scrolls; every control is reached by keyboard, and a token is made and revoked with it alone", async ({ page, origin }) => {
   await page.setViewportSize({ width: 375, height: 720 });
   const longName = `Long${"name".repeat(28)}`;
   await answerTokens(page, { mcpAddress: "https://survey.example.com/mcp", projects: [{ id: uuid(1), name: longName }], tokens: [entry({ name: "W".repeat(80) })] });
@@ -1005,6 +1045,9 @@ tokenTest("Row 'A phone; keyboard only': on a phone's width nothing is wider tha
   };
   await expectNoSidewaysScroll(page);
   await expectTargets(page, '[data-testid="access-tokens"]');
+  await expectNameStaysInPlace(section(page).getByRole("region", { name: "Your access tokens" }), section(page).getByRole("button", { name: `Revoke ${"W".repeat(80)}` }), "W".repeat(80));
+  await expectAccessible(page, '[data-testid="access-tokens"]');
+  await section(page).getByRole("heading", { name: "Access tokens" }).focus();
   await tabTo("Your access tokens");
   await tabTo("Create token", "Shift+Tab");
   await page.keyboard.press("Enter");

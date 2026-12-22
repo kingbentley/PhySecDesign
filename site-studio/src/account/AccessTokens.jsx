@@ -1,73 +1,18 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { CheckCircle, Clock, Prohibit, Warning } from '@phosphor-icons/react';
 import { ACCESS_TOKENS_ACTIVE_MAX } from '../../shared/accessTokens.ts';
-import { expiryWording } from '../admin/invitationRules.js';
 import { useFocusOnMount } from '../ui/useFocusOnMount.js';
 import { Alert } from './TwoStepSetup.jsx';
+import { AccessTokenList, RevokedText } from './AccessTokenList.jsx';
 import CreateTokenPanel from './CreateTokenPanel.jsx';
-import { TOKEN_MESSAGES, activeCount, readAccessTokens, revokeAccessToken, revokedReasonLine, tokenState, withEntry } from './accessTokensClient.js';
+import { TOKEN_MESSAGES, activeCount, readAccessTokens, revokeAccessToken, withEntry } from './accessTokensClient.js';
 
-// My account's Access tokens (S-29; story 1.19, build 10; D-2, D-3, D-5, D-16): the person's tokens, each with what it
-// may do, where, until when and its state; Revoke, asked once more below the list; and Create token, a panel above My
-// account. The list is read when the section is first drawn, after each change, and with My account after a sign-in in
-// place. A read that fails keeps the list as last read. A new token itself never comes here: only its entry does.
+// My account's Access tokens (S-29; story 1.19, build 10; D-2, D-3, D-5, D-16): the person's tokens, drawn by
+// AccessTokenList.jsx, which a user's detail shares; Revoke, asked once more below the list; and Create token, a panel
+// above My account. The list is read when the section is first drawn, after each change, and with My account after a
+// sign-in in place. A read that fails keeps the list as last read, and so does one that answers another account's
+// list, which is never shown (build 12). A new token itself never comes here: only its entry does.
 
 const QUIET = { message: '', at: 0 };
-
-// A label and a shape, never colour alone (standing rule 3).
-const CHIPS = {
-  active: { label: 'Active', Shape: CheckCircle },
-  expiresSoon: { label: 'Expires soon', Shape: Warning },
-  expired: { label: 'Expired', Shape: Clock },
-  revoked: { label: 'Revoked', Shape: Prohibit },
-};
-
-function TokenChip({ state }) {
-  const { label, Shape } = CHIPS[state];
-  return (
-    <span className="ui-chip access-token-chip" data-testid="access-token-state" data-state={state}>
-      <Shape size={16} weight="fill" aria-hidden="true"/>{label}
-    </span>
-  );
-}
-
-/** What a token reaches: all of the person's projects, or the chosen ones the person is still a member of. */
-function Reach({ token }) {
-  if (token.reach === 'all') return 'All of my projects';
-  if (token.projects.length === 0) return 'None left';
-  return token.projects.map((project, index) => <span key={project.id}>{index > 0 && ', '}<bdi>{project.name}</bdi></span>);
-}
-
-function TokenRow({ token, held, onRevoke, buttonRef }) {
-  const state = tokenState(token);
-  const ended = state === 'expired' || state === 'revoked';
-  // Under the date while the token still works, under the chip once it has expired.
-  const lowered = token.expiryLowered ? <p className="access-token-line">{TOKEN_MESSAGES.lowered}</p> : null;
-  const reason = state === 'revoked' ? revokedReasonLine(token.reason) : null;
-  return (
-    <tr data-ended={ended ? 'true' : undefined}>
-      <th scope="row"><bdi>{token.name}</bdi></th>
-      <td>{token.kind === 'read' ? 'Read only' : 'Read and draft'}</td>
-      <td className="access-token-reach"><Reach token={token}/></td>
-      <td>{expiryWording(token.expiresAt)}{!ended && lowered}</td>
-      <td>{expiryWording(token.createdAt)}</td>
-      <td>{token.lastUsedAt === null ? 'Never' : expiryWording(token.lastUsedAt)}</td>
-      <td>
-        <TokenChip state={state}/>
-        {state === 'expired' && lowered}
-        {reason && <p className="access-token-line">{reason}</p>}
-      </td>
-      <td>
-        {/* By the server's word alone: a device whose clock runs ahead must not take Revoke from a token that works. */}
-        {token.state === 'active' && (
-          <button type="button" ref={buttonRef} className="ui-button ui-button-secondary two-step-secondary" onClick={onRevoke} aria-disabled={held ? true : undefined}>
-            Revoke<span className="sr-only"> <bdi>{token.name}</bdi></span>
-          </button>
-        )}
-      </td>
-    </tr>
-  );
-}
 
 /** Revoke's question, below the list; its heading takes focus. */
 function RevokeStep({ name, sending, onConfirm, onKeep }) {
@@ -91,7 +36,7 @@ function RevokedLine({ revoked }) {
   useLayoutEffect(() => { if (revoked) ref.current?.focus(); }, [revoked]);
   return (
     <p ref={ref} tabIndex={-1} role="status" className="ui-focus-target account-status">
-      {revoked && <>&quot;<bdi>{revoked.name}</bdi>&quot; was revoked.</>}
+      {revoked && <RevokedText entry={revoked}/>}
     </p>
   );
 }
@@ -103,6 +48,7 @@ function RevokedLine({ revoked }) {
  * `onSessionLost`, `onWrongAccount` and `onBusy` are as for My account's other sections.
  */
 export default function AccessTokens({ account, administrator, resumes, onResume, rotationCount, onSessionLost, onWrongAccount, onBusy }) {
+  const { accountId } = account;
   const headingId = useId();
   const heading = useRef(null);
   const createButton = useRef(null);
@@ -141,17 +87,18 @@ export default function AccessTokens({ account, administrator, resumes, onResume
     unknownDue.current = false;
   }, []);
 
-  /** Reads the list; answers 'read', 'failed', or 'superseded' when a later read or change took its place. */
+  /** Reads the list; answers 'read', 'failed' (another account's list too), or 'superseded' when a later read or change took its place. */
   const read = useCallback(async () => {
     const mine = ++generation.current;
     const rotations = rotationCount();
-    const reply = await readAccessTokens();
+    const reply = await readAccessTokens(accountId);
     if (!live.current || mine !== generation.current) return 'superseded';
     if (reply.kind === 'signedOut') {
       if (rotations !== rotationCount()) return read();
       await onSessionLost(reply.message);
       if (!live.current || mine !== generation.current) return 'superseded';
     }
+    if (reply.kind === 'otherAccount') onWrongAccount();
     if (reply.kind !== 'tokens') {
       setFailed(true);
       return 'failed';
@@ -163,7 +110,7 @@ export default function AccessTokens({ account, administrator, resumes, onResume
       else showUnknown();
     }
     return 'read';
-  }, [onSessionLost, rotationCount, showUnknown]);
+  }, [accountId, onSessionLost, onWrongAccount, rotationCount, showUnknown]);
 
   useEffect(() => { read(); }, [read, resumes]);
 
@@ -220,7 +167,7 @@ export default function AccessTokens({ account, administrator, resumes, onResume
     let lost = null;
     let outcome = null;
     try {
-      result = await revokeAccessToken({ accountId: account.accountId, tokenId: asked.id });
+      result = await revokeAccessToken({ accountId, tokenId: asked.id });
       if (result.kind === 'signedOut') lost = await onSessionLost(result.message);
       // Never sent again: the list says whether it is revoked, and the line waits for it.
       if (result.kind === 'noAnswer') {
@@ -240,9 +187,7 @@ export default function AccessTokens({ account, administrator, resumes, onResume
     }
     if (result.kind === 'revoked') {
       setAsked(null);
-      // One that had expired meanwhile stays expired: its row says so.
-      if (result.entry.state === 'revoked') setRevoked({ name: result.entry.name });
-      else heading.current?.focus();
+      setRevoked(result.entry);
       show(result.entry);
       return;
     }
@@ -300,24 +245,10 @@ export default function AccessTokens({ account, administrator, resumes, onResume
       {create}
       {list && list.tokens.length === 0 && <p className="two-step-text">You have no access tokens.</p>}
       {list && list.tokens.length > 0 && (
-        <div className="ui-focus-ring access-tokens-scroll" role="region" aria-label="Your access tokens" tabIndex={0}>
-          <table className="access-tokens-table">
-            <thead>
-              <tr>
-                {['Name', 'Kind', 'Projects', 'Expires', 'Created', 'Last used', 'State'].map((name) => <th key={name} scope="col">{name}</th>)}
-                <td/>
-              </tr>
-            </thead>
-            <tbody>
-              {list.tokens.map((token) => (
-                <TokenRow
-                  key={token.id} token={token} held={sending} onRevoke={() => ask(token)}
-                  buttonRef={(button) => { if (button) revokeButtons.current.set(token.id, button); else revokeButtons.current.delete(token.id); }}
-                />
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <AccessTokenList
+          tokens={list.tokens} label="Your access tokens" allProjects="All of my projects" held={sending} onRevoke={ask}
+          buttonRef={(id, button) => { if (button) revokeButtons.current.set(id, button); else revokeButtons.current.delete(id); }}
+        />
       )}
       {asked && <RevokeStep key={asked.press} name={asked.name} sending={sending} onConfirm={revoke} onKeep={keep}/>}
       <RevokedLine revoked={revoked}/>

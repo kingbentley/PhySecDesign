@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   ACCESS_TOKEN_DAYS_MAX,
   ACCESS_TOKEN_NAME_BOUND,
+  ACCESS_TOKEN_PREFIX,
   ACCESS_TOKENS_ACTIVE_MAX,
   accessTokenCreateReply,
   accessTokenNameField,
@@ -110,6 +111,7 @@ async function list(who: GateBrowser): Promise<AccessTokensReply> {
   expect(response.status).toBe(200);
   const body = (await response.json()) as AccessTokensReply;
   expect(accessTokensReply.safeParse(body).success, "the read is the declared one").toBe(true);
+  expect(body.accountId, "the list says whose it is").toBe(who.accountId);
   return body;
 }
 
@@ -448,6 +450,19 @@ describe("the shared rules (D-16)", () => {
     };
     for (const code of [0x1d159, 0x13441, 0x13442]) expect(at(code), code.toString(16)).toEqual([false, false, false]);
     for (const code of [0x1d158, 0x1d15a, 0x13443]) expect(at(code), code.toString(16)).toEqual([true, true, true]);
+  });
+
+  // Build 9's question 1: a token pasted into the name would be stored, and shown to administrators.
+  it("A name that holds a token's prefix is refused, wherever it stands; other names like it pass", () => {
+    const ok = (name: string) => accessTokenNameField.safeParse(name).success;
+    for (const name of [ACCESS_TOKEN_PREFIX, `${ACCESS_TOKEN_PREFIX}abc`, `my ${ACCESS_TOKEN_PREFIX}abc`, `Claude${ACCESS_TOKEN_PREFIX}`, `  ${ACCESS_TOKEN_PREFIX}abc  `]) expect(ok(name), name).toBe(false);
+    for (const name of ["ssat", "ssat abc", "ss at_", "SSAT_abc", "Ssat_"]) expect(ok(name), name).toBe(true);
+  });
+
+  it("The reply that lists a person's tokens says whose they are: without the account it is not the declared one", () => {
+    const reply = { enabled: false, maxDays: 365, defaultDays: 90, apiAddress: `${ORIGIN}/api/v1/`, mcpAddress: null, projects: [], tokens: [] };
+    expect(accessTokensReply.safeParse({ accountId: "account-1", ...reply }).success).toBe(true);
+    expect(accessTokensReply.safeParse(reply).success).toBe(false);
   });
 
   it("Two or more spaces in a row are made one, after the trimming and before the count; not refused", () => {
@@ -803,10 +818,10 @@ describe("making a token", { timeout: 120_000 }, () => {
     await createOk(admin, { projects: [depot] });
   });
 
-  it("The name: 0 and 81 characters, a line break, nothing visible and a direction override are refused; 80, 80 emoji and a shared name are made and logged", async () => {
+  it("The name: 0 and 81 characters, a line break, nothing visible, a direction override and a token's prefix are refused; 80, 80 emoji and a shared name are made and logged", async () => {
     const { sam, installed } = await people("names");
     await makesNothing(installed, async () => {
-      for (const name of ["", "   ", "a".repeat(81), "a\nb", "\u200b\u200b\u200b", "a\u202eb", undefined]) {
+      for (const name of ["", "   ", "a".repeat(81), "a\nb", "\u200b\u200b\u200b", "a\u202eb", `my ${ACCESS_TOKEN_PREFIX}abc`, undefined]) {
         const refused = await create(sam, { name });
         expect([...outcome(refused), refused.field], JSON.stringify(name)).toEqual([...refusedAs("invalid_input"), "name"]);
       }
@@ -1023,7 +1038,7 @@ describe("the counted check and its ticket", { timeout: 120_000 }, () => {
 describe("the list", { timeout: 120_000 }, () => {
   it("A new installation: off, the maximum, the default days, the addresses, no project and no token; the default follows a lower maximum", async () => {
     const admin = await gateAdministrator("access-tokens:list-new");
-    expect(await list(admin)).toEqual({ enabled: false, maxDays: 365, defaultDays: 90, apiAddress: `${ORIGIN}/api/v1/`, mcpAddress: null, projects: [], tokens: [] });
+    expect(await list(admin)).toEqual({ accountId: admin.accountId, enabled: false, maxDays: 365, defaultDays: 90, apiAddress: `${ORIGIN}/api/v1/`, mcpAddress: null, projects: [], tokens: [] });
     await setAgentAccess(admin.installed, true, 30);
     expect(await list(admin)).toMatchObject({ enabled: true, maxDays: 30, defaultDays: 30 });
     await setAgentAccess(admin.installed, true, 91);

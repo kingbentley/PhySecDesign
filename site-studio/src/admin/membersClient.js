@@ -44,7 +44,7 @@ export const MEMBERS_MESSAGES = {
   loadingMembers: 'Loading members…',
   loadingPeople: 'Loading people…',
   openProject: 'Open project',
-  administratorsLine: 'Administrators open every project as an Editor, member or not. A role given to an administrator here applies if they become a standard user.',
+  administratorsLine: 'Administrators open every project as an Editor, member or not. A role given to an administrator here decides what their access tokens may do in this project, and applies to them if they become a standard user.',
   projectFailed: 'This project could not be loaded. Check the connection and try again.',
   notFoundHeading: 'Project not found',
   notFound: REFUSALS.project_not_found.message,

@@ -184,13 +184,13 @@ function selectAll(ref) {
   ref.current?.select();
 }
 
-/** An address to give to the agent, with its own Copy. One that cannot be copied is selected, ready to copy by hand. */
+/** An address to give to the agent, with its own Copy. One that cannot be copied is selected, and the line says to copy it by hand. */
 function Address({ label, value, testId }) {
   const id = useId();
   const field = useRef(null);
-  const [copied, setCopied] = useState(false);
+  const [result, setResult] = useState('idle');
   const copy = useCopy(value, (worked) => {
-    setCopied(worked);
+    setResult(worked ? 'copied' : 'failed');
     if (!worked) selectAll(field);
   });
   return (
@@ -198,7 +198,10 @@ function Address({ label, value, testId }) {
       <Field id={id} label={<span id={`${id}-name`}>{label}</span>} inputRef={field} type="text" readOnly spellCheck={false} autoComplete="off" value={value} className="two-step-field"/>
       <div className="two-step-row">
         <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={copy} aria-describedby={`${id}-name`}>Copy address</button>
-        <p role="status" className="two-step-copy-status" data-testid={testId}>{copied ? 'Copied.' : ''}</p>
+        <p role="status" className={result === 'failed' ? 'two-step-copy-status two-step-copy-failed' : 'two-step-copy-status'} data-testid={testId}>
+          {result === 'copied' && 'Copied.'}
+          {result === 'failed' && 'Could not copy. Select the address and copy it yourself.'}
+        </p>
       </div>
     </div>
   );

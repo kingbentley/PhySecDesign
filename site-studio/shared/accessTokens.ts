@@ -55,7 +55,7 @@ export type AccessTokenRevokedReason = (typeof ACCESS_TOKEN_REVOKED_REASONS)[num
 export const ACCESS_TOKEN_NAME_MAX = 80;
 /**
  * What a token's name may not hold (D-16, and the rulings on the first questions of builds 3, 4 and 4b, the last of
- * which closes the rule). A double quote,
+ * which closes the rule, but for a token's own prefix, refused below). A double quote,
  * straight or curly, or a mark drawn like one, with which a name could seem to end its own quotation in Activity.
  * Single quotes, apostrophes and guillemets are not among them; nor are combining marks, but for one on a space, below.
  */
@@ -75,14 +75,15 @@ const REFUSED_IN_NAME = [DOUBLE_QUOTE_LIKE, HIDDEN_OR_BLANK, STRAY_EMOJI_SIGN, M
 
 /**
  * A token's name (D-16): 1 to 80 characters after trimming, by a project name's rules, without double quotes or
- * hidden characters, as above. Spaces in a row, which a page shows as one, are made one after the trimming and
- * before the count. Asked when a token is made: a name already stored is not asked again.
+ * hidden characters, as above, and without a token's prefix anywhere: a token pasted here would be stored, and shown
+ * to others (the ruling on build 9's first question). Spaces in a row, which a page shows as one, are made one after
+ * the trimming and before the count. Asked when a token is made: a name already stored is not asked again.
  */
 export const accessTokenNameField = z
   .string()
   .transform((name) => normaliseName(name).replace(/ {2,}/g, " "))
   .pipe(trimmedText(ACCESS_TOKEN_NAME_MAX))
-  .refine((name) => isShowableName(name) && !REFUSED_IN_NAME.some((refused) => refused.test(name)));
+  .refine((name) => isShowableName(name) && !name.includes(ACCESS_TOKEN_PREFIX) && !REFUSED_IN_NAME.some((refused) => refused.test(name)));
 
 /** The greatest length of a token's name in a reply: the activity log's bound (`ACTIVITY_NAME_MAX`), so 80 characters of any kind fit however they are counted. */
 export const ACCESS_TOKEN_NAME_BOUND = 200;
@@ -145,12 +146,14 @@ export const accessTokenEntry = z
   .strict();
 
 /**
- * The person's tokens, newest first, ended ones for 30 days, with what the Create panel needs: whether agent
- * access is on, the longest and the starting lifetime, the addresses to give to an agent (D-20) and the
- * projects the person is a member of.
+ * The person's tokens, newest first, ended ones for 30 days, and whose they are, so that a page never shows them for
+ * another account (the ruling of 2026-12-22); with what the Create panel needs: whether agent access is
+ * on, the longest and the starting lifetime, the addresses to give to an agent (D-20) and the projects the person is
+ * a member of.
  */
 export const accessTokensReply = z
   .object({
+    accountId: tokenAccountField,
     enabled: z.boolean(),
     maxDays: accessTokenMaxDaysField,
     defaultDays: accessTokenMaxDaysField,

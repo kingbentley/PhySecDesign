@@ -1019,8 +1019,8 @@ export const HANDLERS: RouteHandlers = {
     const { namespace, id } = installation(env);
     const read = await callObject<AccessTokensReply>(namespace, id, "accessTokens", { gate: context.gate }, { idempotent: true });
     if (!read.ok) return read;
-    const { enabled, maxDays, defaultDays, apiAddress, mcpAddress, projects, tokens } = read.value;
-    return { ok: true, value: { enabled, maxDays, defaultDays, apiAddress, mcpAddress, projects, tokens: tokens.map(accessTokenEntryReply) } };
+    const { accountId, enabled, maxDays, defaultDays, apiAddress, mcpAddress, projects, tokens } = read.value;
+    return { ok: true, value: { accountId, enabled, maxDays, defaultDays, apiAddress, mcpAddress, projects, tokens: tokens.map(accessTokenEntryReply) } };
   },
 
   // Making a token. The router has already checked the origin, the app's header and the input, and recorded the

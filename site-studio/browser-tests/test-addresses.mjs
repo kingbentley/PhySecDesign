@@ -41,6 +41,8 @@ const FILES = {
   "email-smtp.spec.mjs": 13,
   // Story 1.19, build 10: access tokens in My account (a wrong password before a token is made).
   "access-tokens.spec.mjs": 14,
+  // Story 1.19, build 12: a person's access tokens in Administration.
+  "user-tokens.spec.mjs": 15,
 };
 
 /** This test's own address: `fd00:<file>:<repeat>:<line>::1`, distinct per file, test and repeat. */
