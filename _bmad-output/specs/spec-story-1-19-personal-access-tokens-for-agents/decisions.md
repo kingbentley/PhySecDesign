@@ -259,6 +259,16 @@ Already ruled in the epics and not asked again: CG-01 to CG-07, CG-10, CG-13, CG
 - **Build 9, question 3 (the product owner, 2026-12-21, the same answer):** a person may name their account so that Who reads like an agent's entry; the robot icon stays hidden from screen readers. Accepted as limit 19 below.
 - **Build 9, question 4 (the product owner, 2026-12-21, the same answer):** the summary of the `activity` route says "filtered by person, kind, agent actions and time", approved wording. Build 14 writes it with the other summaries, and changes the test that pins it.
 - **Build 9, the rest (Claude, accepted on the product owner's instruction, 2026-12-21):** the verdicts are in `stories/9-activity-shows-agents.md`.
+- **Build 11, question 1 (the product owner, 2026-12-22, "Yes", on the orchestrator's recommendation):** when an address cannot be copied in Settings the page says "Could not copy. Select the address and copy it yourself.", approved wording (`wording.md`). Built in build 11.
+- **Build 11, question 2 (the product owner, 2026-12-22, the same answer):** the two Copy buttons beside the addresses are read as "Copy address: API address" and "Copy address: MCP endpoint address", approved wording. Built in build 11.
+- **Build 11, question 3 (the product owner, 2026-12-22, the same answer):** when the addresses cannot be read again after the public address changed, Settings hides them, with no line, until the next read that succeeds. Built in build 11.
+- **Build 10, question 1 (the product owner, 2026-12-22, the same answer):** when an address cannot be copied beside a new token, the panel says the same sentence as Settings. Build 12 adds it.
+- **Build 10, question 2 (the product owner, 2026-12-22, the same answer):** the Name column stays in place while the list of tokens scrolls sideways, and the column that holds Revoke has the heading "Revoke" for screen readers only. Build 12 adds both, in the part the two lists share.
+- **Build 10, question 3 (the product owner, 2026-12-22, the same answer):** when a token being revoked had already expired, the page says "‹name›" had already expired. (the name in double quotes, as the line for a revoked token has it), approved wording. Build 12 adds it.
+- **Build 10, question 4 (the product owner, 2026-12-22, the same answer):** "Enter your current password." for an empty password and "Choose at least one project." for a refused projects field are approved as build 10 uses them.
+- **Build 10, question 5 (the product owner, 2026-12-22, the same answer):** with a longest lifetime of 1 day the hint reads "At most 1 day." Build 12 changes it.
+- **Build 10, the review's E6 (the product owner, 2026-12-22, the same answer):** the reply that lists a person's own tokens says whose they are (the account's id), and the page shows a list only when it belongs to the account signed in on that page. Build 12 adds it, tests first.
+- **Builds 10 and 11, the rest (Claude, accepted on the product owner's instruction, 2026-12-22):** the verdicts are in `stories/10-tokens-in-my-account.md` and `stories/11-agent-access-in-settings.md`.
 ## Limits accepted, to be entered in `accepted-limits.md` when the story is done
 
 1. In Epic 1 a token can only list projects and read a project's name. "Read and draft" has no real route to change before story 2.1.

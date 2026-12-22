@@ -84,3 +84,16 @@ From build 9's question 1 (`decisions.md`, "Rulings made during the builds"), pa
 
 - With builds 10 and 11 both here, show in the browser what build 11 could not: after an administrator turns agent access on in Settings, My account offers Create; after it is turned off, it does not. One test in `browser-tests/access-tokens.spec.mjs` or `browser-tests/settings-agent-access.spec.mjs`.
 - Any browser file that makes or sends tokens carries `test.use({ trace: "off" })`: a failed test keeps its trace and CI uploads it, and a trace holds request headers and replies.
+
+## Added by rulings after builds 10 and 11 (2026-12-22)
+
+The product owner's rulings of 2026-12-22 (`decisions.md`, "Rulings made during the builds"; the texts are in `wording.md`), part of this build, tests first:
+
+- **An address that cannot be copied.** Beside a new token, the Create panel says "Could not copy. Select the address and copy it yourself." when an address cannot be copied; it says nothing now. Settings already says it.
+- **The list of tokens.** The Name column stays in place while the list scrolls sideways, and the column that holds Revoke has the heading "Revoke" for screen readers only. Both belong to the part My account and the user's detail share, so both lists have them. Check it on a phone's width and with axe.
+- **Revoking a token that had already expired.** The page says `"‹name›" had already expired.`, announced as the line for a revoked token is. In the user's detail too if the shared part carries the line.
+- **A longest lifetime of 1 day.** The hint reads "At most 1 day."
+- **Whose list it is.** The reply that lists a person's own tokens (`shared/accessTokens.ts` and the route that answers it) carries the account's id, and My account shows a list only when it belongs to the account signed in on that page; a list of another account is never shown, and the page then does what it already does when the account changed. No new text. Tests: the shared reply, the route, the client, and one browser test with a stand-in reply.
+- "Enter your current password." and "Choose at least one project." stay as build 10 uses them; nothing to do.
+- Files added to the scope for these: `src/account/AccessTokens.jsx`, `CreateTokenPanel.jsx`, `accessTokensClient.js`, `MyAccount.jsx` where the list is read, `account.css`, `shared/accessTokens.ts` and the server route that answers the list, with their tests (`tests/access-tokens-client.test.mjs`, the route's server tests, `browser-tests/access-tokens.spec.mjs`).
+- Known from build 10, not part of this build unless it falls out of the work: the copy logic is written out in several places (to be shared in story 2.24).

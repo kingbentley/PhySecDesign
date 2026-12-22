@@ -26,6 +26,8 @@ Every new or changed visible line. ‹…› is a filled-in value. Dates are wri
 | Revoke, text | It stops working at once and cannot be turned on again. What it has done stays. |
 | Revoke, buttons | Revoke token; Keep it |
 | Done | "‹name›" was revoked. |
+| It had already expired (approved 2026-12-22; build 12) | "‹name›" had already expired. |
+| Heading of the column that holds Revoke, for screen readers only (approved 2026-12-22; build 12) | Revoke |
 | Not known | Not known whether the token was revoked: there was no answer. The list was read again. |
 | Beside "Sign out everywhere else", and beside the password change | Your access tokens keep working. Revoke any you do not recognise under Access tokens. |
 
@@ -50,9 +52,11 @@ Every new or changed visible line. ‹…› is a filled-in value. Dates are wri
 | Member of none | You are not a member of any project yet. |
 | None chosen | Choose at least one project. |
 | More than 200 chosen | Choose at most 200 projects. |
-| Expires label; hint | Expires after this many days; At most ‹max› days. It would expire on ‹date and time›. |
+| Expires label; hint | Expires after this many days; At most ‹max› days. It would expire on ‹date and time›. With a longest lifetime of 1: At most 1 day. (approved 2026-12-22; build 12) |
 | Days not valid (page and server) | Enter a whole number of days from 1 to ‹max›. |
 | Password label; hint (D-2) | Your current password; A token keeps working after you sign out, so we check that it is you. |
+| Password empty (approved 2026-12-22) | Enter your current password. |
+| Projects field refused by the server (approved 2026-12-22) | Choose at least one project. |
 | Buttons | Create token; Cancel. While sending: Creating… |
 | No answer | Not known whether the token was created: there was no answer. Look in the list. If it is there, revoke it and create another. |
 
@@ -67,6 +71,7 @@ Every new or changed visible line. ‹…› is a filled-in value. Dates are wri
 | Address label | API address |
 | Second address label, once `/mcp` exists (D-20) | MCP endpoint address |
 | Copy beside an address | Copy address |
+| An address could not be copied (approved 2026-12-22; build 12) | Could not copy. Select the address and copy it yourself. |
 | Button | Done |
 | Closing before it was copied, question | Close without copying the token? |
 | Text | You will not see it again. You would have to revoke it and create another. |
@@ -83,6 +88,8 @@ Every new or changed visible line. ‹…› is a filled-in value. Dates are wri
 | Lifetime label; hint | Longest lifetime of a token, in days; From 1 to 365. |
 | Lifetime not valid | Enter a whole number of days from 1 to 365. |
 | Address labels | API address; MCP endpoint address (as above) |
+| Copy beside an address, as read by assistive technology (approved 2026-12-22) | Copy address: API address; Copy address: MCP endpoint address |
+| An address could not be copied (approved 2026-12-22) | Could not copy. Select the address and copy it yourself. |
 | Turn off, question; text | Turn off agent access?; Every token stops working at once. Tokens are kept: turning it on again brings back those that have not expired or been revoked. |
 | Turn off, buttons | Turn off agent access; Keep it on |
 | Lower, question; text | Shorten the longest lifetime to ‹n days›?; Tokens that would last longer are shortened, counted from the day they were made. Those already older stop working now. Raising it again does not bring back the time. |
