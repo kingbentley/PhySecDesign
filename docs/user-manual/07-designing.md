@@ -101,7 +101,7 @@ You can use a PDF of up to 50 MB, or a PNG, JPG or WebP picture of up to 12 MB. 
 
 The map changes to **Satellite** so that you can line up the drawing. These pictures cover the United States only. Elsewhere, select **Street**.
 
-If nothing happens when you choose a file, there is probably a message at the top of the page, behind the open window. Close the window to read it. It disappears after a few seconds.
+If nothing happens when you choose a file, look for a message at the top of the screen, over the open window. It disappears after a few seconds.
 
 | Message | What to do |
 | --- | --- |
