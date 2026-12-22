@@ -2,7 +2,7 @@
 title: 'Story 1.19, spec 13: The run on Cloudflare'
 type: 'feature'
 created: '2026-12-19'
-status: 'in-progress'
+status: 'done'
 route: 'dispatch'
 baseline_commit: '2eb16e5'
 story_key: '1-19-personal-access-tokens-for-agents'
@@ -185,3 +185,13 @@ Read: the report and `deploy/acceptance/tokens.mjs` whole. Not read: `tokens-rec
 - **"No commit hooks installed"** in this repository: noted; the rule is that none is skipped, and none was.
 - **Known limits:** a 429 from Cloudflare itself would count as one of the 60; an object that restarts during the burst fails a good run. To the run's record if either is seen.
 - **Still to show, by the run only:** criterion 54 on Cloudflare; the log without the query string; the real deploy and delete. The run needs the product owner's go-ahead and presence, in their own terminal.
+
+## The run (2026-12-22)
+
+Made by the product owner in their own terminal, with their go-ahead, from `story/1.19` at `d490f80`; record `site-studio/deploy/acceptance/runs/tokens-2026-12-22.md`. Read by the orchestrator.
+
+- **Result: PASS.** One burst, 360.0 s after the deploy: 300 answered 200 and 60 answered 429, none without an answer, every `Retry-After` 59 s, over 12 connections; the last request started 1.6 s after the first. Criterion 54 is shown on Cloudflare.
+- **Cloudflare's log: hidden.** The product owner found the request for `/api/v1/log-check` (status 400, `token_in_address`) in the Worker's log; its address ended at the path in every place it stood. The orchestrator saw the entry and agrees. Supports criterion 32; `redact_query_string` works as configured.
+- **Clean-up:** the Worker `site-studio-test-19a` deleted (exit 0) and confirmed gone, by the record. The orchestrator made no Cloudflare call to check it again.
+- Wrangler 4.164.0; no local changes. The record holds counts, times and versions only.
+- Status set to `done`.
