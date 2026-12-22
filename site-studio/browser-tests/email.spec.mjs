@@ -210,7 +210,7 @@ test("Turn email on and off (criterion 1): the group sits between Sign-in and Ma
   const key = generatedKey();
   const saves = watchRequests(page, EMAIL_SAVE, "POST", key);
   await openSettings(page, testInfo);
-  await expect(section(page).getByRole("heading", { level: 3 })).toHaveText(["Installation", "Sign-in", "Email", "Maps"]);
+  await expect(section(page).getByRole("heading", { level: 3 })).toHaveText(["Installation", "Sign-in", "Email", "Maps", "Agent access"]);
   await expect(line(page, LEAD)).toBeVisible();
   await expect(line(page, OFF)).toBeVisible();
   await expect(serviceField(page)).toHaveValue("off");

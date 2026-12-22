@@ -1,7 +1,7 @@
 // Administration's Settings talk with the server (story 1.15, spec 6; D-2, D-12 to D-14; wording.md):
 // the administrator's read of the settings (`GET /api/v1/settings`, spec 1's `settings`, no input)
-// and the three group saves (`POST /api/v1/settings/installation`, `/sign-in`, `/maps`, specs 2, 3
-// and 5, with the app's header), their replies mapped to what the page shows by pure functions as
+// and the group saves (`POST /api/v1/settings/installation`, `/sign-in`, `/maps`, specs 2, 3 and 5;
+// `/email`, story 1.17; `/agent-access`, story 1.19; with the app's header), their replies mapped to what the page shows by pure functions as
 // `activityClient.js` and `usersClient.js` map theirs, and the page's wording, word for word. No
 // message repeats an entered value (AD-22), and nothing here ever holds a saved key: a Maps save
 // sends one and its reply answers only the key's last 4 characters.
@@ -14,12 +14,13 @@ import { NO_ANSWER as POST_NO_ANSWER, appHeaders, postJson } from './postJson.js
 
 export const SETTINGS_URL = '/api/v1/settings';
 
-/** Each group's save (shared/routes.ts: settingsInstallation, settingsSignIn, settingsMaps; story 1.17, settingsEmail). */
+/** Each group's save (shared/routes.ts: settingsInstallation, settingsSignIn, settingsMaps; story 1.17, settingsEmail; story 1.19, settingsAgentAccess). */
 export const SAVE_URLS = {
   installation: '/api/v1/settings/installation',
   signIn: '/api/v1/settings/sign-in',
   maps: '/api/v1/settings/maps',
   email: '/api/v1/settings/email',
+  agentAccess: '/api/v1/settings/agent-access',
 };
 
 /** The test message (shared/routes.ts: settingsEmailTest; story 1.17, spec 2). */
@@ -56,7 +57,7 @@ export const SETTINGS_MESSAGES = {
   loading: 'Loading settings…',
   loadFailed: 'Settings could not be loaded. Check the connection and try again.',
   tryAgain: 'Try again',
-  groups: { installation: 'Installation', signIn: 'Sign-in', email: 'Email', maps: 'Maps' },
+  groups: { installation: 'Installation', signIn: 'Sign-in', email: 'Email', maps: 'Maps', agentAccess: 'Agent access' },
   save: 'Save',
   saving: 'Saving…',
   nothingChanged: 'Nothing changed.',
@@ -168,6 +169,31 @@ export const SETTINGS_MESSAGES = {
       testUnconfirmed: 'Not known whether the message was sent: the mail server did not confirm it.',
       offText: 'The mail server\'s details, the password and the sender address will be deleted, and "Forgot password" will tell people to ask an administrator. You can set up email again later.',
     },
+  },
+  // Story 1.19, build 11 (D-17, D-20): that story's wording.md, "Settings, Agent access". A number of days is
+  // written by shared/settings.ts' settingValueWords, which the page passes in.
+  agentAccess: {
+    enabledLabel: 'Let people create access tokens for AI agents',
+    on: 'On',
+    off: 'Off',
+    enabledHint: 'Agents act for the person who made the token and can never do more than that person. On a private network, only agents running inside it can connect.',
+    maxDaysLabel: 'Longest lifetime of a token, in days',
+    maxDaysHint: 'From 1 to 365.',
+    maxDaysBounds: 'Enter a whole number of days from 1 to 365.',
+    apiAddress: 'API address',
+    mcpAddress: 'MCP endpoint address',
+    copyAddress: 'Copy address',
+    copied: 'Copied.',
+    // Not in wording.md, whose sentence speaks of the token: a question for the product owner (build 11).
+    copyFailed: 'Could not copy. Select the address and copy it yourself.',
+    offHeading: 'Turn off agent access?',
+    offText: 'Every token stops working at once. Tokens are kept: turning it on again brings back those that have not expired or been revoked.',
+    offConfirm: 'Turn off agent access',
+    offKeep: 'Keep it on',
+    lowerHeading: (days) => `Shorten the longest lifetime to ${days}?`,
+    lowerText: 'Tokens that would last longer are shortened, counted from the day they were made. Those already older stop working now. Raising it again does not bring back the time.',
+    lowerConfirm: 'Shorten it',
+    lowerKeep: (days) => `Keep ${days}`,
   },
 };
 
@@ -281,6 +307,30 @@ export function emailChangeSentence(change, names, words) {
   }
 }
 
+/**
+ * The sentence of one of the Agent access group's changes (story 1.19's wording.md), or null for a change of
+ * another group. `words` writes a value, shared/settings.ts' settingValueWords, as in `emailChangeSentence`.
+ */
+export function agentAccessChangeSentence(change, words) {
+  const fromTo = (what) => `${what} changed from ${words(change.setting, change.from)} to ${words(change.setting, change.to)}.`;
+  switch (change.setting) {
+    case 'agent_access':
+      return fromTo('Agent access');
+    case 'agent_access_max_days':
+      return fromTo('Longest lifetime');
+    default:
+      return null;
+  }
+}
+
+/** What a lower longest lifetime did to the tokens there are, as the save counted them (story 1.19's wording.md): a sentence for each count above zero. */
+export function agentAccessCountSentences({ shortened = 0, expired = 0 }) {
+  const sentences = [];
+  if (shortened > 0) sentences.push(shortened === 1 ? '1 token now expires sooner.' : `${shortened} tokens now expire sooner.`);
+  if (expired > 0) sentences.push(expired === 1 ? '1 token expired.' : `${expired} tokens expired.`);
+  return sentences;
+}
+
 /** A mail server's test message (story 1.18's wording.md), on a host of `hostKind` (null when not known; D-15). */
 function smtpTestLine({ outcome, status, step, words, recipient }, hostKind) {
   switch (outcome) {
@@ -336,10 +386,11 @@ export const GROUP_FIELDS = {
   signIn: ['sessionIdleMinutes', 'invitationDays', 'requireTwoStep', 'standardUsersCreate'],
   maps: ['googleMapsKey'],
   email: ['service', 'host', 'encryption', 'port', 'user', 'password', 'sender', 'key'],
+  agentAccess: ['enabled', 'maxDays'],
 };
 
 /** The key of each group in the read's reply and in its save's reply. */
-export const GROUP_REPLY_KEYS = { installation: 'installation', signIn: 'signIn', maps: 'maps', email: 'email' };
+export const GROUP_REPLY_KEYS = { installation: 'installation', signIn: 'signIn', maps: 'maps', email: 'email', agentAccess: 'agentAccess' };
 
 const DEPLOYMENT_KEY_CODES = new Set(['deployment_key_missing', 'deployment_key_mismatch']);
 /** The Email group's line for either deployment key refusal, in the words of `service`'s secret. */
@@ -376,9 +427,11 @@ export function readOutcome(status, body, schema) {
 }
 
 /**
- * Maps a save's reply for `group` (`installation`, `signIn` or `maps`), checked against `schema`
+ * Maps a save's reply for `group` (a key of SAVE_URLS), checked against `schema`
  * (that group's reply schema), as D-12 to D-14 rule. Every refusal keeps what was entered:
- * - `{ kind: 'saved', group, changes }`: the group as stored, with its new version, and what changed;
+ * - `{ kind: 'saved', group, changes }`: the group as stored, with its new version, and what changed; for the
+ *   Agent access group also `shortened` and `expired`, how many tokens a lower longest lifetime made expire
+ *   sooner and at once (story 1.19);
  * - `{ kind: 'stale' }`: `settings_changed`, "Not saved: …" with Reload (D-12);
  * - `{ kind: 'invalid', field }`: `invalid_input` naming one of the group's fields, whose bounds
  *   sentence the page shows (D-13);
@@ -399,7 +452,8 @@ export function saveOutcome(group, status, body, schema, { service } = {}) {
   if (status >= 200 && status < 300) {
     const parsed = schema.safeParse(body);
     if (!parsed.success) return { kind: 'noAnswer' };
-    return { kind: 'saved', group: parsed.data[GROUP_REPLY_KEYS[group]], changes: parsed.data.changes };
+    const saved = { kind: 'saved', group: parsed.data[GROUP_REPLY_KEYS[group]], changes: parsed.data.changes };
+    return group === 'agentAccess' ? { ...saved, shortened: parsed.data.shortened, expired: parsed.data.expired } : saved;
   }
   const error = errorOf(body);
   const { code } = error;
@@ -511,7 +565,9 @@ export async function readSettings({ fetcher = fetch, timeoutMs = SETTINGS_TIMEO
 }
 
 /** Each group's reply schema in shared/settings.ts. */
-const REPLY_SCHEMAS = { installation: 'settingsInstallationReply', signIn: 'settingsSignInReply', maps: 'settingsMapsReply', email: 'settingsEmailReply' };
+const REPLY_SCHEMAS = {
+  installation: 'settingsInstallationReply', signIn: 'settingsSignInReply', maps: 'settingsMapsReply', email: 'settingsEmailReply', agentAccess: 'settingsAgentAccessReply',
+};
 
 /**
  * Sends one group's save (`group` a key of SAVE_URLS) with `input` (the page's account, the group's
