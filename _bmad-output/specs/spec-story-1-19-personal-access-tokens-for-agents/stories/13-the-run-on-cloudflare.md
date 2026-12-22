@@ -172,3 +172,16 @@ Also: the wrong account, a second account and the name in use, each with nothing
 The known ENOENT did not occur. No text shaped as a token is in the code, the tests or the logs.
 
 **Models,** read from each subagent's record: the implementer (also the review's fixes), the Blind Hunter, the Edge Case Hunter and the Verification Gap reviewer each ran on Opus 5.6 (`claude-opus-5-6`) at high effort. The reviewers read the code before the fixes; the building session read the fixes.
+
+## The orchestrator's verdicts on the script (2026-12-22)
+
+Read: the report and `deploy/acceptance/tokens.mjs` whole. Not read: `tokens-record.mjs` and the tests line by line. No check was run again. The run itself has not been made.
+
+- **Models:** the implementer and the three reviewers on Opus 5.6 at high effort, as instructed. Accepted.
+- **No Wrangler or Cloudflare call** was made by the session, by its report; the script refuses without its flag and without a terminal, so an agent's shell cannot start it. Accepted.
+- **Review:** 30 findings, 28 fixed (two in part), 2 rejected (E4, E5), one more found and fixed by the session. Accepted. The fixes had no second review.
+- **The session's choices beyond the spec:** six minutes between the deploy and the burst (R11); a burst whose requests did not all start within 20 seconds shows nothing; the made-up value sent to a path no route has; any answer but "hidden" fails the run. Accepted.
+- **Status `in-progress`** until the run: accepted. The Jira subtask stays In Progress.
+- **"No commit hooks installed"** in this repository: noted; the rule is that none is skipped, and none was.
+- **Known limits:** a 429 from Cloudflare itself would count as one of the 60; an object that restarts during the burst fails a good run. To the run's record if either is seen.
+- **Still to show, by the run only:** criterion 54 on Cloudflare; the log without the query string; the real deploy and delete. The run needs the product owner's go-ahead and presence, in their own terminal.
