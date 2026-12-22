@@ -10,7 +10,7 @@ The chapters explain the messages of each task: [installing and recovery](02-ins
 | --- | --- | --- |
 | "The server could not be reached. Check the connection and try again." | Your device has no connection to the installation. | Check your internet connection. If other sites work, tell an administrator. |
 | "… could not be loaded. Check the connection and try again." | Part of the page did not arrive. | Select **Try again**. |
-| "Site Survey Design is busy. Try again in a moment." or "… Try again shortly." | Many people are signing in at once. | Wait a few seconds. |
+| "Site Survey Design is busy. Try again in a moment." or "Site Survey Design is busy. Try again shortly." | Many people are signing in at once. | Wait a few seconds. |
 | "Site Survey Design is updating. Try again in a moment." or "Site Survey Design is updating, try again shortly." | A new version is being put in place. | Wait a minute. |
 | "Something went wrong on the server. Try again." | An unexpected fault. | Try again. If it stays, tell an administrator what you were doing and when. |
 | "Your session has ended" | You were signed out, by time or by an administrator. | Sign in again on the same page. |
