@@ -80,3 +80,4 @@ From build 4, see `decisions.md`, "Rulings made during the builds". In scope for
 - From build 4b, the same for the summaries of `accounts` (each account's number of active tokens) and `accountDetail` (the person's tokens and whether agent access is on): six texts in all, proposed together.
 - From build 5: `deploy/selfhost/smoke.mjs` sends one request with an access token it made itself to the self-hosted server and checks the answer; the token is never printed.
 - From build 7: the README's text on `TRUSTED_PROXIES` says what the log line `trusted_proxies_missing` means and what to add to the configuration.
+- From build 9: the summary of the `activity` route in `shared/routes.ts` becomes "filtered by person, kind, agent actions and time" where it now says "filtered by person, kind and time", approved by the product owner on 2026-12-21, with the test that pins it. A seventh text, already approved.

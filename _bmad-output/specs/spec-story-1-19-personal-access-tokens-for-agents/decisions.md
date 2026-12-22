@@ -254,6 +254,11 @@ Already ruled in the epics and not asked again: CG-01 to CG-07, CG-10, CG-13, CG
 - **Build 8, question 2 (the product owner, 2026-12-21, the same answer):** the sentence of `operation_expired` becomes "Operation identifier expired: the time in operationId is more than 24 hours old. This request changed nothing, but an earlier one with the same operationId may have been applied." (`wording.md`). The other two sentences stay. Build 9 changes it.
 - **Build 8, the rest (Claude, accepted on the product owner's instruction, 2026-12-21):** the verdicts are in `stories/8-operation-identifiers.md`.
 - **Models (the product owner, 2026-12-21):** from build 9, the implementer and the review subagents both run on Opus 5.6 at high effort (first given as extra high, corrected to high the same day; where build 9's spec says extra high, read high). This replaces what D-1 and each build spec say of models and effort.
+- **Build 9, question 1 (the product owner, 2026-12-21, "Yes, all four", on the orchestrator's recommendation):** a token's name that contains `ssat_` is refused, so that a token pasted as a name is never kept in the log or shown in Activity. Build 12 adds it to the rule in `shared/accessTokens.ts`, tests first. The sentence for a name that is not valid needs to say it: the product owner approves the new sentence before it is written.
+- **Build 9, question 2 (the product owner, 2026-12-21, the same answer):** a token written into an operation identifier without its `ssat_` is not recognised and is stored with the identifier. Accepted as limit 18 below.
+- **Build 9, question 3 (the product owner, 2026-12-21, the same answer):** a person may name their account so that Who reads like an agent's entry; the robot icon stays hidden from screen readers. Accepted as limit 19 below.
+- **Build 9, question 4 (the product owner, 2026-12-21, the same answer):** the summary of the `activity` route says "filtered by person, kind, agent actions and time", approved wording. Build 14 writes it with the other summaries, and changes the test that pins it.
+- **Build 9, the rest (Claude, accepted on the product owner's instruction, 2026-12-21):** the verdicts are in `stories/9-activity-shows-agents.md`.
 ## Limits accepted, to be entered in `accepted-limits.md` when the story is done
 
 1. In Epic 1 a token can only list projects and read a project's name. "Read and draft" has no real route to change before story 2.1.
@@ -273,7 +278,8 @@ Already ruled in the epics and not asked again: CG-01 to CG-07, CG-10, CG-13, CG
 15. A person may make any number of tokens over time; only ten may be active at once. Each costs that person's own password check, and Activity shows every one (build 3, question 2).
 16. A token's name may hold letters of other scripts that look like Latin ones, so two names can still look the same. Refusing them would refuse real names in those languages (build 4b, question 1).
 17. Tokens not accepted are limited for each address only, with no ceiling for the installation: someone with very many addresses can keep guessing and can push a blocked address out of the 10,000 kept. A guess cannot succeed against 256 random bits, and a ceiling would let an attacker lock real agents out (build 7, question 2).
-
+18. A token written into an operation identifier without its `ssat_` prefix is not recognised and is stored with the identifier for a day or longer. Nothing can tell such text from an agent's own (build 9, question 2).
+19. A person can name their account so that their own entries in Activity read like an agent's ("‹name› via agent ‹token›"). The filter and the export's Via column tell the two apart (build 9, question 3).
 ## Sources (read 2026-12-19)
 
 1. Cloudflare, Tail handler, "TailRequest", and Workers Logs, "Fetch request data": https://developers.cloudflare.com/workers/runtime-apis/handlers/tail/ and https://developers.cloudflare.com/workers/observability/logs/workers-logs/

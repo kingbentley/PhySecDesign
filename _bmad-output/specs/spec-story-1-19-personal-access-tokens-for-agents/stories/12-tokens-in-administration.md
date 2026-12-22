@@ -70,3 +70,12 @@ context:
 - [ ] Checks: `npm run typecheck`, `npm test`, `npm run build`, and `browser-tests/administration.spec.mjs`, `user-detail.spec.mjs`, `project-members.spec.mjs`, `reset-page.spec.mjs`, `recover.spec.mjs` and the new file in both projects.
 
 **Done:** every row passes; axe and `expectSharedClasses` on both screens. Each change to an earlier test is listed in the build record with its reason.
+
+## Added by rulings during the builds (2026-12-21)
+
+From build 9's question 1 (`decisions.md`, "Rulings made during the builds"), part of this build, tests first:
+
+- A token's name that contains `ssat_` is refused by the shared name rule in `shared/accessTokens.ts`, on the server and in the Create panel alike. Tests: the shared rule, the route, and the panel in `browser-tests/access-tokens.spec.mjs`.
+- Ask First: the sentence for a name that is not valid (`wording.md`, "Name not valid") must say it. Use only the sentence the product owner has approved; if `wording.md` still has the old one when this build starts, stop and ask.
+- Files added to the scope for this: `shared/accessTokens.ts`, its tests, `src/account/CreateTokenPanel.jsx` and `accessTokensClient.js` where they hold the sentence, `browser-tests/access-tokens.spec.mjs`.
+- Models: the implementer and the review subagents run on Opus 5.6 at high effort (the product owner, 2026-12-21), replacing the line on models above.
