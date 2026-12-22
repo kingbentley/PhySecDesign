@@ -54,7 +54,7 @@ This is how the test version works. See the note in the [quick start](01-quick-s
 
 ## Nothing happens when I choose a file or save one
 
-The message is at the top of the page, behind the open window, for a few seconds. Close the window at once to read it, or look in your browser's downloads.
+Look for a message at the top of the screen, over the open window. It disappears after a few seconds. If you missed it, try again. If you were saving a file, look in your browser's downloads first.
 
 ## I cannot find Administration
 

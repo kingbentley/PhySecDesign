@@ -101,7 +101,7 @@ To open it again:
 
 > Opening a file replaces the design that is in the browser now. Export that one first if you need it.
 
-If nothing happens, there is probably a message at the top of the page, behind the open window. Close the window at once to read it. It disappears after a few seconds.
+If nothing happens, look for a message at the top of the screen, over the open window. It disappears after a few seconds.
 
 | Message | What to do |
 | --- | --- |
