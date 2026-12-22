@@ -76,6 +76,6 @@ context:
 From build 9's question 1 (`decisions.md`, "Rulings made during the builds"), part of this build, tests first:
 
 - A token's name that contains `ssat_` is refused by the shared name rule in `shared/accessTokens.ts`, on the server and in the Create panel alike. Tests: the shared rule, the route, and the panel in `browser-tests/access-tokens.spec.mjs`.
-- Ask First: the sentence for a name that is not valid (`wording.md`, "Name not valid") must say it. Use only the sentence the product owner has approved; if `wording.md` still has the old one when this build starts, stop and ask.
+- Ask First: the sentence for a name that is not valid (`wording.md`, "Name not valid") must say it. Approved on 2026-12-21: "Enter a name of 1 to 80 characters, without double quotes, hidden characters or an access token." as `wording.md` now has it. Build 10 was built with the earlier sentence; this build changes it wherever it stands, with the tests that pin it.
 - Files added to the scope for this: `shared/accessTokens.ts`, its tests, `src/account/CreateTokenPanel.jsx` and `accessTokensClient.js` where they hold the sentence, `browser-tests/access-tokens.spec.mjs`.
 - Models: the implementer and the review subagents run on Opus 5.6 at high effort (the product owner, 2026-12-21), replacing the line on models above.

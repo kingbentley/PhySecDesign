@@ -37,7 +37,7 @@ Every new or changed visible line. ‹…› is a filled-in value. Dates are wri
 |---|---|
 | Heading | Create token |
 | Name label; hint | Name; For example "Claude on my laptop". It is shown beside everything the token does. |
-| Name not valid | Enter a name of 1 to 80 characters, without double quotes or hidden characters. |
+| Name not valid | Enter a name of 1 to 80 characters, without double quotes, hidden characters or an access token. |
 | Kind label | What it may do |
 | Read only | Read only. It can look at your projects and change nothing. |
 | Read and draft | Read and draft. It can also prepare changes in projects where you are an Editor. |
