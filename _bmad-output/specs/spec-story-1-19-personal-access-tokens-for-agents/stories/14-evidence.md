@@ -81,3 +81,7 @@ From build 4, see `decisions.md`, "Rulings made during the builds". In scope for
 - From build 5: `deploy/selfhost/smoke.mjs` sends one request with an access token it made itself to the self-hosted server and checks the answer; the token is never printed.
 - From build 7: the README's text on `TRUSTED_PROXIES` says what the log line `trusted_proxies_missing` means and what to add to the configuration.
 - From build 9: the summary of the `activity` route in `shared/routes.ts` becomes "filtered by person, kind, agent actions and time" where it now says "filtered by person, kind and time", approved by the product owner on 2026-12-21, with the test that pins it. A seventh text, already approved.
+
+## Added after build 11 (2026-12-22)
+
+- `site-studio/AGENTS.md`, "Known exceptions": the Settings confirmation dialog is named there only for removing the key and turning email off. It now also asks before turning agent access off and before shortening the longest lifetime. Correct the line.

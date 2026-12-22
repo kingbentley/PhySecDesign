@@ -152,3 +152,21 @@ Three reviewers, 2026-12-22: Blind Hunter (B), Edge Case Hunter (E), Verificatio
 | V1: addresses taken from a Reload or this group's save reply are untested | medium | patch | Filed evidence: with either call removed, every test passes. |
 | V2: the guard against an older answer is untested on Reload and on the read after signing in again | medium | patch | Filed evidence: with the guard always true on either path, every test passes. |
 | V3: copy order and the second press without a clipboard are untested | medium | patch | Filed evidence: the sibling copy fields have both tests. |
+
+## The orchestrator's verdicts (2026-12-22)
+
+Merged into `story/1.19` as `935a9fe` (build commit `5c8f427`). The orchestrator read the report and the whole diff of the page, its client and its styles; the tests were not read line by line, and no check was run again. The merged tree holds builds 9 and 11 together, which no session tested as one; the two change different files, and CI runs the whole.
+
+- **Models:** implementer and three reviewers on Opus 5.6 at high effort, as instructed.
+- **Server tests at the default number of workers** (3 failed, passed alone and at six workers): the same picture as builds 8 and 9, in email and second-step tests this build does not touch. Taken as load, not proven; CI decides.
+- **Outside the files in scope** (`email.spec.mjs`, the heading list): accepted, needed.
+- **No trace in the new browser file:** accepted. `activity-agents.spec.mjs` (build 9) already does the same; build 10's session was told.
+- **B4, E3 (an older read of two overlapping ones can win):** rejection accepted; the next read puts it right.
+- **B14, copy logic written out a third time:** accepted for now; with build 10's addresses it goes to deferred work as a shared part (story 2.24).
+- **An address stays selected as a whole; Enter in an address does nothing:** accepted.
+- **My account's Create button after turning agent access on:** to be shown in build 12, which has builds 10 and 11 together (added to its spec).
+- **`site-studio/AGENTS.md`, "Known exceptions":** the Settings dialog now also asks before turning agent access off and shortening the lifetime; the line is corrected in build 14 (added to its spec).
+- **"Turn off email?" has no test that the question closes when the settings give way:** deferred work, entered at the story's end.
+- **`style-capture.spec.mjs` line numbers for Settings out of date:** deferred work, entered at the story's end.
+- **Number 15 in `test-addresses.mjs`:** not used; free for a later file.
+- **Three questions for the product owner** (the copy-failure sentence, the two accessible names, no line when the addresses cannot be read again): put to the product owner; the answers go in `decisions.md`.

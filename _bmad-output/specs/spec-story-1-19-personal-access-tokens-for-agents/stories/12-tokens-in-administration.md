@@ -79,3 +79,8 @@ From build 9's question 1 (`decisions.md`, "Rulings made during the builds"), pa
 - Ask First: the sentence for a name that is not valid (`wording.md`, "Name not valid") must say it. Approved on 2026-12-21: "Enter a name of 1 to 80 characters, without double quotes, hidden characters or an access token." as `wording.md` now has it. Build 10 was built with the earlier sentence; this build changes it wherever it stands, with the tests that pin it.
 - Files added to the scope for this: `shared/accessTokens.ts`, its tests, `src/account/CreateTokenPanel.jsx` and `accessTokensClient.js` where they hold the sentence, `browser-tests/access-tokens.spec.mjs`.
 - Models: the implementer and the review subagents run on Opus 5.6 at high effort (the product owner, 2026-12-21), replacing the line on models above.
+
+## Added after build 11 (2026-12-22)
+
+- With builds 10 and 11 both here, show in the browser what build 11 could not: after an administrator turns agent access on in Settings, My account offers Create; after it is turned off, it does not. One test in `browser-tests/access-tokens.spec.mjs` or `browser-tests/settings-agent-access.spec.mjs`.
+- Any browser file that makes or sends tokens carries `test.use({ trace: "off" })`: a failed test keeps its trace and CI uploads it, and a trace holds request headers and replies.
