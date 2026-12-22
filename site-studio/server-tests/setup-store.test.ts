@@ -685,6 +685,8 @@ describe("accounts and the installation's name are outside project revisions (CA
       "signInAttempt",
       "startTwoStep",
       "status",
+      // Story 1.19, build 8: the draft-change test route's own operation, which only the test build has.
+      "testChange",
       "turnOffTwoStep",
       "twoStepState",
       "useResetLink",

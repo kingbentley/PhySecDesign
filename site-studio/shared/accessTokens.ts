@@ -6,8 +6,8 @@ import { signInPasswordField } from "./signin";
 // Personal access tokens' values and rules (story 1.19), written once for the pages and the server
 // (standing rule 6). Each build adds what it uses: build 2 the bounds of a token's lifetime and the
 // agent-access setting where nothing is saved; build 3 a token's form, what Create accepts (D-16), and
-// what the list, Create and Revoke answer. It imports none of `accounts.ts`, `settings.ts` and `routes.ts`,
-// which may import it.
+// what the list, Create and Revoke answer; build 8 the form and age of an operation identifier (D-13). It
+// imports none of `accounts.ts`, `settings.ts` and `routes.ts`, which may import it.
 //
 // A reply is checked after its work is committed, so no bound in one refuses what the store can answer:
 // a name by the activity log's wider bound, a list by none.
@@ -170,3 +170,45 @@ export const accessTokenRevokeReply = z.object({ entry: accessTokenEntry }).stri
 export type AccessTokenProject = z.infer<typeof accessTokenProject>;
 export type AccessTokenEntry = z.infer<typeof accessTokenEntry>;
 export type AccessTokensReply = z.infer<typeof accessTokensReply>;
+
+// An operation identifier (build 8; D-13): with it, a change an agent asks for twice is made once. The agent makes a
+// new one for each change and sends the same one again when it got no answer. It is the UTC time at which it was made,
+// to the second, a dot, and 8 to 64 letters, digits, `-` or `_` of the agent's own: `2026-12-19T14:05:00Z.4fQ9c1xT`.
+
+/** The field of every draft change's input that carries it. */
+export const OPERATION_ID_FIELD = "operationId";
+/** How far ahead of the server's clock its time may be. */
+export const OPERATION_ID_AHEAD_MS = 5 * 60_000;
+/** How old it may be, and how long after its time the change's result is kept. */
+export const OPERATION_ID_KEPT_MS = 24 * 60 * 60_000;
+
+const OPERATION_ID_PATTERN = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})Z\.[A-Za-z0-9_-]{8,64}$/;
+
+/** The time an identifier names, in milliseconds, or null when it has another form or names no real date and time. */
+export function operationIdTime(identifier: string): number | null {
+  const written = OPERATION_ID_PATTERN.exec(identifier)?.[1];
+  if (written === undefined) return null;
+  const time = Date.parse(`${written}Z`);
+  // 30 February would be read as a day in March, and hour 24 as the next day: neither is written back the same.
+  return Number.isFinite(time) && new Date(time).toISOString().startsWith(`${written}.`) ? time : null;
+}
+
+/**
+ * The one schema of that field: a draft change declared without it, or with another, is refused when `routes.ts`
+ * loads. Optional, because a signed-in person's request carries none: that a token's has it and a session's has not
+ * is the router's check.
+ */
+export const operationIdField = z
+  .string()
+  .refine((identifier) => operationIdTime(identifier) !== null)
+  .optional();
+
+export type OperationIdAge = "ok" | "operation_from_future" | "operation_expired";
+
+/** An identifier's age at `now`, in milliseconds. Exactly 5 minutes ahead and exactly 24 hours old are accepted. */
+export function operationIdAge(identifier: string, now: number): OperationIdAge {
+  const time = operationIdTime(identifier);
+  if (time === null) throw new Error("An operation identifier of another form has no age.");
+  if (time - now > OPERATION_ID_AHEAD_MS) return "operation_from_future";
+  return now - time > OPERATION_ID_KEPT_MS ? "operation_expired" : "ok";
+}

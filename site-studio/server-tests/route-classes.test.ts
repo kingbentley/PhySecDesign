@@ -1,6 +1,7 @@
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { OPERATION_ID_FIELD, operationIdField } from "../shared/accessTokens";
 import {
   APP_HEADER,
   APP_HEADER_VALUE,
@@ -328,6 +329,14 @@ describe("the test routes' own sweep (story 1.8, spec 2; D-6)", () => {
     }
   });
 
+  it("carry the shared operation identifier on every draft-change route, and only there (story 1.19, build 8; D-13)", () => {
+    const draftChanges = SERVED_ROUTE_LIST.filter((route) => route.class === "draftChange") as RouteDeclaration[];
+    expect(draftChanges.map((route) => route.id)).toEqual(["testProjectChange"]);
+    for (const route of draftChanges) expect((route.input as z.ZodObject).shape[OPERATION_ID_FIELD], route.id).toBe(operationIdField);
+    const others = SERVED_ROUTE_LIST.filter((route) => route.class !== "draftChange" && inputKeys(route.input).includes(OPERATION_ID_FIELD));
+    expect(others.map((route) => route.id)).toEqual([]);
+  });
+
   it("have no actor-named key but testProjectChange's actor, excepted by name (criterion 17)", () => {
     expect(actorKeyed(testList as RouteDeclaration[])).toEqual(["testProjectChange"]);
     expect(schemaKeys(TEST_ROUTES!.testProjectChange.input).filter((key) => ACTOR_KEYS.includes(key))).toEqual(["actor"]);
@@ -397,12 +406,30 @@ describe("declareRoute (story 1.8, D-5)", () => {
     for (const routeClass of ["reviewerLink", "updateSecret"]) {
       expect(() => declareRoute({ ...withProject, method: "GET", class: routeClass, projectField: "projectId" } as never)).toThrow(/project field on/);
     }
+    // A draft change also carries the operation identifier (story 1.19, build 8), which this input has, so that the
+    // project field is the only fault of the next two.
+    const withIdentifier = { ...base, input: z.object({ projectId: z.string(), operationId: operationIdField }).strict() };
     // @ts-expect-error: a draft change names its project.
-    expect(() => declareRoute({ ...withProject, class: "draftChange", countsAsUse: true })).toThrow(/draft change without a project field/);
+    expect(() => declareRoute({ ...withIdentifier, class: "draftChange", countsAsUse: true })).toThrow(/draft change without a project field/);
     // @ts-expect-error: the project field must be a key of the input.
-    expect(() => declareRoute({ ...withProject, class: "draftChange", projectField: "id", countsAsUse: true })).toThrow(/does not have/);
-    expect(declareRoute({ ...withProject, class: "draftChange", projectField: "projectId", countsAsUse: true }).class).toBe("draftChange");
+    expect(() => declareRoute({ ...withIdentifier, class: "draftChange", projectField: "id", countsAsUse: true })).toThrow(/does not have/);
+    expect(declareRoute({ ...withIdentifier, class: "draftChange", projectField: "projectId", countsAsUse: true }).class).toBe("draftChange");
     expect(declareRoute({ ...withProject, method: "GET", class: "read", projectField: "projectId" }).projectField).toBe("projectId");
+  });
+
+  it("throws for a draft change whose input has no operationId, or one of another form, and the type checker refuses the first (story 1.19, build 8; D-13)", () => {
+    const withProject = { ...base, input: z.object({ projectId: z.string() }).strict() };
+    // @ts-expect-error: a draft change's input carries the operation identifier.
+    expect(() => declareRoute({ ...withProject, class: "draftChange", projectField: "projectId", countsAsUse: true })).toThrow(/draft change without operationId/);
+    for (const other of [z.string().optional(), z.string(), operationIdField.unwrap()]) {
+      const withOther = { ...base, input: z.object({ projectId: z.string(), operationId: other }).strict() };
+      expect(() => declareRoute({ ...withOther, class: "draftChange", projectField: "projectId", countsAsUse: true })).toThrow(/operationId other than the shared field/);
+    }
+    // No other class is required to carry it.
+    for (const routeClass of ["read", "personOnly", "administratorOnly"] as const) {
+      expect(declareRoute({ ...withProject, class: routeClass, projectField: "projectId", countsAsUse: true }).class).toBe(routeClass);
+    }
+    expect(declareRoute({ ...base, method: "GET", class: "public" }).class).toBe("public");
   });
 
   it("throws for a page binding outside person-only and administrator-only, one without accountId, and accountId without one", () => {

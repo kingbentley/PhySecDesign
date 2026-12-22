@@ -8,14 +8,16 @@ import { toBase64Url } from "../server/auth/session";
 import { handleRequest } from "../server/index";
 import type { Installation } from "../server/installation/Installation";
 import { ACCESS_TOKENS_TABLE } from "../server/installation/tokenStore";
+import { ACCESS_TOKEN_OPERATIONS_TABLE } from "../server/objects/tokenOperations";
 import { readActivity } from "../src/admin/activityClient.js";
 import { exportActivity } from "../src/admin/activityExport.js";
 import { GATE_PASSWORD, gateAccountOn, gateAdministrator, get, insertMembership, ORIGIN, post, projectCreatedBy, type GateBrowser, type Installed } from "./signin-helpers";
-import { bearer, codeOf, logged, query, send } from "./token-helpers";
+import { bearer, codeOf, DAY, logged, operationIdAt, query, send } from "./token-helpers";
 
 // No access token reaches a stored column, a log line, a reply or an export (story 1.19, build 6). Owns criterion 41.
-// One installation makes tokens through the route, uses them on both read routes and the draft-change test route,
-// gets them refused in each way D-7 has today, sends them in addresses, and ends them. Then every column of every
+// One installation makes tokens through the route, uses them on both read routes and the draft-change test route, a
+// change repeated and answered from its stored result among them (build 8), gets them refused in each way of D-7,
+// sends them in addresses, and ends them. Then every column of every
 // table, the object's key-value storage, every console line of the Worker and of the object, every reply but
 // Create's and the Activity export are searched for each token, its parts and its hash. While a token is live its
 // hash may stand in its own column, and nowhere else.
@@ -158,16 +160,18 @@ describe("No token in a stored column, a log line, a reply or the export (criter
       const readOf = (project: string) => `${READ.path}?projectId=${project}`;
       const authorization = bearer(main);
       const asked = (what: string, path: string, sent: Parameters<typeof send>[2] = { authorization }) => code(what, send(installed, path, sent));
-      const change = (project: string, extra = {}) => ({ authorization, body: { projectId: project, ...extra } });
+      const change = (project: string, extra = {}) => ({ authorization, body: { projectId: project, operationId: operationIdAt(), ...extra } });
 
       // Used.
       expect(await asked("the list", list)).toBe("ok");
       expect(await asked("a project", record)).toBe("ok");
       expect(await asked("the read test route", readOf(p))).toBe("ok");
-      expect(await asked("a draft change", CHANGE.path, change(p))).toBe("ok");
+      const operationId = operationIdAt();
+      for (const what of ["a draft change", "the same again, from its stored result"]) expect(await asked(what, CHANGE.path, change(p, { operationId }))).toBe("ok");
+      expect((await query(installed, `SELECT result FROM ${ACCESS_TOKEN_OPERATIONS_TABLE}`)).length, "one change, its result stored").toBe(1);
       for (const [name, token] of Object.entries(tokens)) expect(await asked(`the list, ${name}`, list, { authorization: bearer({ token }) })).toBe("ok");
 
-      // Refused, in D-7's order; 11 and 14 are build 8's.
+      // Refused, in D-7's order.
       for (const path of [`${list}?token=${main.token}`, `${list}?${main.token}=1`, `${ROUTES.session.path}?x=${main.token}`, `/mcp?x=${main.token}`]) {
         expect(await asked("1: in the address", path)).toBe("token_in_address");
       }
@@ -212,8 +216,12 @@ describe("No token in a stored column, a log line, a reply or the export (criter
       expect(await asked("8: administrator only", ROUTES.settings.path)).toBe("needs_a_person");
       expect(await asked("9: read only", CHANGE.path, { ...change(p), authorization: bearer(readOnly) })).toBe("token_read_only");
       expect(await asked("10: the input, with the token in it", CHANGE.path, change(p, { [main.token]: main.token }))).toBe("invalid_input");
+      expect(await asked("10: the token for an operation identifier", CHANGE.path, change(p, { operationId: main.token }))).toBe("invalid_input");
+      expect(await asked("11: an identifier from the future", CHANGE.path, change(p, { operationId: operationIdAt(Date.now() + 2 * DAY) }))).toBe("operation_from_future");
+      expect(await asked("11: an expired identifier", CHANGE.path, change(p, { operationId: operationIdAt(Date.now() - 2 * DAY) }))).toBe("operation_expired");
       expect(await asked("12: outside its projects", readOf(p), { authorization: bearer(chosen) })).toBe("project_not_found");
       expect(await asked("13: a Viewer's change", CHANGE.path, change(q))).toBe("access_changed");
+      expect(await asked("14: an identifier used before", CHANGE.path, change(p, { operationId, actor: { accountId: "someone", name: "Someone" } }))).toBe("operation_reused");
       // Sent where no token is read.
       expect(await asked("in a cookie", list, { cookies: { token: main.token } })).toBe("not_signed_in");
       expect(await asked("another scheme", list, { authorization: `Basic ${main.token}` })).toBe("not_signed_in");
@@ -245,6 +253,7 @@ describe("No token in a stored column, a log line, a reply or the export (criter
       // a class, and the replies.
       const kinds = (await query<{ kind: string }>(installed, "SELECT kind FROM activity_log")).map(({ kind }) => kind);
       expect(["token_created", "token_revoked", "token_expired"].every((kind) => kinds.includes(kind))).toBe(true);
+      expect((await query(installed, `SELECT result FROM ${ACCESS_TOKEN_OPERATIONS_TABLE}`)).length, "the stored result").toBe(1);
       const { text } = await exported(admin);
       expect(["Access token created", "Access token revoked", "Access token expired"].every((what) => text.includes(what))).toBe(true);
       expect(lines.filter((line) => line.includes("route_without_class")).length).toBe(1);

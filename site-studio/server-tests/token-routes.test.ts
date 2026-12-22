@@ -10,11 +10,12 @@ import { hashPassword } from "../server/auth/password";
 import { sha256Hex } from "../server/auth/session";
 import type { Env } from "../server/env";
 import { EMAIL_SETTINGS_TABLE, EMAIL_WAITING_TABLE } from "../server/installation/emailStore";
-import type { Installation } from "../server/installation/Installation";
+import { TEST_CHANGES_TABLE, type Installation } from "../server/installation/Installation";
 import { INVITATIONS_TABLE } from "../server/installation/invitationStore";
 import { PROJECTS_TABLE } from "../server/installation/projectStore";
 import { USERS_TABLE } from "../server/installation/setupStore";
 import { ACCESS_TOKENS_TABLE } from "../server/installation/tokenStore";
+import { ACCESS_TOKEN_OPERATIONS_TABLE } from "../server/objects/tokenOperations";
 import {
   gateAccountOn,
   gateAdministrator,
@@ -33,7 +34,7 @@ import {
   type GateBrowser,
   type Installed,
 } from "./signin-helpers";
-import { bearer, codeOf, everything, logged, query, send, setAgentAccess, tokenOf, type Token } from "./token-helpers";
+import { bearer, codeOf, everything, logged, operationIdAt, query, send, setAgentAccess, tokenOf, type Token } from "./token-helpers";
 
 // Every route the server declares, with both kinds of access token (story 1.19, build 6). The tests walk the
 // served routes, so a later route cannot be forgotten: without a sample input below it does not compile, and the
@@ -249,7 +250,8 @@ const SAMPLES: { [Id in keyof typeof ROUTES]: SampleFor<(typeof ROUTES)[Id]> } =
 /** The same for the gate's test routes, the one without a class included. */
 const TEST_SAMPLES: { [Id in keyof TestRoutes]: SampleFor<TestRoutes[Id]> } = {
   testProjectRead: ({ world }) => ({ input: { projectId: world.p } }),
-  testProjectChange: ({ world }) => ({ input: { projectId: world.p } }),
+  // As a token sends it, with an identifier of its own each time (build 8); no test here sends it from a session.
+  testProjectChange: ({ world }) => ({ input: { projectId: world.p, operationId: operationIdAt() } }),
   testPersonOnly: ({ world, who }) => ({ input: { accountId: who.accountId, projectId: world.p } }),
   testReviewerLink: nothing,
   testUpdateSecret: nothing,
@@ -362,6 +364,19 @@ describe("The list walked", () => {
     const withTestRoutes = inject("servedRoutes") === "with test routes";
     expect(TEST_ROUTES_ON).toBe(withTestRoutes);
     expect(SERVED_ROUTE_LIST.map(({ id }) => id)).toEqual([...ROUTE_LIST.map(({ id }) => id), ...(withTestRoutes ? Object.keys(TEST_SAMPLES) : [])]);
+  });
+
+  it("The table and the operation that count the test route's changes are in this build only with the gate's test routes; the stored results' table always (build 8)", async () => {
+    const installed = await installationFor("token-routes:tables");
+    const seen = await runInDurableObject(installed.stub, (instance: Installation, { storage }) => ({
+      tables: storage.sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'").toArray().map(({ name }) => name),
+      operation: instance.ops.has("testChange"),
+      actors: instance.testActors,
+    }));
+    expect(seen.tables.includes(ACCESS_TOKENS_TABLE)).toBe(true);
+    expect(seen.tables.includes(ACCESS_TOKEN_OPERATIONS_TABLE)).toBe(true);
+    const withTestRoutes = inject("servedRoutes") === "with test routes";
+    expect([seen.tables.includes(TEST_CHANGES_TABLE), seen.operation, seen.actors]).toEqual([withTestRoutes, withTestRoutes, []]);
   });
 
   it("settingsEmail's sample holds no password and no key, the two secrets that route takes", async () => {
@@ -591,7 +606,7 @@ describe.runIf(TEST_ROUTES_ON)("The gate's tables of stories 1.8 and 1.9, for bo
   /** The codes of a read and of a change of `project`. */
   const answers = async (who: GateBrowser, made: Token, project: string) => [
     await codeOf(reading(who, made, project)),
-    await codeOf(send(who.installed, CHANGE.path, { authorization: bearer(made), body: { projectId: project } })),
+    await codeOf(send(who.installed, CHANGE.path, { authorization: bearer(made), body: { projectId: project, operationId: operationIdAt() } })),
   ];
 
   let world: World;
@@ -650,6 +665,8 @@ describe.runIf(TEST_ROUTES_ON)("The gate's tables of stories 1.8 and 1.9, for bo
       }
       const recorded = await runInDurableObject(installed.stub, (instance: Installation) => instance.testActors.map((each) => structuredClone(each)));
       expect(recorded.filter(({ accountId }) => accountId === who.accountId)).toEqual(kind === "read" ? [] : [actor("Rene Before"), actor("Rene After")]);
+      const results = await query(installed, `SELECT until FROM ${ACCESS_TOKEN_OPERATIONS_TABLE} WHERE token_id = ?`, made.id);
+      expect(results.length, "a stored result beside each change").toBe(kind === "read" ? 0 : 2);
     });
   }
 });

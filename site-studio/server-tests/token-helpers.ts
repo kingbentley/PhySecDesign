@@ -8,7 +8,7 @@ import { AGENT_ACCESS_TABLE } from "../server/installation/agentAccessStore";
 import { ACCESS_TOKEN_PROJECTS_TABLE, ACCESS_TOKENS_TABLE } from "../server/installation/tokenStore";
 import { ORIGIN, type GateBrowser, type Installed } from "./signin-helpers";
 
-// What the tests of requests with an access token share (story 1.19, builds 5 and 6). Tokens are made here and
+// What the tests of requests with an access token share (story 1.19, builds 5, 6 and 8). Tokens are made here and
 // written straight to their table. Nothing here prints a token, a hash or a reply that may hold one.
 
 export const DAY = 24 * 60 * 60 * 1000;
@@ -84,6 +84,17 @@ export function send(installed: Installed, path: string, { authorization = [], c
 }
 
 export const bearer = ({ token }: Pick<Token, "token">) => `Bearer ${token}`;
+
+const IDENTIFIER_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+/**
+ * A new operation identifier (story 1.19, build 8; D-13) whose time is the second of `at`, now unless given: the UTC
+ * time, a dot and 12 random characters made here.
+ */
+export function operationIdAt(at = Date.now()): string {
+  const random = [...crypto.getRandomValues(new Uint8Array(12))].map((byte) => IDENTIFIER_CHARACTERS[byte & 63]).join("");
+  return `${new Date(Math.floor(at / 1000) * 1000).toISOString().slice(0, 19)}Z.${random}`;
+}
 
 /**
  * "ok", or the refusal's code once its status and text are seen to be the declared ones; for a reply that is no
