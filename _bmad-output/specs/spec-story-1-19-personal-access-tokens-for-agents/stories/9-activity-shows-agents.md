@@ -161,3 +161,17 @@ B: Blind Hunter (B1 to B9), E: Edge Case Hunter (E1 to E5), V: Verification Gap 
 3. Every GET route takes the last value of a query parameter given twice; the new filter does as the others.
 4. Other tests of `activity.spec.mjs` that fill a date right after a read could meet the same race; only the one that failed was changed.
 5. `sprint-status.yaml`, `deferred-work.md` and Jira were not touched.
+
+## The orchestrator's verdicts (2026-12-21)
+
+Merged into `story/1.19` from `2de1b0c`; the merged tree differs from the session's only in `decisions.md` (the correction of the effort to high, made after the session's worktree was cut). Read: the report, and the changes to the shared files, the server files, `ActivityPage.jsx`, the page's client, rules and export, and the one wait in `activity.spec.mjs`. The tests and the stylesheet were taken from the report, not read line by line. The session's checks were not rerun.
+
+- **Models.** Opus 5.6 at high effort for the implementer and the three reviewers, as instructed. A first implementer at extra high was stopped before it changed a file. Accepted.
+- **Tests first.** Kept, by the implementer's record. Accepted.
+- **The server tests.** The whole suite passed at the default number of workers on the final code but for the one wait added afterwards to a browser test. An earlier run, beside the reviewers, had two failures in the email tests, which passed on their own: the machine's load again.
+- **The wait in `activity.spec.mjs`.** Accepted: the race is in the test, shown on the starting commit too. Note 4 (other tests that fill a date right after a read) goes to `deferred-work.md` when the story is done.
+- **Files outside the scope** (`Installation.ts`, `gate-input-and-via.test.ts`, `style-capture.spec.mjs`, `activity.spec.mjs`). Accepted, each for the reason given.
+- **Choices to check.** Accepted: an unreadable `via` is found by the filter and shown without the agent; the CSS unit `lh`; the empty label's line above the checkbox on a narrow desktop window; no trace kept by the new browser file.
+- **Questions 1 to 4.** Open with the product owner: 1 and 2 security, 3 and 4 wording.
+- **Notes 1 to 3.** Accepted as they stand. Note 2 (a rolled-back version reads a later version's `via` as none) joins the story 8.7 notes for `deferred-work.md`.
+- **Findings rejected (B1, B4, B5, B7, B8, E2, E3, E4).** Accepted as the session answered them.
