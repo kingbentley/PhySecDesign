@@ -237,3 +237,18 @@ Round 1, 2026-12-22, on the diff from `57a5512` without this file. E: Edge Case 
 | V6 | Copying while the question stands is untested | medium | patch | As filed. |
 | V7 | As E1 | medium | patch | With E1. |
 | V8 | The new chip class is outside the shared-class guard | low | patch | Real; three lines in `tests/shared-class-pairs.test.mjs`, outside "Files in scope". |
+
+## The orchestrator's verdicts (2026-12-22)
+
+Merged into `story/1.19` (build commit `1f10915`). The orchestrator read the report and the product code whole (`accessTokensClient.js`, `AccessTokens.jsx`, `CreateTokenPanel.jsx`, the changes to `MyAccount.jsx` and `accountClient.js`); the tests and the styles were not read line by line, and no check was run again. The merged tree holds builds 9, 10 and 11 together, which no session tested as one; build 12 runs its checks on it, and CI runs the whole.
+
+- **Models:** implementer and three reviewers on Opus 5.6 at high effort, as instructed. The Blind Hunter also read the spec; its findings stand.
+- **Review:** 28 findings, 15 fixed, 13 rejected; the rejections are accepted (E6 apart, below). The fixes were read by the building session alone.
+- **Outside the files in scope** (`tests/shared-class-pairs.test.mjs`, three lines): accepted, needed.
+- **E2, Revoke by the server's word:** accepted; the server decides.
+- **The break no test caught** (`location.reload()` in `main.jsx`, not this build's file): noted for the whole-story review.
+- **Two Chromium runs answered 403 at set-up and passed when run again:** taken as another session's server on the same ports; the second was not traced.
+- **Known limit, the set-up-only dialog closing both panels with a token on the screen:** accepted; the token must be revoked, as the panel's own text says for a token not copied.
+- **The name sentence** in `accessTokensClient.js` is the earlier one; build 12 replaces it with the approved one and adds the `ssat_` rule (already in its spec). The report's question 6 was ruled on 2026-12-21.
+- **E6, B3, the list's reply does not say whose it is:** put to the product owner with the report's questions 1 to 5.
+- **Screenshots** beside the report show a real place name: never attached to a pull request or to Jira.
