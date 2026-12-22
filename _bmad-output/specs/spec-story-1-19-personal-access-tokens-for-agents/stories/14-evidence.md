@@ -89,3 +89,8 @@ From build 4, see `decisions.md`, "Rulings made during the builds". In scope for
 ## Added by the ruling on the route summaries (2026-12-22)
 
 - The six texts are approved and stand in `wording.md`, "Route summaries", with the seventh (`activity`). They replace "proposed in the report" above: write them, with the tests that pin them. They were drafted from the spec, so check each against what its route does first; one that is not true is raised in the report, not reworded.
+
+## Added after build 12 (2026-12-22)
+
+- `tests/outgoing-requests.test.mjs` reads every file under `browser-tests/`, `.local/` included, while `tests/browser-serve.test.mjs` makes and removes `browser-tests/.local/chromium/.dev.vars`; `npm test` can stop with ENOENT (seen once by build 12 on the untouched tree). Leave `.local/` out of the reading, with a test.
+- Run `browser-tests/style-capture.spec.mjs` once: build 12 changed a sentence it waits for and did not run it.

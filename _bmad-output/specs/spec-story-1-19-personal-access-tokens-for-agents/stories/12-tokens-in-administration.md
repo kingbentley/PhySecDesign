@@ -237,3 +237,18 @@ Round 1, 2026-12-22, on the diff from `d057939` without this file. V: Verificati
 | B13 | Revoke's question and a callback of one line are written in both pages | low | rejected | The two questions have different texts and different owners, each pinned by a test; the shared part is to hold no question. |
 | B14 | Another account's list is tested only at the first read | low | rejected | `tokensOutcome` passes nothing of such a list on (unit test), so a later read has nothing to show; the list kept is the one of the account shown, and the page reads the session. |
 | O1 | The Invited row's dash is an en dash; the app draws "—" elsewhere | low | patch | `MaterialsPanel.jsx`, `RouteInspector.jsx`. |
+
+## The orchestrator's verdicts (2026-12-22)
+
+Read: the report and the whole product diff (`server/`, `shared/`, `src/` without the styles). Not read: the tests and the styles line by line. No check was run again; the merged tree is the tree the session tested, with three spec files more.
+
+- **Models:** the implementer and the three reviewers on Opus 5.6 at high effort, as instructed. Accepted.
+- **Review:** 26 findings, 13 fixed, 13 rejected. The rejections are accepted: each is either a text no one approved (put to the product owner below) or an existing behaviour of the detail (V5, B3's second half, B8, B11, B12, B13, B14, E1). The fixes were read by the building session only, not by a reviewer.
+- **Files outside the scope:** `style-capture.spec.mjs`, `test-addresses.mjs` (number 15), `token-list-helpers.mjs`, `user-detail.spec.mjs`, `user-detail-security.spec.mjs`, `administration.spec.mjs`, `project-members.spec.mjs`, `recover.spec.mjs`, `reset-page.spec.mjs`, `shared-class-pairs.test.mjs`: each a text, a column, a wait or the new class. Accepted.
+- **Builds 9, 10 and 11 together:** the session ran its checks on the untouched tree first and nothing failed from joining them. The six email server tests that failed under load passed alone (109 of 109): taken as load, not proven.
+- **`npm test` can stop with ENOENT** (`tests/outgoing-requests.test.mjs` reads `browser-tests/.local/` while `tests/browser-serve.test.mjs` makes and removes a file there; from story 1.18): build 14 leaves `.local/` out of that reading, with a test.
+- **The file `nul` made in the main checkout by a wrong redirect** and removed by the implementer: checked, it is gone and that checkout is clean.
+- **The session's four readings** (0 shown as "0"; the off line only with at least one token listed; the dash "—"; `SSAT_` in capitals allowed in a name): accepted.
+- **Known limits:** V5 (Reactivate pressed during the read after Deactivate is dropped), E1, the list's cut edge beside the Name column (question 7), Users scrolling sideways at 1280 pixels (not run before this build), a token its owner revoked showing no reason. To `accepted-limits.md` or the product owner's answer.
+- **Not shown:** `style-capture.spec.mjs` with its changed sentence; a real screen reader; a real phone; the whole browser suite (CI).
+- **Put to the product owner:** the report's seven questions.
