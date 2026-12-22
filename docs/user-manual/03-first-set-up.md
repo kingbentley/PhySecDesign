@@ -1,0 +1,45 @@
+# 3. Set up the installation
+
+**When:** once, straight after installing. The person who does this becomes the first administrator.
+
+You need the installation's address and the set-up code from the end of the deployment.
+
+## Create the first administrator
+
+1. Open the installation's address in a web browser. It must start with `https://`. The page is headed **Set up this installation**.
+
+   ![The set-up page](images/setup.png)
+
+2. Type the **Set-up code**. Capital letters, spaces and dashes do not matter.
+3. In **Name of this installation**, type the name people will see when they sign in. This is usually your organisation's name.
+4. Under **First administrator**, fill in **Your name** and **Email**. You sign in with this email address.
+5. Choose a password of 12 to 128 characters that is not your email address. Type it in **Password** and again in **Password again**.
+6. Select **Create administrator and finish**.
+
+**It worked when** the page is headed "Set-up is complete" and shows the installation's name and your email address. Select **Sign in** and use the email and password you just chose.
+
+![Set-up is complete](images/setup-complete.png)
+
+The set-up page now closes for good. Anyone who opens it again sees "Set-up is already complete".
+
+## Do these three things next
+
+1. **Turn on two-step verification for your own account.** Set-up does not offer it. Open the menu under your name, select **My account**, and follow [Turn on two-step verification](06-signing-in-and-your-account.md#turn-on-two-step-verification). Keep the recovery codes safe.
+2. **Check the public address.** Open **Administration**, then **Settings**. If people reach the installation at another address than the one in **Public address**, change it before you invite anyone. See [Name the installation and set its address](05-projects-settings-and-activity.md#name-the-installation-and-set-its-address).
+3. **Make a second administrator.** If you are the only one and lose your way in, only the person with the Cloudflare account can help you. See [Invite a person](04-people.md#invite-a-person).
+
+## If set-up refuses
+
+| Message | What it means and what to do |
+| --- | --- |
+| "Enter the set-up code from the end of the deployment. Letter case, spaces and dashes do not matter." | The code field is empty. |
+| "That set-up code is not correct. Check the code from the deployment output and try again." | Look for typing mistakes. If you deployed more than once, use the newest code. |
+| "A new set-up code was issued moments ago. Wait about a minute, then try again with the newest code." | The installation is still changing over. Wait a minute. |
+| "Too many wrong set-up codes. Wait … before trying again, or deploy again to get a fresh set-up code, which starts the count again." | Wait for the time shown, or deploy again and use the new code. |
+| "Set-up is not available yet: no set-up code has been issued for this installation. Deploy again to get one." | On Cloudflare, run the deploy command again. On your own server, set-up cannot be completed yet: see [Your own server](02-install.md#your-own-server-self-hosted). |
+| "Set-up must be sent over HTTPS. Open this installation's https:// address and set up from there." | The address in the browser starts with `http://`. Type it again with `https://`. |
+| "Set-up cannot be checked" and "The server did not say whether set-up is open. Check the connection and try again." | Straight after a deployment, wait a minute. Then select **Try again**. |
+| "Use 12 to 128 characters." | The password is too short or too long. |
+| "The password must not be the same as your email." | Choose another password. |
+| "The two passwords do not match." | Type both again. |
+| "Set-up is already complete" and "This installation already has an administrator, so the set-up page is no longer available." | Someone has already finished set-up. If it was not you or a colleague, tell the person who installed it at once. |
