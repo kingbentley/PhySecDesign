@@ -17,6 +17,8 @@ import {
   SAVE_URLS,
   SETTINGS_MESSAGES,
   SETTINGS_URL,
+  agentAccessChangeSentence,
+  agentAccessCountSentences,
   emailChangeSentence,
   emailFailureLine,
   emailHostNotes,
@@ -613,5 +615,113 @@ describe("story 1.18: a mail server's lines", () => {
     const outcome = await sendSettingsSave("email", { accountId: "account-1", version: 1, service: "smtp", password }, { fetcher, loadRules: emailRules, loadHeaders });
     assert.deepEqual(outcome, { kind: "invalid", field: "password" });
     assert.equal(calls.length === 1 && JSON.parse(calls[0].body).password === password, true);
+  });
+});
+
+// Story 1.19, build 11 (D-17, D-20; story 1.19's wording.md, "Settings, Agent access"): the Agent access group's
+// save and wording. No token appears here.
+describe("story 1.19: the Agent access group's save", () => {
+  const AGENT_ACCESS = { version: 3, enabled: true, maxDays: 30, apiAddress: "https://survey.example.com/api/v1/", mcpAddress: null };
+  const CHANGES = [{ setting: "agent_access", from: false, to: true }, { setting: "agent_access_max_days", from: 365, to: 30 }];
+  const SAVED_BODY = { agentAccess: AGENT_ACCESS, changes: CHANGES, shortened: 2, expired: 1 };
+  const SCHEMA = saveSchema("agentAccess");
+  const rules = async () => ({ settingsAgentAccessReply: SCHEMA });
+
+  test("its route, its fields as the save names them, and its key in the read's and the save's reply", () => {
+    assert.equal(SAVE_URLS.agentAccess, "/api/v1/settings/agent-access");
+    assert.deepEqual(GROUP_FIELDS.agentAccess, ["enabled", "maxDays"]);
+    assert.equal(GROUP_REPLY_KEYS.agentAccess, "agentAccess");
+  });
+
+  test("saved, with the group as stored, its changes and the two counts, which no other group's outcome has", () => {
+    assert.deepEqual(saveOutcome("agentAccess", 200, SAVED_BODY, SCHEMA), { kind: "saved", group: AGENT_ACCESS, changes: CHANGES, shortened: 2, expired: 1 });
+    assert.deepEqual(Object.keys(saveOutcome("signIn", 200, { ...SAVED.signIn, shortened: 2, expired: 1 }, SCHEMAS.signIn)).sort(), ["changes", "group", "kind"]);
+  });
+
+  test("stale, no answer, signed out, administrator only and account changed, as for the other groups", () => {
+    assert.deepEqual(saveOutcome("agentAccess", 409, refusal("settings_changed"), SCHEMA), { kind: "stale" });
+    assert.deepEqual(saveOutcome("agentAccess", 200, { changes: [] }, SCHEMA), { kind: "noAnswer" });
+    assert.deepEqual(saveOutcome("agentAccess", 500, refusal("internal_error"), SCHEMA), { kind: "noAnswer" });
+    assert.deepEqual(saveOutcome("agentAccess", 401, refusal("not_signed_in"), SCHEMA), { kind: "signedOut", message: REFUSALS.not_signed_in.message });
+    assert.deepEqual(saveOutcome("agentAccess", 403, refusal("administrator_only"), SCHEMA), { kind: "adminOnly", message: `Not saved: ${REFUSALS.administrator_only.message}` });
+    assert.deepEqual(saveOutcome("agentAccess", 409, refusal("account_changed"), SCHEMA), { kind: "accountChanged", message: `Not saved: ${REFUSALS.account_changed.message}` });
+  });
+
+  test("invalid_input on one of its fields names that field; on another group's it is refused, and no other group takes its fields", () => {
+    for (const field of ["enabled", "maxDays"]) {
+      assert.deepEqual(saveOutcome("agentAccess", 400, refusal("invalid_input", { field }), SCHEMA), { kind: "invalid", field }, field);
+      for (const group of [...GROUPS, "email"]) assert.equal(GROUP_FIELDS[group].includes(field), false, `${group} ${field}`);
+    }
+    assert.deepEqual(
+      saveOutcome("agentAccess", 400, refusal("invalid_input", { field: "invitationDays" }), SCHEMA),
+      { kind: "refused", message: `Not saved: ${REFUSALS.invalid_input.message}` },
+    );
+  });
+
+  test("agent_access_needs_https is 'Not saved: ' and its own text", () => {
+    assert.deepEqual(saveOutcome("agentAccess", 409, refusal("agent_access_needs_https"), SCHEMA), { kind: "refused", message: `Not saved: ${REFUSALS.agent_access_needs_https.message}` });
+    assert.equal(REFUSALS.agent_access_needs_https.message, "Agent access needs a public address that starts with https://. Change the public address first. Nothing was changed.");
+  });
+
+  test("sent once, to its own route, with the app's header, checked against its own reply schema", async () => {
+    const calls = [];
+    const fetcher = async (url, init) => { calls.push({ url, init }); return reply(200, SAVED_BODY); };
+    const input = { accountId: "account-1", version: 2, enabled: true, maxDays: 30 };
+    const outcome = await sendSettingsSave("agentAccess", input, { fetcher, loadRules: rules, loadHeaders });
+    assert.deepEqual(outcome, { kind: "saved", group: AGENT_ACCESS, changes: CHANGES, shortened: 2, expired: 1 });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, "/api/v1/settings/agent-access");
+    assert.equal(calls[0].init.headers["x-site-survey-design"], "1");
+    assert.deepEqual(JSON.parse(calls[0].init.body), input);
+  });
+});
+
+describe("story 1.19: the Agent access group's wording (wording.md, Settings, Agent access)", () => {
+  test("the group's labels, choices, hints, field line, addresses and Copy, word for word", () => {
+    const T = SETTINGS_MESSAGES.agentAccess;
+    assert.equal(SETTINGS_MESSAGES.groups.agentAccess, "Agent access");
+    assert.equal(T.enabledLabel, "Let people create access tokens for AI agents");
+    assert.equal(T.on, "On");
+    assert.equal(T.off, "Off");
+    assert.equal(T.enabledHint, "Agents act for the person who made the token and can never do more than that person. On a private network, only agents running inside it can connect.");
+    assert.equal(T.maxDaysLabel, "Longest lifetime of a token, in days");
+    assert.equal(T.maxDaysHint, "From 1 to 365.");
+    assert.equal(T.maxDaysBounds, "Enter a whole number of days from 1 to 365.");
+    assert.equal(T.apiAddress, "API address");
+    assert.equal(T.mcpAddress, "MCP endpoint address");
+    assert.equal(T.copyAddress, "Copy address");
+    assert.equal(T.copied, "Copied.");
+    assert.equal(T.copyFailed, "Could not copy. Select the address and copy it yourself.");
+  });
+
+  test("the two questions, their texts and their buttons, word for word", () => {
+    const T = SETTINGS_MESSAGES.agentAccess;
+    assert.equal(T.offHeading, "Turn off agent access?");
+    assert.equal(T.offText, "Every token stops working at once. Tokens are kept: turning it on again brings back those that have not expired or been revoked.");
+    assert.equal(T.offConfirm, "Turn off agent access");
+    assert.equal(T.offKeep, "Keep it on");
+    assert.equal(T.lowerHeading("30 days"), "Shorten the longest lifetime to 30 days?");
+    assert.equal(T.lowerText, "Tokens that would last longer are shortened, counted from the day they were made. Those already older stop working now. Raising it again does not bring back the time.");
+    assert.equal(T.lowerConfirm, "Shorten it");
+    assert.equal(T.lowerKeep("365 days"), "Keep 365 days");
+  });
+
+  test("the change sentences, each value in the words the page passes; none for another setting", () => {
+    const words = (setting, value) => `[${setting} ${value}]`;
+    assert.equal(agentAccessChangeSentence({ setting: "agent_access", from: false, to: true }, words), "Agent access changed from [agent_access false] to [agent_access true].");
+    assert.equal(
+      agentAccessChangeSentence({ setting: "agent_access_max_days", from: 365, to: 1 }, words),
+      "Longest lifetime changed from [agent_access_max_days 365] to [agent_access_max_days 1].",
+    );
+    assert.equal(agentAccessChangeSentence({ setting: "invitation_days", from: 7, to: 1 }, words), null);
+  });
+
+  test("the counts: expire sooner first, then expired, each only above zero, singular for one", () => {
+    assert.deepEqual(agentAccessCountSentences({ shortened: 0, expired: 0 }), []);
+    assert.deepEqual(agentAccessCountSentences({ shortened: 1, expired: 0 }), ["1 token now expires sooner."]);
+    assert.deepEqual(agentAccessCountSentences({ shortened: 0, expired: 1 }), ["1 token expired."]);
+    assert.deepEqual(agentAccessCountSentences({ shortened: 2, expired: 3 }), ["2 tokens now expire sooner.", "3 tokens expired."]);
+    // A save of another group has no counts.
+    assert.deepEqual(agentAccessCountSentences({}), []);
   });
 });

@@ -23,6 +23,8 @@ const settings = await import("../shared/settings.ts");
 const { REFUSALS } = await import("../shared/refusal.ts");
 const { IDLE_LIMIT_MS } = await import("../shared/signin.ts");
 const { INVITATION_TTL_MS } = await import("../shared/invitation.ts");
+const { ACCESS_TOKEN_DAYS_MAX, ACCESS_TOKEN_DAYS_MIN, accessTokenMaxDaysField } = await import("../shared/accessTokens.ts");
+const { SETTINGS_MESSAGES, agentAccessChangeSentence } = await import("../src/admin/settingsClient.js");
 const {
   DEFAULT_INVITATION_DAYS,
   DEFAULT_SESSION_IDLE_MINUTES,
@@ -45,6 +47,7 @@ const {
   SETTING_LABELS,
   SETTING_NAMES,
   settingValueWords,
+  settingsAgentAccessInput,
   settingsReadReply,
   settingsSignInInput,
   standardUsersCreateField,
@@ -311,6 +314,28 @@ describe("two-step verification for everyone in the Sign-in save (story 1.16, sp
   it("is answered as a change from and to true or false", () => {
     assert.equal(settingChangeReply.safeParse({ setting: "require_two_step", from: false, to: true }).success, true);
     assert.equal(settingChangeReply.safeParse({ setting: "require_two_step", from: 0, to: 1 }).success, false);
+  });
+});
+
+describe("the Agent access group's rules and the page's words for them (story 1.19, build 11; D-17)", () => {
+  it("the longest lifetime is a whole number of days within the bounds the page's hint and field line name", () => {
+    for (const days of [ACCESS_TOKEN_DAYS_MIN, 30, ACCESS_TOKEN_DAYS_MAX]) assert.equal(accessTokenMaxDaysField.safeParse(days).success, true, String(days));
+    for (const days of [ACCESS_TOKEN_DAYS_MIN - 1, ACCESS_TOKEN_DAYS_MAX + 1, 1.5, "30", NaN]) assert.equal(accessTokenMaxDaysField.safeParse(days).success, false, String(days));
+    const T = SETTINGS_MESSAGES.agentAccess;
+    assert.equal(T.maxDaysHint, `From ${ACCESS_TOKEN_DAYS_MIN} to ${ACCESS_TOKEN_DAYS_MAX}.`);
+    assert.equal(T.maxDaysBounds, `Enter a whole number of days from ${ACCESS_TOKEN_DAYS_MIN} to ${ACCESS_TOKEN_DAYS_MAX}.`);
+  });
+
+  it("the save takes both values, as the page sends them, and nothing else", () => {
+    const input = { accountId: "00000000-0000-4000-8000-000000000001", version: 1, enabled: true, maxDays: 30 };
+    assert.equal(settingsAgentAccessInput.safeParse(input).success, true);
+    assert.equal(settingsAgentAccessInput.safeParse({ ...input, apiAddress: "https://survey.example.test/api/v1/" }).success, false);
+    for (const field of ["enabled", "maxDays"]) assert.equal(settingsAgentAccessInput.safeParse({ ...input, [field]: undefined }).success, false, field);
+  });
+
+  it("the page's change sentences read in the settings' own words, singular for one day", () => {
+    assert.equal(agentAccessChangeSentence({ setting: "agent_access", from: true, to: false }, settingValueWords), "Agent access changed from On to Off.");
+    assert.equal(agentAccessChangeSentence({ setting: "agent_access_max_days", from: 365, to: 1 }, settingValueWords), "Longest lifetime changed from 365 days to 1 day.");
   });
 });
 
