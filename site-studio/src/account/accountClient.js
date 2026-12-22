@@ -3,7 +3,8 @@
 // the name change, the password change and "Sign out everywhere else", each reply mapped to what
 // the dialog shows by a pure function, as twoStepClient.js does, and the session list's wording.
 // Every change sends the `accountId` the dialog shows (D-8). No message here repeats what was typed
-// (AD-22); passwords are only passed through to the request, never kept or logged.
+// (AD-22); passwords are only passed through to the request, never kept or logged. Its access tokens
+// are accessTokensClient.js's (story 1.19), which uses the read, the refusals and a message from here.
 //
 // Imported only by the lazily loaded My account dialog. It imports shared/, so it is tested in
 // server-tests/account-page-text.test.ts, not under `node --test`.
@@ -47,6 +48,8 @@ export const ACCOUNT_MESSAGES = {
   unknownDevice: 'Unknown device',
   addressNotKnown: 'Address not known',
   thisDevice: 'This device',
+  // Story 1.19 (D-5): beside the password change and "Sign out everywhere else", neither of which ends a token.
+  tokensKeepWorking: 'Your access tokens keep working. Revoke any you do not recognise under Access tokens.',
 };
 
 /** The line after a password change (`wording.md`). */
@@ -246,8 +249,11 @@ export function sessionsEndedOutcome(status, body, retryAfter = null) {
   return changeRefusal(status, body, retryAfter);
 }
 
-/** One GET of the account read under one deadline; resolves as `accountOutcome` does, `failed` on no answer. */
-export async function readAccount(fetcher = fetch, { timeoutMs = ACCOUNT_READ_TIMEOUT_MS } = {}) {
+/**
+ * One GET of JSON under one deadline, for the account read and the access tokens' (story 1.19): `{ status, body }`, the
+ * body null when it is not JSON, or `NO_ANSWER`.
+ */
+export async function getJson(fetcher, url, timeoutMs) {
   const controller = new AbortController();
   let timer;
   const deadline = new Promise((resolve) => {
@@ -257,7 +263,7 @@ export async function readAccount(fetcher = fetch, { timeoutMs = ACCOUNT_READ_TI
     }, timeoutMs);
   });
   const attempt = (async () => {
-    const response = await fetcher(ACCOUNT_URL, {
+    const response = await fetcher(url, {
       headers: { accept: 'application/json' },
       credentials: 'same-origin',
       cache: 'no-store',
@@ -270,12 +276,16 @@ export async function readAccount(fetcher = fetch, { timeoutMs = ACCOUNT_READ_TI
     return { status: response.status, body };
   })().catch(() => NO_ANSWER);
   try {
-    const reply = await Promise.race([attempt, deadline]);
-    if (reply === NO_ANSWER) return { kind: 'failed' };
-    return accountOutcome(reply.status, reply.body);
+    return await Promise.race([attempt, deadline]);
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** One GET of the account read under one deadline; resolves as `accountOutcome` does, `failed` on no answer. */
+export async function readAccount(fetcher = fetch, { timeoutMs = ACCOUNT_READ_TIMEOUT_MS } = {}) {
+  const reply = await getJson(fetcher, ACCOUNT_URL, timeoutMs);
+  return reply === NO_ANSWER ? { kind: 'failed' } : accountOutcome(reply.status, reply.body);
 }
 
 const NETWORK = { kind: 'refused', message: SIGN_IN_MESSAGES.network };
