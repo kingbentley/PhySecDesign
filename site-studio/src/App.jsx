@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect, useMemo, lazy, Suspense } from 'react';
+import React, { createContext, useContext, useState, useRef, useEffect, useMemo, lazy, Suspense } from 'react';
+import { createPortal } from 'react-dom';
 import { Cube, CaretDown, CaretRight, Buildings, TreeStructure, Stack, Eye, EyeSlash, LockKey, LockKeyOpen, FileImage, UploadSimple, DownloadSimple, VideoCamera, CreditCard, Lightbulb, Cursor, Ruler, MagnifyingGlass, Crosshair, Plus, Minus, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, X, Check, CheckCircle, WarningCircle, Trash, MapTrifold, MapPin, ArrowSquareOut, ShieldCheck, ArrowsOut, NavigationArrow, DotsThree, Info, GearSix, Door, BellRinging, Phone, Network, HardDrives, Path, Package, PlusCircle, Wall, Polygon, NotePencil, ArrowUUpLeft, ArrowUUpRight } from '@phosphor-icons/react';
 import { BrandMark } from './BrandMark.jsx';
 import { AccountMenu, PendingNotice } from './AccountMenu.jsx';
@@ -50,10 +51,14 @@ function NumberField({label,value,onChange,min,max,step=1,unit,digits}) {
   function commit(){const n=Number(draft);if(draft.trim()===''||!Number.isFinite(n)){setDraft(String(value));return;}const bounded=Math.min(max??Infinity,Math.max(min??-Infinity,n));if(bounded!==Number(digits!==undefined?Number(value).toFixed(digits):value))onChange(bounded);setDraft(String(bounded));}
   return <label className="number-label"><span>{label}</span><span className="number-wrap"><input type="number" aria-label={label} value={draft} step={step} min={min} max={max} onChange={e=>setDraft(e.target.value)} onBlur={commit} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/>{unit&&<span className="unit">{unit}</span>}</span></label>
 }
+// The open window's status region, where App shows its short messages: the browser draws a modal dialog
+// over the page and makes the page inert, so a message left on the page is blurred and not announced.
+const NoticeHostContext=createContext(null);
 function Modal({title,description,children,onClose,wide=false,className=''}) {
   const dialog=useRef(null);
+  const noticeHost=useContext(NoticeHostContext);
   useEffect(()=>{const previous=document.activeElement;dialog.current?.showModal();return()=>previous?.focus?.()},[]);
-  return <dialog ref={dialog} aria-label={title} className={'modal '+(wide?'wide':'')+' '+className} onCancel={e=>{e.preventDefault();onClose()}} onClick={e=>{if(e.target===e.currentTarget)onClose()}}><div className="modal-heading"><div><h2>{title}</h2>{description&&<p>{description}</p>}</div><IconButton label="Close dialog" onClick={onClose}><X size={20}/></IconButton></div>{children}</dialog>
+  return <dialog ref={dialog} aria-label={title} className={'modal '+(wide?'wide':'')+' '+className} onCancel={e=>{e.preventDefault();onClose()}} onClick={e=>{if(e.target===e.currentTarget)onClose()}}><div className="modal-heading"><div><h2>{title}</h2>{description&&<p>{description}</p>}</div><IconButton label="Close dialog" onClick={onClose}><X size={20}/></IconButton></div>{children}<div ref={noticeHost} role="status"/></dialog>
 }
 // `account` is the signed-in person ({ name }) with `onSignedOut`, or null where there is no
 // server (the Sites package), which has no account menu (story 1.3). `onAccountChanged` and
@@ -105,7 +110,8 @@ export function App({ account = null, onSignedOut, onAccountChanged, onSessionCh
   const [inspectorTab,setInspectorTab]=useState('Alignment');
   const [modal,setModal]=useState(null);
   const [reviewRevision, setReviewRevision] = useState(null);
-  const [notice,setNotice]=useState('');
+  const [notice,setNotice]=useState(''),[noticeCount,setNoticeCount]=useState(0);
+  const [windowNoticeHost,setWindowNoticeHost]=useState(null);
   const [mapError,setMapError]=useState('');
   const [measurement,setMeasurement]=useState(null);
   const [changed,setChanged]=useState(false);
@@ -161,7 +167,7 @@ export function App({ account = null, onSignedOut, onAccountChanged, onSessionCh
   const allDevices=project.floors.flatMap(f=>f.devices);
   const allRoutes=project.floors.flatMap(f=>f.routes);
   const counts=Object.fromEntries(Object.keys(TYPE_META).map(t=>[t,devices.filter(d=>d.type===t).length]));
-  const toast=message=>{setNotice(message);clearTimeout(toastTimer.current);toastTimer.current=setTimeout(()=>setNotice(''),4500)};
+  const toast=message=>{setNotice(message);setNoticeCount(count=>count+1);clearTimeout(toastTimer.current);toastTimer.current=setTimeout(()=>setNotice(''),4500)};
   const changePlan=(partial,field)=>{if(alignment)return;if(['lat','lng','width','height','rotation','url'].some(key=>key in partial))setAlignmentUndo(null);setPlan(p=>({...p,...partial}),field ? 'plan:' + field : null);setChanged(true)};
   const changeDevice=(id,partial,field)=>{setDevices(ds=>ds.map(d=>d.id===id?{...d,...partial}:d),field ? id + ':' + field : null);setChanged(true)};
   function changeCapacityDevice(floorId, deviceId, partial) {
@@ -648,7 +654,9 @@ export function App({ account = null, onSignedOut, onAccountChanged, onSessionCh
   const displayPlan=!alignment?plan:alignment.phase==='source'?{...alignment.originalPlan,visible:true,opacity:1,locked:true}:alignment.phase==='target'?{...alignment.originalPlan,visible:false,locked:true}:{...alignment.originalPlan,...alignment.result,visible:true,opacity:alignment.previewOpacity,locked:true};
   const toolText=tool==='survey'?'Pin a survey note · click the location on this floor':tool==='zone'?'Draw security zone · click each corner, then save':tool==='coverage-area'?'Draw analysis boundary · click each corner, then finish the area':tool==='wall'?'Draw wall · click each corner, then save':tool==='obstacle'?'Outline obstruction · click its corners, then save':tool==='route'?'Cable route · click the map to add path points':tool==='select'?(selected.kind==='plan'&&!plan.locked&&plan.visible?'Align plan · drag the center or resize with the corners':null):tool==='ruler'?'Measure · click two points on the map':('Place '+(TYPE_META[tool]?.singular||'device').toLowerCase()+' · click a location on the map');
   if(!ready)return <div className="project-loading"><BrandMark size={72}/><h1>Opening your workspace</h1><p>Restoring your local project…</p></div>;
-  return <div className={'app'+(alignment?' alignment-active':'')}>
+  // Keyed by message, so the same message again is a new card, which a screen reader announces again.
+  const noticeCard=notice&&<div key={noticeCount} className="toast"><CheckCircle size={19}/><span>{notice}</span><IconButton label="Dismiss notification" onClick={()=>setNotice('')}><X size={15}/></IconButton></div>;
+  return <NoticeHostContext value={setWindowNoticeHost}><div className={'app'+(alignment?' alignment-active':'')}>
     <header className="app-header" inert={alignment?true:undefined}>
       <a href="#" className="brand" onClick={e=>{e.preventDefault();mapApi.current?.fitPlan();choose({kind:'plan'})}}><BrandMark size={32}/><span>Phy<b>Sec</b></span></a>
       <span className="studio-label">Site Survey Design</span>
@@ -821,7 +829,8 @@ export function App({ account = null, onSignedOut, onAccountChanged, onSessionCh
         <div className="inspector-footer" hidden={Boolean(alignment)}><ShieldCheck size={15}/><span>Saved on this device · export a backup</span></div>
       </aside>
     </main>
-    {notice&&<div className="toast" role="status"><CheckCircle size={19}/><span>{notice}</span><IconButton label="Dismiss notification" onClick={()=>setNotice('')}><X size={15}/></IconButton></div>}
+    <div role="status">{!windowNoticeHost&&noticeCard}</div>
+    {windowNoticeHost&&createPortal(noticeCard,windowNoticeHost)}
     <input ref={fileInput} className="sr-only" type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp" onChange={e=>importImage(e.target.files[0])}/>
     <input ref={projectInput} className="sr-only" type="file" accept=".json" onChange={e=>importProject(e.target.files[0])}/>
     {modal==='import'&&<Modal title="Bring your site into focus" description="Import a drawing for the active floor, then align it to the site." onClose={closeModal}><button className="upload-zone" onClick={()=>fileInput.current?.click()} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();importImage(e.dataTransfer.files[0])}}><UploadSimple size={34}/><strong>{importBusy?'Opening your plan…':'Choose a site plan'}</strong><span>or drag a drawing here</span><small>PDF up to 50 MB · PNG, JPG or WebP up to 12 MB</small></button><div className="import-steps"><span><b>1</b> Choose drawing</span><span><b>2</b> Align to map</span><span><b>3</b> Place devices</span></div><p className="modal-note">PDFs open in a page picker. The selected page replaces only this floor’s drawing; its device coordinates are retained. Add another floor to keep more pages. CAD drawings can be exported as PDF first.</p><button className="text-button sample-pdf-button" disabled={importBusy} onClick={openSamplePdf}><FileImage size={17}/>Try a sample PDF drawing set</button><br/><button className="text-button" onClick={()=>projectInput.current?.click()}>Open an exported PhySec project instead<ArrowRight size={15}/></button></Modal>}
@@ -847,5 +856,5 @@ export function App({ account = null, onSignedOut, onAccountChanged, onSessionCh
       <ReportExportPanel project={project} floor={floor} dori={dori} onDownload={downloadReport} onBackup={exportAction}/>
     </Modal>}
     {modal==='review'&&<Modal title="Review the design" description="A clear checkpoint before taking the concept into the field." onClose={closeModal}><div className="review-summary"><div><strong>{project.floors.length}</strong><span>Floors</span></div><div><strong>{allDevices.length}</strong><span>Devices</span></div><div><strong>{allRoutes.length}</strong><span>Cable routes</span></div></div><div className="review-check"><span className={plan.locked?'check-good':'check-warn'}>{plan.locked?<CheckCircle size={24}/>:<WarningCircle size={24}/>}</span><div><strong>{plan.locked?'Plan alignment is locked':'Plan alignment is still editable'}</strong><p>{plan.locked?'Confirm the scale against a known site dimension.':'Align and lock the plan before finalizing device locations.'}</p></div></div><div className="review-check"><WarningCircle className="check-warn" size={24}/><div><strong>Field verification required</strong><p>Confirm coverage, obstructions, lighting, mounting positions and access requirements on site.</p></div></div><div className="review-check"><FileImage size={24}/><div><strong>Save a portable design file</strong><p>Export includes floors, drawings, equipment, routes, survey notes, photos and estimates. No API key is included.</p></div></div><div className="modal-actions"><button className="button secondary" onClick={closeModal}>Back to design</button><button className="button primary" onClick={openExport}><DownloadSimple size={18}/>Export design</button></div></Modal>}
-  </div>
+  </div></NoticeHostContext>
 }

@@ -227,7 +227,7 @@ td{padding:13px 12px;border-bottom:1px solid #edf1e5}
 .canvas-note{display:flex}
 @media(min-width:1251px){.workspace{grid-template-columns:255px minmax(350px,1fr) 300px}.workflow-nav>button{font-size:14px}.button{font-size:13px}.breadcrumb{font-size:14px}.section-heading h2{font-size:15px}.tree-root{font-size:13px}.tree-row{font-size:12px;padding-left:20px}.plan-select strong{font-size:12px}.plan-select small{font-size:11px}.plan-opacity{font-size:11px}.layer-row{font-size:13px}.layer-count{font-size:12px}.coordinate-search input,.map-source{font-size:13px}.map-style-label span,.map-style-label button{font-size:11px}.map-hint{font-size:12px}.tool-dock button{font-size:11px;width:56px;height:55px}.eyebrow{font-size:11px}.title-row h1{font-size:23px}.inspector-header>p{font-size:12px}.segmented button{font-size:13px}.slider-field label,.number-label,.position-title{font-size:14px}.slider-field label strong,.number-wrap input,.number-wrap .unit{font-size:13px}.coordinate-fields .number-label{font-size:12px}.coordinate-fields input{font-size:12px}.field-hint,.alignment-help,.reset-link{font-size:12px}.range-labels{font-size:10px}.note p{font-size:12px}.note strong{font-size:13px}.inspector-footer{font-size:10px}.draft-status{font-size:12px}.stage-badge{font-size:12px}.workspace-label{font-size:12px}.workspace-label small{font-size:10px}.all-devices{font-size:12px!important}.section-heading{margin-bottom:13px}}
 
-.toast{top:14px;bottom:auto;max-width:460px;font-size:11px;min-height:40px;padding:8px 12px}
+.toast{top:14px;bottom:auto;width:max-content;max-width:min(460px,calc(100vw - 24px));font-size:11px;min-height:40px;padding:8px 12px}
 
 /* Compact preview keeps the geographic canvas primary, with on-demand panels. */
 .compact-panels{display:none}

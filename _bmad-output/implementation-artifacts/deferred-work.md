@@ -1748,3 +1748,9 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: Safari was not looked at for what it offers to save in Settings' masked secret fields (story 1.18, build 7, D-18). Look when a Mac or iPhone is at hand.
   owner: none named; when a Mac or iPhone is at hand.
   Status: open, deferred (2026-12-19; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/implementation-artifacts/spec-notice-readable-over-window.md`
+  summary: The workspace's short messages always show a tick icon, also when they report a refusal or failure ("This is not a supported PhySec project file.").
+  evidence: `noticeCard` in `site-studio/src/App.jsx` always draws `CheckCircle`; `toast()` takes no kind. Old behaviour, seen in review.
+  owner: the story that converts the workspace to the shared classes.
+  Status: open, deferred (2026-12-21; Claude).
