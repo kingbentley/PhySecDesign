@@ -70,3 +70,13 @@ context:
 - [ ] Checks: `npm run typecheck`, `npm test`, `npm run test:server`, `npm run build`, and `browser-tests/activity.spec.mjs` and the new file in both projects.
 
 **Done:** every row passes; axe and `expectSharedClasses` on the page. Each change to an earlier test is listed in the build record with its reason.
+
+## Added by rulings during the builds (2026-12-21)
+
+These come from build 8's questions (`decisions.md`, "Rulings made during the builds") and are part of this build, each with tests first.
+
+- **A token in an operation identifier.** The shared `operationIdField` (`shared/accessTokens.ts`) refuses an identifier whose part after the dot contains `ssat_`: `invalid_input` with the field `operationId`, nothing stored, no new text. Tests: the shared field; the route (`server-tests/token-operations.test.ts`); and in `server-tests/token-secrets.test.ts` a time followed by a whole token, which is refused and stands in no table and no log. The two comments that call the case open (`server/objects/tokenOperations.ts`, `server-tests/activity-secrets.test.ts`) are corrected.
+- **The sentence of `operation_expired`** (`shared/refusal.ts`) becomes "Operation identifier expired: the time in operationId is more than 24 hours old. This request changed nothing, but an earlier one with the same operationId may have been applied." as `wording.md` now has it. The tests that pin the sentence change with it.
+- **Files added to the scope for these two:** `shared/accessTokens.ts`, `shared/refusal.ts`, `server/objects/tokenOperations.ts`, `server-tests/token-operations.test.ts`, `server-tests/token-secrets.test.ts`, `server-tests/activity-secrets.test.ts`.
+- **Models.** The implementer and the review subagents run on Opus 5.6 at extra high effort (the product owner, 2026-12-21). This replaces the line on models above.
+- **The server tests.** Run the whole of `npm run test:server` at the default number of workers first. If it does not pass, say which tests failed, run them on their own, then run the whole with `--maxWorkers=6`, and report each result.

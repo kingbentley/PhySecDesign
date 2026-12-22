@@ -147,7 +147,7 @@ Change sentences:
 | `token_read_only` | 403 | This access token can only read. Nothing was changed. | 5 |
 | `too_many_requests` | 429 | Too many requests with access tokens. Wait before trying again. | 7 |
 | `operation_from_future` | 400 | Operation identifier from the future: the time in operationId is more than 5 minutes ahead of this server's clock. Nothing was changed. | 8 |
-| `operation_expired` | 400 | Operation identifier expired: the time in operationId is more than 24 hours old. Nothing was changed. | 8 |
+| `operation_expired` | 400 | Operation identifier expired: the time in operationId is more than 24 hours old. This request changed nothing, but an earlier one with the same operationId may have been applied. | 8, changed by build 9 (ruling of 2026-12-21) |
 | `operation_reused` | 409 | Operation identifier reused: this operationId was already used for a different request. Nothing was changed. | 8 |
 | `two_step_setup_required` (exists, unchanged; D-4) | 403 | Set up two-step verification to continue. An administrator requires it for your account. | 5 |
 | `token_limit` | 409 | You have 10 active tokens, the most allowed. Revoke one first. No token was created. | 3 |
