@@ -98,3 +98,7 @@ From build 4, see `decisions.md`, "Rulings made during the builds". In scope for
 ## Added after build 12b (2026-12-22)
 
 - The README's recovery section and the header comment of `scripts/recover-administrator.mjs` do not say that using a recovery code revokes the account's access tokens. Correct the comment; propose the README's sentence in the report (Ask First: the product owner approves it before it is written).
+
+## Added by the ruling on build 12b's question (2026-12-22)
+
+- The reset page (the page a reset link opens, `src/admin/resetLinkClient.js` and the page that draws it) says, after its introduction and before the link is used: "Using it revokes the account's access tokens." Approved by the product owner on 2026-12-22. Tests first: `tests/reset-link-client.test.mjs` and `browser-tests/reset-page.spec.mjs` in both projects; add the line to `wording.md`. This is the one change to product code in this build; nothing else on that page changes.
