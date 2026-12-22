@@ -56,7 +56,7 @@ test("the page's texts are wording.md's, word for word", () => {
   assert.equal(m.mayHaveChanged, "Your password may already have been changed with this code. Try signing in with the new password.");
   assert.equal(m.signedInElsewhere("Sam Other"), "This browser is still signed in as Sam Other. Sign out of that account first, then sign in with your new password.");
   assert.equal(m.stepTwoLead(ACCOUNT, "8 December 2026, 15:04"),
-    "This code resets the password and two-step verification of Robin Example (robin@harbourside.example) on Harbourside. It works until 8 December 2026, 15:04.");
+    "This code resets the password and two-step verification of Robin Example (robin@harbourside.example) on Harbourside, and revokes the account's access tokens. It works until 8 December 2026, 15:04.");
   assert.equal(m.busy, REFUSALS.signin_busy.message);
   assert.equal(m.updating, REFUSALS.updating.message);
   assert.equal(m.wait(90), WAIT("1 minute 30 seconds"));

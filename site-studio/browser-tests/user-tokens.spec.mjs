@@ -4,10 +4,10 @@ import { signInServers } from "./playwright.config.mjs";
 import { SECOND, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { useOwnAddress } from "./test-addresses.mjs";
-import { expectNameStaysInPlace } from "./token-list-helpers.mjs";
+import { expectCreatedLines, expectNameStaysInPlace } from "./token-list-helpers.mjs";
 import { emailFor as emailForSpec, expectAccessible, focusedOnAppear, watchFocusOnAppear } from "./two-step-helpers.mjs";
 
-// A person's access tokens in Administration (story 1.19, build 12; criterion 21; D-3, D-21; wording.md, "Administration
+// A person's access tokens in Administration (story 1.19, builds 12 and 12b; criterion 21; D-3, D-21; wording.md, "Administration
 // (build 12)"): the count in Users, and the section with Revoke in a user's detail, against the real built Worker on each
 // project's second sign-in server. The accounts and their tokens are real, made through the API; no route makes a token
 // that has expired, so such a row, and what is hard to reach, comes from a reply changed by `page.route`. Agent access is
@@ -27,8 +27,10 @@ const REVOKE_PATH = "/api/v1/accounts/tokens/revoke";
 const DAY = 24 * 60 * 60 * 1000;
 
 const NONE = "They have no access tokens.";
+const OWN_NONE = "You have no access tokens.";
 const OFF = "Agent access is off, so none of these work now.";
 const QUESTION_TEXT = "It stops working at once and cannot be turned on again. They are not told.";
+const OWN_QUESTION_TEXT = "It stops working at once and cannot be turned on again.";
 const BY_ADMINISTRATOR = "Revoked by an administrator.";
 const BY_DEACTIVATION = "The account was deactivated.";
 const DEACTIVATE_TEXT = "They can no longer sign in, every session they have ends now, their access tokens are revoked for good, and invitations they sent stop working. Their name stays on everything they did. You can reactivate them later.";
@@ -190,7 +192,8 @@ test("Rows 'A person with 2 active and 1 expired' and 'Revoke, then Keep it; the
   await openDetail(page, origin, admin, owner);
   await expect(section(page).locator("tbody tr")).toHaveCount(3);
   await expect(section(page).getByRole("columnheader")).toHaveText(["Name", "Kind", "Projects", "Expires", "Created", "Last used", "State", "Revoke"]);
-  await expect(detail(page).getByRole("region", { name: "Access tokens", exact: true }), "the section, and the list in it").toHaveCount(2);
+  await expect(detail(page).getByRole("region", { name: "Access tokens", exact: true }), "the section alone").toHaveCount(1);
+  await expect(section(page).getByRole("region", { name: "Their access tokens", exact: true }), "the list in it").toHaveCount(1);
   await expect(row(page, "Nightly report")).toContainText("Read only");
   await expect(row(page, "Nightly report")).toContainText("All of their projects");
   await expect(state(page, "Nightly report")).toHaveText("Active");
@@ -203,7 +206,8 @@ test("Rows 'A person with 2 active and 1 expired' and 'Revoke, then Keep it; the
   const seen = watch(page);
   await watchFocusOnAppear(page, "heading", 'Revoke "Claude on my laptop"?');
   await revokeButton(page, "Claude on my laptop").click();
-  await expect(question(page, "Claude on my laptop")).toContainText(QUESTION_TEXT);
+  const made = await row(page, "Claude on my laptop").locator("td").nth(3).innerText();
+  await expect(question(page, "Claude on my laptop").locator("p")).toHaveText([`Created ${made}.`, QUESTION_TEXT]);
   await expect(question(page, "Claude on my laptop").locator("bdi")).toHaveText("Claude on my laptop");
   expect(await focusedOnAppear(page, 'Revoke "Claude on my laptop"?'), "focus on the question as it appears").toBe(true);
   await expectAccessible(page);
@@ -230,18 +234,54 @@ test("Rows 'A person with 2 active and 1 expired' and 'Revoke, then Keep it; the
   if (chromium) await expectSharedClasses(page);
 });
 
-test("Row 'One's own detail': an administrator revokes their own token here, and the log's entry says it was done by an administrator", async ({ page, playwright }, testInfo) => {
+test("Rows 'One's own detail' (builds 12 and 12b): without tokens the section says You; the list and Revoke's question speak to the person themselves; the log's entry says it was done by an administrator", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await person(playwright, testInfo, "own", "Ona Own", "administrator");
-  await makeToken(origin, admin, "My own agent");
   await openDetail(page, origin, admin, admin);
-  await revoke(page, "My own agent");
+  await expect(section(page).locator("p")).toHaveText([OWN_NONE]);
+  await makeToken(origin, admin, "My own agent");
+  await page.reload();
+  await expect(section(page).getByRole("region", { name: "Your access tokens", exact: true })).toBeVisible();
+  await expect(section(page).getByRole("region", { name: "Their access tokens", exact: true })).toHaveCount(0);
+  await expect(row(page, "My own agent"), "the rest as for another person").toContainText("All of their projects");
+  await revokeButton(page, "My own agent").click();
+  const made = await row(page, "My own agent").locator("td").nth(3).innerText();
+  await expect(question(page, "My own agent").locator("p"), "not: They are not told.").toHaveText([`Created ${made}.`, OWN_QUESTION_TEXT]);
+  await expectAccessible(page);
+  if (testInfo.project.name === "chromium") await expectSharedClasses(page);
+  await question(page, "My own agent").getByRole("button", { name: "Revoke token", exact: true }).click();
   await expect(statusLine(page)).toHaveText('"My own agent" was revoked.');
   await settled(page);
   await expect(row(page, "My own agent").getByText(BY_ADMINISTRATOR)).toBeVisible();
   const activity = await (await admin.api.get(`${origin}/api/v1/activity?person=${admin.id}`, { headers: APP })).json();
   const ended = activity.entries.find((item) => item.kind === "token_revoked");
   expect(ended?.detail).toEqual({ name: "My own agent", reason: "administrator", viaAdministration: true });
+});
+
+test("Row 'Two tokens of one name' (build 12b): each question says when its own token was made, Keep it goes back to that token's Revoke, and the one confirmed is the one sent", async ({ page, playwright }, testInfo) => {
+  const { origin } = server(testInfo);
+  const admin = await person(playwright, testInfo, "twins", "Tea Twins", "administrator");
+  const owner = await person(playwright, testInfo, "twinsowner", "Theo Owner");
+  let tokens = [2, 40].map((days) => entry({ name: "Same name", createdAt: new Date(Date.now() - days * DAY).toISOString() }));
+  await changeTokens(page, () => tokens);
+  // Answered here: the server knows no token with these ids.
+  await page.route(revokePost, (route) => {
+    const { tokenId } = route.request().postDataJSON();
+    tokens = tokens.map((token) => (token.id === tokenId ? { ...token, state: "revoked", reason: "administrator" } : token));
+    return route.fulfill({ status: 200, json: { entry: tokens.find((token) => token.id === tokenId) } });
+  });
+  await openDetail(page, origin, admin, owner);
+  await expectCreatedLines(list(page), question(page, "Same name"), "Same name", QUESTION_TEXT);
+  await question(page, "Same name").getByRole("button", { name: "Keep it", exact: true }).click();
+  const older = section(page).locator("tbody tr").nth(1);
+  await expect(older.getByRole("button")).toBeFocused();
+  const seen = watch(page);
+  await older.getByRole("button").click();
+  await question(page, "Same name").getByRole("button", { name: "Revoke token", exact: true }).click();
+  await expect(statusLine(page)).toHaveText('"Same name" was revoked.');
+  await settled(page);
+  expect(seen.posts).toEqual([{ accountId: admin.id, userId: owner.id, tokenId: tokens[1].id }]);
+  await expect(older.getByTestId("access-token-state")).toHaveText("Revoked");
 });
 
 test("Row 'Ended meanwhile by its owner': Revoke succeeds, and the list says Revoked with no reason under it", async ({ page, playwright }, testInfo) => {
@@ -299,6 +339,7 @@ test("Row 'Agent access off': its line stands above the tokens and Revoke works;
   const { origin } = server(testInfo);
   const admin = await person(playwright, testInfo, "off", "Olga Off", "administrator");
   const owner = await person(playwright, testInfo, "offowner", "Olaf Owner");
+  const without = await person(playwright, testInfo, "offwithout", "Ole Without");
   await makeToken(origin, owner, "Kept while off");
   const was = await saveAgentAccess(origin, { enabled: false, maxDays: 365 });
   try {
@@ -307,16 +348,15 @@ test("Row 'Agent access off': its line stands above the tokens and Revoke works;
     await revoke(page, "Kept while off");
     await expect(statusLine(page)).toHaveText('"Kept while off" was revoked.');
     await expect(state(page, "Kept while off")).toHaveText("Revoked");
-    await openDetail(page, origin, admin, admin);
-    await expect(section(page).getByText(NONE)).toBeVisible();
-    await expect(section(page).getByText(OFF)).toHaveCount(0);
+    await openDetail(page, origin, admin, without);
+    await expect(section(page).locator("p")).toHaveText([NONE]);
     await expect(section(page).locator("table")).toHaveCount(0);
   } finally {
     await saveAgentAccess(origin, was);
   }
 });
 
-test("Row 'A phone': the table scrolls in its own region with the name in place while Revoke is reached, nothing is wider than the screen, in Users neither, and targets are 44 px (axe)", async ({ page, playwright }, testInfo) => {
+test("Rows 'A phone' and 'The list scrolled sideways' (build 12b): the table scrolls in its own region with the name, and a line beside it, in place while Revoke is reached, nothing is wider than the screen, in Users neither, and targets are 44 px (axe)", async ({ page, playwright }, testInfo) => {
   const { origin } = server(testInfo);
   const admin = await person(playwright, testInfo, "phone", "Pia Phone", "administrator");
   const owner = await person(playwright, testInfo, "phoneowner", "Per Pocket");

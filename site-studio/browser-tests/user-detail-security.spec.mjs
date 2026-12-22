@@ -32,7 +32,7 @@ const RESET_LINK_PATTERN = /^https?:\/\/[^/]+\/reset#[A-Za-z0-9_-]{43}$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const ISSUE = "Issue a reset link";
-const ISSUE_HINT = "The current password keeps working until the link is used. The link works once, for 24 hours.";
+const ISSUE_HINT = "The current password keeps working until the link is used. The link works once, for 24 hours. Using it revokes their access tokens.";
 const REACTIVATE_FIRST = "Reactivate this person to issue a reset link.";
 const OWN_ACCOUNT = "This is your account: change your password or two-step verification in My account.";
 const REQUIRED_LINE = "Required by an administrator.";

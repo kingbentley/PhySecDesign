@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { useOwnAddress } from "./test-addresses.mjs";
-import { expectNameStaysInPlace } from "./token-list-helpers.mjs";
+import { expectCreatedLines, expectNameStaysInPlace } from "./token-list-helpers.mjs";
 import { SIGN_IN_ADMIN, accountThroughApi, completeSetupThroughApi, emailFor, expectAccessible, signInWithPassword } from "./two-step-helpers.mjs";
 
 // My account's Access tokens and the Create token panel (story 1.19, build 10; criteria 2, 3, 20, 39 and 57; D-2, D-5,
@@ -34,6 +34,7 @@ const REVOKE_UNKNOWN = "Not known whether the token was revoked: there was no an
 const NAME_LINE = "Enter a name of 1 to 80 characters, without double quotes, hidden characters or an access token.";
 const RENEWED = "That did not go through because your session was renewed meanwhile. Try again.";
 const KEEP_WORKING = "Your access tokens keep working. Revoke any you do not recognise under Access tokens.";
+const QUESTION_TEXT = "It stops working at once and cannot be turned on again. What it has done stays.";
 const CLOSE_QUESTION = "Close without copying the token?";
 const TOKEN = /ssat_[A-Za-z0-9_-]{43}/g;
 
@@ -166,7 +167,7 @@ async function answerTokens(page, over = {}) {
       stub.reads += 1;
       if (stub.failReads) return route.fulfill({ status: 500, json: refusal("internal_error") });
       const { list } = stub;
-      const real = await route.fetch().then((reply) => reply.json(), () => ({}));
+      const real = await route.fetch().then((reply) => reply.json()).catch(() => ({})); // also when the test ends meanwhile
       return route.fulfill({ status: 200, json: { accountId: real.accountId, ...list } }).catch(() => {});
     }
     const { currentPassword, ...input } = route.request().postDataJSON();
@@ -675,7 +676,8 @@ tokenTest("Row 'Revoke, Keep it; twice in two tabs': the question takes focus, K
   const question = section(page).getByRole("heading", { name: 'Revoke "Two tabs"?' });
   await expect(question).toBeFocused();
   await expect(question.locator("bdi")).toHaveText("Two tabs");
-  await expect(section(page).getByText("It stops working at once and cannot be turned on again. What it has done stays.")).toBeVisible();
+  const made = await row(page, "Two tabs").locator("td").nth(3).innerText();
+  await expect(section(page).getByRole("group").locator("p")).toHaveText([`Created ${made}.`, QUESTION_TEXT]);
   await expectAccessible(page, '[data-testid="access-tokens"]');
   if (testInfo.project.name === "chromium") await expectSharedClasses(page, { within: '[data-testid="access-tokens"]' });
   await section(page).getByRole("button", { name: "Keep it" }).click();
@@ -707,6 +709,17 @@ tokenTest("Row 'Revoke, Keep it; twice in two tabs': the question takes focus, K
   await expect(status).toHaveText('"Ran out" had already expired.');
   await expect(status.locator("bdi")).toHaveText("Ran out");
   await expect(status).toBeFocused();
+});
+
+tokenTest("Row 'Two tokens of one name' (build 12b): each question says when its own token was made, and the one confirmed is the one sent", async ({ page, origin }) => {
+  const tokens = [2, 40].map((days) => entry({ name: "Same name", createdAt: at(-days * DAY) }));
+  const stub = await answerTokens(page, { tokens });
+  await openMyAccount(page, origin);
+  const question = section(page).getByRole("group", { name: 'Revoke "Same name"?', exact: true });
+  await expectCreatedLines(section(page).getByRole("region", { name: "Your access tokens" }), question, "Same name", QUESTION_TEXT);
+  await question.getByRole("button", { name: "Revoke token" }).click();
+  await expect(section(page).getByRole("status")).toHaveText('"Same name" was revoked.');
+  expect(stub.revoked.map(({ tokenId }) => tokenId)).toEqual([tokens[1].id]);
 });
 
 tokenTest("Whose list it is: another account's list is never shown; the page reads the session, as when the account changed, and the section says that it could not be loaded, with Try again", async ({ page, origin }) => {
@@ -1026,7 +1039,7 @@ tokenTest("Refused as another account, or as signed out while still signed in: t
   await expect(section(page).getByText(RENEWED)).toHaveCount(0);
 });
 
-tokenTest("Row 'A phone; keyboard only': on a phone's width nothing is wider than the screen, targets are 44 px and the name stays in place while the list scrolls; every control is reached by keyboard, and a token is made and revoked with it alone", async ({ page, origin }) => {
+tokenTest("Row 'A phone; keyboard only': on a phone's width nothing is wider than the screen, targets are 44 px and the name, with a line beside it (build 12b), stays in place while the list scrolls; every control is reached by keyboard, and a token is made and revoked with it alone", async ({ page, origin }) => {
   await page.setViewportSize({ width: 375, height: 720 });
   const longName = `Long${"name".repeat(28)}`;
   await answerTokens(page, { mcpAddress: "https://survey.example.com/mcp", projects: [{ id: uuid(1), name: longName }], tokens: [entry({ name: "W".repeat(80) })] });

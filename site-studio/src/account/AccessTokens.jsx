@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { ACCESS_TOKENS_ACTIVE_MAX } from '../../shared/accessTokens.ts';
 import { useFocusOnMount } from '../ui/useFocusOnMount.js';
 import { Alert } from './TwoStepSetup.jsx';
-import { AccessTokenList, RevokedText } from './AccessTokenList.jsx';
+import { AccessTokenList, CreatedText, RevokedText } from './AccessTokenList.jsx';
 import CreateTokenPanel from './CreateTokenPanel.jsx';
 import { TOKEN_MESSAGES, activeCount, readAccessTokens, revokeAccessToken, withEntry } from './accessTokensClient.js';
 
@@ -14,13 +14,15 @@ import { TOKEN_MESSAGES, activeCount, readAccessTokens, revokeAccessToken, withE
 
 const QUIET = { message: '', at: 0 };
 
-/** Revoke's question, below the list; its heading takes focus. */
-function RevokeStep({ name, sending, onConfirm, onKeep }) {
+/** Revoke's question, below the list; its heading takes focus, described by when the token was made: two may have one name. */
+function RevokeStep({ name, createdAt, sending, onConfirm, onKeep }) {
   const headingId = useId();
+  const createdId = useId();
   const headingRef = useFocusOnMount();
   return (
     <div className="two-step-step" role="group" aria-labelledby={headingId}>
-      <h4 id={headingId} ref={headingRef} tabIndex={-1} className="ui-focus-target two-step-heading">Revoke &quot;<bdi>{name}</bdi>&quot;?</h4>
+      <h4 id={headingId} ref={headingRef} tabIndex={-1} aria-describedby={createdId} className="ui-focus-target two-step-heading">Revoke &quot;<bdi>{name}</bdi>&quot;?</h4>
+      <p id={createdId} className="two-step-text"><CreatedText createdAt={createdAt}/></p>
       <p className="two-step-text">It stops working at once and cannot be turned on again. What it has done stays.</p>
       <div className="two-step-row">
         <button type="button" className="ui-button ui-button-primary ui-button-busy-fill two-step-button" onClick={onConfirm} aria-disabled={sending ? true : undefined}>Revoke token</button>
@@ -146,7 +148,7 @@ export default function AccessTokens({ account, administrator, resumes, onResume
     setAlert(QUIET);
     setRevoked(null);
     presses.current += 1;
-    setAsked({ id: token.id, name: token.name, press: presses.current });
+    setAsked({ id: token.id, name: token.name, createdAt: token.createdAt, press: presses.current });
   }
 
   function keep() {
@@ -250,7 +252,7 @@ export default function AccessTokens({ account, administrator, resumes, onResume
           buttonRef={(id, button) => { if (button) revokeButtons.current.set(id, button); else revokeButtons.current.delete(id); }}
         />
       )}
-      {asked && <RevokeStep key={asked.press} name={asked.name} sending={sending} onConfirm={revoke} onKeep={keep}/>}
+      {asked && <RevokeStep key={asked.press} name={asked.name} createdAt={asked.createdAt} sending={sending} onConfirm={revoke} onKeep={keep}/>}
       <RevokedLine revoked={revoked}/>
       {creating && list && (
         <CreateTokenPanel

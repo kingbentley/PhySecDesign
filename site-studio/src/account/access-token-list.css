@@ -1,4 +1,4 @@
-/* The list of access tokens (story 1.19, builds 10 and 12), in My account and in a user's detail. It scrolls
+/* The list of access tokens (story 1.19, builds 10, 12 and 12b), in My account and in a user's detail. It scrolls
    sideways in its own region, as Users' does; the region holds the text read with each Revoke and at the head of
    its column, which is placed absolutely. The app's styles.css gives every table header a background and a fixed
    place, which are taken back here. */
@@ -9,8 +9,9 @@
 .access-tokens-table tbody th,.access-tokens-table .access-token-reach{min-width:150px;max-width:260px;overflow-wrap:anywhere;white-space:normal}
 .access-tokens-table tbody th{font-weight:700}
 /* The Name column stays in place while the others go by under it, so it is opaque, and the borders are drawn cell by
-   cell to move with it. 45cqw is 45% of the region's width: more than half of a narrow one is left to the others. */
-.access-tokens-table tr>th:first-child{position:sticky;left:0;z-index:1;min-width:min(150px,45cqw);max-width:min(260px,45cqw);background:var(--color-surface)}
+   cell to move with it. The line on its inner edge shows where the others are cut off. 45cqw is 45% of the region's
+   width: more than half of a narrow one is left to the others. */
+.access-tokens-table tr>th:first-child{position:sticky;left:0;z-index:1;min-width:min(150px,45cqw);max-width:min(260px,45cqw);border-right:1px solid var(--color-border);background:var(--color-surface)}
 .access-tokens-table [data-ended] th,.access-tokens-table [data-ended] td{color:var(--color-text-muted)}
 .access-token-line{margin:4px 0 0;min-width:150px;white-space:normal}
 .access-token-chip{gap:6px;min-height:24px;padding:1px 10px 1px 8px;border:1px solid var(--color-text-muted);background:var(--color-surface-sunken);color:var(--color-text-secondary);font-size:var(--text-sm)}
