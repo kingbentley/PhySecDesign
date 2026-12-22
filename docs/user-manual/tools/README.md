@@ -38,4 +38,13 @@ It reads the numbered chapters and writes `../Site-Survey-Design-User-Manual.pdf
 
 The scripts hide links, codes, keys and this computer's address before each picture. They stop if one is still on the screen. Look through the pictures yourself before you commit them.
 
+**Keep the working files private, and never commit them.** Only the pictures have their secrets hidden. These files are written beside the run file and can hold links, codes, keys or signed-in sessions of the test installation:
+
+- the run file itself;
+- `<run file>.<script>.log`, the text of every screen as it was before anything was hidden;
+- `<run file>.states`, a folder with the browser sessions;
+- `<run file>.mail.jsonl`, the messages the stand-in email service received.
+
+Delete them when you have finished.
+
 The map pictures come from OpenStreetMap and USGS over the internet. The recovery code in the run file works for 65 minutes after the start.
