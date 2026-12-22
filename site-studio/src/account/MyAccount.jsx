@@ -6,6 +6,7 @@ import { readSession } from '../admin/setupState.js';
 import { PanelDialog } from '../ui/PanelDialog.jsx';
 import { TWO_STEP_DIALOG_OPENED_EVENT } from '../twoStepRequired.js';
 import { ruleItems } from '../admin/invitationRules.js';
+import AccessTokens from './AccessTokens.jsx';
 import TwoStepSetup, { Alert, CodeField, Heading, PasswordField, RecoveryCodes } from './TwoStepSetup.jsx';
 import { TWO_STEP_MESSAGES, freshRecoveryCodes, readTwoStepState, recoveryCodesLeftLine, turnOffTwoStep } from './twoStepClient.js';
 import {
@@ -28,9 +29,10 @@ import './account.css';
 
 // My account (S-29; story 1.5, spec 7, D-1; story 1.6, spec 6, D-18): a dialog from the account
 // menu with, in UX 17.3's order, Profile (the name, the email read only), Password, Two-step
-// verification and Where you're signed in. It reads the account (`GET /api/v1/account`, which fills
+// verification and Where you're signed in, and last Access tokens (story 1.19), which reads its own
+// list (AccessTokens.jsx). It reads the account (`GET /api/v1/account`, which fills
 // Profile and the session list), the two-step state and the session (for the installation's name in
-// a fresh set's file) when it opens, and after each change. Every account change sends the
+// a fresh set's file, and the role) when it opens, and after each change. Every account change sends the
 // `accountId` the dialog shows (D-8). Recovery codes are shown once: closing the dialog unmounts them.
 //
 // Known limit (story 1.5, finding 33, ruled): when fresh codes are made in two tabs, the tab whose set
@@ -341,6 +343,7 @@ function PasswordSection({ account, onChanged, onUnsettled, onSessionLost, onWro
     <section className="account-section" data-testid="account-password" aria-labelledby={headingId}>
       <h3 id={headingId} tabIndex={-1} className="ui-focus-target two-step-section-heading">Password</h3>
       <p className="two-step-text">{ACCOUNT_MESSAGES.passwordIntro}</p>
+      <p className="two-step-text">{ACCOUNT_MESSAGES.tokensKeepWorking}</p>
       <Alert alert={alert}/>
       <form className="two-step-form" noValidate onSubmit={submit} data-testid="account-password-form">
         <input type="email" name="username" autoComplete="username" value={account.email} readOnly hidden/>
@@ -457,11 +460,14 @@ function SessionsSection({ account, onChanged, onUnsettled, onSessionLost, onWro
         ))}
       </ul>
       {others ? (
-        <div className="two-step-row">
-          <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={signOutElsewhere} aria-disabled={sending ? true : undefined}>
-            {sending ? 'Signing out…' : 'Sign out everywhere else'}
-          </button>
-        </div>
+        <>
+          <p className="two-step-text">{ACCOUNT_MESSAGES.tokensKeepWorking}</p>
+          <div className="two-step-row">
+            <button type="button" className="ui-button ui-button-secondary two-step-secondary" onClick={signOutElsewhere} aria-disabled={sending ? true : undefined}>
+              {sending ? 'Signing out…' : 'Sign out everywhere else'}
+            </button>
+          </div>
+        </>
       ) : (
         <p className="two-step-text">{ACCOUNT_MESSAGES.onlyThisDevice}</p>
       )}
@@ -737,6 +743,7 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
   // which answers signed out (C1's tombstone): that answer says nothing about the session now, so it
   // is not taken as a sign-out.
   const rotations = useRef(0);
+  const rotationCount = useCallback(() => rotations.current, []);
   const sessionChanging = useCallback(() => {
     rotations.current += 1;
     sessionChangingNow.current?.();
@@ -816,7 +823,7 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
       wrongAccount();
     }
     if (ok && accountMine === accountGeneration.current) ok = showAccount(read.account);
-    if (ok) setData({ state: state.state, installationName: session.installationName });
+    if (ok) setData({ state: state.state, installationName: session.installationName, administrator: session.role === 'administrator' });
     if (kept) return ok;
     // A failure keeps the account as last read (D-18: the failure text names My account).
     setFailedLine('');
@@ -874,8 +881,15 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
   // they were (spec 7a2, settling spec 7a1's resume).
   const loadNow = useRef(load);
   loadNow.current = load;
+  // Access tokens reads its own list again with it. The Create token panel (story 1.19) may be the top
+  // dialog at the time: the shell then tells that panel alone, which passes it on to here.
+  const [resumes, setResumes] = useState(0);
+  const resume = useCallback(() => {
+    loadNow.current({ keepView: true });
+    setResumes((count) => count + 1);
+  }, []);
 
-  /** Back to the overview after a change or a cancel: everything is read again. */
+  /** Back to the overview after a change or a cancel: everything but the access tokens is read again. */
   function backToOverview(nextNotice = '') {
     setCodes(null);
     setNotice(nextNotice);
@@ -969,6 +983,10 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
           account={account} onChanged={othersEnded} onUnsettled={refreshAccount} onSessionLost={sessionLost} onWrongAccount={wrongAccount}
           onSessionChanging={sessionChanging} onBusy={onBusy}
         />
+        <AccessTokens
+          account={account} administrator={data?.administrator === true} resumes={resumes} onResume={resume} rotationCount={rotationCount}
+          onSessionLost={sessionLost} onWrongAccount={wrongAccount} onBusy={onBusy}
+        />
       </>
     );
   }
@@ -979,7 +997,7 @@ export default function MyAccount({ accountId: pageAccountId = null, onClose, on
     // except while a request is in flight).
     <PanelDialog
       className="my-account-backdrop" panelClassName="my-account-panel" labelledBy={headingId}
-      onRequestClose={close} onResume={() => { loadNow.current({ keepView: true }); }}
+      onRequestClose={close} onResume={resume}
     >
       <div className="my-account-header">
         <h2 id={headingId} ref={dialogHeading} tabIndex={-1} className="ui-focus-target">My account</h2>
