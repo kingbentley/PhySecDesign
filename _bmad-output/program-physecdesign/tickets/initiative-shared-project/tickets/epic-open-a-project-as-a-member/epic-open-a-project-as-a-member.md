@@ -8,7 +8,7 @@ sources: ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySe
 companions: []
 after: []
 invariants: ["INV-1", "INV-2", "INV-3", "INV-4"]
-refined: false
+refined: true
 risk: high
 ---
 

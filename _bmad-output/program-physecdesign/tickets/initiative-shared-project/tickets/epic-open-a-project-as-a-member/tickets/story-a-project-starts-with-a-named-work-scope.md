@@ -1,5 +1,6 @@
 ---
 id: 1
+tracker_id: "SCRUM-414"
 type: story
 title: "A project starts with a named work scope"
 parent: "epic-open-a-project-as-a-member"
@@ -7,7 +8,7 @@ covers: ["E01-REQ-01", "E01-REQ-02", "E01-REQ-03", "E01-REQ-04", "E01-REQ-05", "
 invariants: ["INV-1", "INV-4"]
 context: ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
 after: []
-refined: false
+refined: true
 hitl: false
 risk: medium
 ---

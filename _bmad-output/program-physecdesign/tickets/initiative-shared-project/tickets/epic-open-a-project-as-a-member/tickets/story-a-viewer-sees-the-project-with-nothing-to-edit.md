@@ -7,7 +7,7 @@ covers: ["E01-REQ-27"]
 invariants: ["INV-1"]
 context: ["_bmad-output/program-physecdesign/ux-PhySecDesign-2026-11-18/ux-PhySecDesign-2026-11-18.md", "_bmad-output/program-physecdesign/architecture-PhySecDesign-2026-11-18/architecture-PhySecDesign-2026-11-18.md"]
 after: [3]
-refined: false
+refined: true
 hitl: false
 risk: medium
 ---
