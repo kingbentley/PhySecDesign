@@ -135,12 +135,19 @@ async function tokens(world: Pick<World, "installed">): Promise<Record<string, R
   );
   return Object.fromEntries(found.map((row) => [row.name, row]));
 }
+/** The id of the only token named `name`. */
+const idOf = async (world: Pick<World, "installed">, name: string) => {
+  const [found, ...more] = await query<{ id: string }>(world, `SELECT id FROM ${ACCESS_TOKENS_TABLE} WHERE name = ?`, name);
+  expect(more, name).toEqual([]);
+  return found!.id;
+};
 const chosenCount = async (world: World) => (await query(world, `SELECT 1 AS one FROM ${ACCESS_TOKEN_PROJECTS_TABLE}`)).length;
 
 /** Every entry of the log, oldest first. */
 const log = (world: Pick<World, "installed">): Promise<ActivityEntry[]> => inObject(world, (instance) => instance.activityLog.read({}, null, 500).entries.slice().reverse());
 const tokenEntries = async (world: Pick<World, "installed">) => (await log(world)).filter((entry) => entry.kind.startsWith("token_"));
 const nameIn = (entry: ActivityEntry) => (entry.detail as { name?: string } | null)?.name;
+const idIn = (entry: ActivityEntry) => (entry.detail as { tokenId?: string } | null)?.tokenId;
 const namesOf = (entries: ActivityEntry[]) => entries.map((entry) => [entry.kind, nameIn(entry)]);
 const words = (entry: ActivityEntry) => describeEntry(entry, (iso) => `<${iso}>`);
 const iso = (at: number) => new Date(at).toISOString();
@@ -275,7 +282,7 @@ describe("a deactivation (criterion 29)", { timeout: 120_000 }, () => {
     expect(namesOf(entries)).toEqual([["account_deactivated", undefined], ["token_revoked", "First"], ["token_revoked", "Second"], ["token_revoked", "Third"]]);
     for (const entry of entries.slice(1)) {
       expect(entry).toMatchObject({ actor: actorOf(admin), subject: subjectOf(sam), at: entries[0]!.at });
-      expect(entry.detail).toEqual({ name: nameIn(entry), reason: "deactivated", viaAdministration: true });
+      expect(entry.detail).toEqual({ tokenId: await idOf(world, nameIn(entry)!), name: nameIn(entry), reason: "deactivated", viaAdministration: true });
       expect(marksOf(entry)).toEqual(["administrative"]);
     }
     expect(words(entries[1]!)).toEqual({ who: "Dana Admin", what: "Access token revoked", detail: 'Account: Sam Standard (sam@acme.test). "First". The account was deactivated.' });
@@ -385,7 +392,7 @@ describe("a reset link and an administrator recovery code (D-3)", { timeout: 120
       expect(namesOf(entries)).toEqual([["password_reset", undefined], ["token_revoked", "First"], ["token_revoked", "Second"]]);
       for (const entry of entries.slice(1)) {
         expect(entry).toMatchObject({ actor: { kind: "link_holder", ...NOBODY }, subject: subjectOf(sam) });
-        expect(entry.detail).toEqual({ name: nameIn(entry), reason: "reset_link" });
+        expect(entry.detail).toEqual({ tokenId: await idOf(world, nameIn(entry)!), name: nameIn(entry), reason: "reset_link" });
         expect(marksOf(entry)).toEqual([]);
       }
       expect(words(entries[1]!)).toEqual({ who: "Holder of a reset link", what: "Access token revoked", detail: 'Account: Sam Standard (sam@acme.test). "First". A password reset link was used.' });
@@ -411,7 +418,7 @@ describe("a reset link and an administrator recovery code (D-3)", { timeout: 120
     expect(namesOf(entries)).toEqual([["admin_recovery_used", undefined], ["token_revoked", "First"], ["token_revoked", "Second"]]);
     for (const entry of entries.slice(1)) {
       expect(entry).toMatchObject({ actor: { kind: "code_holder", ...NOBODY }, subject: subjectOf(admin) });
-      expect(entry.detail).toEqual({ name: nameIn(entry), reason: "recovery_code" });
+      expect(entry.detail).toEqual({ tokenId: await idOf(world, nameIn(entry)!), name: nameIn(entry), reason: "recovery_code" });
       expect(marksOf(entry)).toEqual([]);
     }
     const after = await tokens(world);
@@ -514,10 +521,10 @@ describe("a lower longest lifetime (criterion 38)", { timeout: 120_000 }, () => 
       expect(entry).toMatchObject({ actor: actorOf(admin), subject: subjectOf(sam) });
       expect(marksOf(entry)).toEqual(["administrative"]);
     }
-    expect(entries[1]!.detail).toEqual({ name: "40 days", expiresAt: iso(at), maximumLowered: true, viaAdministration: true });
+    expect(entries[1]!.detail).toEqual({ tokenId: await idOf(world, "40 days"), name: "40 days", expiresAt: iso(at), maximumLowered: true, viaAdministration: true });
     const from = iso(made["1 hour"] + 365 * DAY);
     const to = iso(made["1 hour"] + 30 * DAY);
-    expect(entries[4]!.detail).toEqual({ name: "1 hour", from, to, viaAdministration: true });
+    expect(entries[4]!.detail).toEqual({ tokenId: await idOf(world, "1 hour"), name: "1 hour", from, to, viaAdministration: true });
     expect(words(entries[4]!)).toEqual({
       who: "Dana Admin",
       what: "Access token expires sooner",
@@ -570,7 +577,7 @@ describe("a lower longest lifetime (criterion 38)", { timeout: 120_000 }, () => 
     expect(await shown(expires_at)).toEqual([["expired", true]]);
     const last = (await tokenEntries(world)).at(-1)!;
     expect(last).toMatchObject({ kind: "token_expired", actor: INSTALLATION });
-    expect(last.detail).toEqual({ name: "Shortened", expiresAt: iso(expires_at) });
+    expect(last.detail).toEqual({ tokenId: await idOf(world, "Shortened"), name: "Shortened", expiresAt: iso(expires_at) });
   });
 
   it("Turned off by the same save, and with agent access off already: shortened all the same", async () => {
@@ -617,7 +624,7 @@ describe("the one function that ends tokens (D-22)", { timeout: 120_000 }, () =>
     const entries = await tokenEntries(world);
     expect(namesOf(entries)).toEqual([["token_revoked", "One"]]);
     expect(entries[0]).toMatchObject({ actor: actorOf(admin), subject: subjectOf(sam) });
-    expect(entries[0]!.detail).toEqual({ name: "One", reason: "administrator", viaAdministration: true });
+    expect(entries[0]!.detail).toEqual({ tokenId: id, name: "One", reason: "administrator", viaAdministration: true });
     const after = await tokens(world);
     expect(after.One).toMatchObject({ has_hash: 0, ended_at: at, ended_reason: "administrator" });
     expect(after.Other).toMatchObject({ has_hash: 1, ended_at: null });
@@ -639,12 +646,35 @@ describe("the one function that ends tokens (D-22)", { timeout: 120_000 }, () =>
       const entries = await tokenEntries(world);
       expect(namesOf(entries)).toEqual([["token_expired", "Past"]]);
       expect(entries[0]).toMatchObject({ actor: INSTALLATION, subject: subjectOf(world.sam) });
-      expect(entries[0]!.detail).toEqual({ name: "Past", expiresAt: iso(expiresAt) });
+      expect(entries[0]!.detail).toEqual({ tokenId: id, name: "Past", expiresAt: iso(expiresAt) });
       expect(marksOf(entries[0]!)).toEqual([]);
       expect((await tokens(world)).Past).toMatchObject({ has_hash: 0, expires_at: expiresAt, shortened_at: null, ended_at: expiresAt, ended_reason: "expired" });
       if (what === "a lower maximum") expect(reply).toMatchObject({ shortened: 0, expired: 0 });
     });
   }
+
+  it("Tokens of one name are told apart by the id in each entry: expired by itself, revoked, expired by a lower maximum and shortened", async () => {
+    const world = await worldOf("one-name");
+    const { sam } = world;
+    const now = Date.now();
+    const year = (createdAt: number) => ({ createdAt, expiresAt: createdAt + 365 * DAY });
+    const revoked = await seed(sam, "Twin");
+    const kept = await seed(sam, "Twin", { expiresAt: now + 20 * DAY });
+    const past = await seed(sam, "Twin", { createdAt: now - 60 * DAY, expiresAt: now - HOUR });
+    const [ended, shortened] = [await seed(sam, "Twin", year(now - 40 * DAY)), await seed(sam, "Twin", year(now - 2 * DAY))];
+    // First, since a route would set the job's due time, already past.
+    await inObject(world, (instance, state) => state.storage.transactionSync(() => instance.tokens.expire(past, Date.now())));
+    expect(await revoke(sam, revoked)).toBe("ok");
+    expect(await saveDays(world, 30)).toMatchObject({ shortened: 1, expired: 1 });
+    const entries = await tokenEntries(world);
+    expect(entries.map((entry) => [entry.kind, entry.actor.kind, nameIn(entry), idIn(entry)])).toEqual([
+      ["token_expired", "installation", "Twin", past],
+      ["token_revoked", "account", "Twin", revoked],
+      ["token_expired", "account", "Twin", ended],
+      ["token_shortened", "account", "Twin", shortened],
+    ]);
+    expect(entries.some((entry) => idIn(entry) === kept)).toBe(false);
+  });
 
   it("The log takes neither the installation nor a network address as the actor of token_shortened", async () => {
     const world = await worldOf("log-actor");

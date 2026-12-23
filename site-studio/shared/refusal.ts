@@ -253,7 +253,7 @@ export const REFUSALS = {
   },
   session_and_token: { status: 400, message: "This request carries both a signed-in session and an access token. Send only one of them." },
   token_not_accepted: { status: 401, message: "This access token is not accepted." },
-  needs_a_person: { status: 403, message: "This needs a person. The token's owner can do it in Site Survey Design." },
+  needs_a_person: { status: 403, message: "This needs a person. Someone with the right access can do it in Site Survey Design." },
   token_read_only: { status: 403, message: "This access token can only read. Nothing was changed." },
   // The limits (build 7; D-7 steps 5 and 6, D-10): more than 300 requests a minute with one token, 600 with one person's
   // tokens together, or a 21st token not accepted within a minute from one address. Carries its wait as `Retry-After`.

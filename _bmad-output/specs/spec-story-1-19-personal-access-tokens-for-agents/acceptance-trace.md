@@ -27,7 +27,7 @@ Criteria 1–54 are the story's lines in order; 55–57 follow from the standing
 | 21 | A user's detail lists tokens with Revoke; the Users table counts active ones | core 21 | 12 | 4b | `user-tokens.spec.mjs` (both) | row 21: Passed |
 | 22 | Activity records creation, revocation and expiry, the last by an alarm at its time | core 22 | 4 | 3 | `access-tokens-ending.test.ts`; `access-tokens-store.test.ts` | row 22: Passed |
 | 23 | An entry made with a token shows "via agent" and its name; an "Agent actions" filter | core 23 | 9 | — | `activity-agents.test.ts`; `activity-agents.spec.mjs` (both) | row 23: Passed |
-| 24 | Off: every token request is 403, "agent access is off" | refusal 1 | 5 | 2 | `token-gate.test.ts` | row 24: Passed for an installation that is set up; before set-up it answers 500 |
+| 24 | Off: every token request is 403, "agent access is off" | refusal 1 | 5 | 2 | `token-gate.test.ts` | row 24: Passed |
 | 25 | On again restores the live tokens | refusal 2 | 5 | 2 | the same | row 25: Passed |
 | 26 | Refused after expiry or revocation | refusal 3 | 5 | 3, 4 | the same, at the second of expiry | row 26: Passed |
 | 27 | Refused for a project outside its list or left by its owner, from the next request | refusal 4 | 5 | 4 | the same | row 27: Passed |

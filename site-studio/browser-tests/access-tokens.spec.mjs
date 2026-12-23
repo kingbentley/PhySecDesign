@@ -14,11 +14,15 @@ import { SIGN_IN_ADMIN, accountThroughApi, completeSetupThroughApi, emailFor, ex
 // No token is ever printed. Nothing here points a locator's check, or an action, at the token's field, since a failing one
 // prints the element with its value: the field is read in the page, and only true or false is asserted. A failed test's
 // page snapshot holds every field's value, so `tokenTest` leaves the page before the test ends, also after a failure, and
-// takes anything shaped as a token out of the error. The trace is off because the config keeps one after a failure and CI
-// uploads it: it would hold the token. Screenshots and video are off for the same reason. A step's own time limit is far
-// below the test's, so that a step that hangs fails inside it too.
+// takes anything shaped as a token out of the error. At the test's own limit Playwright takes the snapshot first, so a
+// test's body has a limit well below it: `page.evaluate` has none of its own, and one that hangs would wait for the test's.
+// The trace is off because the config keeps one after a failure and CI uploads it: it would hold the token. Screenshots and
+// video are off for the same reason.
 test.use({ trace: "off", screenshot: "off", video: "off", actionTimeout: 15_000, navigationTimeout: 30_000 });
 test.describe.configure({ timeout: 150_000 });
+// A test's body, and then leaving its page: together well below the test's limit, which counts opening the page too.
+const BODY_LIMIT = 110_000;
+const LEAVE_LIMIT = 10_000;
 
 const APP = { "x-site-survey-design": "1" };
 const PASSWORD = "a token maker's long passphrase";
@@ -50,14 +54,21 @@ const madeUpToken = () => `ssat_${randomBytes(32).toString("base64url")}`;
 /** A test that may show a token: whatever happens, the page is left before the test ends, and no error holds a token. */
 function tokenTest(title, body) {
   test(title, async ({ page, context, playwright }, testInfo) => {
+    let timer;
+    const limit = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`The test's body was not done after ${BODY_LIMIT / 1000} seconds: a step hangs, or all of them are slow.`)), BODY_LIMIT);
+    });
     try {
-      await body({ page, context, playwright, origin: server(testInfo).origin }, testInfo);
+      // A body that goes on after the limit fails at its next step on the page, closed by then; the race takes that failure too.
+      await Promise.race([body({ page, context, playwright, origin: server(testInfo).origin }, testInfo), limit]);
     } catch (error) {
       const clean = new Error(String(error?.message ?? error).replace(TOKEN, "(a token)"));
       clean.stack = String(error?.stack ?? "").replace(TOKEN, "(a token)");
       throw clean;
     } finally {
-      await page.goto("about:blank").catch(() => {});
+      clearTimeout(timer);
+      await page.goto("about:blank", { timeout: LEAVE_LIMIT }).catch(() => {});
+      await page.close().catch(() => {}); // also a page that could not be left
     }
   });
 }
@@ -225,6 +236,28 @@ const placesOf = (page, token) => page.evaluate((value) => {
 const setClipboard = (page, accepts) => page.evaluate((ok) => {
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => (ok ? Promise.resolve() : Promise.reject(new Error("denied"))) } });
 }, accepts);
+
+/** Makes the page's clipboard keep every copy waiting, as while a browser asks the person, until `endCopy` ends the oldest. */
+const holdClipboard = (page) => page.evaluate(() => {
+  window.__copies = [];
+  const writeText = () => new Promise((accept, refuse) => { window.__copies.push({ accept, refuse: () => refuse(new Error("denied")) }); });
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+});
+const endCopy = (page, accepted = true) => page.evaluate((ok) => new Promise((resolve) => {
+  const copy = window.__copies.shift();
+  if (ok) copy.accept();
+  else copy.refuse();
+  setTimeout(resolve, 50);
+}), accepted);
+
+/** The middle of the token's field on the screen, read in the page, to press it there: an action on the field itself could print it. */
+const middleOfToken = (page) => page.evaluate(() => {
+  const label = [...document.querySelectorAll(".access-token-panel label")].find((element) => element.textContent === "Access token");
+  const field = document.getElementById(label.htmlFor);
+  field.scrollIntoView({ block: "center" });
+  const { left, top, width, height } = field.getBoundingClientRect();
+  return [left + width / 2, top + height / 2];
+});
 
 /** Calls the API with a token, from a request without cookies; the error of a request that fails names no header. */
 async function projectsWithToken(playwright, origin, token) {
@@ -574,6 +607,106 @@ tokenTest("Row 'Copy refused by the browser': the token is selected and the line
   await expect(status).toHaveText("Copied.");
   await page.evaluate(() => new Promise((resolve) => { window.__refuseFirst(); setTimeout(resolve, 50); }));
   await expect(status).toHaveText("Copied.");
+});
+
+tokenTest("A click or a tap on the new token leaves the whole of it selected, in WebKit too (whole-story review, finding 4)", async ({ page, origin }, testInfo) => {
+  await answerTokens(page);
+  await openMyAccount(page, origin);
+  await createToken(page);
+  const presses = { click: (x, y) => page.mouse.click(x, y) };
+  if (testInfo.project.use.hasTouch) presses.tap = (x, y) => page.touchscreen.tap(x, y);
+  for (const [name, press] of Object.entries(presses)) {
+    await panel(page).getByRole("button", { name: "Copy token" }).focus();
+    await press(...await middleOfToken(page));
+    await page.waitForTimeout(100); // WebKit puts its caret in after the focus event
+    expect(await wholeSelected(page, "Access token"), `the whole token is selected after a ${name}`).toBe(true);
+    await page.waitForTimeout(500); // a press of its own, not the second half of a double click
+    await press(...await middleOfToken(page));
+    await page.waitForTimeout(100);
+    expect(await wholeSelected(page, "Access token"), `and after another ${name}, with focus there already, as a refused copy leaves it`).toBe(true);
+  }
+});
+
+tokenTest("A second Copy (whole-story review, finding 5): the line empties and says Copied. again, for the token and for an address; with no clipboard at all a second press never empties it", async ({ page, origin }) => {
+  await answerTokens(page);
+  await openMyAccount(page, origin);
+  await createToken(page);
+  const copies = [["Copy token", "access-token-copy-status", "Could not copy. Select the token and copy it yourself."], ["Copy address", "api-address-copy-status", "Could not copy. Select the address and copy it yourself."]];
+  for (const [name, testId, failed] of copies) {
+    const button = panel(page).getByRole("button", { name });
+    const status = panel(page).getByTestId(testId);
+    await holdClipboard(page);
+    await button.click();
+    await endCopy(page);
+    await expect(status).toHaveText("Copied.");
+    await button.click();
+    await expect(status, `${name}: empty while the second copy waits`).toHaveText("");
+    await endCopy(page);
+    await expect(status).toHaveText("Copied.");
+
+    await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }); });
+    await button.click();
+    await expect(status).toHaveText(failed);
+    await status.evaluate((element) => {
+      window.__statusTexts = [];
+      new MutationObserver(() => window.__statusTexts.push(element.textContent)).observe(element, { childList: true, characterData: true, subtree: true });
+    });
+    await button.click();
+    await page.waitForTimeout(100);
+    await expect(status).toHaveText(failed);
+    expect(await page.evaluate(() => window.__statusTexts), `${name}: a repeated failure is not announced again`).toEqual([]);
+  }
+  // Copied once, so it closes without a question, whatever became of a later press.
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toHaveCount(0);
+});
+
+tokenTest("An address that changes while the panel is open (whole-story review, finding 5): read again after a sign-in in place, it starts afresh, with no Copied. beside it", async ({ page, playwright, origin }) => {
+  const stub = await answerTokens(page, { mcpAddress: "https://survey.example.com/mcp" });
+  await openMyAccount(page, origin);
+  await createToken(page);
+  await setClipboard(page, true);
+  const statuses = ["api-address-copy-status", "mcp-address-copy-status"].map((testId) => panel(page).getByTestId(testId));
+  for (const [index, status] of statuses.entries()) {
+    await panel(page).getByRole("button", { name: "Copy address" }).nth(index).click();
+    await expect(status).toHaveText("Copied.");
+  }
+  await endSessionUnderPage(page, playwright, origin);
+  stub.list = { ...stub.list, apiAddress: "https://moved.example.com/api/v1/", mcpAddress: "https://moved.example.com/mcp" };
+  await signInAgain(page, person);
+  await expect(panel(page).getByLabel("API address")).toHaveValue("https://moved.example.com/api/v1/");
+  await expect(panel(page).getByLabel("MCP endpoint address")).toHaveValue("https://moved.example.com/mcp");
+  for (const status of statuses) await expect(status, "what was copied is not the address shown now").toHaveText("");
+});
+
+tokenTest("A copy accepted under the closing question (whole-story review, finding 7): the question goes, and Done has focus when focus was in it; elsewhere focus stays", async ({ page, origin }) => {
+  await answerTokens(page);
+  await openMyAccount(page, origin);
+  const question = panel(page).getByRole("heading", { name: CLOSE_QUESTION });
+  const button = (name) => panel(page).getByRole("button", { name, exact: true });
+  for (const [focused, after] of [[null, "Done"], ["Close anyway", "Done"], ["Copy address", "Copy address"]]) {
+    await createToken(page);
+    await holdClipboard(page);
+    await button("Copy token").click();
+    await button("Done").click();
+    await expect(question).toBeFocused();
+    if (focused) await button(focused).focus();
+    await endCopy(page);
+    await expect(question).toHaveCount(0);
+    await expect(panel(page).getByTestId("access-token-copy-status")).toHaveText("Copied.");
+    await expect(button(after), `focus was on ${focused ?? "the question"}`).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(panel(page)).toHaveCount(0);
+  }
+  // Refused, the question stays, and the token is selected to be copied by hand.
+  await createToken(page);
+  await holdClipboard(page);
+  await button("Copy token").click();
+  await button("Done").click();
+  await expect(question).toBeFocused();
+  await endCopy(page, false);
+  await expect(question).toBeVisible();
+  expect(await wholeSelected(page, "Access token"), "the whole token is selected").toBe(true);
 });
 
 tokenTest("Row 'The MCP address' (D-20): once the reply has one, a second address stands under the first, each with its own Copy; the token's field is read only and keeps nothing (axe, shared classes)", async ({ page, origin }, testInfo) => {

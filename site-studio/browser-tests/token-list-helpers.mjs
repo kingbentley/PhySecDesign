@@ -34,7 +34,8 @@ export async function expectNameStaysInPlace(region, revoke, inRow) {
   const inPlace = { start: 1, half: true, opaque: true, above: true, edge: true, others: true }; // 1: the region's own border
   expect(await measure(), "the Name column before the list is scrolled").toEqual([inPlace, inPlace]);
   await revoke.focus();
-  expect(await region.evaluate((element) => element.scrollLeft), "the list scrolled to Revoke").toBeGreaterThan(0);
+  // WebKit scrolls shortly after `focus()`, not in it, so the position is read until it has.
+  await expect.poll(() => region.evaluate((element) => element.scrollLeft), "the list scrolled to Revoke").toBeGreaterThan(0);
   expect(await measure(), "the Name column once the list is scrolled").toEqual([inPlace, inPlace]);
   const clear = await revoke.evaluate((button) => {
     const RING = 5; // the ring's width and its distance from the button, rounded up

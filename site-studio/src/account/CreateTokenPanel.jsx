@@ -168,13 +168,20 @@ function CreateForm({ headingId, account, administrator, list, sending, setSendi
   );
 }
 
-/** Copies `value`; answers whether it worked to `onResult`, but for a press that a later one followed. */
-function useCopy(value, onResult) {
+/**
+ * Copies `value`; `onStart` clears the line, so that the next one is announced afresh, and `onResult` is told whether it
+ * worked, but for a press that a later one followed. With no clipboard API it is told in the same handler, so the line
+ * renders once and a repeated failure is not announced again.
+ */
+function useCopy(value, onStart, onResult) {
   const press = useRef(0);
   useEffect(() => () => { press.current += 1; }, []);
   return async () => {
     const mine = ++press.current;
-    const copied = await copyText(value);
+    onStart();
+    const pending = copyText(value);
+    if (pending === false) { onResult(false); return; }
+    const copied = await pending;
     if (mine === press.current) onResult(copied);
   };
 }
@@ -184,12 +191,15 @@ function selectAll(ref) {
   ref.current?.select();
 }
 
-/** An address to give to the agent, with its own Copy. One that cannot be copied is selected, and the line says to copy it by hand. */
+/**
+ * An address to give to the agent, with its own Copy. One that cannot be copied is selected, and the line says to copy it
+ * by hand. Drawn with its address as `key`: another address starts afresh, with no line.
+ */
 function Address({ label, value, testId }) {
   const id = useId();
   const field = useRef(null);
   const [result, setResult] = useState('idle');
-  const copy = useCopy(value, (worked) => {
+  const copy = useCopy(value, () => setResult('idle'), (worked) => {
     setResult(worked ? 'copied' : 'failed');
     if (!worked) selectAll(field);
   });
@@ -236,15 +246,19 @@ function NewToken({ headingId, made, list, asking, onCopied, onAskClose, onBack,
   const question = useRef(null);
   const [copy, setCopy] = useState('idle');
   const wasAsking = useRef(false);
+  const focusInQuestion = useRef(false);
   const settle = (worked) => {
+    // Read now: once the question has gone, focus is on the page's body.
+    focusInQuestion.current = Boolean(question.current?.parentElement.contains(document.activeElement));
     setCopy(worked ? 'copied' : 'failed');
     if (worked) onCopied();
     else selectAll(field);
   };
-  const copyToken = useCopy(made.token, settle);
-  // Done stands where the question was: "Go back" gives it focus. A copy leaves focus where it is.
+  const copyToken = useCopy(made.token, () => setCopy('idle'), settle);
+  // Done stands where the question was: "Go back" gives it focus. A copy leaves focus where it is, unless it was in the
+  // question, which goes.
   useLayoutEffect(() => {
-    if (wasAsking.current && !asking && copy !== 'copied') done.current?.focus();
+    if (wasAsking.current && !asking && (copy !== 'copied' || focusInQuestion.current)) done.current?.focus();
     wasAsking.current = asking;
   }, [asking, copy]);
 
@@ -260,6 +274,8 @@ function NewToken({ headingId, made, list, asking, onCopied, onAskClose, onBack,
         <Field
           id={id} label="Access token" inputRef={field} type="text" readOnly spellCheck={false} autoComplete="off" autoCapitalize="none" value={made.token}
           onFocus={(event) => event.currentTarget.select()} onCopy={copiedByHand} describedBy={`${id}-notice`} className="two-step-field access-token-value"
+          // After a click WebKit would put the caret in as the mouse button is let go, which undoes that.
+          onMouseUp={(event) => event.preventDefault()}
         />
         <p id={`${id}-notice`} className="ui-notice access-token-notice">You will not see this token again. Copy it now and give it only to the agent it is for. Anyone who has it can use it.</p>
         <div className="two-step-row">
@@ -270,8 +286,8 @@ function NewToken({ headingId, made, list, asking, onCopied, onAskClose, onBack,
           </p>
         </div>
       </div>
-      <Address label="API address" value={list.apiAddress} testId="api-address-copy-status"/>
-      {list.mcpAddress !== null && <Address label="MCP endpoint address" value={list.mcpAddress} testId="mcp-address-copy-status"/>}
+      <Address key={list.apiAddress} label="API address" value={list.apiAddress} testId="api-address-copy-status"/>
+      {list.mcpAddress !== null && <Address key={list.mcpAddress} label="MCP endpoint address" value={list.mcpAddress} testId="mcp-address-copy-status"/>}
       {asking ? (
         <CloseQuestion headingRef={question} onBack={onBack} onClose={onClose}/>
       ) : (

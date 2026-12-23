@@ -31,6 +31,7 @@ const {
   FAILURE_REASONS,
   marksOf,
 } = await import("../shared/activity.ts");
+const { csvFile } = await import("../src/admin/activityExport.js");
 const { ACCESS_TOKEN_KINDS, ACCESS_TOKEN_REVOKED_REASONS } = await import("../shared/accessTokens.ts");
 
 const AT = "2026-12-09T14:03:22.000Z";
@@ -910,6 +911,20 @@ describe("describeEntry and marksOf (D-7, D-10): every kind and variant of wordi
     assert.deepEqual(seen("token_shortened", (value) => value.actor.kind), ["account"]);
   });
 
+  it("Show nothing of a token's id in the four kinds' details: the words and the export's row are the same with and without it (story 1.19)", () => {
+    const tokenId = "3f6c1f0e-0000-4000-8000-00000000000a";
+    const cases = CASES.filter(([, value]) => value.kind.startsWith("token_"));
+    assert.equal(new Set(cases.map(([, value]) => value.kind)).size, 4);
+    for (const [name, value] of cases) {
+      const withId = { ...value, detail: { ...value.detail, tokenId } };
+      for (const each of [value, withId]) assert.equal(activityEntry.safeParse(each).success, true, name);
+      const words = describeEntry(withId, formatTime);
+      assert.deepEqual(words, describeEntry(value, formatTime), name);
+      assert.equal(csvFile([withId]), csvFile([value]), name);
+      assert.equal(JSON.stringify(words).includes(tokenId) || csvFile([withId]).includes(tokenId), false, name);
+    }
+  });
+
   it("label the marks as wording.md does", () => {
     assert.deepEqual(ACTIVITY_MARK_LABELS, { failed: "Failed", administrative: "Administrative change" });
   });
@@ -1087,6 +1102,19 @@ describe("the detail schemas (D-1)", () => {
     const shortened = (detail) => ACTIVITY_DETAILS.token_shortened.safeParse(detail).success;
     assert.equal(shortened({ name: "Claude", from: EXPIRES, to: EXPIRES }), true);
     for (const detail of [{ name: "Claude", from: EXPIRES }, { name: "Claude", from: EXPIRES, to: "soon" }, { name: "Claude", from: EXPIRES, to: EXPIRES, hash: "x" }]) assert.equal(shortened(detail), false, JSON.stringify(detail));
+  });
+
+  it("give the access token kinds the token's id, bounded as via's, and none in an entry written before (story 1.19)", () => {
+    const details = {
+      token_created: { name: "Claude", tokenKind: "read", projects: "all", expiresAt: EXPIRES },
+      token_revoked: { name: "Claude", reason: "owner" },
+      token_expired: { name: "Claude", expiresAt: EXPIRES },
+      token_shortened: { name: "Claude", from: EXPIRES, to: EXPIRES },
+    };
+    for (const [kind, detail] of Object.entries(details)) {
+      const taken = (changes) => ACTIVITY_DETAILS[kind].safeParse({ ...detail, ...changes }).success;
+      assert.deepEqual([{}, { tokenId: "t".repeat(100) }, { tokenId: "t".repeat(101) }, { tokenId: null }].map(taken), [true, true, false, false], kind);
+    }
   });
 
   it("make an actor's via null or a token's id and name, bounded, and nothing else (story 1.19, D-19)", () => {
