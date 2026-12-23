@@ -44,3 +44,33 @@ description = "Three deployed runs on a throwaway Worker from the product owner'
 verify = "Criterion 14 of the epic's acceptance-trace.md passes, with the plan's own checks."
 covers = ["R6"]
 after = [1, 2, 3, 4]
+
+[[entry]]
+id = 6
+type = "story"
+title = "Story 1.13, pull request 25, review round 1: fix the ruled findings"
+description = "Review round 1 on pull request 25 (story 1.13, SCRUM-119, `story/1.13` at `549bb46` into `develop`) left nine threads (Codacy and CodeRabbit) and nine Codacy static annotations."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-13-pr-25-round-1"
+
+[[entry]]
+id = 7
+type = "story"
+title = "Story 1.13, pull request 25, review round 2: a spent code learns nothing about the email"
+description = "Review round 2 on pull request 25 (story 1.13, `story/1.13` at `e9b29b6` into `develop`) has one CodeRabbit finding, minor, security, which the product owner ruled to fix."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-13-pr-25-round-2"
+
+[[entry]]
+id = 8
+type = "story"
+title = "Story 1.13 whole-story review: fix the ruled findings"
+description = "Story 1.13's whole-story review (2026-12-09; 3 medium, 13 low, 2 nits; report `story-1-13-whole-review-report.md` in the orchestrator's notes folder) found: #1 after a use, an older never-presented code that an old Worker copy still holds becomes current and usable; #2 a code first used after its hour is refused as a clock fault; #3 a rerun from a slow clock is refused for good while the earlier code stays usable, which nothing says; #4 the command's wait line names the wrong refusal; #6 the may-have-changed line holds only for the use directly after a lost reply; #9 a failed secrets listing ..."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-13-whole-story-review-1"

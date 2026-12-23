@@ -53,3 +53,33 @@ description = "Administration's Settings section at /administration/settings: th
 verify = "Criteria 1, 2, 3, 12, 17 of the epic's acceptance-trace.md pass, with the plan's own checks."
 covers = ["R1", "R5", "R7"]
 after = [5]
+
+[[entry]]
+id = 7
+type = "story"
+title = "Story 1.15: pull request 30, review round 1 (a re-read racing a save; an always-false conditional)"
+description = "Two findings from the first review round of pull request 30 (story 1.15, SCRUM-139), as the orchestrator's task (2026-12-11) lists them."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-15-pr30-round-1"
+
+[[entry]]
+id = 8
+type = "story"
+title = "Story 1.15: fix the order-dependent failure of the 80-character name sign-in test"
+description = "`site-studio/browser-tests/signin.spec.mjs` \"an 80-character name is cut short in the header and shown in full in the menu, with no sideways scroll\" fails in both browser projects when `projects-standard-create.spec.mjs` runs before it, and the serial file's later tests do not run."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-15-signin-order-fix"
+
+[[entry]]
+id = 9
+type = "story"
+title = "Story 1.15 whole-story review: fix the ruled findings"
+description = "Story 1.15's whole-story review (2026-12-11; ten low findings; report `story-1-15-whole-review-report.md` in the orchestrator's notes folder) found:"
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-15-whole-story-review-1"

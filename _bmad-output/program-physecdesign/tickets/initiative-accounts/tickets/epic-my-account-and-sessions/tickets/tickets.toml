@@ -176,3 +176,13 @@ verify = "The acceptance criteria and the checks in the plan pass."
 covers = []
 after = []
 v6_key = "review-round-5"
+
+[[entry]]
+id = 16
+type = "story"
+title = "Story 1.6 spec 3: tests no longer depend on the date"
+description = "`server-tests/account-store.test.ts` \"refuses account_changed when the page's account is not the session's, and not_signed_in without a live session, changing nothing\" seeds its session at the fixed `T0` (2026-11-26 12:00 UTC), then calls `changeName` through `callObject`, which reads the real clock."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-6-3-tests-no-longer-depend-on-the-date"

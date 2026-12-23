@@ -62,3 +62,23 @@ description = "The set-up-only dialog over any page, the extracted offer after a
 verify = "Criteria 8, 11 of the epic's acceptance-trace.md pass, with the plan's own checks."
 covers = ["R4", "R5", "R8"]
 after = [6]
+
+[[entry]]
+id = 8
+type = "story"
+title = "Story 1.11, pull request 23: fix CodeRabbit round 1"
+description = "CodeRabbit's first review of pull request 23 (story 1.11) left 11 open threads, all Minor:"
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-11-pr-23-round-1"
+
+[[entry]]
+id = 9
+type = "story"
+title = "Story 1.11 whole-story review: fix the ruled findings"
+description = "Story 1.11's whole-story review (2026-12-06, 26 findings) left fifteen findings ruled \"fix\" by the orchestrator: #1 the page under the set-up-only dialog stays on its load failure after set-up (and the landing redirect to an only project is lost); #2 a stale waiting reset link after Deactivate and Reactivate; #3 the invite panel stays open under the set-up-only dialog (D-17); #4 removing a requirement logs a false `deployment_key_missing` and uses up the once-only line; #5 no test of the two-step dialogs' code failing to load; #6 D-8's order untested for reset links; #7 the reset page focuses ..."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-11-whole-story-review-1"

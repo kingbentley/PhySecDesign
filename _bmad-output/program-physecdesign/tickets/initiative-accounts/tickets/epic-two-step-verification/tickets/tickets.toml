@@ -80,3 +80,13 @@ description = "A scripted run on the PhySec Site Studio test account: first depl
 verify = "Criterion 21 of the epic's acceptance-trace.md passes, with the plan's own checks."
 covers = ["R11"]
 after = []
+
+[[entry]]
+id = 10
+type = "story"
+title = "Story 1.5 follow-up: focus timing on the remaining pages and per-test addresses in the browser tests"
+description = "Focus moves made in passive `useEffect`s after a reply can run after typing has started and lose keystrokes (story 1.5 spec 7's webkit-iphone failure); the set-up page, the invitation page and the invite panel still use them, and the sign-in page's first-step alert and \"Sign-in cannot be checked\" heading have no test that would see the race."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-5-follow-up-focus-and-test-addresses"

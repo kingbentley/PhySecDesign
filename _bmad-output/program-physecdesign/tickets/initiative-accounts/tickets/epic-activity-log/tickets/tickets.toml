@@ -80,3 +80,53 @@ description = "A seed route present only in an acceptance build, and one deploye
 verify = "Criterion 17 of the epic's acceptance-trace.md passes, with the plan's own checks."
 covers = ["R7"]
 after = [1, 2, "2b", 3, "3b", "3c", 4, 5]
+
+[[entry]]
+id = 7
+type = "story"
+title = "Story 1.14, pull request 26, review round 1: fix the ruled findings"
+description = "Review round 1 on pull request 26 (story 1.14, the activity log), 2026-12-10: CodeRabbit posted 15 inline findings (1 major, 14 minor) and Codacy's static analysis 20 issues. Each is checked against the code; the real ones are fixed as ruled below."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-14-pr-26-round-1"
+
+[[entry]]
+id = 8
+type = "story"
+title = "Story 1.14, pull request 26, review round 2: fix the ruled findings"
+description = "Review round 2 on pull request 26 (story 1.14), 2026-12-10: CodeRabbit posted three findings on round 1's fixes (commit `0d9878e`, merged into `story/1.14` as `2f8745d`)."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-14-pr-26-round-2"
+
+[[entry]]
+id = 9
+type = "story"
+title = "Story 1.14, pull request 26, review round 3: fix the ruled findings"
+description = "Review round 3 on pull request 26 (story 1.14), 2026-12-10: CodeRabbit posted two minor findings on round 2 (commit `c201190`, merged into `story/1.14` as `ee24574`)."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-14-pr-26-round-3"
+
+[[entry]]
+id = 10
+type = "story"
+title = "Story 1.14: refuse a seed build for any Worker but site-studio-test-*"
+description = "`npm run deploy:cloudflare` builds and deploys whatever its environment says."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-14-seed-guard"
+
+[[entry]]
+id = 11
+type = "story"
+title = "Story 1.14 whole-story review: fix the ruled findings"
+description = "Story 1.14's whole-story review (2026-12-10; 1 medium, 10 low, 4 nits; report `story-1-14-whole-review-report.md` in the orchestrator's notes folder) found: #1 `invitation_issued` says \"It replaces the earlier invitation\" when the earlier one was cancelled or expired; #2 the recovery-code route is never checked for its entry when the code names no active administrator; #3 three singulars are not in `wording.md` (\"1 entries\", \"and 1 other account\"); #4 \"and ‹n› other accounts\" counts failed attempts, not accounts; #5 an administrator recovery use cancels the account's reset link without saying ..."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-14-whole-story-review-1"

@@ -44,3 +44,43 @@ description = "A user's detail names an administrator's memberships, the demotio
 verify = "The acceptance criteria and the checks in the plan pass."
 covers = ["R6", "R7"]
 after = ["3b"]
+
+[[entry]]
+id = 5
+type = "story"
+title = "Story 1.12, pull request 24, review round 1: fix the ruled findings"
+description = "Codacy and CodeRabbit left 13 open threads on pull request 24 (story 1.12, round 1)."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-12-pr-24-round-1"
+
+[[entry]]
+id = 6
+type = "story"
+title = "Story 1.12, pull request 24, review round 2: fix the ruled findings"
+description = "CodeRabbit left three open threads on pull request 24 (story 1.12) at `63b8ee5`, after round 1. The \"No answer, landed, list replaced\" browser test can pass before the replacement list arrives, because the held people read times out at 10 seconds and the check then runs on the first list."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-12-pr-24-round-2"
+
+[[entry]]
+id = 7
+type = "story"
+title = "Story 1.12, pull request 24, round 4: wait for the header in the stacking test; raise the browser shard time limit"
+description = "The CI run on `14eca64` had two WebKit failures that block pull request 24's merge."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-12-pr-24-round-4"
+
+[[entry]]
+id = 8
+type = "story"
+title = "Story 1.12 whole-story review: fix the ruled findings"
+description = "Story 1.12's whole-story review (2026-12-07, 17 findings, 6 doubts) left these ruled \"fix\" by the orchestrator: #1 a failed `CreateProjectForm-*.css` escapes the page retry, so the create form opens unstyled; #2 the Remove step asks \"Remove ‹name› from ?\" when no project name was read; #3 no server test pins the Projects and members clients' addresses to `shared/routes.ts`; #4 nothing asserts the Users read stays off at the Projects views, nor counts the members page's accounts reads exactly; #5 a no-answer change whose follow-up read was replaced leaves the first line with no Read again; #6 ..."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-12-whole-story-review-1"

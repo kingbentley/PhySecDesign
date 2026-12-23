@@ -82,3 +82,13 @@ verify = "The acceptance criteria and the checks in the plan pass."
 covers = []
 after = []
 v6_key = "9-pr-31-round-1"
+
+[[entry]]
+id = 10
+type = "story"
+title = "Story 1.20 (theme tokens): whole-story review"
+description = "A review of the whole of story 1.20 before its pull request. It recommended the pull request as it was; build 8 fixed its low findings."
+verify = "The report records the acceptance criteria checked and the commands run, with their results."
+covers = []
+after = []
+v6_key = "spec-1-20-whole-story-review-1"

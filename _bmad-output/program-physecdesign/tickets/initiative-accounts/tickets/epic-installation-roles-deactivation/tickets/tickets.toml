@@ -35,3 +35,33 @@ description = "Page clients treat access_changed as a lost session, administrato
 verify = "The acceptance criteria and the checks in the plan pass."
 covers = ["R6"]
 after = [3]
+
+[[entry]]
+id = 5
+type = "story"
+title = "Story 1.9 proposal: a demotion cancels the invitations the account sent"
+description = "Story 1.9's whole-story review, finding 1 (open, the product owner's; extends D-8): when an administrator is demoted to a standard user (`accountRole`, `AccountAdminStore.changeRole`), the invitations they sent stay live, administrator invitations included, and accepting an invitation checks only that it is not expired and not cancelled, never the sender's role."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-9-demotion-cancels-invitations"
+
+[[entry]]
+id = 6
+type = "story"
+title = "Story 1.9 whole-story review: fix the accepted findings"
+description = "Four findings accepted from a whole-story review of story 1.9:"
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-9-whole-story-review-1"
+
+[[entry]]
+id = 7
+type = "story"
+title = "Story 1.9, pull request 20, review round 1: four findings"
+description = "Codacy and CodeRabbit left four findings on pull request 20 (story 1.9, SCRUM-80), each verified against the code by the orchestrator:"
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-pr-20-review-round-1"

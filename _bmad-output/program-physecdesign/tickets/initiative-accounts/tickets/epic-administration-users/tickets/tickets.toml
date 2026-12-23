@@ -62,3 +62,43 @@ description = "The detail's Change email and Sign out everywhere with their conf
 verify = "Criteria 5, 6 of the epic's acceptance-trace.md pass, with the plan's own checks."
 covers = ["R4", "R5"]
 after = [6]
+
+[[entry]]
+id = 8
+type = "story"
+title = "Story 1.10 whole-story review: fix the accepted findings"
+description = "Story 1.10's whole-story review (2026-12-04) left twelve findings ruled \"fix\" (Claude's rulings, accepted on the product owner's standing instruction)."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-1-10-whole-story-review-1"
+
+[[entry]]
+id = 9
+type = "story"
+title = "Story 1.10, pull request 21, review round 1: twelve findings fixed, one deferred"
+description = "CodeRabbit and Codacy reviewed pull request 21 (story 1.10, SCRUM-90); the orchestrator checked each finding and ruled (Claude, accepted on the product owner's instruction, 2026-12-04)."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-pr-21-review-round-1"
+
+[[entry]]
+id = 10
+type = "story"
+title = "Story 1.10, pull request 21, review round 2: two findings fixed"
+description = "CodeRabbit's second round on pull request 21 (story 1.10, SCRUM-90) raised two things, which the orchestrator checked and ruled to fix (Claude, accepted on the product owner's instruction, 2026-12-04)."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-pr-21-review-round-2"
+
+[[entry]]
+id = 11
+type = "story"
+title = "Story 1.10, pull request 21, review round 3: one finding fixed"
+description = "CodeRabbit's third round on pull request 21 (story 1.10, SCRUM-90) raised one finding that follows from the round 2 fix, which the orchestrator checked and ruled to fix (Claude, accepted on the product owner's instruction, 2026-12-04)."
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-pr-21-review-round-3"

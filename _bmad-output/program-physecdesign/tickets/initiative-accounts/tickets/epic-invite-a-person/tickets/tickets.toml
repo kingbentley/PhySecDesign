@@ -26,3 +26,13 @@ description = "\"Invite a person\" in an administrator's account menu, the invit
 verify = "Criteria 1, 2, 3, 5, 7, 11, 14 of the epic's acceptance-trace.md pass, with the plan's own checks."
 covers = ["R1", "R3", "R4", "R5", "R9", "R10"]
 after = []
+
+[[entry]]
+id = 4
+type = "story"
+title = "Pull request 12, CodeRabbit review round 1: four fixes on story 1.4"
+description = "Four CodeRabbit findings on pull request 12 (story 1.4), chosen by the product owner for fixing:"
+verify = "The acceptance criteria and the checks in the plan pass."
+covers = []
+after = []
+v6_key = "spec-pr-12-review-round-1"
