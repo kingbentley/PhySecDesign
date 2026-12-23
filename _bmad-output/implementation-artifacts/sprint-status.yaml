@@ -35,7 +35,7 @@ project_key: NOKEY
 tracking_system: file-system
 story_location: _bmad-output/implementation-artifacts
 development_status:
-  epic-1: in-progress
+  epic-1: done
   1-1-run-the-app-on-cloudflare-with-a-portable-server-core: done
   1-2-set-up-a-new-installation: done
   1-3-sign-in-and-sign-out: done
@@ -54,7 +54,7 @@ development_status:
   1-16-require-two-step-verification-for-everyone: done
   1-17-optional-email-and-forgotten-passwords: done
   1-18-experiment-r13-email-by-smtp-on-both-hosts: done
-  1-19-personal-access-tokens-for-agents: backlog
+  1-19-personal-access-tokens-for-agents: done
   1-20-theme-tokens-for-the-app-s-styles: done
   1-21-shared-classes-and-components-for-the-app-s-screens: done
   epic-1-retrospective: optional

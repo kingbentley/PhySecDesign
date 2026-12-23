@@ -1,6 +1,6 @@
-# Known, accepted limits of the proof of concept (stories 1.1 to 1.10, and stories 1.16 to 1.18)
+# Known, accepted limits of the proof of concept (stories 1.1 to 1.10, and stories 1.16 to 1.19)
 
-Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no repository file was changed. Story 1.16's section was added on 2026-12-16 from the evidence record of its spec, story 1.17's on 2026-12-18 from the limits its spec records, and story 1.18's on 2026-12-19 from the limits its spec records and its evidence record.
+Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no repository file was changed. Story 1.16's section was added on 2026-12-16 from the evidence record of its spec, story 1.17's on 2026-12-18 from the limits its spec records, and story 1.18's on 2026-12-19 from the limits its spec records and its evidence record. Story 1.19's section was added on 2026-12-23 from its spec's `decisions.md` and `evidence.md` and the records of pull request 39's two review rounds, after that pull request was merged.
 
 ## How to read this file
 
@@ -22,6 +22,7 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 | `S116` | `_bmad-output\specs\spec-story-1-16-require-two-step-verification-for-everyone\` |
 | `S117` | `_bmad-output\specs\spec-story-1-17-optional-email-and-forgotten-passwords\` |
 | `S118` | `_bmad-output\specs\spec-story-1-18-experiment-r13-email-by-smtp-on-both-hosts\` |
+| `S119` | `_bmad-output\specs\spec-story-1-19-personal-access-tokens-for-agents\` |
 | `st\` | the `stories\` folder of the story's own spec folder |
 
 **Who ruled.**
@@ -49,16 +50,17 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 | Story 1.5 | 36, numbered 13 to 48 (plus a group of minor items) |
 | Story 1.6 | 64 |
 | Story 1.7 | 25 |
-| Story 1.8 | 23 |
+| Story 1.8 | 22 |
 | Story 1.9 | 18 |
-| Story 1.10 | 29 |
+| Story 1.10 | 27 |
 | Story 1.16 | 6 |
 | Story 1.17 | 25 |
 | Story 1.18 | 31 |
+| Story 1.19 | 29 |
 | CI, Codacy and housekeeping | 12 |
 | Prototype documents | 3 grouped rows |
 
-About 296 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07; six more with story 1.16's limits; 25 more with story 1.17's, about 321 in all; 31 more with story 1.18's, about 352 in all). About 45 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
+About 296 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07; six more with story 1.16's limits; 25 more with story 1.17's, about 321 in all; 31 more with story 1.18's, about 352 in all; 29 more with story 1.19's and two fewer with its closures of 2026-12-23, and one fewer for story 1.10, whose count was one too high, about 378 in all). About 45 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
 
 ---
 
@@ -148,7 +150,7 @@ Each is "Claude, accepted on Kevin's instruction, 2026-12-04" ("Recommend ruling
 |---|---|---|---|---|---|---|---|---|
 | 1 | "Busy" refusals under load, and an unproven memory claim behind the hash queue | One scrypt hash runs at a time, with at most 20 waiting, then `signin_busy` (503). Nothing was run on Cloudflare without the queue. | D-5 amended | S13 `SPEC.md` L125, 179–180, 205; st 4 L92 | Kevin | Every story that hashes, and 9.4 | DW 216 | high |
 | 2 | A counted attempt stays counted after an infrastructure failure or a race into a full queue | This keeps the rule that an attempt is counted before it is checked. | E-17 | S13 `SPEC.md` L156, 205; st 1 L126 | Kevin / triager | None | Only within DW 248 | high |
-| 3 | No per-address limit when the address is unknown, so self-hosted sign-in has no address limit | The email and marker counts are relied on. | D-11 | S13 `SPEC.md` L80, 188 | Kevin | Stories 2.21 and 2.22 (also 1.14, 1.17, 1.19) | DW 180 | high |
+| 3 | No per-address limit when the address is unknown, so self-hosted sign-in has no address limit | The email and marker counts are relied on. (Update 2026-12-23, story 1.19, D-11: reworded. "When the client's address is unknown there is no per-address limit at sign-in." Self-hosted, the address now comes from the connection, or from `X-Forwarded-For` behind a proxy listed in `TRUSTED_PROXIES`, and the limit holds (`npm run smoke:selfhost-address`). It stays unknown where the connection has none, such as a Unix socket. Tokens that are not accepted share one count there. Stories 2.21 and 2.22 fill the list.) | D-11 | S13 `SPEC.md` L80, 188 | Kevin | Stories 2.21 and 2.22 (also 1.14, 1.17, 1.19) | DW 180 | high |
 | 4 | Email-failure rows have no bound when the address is unknown | | Code review group 1 | S13 `code-review.md` L55–58 | Review (defer) | Story 2.22 | DW 152 | high |
 | 5 | Installations on one host name with different ports are not cookie-isolated | Isolation needs separate host names. | D-12 | S13 `SPEC.md` L53, 189 | Kevin | Stories 2.21 and 9.1 (docs) | DW 189 | high |
 | 6 | Sign-in is not refused while an update is under way | This waits for story 9.3's update record. | Non-goal | S13 `SPEC.md` L141, 166 | Unstated | Story 9.3 | Not tracked as its own entry | high |
@@ -403,12 +405,12 @@ D-n are Claude/K except D-8, which is Kevin's (`S8\decisions.md` L3).
 | 11 | A 405 on an update-secret path reveals that the path exists | | Spec 2 E1 | S8 st 2 L146, 154 | Unstated | Epic 9 | DW 837 | high |
 | 12 | The source map and the bundle still hold test-route strings | | Spec 2; spec 7 | S8 st 2 L141, 144; st 7 L97 | Unstated | Named "spec 7" but left as is | DW 818 | high |
 | 13 | A page opened before a release cannot read a strict reply that gained a field until it reloads | | Spec 7 E2 | S8 st 7 L128, 155 | Unstated | Epic 9 | Not tracked | high |
-| 14 | Gated handlers still receive the raw session cookies | | Spec 6, 7 | S8 st 6 L105; st 7 L126 | Unstated | Story 1.19 | DW 861 | high |
+| 14 | **Partly closed 2026-12-23.** Gated handlers still receive the raw session cookies | Closed for tokens by story 1.19, build 5: a token request carries no cookies. Still open: a session's cookies reach every gated route's handler, GET routes that record no use among them. | Spec 6, 7 | S8 st 6 L105; st 7 L126 | Unstated | Story 1.19 | DW 861 | high |
 | 15 | **Closed 2026-12-06.** The members read shows an administrator's stored role while the gate treats them as Editor, and the removal reply has no version | Taken by story 1.12 spec 3a (`da7a823`; `deferred-intake.md` row I4): the members page shows the stored role with the Administrator chip and a line saying what it means (D-9, Kevin's), and reads the members again after every change, so the removal needs no version (D-11). | Spec 3 | S8 st 3 L136–137 | Claude/K (D-10) | Story 1.12 | DW, story 1.12 entry for rows I4, I8, I9 | medium |
 | 16 | The password change answers "account changed" before checking its ticket | Kevin may want to confirm. | Spec 5 | S8 st 5 L94–95 | Builder | None | Not tracked | medium |
 | 17 | WebKit reads "Your role:Editor" | Not checked with a screen reader. | Spec 7 | S8 st 7 L127 | Unstated | None | Not tracked | medium |
 | 18 | **Closed 2026-12-04.** `invite` has no page binding | Fixed by story 1.10 (D-6), checked in the code on 2026-12-04 (pull request 21, review round 1): the `invite` route declares `bindsAccount: true` and takes `accountId` (`site-studio\shared\routes.ts`, `site-studio\shared\invitation.ts`), and the gate refuses `account_changed` when it is not the session's account (`site-studio\server\installation\gate.ts`); the "Binding" test in `site-studio\server-tests\invitation-projects.test.ts` pins it. | D-9 | S8 `decisions.md` L149 | Claude/K | Story 1.10 | Not tracked | medium |
-| 19 | The token `via` shape is still to be decided | | B5; PR 19 #3 | S8 st 4 L131; st `review-round-1.md` L43 | — | Story 1.19 | DW 844 | medium |
+| 19 | **Closed 2026-12-23.** The token `via` shape is still to be decided | Closed by story 1.19, D-15, build 5: `via` is null or the token's id and name. | B5; PR 19 #3 | S8 st 4 L131; st `review-round-1.md` L43 | — | Story 1.19 | DW 844 | medium |
 | 20 | Builds are about 5 to 8 seconds slower | | D-5 | S8 `decisions.md` L105 | Claude/K | None | Not tracked | low |
 | 21 | Gaps in the declaration checks | | Spec 1 | S8 st 1 L92–93, 108, 129, 141–143 | Unstated | None | Not tracked | low |
 | 22 | Small code leftovers, including an import cycle | | Spec 3, 4, 6 | S8 st 6 L106, 114; st 3 L153; st 4 L146 | Unstated | None | Partly DW 853 | low |
@@ -434,7 +436,7 @@ D-n are Claude/K except D-8, which is Kevin's (`S8\decisions.md` L3).
 | 11 | An invite or create whose reply arrives after its panel closed is ignored, and the link is never shown | | D-10; spec 4 | S9 `decisions.md` L164; st 4 L133, 158–159; `IA\spec-pr-20-review-round-1.md` L43 | Claude/K | None | Not tracked | medium |
 | 12 | Browser tests break if the second server's administrator has exactly one project | | Spec 4 | S9 `decisions.md` L166; st 4 L124 | Claude/K | None | Not tracked | medium |
 | 13 | After `access_changed` with an unchecked read, most forms' fallback is untested | | V2; 1.10 A6 | S9 st 4 L167; S10 `deferred-intake.md` L22 | Claude/K | "A later story" | DW 888 | high |
-| 14 | Hardening left undone | There is no index on `inviter_id`. The sweep prunes only on two paths. Deactivating an already-inactive account sweeps nothing. | Whole-story review 4, 8 | S9 `decisions.md` L177, 181 | Claude/K | Epic 8 or story 1.19 | DW 898 | high |
+| 14 | Hardening left undone | There is no index on `inviter_id`. The sweep prunes only on two paths. Deactivating an already-inactive account sweeps nothing. (Update 2026-12-23: for tokens the last has nothing to take; an inactive account gets no live token, tested by story 1.19, build 4.) | Whole-story review 4, 8 | S9 `decisions.md` L177, 181 | Claude/K | Epic 8 | DW 898 | high |
 | 15 | Extra, harmless session or list reads | | B5; PR 20 | S9 st 4 L161; `decisions.md` L192 | Claude/K | None | Not tracked | medium |
 | 16 | Invitations left live by demotions made before the fix are not swept, and accept does not check that the sender is still an administrator | | Demotion fix 7, 8 | `IA\spec-1-9-demotion-cancels-invitations.md` L30–31, 45–46 | Claude/K; one point left for Kevin | None | Not tracked | medium |
 | 17 | On WebKit, focus does not move to the menu button after a role drop | | Whole-story fix | `IA\spec-1-9-whole-story-review-1.md` L28 | Claude/K | None | Not tracked | medium |
@@ -460,7 +462,7 @@ The "Limits recorded" list is at `S10\decisions.md` L165–174. Rows 1, 2 and 4 
 | 10 | An email change cancels nothing until reset links exist | | D-14 | S10 `decisions.md` L127 | Kevin | Story 1.11 | DW 921 | high |
 | 11 | A demoted administrator's open Administration page stays, with its controls refused, until they leave it | | D-17 | S10 `decisions.md` L172, 143, 220; st 5 L125, 138 | Kevin | None | Not tracked | high |
 | 12 | A deactivated administrator's unsaved Administration entry is lost, except My account's name | | D-18 | S10 `decisions.md` L173 | Claude/K | None | Not tracked | high |
-| 13 | The new administrator routes are untested with tokens | | Standing rule 2 | S10 `decisions.md` L174 | Claude/K | Story 1.19 | DW 927 | high |
+| 13 | **Closed 2026-12-23.** The new administrator routes are untested with tokens | Closed by story 1.19, build 6: every administrator-only route is walked with both kinds of token and refuses them. | Standing rule 2 | S10 `decisions.md` L174 | Claude/K | Story 1.19 | DW 927 | high |
 | 14 | Changing one's own email, or signing oneself out everywhere, answers success without clearing the cookie | | Spec 2 note 1 | S10 `decisions.md` L188; st 2 L159 | Claude/K | None | Not tracked | high |
 | 15 | Membership records from an invitation pair the inviter's name at invite time with the acceptance time | | D-7 cost | S10 `decisions.md` L91 | Kevin | None | Not tracked | medium |
 | 16 | The Projects column shows only a count | | D-5 cost | S10 `decisions.md` L79 | Claude/K | None | Not tracked | medium |
@@ -563,6 +565,42 @@ The limits are at `S118\decisions.md` ("Limits recorded", limits 1 to 17, and th
 | 30 | The real run's script (`deploy/acceptance/smtp.mjs`) has rough edges: a lone Escape at a prompt followed by certain characters loses characters; another local program could take the port just before `workerd` starts; silence in the reply window cannot be told from silence at the sign-in; a drop in the middle of the first secured reply reads as dropped while securing; a drop on a form that did not deliver is in the record's table only; the hidden prompts took a stray key once; it can leave things behind on rare interrupted paths | No sign-in is sent in the drop cases. The provider's app passwords have small letters only. | Build 4 E1, E2, B10, E9, B8, B2, B5; whole-story review, finding 17 | S118 `evidence.md` build 4 and the whole-story review; `decisions.md`, rulings made during the builds | Claude/K | The next story that uses the script (the leftovers) | Not checked | high |
 | 31 | Test gaps: the 50-second limit was tested with shortened timers; the page's rules have browser tests only; the look for a secret on a page reads the names of caches, not their content; the fixes after each review, and the patches after the fixing session's review, had no second review; a test file that loads a store before `server/index` can get a 500 from the invite route (not investigated); the test runtime crashed once while running `email-smtp-settings.test.ts` (cause not found); the CI step's 8-minute limit, the self-hosted check's 10-second limit and the test helper's second try were not seen at work | | Builds 3, 6 B12, B13, 7; whole-story review's fixes | S118 `evidence.md` "Accepted limits"; `decisions.md`, rulings made during the builds | Claude/K | None | Not checked | high |
 | 32 | Minor accepted items | In the real run the Durable Object ran another script version id than the stateless Worker in the same second, as experiment R11 found (same code, no effect). A developer's own `NODE_EXTRA_CA_CERTS` is replaced for the two test servers, which call this machine only. | Build 4; build 6 B14 | S118 `evidence.md` builds 4 and 6 | Claude/K | None | Not checked | low |
+
+## Story 1.19: Personal access tokens for agents
+
+The limits are at `S119\decisions.md` ("Limits accepted", limits 1 to 19, and "Rulings made during the builds"), `S119\evidence.md` ("Accepted limits" and "What is not shown") and the records of pull request 39's two review rounds (`pr-39-round-1.md`, `pr-39-round-2.md`), entered here on 2026-12-23 after pull request 39 was merged. `S119` is `_bmad-output\specs\spec-story-1-19-personal-access-tokens-for-agents`. Near-duplicates are merged into one row. Left out, because later stories fix them: limit 1 (a token can only list projects and read a project's name: story 2.1), limit 5 (tokens depend on the machine's clock: story 2.26), limit 10 (cross-origin pages cannot read replies: Epic 11), and the whole-story review's findings 14 and 15, which are in `deferred-work.md`. Of the older sections above, rows 19 (story 1.8) and 13 (story 1.10) were closed, row 14 (story 1.8) partly closed, and rows 3 (story 1.3) and 14 (story 1.9) reworded on the same day. Row numbers below are this file's. "Ruled" names Kevin only where the decision the limit comes from is recorded as his own, and Claude/K otherwise; it was not checked item by item. The DW column was not checked against `deferred-work.md`.
+
+| # | Limit | What and why | Ref | Source | Ruled | Owner | DW | Conf. |
+|---|---|---|---|---|---|---|---|---|
+| 1 | Request counts start again when the installation object restarts |  | Limit 2; CA-43 | S119 `decisions.md` limit 2 | Claude/K | None | Not checked | high |
+| 2 | Guessing is slowed for each address only, with no ceiling for the installation: someone with very many addresses can keep guessing and can push a blocked address out of the 10,000 kept | A token holds 256 random bits, so a guess cannot succeed, and a ceiling would let an attacker lock real agents out. | Limits 3, 17; build 7, question 2 | S119 `decisions.md` limits 3 and 17 | Claude/K | None | Not checked | high |
+| 3 | Last use can be up to a minute old. The expiry's Activity entry can be late if the alarm is | The token is refused on time in any case. | Limit 4 | S119 `decisions.md` limit 4 | Claude/K | None | Not checked | high |
+| 4 | Someone who can read the installation's storage sees hashes, names, owners and times, never a token |  | Limit 6 | S119 `decisions.md` limit 6 | Claude/K | None | Not checked | high |
+| 5 | Lowering the longest lifetime writes one Activity entry for each affected token, in one step |  | Limit 7 | S119 `decisions.md` limit 7 | Claude/K | None | Not checked | high |
+| 6 | If the reply to Create is lost, a token exists that nobody has seen | It is in the list and can be revoked. | Limit 8 | S119 `decisions.md` limit 8 | Claude/K | None | Not checked | high |
+| 7 | An operation identifier reused in another project is a new operation |  | Limit 9; D-14 | S119 `decisions.md` limit 9 | Kevin, 2026-12-19 (D-14) | None | Not checked | high |
+| 8 | A token typed into the path of an address is not recognised as one and may stay in a server's log | One in the query string is refused (D-12). | Limit 11; D-12 | S119 `decisions.md` limit 11 | Kevin, 2026-12-19 (D-12) | None | Not checked | high |
+| 9 | While agent access is off, requests with tokens are refused without being counted |  | Limit 12 | S119 `decisions.md` limit 12 | Claude/K | None | Not checked | high |
+| 10 | A person is not told when a token is made in their name | Story 11.7's spec puts this to the product owner again for a connector's token. | Limit 13; D-27 | S119 `decisions.md` limit 13 | Kevin, 2026-12-19 (D-27) | None | Not checked | high |
+| 11 | Behind a sign-in proxy that adds its own bearer header, an open page does not notice that its session ended until it is reloaded |  | Limit 14; D-8 | S119 `decisions.md` limit 14 | Claude/K | None | Not checked | high |
+| 12 | A person may make any number of tokens over time; only ten may be active at once | Each costs that person's own password check, and Activity shows every one. | Limit 15; build 3, question 2 | S119 `decisions.md` limit 15 | Claude/K | None | Not checked | high |
+| 13 | A token's name may hold letters of other scripts that look like Latin ones, so two names can still look the same | Refusing them would refuse real names in those languages. | Limit 16; build 4b, question 1 | S119 `decisions.md` limit 16 | Claude/K | None | Not checked | high |
+| 14 | A token written into an operation identifier without its `ssat_` prefix is not recognised and is stored with the identifier for a day or longer | Nothing can tell such text from an agent's own. | Limit 18; build 9, question 2 | S119 `decisions.md` limit 18 | Claude/K | None | Not checked | high |
+| 15 | A person can name their account so that their own entries in Activity read like an agent's | The filter and the export's Via column tell the two apart. | Limit 19; build 9, question 3 | S119 `decisions.md` limit 19 | Claude/K | None | Not checked | high |
+| 16 | Behind a proxy that is not listed in `TRUSTED_PROXIES`, everyone has the proxy's address, so the limits for an address count them as one |  | Build 1; D-11 | S119 `evidence.md` "Accepted limits" | Kevin, 2026-12-19 (D-11) | None | Not checked | high |
+| 17 | A Settings or Activity page left open across an update can say that it could not load until it is reloaded | So it was with stories 1.17 and 1.18. | Builds 2 and 3 | S119 `evidence.md` "Accepted limits" | Claude/K | None | Not checked | high |
+| 18 | If the dialog that allows two-step set-up only opens while a token is on the screen or being made, both panels close, the token is never seen again, and it must be revoked |  | Build 10 | S119 `evidence.md` "Accepted limits" | Claude/K | None | Not checked | high |
+| 19 | My account's list can be behind: after a failed read it stays as last read, under its line and Try again; a row stays Active when its time passes while the dialog stays open; a longest lifetime raised after the list was read is not known to the open panel; the question "Revoke …?" stays open after a read shows that the token has ended | The server refuses an ended token in any case. | Build 10 E3, E4; whole-story review, finding 13 | S119 `evidence.md` "Accepted limits"; S119 `decisions.md`, rulings made during the builds | Claude/K | None | Not checked | high |
+| 20 | When another administrator changes the public address between two overlapping reads on one Settings page, the older read can win until the next one |  | Build 11 B4, E3 | S119 `evidence.md` "Accepted limits" | Claude/K | None | Not checked | high |
+| 21 | In a user's detail: Reactivate pressed during the read that follows Deactivate is dropped and must be pressed again; a token whose time passed since the last read can show as revoked by the deactivation until the next read; a token that its owner revoked shows Revoked and no reason |  | Build 12 V5, E1 | S119 `evidence.md` "Accepted limits" | Claude/K | None | Not checked | high |
+| 22 | At 1280 pixels the Users table scrolls sideways to its last column | By the widths it did so before this story, which was not run. | Build 12 | S119 `evidence.md` "Accepted limits" | Claude/K | None | Not checked | high |
+| 23 | Two tokens of one name made in the same minute have the same Created line in the question that Revoke asks |  | Build 12b B5 | S119 `evidence.md` "Accepted limits" | Claude/K | None | Not checked | high |
+| 24 | After a return to an older release, an Activity entry that holds a token's id shows as an unknown kind | No release exists, so only test installations. | Whole-story review, question 2 | S119 `review-fixes.md`, the orchestrator's verdicts | Claude/K | None | Not checked | high |
+| 25 | The run on Cloudflare counts its 60 refusals without their origin, so a 429 from Cloudflare itself would count as one; the run alone does not prove that the installation object made them | The server tests show the object's own limit. An object that restarts during the burst fails a good run. | Build 13; pull request 39, round 1 | S119 st `13-the-run-on-cloudflare.md`; `pr-39-round-1.md` | Claude/K | None | Not checked | high |
+| 26 | If the access tokens' job cannot be given its due time after a change was stored, the change stands and a line is logged; until the next token operation a run may come late or not at all | No token's use changes; an expiry's Activity entry and an ended token's deletion wait for it. A real storage failure on Cloudflare was not seen; the object might restart instead. | Pull request 39, round 1 | S119 `pr-39-round-1.md` | Claude/K | None | Not checked | high |
+| 27 | A user's detail can still ask for the Users list once more than needed in three rarer cases: after a change without an answer that did land; when a link, two-step or token change meets a role or state changed elsewhere; when a dialog closes over a person changed elsewhere | Older than story 1.19 (story 1.11's R14); each costs one request. | Pull request 39, round 2 | S119 `pr-39-round-2.md` | Claude/K | None | Not checked | high |
+| 28 | The self-hosted check `npm run smoke:selfhost-address` needs 127.0.0.2 and 127.0.0.3, which macOS does not have | As story 1.18's row 29. | Build 1 | S119 `evidence.md` "Accepted limits" | Claude/K | None | Not checked | high |
+| 29 | Evidence gaps: on Cloudflare only one burst of refusals and a made-up value in an address were run; self-hosted, a token is not used again after a restart; no real web server as the proxy, Docker network or Unix socket; constant-time comparison and equal refusal times are not measured; the fixes after each review had no second review; no real Safari, phone or screen reader, also not for the `required` marks | Listed in full in `evidence.md`, "What is not shown". The whole browser suite has since passed in CI on pull request 39's last head. | Build 14; pull request 39 | S119 `evidence.md` "What is not shown"; `pr-39-round-1.md` | Claude/K | None | Not checked | high |
 
 ## CI, Codacy and housekeeping (not tied to one story)
 
