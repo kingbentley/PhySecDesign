@@ -40,12 +40,15 @@ export function classRefusal(route: ServedRoute): Response | null {
 
 /** The `Bearer` scheme in any letter case, alone or before a space, a tab or a comma (two headers arrive joined by one). */
 const BEARER = /^bearer(?![^ \t,])[ \t]*/i;
-/** A session cookie's name, of any installation; not a marker's or a pending sign-in's. */
-const SESSION_COOKIE_NAME = new RegExp(`^${COOKIE_PREFIX}${IDENTIFIER_PATTERN.source.slice(1, -1)}$`);
+
+/** Whether `name` is a session cookie's, of any installation; not a marker's or a pending sign-in's. */
+function isSessionCookieName(name: string): boolean {
+  return name.startsWith(COOKIE_PREFIX) && IDENTIFIER_PATTERN.test(name.slice(COOKIE_PREFIX.length));
+}
 
 /** Whether a `Cookie` header has a cookie named as a session's, whatever its value and however many there are. */
 function hasSessionCookie(header: string | null): boolean {
-  return (header ?? "").split(";").some((part) => part.includes("=") && SESSION_COOKIE_NAME.test(part.slice(0, part.indexOf("=")).trim()));
+  return (header ?? "").split(";").some((part) => part.includes("=") && isSessionCookieName(part.slice(0, part.indexOf("=")).trim()));
 }
 
 /**

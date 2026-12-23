@@ -27,10 +27,12 @@ import {
   projectCreatedBy,
   randomCode,
   signedIn,
+  signIn,
   turnedOnByRoutes,
   type GateBrowser,
   type Installed,
 } from "./signin-helpers";
+import { bearer, send } from "./token-helpers";
 
 // What ends an access token (story 1.19, build 4; D-3, D-17, D-18, D-22): its owner or an administrator, a
 // deactivation, a reset link, an administrator recovery code, a lower longest lifetime and its own expiry; what
@@ -50,6 +52,7 @@ const DAY = 24 * HOUR;
 const LISTED = 30 * DAY;
 const ROW_FAILED = JSON.stringify({ event: "access_token_row_failed", object: "installation" });
 const JOB_FAILED = JSON.stringify({ event: "access_token_job_failed", object: "installation" });
+const DUE_FAILED = JSON.stringify({ event: "access_token_due_failed", object: "installation" });
 
 const CONSOLE_METHODS = ["log", "info", "warn", "error", "debug"] as const;
 let lines: string[] = [];
@@ -904,5 +907,119 @@ describe("the due time", { timeout: 120_000 }, () => {
     expect(await sent(admin, ROUTES.settingsAgentAccess.path, { version: 9, enabled: true, maxDays: 30 })).toBe("settings_changed");
     expect(await complete(world, sam, await ticketFor(world, sam), 366)).toEqual({ ok: true, value: { refused: "token_expiry", maxDays: 365 } });
     expect(await due(world)).toBeNull();
+  });
+});
+
+// Pull request 39, round 1: the account change is stored before the due time is set, so a fault there may not turn
+// the reply into an error. Each way of failing, and the due time it leaves in the table while the alarm is not set.
+describe("a due time that cannot be set after the change was made", { timeout: 120_000 }, () => {
+  const refuse = () => {
+    throw new Error("refused for the test");
+  };
+  const faults: [string, "none" | "new", (instance: Installation, state: DurableObjectState) => () => void][] = [
+    [
+      "at once, reading when the job is next needed",
+      "none",
+      (instance) => {
+        instance.tokens.nextDue = refuse;
+        return () => void delete (instance.tokens as { nextDue?: unknown }).nextDue;
+      },
+    ],
+    [
+      "at once, reading the alarm schedule",
+      "none",
+      (instance) => {
+        const schedule = instance["schedule"];
+        schedule.entries = refuse;
+        return () => void delete (schedule as { entries?: unknown }).entries;
+      },
+    ],
+    [
+      "later, storing the due time",
+      "none",
+      (_instance, { storage }) => {
+        storage.sql.exec("CREATE TRIGGER no_due BEFORE INSERT ON _alarm_schedule BEGIN SELECT RAISE(ABORT, 'refused for the test'); END");
+        return () => void storage.sql.exec("DROP TRIGGER no_due");
+      },
+    ],
+    ...(["getAlarm", "setAlarm"] as const).map((method): (typeof faults)[number] => [
+      `later, in the alarm's ${method}`,
+      "new",
+      (instance) => {
+        const schedule = instance["schedule"] as unknown as { storage: DurableObjectStorage };
+        const { storage } = schedule;
+        const refused = { sql: storage.sql, getAlarm: () => storage.getAlarm(), setAlarm: (at: number) => storage.setAlarm(at), [method]: () => Promise.reject(new Error("refused for the test")) };
+        schedule.storage = refused as unknown as DurableObjectStorage;
+        return () => void (schedule.storage = storage);
+      },
+    ]),
+  ];
+
+  /** Runs `work` while the due time cannot be set. Answers its result and the console lines written meanwhile. */
+  async function whileRefused<T>(world: World, fault: (typeof faults)[number][2], work: () => Promise<T>): Promise<{ done: T; written: string[] }> {
+    let restore = () => {};
+    await inObject(world, (instance, state) => void (restore = fault(instance, state)));
+    const before = lines.length;
+    try {
+      const done = await work();
+      return { done, written: lines.slice(before) };
+    } finally {
+      await inObject(world, () => restore());
+    }
+  }
+  const make = (who: GateBrowser, name: string, expiresInDays: number) =>
+    post(
+      who.installed.env,
+      ROUTES.accessTokenCreate.path,
+      { accountId: who.accountId, name, kind: "read", projects: "all", expiresInDays, currentPassword: GATE_PASSWORD },
+      { cookies: who.cookies },
+    );
+  /** The due time stored and the alarm, after the fault and after the next token operation, whose own token ends later than `at`. */
+  async function expectSetByTheNext(world: World, left: "none" | "new", at: number): Promise<void> {
+    expect([await due(world), await alarm(world)], "after the fault").toEqual([left === "new" ? at : null, null]);
+    expect(await codeOf(await make(world.admin, "Next", 200))).toBe("ok");
+    expect([await due(world), await alarm(world)], "after the next operation").toEqual([at, at]);
+  }
+
+  for (const [what, left, fault] of faults) {
+    it(`A new token, failing ${what}: the reply holds the token, which works; one log line naming the event; set by the next operation`, async () => {
+      const world = await worldOf(`due-fault-create-${what}`);
+      const { sam, installed } = world;
+      const { done: response, written: logged } = await whileRefused(world, fault, () => make(sam, "Made", 3));
+      expect(Object.keys(await tokens(world)), "stored").toEqual(["Made"]);
+      expect(await codeOf(response.clone())).toBe("ok");
+      const { token } = (await response.json()) as { token: string };
+      expect(await codeOf(await send(installed, ROUTES.projects.path, { authorization: bearer({ token }) }))).toBe("ok");
+      expect(logged).toEqual([DUE_FAILED]);
+      await expectSetByTheNext(world, left, (await tokens(world)).Made!.expires_at);
+    });
+
+    it(`A used reset link, failing ${what}: answered as used, the new password signs in; one log line naming the event; set by the next operation`, async () => {
+      const world = await worldOf(`due-fault-link-${what}`);
+      const { sam, installed } = world;
+      await seed(sam, "A");
+      const [secret, password] = [await resetLink(world, sam, "emailed"), `pw-${randomCode()}`];
+      const { done: code, written: logged } = await whileRefused(world, fault, async () => codeOf(await post(installed.env, ROUTES.resetLinkUse.path, { secret, password })));
+      const { A } = await tokens(world);
+      expect(A!.ended_reason, "stored").toBe("reset_link");
+      expect(await codeOf(await signIn(installed.env, sam.email, password))).toBe("ok");
+      expect(code).toBe("ok");
+      expect(logged).toEqual([DUE_FAILED]);
+      await expectSetByTheNext(world, left, A!.ended_at! + LISTED);
+    });
+  }
+
+  it("An operation that itself fails or is refused still answers so, and is not logged as this", async () => {
+    const world = await worldOf("due-fault-operation");
+    const id = await seed(world.sam, "A");
+    const { done: codes, written: logged } = await whileRefused(world, faults[0]![2], async () => {
+      const refused = await revoke(world.sam, crypto.randomUUID());
+      let failed = "";
+      await withAppendThrowing(world, 1, async () => void (failed = await revoke(world.sam, id)));
+      return [refused, failed];
+    });
+    expect(codes).toEqual(["access_token_not_found", "internal_error"]);
+    expect(logged).not.toContain(DUE_FAILED);
+    expect((await tokens(world)).A!.ended_at).toBeNull();
   });
 });

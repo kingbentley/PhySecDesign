@@ -2,9 +2,11 @@ import { randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { signInServers } from "./playwright.config.mjs";
 import { SECOND, setUpSecondServer, signInThroughApi } from "./project-test-helpers.mjs";
+import { routeOnce } from "./route-once.mjs";
 import { expectSharedClasses } from "./shared-classes.mjs";
 import { useOwnAddress } from "./test-addresses.mjs";
 import { expectCreatedLines, expectNameStaysInPlace } from "./token-list-helpers.mjs";
+import { askWithToken } from "./token-request.mjs";
 import { emailFor as emailForSpec, expectAccessible, focusedOnAppear, watchFocusOnAppear } from "./two-step-helpers.mjs";
 
 // A person's access tokens in Administration (story 1.19, builds 12 and 12b; criterion 21; D-3, D-21; wording.md, "Administration
@@ -13,8 +15,8 @@ import { emailFor as emailForSpec, expectAccessible, focusedOnAppear, watchFocus
 // that has expired, so such a row, and what is hard to reach, comes from a reply changed by `page.route`. Agent access is
 // turned on for the file and put back at its end.
 //
-// No token is ever printed or shown: a real one is held in memory, sent in an `Authorization` header, and no check
-// compares it. The trace is off, since it would hold those headers and replies, and CI uploads a failed test's trace.
+// No token is ever printed or shown: a real one is held in memory, sent by `askWithToken`, outside Playwright, and no check
+// compares it. The trace is off, since it would hold the replies that give one, and CI uploads a failed test's trace.
 test.use({ trace: "off" });
 test.describe.configure({ timeout: 180_000 });
 
@@ -116,18 +118,6 @@ async function makeToken(origin, who, name) {
   return { id: entry.id, token };
 }
 
-/** What a request with `token` alone is answered: its status. The error of a request that fails names no header. */
-async function askWithToken(playwright, origin, token) {
-  const agent = await playwright.request.newContext({ ignoreHTTPSErrors: true });
-  try {
-    return (await agent.get(`${origin}/api/v1/projects`, { headers: { authorization: `Bearer ${token}` } })).status();
-  } catch {
-    throw new Error("The request with the token failed.");
-  } finally {
-    await agent.dispose();
-  }
-}
-
 /** An entry as the detail's reply has it. */
 const entry = (over = {}) => ({
   id: `stand-in-${randomBytes(6).toString("hex")}`, name: "An agent", kind: "read", reach: "all", projects: [], createdAt: new Date(Date.now() - 2 * DAY).toISOString(),
@@ -216,7 +206,7 @@ test("Rows 'A person with 2 active and 1 expired' and 'Revoke, then Keep it; the
   await expect(question(page, "Claude on my laptop")).toHaveCount(0);
   await expect(revokeButton(page, "Claude on my laptop")).toBeFocused();
   expect(seen.requests, "Keep it sends nothing").toEqual([]);
-  expect(await askWithToken(playwright, origin, token), "the token still works").toBe(200);
+  expect(await askWithToken(origin, token), "the token still works").toEqual({ status: 200, code: null });
 
   await revoke(page, "Claude on my laptop");
   await expect(statusLine(page)).toHaveText('"Claude on my laptop" was revoked.');
@@ -228,7 +218,7 @@ test("Rows 'A person with 2 active and 1 expired' and 'Revoke, then Keep it; the
   expect(seen.posts).toEqual([{ accountId: admin.id, userId: owner.id, tokenId: id }]);
   await expect.poll(seen.bothRead, "the person and Users are read again").toBe(true);
   await settled(page);
-  expect(await askWithToken(playwright, origin, token), "the token is refused").toBe(401);
+  expect(await askWithToken(origin, token), "the token is refused").toEqual({ status: 401, code: "token_not_accepted" });
   await page.getByRole("link", { name: "Back to Users", exact: true }).click();
   await expect(activeTokens(page, owner.email)).toHaveText("1");
   if (chromium) await expectSharedClasses(page);
@@ -522,7 +512,7 @@ test("Revoke, no answer, landed, with focus on Read again as the read after it a
   });
   let release;
   const held = new Promise((resolve) => { release = resolve; });
-  await page.route(detailRead, async (route) => { await held; return route.continue(); }, { times: 1 });
+  await routeOnce(page, detailRead, async (route) => { await held; return route.continue(); });
   await revoke(page, "Landed");
   await expect(line(page)).toBeFocused();
   await readAgain(page).focus();
@@ -661,7 +651,7 @@ test("An open question closes once a read shows its token ended, and stays while
   let release;
   const hold = async (path) => {
     const held = new Promise((resolve) => { release = resolve; });
-    await page.route(isPath(path), async (route) => { await held; return route.continue(); }, { times: 1 });
+    await routeOnce(page, isPath(path), async (route) => { await held; return route.continue(); });
   };
   // Another change in flight: Revoke is held.
   await hold("/api/v1/accounts/name");

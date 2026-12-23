@@ -578,9 +578,9 @@ export class Installation extends ObjectBase<Env> {
     // `settings` only when an operation runs. After the Email group too, whose waiting requests a
     // cancel drops (story 1.17, D-26). A use ends the account's access tokens through the token store,
     // built after this one (story 1.19, D-3).
-    this.resetLinks = new ResetLinkStore(ctx.storage, this.signIn, this.activityLog, this.email, (which, reason, actor, at) =>
-      this.tokens.end(which, reason, actor, at),
-    );
+    this.resetLinks = new ResetLinkStore(ctx.storage, this.signIn, this.activityLog, this.email, (which, reason, actor, at) => {
+      this.tokens.end(which, reason, actor, at);
+    });
     // The email job (story 1.17, spec 4) after the reset links it makes. An alarm has no request to bring
     // the deployment key, so the job, and nothing else in the object, reads it from `env` (D-4).
     this.emailJob = new EmailJob(ctx.storage, this.schedule, this.email, this.resetLinks, this.settings, this.activityLog, () => this.env.DEPLOYMENT_KEY);
@@ -590,7 +590,9 @@ export class Installation extends ObjectBase<Env> {
     // `projects` and `project_members` only when an operation decides, after every table exists.
     // A removal takes the project out of the member's access tokens, whose store is built after this one
     // (story 1.19, CG-28).
-    this.memberships = new MembershipStore(ctx.storage, this.activityLog, (accountId, projectId) => this.tokens.dropProject(accountId, projectId));
+    this.memberships = new MembershipStore(ctx.storage, this.activityLog, (accountId, projectId) => {
+      this.tokens.dropProject(accountId, projectId);
+    });
     // The gate reads the session period through the settings, in its deciding step (story 1.15, D-5).
     // Agent access and the access tokens, whose store is built after it, for a token's requests (story 1.19, build 5).
     // The limits' counts live in this object's memory alone, so a restart starts them again (build 7, CA-43).
@@ -1681,11 +1683,13 @@ export class Installation extends ObjectBase<Env> {
   /**
    * Story 1.19 (build 4): answers `step`'s result once it has ended, first setting when the access tokens' job
    * runs next, as `wakingAfter` wakes the email job: in the turn the step ended in. For each operation that may
-   * change when a token ends; not when the step is refused, or `changed` says that its answer is a refusal.
+   * change when a token ends; not when the step is refused, or `changed` says that its answer is a refusal. The step's
+   * change is stored by then, so a due time that cannot be set is logged and the result answered all the same: an
+   * error would tell the caller that nothing was done, and lose a new token's value (tokenJob.ts).
    */
   private async settingTokenJob<T>(step: Promise<T>, changed: (done: T) => boolean = () => true): Promise<T> {
     const done = await step;
-    if (changed(done)) await this.tokenJob.setDue();
+    if (changed(done)) await this.tokenJob.setDueOrLog();
     return done;
   }
 

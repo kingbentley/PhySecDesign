@@ -365,10 +365,10 @@ export class TokenStore {
    */
   private endOne(tokenId: string, accountId: string, reason: AccessTokenRevokedReason, actor: Actor, now: number): AccessTokenAnswered {
     const find = () =>
-      this.sql.exec<TokenRow>(`SELECT ${ROW_COLUMNS} FROM ${ACCESS_TOKENS_TABLE} WHERE id = ? AND account_id = ?`, tokenId, accountId).toArray()[0];
-    if (!find()) throw new OperationRefusal("access_token_not_found");
+      this.sql.exec<TokenRow>(`SELECT ${ROW_COLUMNS} FROM ${ACCESS_TOKENS_TABLE} WHERE id = ? AND account_id = ?`, tokenId, accountId);
+    if (find().toArray().length === 0) throw new OperationRefusal("access_token_not_found");
     this.end({ tokenId }, reason, this.acting(actor), now);
-    const row = find()!;
+    const row = find().one();
     return { entry: this.entryOf(row, this.memberProjects(row.account_id), now) };
   }
 

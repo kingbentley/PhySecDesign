@@ -18,21 +18,25 @@ function isUnknownServerPath(path: string): boolean {
   return path === "/api" || path.startsWith("/api/") || path.startsWith("/mcp/") || path === "/.well-known";
 }
 
+/** What may stand before a token in a text: white space, as JavaScript's `\s`, and `Bearer` in any letter case with white space. */
+const BEFORE_TOKEN = /^\s*(?:bearer\s+)?/i;
+
 /**
- * A text that starts as one of our tokens: at once, after white space, or after `Bearer` in any letter case and
- * white space, as a pasted header would (story 1.19, build 7). `\s` is JavaScript's white space; the prefix itself
- * is exact.
+ * Whether a text starts as one of our tokens: at once, after white space, or after `Bearer`, as a pasted header would
+ * (story 1.19, build 7). The prefix itself is exact.
  */
-const TOKEN_LIKE = new RegExp("^\\s*(?:[Bb][Ee][Aa][Rr][Ee][Rr]\\s+)?" + ACCESS_TOKEN_PREFIX.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+function isTokenLike(text: string): boolean {
+  return text.replace(BEFORE_TOKEN, "").startsWith(ACCESS_TOKEN_PREFIX);
+}
 
 /**
  * Whether the query string of a server address, known or not, holds something like an access token (story 1.19,
- * D-12): a name or a value, decoded once, that starts as ours do (`TOKEN_LIKE`). The app's pages read no token and
+ * D-12): a name or a value, decoded once, that starts as ours do (`isTokenLike`). The app's pages read no token and
  * are not checked.
  */
 function hasTokenInQuery({ pathname, searchParams }: URL): boolean {
   if (!["/api", "/mcp", "/.well-known"].some((space) => pathname === space || pathname.startsWith(space + "/"))) return false;
-  return [...searchParams].flat().some((text) => TOKEN_LIKE.test(text));
+  return [...searchParams].flat().some((text) => isTokenLike(text));
 }
 
 /**

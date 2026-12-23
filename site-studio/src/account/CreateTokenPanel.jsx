@@ -126,10 +126,11 @@ function CreateForm({ headingId, account, administrator, list, sending, setSendi
     <>
       <PanelHeader id={headingId} headingRef={headingRef} busy={sending} onClose={onClose}>Create token</PanelHeader>
       <Alert alert={alert}/>
+      {/* The fields are marked required for assistive technology; `noValidate` keeps the panel's own checks and messages. */}
       <form className="two-step-form" noValidate onSubmit={submit}>
         <input type="email" name="username" autoComplete="username" value={account.email} readOnly hidden/>
         <Field
-          id={`${baseId}-name`} label="Name" inputRef={refs.name} type="text" autoComplete="off" value={values.name}
+          id={`${baseId}-name`} label="Name" inputRef={refs.name} type="text" autoComplete="off" required value={values.name}
           onChange={(event) => change('name', event.target.value)} error={errors.name}
           hint={'For example "Claude on my laptop". It is shown beside everything the token does.'}
           className="two-step-field" hintClassName="two-step-hint" errorClassName="two-step-field-error"
@@ -149,12 +150,12 @@ function CreateForm({ headingId, account, administrator, list, sending, setSendi
           onReach={(value) => change('reach', value, 'projects')} onChosen={choose}
         />
         <Field
-          id={`${baseId}-days`} label="Expires after this many days" inputRef={refs.days} type="text" inputMode="numeric" autoComplete="off" value={values.days}
+          id={`${baseId}-days`} label="Expires after this many days" inputRef={refs.days} type="text" inputMode="numeric" autoComplete="off" required value={values.days}
           onChange={(event) => change('days', event.target.value)} error={errors.days} hint={daysHint(values.days, list.maxDays)}
           className="two-step-field" hintClassName="two-step-hint" errorClassName="two-step-field-error"
         />
         <Field
-          id={`${baseId}-password`} label="Your current password" inputRef={refs.password} type="password" autoComplete="current-password" value={values.password}
+          id={`${baseId}-password`} label="Your current password" inputRef={refs.password} type="password" autoComplete="current-password" required value={values.password}
           onChange={(event) => change('password', event.target.value)} error={errors.password}
           hint="A token keeps working after you sign out, so we check that it is you."
           className="two-step-field" hintClassName="two-step-hint" errorClassName="two-step-field-error"
