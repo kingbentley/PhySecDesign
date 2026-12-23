@@ -52,7 +52,7 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 | Story 1.7 | 25 |
 | Story 1.8 | 22 |
 | Story 1.9 | 18 |
-| Story 1.10 | 28 |
+| Story 1.10 | 27 |
 | Story 1.16 | 6 |
 | Story 1.17 | 25 |
 | Story 1.18 | 31 |
@@ -60,7 +60,7 @@ Compiled 2026-12-04 from the `story/1.10` checkout. It is read-only research: no
 | CI, Codacy and housekeeping | 12 |
 | Prototype documents | 3 grouped rows |
 
-About 296 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07; six more with story 1.16's limits; 25 more with story 1.17's, about 321 in all; 31 more with story 1.18's, about 352 in all; 29 more with story 1.19's and two fewer with its closures of 2026-12-23, about 379 in all). About 45 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
+About 296 open rows remain after merging (three fewer after story 1.12's closures of 2026-12-07; six more with story 1.16's limits; 25 more with story 1.17's, about 321 in all; 31 more with story 1.18's, about 352 in all; 29 more with story 1.19's and two fewer with its closures of 2026-12-23, and one fewer for story 1.10, whose count was one too high, about 378 in all). About 45 of them are already tracked in DW; the rest are not. The section "Since closed" lists about 60 more items that are no longer open; they are not counted here.
 
 ---
 
