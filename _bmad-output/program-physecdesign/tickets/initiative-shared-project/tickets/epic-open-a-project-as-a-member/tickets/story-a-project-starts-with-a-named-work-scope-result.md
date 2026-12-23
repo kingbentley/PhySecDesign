@@ -1,7 +1,7 @@
 ---
 title: "A project starts with a named work scope"
 ticket: "SCRUM-414"
-status: built
+status: done
 interactive: false
 review: "medium"
 review_model: "opus"
@@ -41,7 +41,7 @@ Commands, run in `site-studio/`:
 | The same, `projects.spec.mjs` with `-g "Long list\|first work scope"` | 4 passed |
 | Style capture, chromium | States 01 to 20 passed, then state 21 failed; states 12, 34 and 43 passed when run alone. State 45's masking counts matched when run alone, but that partial run ended in the file's own end-of-run check, which needs every state |
 
-Not run by this build: `two-step-everyone.spec.mjs`, `project-members.spec.mjs` and `signin.spec.mjs`. The orchestrator ran all three on commit `6d583a46`, in chromium and webkit-iphone; its own record holds the counts.
+Not run by this build: `two-step-everyone.spec.mjs`, `project-members.spec.mjs` and `signin.spec.mjs`. The orchestrator ran all three on commit `6d583a46`, in chromium and webkit-iphone; 192 passed, none failed.
 
 After review round 2:
 
@@ -93,3 +93,18 @@ A separate `bmad-code-review` of commit `6d583a46`, run by the orchestrator. All
 
 - Ruling: the shared date code is in `src/dateTimeText.js`, not `src/ui/` - `tests/ui-boundary.test.mjs` refuses the module-level formatter cache there - a move later if that rule changes.
 - Ruling: focus goes to the status line only when the create has been announced and a list has answered, in either order - the status line is not drawn while it is empty, so clearing the wait alone would lose the focus when the newer read answers first - none known.
+
+## Orchestrator's check and verdicts (2026-12-23)
+
+The diff of both commits was read in full for the server, shared and screen code, with the main server tests. No fault found beyond the review's. Story done; the whole browser suite runs in CI on the pull request.
+
+| Leftover note | Verdict |
+| --- | --- |
+| Development installations made earlier must be re-created | Accepted: the epic's Notes rule it |
+| The style capture stops at state 21 (`.settings-key-state` matches two elements); states 22 to 47 not all captured | Deferred: entry in `deferred-work.md`. Older than this story; the capture is a manual tool and not in CI |
+| Administration's table can move focus to the status line although a newer read then shows the new row | Deferred: entry in `deferred-work.md`. Focus is not lost |
+| Other date functions (`createdLine`, `membersClient.js`, `invitationRules.js`, `activityRules.js`) | No action: they write other formats and nothing is wrong on screen |
+| `project_created` in the activity log does not name the scope | No action: no requirement asks for it |
+| `scope_id` is answered by no route | Story 2 reads it inside the installation |
+| The "Testing only" notice is unchanged | Story 2 (E01-REQ-24) |
+| The self-hosted smoke run in Docker was not run | Accepted: its reply check has unit tests; not verified in Docker |

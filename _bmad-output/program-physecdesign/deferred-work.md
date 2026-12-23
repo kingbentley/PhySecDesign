@@ -1898,3 +1898,13 @@ Story 1.5's leftover build notes, recorded 2026-11-23 at Kevin's request that ev
   summary: `endSessionUnderPage` in `browser-tests/access-tokens.spec.mjs`, and the signed-in calls beside it, send a session cookie through Playwright's request; one that fails could leave the cookie in the HTML report, as the token was before `token-request.mjs`. Throwaway accounts on a local test server.
   owner: the next story that changes that file; with story 10.1's entry on traces.
   Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-open-a-project-as-a-member/tickets/story-a-project-starts-with-a-named-work-scope-result.md` (the orchestrator's verdicts)
+  summary: The computed-style capture (`browser-tests/style-capture.spec.mjs`) stops at state 21, Settings: `.settings-key-state` matches two elements. Found in story 2.1, which changes neither that screen nor that locator. The capture is run by hand, never in CI, so nothing shows the fault until someone needs it.
+  owner: the next story that runs or changes the style capture.
+  Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
+
+- source_spec: `_bmad-output/program-physecdesign/tickets/initiative-shared-project/tickets/epic-open-a-project-as-a-member/tickets/story-a-project-starts-with-a-named-work-scope-result.md` (the orchestrator's verdicts)
+  summary: In Administration's Projects table, when the list read after a create is replaced by a newer read, focus can go to the status line although the newer read then shows the new project's row. The projects list waits for the newer read since story 2.1. Focus is not lost.
+  owner: the next story that changes `src/admin/ProjectsAdmin.jsx`.
+  Status: open, deferred (2026-12-23; Claude, accepted on the product owner's instruction).
